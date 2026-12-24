@@ -852,7 +852,15 @@ function extensionLine(p: Vec2, q: Vec2, crop: readonly Vec2[] | null): readonly
   const length = len(sub(q, p));
   if (length <= EXTENSION_GAP_MM) return null;
   const u = unit(sub(q, p));
-  const edge = crop ? Math.min(...crop.map((c) => (c.x - p.x) * u.x + (c.y - p.y) * u.y)) : 0;
+  let edge = 0;
+  if (crop) {
+    // The nearest corner need not be on this witness line. Extend the ray past the
+    // crop even when the dimension line itself lies between the point and the crop.
+    const distances = crop.map((c) => (c.x - p.x) * u.x + (c.y - p.y) * u.y);
+    const far = Math.max(...distances);
+    // A ray alongside the crop can miss it entirely. Keep the projected limit there.
+    if (far > GRID_MARGIN_MM) edge = segmentSpansInOutline(crop, p, add(p, mul(u, far)))[0]?.[0] ?? Math.min(...distances);
+  }
   if (edge <= GRID_MARGIN_MM) return [add(p, mul(u, EXTENSION_GAP_MM)), add(q, mul(u, past))];
   return [add(p, mul(u, edge)), add(q, mul(u, edge < length ? past : -past))];
 }

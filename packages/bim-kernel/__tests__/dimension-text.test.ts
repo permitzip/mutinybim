@@ -127,6 +127,18 @@ describe("extension lines in a cropped view", () => {
     expect(grid.map((l) => Math.round((end.y - l.a.y) * 1000) / 1000)).toEqual([1.5]);
   });
 
+  it.each([18, 40])("start where the witness crosses a sloping crop edge at offset %i", (offsetMm) => {
+    const m = grids(CROP);
+    m.ok({ type: "set_view_properties", viewId: "v", props: { cropPolygon: [CROP.min, { x: 600, y: 6000 }, CROP.max, { x: -300, y: 6300 }] } });
+    m.ok({ ...toGrid, dim: { ...toGrid.dim, offsetMm } });
+    const { lines, paper } = dimLines(m);
+    // x = 0 is one third of the way from (-300, 5700) to (600, 6000).
+    const crossing = paper({ x: 0, y: 5800 });
+    const grid = lines.filter((l) => upright(l) && Math.abs(l.a.x - crossing.x) < 1e-6);
+    expect(grid).toHaveLength(1);
+    expect(grid[0]?.a.y).toBeCloseTo(crossing.y, 6);
+  });
+
   it("start at a crop outline's edge too", () => {
     const m = grids(CROP);
     m.ok({ type: "set_view_properties", viewId: "v", props: { cropPolygon: [{ x: -300, y: 5800 }, { x: 600, y: 5800 }, { x: 600, y: 6300 }, { x: -300, y: 6300 }] } });

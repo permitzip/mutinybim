@@ -24,6 +24,7 @@ import {
   frameForViewport,
   isKind,
   pointInView3d,
+  sceneToSvg,
   seenBodyPoints,
   type DrawingItem,
   type ModelState,
@@ -250,6 +251,22 @@ describe("dimensions read the model, not the paper", () => {
 });
 
 describe("printing with the view", () => {
+  test.each([true, false])("an opaque dimension prints above the note and its leader (dimension first: %s)", (first) => {
+    let m = lock(base());
+    const mid = onTrunk(m, { x: 0.5, y: 0.5, z: 0.5 });
+    const note = { ...NOTE({ x: mid.x - 960, y: mid.y + 600 }, onTrunk(m, { x: 0.25, y: 0.5, z: 1 })), mask: true };
+    const dim = DIM(m, { mask: true });
+    m = commit(commit(m, first ? dim : note), first ? note : dim);
+    const { scene, leaders } = printed(placed(m, 48));
+    expect(leaders.length).toBeGreaterThan(0);
+    const number = scene.primitives.findIndex((p) => p.kind === "text" && p.noteId === "d-1" && p.mask);
+    expect(number).toBeGreaterThan(scene.primitives.indexOf(leaders[0]!));
+    const svg = sceneToSvg(scene);
+    const block = svg.indexOf('data-note-id="n-1"');
+    expect(block).toBeGreaterThan(-1);
+    expect(svg.indexOf(`>40'-0&quot;<`)).toBeGreaterThan(block);
+  });
+
   test("the annotation prints wherever the view is placed, black on white, and survives re-placing at another scale", () => {
     let m = placed(annotated(), 48);
     const at48 = printed(m);
