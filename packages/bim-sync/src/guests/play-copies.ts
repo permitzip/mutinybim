@@ -144,6 +144,8 @@ export class PlayCopies {
   async current(): Promise<{ readonly pieces: readonly string[]; readonly since: readonly string[] }> {
     for (;;) {
       const copy = await this.made();
+      // Even a cached read yields. The link could have closed or restarted before packing began.
+      if (copy !== this.copy) continue;
       const packed: Packed = (this.packed ??= { pieces: piecesOf(copy, () => this.packed === packed), since: [] });
       const pieces = await packed.pieces.catch((err: unknown) => {
         if (this.packed !== packed) return null;

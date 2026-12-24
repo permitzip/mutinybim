@@ -467,6 +467,23 @@ test("a link that closes while the building is being made leaves nothing behind,
   quiet.mockRestore();
 });
 
+test("closing after a cached read cannot pack the old building for a reopened link", async () => {
+  const { host } = await start(false);
+  let model = await host.main.store.head();
+  const copies = new PlayCopies({ head: () => Promise.resolve(model), changed: () => {}, replaced: () => {} });
+  await copies.open(null);
+  const pending = copies.current();
+  copies.close();
+  await expect(pending).rejects.toBeInstanceOf(GuestsClosed);
+
+  model = { ...model, revision: (model.revision + 1) as ModelState["revision"] };
+  await copies.open(null);
+  const { pieces } = await copies.current();
+  expect(pieces.length).toBeGreaterThan(0);
+  for (const text of pieces) expect(JSON.parse(text)).toMatchObject({ revision: model.revision });
+  copies.close();
+});
+
 test("edits while the copy is being packed, and one that can't be followed, still leave a guest with the building as it is", async () => {
   const { host } = await start();
   const read = await host.main.store.head();
