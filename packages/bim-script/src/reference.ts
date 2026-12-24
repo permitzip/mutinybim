@@ -1751,7 +1751,7 @@ export interface UnitAirStatesSummary {
 /** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
 export interface HvacRatings {
   readonly heating: "heat_pump" | "electric_resistance" | "gas" | "hot_water" | "none";
-  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
+  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number; readonly heatingOutdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
   readonly economizer?: boolean; readonly economizerHighLimitF?: number; readonly economizerHighLimitBtuLb?: number;
 }
@@ -6959,6 +6959,7 @@ export interface VentilationMultiZoneResult {
   readonly occupantDiversity: { readonly value: number; readonly stored: number; readonly reason: string; readonly used: boolean } | null;
   readonly supplyCases: { readonly cooling: VentilationSupplyCase; readonly heating: VentilationSupplyCase; readonly governing: "cooling" | "heating" } | null;
   readonly unitComparison: string;
+  readonly heatingOutdoorAir: { readonly outdoorAirCfm: number; readonly requiredCfm: number | null; readonly comparison: string; readonly marginCfm: number | null } | null;
   readonly zoningNotes: readonly string[];
   readonly conflicts: readonly string[];
   readonly recirculation: VentilationRecirculationCheck | null;
@@ -8416,6 +8417,13 @@ export interface HvacEquipmentRow {
   readonly terminals?: readonly { readonly zoneName: string; readonly object: string; readonly name: string; readonly airflow: HvacSizingRow }[];
   /** Supply airflow the model states for a zone on its air loop, m³/s, by zone name. */
   readonly zoneSupplyM3PerS?: Readonly<Record<string, number>>;
+  /**
+   * The room that runs a unit serving several. In order: the thermostat or room temperature sensor linked to it
+   * (\`controls.link\`, directly or through a shared panel); the only unlinked thermostat in its rooms, or with no
+   * thermostat the only unlinked sensor; the largest design cooling load; the largest floor area. Linked sensors in
+   * several rooms: load, then area, choose among those rooms. A thermostat linked only to other equipment never counts.
+   * \`controlZoneDetail\` says what decided.
+   */
   readonly controlZone?: string; readonly controlZoneBasis?: "thermostat" | "largest_design_cooling_load" | "largest_floor_area" | "only_zone"; readonly controlZoneDetail?: string;
   readonly heating?: { readonly type: HvacRatings["heating"]; readonly from: string };
   readonly sizing?: { readonly coolingCapacity?: HvacSizingRow; readonly heatingCapacity?: HvacSizingRow; readonly airflow: HvacSizingRow; readonly coolingEfficiency?: HvacSizingRow; readonly heatingEfficiency?: HvacSizingRow };

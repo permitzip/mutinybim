@@ -238,6 +238,11 @@ export const PROTOCOL_FEATURES = {
    * second, so a client sends an older server only what its form can say.
    */
   walkUses: "presence:walk_uses",
+  /**
+   * The server lets one walker at a time drive a part, and passes on where it is (`WalkState.drive`). An older server
+   * would drop where it is and let two people drive, so a client sends it nothing of driving.
+   */
+  walkDrive: "presence:walk_drive",
   /** A part type may say what else it does while people walk (`behaviors`: driven, worn, an add-on's). An older peer would drop the field on its next write, so writers refuse first. A new kind needs no new feature. Advertised by both peers. */
   partsBehaviors: PARTS_BEHAVIORS_FEATURE,
   /** `connect_into`: open ends joined into a run in one action (lane K15); advertised by both peers since K15 built it. */
@@ -538,6 +543,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions,
   PROTOCOL_FEATURES.partsInteractions2,
   PROTOCOL_FEATURES.walkUses,
+  PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.partsConnectorRole,
   PROTOCOL_FEATURES.partsConnectorDispositions,
@@ -675,6 +681,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions,
   PROTOCOL_FEATURES.partsInteractions2,
   PROTOCOL_FEATURES.walkUses,
+  PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.partsConnectorRole,
   PROTOCOL_FEATURES.partsConnectorDispositions,

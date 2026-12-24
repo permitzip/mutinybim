@@ -124,7 +124,7 @@ it("uses the part the walker faces before a door beside it, reaches for it, and 
   try {
     use.setTargets([{ ...fixture, open }]);
     use.step(.1);
-    expect(report).toHaveBeenLastCalledWith("Open · Panel door");
+    expect(report).toHaveBeenLastCalledWith("Open · Panel door", true);
     key();
     expect(open).not.toHaveBeenCalled();
     expect(reach).toHaveBeenCalledWith("press", prompt.at);

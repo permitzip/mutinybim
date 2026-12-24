@@ -1379,10 +1379,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return () => { unsub?.() }
   }, [viewer])
 
-  const [walkHint, setWalkHint] = useState('')
+  const [walkHint, setWalkHint] = useState({ text: '', usable: false })
   useEffect(() => {
     if (!gameWalking || !viewer) return
-    return viewer.startWalkUse(setWalkHint, actor.id)
+    return viewer.startWalkUse((text, usable) => setWalkHint({ text, usable }), actor.id)
   }, [viewer, gameWalking, actor.id])
 
   const course = live3dOpen && openView?.viewType === 'three_d' ? openView.props?.walkCourse : undefined
@@ -4804,7 +4804,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               submit={submitWithUndo}
             />
           )}
-          {viewer && model && crop3d.active && crop3d.box && crop3d.shown && !showDrawing && (
+          {viewer && model && crop3d.active && crop3d.box && crop3d.shown && !showDrawing && !gameWalking && (
             <CropBox3dOverlay
               viewer={viewer}
               model={model}
@@ -5529,9 +5529,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
               <div className="relative">
                 <div className="size-1.5 rounded-full border border-black/70 bg-white shadow" />
-                {walkHint && (
+                {walkHint.text && (
                   <div role="status" data-testid="walk-use-hint" className="absolute left-1/2 top-20 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow">
-                    <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd><span>{walkHint}</span>
+                    {walkHint.usable && <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd>}<span>{walkHint.text}</span>
                   </div>
                 )}
               </div>

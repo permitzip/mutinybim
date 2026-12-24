@@ -168,7 +168,7 @@ export function showcaseDrivablePartsSheet(): readonly Command[] {
       type: "create_text_note", itemId: "note-g444-drivable-parts", ownerId: sheetId, at: { x: 22, y: 20 }, width: 330, textSize: 3.2,
       paragraphs: [
         { runs: [{ text: "SYNTHETIC WAREHOUSE", bold: true }] },
-        { runs: [{ text: "Open the 3D view, start a walk, face TRUCK-1 and press E. W A S D drives it, Space brakes, R and F raise and lower the forks, T and G tilt the mast, and E gets off beside it. It stops at the racks, the loads and the edge of the floor. Driving never edits the model. Leaving the walk puts it back. Walk into LADDER-1 to climb to the deck, and off the open edge above it to climb down. Script your own with PartBuilder.drive." }] },
+        { runs: [{ text: "Open the 3D view, start a walk, face TRUCK-1 and press E. W A S D drives it, Space brakes, R and F raise and lower the forks, T and G tilt the mast, and E gets off beside it. It stops at the racks, the loads and the edge of the floor. One person drives it at a time, and others in the walk see it move with them in the seat. Driving never edits the model. Leaving the walk puts it back. Walk into LADDER-1 to climb to the deck, and off the open edge above it to climb down. Script your own with PartBuilder.drive." }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g444-walk", sheetId, viewId: walkId, center: { x: 98, y: 145 }, scale: 192 },

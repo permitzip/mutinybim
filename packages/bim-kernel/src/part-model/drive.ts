@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PARAM_NAME } from "../part-dim";
-import type { PartIssue } from "../parts";
+import type { PartIssue, PartTypeDefinition } from "../parts";
 import { DEFAULT_WALKER_BODY } from "../walk/body";
 import { FREE_WALK_PAIRS, type FreeWalkPair } from "../walk/keys";
 import { behaviorReader, type PartBehaviorRow, type PartBehaviorSubject } from "./behaviors";
@@ -167,6 +167,28 @@ export interface DriveState extends DrivePose {
   /** Along its heading. Negative is backward. */
   readonly speedMmPerSec: number;
 }
+/** The furthest anything is said to stand from where it was placed: 100 km. */
+const FAR_MM = 1e8;
+/** A pose as it arrives from someone else. */
+export const drivePoseSchema: z.ZodType<DrivePose> = z.object({
+  xMm: z.number().min(-FAR_MM).max(FAR_MM),
+  yMm: z.number().min(-FAR_MM).max(FAR_MM),
+  headingDeg: z.number().min(-360).max(360),
+});
+/** How high the floor is under its back and its front, millimetres from where it was placed. */
+export interface DriveFloor {
+  readonly backMm: number;
+  readonly frontMm: number;
+}
+/** The floor its driver has under it. Whoever hears of it draws it there and never looks for a floor of their own, which could be on another storey. */
+export const driveFloorSchema: z.ZodType<DriveFloor> = z.object({
+  backMm: z.number().min(-FAR_MM).max(FAR_MM),
+  frontMm: z.number().min(-FAR_MM).max(FAR_MM),
+});
+/** Where a drive's controls stand, by parameter, as it arrives from someone else. */
+export const driveControlValuesSchema: z.ZodType<Readonly<Record<string, number>>> = z
+  .record(z.string().regex(PARAM_NAME), z.number().finite())
+  .refine((values) => Object.keys(values).length <= MAX_DRIVE_CONTROLS, `at most ${MAX_DRIVE_CONTROLS} controls`);
 export const DRIVE_START: DriveState = Object.freeze({ xMm: 0, yMm: 0, headingDeg: 0, speedMmPerSec: 0 });
 
 /** What one step covered, which its two ends alone don't say: it can turn on the way, meet something, or take less time than the frame. */
@@ -256,6 +278,38 @@ export function travelDrive(drive: PartDrive, state: DriveState, input: DriveInp
     }
   }
   return { state: { xMm, yMm, headingDeg, speedMmPerSec: speed }, travel: { rolledMm, seconds: dt } };
+}
+
+/** The same way round, between -180 and 180. */
+export const driveHeading = (deg: number): number => deg - 360 * Math.round(deg / 360);
+
+/** Go `share` of the way to where someone else has it, turning the short way round. The last millimetre is made at once, so it comes to rest. */
+export function easeDrive(from: DrivePose, to: DrivePose, share: number): DriveState {
+  const turn = driveHeading(to.headingDeg - from.headingDeg);
+  const by = Math.hypot(to.xMm - from.xMm, to.yMm - from.yMm) < 1 && Math.abs(turn) < 0.05 ? 1 : one(share);
+  return {
+    xMm: from.xMm + (to.xMm - from.xMm) * by,
+    yMm: from.yMm + (to.yMm - from.yMm) * by,
+    headingDeg: driveHeading(from.headingDeg + turn * by),
+    speedMmPerSec: 0,
+  };
+}
+
+/** The smallest and largest value a control stops at. Null when its parameter has none. */
+export function driveControlLimits(definition: Pick<PartTypeDefinition, "instanceParams">, control: DriveControl): { readonly min: number; readonly max: number } | null {
+  const param = definition.instanceParams.find((p) => p.name === control.param);
+  return param?.min === undefined || param.max === undefined ? null : { min: param.min, max: param.max };
+}
+
+/** What someone else says the controls stand at, as far as this drive goes: its own controls, each within its limits. */
+export function readDriveControls(definition: Pick<PartTypeDefinition, "instanceParams">, drive: PartDrive, said: Readonly<Record<string, number>>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const control of drive.controls ?? []) {
+    const value = said[control.param];
+    const limits = driveControlLimits(definition, control);
+    if (value !== undefined && limits) out[control.param] = Math.min(limits.max, Math.max(limits.min, value));
+  }
+  return out;
 }
 
 /** Move a control's value while its key is held: `direction` 1 raises, -1 lowers, between the parameter's limits. */

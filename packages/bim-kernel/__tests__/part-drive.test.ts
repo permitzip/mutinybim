@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, DRIVE_START, driveControls, driveOf, DRIVER_EYE_MM, driverEyeMm, driveFollowers, driveSeat, GROUND_BODY, partPoser, MAX_DRIVE_CONTROLS, exampleFoldingLeaves, executeCommand, PARTS_BEHAVIORS_FEATURE, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, rolledMm, steeredBy, stepDrive, stepDriveControl, stepDriveFollowers, travelDrive, withUpgradePolicy, type DriveInput, type DrivePose, type DriveState, type ModelState, type PartDrive, type PartTypeDefinition } from "../src";
+import { DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, DRIVE_START, driveControls, driveControlValuesSchema, driveFollowers, driveOf, drivePoseSchema, DRIVER_EYE_MM, driverEyeMm, driveSeat, easeDrive, exampleFoldingLeaves, executeCommand, GROUND_BODY, MAX_DRIVE_CONTROLS, PartPlay, partPoser, PARTS_BEHAVIORS_FEATURE, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, readDriveControls, rolledMm, steeredBy, stepDrive, stepDriveControl, stepDriveFollowers, travelDrive, withUpgradePolicy, type DriveInput, type DrivePose, type DriveState, type ModelState, type PartDrive, type PartTypeDefinition } from "../src";
 
 const cart: PartDrive = {
   name: "Cart", seat: { x: 0, y: 0, z: 900 }, topSpeedMmPerSec: 4000, accelerationMmPerSec2: 2000, turnDegPerSec: 90,
@@ -176,6 +176,33 @@ describe("driving", () => {
     expect(play.valuesOf("cart").fold_q).toBe(0.4);
     expect(play.usedIds()).toEqual(["cart"]);
     expect(values).toEqual({ fold_q: 0 });
+  });
+});
+
+describe("a part someone else drives", () => {
+  it("goes a share of the way to where they have it, the short way round, and comes to rest there", () => {
+    const from: DriveState = { xMm: 0, yMm: 0, headingDeg: 170, speedMmPerSec: 0 };
+    const to = { xMm: 1000, yMm: -500, headingDeg: -170 };
+    const half = easeDrive(from, to, 0.5);
+    expect(half).toMatchObject({ xMm: 500, yMm: -250 });
+    expect(Math.abs(half.headingDeg)).toBeCloseTo(180);
+    let at = from;
+    for (let i = 0; i < 100; i++) at = easeDrive(at, to, 0.25);
+    expect(at).toEqual({ ...to, speedMmPerSec: 0 });
+  });
+
+  it("takes only its own controls, within their limits", () => {
+    const def = driven(cart);
+    const limit = def.instanceParams.find((p) => p.name === "fold_q")?.max;
+    expect(readDriveControls(def, cart, { fold_q: 1e9, width: 5 })).toEqual({ fold_q: limit });
+    expect(readDriveControls(def, cart, {})).toEqual({});
+  });
+
+  it("reads a pose and controls from outside only within bounds", () => {
+    expect(drivePoseSchema.safeParse({ xMm: 1, yMm: 2, headingDeg: 3 }).success).toBe(true);
+    for (const bad of [{ xMm: Infinity }, { yMm: 1e9 }, { headingDeg: 720 }, { xMm: "1" }]) expect(drivePoseSchema.safeParse({ xMm: 1, yMm: 2, headingDeg: 3, ...bad }).success).toBe(false);
+    expect(driveControlValuesSchema.safeParse(Object.fromEntries(Array.from({ length: MAX_DRIVE_CONTROLS + 1 }, (_, i) => [`c${i}`, 1]))).success).toBe(false);
+    expect(driveControlValuesSchema.safeParse({ "not a name": 1 }).success).toBe(false);
   });
 });
 
