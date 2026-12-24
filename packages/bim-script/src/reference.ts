@@ -8663,6 +8663,96 @@ export interface RenderingLibraryEntryOptions {
   /** "personal" (default) or "community" (a proposal a maintainer reviews; needs author and Apache-2.0). */
   readonly scope?: "personal" | "community"; readonly author?: string; readonly license?: string; readonly tags?: readonly string[];
 }
+export type ChartMark = "line" | "step" | "bar" | "area" | "band" | "scatter";
+export type ChartAggregate = "sum" | "mean" | "min" | "max" | "count";
+/** Ends and step are in \`unit\` (a unit code such as "MBH", "degF" or "ft2"); without one the axis reads in the model's own units. */
+export interface ChartAxisDefinition { readonly label?: string; readonly scale?: "linear" | "log" | "category" | "time"; readonly min?: number; readonly max?: number; readonly step?: number; readonly unit?: string }
+export interface ChartStyle { readonly pen?: "thin" | "medium" | "wide" | "heavy"; readonly dash?: "solid" | "dashed" | "dotted" | "dash_dot" | "long_dash"; readonly symbol?: "circle" | "square" | "diamond" | "triangle" | "cross" | "plus"; readonly grey?: number; readonly color?: string }
+/** Where a chart's rows come from: \`charts.schedule(...)\`, \`charts.table(...)\`, or an add-on's source by id (\`charts.sources\` lists them). */
+export interface ChartDataSpec {
+  readonly source: string;
+  readonly params?: Readonly<Record<string, unknown>>;
+}
+
+export interface ChartTableSpec {
+  /** Numbers under a column with a \`unit\` are in that unit ("MBH", "degF", "h"). */
+  readonly columns: readonly { readonly id: string; readonly label: string; readonly unit?: string }[];
+  readonly rows: readonly (readonly (string | number | null)[])[];
+}
+
+export interface ChartLayerSpec {
+  readonly mark: ChartMark;
+  /** Channel to column id: \`x\`, \`y\`, \`yTo\` (a band's other edge), \`series\` (one line or bar per value), \`label\`, or what the space takes. */
+  readonly fields: Readonly<Record<string, string>>;
+  /** Which of \`sources\` it draws. Leave out with \`data\`. */
+  readonly source?: string;
+  /** How rows that share a place become one value. Without it they are refused. */
+  readonly aggregate?: ChartAggregate;
+  readonly stacked?: boolean;
+  /** \`rows\` joins points as the source lists them; \`x\` from left to right. */
+  readonly order?: "x" | "rows";
+  readonly label?: string;
+  readonly style?: ChartStyle;
+}
+
+export interface ChartReferenceSpec {
+  readonly axis: "x" | "y";
+  /** A number in \`unit\`, or a value read from a source's column. */
+  readonly at: { readonly value: number; readonly unit?: string } | { readonly source?: string; readonly field: string; readonly aggregate: ChartAggregate };
+  readonly label?: string;
+  readonly style?: ChartStyle;
+}
+
+export interface ChartSpec {
+  readonly id?: string;
+  /** The view's name; it prints as the drawing title under the chart. */
+  readonly name: string;
+  /** One source for every layer. Give \`sources\` instead when layers read different ones. */
+  readonly data?: ChartDataSpec;
+  readonly sources?: Readonly<Record<string, ChartDataSpec>>;
+  readonly layers: readonly ChartLayerSpec[];
+  /** Ends and step are in the axis's \`unit\`. */
+  readonly x?: ChartAxisDefinition;
+  readonly y?: ChartAxisDefinition;
+  readonly references?: readonly ChartReferenceSpec[];
+  /** The axis system (default \`xy\`); \`charts.spaces\` lists the add-ons' own. */
+  readonly space?: string;
+  readonly spaceOptions?: Readonly<Record<string, unknown>>;
+  /** Heading printed inside the chart. */
+  readonly title?: string;
+  readonly note?: string;
+  readonly legend?: "auto" | "none";
+  /** Size on paper, default 200 mm by 130 mm. */
+  readonly width?: Measure;
+  readonly height?: Measure;
+}
+
+/** One axis as it prints. */
+export interface ChartAxisValues {
+  readonly label: string;
+  /** Unit code the values below are in; absent for text and plain numbers. */
+  readonly unit?: string;
+  readonly min: number;
+  readonly max: number;
+  readonly categories?: readonly string[];
+}
+
+export interface ChartValues {
+  readonly x: ChartAxisValues;
+  readonly y: ChartAxisValues;
+  /** Each series' points in the axes' units (a category is its place in \`categories\`). Null: the line breaks there. */
+  readonly series: readonly {
+    readonly layer: string;
+    readonly label: string;
+    readonly mark: ChartMark;
+    readonly points: readonly ({ readonly x: number; readonly y: number; readonly from?: number; readonly label?: string; readonly elementId?: string } | null)[];
+  }[];
+  readonly references: readonly { readonly axis: "x" | "y"; readonly at: number; readonly label?: string }[];
+  /** What prints about the data ("TYPED VALUES", "OUT OF DATE: ..."). Empty: live from the model. */
+  readonly statuses: readonly string[];
+  /** Everything else printed under the chart, what was left off included. */
+  readonly notes: readonly string[];
+}
 /** A point in model mm (x east, y north, z above project zero). */
 export interface SightlinePoint { readonly x: number; readonly y: number; readonly z: number }
 export type SightlineVerdict = "hidden" | "partly_visible" | "visible";

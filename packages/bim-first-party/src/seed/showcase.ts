@@ -251,6 +251,7 @@ import { showcaseUnitSchematicSheet, showcaseUnitSchematicView, UNIT_SCHEMATIC_U
 import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
 import { showcaseReturnPlenum, showcaseReturnPlenumSheet } from "./showcase-return-plenum";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
+import { showcaseLiveCharts } from "./showcase-live-charts";
 import { AIRFLOW_GROUP, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import {
   DUCT_PRESSURE_GROUP,
@@ -8452,6 +8453,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseProFormaSheet(m));
   // G-075: a cover sheet with a raster logo, a title block panel picture and solid black and grey fills.
   m = runCmds(m, showcaseSheetImagesSheet());
+  // G-032: charts as views: two follow the Room Schedule, one is typed and says so.
+  m = runCmds(m, showcaseLiveCharts());
   // E-106: a panel's tag kept off its working space's name, and the campus girders compared across mechanical and framing plans.
   m = runCmds(m, showcaseDisciplineLabelsRoom());
   m = runCmds(m, showcaseDisciplineLabelsSheet(m));

@@ -62,6 +62,7 @@ const FOUNDATION_GRID = `    const g1 = building.grid(ctx, { level: "L1", label:
     const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
     const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });`;
 
+const chartLayout = (body: string, reads?: string) => layout(body, reads).replace(KIT, 'import { charts, defineScript } from "@permitzip/bim-script";');
 const pullLayout = (body: string, reads: string) => layout(body, reads).replace(KIT, 'import { defineScript, pullRequests } from "@permitzip/bim-script";');
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
@@ -5908,6 +5909,56 @@ export default defineScript({
     topics: ["undo", "revert", "roll back", "rollback", "take back", "restore", "original ids", "history", "revision"],
   },
   {
+    name: "charts.create",
+    summary: "Adds a graph as a view that redraws when what it reads changes, on screen, in the PDF and in renders; returns the view id, to put on a sheet with documents.place. Give it `data` (or several named `sources`), and layers that say which column goes on `x`, `y` and `series`. Marks: line, step, bar, area, band, scatter. Bars lie down when `y` is the text column. Scales: linear, log, category, time (hours). `references` draw a set value or one read from a column across the chart. Rows that share a place need `aggregate`. A chart that can't be drawn is refused in words. Never draw a graph with lines or detail items: they don't follow the model.",
+    signature: "create(ctx: ScriptContext, spec: ChartSpec): string",
+    example: kitExampleSource("live-charts"),
+    searchPhrases: ["make a chart", "add a graph to a sheet", "bar chart from a schedule", "plot a load profile", "draw a line graph"],
+    topics: ["chart", "graph", "plot", "bar chart", "stacked bar", "line chart", "scatter", "area chart", "log scale", "reference line", "load profile", "histogram", "sheet", "live chart"],
+  },
+  {
+    name: "charts.schedule",
+    summary: "The rows of a list schedule as a chart's data, live. Give the schedule view's id; the fields of a layer are the schedule's column ids.",
+    signature: "schedule(viewId: string): ChartDataSpec",
+    example: kitExampleSource("live-charts"),
+    topics: ["chart", "chart data", "schedule chart", "graph a schedule"],
+  },
+  {
+    name: "charts.table",
+    summary: "A small table typed into a chart (24 columns, 2,000 rows), for numbers the model doesn't hold. The chart prints TYPED VALUES. When the model has the numbers, chart a schedule instead.",
+    signature: "table(spec: ChartTableSpec): ChartDataSpec",
+    example: kitExampleSource("live-charts"),
+    topics: ["chart", "chart data", "typed table", "pasted table", "manual values"],
+  },
+  {
+    name: "charts.values",
+    summary: "What a chart prints, as numbers: each axis with its label, unit and ends, every series' points in those units, reference values, the words about its data (TYPED VALUES, OUT OF DATE) and the notes under it. Give the chart's view id or name. Read-only; declare the kinds it reads.",
+    signature: "values(ctx: ScriptContext, chart: string): ChartValues",
+    example: kitExampleSource("live-charts"),
+    topics: ["chart", "read a chart", "chart values", "check a chart"],
+  },
+  {
+    name: "charts.update",
+    summary: "Replaces what a chart shows (data, layers, axes, references), keeping its view, name, size and place on the sheet. Rename the view with documents.setView.",
+    signature: 'update(ctx: ScriptContext, chart: string, spec: Omit<ChartSpec, "id" | "name">): void',
+    example: chartLayout(`    const [chart] = ctx.model.ofKind("view").filter((v) => v.viewType === "chart");\n    if (!chart) throw new Error("No chart in this model.");\n    charts.update(ctx, chart.id, { data: charts.table({ columns: [{ id: "size", label: "Size" }, { id: "count", label: "Count" }], rows: [["6 in", 12], ["8 in", 5]] }), layers: [{ mark: "bar", fields: { x: "size", y: "count" } }] });`, "{ kinds: [\"view\"] }"),
+    topics: ["chart", "edit a chart", "change a graph"],
+  },
+  {
+    name: "charts.sources",
+    summary: "Every kind of data a chart can read in this model, add-ons' included, with what there is to pick from each. A choice's `params` go in `data: { source: id, params }`.",
+    signature: "sources(ctx: ScriptContext): readonly { readonly id: string; readonly label: string; readonly choices: readonly { readonly label: string; readonly group?: string; readonly params: Readonly<Record<string, unknown>> }[] }[]",
+    example: chartLayout(`    ctx.report("Chart data", charts.sources(ctx).map((s) => ({ id: s.id, label: s.label, choices: s.choices.length })));`, "{ kinds: [\"view\"] }"),
+    topics: ["chart", "chart data", "chart sources", "what can I chart"],
+  },
+  {
+    name: "charts.spaces",
+    summary: "The axis systems a chart can use in this model (`xy`, and any an add-on brings), with the sets of fields that place a point on each.",
+    signature: "spaces(ctx: ScriptContext): readonly { readonly id: string; readonly label: string; readonly fields: readonly (readonly string[])[] }[]",
+    example: chartLayout(`    ctx.report("Chart axes", charts.spaces(ctx));`),
+    topics: ["chart", "chart axes", "coordinate system", "axis"],
+  },
+  {
     name: "sightlines.visibility",
     summary: "Line of sight from one eye to target elements: is rooftop equipment or an exhaust discharge hidden behind a parapet or screen from where people stand? The eye stands 5'-6\" above the ground (a length, or a level's elevation; default 0) unless eyeHeight or z is given. Targets by element id, part mark, part category or kind, or system. Samples the eye-facing sides of each target box in the completed active phase. Small gaps can fall between samples. Check unmeasured ids before using a result. Glazed walls, glass and openings are see-through; trees and other buildings block. Per target: hidden / partly_visible / visible, the visible fraction, the blocking ids, and the critical sightline: from the eye to the target's top at its near edge, the screen the lowest clear line grazes, and the clearance (positive: screened by that much; negative: exposed). Reads the whole model: declare reads: { all: true }. Read-only.",
     signature: "visibility(ctx: ScriptContext, spec: SightlineVisibilitySpec): SightlineVisibilityResult",
@@ -7322,6 +7373,20 @@ const authoredRecipes = defineRecipes([
     uses: ["building.pathOfTravel", "building.furniture", "documents.planView", "drafting.chain", "documents.sheet", "documents.place"],
     topics: ["path of travel", "egress", "travel distance", "accessible route", "aisle", "occupied seating", "restaurant", "circulation", "exit", "clear width"],
     example: kitExampleSource("path-of-travel"),
+  },
+  {
+    name: "A chart on a sheet",
+    task: "chart",
+    summary: "A graph drawn from the model that redraws when its rows change.",
+    steps: [
+      "Make or find the schedule that lists the numbers (documents.schedule).",
+      "charts.create with data: charts.schedule(id), and a layer naming the columns for x, y and series. Rows that share a place need an aggregate.",
+      "documents.place it on a sheet, then read what it prints with charts.values.",
+      "Numbers the model doesn't hold go in charts.table; the chart then prints TYPED VALUES.",
+    ],
+    uses: ["documents.schedule", "charts.create", "charts.schedule", "charts.table", "charts.values", "documents.sheet", "documents.place"],
+    topics: ["chart", "graph", "plot", "bar chart", "line chart", "load profile"],
+    example: kitExampleSource("live-charts"),
   },
   {
     name: "Line-of-sight study",

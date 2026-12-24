@@ -206,6 +206,7 @@ export * from "./annotation/callouts";
 export * from "./annotation/grid-heads";
 export * from "./drawing/polygon-clip";
 export * from "./annotation/figures";
+export * from "./charts";
 export * from "./organization/typicals";
 export * from "./propose";
 export * from "./commands/architecture";

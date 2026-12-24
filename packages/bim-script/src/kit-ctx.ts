@@ -24,6 +24,7 @@ import { routes } from "./kit-routes";
 import { schedule } from "./kit-schedule";
 import { sequence } from "./kit-sequence";
 import { sightlines } from "./kit-sightlines";
+import { charts } from "./kit-charts";
 import { thermal } from "./kit-thermal";
 import { KIT_ENTRIES } from "./reference";
 import { mayBeScriptContext } from "./working";
@@ -49,6 +50,7 @@ export const KIT_NAMESPACES: Readonly<Record<string, object>> = {
   building,
   equipment,
   documents,
+  charts,
   markups,
   drafting,
   checks,

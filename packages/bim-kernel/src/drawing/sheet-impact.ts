@@ -26,6 +26,7 @@ import { detailItemBounds } from "../annotation/detailing";
 import { markupBounds } from "../annotation/markups";
 import { pieceCharX, type GlyphPiece, type LaidOutLine, type UnderlineBar } from "../annotation/text-layout";
 import { textBlockFor, type TextBlock } from "../annotation/text-note";
+import { chartViewPrimitives } from "../charts/view";
 import { documentIndex } from "../commands/views";
 import { disciplineCovers } from "../disciplines/registry";
 import type { DrawingItem } from "../documents";
@@ -1091,6 +1092,13 @@ function scheduleViewportDiff(
   }
 }
 
+/** Whether one chart, as it is defined now, draws differently on the two models. */
+function chartViewportDiff(beforeModel: ModelState, afterModel: ModelState, view: ViewElement, box: SheetPaperRect): boolean {
+  const size = { x: box.max.x - box.min.x, y: box.max.y - box.min.y };
+  const drawn = (model: ModelState) => chartViewPrimitives(model, view, box.min, size);
+  return diffPrimitiveLists(drawn(beforeModel), drawn(afterModel)).changed;
+}
+
 /** Checks computed diagram viewports (one-line, risers, schematics, lighting controls) via `buildViewScene`. */
 function computedViewportDiff(beforeModel: ModelState, afterModel: ModelState, view: ViewElement): boolean {
   const props = view.props as { diagram?: unknown } | undefined;
@@ -1344,6 +1352,16 @@ export function findImpactedSheets(
               viewportId: viewport.id,
             });
           }
+        }
+        continue;
+      }
+
+      if (view.viewType === "chart") {
+        if (beforeSheet && afterSheet && chartViewportDiff(beforeModel, afterModel, view, vpBox)) {
+          recordHit(view.id);
+          for (const id of baseChangedIds) matchedDirectIds.add(id);
+          addReason(`Chart "${view.name}" updated`);
+          highlights.push({ elementId: baseChangedIds[0] ?? view.id, status: "modified", label: view.name, min: vpBox.min, max: vpBox.max, viewportId: viewport.id });
         }
         continue;
       }
