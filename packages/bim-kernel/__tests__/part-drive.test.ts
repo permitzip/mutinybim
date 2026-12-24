@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, DRIVE_START, driveControls, driveOf, DRIVER_EYE_MM, driverEyeMm, driveFollowers, driveSeat, GROUND_BODY, partPoser, MAX_DRIVE_CONTROLS, exampleFoldingLeaves, executeCommand, PARTS_BEHAVIORS_FEATURE, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, steeredBy, stepDrive, stepDriveControl, stepDriveFollowers, withUpgradePolicy, type DriveInput, type DrivePose, type DriveState, type ModelState, type PartDrive, type PartTypeDefinition } from "../src";
+import { DEFAULT_SETTINGS, DEFAULT_WALKER_BODY, DRIVE_START, driveControls, driveOf, DRIVER_EYE_MM, driverEyeMm, driveFollowers, driveSeat, GROUND_BODY, partPoser, MAX_DRIVE_CONTROLS, exampleFoldingLeaves, executeCommand, PARTS_BEHAVIORS_FEATURE, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, rolledMm, steeredBy, stepDrive, stepDriveControl, stepDriveFollowers, travelDrive, withUpgradePolicy, type DriveInput, type DrivePose, type DriveState, type ModelState, type PartDrive, type PartTypeDefinition } from "../src";
 
 const cart: PartDrive = {
   name: "Cart", seat: { x: 0, y: 0, z: 900 }, topSpeedMmPerSec: 4000, accelerationMmPerSec2: 2000, turnDegPerSec: 90,
@@ -200,17 +200,16 @@ describe("what a drive sets as it goes", () => {
     let mine: Record<string, number> = { rolled: 0, steer: 0, ...start };
     let theirs = mine;
     for (let i = 0; i < Math.round(seconds * 60); i++) {
-      const next = stepDrive(rolling, state, input, 1 / 60, anywhere);
-      const move = { from: state, to: next, seconds: 1 / 60 };
-      mine = { ...mine, ...stepDriveFollowers(rolling, followers as NonNullable<typeof followers>, mine, { ...move, steer: input.steer }) };
-      theirs = { ...theirs, ...stepDriveFollowers(rolling, followers as NonNullable<typeof followers>, theirs, move) };
+      const { state: next, travel } = travelDrive(rolling, state, input, 1 / 60, anywhere);
+      mine = { ...mine, ...stepDriveFollowers(rolling, followers as NonNullable<typeof followers>, mine, { ...travel, steer: input.steer }) };
+      theirs = { ...theirs, ...stepDriveFollowers(rolling, followers as NonNullable<typeof followers>, theirs, { from: state, to: next, seconds: 1 / 60 }) };
       state = next;
     }
     return { state, mine, theirs };
   }
 
   it("rolls by the ground covered, forward and back, and never past its limits", () => {
-    const roll = (now: number, from: DrivePose, to: DrivePose) => stepDriveFollowers(rolling, followers, { rolled: now }, { from, to, seconds: 0.1, steer: 0 })?.rolled;
+    const roll = (now: number, from: DrivePose, to: DrivePose) => stepDriveFollowers(rolling, followers, { rolled: now }, { from, to, seconds: 0.1 })?.rolled;
     expect(roll(0, at(0), at(250))).toBe(250);
     expect(roll(100, at(0), at(-250))).toBe(850);
     expect(roll(900, at(0), at(5250))).toBeCloseTo(150);
@@ -236,16 +235,47 @@ describe("what a drive sets as it goes", () => {
     // Turned while it stands, which only the driver can see.
     expect(ride({ throttle: 0, steer: 1 }, 1)).toMatchObject({ mine: { steer: left, rolled: 0 }, theirs: { steer: 0, rolled: 0 } });
     // Off it, with nothing moving: straight in a moment, and then nothing more to draw.
-    const still = { from: turning.state, to: turning.state, seconds: 0.5, steer: 0 };
+    const still = { rolledMm: 0, seconds: 0.5, steer: 0 };
     expect(stepDriveFollowers(rolling, followers, turning.mine, still)).toEqual({ steer: 0 });
     expect(stepDriveFollowers(rolling, followers, { ...turning.mine, steer: 0 }, still)).toBeNull();
   });
 
   it.each([["forward to the left", 1, 1], ["forward to the right", 1, -1], ["back to the left", -1, 1], ["back to the right", -1, -1]])("shows whoever watches the same, going %s", (_way, throttle, steer) => {
     const { mine, theirs } = ride({ throttle, steer }, 2);
-    expect(theirs.rolled).toBe(mine.rolled);
+    // Within half a millimetre after two seconds: theirs is worked out from where the cart was.
+    expect(theirs.rolled).toBeCloseTo(mine.rolled ?? NaN, 0);
     expect(theirs.steer).toBeCloseTo(mine.steer ?? NaN, 6);
     expect(Math.sign(theirs.steer ?? 0)).toBe(steer);
+  });
+
+  it.each([["coarse", 0.1], ["fine", 1 / 60], ["very slow", 0.5]])("rolls by exactly the ground covered in %s frames, turning as hard as a drive can", (_how, frame) => {
+    // At its top speed, on a tight circle: straight lines between frames would lose 65 mm in every 4 m.
+    const spinning: PartDrive = { ...rolling, turnDegPerSec: 360 };
+    let state: DriveState = { ...DRIVE_START, speedMmPerSec: 4000 };
+    let [covered, seen, time] = [0, 0, 0];
+    for (let i = 0; i < 12; i++) {
+      const { state: next, travel } = travelDrive(spinning, state, { throttle: 1, steer: 1 }, frame, anywhere);
+      covered += travel.rolledMm;
+      time += travel.seconds;
+      seen += rolledMm(state, next);
+      state = next;
+    }
+    // A frame moves it for a tenth of a second at most.
+    expect(time).toBeCloseTo(12 * Math.min(frame, 0.1));
+    expect(covered).toBeCloseTo(4000 * time);
+    // Someone watching has only the two ends of each frame: near enough.
+    expect(Math.abs(seen / covered - 1)).toBeLessThan(0.002);
+  });
+
+  it("rolls only as far as it got when something stops it part of the way", () => {
+    const from: DriveState = { ...DRIVE_START, speedMmPerSec: 4000 };
+    const blocked = travelDrive(rolling, from, { throttle: 1, steer: 0 }, 0.1, ({ xMm }) => xMm <= 250);
+    expect(blocked.state).toMatchObject({ xMm: 200, speedMmPerSec: 0 });
+    expect(blocked.travel.rolledMm).toBe(200);
+    // Turning on into a wall, the wheels still turn by what it covered.
+    const turning = travelDrive(rolling, from, { throttle: 1, steer: 1 }, 0.1, ({ xMm }) => xMm <= 250);
+    expect(turning.travel.rolledMm).toBeCloseTo(200);
+    expect(stepDriveFollowers(rolling, followers, { rolled: 0 }, { ...turning.travel, steer: 1 })?.rolled).toBeCloseTo(200);
   });
 
   it("sets nothing for a drive that names neither, and reads tracks turning on the spot", () => {

@@ -169,6 +169,14 @@ export interface DriveState extends DrivePose {
 }
 export const DRIVE_START: DriveState = Object.freeze({ xMm: 0, yMm: 0, headingDeg: 0, speedMmPerSec: 0 });
 
+/** What one step covered, which its two ends alone don't say: it can turn on the way, meet something, or take less time than the frame. */
+export interface DriveTravel {
+  /** Ground its wheels rolled over, millimetres. Backward is negative. */
+  readonly rolledMm: number;
+  /** The time it moved for. A very slow frame counts for less than it took. */
+  readonly seconds: number;
+}
+
 export interface DriveInput {
   /** 1 forward, -1 back. */
   readonly throttle: number;
@@ -203,7 +211,12 @@ export function steerGrip({ turnsInPlace, topSpeedMmPerSec }: PartDrive, speedMm
  * Pure, so a viewer, a test and a game script drive alike.
  */
 export function stepDrive(drive: PartDrive, state: DriveState, input: DriveInput, seconds: number, fits: (pose: DrivePose) => boolean): DriveState {
-  if (!(seconds > 0)) return state;
+  return travelDrive(drive, state, input, seconds, fits).state;
+}
+
+/** `stepDrive`, with what the step covered: wheels turn by that (drive-follow.ts). */
+export function travelDrive(drive: PartDrive, state: DriveState, input: DriveInput, seconds: number, fits: (pose: DrivePose) => boolean): { readonly state: DriveState; readonly travel: DriveTravel } {
+  if (!(seconds > 0)) return { state, travel: { rolledMm: 0, seconds: 0 } };
   const elapsed = Math.min(seconds, MAX_STEP_SECONDS);
   const throttle = one(input.throttle);
   const top = drive.topSpeedMmPerSec;
@@ -222,7 +235,8 @@ export function stepDrive(drive: PartDrive, state: DriveState, input: DriveInput
   const turn = one(input.steer) * drive.turnDegPerSec * steerGrip(drive, speed) * dt;
   const tests = Math.min(MAX_TESTS, Math.max(1, Math.ceil(Math.max((Math.abs(speed) * dt) / TEST_MM, Math.abs(turn) / TEST_DEG))));
   let { xMm, yMm, headingDeg } = state;
-  if (speed === 0 && turn === 0) return was === 0 ? state : { xMm, yMm, headingDeg, speedMmPerSec: 0 };
+  if (speed === 0 && turn === 0) return { state: was === 0 ? state : { xMm, yMm, headingDeg, speedMmPerSec: 0 }, travel: { rolledMm: 0, seconds: dt } };
+  let rolledMm = 0;
   for (let i = 0; i < tests; i++) {
     const heading = headingDeg + turn / tests;
     const along = ((headingDeg + heading) / 2) * (Math.PI / 180);
@@ -231,15 +245,17 @@ export function stepDrive(drive: PartDrive, state: DriveState, input: DriveInput
     if (fits({ ...there, headingDeg: heading })) {
       ({ xMm, yMm } = there);
       headingDeg = heading;
+      rolledMm += ahead;
     } else if (turn !== 0 && ahead !== 0 && fits({ ...there, headingDeg })) {
       ({ xMm, yMm } = there);
+      rolledMm += ahead;
     } else {
       speed = 0;
       if (turn === 0 || !fits({ xMm, yMm, headingDeg: heading })) break;
       headingDeg = heading;
     }
   }
-  return { xMm, yMm, headingDeg, speedMmPerSec: speed };
+  return { state: { xMm, yMm, headingDeg, speedMmPerSec: speed }, travel: { rolledMm, seconds: dt } };
 }
 
 /** Move a control's value while its key is held: `direction` 1 raises, -1 lowers, between the parameter's limits. */

@@ -65,7 +65,7 @@ describe("PartBuilder.drive", () => {
     const followers = drive && driveFollowers(def, drive);
     expect(followers).toEqual({ rolled: { param: "rolled", min: 0, max: around, start: 0 }, steered: { param: "steer", min: -35, max: 35, start: 0 } });
     // A quarter of the way round brings the front of the wheel to the bottom.
-    const move = { from: { xMm: 0, yMm: 0, headingDeg: 0 }, to: { xMm: around / 4, yMm: 0, headingDeg: 0 }, seconds: 1, steer: 0 };
+    const move = { rolledMm: around / 4, seconds: 1, steer: 0 };
     const values = drive && followers ? stepDriveFollowers(drive, followers, {}, move) : null;
     const bodies = partPoser(def)?.(values ?? {});
     const front = drive && bodies ? driveSeat({ ...drive, seat: { x: 0, y: 750, z: 150 }, seatBody: "wheel" }, bodies) : null;

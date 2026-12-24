@@ -1,11 +1,12 @@
 import { paramValue, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
-import { steerGrip, type DrivePose, type PartDrive } from "./drive";
+import { steerGrip, type DrivePose, type DriveTravel, type PartDrive } from "./drive";
 
 /**
  * The parameters a drive sets by itself as the part goes along: how far it has
- * rolled and how far it is steered. Both come from where the part was and is,
- * so whoever watches it being driven sees them move without being told.
+ * rolled and how far it is steered. Its driver knows both exactly, from the
+ * step itself (`travelDrive`). Whoever watches works them out from where the
+ * part was and is, without being told: an estimate, close enough to look at.
  *
  * Like the rest of driving it is play: the values are for the walk to draw
  * with, never for the model.
@@ -48,13 +49,24 @@ const turnOf = (from: DrivePose, to: DrivePose) => {
   return deg - 360 * Math.round(deg / 360);
 };
 
-/** Ground covered along its heading, millimetres. Backward is negative, and a slide sideways or a turn on the spot is none. */
+/**
+ * Ground covered along its heading, millimetres, estimated from two poses as
+ * one even curve between them. Backward is negative, and a slide sideways or a
+ * turn on the spot is none. What happened between the two is not in it: a stop
+ * halfway, or a bend one way and back.
+ */
 export function rolledMm(from: DrivePose, to: DrivePose): number {
-  const along = (from.headingDeg + turnOf(from, to) / 2) * (Math.PI / 180);
-  return (to.xMm - from.xMm) * Math.cos(along) + (to.yMm - from.yMm) * Math.sin(along);
+  const half = (turnOf(from, to) / 2) * (Math.PI / 180);
+  const along = from.headingDeg * (Math.PI / 180) + half;
+  const straight = (to.xMm - from.xMm) * Math.cos(along) + (to.yMm - from.yMm) * Math.sin(along);
+  return half === 0 ? straight : (straight * half) / Math.sin(half);
 }
 
-/** The steering that made this move, 1 full left to -1 full right: `stepDrive` read backward. 0 for one that stood still. */
+/**
+ * The steering that made this move, 1 full left to -1 full right: `stepDrive`
+ * read backward. 0 for one that stood still. Estimated from two poses and the
+ * time between them, which the part may not have moved for all of.
+ */
 export function steeredBy(drive: PartDrive, from: DrivePose, to: DrivePose, seconds: number): number {
   if (!(seconds > 0)) return 0;
   const rolled = rolledMm(from, to);
@@ -63,21 +75,25 @@ export function steeredBy(drive: PartDrive, from: DrivePose, to: DrivePose, seco
   return within(turnOf(from, to) / (drive.turnDegPerSec * steerGrip(drive, rolling ? rolled / seconds : 0) * seconds), -1, 1);
 }
 
-export interface DriveMove {
+/** The driver's own: what the step covered, and what they hold, 1 left to -1 right, so it steers standing still. */
+export interface DriveOwnMove extends DriveTravel {
+  readonly steer: number;
+}
+/** What someone watching has: where it was, where it is, and the time between. The rest is estimated. */
+export interface DriveSeenMove {
   readonly from: DrivePose;
   readonly to: DrivePose;
   readonly seconds: number;
-  /** What the driver holds, 1 left to -1 right, so it steers standing still. Absent, for whoever watches: worked out from the move. */
-  readonly steer?: number;
 }
 
 /**
  * The followers' values after one move, from the part's values before it.
  * Null when none changed, so a part at rest asks for no drawing. A driver who
- * has let go or got off passes `steer: 0` until then.
+ * has let go or got off passes no distance and `steer: 0` until then.
  */
-export function stepDriveFollowers(drive: PartDrive, { rolled, steered }: DriveFollowers, values: Readonly<Record<string, ParamValue>>, { from, to, seconds, steer }: DriveMove): Record<string, number> | null {
+export function stepDriveFollowers(drive: PartDrive, { rolled, steered }: DriveFollowers, values: Readonly<Record<string, ParamValue>>, move: DriveOwnMove | DriveSeenMove): Record<string, number> | null {
   const next: Record<string, number> = {};
+  const { seconds } = move;
   const set = ({ param, start }: DriveFollower, step: (now: number) => number) => {
     const now = values[param] ?? start;
     const value = typeof now === "number" ? now : start;
@@ -85,12 +101,12 @@ export function stepDriveFollowers(drive: PartDrive, { rolled, steered }: DriveF
     if (then !== value) next[param] = then;
   };
   if (rolled) {
-    const by = rolledMm(from, to);
+    const by = "steer" in move ? move.rolledMm : rolledMm(move.from, move.to);
     const round = rolled.max - rolled.min;
     if (by !== 0) set(rolled, (now) => rolled.min + ((((now - rolled.min + by) % round) + round) % round));
   }
   if (steered && seconds > 0) {
-    const share = steer === undefined ? steeredBy(drive, from, to, seconds) : within(steer, -1, 1);
+    const share = "steer" in move ? within(move.steer, -1, 1) : steeredBy(drive, move.from, move.to, seconds);
     const goal = share > 0 ? share * steered.max : -share * steered.min;
     const most = (Math.max(steered.max, -steered.min) * seconds) / LOCK_SECONDS;
     set(steered, (now) => (Math.abs(goal - now) <= most ? goal : now + Math.sign(goal - now) * most));
