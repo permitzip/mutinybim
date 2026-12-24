@@ -180,6 +180,46 @@ describe("playing any usable", () => {
     expect(late.play.place({ element: "gate", use: "flap", value: 7 })).toBe(false);
   });
 
+  it("restores every use of one thing, and leaves the ones used here as they are", () => {
+    const param = (name: string) => ({ states: [{ name: "Off", values: { [name]: 0 } }, { name: "On", values: { [name]: 1 } }] });
+    const panel = { panel: [two({ id: "left", ...param("l") }), two({ id: "right", ...param("r") }), two({ id: "main", ...param("m") })] };
+    const here = played(panel).play;
+    for (const id of ["left", "right", "main"]) here.use("panel", id);
+    const late = played(panel).play;
+    late.use("panel", "main");
+    late.use("panel", "main");
+    expect(here.states().map((state) => late.place(state))).toEqual([true, true, false]);
+    late.step(1);
+    expect(late.valuesOf("panel")).toMatchObject({ l: 1, r: 1, m: 0 });
+  });
+
+  it("moves nothing twice for someone who already heard where a press left things, whichever they hear first", () => {
+    const yard = { button: [two({ id: "press", link: "yard", returnAfterSeconds: 0, seconds: 0 })], gate: [two({ trigger: "signal", hears: "yard", seconds: 0 })] };
+    const here = played(yard).play;
+    const settle = (play: typeof here) => { for (let i = 0; i < 3; i++) play.step(0.1); return play.valuesOf("gate").q ?? 0; };
+    const before = here.states();
+    here.use("button", "press");
+    const reached = here.reachedBy("button", "press");
+    expect(reached).toEqual([{ element: "gate", use: "flap", value: 1 }]);
+    const after = here.states();
+    expect(settle(here)).toBe(1);
+    for (const heardFirst of [before, after]) {
+      const late = played(yard);
+      for (const state of heardFirst) late.play.place(state);
+      late.play.use("button", "press", 1, "peer", reached);
+      expect(settle(late.play)).toBe(1);
+      late.play.use("button", "press", 1, "peer", reached);
+      expect(settle(late.play)).toBe(1);
+      expect(late.events.filter((e) => e.element === "gate")).toHaveLength(heardFirst === before ? 1 : 0);
+    }
+    // Shut again, then an account from before that arrives late.
+    here.use("button", "press");
+    const shut = played(yard).play;
+    shut.use("button", "press", 1, "peer", here.reachedBy("button", "press"));
+    expect(after.filter((s) => s.element === "gate").map((s) => shut.place(s))).toEqual([false]);
+    expect(settle(shut)).toBe(0);
+  });
+
   it("needs signals as well as states: two presses say open and shut, though the button ends where it began both times", () => {
     const { play } = played({ button: [two({ id: "press", link: "yard", returnAfterSeconds: 0, seconds: 0 })], gate: [two({ trigger: "signal", hears: "yard", seconds: 0 })] });
     const press = () => { play.use("button", "press"); for (let i = 0; i < 3; i++) play.step(0.1); };

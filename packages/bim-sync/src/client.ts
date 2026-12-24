@@ -193,7 +193,9 @@ const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access",
 function withoutNewWalkUses(activity: Presence["activity"]): Presence["activity"] {
   if (activity.kind !== "idle" || !activity.walk) return activity;
   const { states: _states, action, ...walk } = activity.walk;
-  return { ...activity, walk: action?.kind === undefined ? walk : { ...walk, action } };
+  if (action?.kind === undefined) return { ...activity, walk };
+  const { reached: _reached, ...said } = action;
+  return { ...activity, walk: { ...walk, action: said } };
 }
 
 /** Every answer that carries the requestId of the request it answers. */

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Solid } from "./native-geometry";
-import { asElementId, PartPlay, useFraction, usePrompt, type ElementId, type ParamValue, type Usable, WALK_LETTERS } from "@permitzip/bim-kernel";
+import { asElementId, PartPlay, useFraction, usePrompt, type ElementId, type ParamValue, type Usable, type UseState, WALK_LETTERS } from "@permitzip/bim-kernel";
 import { walkUseMessage, type WalkState } from "@permitzip/bim-sync";
 import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
@@ -38,7 +38,7 @@ export interface WalkParts {
   driving?(): string | null;
   /** They drove it off, so it is not where the model has it. */
   driven?(id: string): boolean;
-  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3): boolean;
+  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[]): boolean;
 }
 
 const REACH = 2.4;
@@ -197,7 +197,7 @@ export class WalkUse {
       const { prompt, state, local } = used;
       if (local) return true;
       this.hands.reach("press", prompt.at);
-      this.pending = walkUseMessage({ id: prompt.partId, use: prompt.interactionId, value: state, seq: ++this.sent }, !prompt.contributed);
+      this.pending = walkUseMessage({ id: prompt.partId, use: prompt.interactionId, value: state, seq: ++this.sent }, !prompt.contributed, this.reached(prompt.partId, prompt.interactionId));
       return true;
     }
     this.focus();
@@ -215,7 +215,7 @@ export class WalkUse {
     else this.hands.reach(walkMover(t.kind)?.reach ?? "press", motion?.door.handle?.(this.camera.position) ?? t.point);
     // The same thing again only once it has arrived.
     this.cooldown = use.level ? .65 : Math.min(.98, (use.delaySeconds ?? 0) + (use.seconds ?? 0) + .04);
-    this.pending = walkUseMessage({ id: t.id, use: use.id, value: this.play.valueOf(t.id, use), seq: ++this.sent }, false);
+    this.pending = walkUseMessage({ id: t.id, use: use.id, value: this.play.valueOf(t.id, use), seq: ++this.sent }, false, this.reached(t.id, use.id));
     return true;
   }
 
@@ -225,13 +225,18 @@ export class WalkUse {
     const use = t && useOf(t);
     // An older version sends what it was as `kind`: the same word the use has.
     const id = action.use ?? action.kind;
+    const reached = action.reached?.map(({ id: element, use: reachedUse, value }) => ({ element, use: reachedUse, value }));
     if (!t || !use?.aim || t.kind === OWN_JOINTS) {
-      if (action.use !== undefined) this.parts?.receive(action.id, action.use, action.value, eye);
+      if (action.use !== undefined) this.parts?.receive(action.id, action.use, action.value, eye, reached);
       return;
     }
     if (use.id !== id || !byHand(t) || t.problem || !t.visible()) return;
     if (eye.distanceTo(nearestWalkPoint(t, eye, this.nearest)) > REACH + .5 || Math.abs(eye.y - t.point.y) > 1.6) return;
-    this.apply(t, use, action.value, "peer");
+    this.apply(t, use, action.value, "peer", reached);
+  }
+
+  private reached(id: string, useId: string): WalkState[] {
+    return this.play.reachedBy(id, useId).map(({ element, use, value }) => ({ id: element, use, value }));
   }
 
   /** Where everything stands, for someone who joins. */
@@ -244,13 +249,13 @@ export class WalkUse {
     for (const { id: element, use, value } of states) if (!this.targets.get(element)?.problem) this.play.place({ element, use, value });
   }
 
-  private apply(t: WalkTarget, use: Usable, value: number, by: "used" | "peer"): boolean {
+  private apply(t: WalkTarget, use: Usable, value: number, by: "used" | "peer", reached?: readonly UseState[]): boolean {
     if (t.open && !this.motions.has(t.id)) {
       if (value === this.play.valueOf(t.id, use)) return false;
       if (!this.start(t)) return false;
     }
     this.changed = true;
-    return this.play.use(t.id, use.id, value, by);
+    return this.play.use(t.id, use.id, value, by, reached);
   }
 
   private start(t: WalkTarget): Motion | null {

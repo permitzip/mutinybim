@@ -12,6 +12,11 @@ const OLD_WALK_KINDS = ["door", "thermostat", "part"] as const;
 
 const walkUse = { id: z.string().trim().min(1).max(200), use: z.string().min(1).max(200), value: z.number().finite() };
 
+/** Where one thing stands, for someone who joins a walk after it was used. */
+const walkStateSchema = z.object(walkUse);
+export type WalkState = z.infer<typeof walkStateSchema>;
+export const MAX_WALK_STATES = 256;
+
 /**
  * One use of something in a shared walk, never a command to a building
  * system: the element, which of its uses by id, and the state or level it is
@@ -26,6 +31,8 @@ const walkInteractionSchema = z.object({
   use: walkUse.use.optional(),
   value: walkUse.value,
   seq: z.number().int().nonnegative(),
+  /** Where its signal left everything it reaches, so hearing of it twice moves nothing twice. Absent: it reaches nothing, or the sender didn't say. */
+  reached: z.array(walkStateSchema).max(MAX_WALK_STATES).optional(),
 }).refine(a => a.kind === undefined ? a.use !== undefined : saidBefore(a.kind, a.use, a.value));
 export type WalkInteraction = z.infer<typeof walkInteractionSchema>;
 
@@ -35,16 +42,12 @@ function saidBefore(kind: (typeof OLD_WALK_KINDS)[number], use: string | undefin
   return kind === "door" ? value === 0 || value === 1 : value >= 32 && value <= 120;
 }
 
-/** A use as it goes to other walkers. `ofPart`: the part's own type says what it does, and wasn't given its use by an add-on. */
-export function walkUseMessage(use: { readonly id: string; readonly use: string; readonly value: number; readonly seq: number }, ofPart: boolean): WalkInteraction {
+/** A use as it goes to other walkers. `ofPart`: the part's own type says what it does, and wasn't given its use by an add-on. `reached`: where its signal left things; more than a message holds isn't said. */
+export function walkUseMessage(use: { readonly id: string; readonly use: string; readonly value: number; readonly seq: number }, ofPart: boolean, reached: readonly WalkState[] = []): WalkInteraction {
   const kind = ofPart ? "part" : OLD_WALK_KINDS.find(k => k !== "part" && k === use.use);
-  return kind !== undefined && saidBefore(kind, use.use, use.value) ? { kind, ...use } : { ...use };
+  const told = reached.length > 0 && reached.length <= MAX_WALK_STATES ? { reached: [...reached] } : {};
+  return kind !== undefined && saidBefore(kind, use.use, use.value) ? { kind, ...use, ...told } : { ...use, ...told };
 }
-
-/** Where one thing stands, for someone who joins a walk after it was used. */
-const walkStateSchema = z.object(walkUse);
-export type WalkState = z.infer<typeof walkStateSchema>;
-export const MAX_WALK_STATES = 256;
 
 /** Ephemeral activity: never persisted, never a model edit. */
 export const presenceSchema = z.object({

@@ -186,8 +186,12 @@ export class PartPlay {
    * Move an interaction to its next state (or to state `to`), and whatever its
    * signal reaches. A level goes up a step, or to the value nearest `to`.
    * False when it has nothing to move.
+   *
+   * `reached` is where the person who used it says its signal left everything
+   * (`reachedBy`). A signal can say "next", which means something else to
+   * whoever already heard where things stand, so what they say stands.
    */
-  use(id: string, interactionId: string, to?: number, cause: "used" | "peer" = "used"): boolean {
+  use(id: string, interactionId: string, to?: number, cause: "used" | "peer" = "used", reached?: readonly UseState[]): boolean {
     const part = this.find(id);
     const interaction = part && usesOf(part).find((i) => i.id === interactionId);
     if (!interaction || (to !== undefined && !Number.isFinite(to))) return false;
@@ -210,12 +214,28 @@ export class PartPlay {
         const other = this.find(heard.id);
         const states = heard.interaction.states?.length ?? 0;
         if (!other || states === 0) continue;
-        const goes = latched ? Math.min(next, states - 1) : (this.stateIndex(heard.id, heard.interaction) + 1) % states;
+        const was = this.stateIndex(heard.id, heard.interaction);
+        const said = reached?.find((r) => r.element === heard.id && r.use === heard.interaction.id)?.value;
+        const told = said !== undefined && heard.interaction.states?.[said] !== undefined;
+        const goes = told ? said : latched ? Math.min(next, states - 1) : (was + 1) % states;
         this.move(heard.id, other, heard.interaction, goes);
-        this.tell(heard.id, heard.interaction, goes, "signal");
+        if (!told || goes !== was) this.tell(heard.id, heard.interaction, goes, "signal");
       }
     }
     return moved || Boolean(signal);
+  }
+
+  /** Where the things a use's signal reaches stand, or are on their way to. Read it right after `use`, to tell someone else. */
+  reachedBy(id: string, interactionId: string): UseState[] {
+    const part = this.find(id);
+    const use = part && usesOf(part).find((i) => i.id === interactionId);
+    const signal = use && this.sentBy(part, use);
+    if (!signal) return [];
+    return (this.listening().get(signal) ?? []).flatMap((heard) => {
+      if (heard.id === id && heard.interaction.id === interactionId) return [];
+      const value = this.stateIndex(heard.id, heard.interaction);
+      return value < 0 ? [] : [{ element: heard.id, use: heard.interaction.id, value }];
+    });
   }
 
   /** Where everything stands that isn't where the model has it, for someone who joins late. What goes back by itself does so again where it is placed. */
@@ -230,12 +250,15 @@ export class PartPlay {
     return out;
   }
 
-  /** Stand something where another person has it, at once: no signal, no event. False when it was already used here, or can't be. */
+  /** Stand one use of something where another person has it, at once: no signal, no event. False when that use already moved here, or can't be. */
   place({ element, use: useId, value }: UseState): boolean {
-    if (this.played.has(element) || !Number.isFinite(value)) return false;
+    if (!Number.isFinite(value)) return false;
     const part = this.find(element);
     const use = part && usesOf(part).find((u) => u.id === useId);
     if (!use) return false;
+    // Each use by itself: a panel has a door and a row of breakers.
+    const played = this.played.get(element);
+    if (played && namesOf(use).some((name) => played.tweens.has(name) || Object.hasOwn(played.changed, name))) return false;
     if (use.level) this.turn(element, part, use, use.level, levelValue(use.level, value));
     else if (use.states?.[value]) this.move(element, part, use, value, true);
     else return false;
@@ -337,8 +360,11 @@ export class PartPlay {
 
   private set(played: Played, use: Usable, name: string, to: ParamValue, seconds: number, wait: number, clearMm: number | undefined): void {
     const from = played.changed[name] ?? authored(played.part, use, name);
-    if (from === to) played.tweens.delete(name);
-    else played.tweens.set(name, { from, to, seconds, clearMm, wait, elapsed: 0 });
+    if (from === to) {
+      played.tweens.delete(name);
+      // It was told to be here, so an older account of where it stands doesn't move it.
+      played.changed[name] = to;
+    } else played.tweens.set(name, { from, to, seconds, clearMm, wait, elapsed: 0 });
   }
 
   private move(id: string, part: PlayablePart, interaction: Usable, index: number, atOnce = false): void {

@@ -61,6 +61,17 @@ it("bounds what a joiner is told, and an older hub passes the walker on without 
   expect(oldWalk.parse({ ...pose, states })).toEqual(pose);
 });
 
+it("says where a use left the things it reaches, within what one message holds, and never to an older server", () => {
+  const press = { id: "button", use: "press", value: 1, seq: 9 };
+  const action = walkUseMessage(press, true, states);
+  expect(action).toEqual({ kind: "part", ...press, reached: states });
+  expect(presence({ action }).data?.activity).toMatchObject({ walk: { action } });
+  expect(walkUseMessage(press, true)).not.toHaveProperty("reached");
+  expect(walkUseMessage(press, true, Array.from({ length: MAX_WALK_STATES + 1 }, () => ({ id: "d", use: "door", value: 1 })))).not.toHaveProperty("reached");
+  expect(sentTo(SERVER_FEATURES, { action })).toEqual({ kind: "idle", walk: { ...pose, action } });
+  expect(sentTo(SERVER_FEATURES.filter((f) => f !== PROTOCOL_FEATURES.walkUses), { action })).toEqual({ kind: "idle", walk: { ...pose, action: { kind: "part", ...press } } });
+});
+
 function sentTo(features: readonly string[], walk: { action?: WalkInteraction; states?: typeof states }): Presence["activity"] {
   const sent: ClientMessage[] = [];
   const client = new SyncClient({ send: data => void sent.push(JSON.parse(data)), close: () => {} }, avery, {}, 60_000, { modelId: "m", meter: null });

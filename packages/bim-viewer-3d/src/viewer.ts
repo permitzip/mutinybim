@@ -3822,7 +3822,7 @@ export class ModelViewer3D {
       use: (delta) => this.walkPlay.use(this.gameWalk, this.perspective, delta),
       driving: () => this.walkPlay.driving(),
       driven: (id) => this.walkPlay.drove(id),
-      receive: (id, interactionId, state, eye) => this.walkPlay.receive(id, interactionId, state, eye),
+      receive: (id, interactionId, state, eye, reached) => this.walkPlay.receive(id, interactionId, state, eye, reached),
     }, actorId);
     this.walkUse = use;
     use.hands.wear(this.avatars.hands());

@@ -18,6 +18,7 @@ import {
   type PartTypeDefinition,
   type Usable,
   type UseEvent,
+  type UseState,
 } from "@permitzip/bim-kernel";
 import type { GameWalkController } from "./game-walk";
 import type { PartBodySolid } from "./native-geometry";
@@ -425,9 +426,9 @@ export class WalkPlay {
   }
 
   /** Someone else in the walk used a part: move it here too. Refused unless it is within their reach. */
-  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3): boolean {
+  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[]): boolean {
     if (this.interaction(id, interactionId)?.trigger !== "use" || !this.near(id, eye)) return false;
-    return this.play.use(id, interactionId, state, "peer");
+    return this.play.use(id, interactionId, state, "peer", reached);
   }
 
   private driveOf(id: string): PartDrive | null {
