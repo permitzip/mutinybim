@@ -6,6 +6,7 @@ import { asElementId } from "@permitzip/bim-kernel";
 import { cropBoxScenePlanes } from "../src/crop-box";
 import { DEFAULT_ATMOSPHERE_STATE } from "../src/atmosphere-controller";
 import { GameWalkController } from "../src/game-walk";
+import { WalkCompany } from "../src/walk-company";
 import { WalkAvatars } from "../src/walk-avatars";
 import { SiteContextRenderer } from "../src/site-context";
 import { ModelViewer3D } from "../src/viewer";
@@ -51,6 +52,7 @@ function viewerRig(floorMesh: THREE.Mesh) {
     walkOn: false,
     walkListeners: new Set(),
     gameWalk: new GameWalkController(),
+    company: new WalkCompany(),
     walkPlay,
     gameWalkOn: false,
     avatars: new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], material: () => new THREE.MeshBasicMaterial() }),
@@ -463,6 +465,22 @@ describe("walk mode teleportCamera (#903)", () => {
     expect(perspective.position.y).toBeGreaterThan(9);
     viewer.setGameWalk(false);
   });
+});
+
+it("keeps operated doors and scripted movers independent without rebuilding the static index", () => {
+  const walk = new GameWalkController();
+  const door = makeFloorMesh(1, 1, 0, 0, 0);
+  const part = makeFloorMesh(1, 1, 0, 0, 0);
+  const initial = walk.colliderBuild();
+  walk.setMovers([part]);
+  walk.setDoorMovers([door]);
+  expect(walk.collidersNear(0, 0, 1)).toEqual([part, door]);
+  walk.setMovers([]);
+  expect(walk.collidersNear(0, 0, 1)).toEqual([door]);
+  walk.setMovers([part]);
+  walk.setDoorMovers([]);
+  expect(walk.collidersNear(0, 0, 1)).toEqual([part]);
+  expect(walk.colliderBuild()).toBe(initial);
 });
 
 it("keeps operated doors and scripted movers independent without rebuilding the static index", () => {

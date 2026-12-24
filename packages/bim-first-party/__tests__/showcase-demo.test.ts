@@ -800,8 +800,9 @@ describe("createShowcaseDemoModel", () => {
     expect(count("space")).toBe(22); // 19 parent spaces, the two sub-rooms in 219, and M-309's return plenum.
     expect(count("grid")).toBe(30); // 17, plus S-520's five anchored-footing grid lines and S-530's eight grid-head demonstration lines
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
-    // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's sloped wall follows and A-205's three.
-    expect(count("architecture.roof")).toBe(19);
+    // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
+    // sloped wall follows, A-205's three and the A-1109 gable roof with openings.
+    expect(count("architecture.roof")).toBe(20);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -1183,6 +1184,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1103",
       "A-1104",
       "A-1105",
+      "A-1109",
       "A-1110",
       "A-151",
       "A-201",
@@ -1236,6 +1238,7 @@ describe("createShowcaseDemoModel", () => {
       "G-029",
       "G-030",
       "G-031",
+      "G-032",
       "G-057",
       "G-058",
       "G-059",
@@ -1313,6 +1316,7 @@ describe("createShowcaseDemoModel", () => {
       "M-314",
       "M-315",
       "M-316",
+      "M-317",
       "M-401",
       "M-402",
       "M-403",
@@ -1776,6 +1780,10 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["SA-1", "SA-2", "SA-3", "SA-4"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m316-ceilings")).toBe(true);
+      } else if (sh.number === "M-317") {
+        // One live drawing: six capacity tables, and what in them isn't the maker's own.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("STAGE 2  /  HOT GAS REHEAT");
       } else if (sh.number === "M-406") {
         // A fan, a fabric duct with every outlet drawn, and its schedule. The duct appears in both.
         const labels = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text.replace(/\u00a0/g, " ")] : []);
@@ -2193,7 +2201,7 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("DT-1 PRESTRESSED DOUBLE TEE CHECK (ACI 318-19)");
         expect(svg).toContain("Strength: Mu ≤ phi Mn");
         expect(svg).toContain("Table 24.5.3.1");
-        expect(svg.replace(/\u00a0/g, " ")).toContain("NEEDS LICENSED REVIEW");
+        expect(svg.replace(/\u00a0/g, " ")).toContain("NOT CHECKED: VCI/VCW");
       }
     }
   });
