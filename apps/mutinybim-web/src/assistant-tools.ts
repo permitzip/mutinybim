@@ -1296,6 +1296,16 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     return transport;
   }
 
+  /** The trim keeps the records seen last. A busy session is being used however long ago its call started, so it counts as seen now. */
+  async function markBusySeen(userId: string): Promise<void> {
+    const nowMs = Date.now();
+    await Promise.all([...sessions.values()].filter((s) => s.userId === userId && work.busy(s.server)).map(async (s) => {
+      if (!s.row) return;
+      await db.touchAssistantSession(s.row.id, nowMs);
+      s.touched = nowMs;
+    }));
+  }
+
   /** Makes room for one more open session of this person: the longest unused close, and stay restorable. False when too many are working. */
   async function roomFor(userId: string): Promise<boolean> {
     const mine = [...sessions.entries()].filter(([, s]) => s.userId === userId).sort((a, b) => a[1].lastSeen - b[1].lastSeen);
@@ -1427,6 +1437,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const response = await transport.handleRequest(webRequest(req, raw, abort.signal), { parsedBody: body });
     if (sessions.has(newId)) {
       await db.saveAssistantSession(row);
+      await markBusySeen(signedIn.user.id);
       await db.trimAssistantSessions(signedIn.user.id, SESSIONS_KEPT_PER_PERSON);
       console.log("[mutinybim-web] an assistant session started", { userId: signedIn.user.id, family: family || "core" });
     }

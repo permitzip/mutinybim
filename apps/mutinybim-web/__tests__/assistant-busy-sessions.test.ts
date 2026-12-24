@@ -182,16 +182,21 @@ test.each([["while the call waits", 30_000], ["after the call answered pending",
   expect(await sam.waiting()).toBeUndefined();
 }, 120_000);
 
-test("a preview that is running gets its answer after ten more sessions start", async () => {
+test("a preview that is running gets its answer after thirty more sessions start, and its session carries on after it is closed", async () => {
   await start();
   const sam = await person();
   holding = true;
-  const answer = sam.preview(await connect(sam.access));
+  const client = await connect(sam.access);
+  const answer = sam.preview(client);
   await until("the script starts", () => held.length === 1);
-  await sam.more(10);
+  await sam.more(30);
   held[0]?.go();
   expect(await Promise.race([answer, later(15_000)])).toMatchObject({ status: "previewed" });
-}, 120_000);
+  // It is the one unused for longest now, so the next start closes it. Its next call brings it back from its stored record.
+  holding = false;
+  await sam.more(1);
+  expect(await sam.preview(client).catch((err: unknown) => String(err))).toMatchObject({ status: "previewed" });
+}, 240_000);
 
 test("thirty sessions can work at once, the next is told to wait, and a call that ends in any way makes room", async () => {
   await start();
