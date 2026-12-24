@@ -320,6 +320,7 @@ describe("editing a branch after some of its parts merged (#963)", () => {
     const w = await world();
     await w.onBranch(thickness("w0", 200), wall("w-new", 6000), airflow(420));
     await w.landArchitecture();
+    const landedFrom = (await w.ours()).revision;
     await w.onBranch(thickness("w0", 250), remove("w-new"));
     const older = (history: HistoryReader): HistoryReader => ({
       ...history,
@@ -330,9 +331,15 @@ describe("editing a branch after some of its parts merged (#963)", () => {
         return { ...cs, command };
       }),
     });
+    // These go by when each side saved. A test can save the later edits in the landing's own millisecond, so space them out.
+    const spaced = (history: HistoryReader): HistoryReader => ({
+      ...history,
+      changesBetween: async (from, to) => (await history.changesBetween(from, to)).map((cs): Changeset =>
+        cs.revision > landedFrom ? { ...cs, committedAt: new Date(Date.parse(cs.committedAt) + 60_000).toISOString() } : cs),
+    });
     const computed = await computeMerge({
       branch: w.branch, branchHead: await w.ours(),
-      mainHistory: older(storeHistory(w.host.main.store)), branchHistory: storeHistory(w.served.store),
+      mainHistory: older(storeHistory(w.host.main.store)), branchHistory: spaced(storeHistory(w.served.store)),
     }, w.snapshot());
     expect(computed.preview.conflicts).toEqual([]);
     expect([...computed.writes.keys()]).toEqual(expect.arrayContaining(["w0", "w-new"]));
