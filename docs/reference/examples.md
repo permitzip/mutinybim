@@ -5082,6 +5082,8 @@ export default defineScript({
     ctx.report("Ceiling sensors without a ceiling", hosts(sensors));
     // A light or device whose type has no hosting isn't guessed at, only counted.
     const all = checks.clashReport(ctx, { onlyRules: ["no-host"], detail: "summary" });
+    // On a model with no ceilings the rule can't run at all. Its 0 findings then aren't a pass, and not_run says why.
+    ctx.report("Couldn't run", all.not_run ?? []);
     ctx.report("Not checked", all.not_checked?.map(({ count, message }) => ({ count, message })) ?? []);
   },
 });

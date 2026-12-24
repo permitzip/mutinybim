@@ -258,6 +258,8 @@ export interface ClashCheckSpec {
    * Use ["no-host"] for ceiling air terminals and any part whose type's hosting is "ceiling" (a sensor, a light): it finds
    * one with no ceiling, slab or roof at its height, or one above the ceiling. Ceilings are read at the part's centre.
    * Lights and electrical devices whose type has no hosting are counted in `not_checked`.
+   * A named rule that can't run on this model (no ceilings, for this one) is listed with why: in the report's `not_run`,
+   * or for `checks.clashes` in the run's report as "Rules that could not run". Other rules that can't run aren't listed.
    */
   readonly onlyRules?: readonly string[];
   /**
@@ -421,6 +423,8 @@ export interface ClashReport {
   readonly ids?: { readonly match: "near" | "involving"; readonly given: number; readonly notFound?: readonly string[] };
   /** Rules this check skipped because the firm's or the project's stored settings turned them off, with who and why. Absent: none. */
   readonly turned_off?: readonly RuleTurnedOff[];
+  /** Rules named in `onlyRules` that could not run on this model, with why, so a 0 is not a pass. Absent: every named rule ran. */
+  readonly not_run?: readonly RuleNotRun[];
   /** Check types that could not run on part of the scope (e.g. walls with no named junction), so a 0 is not a pass. Absent: none. */
   readonly not_checked?: readonly ClashNotChecked[];
   readonly findings?: readonly (CompactClashFinding | Finding)[];
@@ -655,6 +659,7 @@ function* scopedClashSteps(
   scoped: readonly string[],
   input?: ModelSlice | ModelState,
   linkedSources?: readonly LinkedSurfaceSource[],
+  unavailable?: RuleNotRun[],
 ): Steps<readonly Finding[]> {
   const scope: ClashScope = options.scope ?? "all";
   const ids =
@@ -733,6 +738,10 @@ function* scopedClashSteps(
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(only ? { onlyRules: only } : {}),
   });
+  // Ask the engine that just ran, so the linked models, settings and words are the ones the editor's coverage panel shows.
+  for (const { rule, title, reason } of unavailable ? engine.availability(config) : []) {
+    if (reason !== null && (!rules || rules.has(rule))) unavailable?.push({ rule, title, reason: slice && !slice.complete ? `${reason} (in what this script read)` : reason });
+  }
 
   const { idPrefix } = options;
   const minRank = options.minSeverity ? SEVERITY_RANK[options.minSeverity] : 2;
@@ -794,6 +803,21 @@ function openEndFinding(model: ModelState, e: OpenEnd): Finding {
   };
 }
 
+/** A rule that couldn't run on this model, and why. It found nothing because it looked at nothing. */
+export interface RuleNotRun {
+  readonly rule: string;
+  readonly title: string;
+  readonly reason: string;
+}
+
+/**
+ * The rules a script asked for by name that couldn't run. Only those: most models have nothing for several rules
+ * (no linked drawing, no clearance zones), and an ordinary report would list them every time.
+ */
+function namedNotRun(options: RawClashReportOptions, unavailable: readonly RuleNotRun[]): readonly RuleNotRun[] {
+  return unavailable.filter((r) => options.onlyRules?.includes(r.rule));
+}
+
 /** Part of a check that had nothing to evaluate. Other rules can still report findings. */
 export interface ClashNotChecked {
   readonly type: ClashType;
@@ -817,13 +841,14 @@ function askedElements(model: ModelState, options: RawClashReportOptions, touche
   return (el) => (!ids || ids.has(el.id)) && (levelId === null || elementLevel(model.elements, el)?.id === levelId);
 }
 
-/** What the rules this check ran skipped, because the model doesn't say enough about it. */
-function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[]): ClashNotChecked[] {
+/** What the rules this check ran skipped, because the model doesn't say enough about it. A rule that couldn't run skipped everything, so it lists nothing here. */
+function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[], unavailable: readonly RuleNotRun[]): ClashNotChecked[] {
   const allowed = allowedRules(options.types);
   const asked = askedElements(model, options, touchedIds);
   const config = readLintConfig({ ruleset: options.ruleset ?? (options.onlyRules ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
   return rulesFor(activeLintRules(), effectiveLintConfig(model, config)).flatMap((rule) => {
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
+    if (unavailable.some((r) => r.rule === rule.id)) return [];
     const skipped = ruleNotChecked(rule, model, asked);
     return skipped ? [{ type: "placement" as const, ...skipped }] : [];
   });
@@ -905,9 +930,10 @@ function* reportSteps(
 ): Steps<ClashReport> {
   const reach = touchedScopeOf(model, options, touchedIds);
   const scoped = reach?.ids ?? touchedIds;
-  const all = yield* scopedClashSteps(model, options, scoped, input, linkedSources);
+  const unavailable: RuleNotRun[] = [];
+  const all = yield* scopedClashSteps(model, options, scoped, input, linkedSources, unavailable);
   yield;
-  return clashSummary(model, options, all, scoped, reach, input, linkedSources);
+  return clashSummary(model, options, all, scoped, reach, input, linkedSources, unavailable);
 }
 
 /** The automatic review uses a warm index and the same report shape as a requested check. */
@@ -954,6 +980,7 @@ function* placementSteps(before: ModelState, after: ModelState, touched: readonl
 function clashSummary(
   model: ModelState, options: RawClashReportOptions, all: readonly Finding[], scoped: readonly string[],
   reach: ReturnType<typeof touchedScopeOf>, input?: ModelSlice | ModelState, linkedSources?: readonly LinkedSurfaceSource[],
+  unavailable: readonly RuleNotRun[] = [],
 ): ClashReport {
   const scope: ClashScope = options.scope ?? "all";
   const detail: ClashDetailLevel = options.detail ?? "compact";
@@ -993,9 +1020,11 @@ function clashSummary(
     : undefined;
   const notFound = givenIds?.filter((id) => !Object.hasOwn(model.elements, id) || !model.elements[id]) ?? [];
   const junctions = options.types?.includes("junctions") ? junctionsNotChecked(model, options, scoped) : null;
-  const notChecked = [...(junctions ? [junctions] : []), ...rulesNotChecked(model, options, scoped)];
+  const notChecked = [...(junctions ? [junctions] : []), ...rulesNotChecked(model, options, scoped, unavailable)];
+  const notRun = namedNotRun(options, unavailable);
   const report = {
     ...(turnedOff.length > 0 ? { turned_off: turnedOff } : {}),
+    ...(notRun.length > 0 ? { not_run: notRun } : {}),
     ...(notChecked.length > 0 ? { not_checked: notChecked } : {}),
     scope, detail, total: all.length, ...(filters.length > 0 ? { filtered_by: filters } : {}),
     include_linked: effectiveIncludeLinked, linked_models: linkedModels,
@@ -1395,7 +1424,8 @@ export const checks = {
     return onWorkingWithTouched(ctx, "checks.clashes", (model, touchedIds) => {
       const slice = sliceOf(ctx);
       const reach = touchedScopeOf(model, raw, touchedIds);
-      const all = finish(scopedClashSteps(model, raw, reach?.ids ?? touchedIds, slice));
+      const unavailable: RuleNotRun[] = [];
+      const all = finish(scopedClashSteps(model, raw, reach?.ids ?? touchedIds, slice, undefined, unavailable));
       if (!comparingResults(ctx)) {
         const cut = touchedScopeWarning(reach);
         if (cut) ctx.report("Clash check scope cut short", cut);
@@ -1404,15 +1434,14 @@ export const checks = {
           ctx.report("Clash check scope", PARTIAL_CLASH_WARNING);
           seen.add("partial-clashes");
         }
-        const turnedOff = clashRulesTurnedOff(model, raw);
-        if (turnedOff.length > 0) {
-          // A later check can cover other rules or a setting changed earlier in this script.
-          const added = turnedOff.filter((entry) => !seen.has(JSON.stringify(entry)));
-          if (added.length > 0) {
-            ctx.report("Rules the stored settings turned off", added);
-            for (const entry of added) seen.add(JSON.stringify(entry));
-          }
-        }
+        // A later check can cover other rules, or a model or setting changed earlier in this script.
+        const reportNew = (label: string, entries: readonly (RuleTurnedOff | RuleNotRun)[]) => {
+          const added = entries.filter((entry) => !seen.has(JSON.stringify(entry)));
+          if (added.length > 0) ctx.report(label, added);
+          for (const entry of added) seen.add(JSON.stringify(entry));
+        };
+        reportNew("Rules the stored settings turned off", clashRulesTurnedOff(model, raw));
+        reportNew("Rules that could not run", namedNotRun(raw, unavailable));
       }
       return spec.maxFindings !== undefined ? all.slice(0, clashFindingCap(spec.maxFindings)) : all;
     });
