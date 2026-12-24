@@ -32,6 +32,8 @@
  *   so it prints cut short with "…". The sheet is not issuable as drawn.
  *   A value that wrapped or shrank to fit is not a finding.
  * - `note_overhang`: a sheet note prints outside the border or into the title strip.
+ * - `faces_unordered`: a shaded view has so many surfaces passing through each
+ *   other that they could not all be put in order (`paint-order.ts`).
  * - `viewport_overhang`: a viewport's printed frame runs past the sheet's
  *   drawing area (inside the border, left of the title block), the same rule
  *   and words as the warning an edit gets (`frameOverhang`).
@@ -65,7 +67,7 @@ import { estimatedTextBox } from "./printed-text";
 export { estimatedTextBox } from "./printed-text";
 import { buildSheetSceneFor, drawView, sheetViewportOverhangs, sheetViewportOverlaps, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchorInView, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
 
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang";
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang" | "faces_unordered";
 
 /** Where an imperial string on a metric sheet came from. */
 export type UnitLeakSource = "generated" | "typed" | "nominal";
@@ -344,9 +346,9 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
     const prims: Primitive[] = [];
     const tags: Parameters<typeof drawView>[1] = [];
     const blocks: NonNullable<Parameters<typeof drawView>[6]> = [];
-    drawView(prims, tags, model, rawView, frame, drawOpts.backgrounds?.[rawView.id] ?? [], blocks);
+    const drawn = drawView(prims, tags, model, rawView, frame, drawOpts.backgrounds?.[rawView.id] ?? [], blocks);
     const texts = prims.filter((p): p is TextPrim => p.kind === "text");
-    return { frame, texts, tags, blocks };
+    return { ...drawn, frame, texts, tags, blocks };
   }
 
   // Grid labels are the same for every view on the sheet: read them once, on the first view that needs them.
@@ -356,8 +358,11 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   for (const { viewport, view: rawView } of sheetViewports(model, sheet)) {
     const vp = vpIndex++;
     const view = resolveViewElement(model.elements, rawView);
-    const { frame, texts, tags, blocks } = collected.get(viewport) ?? drawForProof(viewport, rawView);
+    const { frame, texts, tags, blocks, facesUnordered } = collected.get(viewport) ?? drawForProof(viewport, rawView);
     for (const t of texts) viewTextKeys.add(key(t.text, t.at));
+    if (facesUnordered && !opts.labelsOnly) {
+      findings.push({ kind: "faces_unordered", ids: [rawView.id], viewId: rawView.id, at: round(frame.center), message: `Too many surfaces in view ${rawView.id} pass through each other to put in order, so a far one may print over a near one. Hide the parts that overlap, crop the view tighter, or print it in the hidden line style.` });
+    }
 
     if (view.viewType === "schedule") {
       // Lint needs only printed ink, and only where a sheet note could cover it.
@@ -473,7 +478,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
     }
   }
 
-  const counts: Record<SheetProofKind, number> = { collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, unit_leak: 0, title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, note_overhang: 0 };
+  const counts: Record<SheetProofKind, number> = { collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, unit_leak: 0, title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, note_overhang: 0, faces_unordered: 0 };
   for (const f of findings) counts[f.kind] += 1;
   return { sheetId, sheetNumber: sheet.number, findings, counts, crowdedLabels: crowded.size, views };
 }

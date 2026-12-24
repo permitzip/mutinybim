@@ -87,7 +87,6 @@ export interface Face {
   readonly maxV: number;
   /** Lambert term toward the viewer-side light, 0..1 (shaded styles). */
   readonly light: number;
-  readonly meanNear: number;
 }
 
 export interface ProjEdge {
@@ -278,15 +277,13 @@ function faceOf(owner: string, piece: number, points: readonly ProjPoint[], ligh
   let minV = Infinity;
   let maxU = -Infinity;
   let maxV = -Infinity;
-  let sumNear = 0;
   for (const q of poly) {
     if (q.u < minU) minU = q.u;
     if (q.u > maxU) maxU = q.u;
     if (q.v < minV) minV = q.v;
     if (q.v > maxV) maxV = q.v;
-    sumNear += q.near;
   }
-  return { owner, piece, poly, ...plane, minU, minV, maxU, maxV, light, meanNear: sumNear / poly.length };
+  return { owner, piece, poly, ...plane, minU, minV, maxU, maxV, light };
 }
 
 /** A body must reach this far to both sides of the near plane to be cut by it (one that only touches it is not). */
@@ -365,15 +362,13 @@ export function projectSolidFaces(solid: ElementSolid, proj: Projector): Face[] 
       let minV = Infinity;
       let maxU = -Infinity;
       let maxV = -Infinity;
-      let sumNear = 0;
       for (const q of poly) {
         if (q.u < minU) minU = q.u;
         if (q.u > maxU) maxU = q.u;
         if (q.v < minV) minV = q.v;
         if (q.v > maxV) maxV = q.v;
-        sumNear += q.near;
       }
-      faces.push({ owner: solid.owner, piece: pi, poly, ...plane, minU, minV, maxU, maxV, light: toward, meanNear: sumNear / poly.length });
+      faces.push({ owner: solid.owner, piece: pi, poly, ...plane, minU, minV, maxU, maxV, light: toward });
     }
     if (cut) {
       const cap = pieceCutFace(solid.owner, pi, p0, p1, hi);
@@ -415,15 +410,13 @@ function projectMeshFaces(owner: string, mesh: WorldMesh, proj: Projector, faces
     let minV = Infinity;
     let maxU = -Infinity;
     let maxV = -Infinity;
-    let sumNear = 0;
     for (const q of poly) {
       if (q.u < minU) minU = q.u;
       if (q.u > maxU) maxU = q.u;
       if (q.v < minV) minV = q.v;
       if (q.v > maxV) maxV = q.v;
-      sumNear += q.near;
     }
-    faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward, meanNear: sumNear / poly.length });
+    faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward });
   }
   // The section of a cut body at the near plane, as convex strips. An open sheet has no inside to fill.
   if (!Number.isFinite(hi) || !watertight(mesh)) return;
@@ -475,15 +468,13 @@ export function projectSolid(solid: ElementSolid, proj: Projector): ProjectedSol
       let minV = Infinity;
       let maxU = -Infinity;
       let maxV = -Infinity;
-      let sumNear = 0;
       for (const q of poly) {
         minU = Math.min(minU, q.u);
         maxU = Math.max(maxU, q.u);
         minV = Math.min(minV, q.v);
         maxV = Math.max(maxV, q.v);
-        sumNear += q.near;
       }
-      faces.push({ owner: solid.owner, piece: pi, poly, ...plane, minU, minV, maxU, maxV, light: toward, meanNear: sumNear / poly.length });
+      faces.push({ owner: solid.owner, piece: pi, poly, ...plane, minU, minV, maxU, maxV, light: toward });
     });
     const keep = (slot: number, a: ProjPoint, b: ProjPoint) => {
       for (const [t0, t1] of stretches(pi, slot)) {
@@ -565,15 +556,13 @@ function projectMesh(owner: string, mesh: WorldMesh, proj: Projector, faces: Fac
     let minV = Infinity;
     let maxU = -Infinity;
     let maxV = -Infinity;
-    let sumNear = 0;
     for (const q of poly) {
       minU = Math.min(minU, q.u);
       maxU = Math.max(maxU, q.u);
       minV = Math.min(minV, q.v);
       maxV = Math.max(maxV, q.v);
-      sumNear += q.near;
     }
-    faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward, meanNear: sumNear / poly.length });
+    faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward });
   }
   for (const e of mesh.edges) {
     const silhouette = e.t1 >= 0 && facing[e.t0] !== facing[e.t1];
@@ -733,7 +722,7 @@ export class FaceIndex {
 }
 
 /** Reorder ids[lo..hi] so ids[n] is the one a full sort by `key` puts there, with none greater before it and none less after (Hoare's selection). */
-function selectNth(ids: Uint32Array, key: Float64Array, lo: number, hi: number, n: number): void {
+export function selectNth(ids: Uint32Array, key: Float64Array, lo: number, hi: number, n: number): void {
   while (lo < hi) {
     const pivot = key[ids[(lo + hi) >> 1] as number] as number;
     let i = lo;
@@ -756,7 +745,7 @@ function selectNth(ids: Uint32Array, key: Float64Array, lo: number, hi: number, 
 }
 
 /** Edges strictly inside a face by this much (drawing frame mm) count as covered; edges on its outline do not. */
-const INSET_MM = 0.5;
+export const INSET_MM = 0.5;
 /** A face must be this much nearer than the edge to hide it. */
 const DEPTH_EPS_MM = 1;
 

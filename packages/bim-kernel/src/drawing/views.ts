@@ -59,6 +59,7 @@ import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
 import { elementsOfKind } from "../store";
 import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
+import { facesInSight, paintOrder } from "./paint-order";
 import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
@@ -262,6 +263,8 @@ interface Painter {
   readonly blocks: TextBlock[];
   /** Dash for the element being drawn (demolished, by the view's phase filter); undefined draws solid. */
   dash: readonly number[] | undefined;
+  /** Set when a view had too many crossing faces to put in order (`PaintOrder.limited`). */
+  facesUnordered?: true;
   /** Primitives intentionally drawn into the annotation margin past the model crop box (e.g. grid bubbles). */
   readonly unclipped?: Set<Primitive>;
 }
@@ -756,10 +759,11 @@ function solidNearest(solid: ElementSolid, proj: Projector): number {
   return nearest;
 }
 
-/** Front faces filled farthest first, so nearer surfaces cover farther ones. */
+/** Front faces filled so that nearer surfaces cover farther ones (`paint-order.ts`). */
 function fillFaces(p: Painter, faces: readonly Face[], roleOf: (owner: string) => SolidRole, toneOf: (owner: string) => Tone): void {
-  const sorted = [...faces].sort((a, b) => a.meanNear - b.meanNear);
-  for (const f of sorted) fillIn(p, f.poly.map((q) => ({ x: q.u, y: q.v })), shade(roleOf(f.owner), f.light), toneOf(f.owner));
+  const { painted, limited } = paintOrder(faces, p.scale);
+  if (limited) p.facesUnordered = true;
+  for (const { face, outline } of painted) fillIn(p, outline, shade(roleOf(face.owner), face.light), toneOf(face.owner));
 }
 
 // ── Plans ────────────────────────────────────────────────────────────────────
@@ -1647,7 +1651,7 @@ function drawPlan(
     roles.set(el.id, solid.role);
     tones.set(el.id, shownAs(el).halftone ? "halftone" : toneFor(model, view, el));
   }
-  if (fillsFaces(style)) fillFaces(p, faces, (o) => roles.get(o) ?? "mep", (o) => tones.get(o) ?? "ink");
+  if (fillsFaces(style)) fillFaces(p, facesInSight(faces), (o) => roles.get(o) ?? "mep", (o) => tones.get(o) ?? "ink");
   if (!drawsEdges(style)) {
     const idx = flushParts();
     emitRunLabels();
@@ -1673,7 +1677,7 @@ function drawPlan(
   // In hidden-line floor plans, opaque white interior masks for double-line overhead runs & fittings
   // paint inline over walls, cut poché, room labels, grids, and lower furniture before the run's own ink outlines draw on top.
   if (hidesEdges(style) && !fillsFaces(style) && !ceiling && maskedRunOwners.size > 0) {
-    const runFaces = faces.filter((f) => maskedRunOwners.has(f.owner)).sort((a, b) => a.meanNear - b.meanNear);
+    const runFaces = faces.filter((f) => maskedRunOwners.has(f.owner));
     const masks: ModelBox[] = [];
     for (const f of runFaces) {
       const poly = f.poly.map((q) => ({ x: q.u, y: q.v }));
@@ -2677,14 +2681,11 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
     return isSingleLineRun(domain, s.sizeMm !== undefined ? { shape: "round", diameter: s.sizeMm } : undefined, detail, null);
   };
   const index = new FaceIndex();
-  const faces: Face[] = [];
+  const allFaces: Face[] = [];
   const cutPlane = Number.isFinite(projector.nearMax) ? projector.nearMax : null;
   for (const x of projected) {
     if (singleLine(x.solid)) continue;
-    for (const f of x.faces) {
-      index.add(f);
-      faces.push(f);
-    }
+    for (const f of x.faces) allFaces.push(f);
     // A cut face is the nearest surface there is: it hides everything behind it.
     if (cutPlane !== null) {
       for (const poly of [...x.cuts, ...x.cutFills]) {
@@ -2693,18 +2694,15 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       }
     }
   }
+  const faces = facesInSight(allFaces);
+  for (const f of faces) index.add(f);
   // Linked-model context (`linked-3d.ts`): hidden by the view's own faces and by itself, never hiding the work.
   let contextIndex: FaceIndex | null = null;
   if (context.length > 0) {
     contextIndex = new FaceIndex();
-    const contextFaces: Face[] = [];
+    const contextFaces = facesInSight(context.flatMap((x) => x.faces));
     for (const f of faces) contextIndex.add(f);
-    for (const x of context) {
-      for (const f of x.faces) {
-        contextIndex.add(f);
-        contextFaces.push(f);
-      }
-    }
+    for (const f of contextFaces) contextIndex.add(f);
     // Under the work: the view's own fills paint over the context's.
     if (fillsFaces(style)) fillFaces(p, contextFaces, () => BUILDING_ROLE, () => "halftone");
   }
@@ -2849,7 +2847,6 @@ function cutFace(owner: string, poly: readonly Vec2[], near: number): Face | nul
     maxU: Math.max(...ccw.map((q) => q.x)),
     maxV: Math.max(...ccw.map((q) => q.y)),
     light: 1,
-    meanNear: near,
   };
 }
 
@@ -3542,6 +3539,12 @@ function modelClipRegionFor(p: Painter, frame: ViewFrame): SheetClipRegion {
   };
 }
 
+/** What drawing a view found out about it. */
+export interface DrawnView {
+  /** Too many of its faces cross to put them in order, so a farther surface may cover a nearer one. */
+  readonly facesUnordered: boolean;
+}
+
 export function drawView(
   prims: Primitive[],
   tags: TagPlacement[],
@@ -3553,10 +3556,10 @@ export function drawView(
   clipRegions?: Record<string, SheetClipRegion>,
   linked3d: readonly LinkedSurfaceSource[] = [],
   images?: SheetImage[],
-): void {
+): DrawnView {
   const view = resolveViewElement(model.elements, rawView);
   // A print carries the linked elements its dimensions name: they resolve from those, not only the page's loaded links.
-  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images));
+  return withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images));
 }
 
 /** Paper mm the site imagery credit line sits in from the crop's lower-left corner. */
@@ -3636,7 +3639,7 @@ function drawViewBody(
   clipRegions?: Record<string, SheetClipRegion>,
   linked3d: readonly LinkedSurfaceSource[] = [],
   images?: SheetImage[],
-): void {
+): DrawnView {
   const body: Primitive[] = [];
   const fills: Primitive[] = [];
   const planJunctions: Vec2[] = [];
@@ -3748,6 +3751,7 @@ function drawViewBody(
       : body;
   for (const f of fills) prims.push(f);
   for (const b of finalBody) prims.push(b);
+  return { facesUnordered: p.facesUnordered === true };
 }
 
 /** A viewport's frame: the view's crop window at the viewport's scale, centred where the viewport sits. */
@@ -4314,7 +4318,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
     const firstTag = tags.length;
     const firstBlock = blocks.length;
     const firstImage = images.length;
-    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images);
+    const drawn = drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images);
     // Capture just this view, before titles and structured table expansion.
     // Clipping linework doesn't change labels. Leave clipped text and views
     // with imagery to proof's standalone draw, which has neither output.
@@ -4324,7 +4328,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
         const prim = prims[i];
         if (prim?.kind === "text") texts.push(prim);
       }
-      if (!texts.some(t => t.clipId)) collect.set(viewport, { frame, texts, tags: tags.slice(firstTag), blocks: blocks.slice(firstBlock) });
+      if (!texts.some(t => t.clipId)) collect.set(viewport, { ...drawn, frame, texts, tags: tags.slice(firstTag), blocks: blocks.slice(firstBlock) });
     }
     for (const { min, max } of viewportPrintBoxes(model, viewport, view, number, frame, prims)) {
       viewportObstacles.push({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y });
