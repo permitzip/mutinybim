@@ -43,6 +43,43 @@ describe("annual facility meters with more than one reporting frequency", () => 
     expect(parseAnnualEnergyResults(meterCsv, 100).monthlyKwh[1]).toBe(25);
   });
 
+  it.each(["Daily", "Hourly"])("fills only missing monthly values from a complete %s series for the same meter", (frequency) => {
+    const hourly = frequency === "Hourly";
+    const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const rows = [
+      `Date/Time,Electricity:Facility [J](${frequency}),Electricity:Facility [kWh](Monthly)`,
+      `12/21${hourly ? " 24:00:00" : ""},86400000,24`,
+      `07/21${hourly ? " 24:00:00" : ""},86400000,24`,
+    ];
+    days.forEach((count, month) => {
+      for (let day = 1; day <= count; day++) {
+        for (let hour = hourly ? 1 : 24; hour <= 24; hour++) {
+          const stamp = `${month + 1}/${day}${hourly ? ` ${hour}:00:00` : ""}`;
+          const total = month === 0 ? 0 : month === 1 ? "" : month === 11 ? "NA" : count * 24;
+          rows.push(`${stamp},${hourly ? 3600000 : 86400000},${day === count && hour === 24 ? total : ""}`);
+        }
+      }
+    });
+    const meterCsv = rows.join("\n");
+    const report = parseAnnualEnergyResults({ meterCsv }, 100);
+    expect(report.monthlyKwh).toEqual(days.map((n, i) => i === 0 ? 0 : n * 24));
+    expect(report.totalSiteKwh).toBe(8760 - 744);
+    expect(report.warnings.join(" ")).toContain(`Used Electricity:Facility [J](${frequency})`);
+
+    // A gap in the interval series cannot supply a missing month or bring sizing days back.
+    const incomplete = meterCsv.replace(/(\n2\/1[^,]*,)[^,]*,/, "$1,");
+    const skipped = parseAnnualEnergyResults({ meterCsv: incomplete }, 100);
+    expect(skipped.monthlyKwh[1]).toBe(0);
+    expect(skipped.monthlyKwh[6]).toBe(744);
+    expect(skipped.monthlyKwh[11]).toBe(0);
+    expect(skipped.warnings.join(" ")).toContain("Missing readings in Electricity:Facility");
+
+    const gas = meterCsv.replace("Electricity:Facility [J]", "NaturalGas:Facility [J]");
+    const separate = parseAnnualEnergyResults({ meterCsv: gas }, 100);
+    expect(separate.endUses.electricityTotalKwh).toBe(8760 - 744 - 672 - 744);
+    expect(separate.endUses.fuelTotalKwh).toBe(8760);
+  });
+
   it.each([28, 29])("skips sizing days in complete daily and hourly weather years with %i February days", (february) => {
     const days = [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     const daily = ["Date/Time,Electricity:Facility [J](Daily)", "12/21,86400000", "07/21,86400000"];
@@ -64,6 +101,8 @@ describe("annual facility meters with more than one reporting frequency", () => 
       expect(report.monthlyKwh).toEqual(days.map(n => n * 24));
       expect(report.totalSiteKwh).toBe(february === 29 ? 8784 : 8760);
     }
+    const dailyKwh = daily.join("\n").replace("[J]", "").replaceAll("86400000", "24");
+    expect(parseAnnualEnergyResults({ meterCsv: dailyKwh }, 100).totalSiteKwh).toBe(february === 29 ? 8784 : 8760);
     const power = hourly.join("\n").replace("[J]", "[W]");
     expect(parseAnnualEnergyResults({ meterCsv: power }, 100).totalSiteKwh).toBe(0);
     const mixedFuels = hourly.map((row, i) => i === 0
