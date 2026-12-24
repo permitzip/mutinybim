@@ -671,6 +671,23 @@ export const GRADING_SURFACE_KIND_ROW: ElementKindItem = {
   kind: GRADING_SURFACE_KIND,
   label: "Grading surface",
   nature: "physical",
+  play: {
+    fields: ["levelId", "role", "linearUnit", "faces"],
+    blank: { name: "Ground" },
+    // Faces name points by place, so a point that can't be read leaves the whole surface out, as it does for everyone. The rest a guest's viewer checks itself.
+    shape(surface) {
+      const stored: unknown = Reflect.get(surface, "points");
+      if (!Array.isArray(stored)) return null;
+      const points: StoredTinPoint[] = [];
+      for (const [i, value] of stored.entries()) {
+        const point = decodePoint(value, i);
+        if (typeof point === "string") return null;
+        // Its id can be the surveyor's own note.
+        points.push({ ...point, id: String(i + 1) });
+      }
+      return { points };
+    },
+  },
   classId: CIVIL_CLASS.gradingSurface,
   upgrade: { newForOlderPeers: true },
   shape: {
