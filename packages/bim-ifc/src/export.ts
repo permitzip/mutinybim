@@ -1579,6 +1579,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const hostBase = hostEl ? wallBase + frameZ(placementLevelOf(hostEl)) - frameZ(placementLevelOf(el)) : 0;
       // IFC draws a door opening toward its own +y axis, so one that opens to the wall's right is turned to face that way.
       const turned = el.openingType === "door" && doorSide(el) === -1;
+      // Said for our own reader: a file from before doors were turned places every door along its wall, whichever way it opens.
+      if (el.openingType === "door") bag.set("MutinyBIM_Placement", { kind: "text", name: "OpensToward", value: "+Y" });
       const angle = (line ? (Math.atan2(line.end.y - line.start.y, line.end.x - line.start.x) * 180) / Math.PI : 0) + (turned ? 180 : 0);
       const depth = line?.widthMm ?? 0;
       const offset = openingFillOffsetMm(el);

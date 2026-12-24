@@ -1677,6 +1677,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       properties: sets,
       ...(keptSets.length > 0 ? { keptSets } : {}),
       ...(enumAttributes ? { enumAttributes } : {}),
+      ...(sets[PLACEMENT_SET]?.OpensToward === "+Y" ? { opensTowardY: true } : {}),
       ...(entity === "IfcDoor" ? { turnedEnumAttributes: enumAttributes?.OperationType
         ? { ...enumAttributes, OperationType: { ...enumAttributes.OperationType, value: turnedOperation(enumAttributes.OperationType.value) } } : {} } : {}),
       ...(entity === "IfcStairFlight" ? { measuredAttributes: flightAttributes(e, scale), ...(revitFeet(e) ? { measuredAttributeAlternatives: [flightAttributes(e, REVIT_FOOT_MM)] } : {}) } : {}),

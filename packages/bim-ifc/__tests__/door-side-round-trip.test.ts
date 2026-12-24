@@ -155,12 +155,46 @@ it("gives each hand its own type, as a type's operation is the one other program
   expect(drawn(back(output))).toEqual(drawn(m.head));
 });
 
-it("keeps the swing in a wall with a sloped top, which comes back running the other way", () => {
-  const model = oneDoor({ [DOOR_OPERATION_KEY]: "SINGLE_SWING_LEFT" }, -1);
-  const wall = model.elements.wall!;
-  const length = Math.hypot(END.x - START.x, END.y - START.y);
-  const sloped = { ...model, elements: { ...model.elements, wall: { ...wall, bodyProfile: [{ atMm: 0, baseMm: 0, topMm: 3000 }, { atMm: length, baseMm: 0, topMm: 4000 }] } as typeof wall } };
-  expect(drawn(back(exported(sloped).text))[0]?.leaves).toEqual(drawn(sloped)[0]?.leaves);
+/** The model with its wall's top drawn to this profile, a wall the reader measures from its solid and can run the other way. */
+function topped(model: ModelState, tops: readonly (readonly [atMm: number, topMm: number])[]): ModelState {
+  const bodyProfile = tops.map(([atMm, topMm]) => ({ atMm, baseMm: 0, topMm }));
+  return { ...model, elements: { ...model.elements, wall: { ...model.elements.wall!, bodyProfile } as ModelState["elements"][string] } };
+}
+const LENGTH = Math.hypot(END.x - START.x, END.y - START.y);
+/** The side the door's own values and side draw it on: 1 is its wall's left. */
+const SWINGS = [
+  [{ [DOOR_OPERATION_KEY]: "SINGLE_SWING_LEFT" }, 1, 1], [{ [DOOR_OPERATION_KEY]: "SINGLE_SWING_LEFT" }, -1, -1],
+  [{ [DOOR_OPERATION_KEY]: "SINGLE_SWING_RIGHT" }, 1, 1], [{ [DOOR_OPERATION_KEY]: "SINGLE_SWING_RIGHT" }, -1, -1],
+  [{ [DOOR_OPERATION_KEY]: "SINGLE_SWING_LEFT", [GLAZED]: true }, 1, 1], [{ [DOOR_OPERATION_KEY]: "SINGLE_SWING_LEFT", [GLAZED]: true }, -1, -1],
+  [{ [DOOR_OPERATION_KEY]: "DOUBLE_DOOR_SINGLE_SWING" }, 1, 1], [{ [DOOR_OPERATION_KEY]: "DOUBLE_DOOR_SINGLE_SWING" }, -1, -1],
+  [{ [DOOR_SWING_KEY]: "OUTWARD" }, 1, -1], [{ [DOOR_SWING_KEY]: "INWARD" }, 1, 1], [{ [DOOR_SWING_KEY]: "INWARD" }, -1, -1], [{ [DOOR_SWING_KEY]: "OUTWARD", [HOST_SIDE]: 1 }, 1, 1],
+  [{ [DOOR_HANDING_KEY]: "LH" }, 1, 1], [{ [DOOR_HANDING_KEY]: "RH" }, 1, 1], [{ [DOOR_HANDING_KEY]: "LHR" }, 1, -1], [{ [DOOR_HANDING_KEY]: "RHR" }, 1, -1], [{ [DOOR_HANDING_KEY]: "RHR", [HOST_SIDE]: 1 }, 1, 1],
+] as const;
+
+describe.each([
+  ["sloped", [[0, 3000], [LENGTH, 4000]]], ["sloped down", [[0, 4000], [LENGTH, 3000]]], ["pitched", [[0, 3000], [LENGTH / 2, 4000], [LENGTH, 3000]]],
+] as const)("in a wall whose top is %s", (_top, tops) => {
+  it.each(SWINGS)("a door with %j on side %i has its leaf in the same place in the building", (values, side, drawnSide) => {
+    const model = topped(oneDoor(values, side), tops);
+    expect(drawn(model)[0]?.side).toBe(drawnSide);
+    const again = back(exported(model).text);
+    const at = (m: ModelState) => drawn(m)[0]!.leaves!.map((l) => JSON.stringify(l)).sort();
+    expect(at(again)).toEqual(at(model));
+    // And from there, the file says it again.
+    expect(at(back(exported(again).text))).toEqual(at(model));
+  });
+});
+
+it("a file that doesn't say which way its doors open, as before, still puts a left-opening door on the other side of a wall with a sloped top", () => {
+  const model = topped(oneDoor({ [DOOR_OPERATION_KEY]: "SINGLE_SWING_LEFT" }, 1), [[0, 3000], [LENGTH, 4000]]);
+  const again = back(exported(model).text.replaceAll("'OpensToward'", "'Unread'"));
+  // The wall comes in running the other way, and nothing in the file says the door was meant to face that way. Correcting
+  // it would change how files already converted come in.
+  const wall = again.elements[doorsOf(again)[0]!.hostId];
+  expect(wall).toMatchObject({ kind: "wall", start: END, end: START });
+  expect(doorsOf(again)[0]?.values?.[HOST_SIDE]).toBeUndefined();
+  const [before, after] = [planSwing(model), planSwing(again)];
+  expect(after).toEqual({ towardHinge: before.towardHinge.map((n) => -n + 0), out: before.out.map((n) => -n + 0) });
 });
 
 it("cuts the hole where the door is when the hole is larger than it at one end", () => {
