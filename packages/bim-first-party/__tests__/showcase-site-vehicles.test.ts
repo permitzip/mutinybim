@@ -12,7 +12,7 @@ import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { showcaseSiteVehiclesSheet } from "../src/seed/showcase-site-vehicles";
 
 const PRINTED = "view-g446-site-vehicles-printed";
-const MACHINES = ["lift", "lift-up", "mezzanine", "call", "dock"].map((id) => `showcase-vehicle-${id}`);
+const MACHINES = ["lift", "lift-up", "mezzanine", "call", "dock", "truck"].map((id) => `showcase-vehicle-${id}`);
 /** What one machine may add to a printed sheet, in lines and filled faces. Mark more of it `fine` or `near` before raising this. */
 const MOST = 4000;
 

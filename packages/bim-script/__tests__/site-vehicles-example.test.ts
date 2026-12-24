@@ -13,9 +13,9 @@ import example from "../examples/site-vehicles";
 import { madeBy, modelOf, must, plain, record, writeRecording } from "./support/record-part";
 
 const RECORDING = join(__dirname, "../../bim-first-party/src/seed/showcase-site-vehicles.recorded.ts");
-const NAMES = ["lift", "mezzanine", "button", "dock"] as const;
+const NAMES = ["lift", "mezzanine", "button", "dock", "truck"] as const;
 type Name = (typeof NAMES)[number];
-const MOVING = ["lift", "button", "dock"] as const;
+const MOVING = ["lift", "button", "dock", "truck"] as const;
 
 const made = new Map<Name, PartTypeDefinition>();
 const madeOf = (name: Name) => must(made.get(name), name);
@@ -124,7 +124,7 @@ it("carries the driver up with the platform, standing on its deck", () => {
 });
 
 it("turns and steers its own wheels as it goes", () => {
-  for (const name of ["lift"] as const) {
+  for (const name of ["lift", "truck"] as const) {
     const definition = madeOf(name);
     const followers = driveFollowers(definition, must(driveOf(definition), "drive"));
     expect([name, followers?.rolled?.param, followers?.steered?.param]).toEqual([name, "rolled", "steer"]);
@@ -138,7 +138,7 @@ it("turns and steers its own wheels as it goes", () => {
   }
 });
 
-it.each(["lift", "dock"] as const)("the %s drops its bolts and treads below fine detail, and has an outline for a plan", (name) => {
+it.each(["lift", "dock", "truck"] as const)("the %s drops its bolts and treads below fine detail, and has an outline for a plan", (name) => {
   const definition = madeOf(name);
   const triangles = (detail: "medium" | "fine") => partDrawnMeshes(definition, {}, detail).reduce((sum, { mesh }) => sum + mesh.triangleCount, 0);
   expect(triangles("medium")).toBeGreaterThan(0);
