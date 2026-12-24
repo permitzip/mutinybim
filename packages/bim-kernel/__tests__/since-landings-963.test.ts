@@ -127,6 +127,24 @@ describe("where a branch and Main last agreed after a landing (#963)", () => {
     expect(merged("x", base, main, branch)).toMatchObject({ conflicts: [], writes: [{ elementId: "x", record: { id: "x" } }] });
   });
 
+  it("checks for a replacement schedule before restoring a deletion that landed", () => {
+    const schedule = (key: string, name: string) => el(key, { kind: "view", viewType: "schedule", name });
+    const original = schedule("s", "Door list");
+    const removed = { ...original, deleted: true };
+    const base = { s: original };
+    const branch = [cs(11, { elements: [removed] }), cs(12, { elements: [original] })];
+    const check = (name: string) => {
+      const main = [landing(11, 11, { elements: [removed] }), cs(12, { elements: [schedule("t", name)] })];
+      const comparison = since(base, main, branch);
+      const onMain = (key: ElementId) => key === "s" ? removed : key === "t" ? schedule("t", name) : null;
+      return threeWayMerge(comparison.base, onMain, () => original, [id("s")], [id("s"), id("t")]);
+    };
+    expect(check("Door list")).toMatchObject({
+      writes: [], conflicts: [{ kind: "duplicate_document", elementId: "s", duplicateOfElementId: "t" }],
+    });
+    expect(check("Window list")).toMatchObject({ writes: [{ elementId: "s", record: original }], conflicts: [] });
+  });
+
   it("an older landing without a branch revision uses what the branch held when it was saved", () => {
     const base = { x: el("x", { mark: "1" }) };
     const branch = [cs(11, { elements: [el("x", { mark: "2" })] }), cs(13, { elements: [el("x", { mark: "3" })] })];

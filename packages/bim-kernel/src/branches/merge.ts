@@ -745,7 +745,10 @@ export function threeWayMerge(
       alreadyOnMain.push(id);
       continue;
     }
-    if (!mainSet.has(id)) {
+    // A landed deletion can leave Main at the new base even though its history
+    // touched this id. Restoring a document still needs the duplicate checks.
+    const ours = mainSet.has(id) ? main(id) : baseEl;
+    if (ours === baseEl || content(baseEl) === content(ours)) {
       if (isNewlyAddedLiveRecord(baseEl, theirs) && theirs !== null) {
         if (theirs.kind === "view" && theirs.viewType === "schedule") {
           const dup = findDuplicateScheduleView(theirs, [...mainScheduleViewById.values()]);
@@ -795,13 +798,6 @@ export function threeWayMerge(
           }
         }
       }
-      writes.push({ elementId: id, record: theirs });
-      continue;
-    }
-    const ours = main(id);
-    if (content(baseEl) === content(ours)) {
-      // Main edited and later reverted this element back to its base state:
-      // net no-op on Main, so take the branch's change without conflict.
       writes.push({ elementId: id, record: theirs });
       continue;
     }
