@@ -3,6 +3,7 @@ import { DEFAULT_WALKER_BODY } from "../walk/body";
 import { isRegistryIdShape } from "../ids";
 import { PARAM_NAME } from "../part-dim";
 import type { ParamValue } from "../types";
+import { partGripSchema } from "./grips";
 import { positionValuesMatch, type PartPosition } from "./clearance";
 
 /**
@@ -91,6 +92,8 @@ export const partInteractionSchema = z.looseObject({
    * state (a button and the gate it opens). An empty value links nothing.
    */
   signal: z.string().regex(PARAM_NAME).optional(),
+  /** Where a hand takes hold of it. Absent: worked out from the shape of the body that moves. */
+  grip: partGripSchema.optional(),
   /** What moves its drawing, by id (`<pack>.<name>`). Absent: the part's own bodies and joints. A viewer without that mover leaves it still. */
   mover: z.string().refine(isRegistryIdShape, "a mover such as an add-on's <pack>.<name>").optional(),
   /** What that mover needs to know, in its own words. The mover checks it. */

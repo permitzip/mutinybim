@@ -38,7 +38,7 @@ function rig(first: Partial<MeetInput> = {}) {
       <TooltipProvider>
         <MeetButton meet={meet} panelOpen onTogglePanel={() => undefined} />
         {meet.room && <MeetPanel meet={meet} room={meet.room} link={() => 'https://bim.example/m/clinic?meet=1'} onClose={() => undefined} />}
-        {props.walking && <WalkControls flying={false} />}
+        {props.walking && <WalkControls flying={false} onPoint={() => {}} />}
       </TooltipProvider>
     )
   }
