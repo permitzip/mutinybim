@@ -38,6 +38,27 @@ describe("where a walk starts", () => {
     expect(Math.hypot(start.toward.x - start.at.x, start.toward.y - start.at.y)).toBeGreaterThan(9000);
   });
 
+  it("prefers a room with a floor drawn under it, and takes any room when none has one", () => {
+    const yard = space("yard", "l1", rect(50000, 0, 40000, 40000));
+    const hall = space("hall", "l1", rect(0, 0, 9000, 6000));
+    expect(walkStart(model(...levels, yard, hall, slab("floor", rect(0, 0, 9000, 6000))))?.elementId).toBe("hall");
+    expect(walkStart(model(...levels, yard, hall))?.elementId).toBe("yard");
+  });
+
+  it("spreads people who start together, all inside the room and clear of its walls", () => {
+    const m = model(...levels, space("corridor", "l1", thinL));
+    const spots = Array.from({ length: 8 }, (_, place) => walkStart(m, undefined, place)?.at);
+    spots.forEach((p, i) => {
+      if (!p) throw new Error("no start");
+      expect(containsPoint(thinL, p)).toBe(true);
+      expect(Math.min(p.x, 2000 - p.x)).toBeGreaterThanOrEqual(400);
+      for (const q of spots.slice(i + 1)) if (q) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(800);
+    });
+    // A closet has room for one: nobody is put outside it.
+    const closet = rect(0, 0, 900, 900);
+    expect(walkStart(model(...levels, space("closet", "l1", closet)), undefined, 7)?.at).toEqual(walkStart(model(...levels, space("closet", "l1", closet)))?.at);
+  });
+
   it("falls back to the floors, and to nothing in an empty model", () => {
     expect(walkStart(model(...levels, slab("pad", rect(0, 0, 9000, 6000))))).toMatchObject({ elementId: "pad" });
     expect(walkStart(model(...levels))).toBeNull();

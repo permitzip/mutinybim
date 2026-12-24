@@ -422,7 +422,7 @@ describe("walk mode teleportCamera (#903)", () => {
     const { viewer, perspective, gameWalk } = viewerRig(makeFloorMesh(12, 8, 6, 0, -4));
     Object.assign(viewer, { lastAuthored: { accepted: { elements: hall }, view: { elements: hall } } });
     perspective.position.set(30, 25, 30);
-    viewer.enterWalk();
+    viewer.enterWalk(0);
     expect(viewer.gameWalking()).toBe(true);
     for (let i = 0; i < 30; i++) gameWalk.step(1 / 30);
     expect(perspective.position.x).toBeGreaterThan(3);

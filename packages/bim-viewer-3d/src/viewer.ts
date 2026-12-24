@@ -4029,8 +4029,9 @@ export class ModelViewer3D {
   /**
    * Start walking. From a view already standing on a floor, right there; from anywhere else, in the
    * room being looked at, or the ground floor's largest room when the whole building is in view.
+   * `place` spreads people who enter together; left out, each picks one at random so they rarely share a spot.
    */
-  enterWalk(): void {
+  enterWalk(place = Math.floor(Math.random() * 16)): void {
     if (this.mode !== "3d" || this.gameWalkOn) return;
     if (!this.isCameraAerial()) return this.setGameWalk(true);
     const target = this.controls.getTarget(new THREE.Vector3());
@@ -4038,7 +4039,7 @@ export class ModelViewer3D {
     const whole = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length();
     const zoomedIn = this.camera().position.distanceTo(target) < whole / 2;
     const elements = this.lastAuthored?.view.elements;
-    const start = elements && walkStart(elements, zoomedIn ? { x: target.x / MM, y: -target.z / MM } : undefined);
+    const start = elements && walkStart(elements, zoomedIn ? { x: target.x / MM, y: -target.z / MM } : undefined, place);
     if (start) {
       const y = start.floorMm * MM;
       this.dropIntoGameWalk(

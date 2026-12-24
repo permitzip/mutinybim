@@ -17,6 +17,10 @@ const GROUND_TOLERANCE_MM = 100;
 const GRID = 12;
 const REFINEMENTS = 5;
 const DIRECTIONS = 32;
+/** People starting together stand this far apart, and this clear of the walls. */
+const APART_MM = 900;
+const CLEAR_MM = 400;
+const PLACES_TRIED = 256;
 
 interface Floor {
   readonly elementId: ElementId;
@@ -97,11 +101,26 @@ function longestView(outline: readonly Vec2[], p: Vec2): Vec2 {
   return toward;
 }
 
+/** The `place`-th spot of a spiral round `center` that is inside the outline and clear of its edges (0: the center itself). */
+function standAt(outline: readonly Vec2[], center: Vec2, place: number): Vec2 {
+  let left = place;
+  for (let n = 0; n < PLACES_TRIED; n++) {
+    const reach = APART_MM * Math.sqrt(n);
+    const angle = n * Math.PI * (3 - Math.sqrt(5));
+    const p = { x: center.x + reach * Math.cos(angle), y: center.y + reach * Math.sin(angle) };
+    if (n > 0 && (!containsPoint(outline, p) || edgeDistance(outline, p) < CLEAR_MM)) continue;
+    if (left === 0) return p;
+    left--;
+  }
+  return center;
+}
+
 /**
  * Where to put someone who starts walking: the room at `near` (what they were looking at), else the largest room on
- * the ground floor. With no rooms drawn, the same rule over the floors. Null when the model has neither.
+ * the ground floor, one with a floor drawn under it if there is one. With no rooms drawn, the same rule over the
+ * floors. `place` spreads people who start together over the room: 0 is its middle. Null when the model has neither.
  */
-export function walkStart(elements: Readonly<Record<string, BimElement>>, near?: Vec2): WalkStart | null {
+export function walkStart(elements: Readonly<Record<string, BimElement>>, near?: Vec2, place = 0): WalkStart | null {
   const levels = elementsOfKind(elements, "level").sort((a, b) => a.elevationMm - b.elevationMm);
   const ground = levels.find((level) => level.elevationMm >= -GROUND_TOLERANCE_MM) ?? levels[0];
   const levelOf = new Map(levels.flatMap((level) => [[level.id as string, level], [level.name, level]] as const));
@@ -113,16 +132,23 @@ export function walkStart(elements: Readonly<Record<string, BimElement>>, near?:
       return outlines.filter((outline) => outline.length >= 3).map((outline) => ({ elementId: id, outline, floorMm: ground?.elevationMm ?? 0 }));
     });
 
+  const slabs = floorsOf(elementsOfKind(elements, "slab").map((slab) => ({ id: slab.id, level: slab.partition?.level, outlines: [slab.outline] })));
+
   const pick = (floors: readonly Floor[]): WalkStart | null => {
     const sized = floors.map((floor) => ({ floor, area: outlineAreaMm2(floor.outline) }));
     const under = near ? sized.filter(({ floor }) => containsPoint(floor.outline, near)) : [];
     // The smallest room under what they look at (a closet drawn inside a larger zone), else the largest room there is.
     const order = under.length > 0 ? under.sort((a, b) => a.area - b.area) : sized.sort((a, b) => b.area - a.area);
+    let bare: WalkStart | null = null;
     for (const { floor } of order) {
-      const at = roomiestPoint(floor.outline);
-      if (at) return { at, floorMm: floor.floorMm, toward: longestView(floor.outline, at), elementId: floor.elementId };
+      const middle = roomiestPoint(floor.outline);
+      if (!middle) continue;
+      const at = standAt(floor.outline, middle, place);
+      const start = { at, floorMm: floor.floorMm, toward: longestView(floor.outline, middle), elementId: floor.elementId };
+      if (under.length > 0 || slabs.some((slab) => containsPoint(slab.outline, middle))) return start;
+      bare ??= start;
     }
-    return null;
+    return bare;
   };
 
   return (
@@ -131,7 +157,6 @@ export function walkStart(elements: Readonly<Record<string, BimElement>>, near?:
         ...elementsOfKind(elements, "space").map((space) => ({ id: space.id, level: space.levelId ?? space.partition?.level, outlines: spaceOutlines(elements, space) })),
         ...elementsOfKind(elements, "room").map((room) => ({ id: room.id, level: room.partition?.level, outlines: [room.outline] })),
       ]),
-    ) ??
-    pick(floorsOf(elementsOfKind(elements, "slab").map((slab) => ({ id: slab.id, level: slab.partition?.level, outlines: [slab.outline] }))))
+    ) ?? pick(slabs)
   );
 }
