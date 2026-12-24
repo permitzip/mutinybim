@@ -256,7 +256,7 @@ export class PartPlay {
     const part = this.find(element);
     const use = part && usesOf(part).find((u) => u.id === useId);
     if (!use) return false;
-    // Each use by itself: a panel has a door and a row of breakers.
+    // Each use by itself: one thing can have a door and a row of switches.
     const played = this.played.get(element);
     if (played && namesOf(use).some((name) => played.tweens.has(name) || Object.hasOwn(played.changed, name))) return false;
     if (use.level) this.turn(element, part, use, use.level, levelValue(use.level, value));
