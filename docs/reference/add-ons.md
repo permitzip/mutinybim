@@ -153,7 +153,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Schematic role glyphs | 33 |
 | Service inline codes | 8 |
 | Services | 16 |
-| Sheet chart kinds | 1 |
+| Sheet chart kinds | 2 |
 | Space-use rate values | 26 |
 | Space-use rates | 2 |
 | Symbols | 12 |

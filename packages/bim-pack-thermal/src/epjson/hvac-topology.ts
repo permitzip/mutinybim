@@ -161,8 +161,8 @@ export interface HvacTopologyAirLoopSummary {
   readonly kind: AirLoopKind;
   readonly servedZoneNames: readonly string[];
   readonly cascadeFromAirLoop?: string;
-  /** `Coil:Cooling:DX` holds a unit whose part type carries published capacity tables, one `CurveFit` speed per stage. */
-  readonly coolingCoilType?: "Coil:Cooling:Water" | "Coil:Cooling:DX" | "Coil:Cooling:DX:TwoSpeed" | "Coil:Cooling:DX:SingleSpeed";
+  /** `Coil:Cooling:DX` holds a unit whose part type carries published capacity tables, one `CurveFit` speed per stage. `Coil:UserDefined` holds one in a staged run (`staged-unit-export.ts`). */
+  readonly coolingCoilType?: "Coil:UserDefined" | "Coil:Cooling:Water" | "Coil:Cooling:DX" | "Coil:Cooling:DX:TwoSpeed" | "Coil:Cooling:DX:SingleSpeed";
   readonly heatingCoilType?: "Coil:Heating:Water" | "Coil:Heating:Electric" | "Coil:Heating:Fuel" | "Coil:Heating:DX:SingleSpeed";
   /** A heat pump's supplemental (strip) heater. */
   readonly supplementalHeatingCoilType?: "Coil:Heating:Electric";
