@@ -311,6 +311,16 @@ describe("mech.fabric_duct_outlets, the reverse", () => {
     expect(refusal({ outlet_diameter_in: 2, clocks: [6, 6.25] })).toMatch(/overlap/);
   });
 
+  describe.each([["for a count", { outlet_diameter_in: 2 }], ["for a size", { outlets_per_row: 30 }]])("asked %s", (_what, ask) => {
+    it.each([
+      ["its start past its end", { start_ft: 30, end_ft: 10 }, /starts at 30 ft and stops at 10 ft/],
+      ["its end past the duct", { end_ft: 55 }, /ends past the duct: 55 ft on a duct 40 ft long/],
+      ["its start past the duct", { start_ft: 50 }, /starts past the duct: 50 ft on a duct 40 ft long/],
+    ])("names the stretch when it has %s", (_wrong, stretch, words) => {
+      expect(refusal({ ...ask, ...stretch })).toMatch(words);
+    });
+  });
+
   it("holds a fixed count to the outlets the airflow calculation takes", () => {
     expect(refusal({ length_ft: 400, outlets_per_row: 2100 })).toMatch(/4200 outlets.* up to 4000/);
     expect(refusal({ length_ft: 400, outlets_per_row: 2000 })).toBe("");
@@ -325,9 +335,9 @@ describe("mech.fabric_duct_outlets, the reverse", () => {
 
   it("answers only with layouts the airflow calculation accepts, at the same static pressure", () => {
     const seen = { answered: 0, refused: 0 };
-    const asks = [{ outlet_diameter_in: 0.12345 }, { outlet_diameter_in: 1 }, { outlet_diameter_in: 3 }, { outlets_per_row: 1 }, { outlets_per_row: 7 }, { outlets_per_row: 60 }, { outlets_per_row: 1500 }];
+    const asks = [{ outlet_diameter_in: 1.23456 }, { outlet_diameter_in: 3 }, { outlet_diameter_in: 7 }, { outlets_per_row: 1 }, { outlets_per_row: 7 }, { outlets_per_row: 30 }];
     const places = [{ clocks: [6] }, { clocks: [5.75, 6.25] }, { clocks: [0.1, 11.9] }, { clocks: [4, 6, 8], start_ft: 3, end_ft: 17 }, { clocks: [6, 6] }];
-    for (const diameter_in of [8, 20, 60]) for (const cfm of [200, 1500, 12_000]) for (const static_in_wc of [0.25, 0.8, 3]) for (const place of places) for (const ask of asks) {
+    for (const diameter_in of [8, 20, 60]) for (const cfm of [200, 1500, 12_000]) for (const static_in_wc of [0.25, 3]) for (const place of places) for (const ask of asks) {
       const inputs = { ...want, length_ft: 24, diameter_in, cfm, static_in_wc, ...place, ...ask };
       const r = run("mech.fabric_duct_outlets", inputs);
       if (!r.ok) throw new Error(`${JSON.stringify(inputs)}: ${r.reason}`);

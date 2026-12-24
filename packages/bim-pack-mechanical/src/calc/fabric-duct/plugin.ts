@@ -191,14 +191,20 @@ interface Stretch {
   readonly startFt?: number | undefined;
   readonly endFt?: number | undefined;
 }
-/** Outlet positions centered in equal bays over the row's stretch of duct. */
-function layOut(s: Stretch, duct: FabricDuctBody): { positionsFt: number[]; spacingIn: number } {
+/** A stretch of duct from the inlet, checked to be on the duct and the right way round. */
+function stretchOf(s: Pick<Stretch, "name" | "startFt" | "endFt">, duct: FabricDuctBody): { readonly start: number; readonly inches: number } {
   const start = s.startFt ?? 0;
   const end = s.endFt ?? duct.lengthFt;
+  if (start >= duct.lengthFt) throw new FabricDuctRefusal(`${s.name} starts past the duct: ${start} ft on a duct ${duct.lengthFt} ft long.`);
   if (end > duct.lengthFt + 1e-9) throw new FabricDuctRefusal(`${s.name} ends past the duct: ${end} ft on a duct ${duct.lengthFt} ft long.`);
   if (end <= start) throw new FabricDuctRefusal(`${s.name} starts at ${start} ft and stops at ${end} ft. Its end must be farther from the inlet than its start.`);
+  return { start, inches: (end - start) * 12 };
+}
+
+/** Outlet positions centered in equal bays over the row's stretch of duct. */
+function layOut(s: Stretch, duct: FabricDuctBody): { positionsFt: number[]; spacingIn: number } {
+  const { start, inches } = stretchOf(s, duct);
   if (s.diameterIn >= duct.diameterIn) throw new FabricDuctRefusal(`${s.name}: each outlet must be smaller than the duct (${s.diameterIn} in. on a ${duct.diameterIn} in. duct).`);
-  const inches = (end - start) * 12;
   const count = s.count ?? Math.floor(inches / (s.spacingIn ?? inches) + 1e-9);
   if (count < 1) throw new FabricDuctRefusal(`${s.name}: no outlet fits in ${round(inches / 12, 2)} ft at that spacing.`);
   if (count > MAX_OUTLETS) throw new FabricDuctRefusal(`${s.name} has ${count} outlets. This calculation takes up to ${MAX_OUTLETS}.`);
@@ -249,6 +255,18 @@ function layOutRows<R extends Stretch>(rows: readonly R[], duct: FabricDuctBody)
     }
   });
   return laid;
+}
+
+/** The smallest whole number that passes, given that `most` does and that anything above one that passes does too. */
+function smallest(most: number, passes: (n: number) => boolean): number {
+  let no = 0;
+  let yes = most;
+  while (yes - no > 1) {
+    const mid = Math.floor((no + yes) / 2);
+    if (passes(mid)) yes = mid;
+    else no = mid;
+  }
+  return yes;
 }
 
 const spread = (cfm: readonly number[]): { min: number; max: number; pct: number } => {
@@ -441,6 +459,7 @@ export const fabricDuctOutlets = defineCalc({
     const basis = new Basis();
     const duct = bodyOf(input, basis);
     const cd = basis.use("Discharge coefficient", input.discharge_coefficient);
+    const { inches: lengthIn } = stretchOf({ name: "Each row", startFt: input.start_ft, endFt: input.end_ft }, duct);
     const twice = input.clocks.find((c, i) => input.clocks.indexOf(c) !== i);
     if (twice !== undefined) throw new FabricDuctRefusal(`There are two rows at ${twice} o'clock, on top of each other. Give each row its own clock position.`);
     const layout = (count: number, diameterIn: number) =>
@@ -451,7 +470,6 @@ export const fabricDuctOutlets = defineCalc({
     if (duct.permeabilityCfmFt2 > 0 && (airflowAtStatic(duct, [], target, input.cfm) ?? Infinity) >= input.cfm) {
       throw new FabricDuctRefusal(`The cloth alone passes ${input.cfm} CFM at ${inWc(target)}, so no outlets are needed. Use tighter cloth or a lower static pressure.`);
     }
-    const lengthIn = ((input.end_ft ?? duct.lengthFt) - (input.start_ft ?? 0)) * 12;
     const clocks = input.clocks.length;
     let count: number;
     let diameterIn: number;
@@ -461,27 +479,15 @@ export const fabricDuctOutlets = defineCalc({
       const most = Math.min(fit, Math.floor(MAX_OUTLETS / clocks));
       if (most < fit && !passes(most, diameterIn)) throw new FabricDuctRefusal(`${input.cfm} CFM at ${inWc(target)} takes more than ${MAX_OUTLETS} outlets of ${diameterIn} in. Use larger outlets.`);
       if (most < 1 || !passes(most, diameterIn)) throw new FabricDuctRefusal(`Enough ${diameterIn} in. outlets for ${input.cfm} CFM at ${inWc(target)} don't fit in ${clocks} ${clocks === 1 ? "row" : "rows"}. Use larger outlets, more rows or more static pressure.`);
-      let few = 0;
-      count = most;
-      while (count - few > 1) {
-        const mid = Math.floor((few + count) / 2);
-        if (passes(mid, diameterIn)) count = mid;
-        else few = mid;
-      }
+      count = smallest(most, (n) => passes(n, diameterIn));
     } else {
       count = input.outlets_per_row ?? 1;
-      let small = 0;
       // The largest hole that clears its neighbors along the duct and around it, and that the airflow calculation takes.
       const around = input.clocks.flatMap((a, i) => input.clocks.slice(i + 1).map((b) => aroundIn(a, b, duct.diameterIn)));
-      let large = Math.floor(Math.min(lengthIn / count, duct.diameterIn * 0.999, MAX_OUTLET_IN, ...around) / SIZE_STEP_IN + 1e-6) * SIZE_STEP_IN;
-      if (large <= 0 || !passes(count, large)) throw new FabricDuctRefusal(`${count} ${count === 1 ? "outlet" : "outlets"} per row can't pass ${input.cfm} CFM at ${inWc(target)}: the largest that fits is ${round(Math.max(large, 0), 2)} in. Use more outlets, more rows or more static pressure.`);
-      for (let i = 0; i < 40; i++) {
-        const mid = (small + large) / 2;
-        if (passes(count, mid)) large = mid;
-        else small = mid;
-      }
-      // Rounded up, so the size as reported needs no more than the target.
-      diameterIn = round(Math.ceil(large / SIZE_STEP_IN - 1e-6) * SIZE_STEP_IN, 4);
+      const sized = (steps: number) => round(steps * SIZE_STEP_IN, 4);
+      const most = Math.floor(Math.min(lengthIn / count, duct.diameterIn * 0.999, MAX_OUTLET_IN, ...around) / SIZE_STEP_IN + 1e-6);
+      if (most < 1 || !passes(count, sized(most))) throw new FabricDuctRefusal(`${count} ${count === 1 ? "outlet" : "outlets"} per row can't pass ${input.cfm} CFM at ${inWc(target)}: the largest that fits is ${round(sized(most), 2)} in. Use more outlets, more rows or more static pressure.`);
+      diameterIn = sized(smallest(most, (n) => passes(count, sized(n))));
     }
     const laid = layout(count, diameterIn);
     const flow = fabricDuctFlow(duct, laid, input.cfm);
