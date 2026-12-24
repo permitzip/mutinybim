@@ -1,63 +1,75 @@
 /**
  * @jest-environment node
  *
- * The stair from #1933 the whole way: an 1100 mm wide IFC stair is imported,
- * converted and indexed as the app does, then read by lint and by a script.
+ * The stair on Showcase sheet G-924 the whole way (#1933): the IFC file is
+ * imported, converted and indexed as the app does, then read by lint and by
+ * the linked-stair-check script.
  */
 // SPDX-License-Identifier: Apache-2.0
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { IMPORTED_STAIR, linkedStairSource, showcaseLinkedStairRows } from "@permitzip/bim-first-party/seed";
 import { landImport, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { LintEngine, linkedIndexesFromSources, readLintConfig } from "@permitzip/bim-lint";
 import { fragmentReader, hostedSurfaces } from "@permitzip/bim-mcp/linked-ifc";
-import { checks, defineScript, runScript, sliceModel, type BuildingCodeReport } from "@permitzip/bim-script";
+import { runScript, sliceModel } from "@permitzip/bim-script";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import { importIfc } from "../../../packages/bim-ifc/src";
 import { hostModel } from "../../../packages/bim-ifc/__tests__/i9-fixtures";
-import { F1, F2, LANDING, LEVELS, stairFile } from "../../../packages/bim-ifc/__tests__/stair-flight-fixtures";
+import linkedStairCheck from "../../../packages/bim-script/examples/linked-stair-check";
 
 installFirstPartyAddOns();
-const SAID = `2 linked stair flights in Arch.ifc not checked ("Stair:Concrete Pan:1" and 1 more). Code checks can't measure linked stairs. Check them by hand.`;
+const SAID = `2 linked stair flights in stair.ifc not checked ("Stair:Concrete Pan:1" and 1 more). Code checks can't measure linked stairs. Check them by hand.`;
+const LEVELS = [{ id: "L1", name: "Level 1", elevationMm: 0 }, { id: "L2", name: "Level 2", elevationMm: 3658 }];
+const FILES = { "stair-1": "scripts/bim/stair.ifc", "stair-2": "scripts/bim/stair-short-landing.ifc" } as const;
+
+let folder: string;
+beforeAll(() => { folder = mkdtempSync(join(tmpdir(), "linked-stair-")); });
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+it.each([["stair-1", "1250"], ["stair-2", "600"]] as const)("the committed %s file is what its generator writes", (version, landing) => {
+  const again = join(folder, `again-${landing}.ifc`);
+  execFileSync(process.execPath, ["scripts/bim/write-stair-ifc.mjs", again, "--landing", landing]);
+  expect(readFileSync(again, "utf8")).toBe(readFileSync(FILES[version], "utf8").replace(/\r\n/g, "\n"));
+});
 
 it.each([
-  { landing: 600, linked: 600, version: "v1", what: "stays linked, and is reported as not checked", ours: 0, said: [SAID], items: [["unverified", SAID]] },
-  { landing: 1150, linked: 1150, version: "v1", what: "comes in as ours, and is checked with no word about its linked copy", ours: 1, said: [], items: [["pass", expect.stringContaining("landing 1")]] },
+  { imported: "stair-2", linked: "stair-2", stage: null, what: "too short to bring in stays linked, and is reported as not checked", ours: 0, said: [SAID] },
+  { imported: "stair-1", linked: "stair-1", stage: 1, what: "brought in is checked, with no word about its linked copy", ours: 1, said: [] },
   // The link was updated after the import. Our copy still has the old landing, so its pass says nothing about the new one.
-  { landing: 1150, linked: 600, version: "v2", what: "comes in as ours, and its link is reported as not checked once a new version makes the landing 600 mm", ours: 1, said: [SAID], items: [["unverified", SAID], ["pass", expect.stringContaining("landing 1")]] },
-])("a stair with a $landing mm landing $what", async ({ landing, linked, version, ours, said, items }) => {
-  const near = LANDING[0]![1];
-  const stairWith = (depth: number) => stairFile("HALF_TURN_STAIR", [F1, F2], LANDING.map(([x, y]) => [x, y === near ? near : near + depth] as const));
-  const text = stairWith(landing);
+  { imported: "stair-1", linked: "stair-2", stage: 2, what: "brought in still passes, and its updated link is reported as not checked", ours: 1, said: [SAID] },
+] as const)("a stair $what", async ({ imported, linked, stage, ours, said }) => {
   const host = hostModel(LEVELS);
-  const plan = importIfc(text, { model: host, referenceId: "arch", sourceKey: "v1", sourceId: "v1", label: "Arch.ifc", disciplines: ["architecture"] });
+  const plan = importIfc(readFileSync(FILES[imported], "utf8"), { model: host, referenceId: "showcase-stair", sourceKey: imported, sourceId: imported, label: "stair.ifc", disciplines: ["architecture"] });
   const { model, dropped } = withUpgradePolicy(() => true, () => landImport(host, plan.records));
-  expect([dropped.length, plan.records.filter((r) => String(r.kind) === "architecture.stair").length]).toEqual([0, ours]);
+  expect(dropped).toEqual([]);
+  expect(Object.values(model.elements).filter((e) => String(e.kind) === "architecture.stair")).toEqual(ours ? [IMPORTED_STAIR] : []);
 
-  const folder = mkdtempSync(join(tmpdir(), "linked-stair-"));
-  try {
-    const [ifc, frag] = [join(folder, "stair.ifc"), join(folder, "stair.frag")];
-    writeFileSync(ifc, stairWith(linked));
-    execFileSync(process.execPath, ["--import", "tsx", "packages/bim-devserver/src/linked-convert.ts", ifc, frag]);
-    const bytes = readFileSync(frag);
-    // Read as the hosted app and the local dev server do.
-    const ref = { id: "arch", label: "Arch.ifc", disciplines: ["architecture"], currentVersionId: version, adjustment: { x: 0, y: 0, z: 0, rotationDeg: 0 }, versions: [{ id: version, fragBytes: bytes.length }] } as unknown as IfcReference;
-    const read = fragmentReader({ open: async () => ({ body: new Response(Uint8Array.from(bytes)).body! }) });
-    const { sources: linkedSources } = await hostedSurfaces(async () => [ref], read)("m", async () => true);
-    // The stair has no shape of its own, so only its flights and landing are listed.
-    expect(linkedSources.flatMap((source) => source.elements.map((e) => e.ifcClass)).sort()).toEqual(["IFCSLAB", "IFCSTAIRFLIGHT", "IFCSTAIRFLIGHT"]);
+  const frag = join(folder, `${linked}.frag`);
+  execFileSync(process.execPath, ["--import", "tsx", "packages/bim-devserver/src/linked-convert.ts", FILES[linked], frag]);
+  const bytes = readFileSync(frag);
+  // Read as the hosted app and the local dev server do.
+  const ref = { id: "showcase-stair", label: "stair.ifc", disciplines: ["architecture"], currentVersionId: linked, adjustment: { x: 0, y: 0, z: 0, rotationDeg: 0 }, versions: [{ id: linked, fragBytes: bytes.length }] } as unknown as IfcReference;
+  const read = fragmentReader({ open: async () => ({ body: new Response(Uint8Array.from(bytes)).body! }) });
+  const { sources: linkedSources } = await hostedSurfaces(async () => [ref], read)("m", async () => true);
+  // Sheet G-924 carries this index in whole millimetres. The stair has no shape of its own, so only its parts are listed.
+  expect(linkedSources.map(({ revision: _revision, elements, ...source }) => ({
+    ...source, elements: elements.map(({ trianglesMm: _faces, box, ...e }) => ({ ...e, box: box.map((v) => Math.round(v) + 0) })),
+  }))).toEqual([linkedStairSource(linked)]);
 
-    const engine = new LintEngine();
-    engine.build(model, linkedIndexesFromSources(linkedSources));
-    expect(engine.check({ config: readLintConfig({}) }).filter((f) => f.rule === "architecture.building_code_unverified" && f.linked).map((f) => f.message)).toEqual(said);
-    let report: BuildingCodeReport | undefined;
-    const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
-      report = checks.buildingCode(ctx, { rules: ["architecture.stair_landing"] });
-      ctx.report("Landings", report.summary);
-    } });
-    await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [], {}, { linkedSources }), values: {}, scriptHash: "sha256:stairs" });
-    expect(report?.items.map((i) => [i.status, i.message])).toEqual(items);
-  } finally { rmSync(folder, { recursive: true, force: true }); }
+  const engine = new LintEngine();
+  engine.build(model, linkedIndexesFromSources(linkedSources));
+  expect(engine.check({ config: readLintConfig({}) }).filter((f) => f.rule === "architecture.building_code_unverified" && f.linked).map((f) => f.message)).toEqual(said);
+
+  const { report: rows } = await runScript(linkedStairCheck, { slice: sliceModel(model, linkedStairCheck.manifest.reads, [], [], {}, { linkedSources }), values: {}, scriptHash: "sha256:stairs" });
+  const report = Object.fromEntries((rows ?? []).map((r) => [r.label, r.value]));
+  expect(report["Our stairs"]).toMatchObject(ours ? { pass: expect.any(Number), fail: 0 } : { pass: 0, fail: 0, unverified: 0 });
+  expect(report["Linked stairs not checked"]).toEqual(said.length ? [expect.objectContaining({ status: "unverified", message: SAID, globalIds: ["3000000000000000000006", "3000000000000000000007"] })] : expect.stringMatching(/^None in/));
+
+  if (stage !== null) {
+    expect(showcaseLinkedStairRows(model)[stage]).toMatchObject({ ours: expect.stringMatching(/^PASS: Stair landing 1/), linked: said.length ? `UNVERIFIED: ${SAID}` : expect.stringMatching(/^Nothing/) });
+  }
 }, 60000);
