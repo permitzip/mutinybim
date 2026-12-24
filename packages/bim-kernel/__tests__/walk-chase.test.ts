@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 import {
-  bindWalkGame, simulateWalkGame, WALK_WORD_POINT, WalkGamePlay, walkGameProblems, walkGameSchema, walkGameStartles, walkIsFor, WalkChaser, readWalkState, WalkStateSent,
+  bindWalkGame, simulateWalkGame, WALK_WORD_POINT, WalkGamePlay, walkGameProblems, walkGameSchema, walkGameStartles, walkIsFor, WalkChaser, readWalkState, WalkRound, WalkStateSent,
   type BimElement, type RunPoint, type UseEvent, type WalkGame, type WalkGameEffect, type WalkRole, type WalkRule, type WalkWordRow,
 } from "../src";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "../src/packs";
@@ -309,6 +309,43 @@ describe("a chase several screens share", () => {
     sent.changes(play.save());
     run(play, 3, feet);
     expect(Object.keys(sent.changes(play.save()).set).filter((key) => /^(chase|trail|npc)/.test(key))).toEqual([]);
+  });
+
+  it("tells another screen whom words and sounds are for, wherever they are said", () => {
+    const g = game({
+      roles: [{ id: "me", name: "Me", start: "start", many: 2 }],
+      rules: [
+        { id: "soft", when: [{ kind: "timer", seconds: 1 }], if: [{ kind: "gentle" }], do: [{ kind: "say", text: "Hello" }, { kind: "sound", sound: "chime", place: "far" }] },
+        { id: "loud", when: [{ kind: "timer", seconds: 1 }], if: [{ kind: "gentle", not: true }], do: [{ kind: "say", text: "Boo", place: "far" }, { kind: "sound", sound: "whoosh" }] },
+        { id: "all", when: [{ kind: "timer", seconds: 1 }], do: [{ kind: "sound", sound: "bell", place: "far" }] },
+      ],
+    });
+    const post: (() => void)[] = [];
+    let ids = 0;
+    const page = (name: string, other: () => WalkRound): WalkRound => new WalkRound(g, {
+      fresh: () => new WalkGamePlay(g, bindWalkGame(g, rooms)), reset: () => {},
+      send: (said, runs) => post.push(() => other().hear(name, said, runs, now)),
+    }, name, () => `r${++ids}`);
+    let now = 0;
+    const a = page("a", () => b);
+    const b = page("b", () => a);
+    a.begin("me", now);
+    const heard: Record<"a" | "b", WalkGameEffect[]> = { a: [], b: [] };
+    for (let i = 0; i < 60; i++) {
+      now += 50;
+      for (const deliver of post.splice(0)) deliver();
+      heard.a.push(...a.step(0.05, new Map(), now));
+      heard.b.push(...b.step(0.05, new Map(), now));
+    }
+    const said = (effects: readonly WalkGameEffect[]) => effects.filter((e) => e.type === "say" || e.type === "sound");
+    const far = { x: 4000, y: 4000, z: 0 };
+    expect(b.running()).toBe(false);
+    expect(said(heard.b)).toEqual([
+      { type: "say", text: "Hello", seconds: 4, gentle: true }, { type: "sound", sound: "chime", at: far, gentle: true },
+      { type: "say", text: "Boo", seconds: 4, at: far, gentle: false }, { type: "sound", sound: "whoosh", gentle: false },
+      { type: "sound", sound: "bell", at: far },
+    ]);
+    expect(said(heard.b)).toEqual(said(heard.a));
   });
 
   it("chases and meets each of several people in one role", () => {

@@ -210,10 +210,14 @@ export function walkStateSize(game: WalkGame): WalkStateSize {
   count("people and NPCs", "away", away, 1);
   count("people and NPCs", "only", away, 1);
   const seatsOf = (role: string | undefined) => seats.filter((id) => (role === undefined ? game.roles.find((r) => r.id === walkRoleOf(id))?.npc !== true : isWalkSeatOf(role, id)));
-  const near = new Set(rules.flatMap((r) => r.when.flatMap((w) => (isKnownWord("when", w) && w.kind === "near" ? [JSON.stringify([w.role ?? null, w.other, w.withinMm ?? DEFAULT_WALK_WITHIN_MM, Boolean(w.sees)])] : []))));
-  for (const key of near) {
-    const [role, other, within] = JSON.parse(key) as [string | null, string, number];
-    count("people who can come near each other (`near`)", "met", seatsOf(role ?? undefined), 1, seatsOf(other).map((id) => `${id}:${within}:near`));
+  // One set of who has met whom for each way of asking.
+  const near = new Map(rules.flatMap((r) => r.when.flatMap((w) => {
+    if (!isKnownWord("when", w) || w.kind !== "near") return [];
+    const { role, other, withinMm: within = DEFAULT_WALK_WITHIN_MM } = w;
+    return [[JSON.stringify([role ?? null, other, within, Boolean(w.sees)]), { role, other, within }] as const];
+  })));
+  for (const { role, other, within } of near.values()) {
+    count("people who can come near each other (`near`)", "met", seatsOf(role), 1, seatsOf(other).map((id) => `${id}:${within}:near`));
   }
   // However rules' lights add up, each setting comes from one of them.
   const lights = rules.flatMap((r) => r.do.flatMap((w) => (isKnownWord("do", w) && w.kind === "look" ? [JSON.stringify(w.atmosphere)] : []))).join("");

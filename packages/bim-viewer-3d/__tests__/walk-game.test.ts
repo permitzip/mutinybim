@@ -313,7 +313,7 @@ it("puts someone right before the walker at once and takes them away again", () 
 });
 
 it("lights the walk as the game asks, steadily in a gentle play, and gives it back", () => {
-  const { run, tick, lights, steady, walk } = walkIn([0, 1.65, 8], [0, 1.65, 0], spooky);
+  const { run, tick, lights, steady } = walkIn([0, 1.65, 8], [0, 1.65, 0], spooky);
   run.gentle(true);
   run.begin("me");
   expect(steady).toEqual([true]);
