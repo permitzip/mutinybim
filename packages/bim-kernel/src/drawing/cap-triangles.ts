@@ -77,55 +77,130 @@ export function mergeHolesIntoRing(outerRaw: readonly Vec2[], holesRaw: readonly
       const leaving = cross2(at, after, from) >= 0, arriving = cross2(before, at, from) >= 0;
       return cross2(before, at, after) > 0 ? leaving && arriving : leaving || arriving;
     };
-    const at = ring
-      .map((p, i) => ({ p, i, far: Math.hypot(p.x - from.x, p.y - from.y) }))
-      .filter(({ p, i }) => p.x <= from.x && facing(i))
-      .sort((a, b) => a.far - b.far)
-      .find(({ p }) => !stops(p, ring) && !left.slice(n).some((r) => stops(p, r)))?.i;
+    // Nearest first. The first one tried is nearly always in sight, so the rest are never put in order.
+    const tried = new Set<number>();
+    const nearest = (): number | undefined => {
+      let best: number | undefined;
+      let least = Infinity;
+      for (let i = 0; i < ring.length; i++) {
+        const p = ring[i] as Vec2;
+        if (p.x > from.x || from.x - p.x >= least || tried.has(i)) continue;
+        const far = Math.hypot(p.x - from.x, p.y - from.y);
+        if (far >= least) continue;
+        best = i;
+        least = far;
+      }
+      return best;
+    };
+    // The cut runs left, so of the holes still to come only those that start level with this one can be in its way.
+    const level = left.slice(n).filter((h) => (h[0] as Vec2).x <= from.x);
+    const inSight = (p: Vec2) => !stops(p, ring) && !level.some((h) => stops(p, h));
+    let at = nearest();
+    while (at !== undefined && !(facing(at) && inSight(ring[at] as Vec2))) {
+      tried.add(at);
+      at = nearest();
+    }
     if (at === undefined) continue;
     ring = [...ring.slice(0, at + 1), ...hole, from, ...ring.slice(at)];
   }
   return ring;
 }
 
-/** Triangles of a ring (one from `mergeHolesIntoRing` included) as index triples into it, counter-clockwise; ear clipping, falling back to a fan. */
+/** Above this many corners a face looks points up by x. */
+const MANY_CORNERS = 64;
+
+/**
+ * Triangles of a ring (one from `mergeHolesIntoRing` included) as index triples into it, counter-clockwise; ear
+ * clipping, falling back to a fan. It always cuts the first corner it can. A corner it can't cut stays that way until
+ * a neighbour or the point in its way goes, so it isn't looked at again before then: a wall with dozens of round holes
+ * has thousands of corners, and looking at them all for every triangle took most of the time.
+ */
 export function triangulatePolygon2(points: readonly Vec2[]): number[] {
   const n = points.length;
   if (n < 3) return [];
+  // Corners go by their place in the counter-clockwise ring from here on.
   const ccw = signedArea2(points) >= 0;
-  const ring = Array.from({ length: n }, (_, i) => (ccw ? i : n - 1 - i));
-  const at = (i: number) => points[ring[i] as number] as Vec2;
-  const out: number[] = [];
-  let guard = n * n;
-  while (ring.length > 3 && guard-- > 0) {
-    let clipped = false;
-    for (let i = 0; i < ring.length; i++) {
-      const ia = (i + ring.length - 1) % ring.length;
-      const ic = (i + 1) % ring.length;
-      const a = at(ia);
-      const b = at(i);
-      const c = at(ic);
-      if (cross2(a, b, c) <= 1e-9) continue;
-      let blocked = false;
-      for (let j = 0; j < ring.length && !blocked; j++) {
-        if (j === ia || j === i || j === ic) continue;
-        const q = at(j);
-        if ((Math.abs(q.x - a.x) < 1e-9 && Math.abs(q.y - a.y) < 1e-9) || (Math.abs(q.x - b.x) < 1e-9 && Math.abs(q.y - b.y) < 1e-9) || (Math.abs(q.x - c.x) < 1e-9 && Math.abs(q.y - c.y) < 1e-9)) continue;
-        blocked = inTriangle2(q, a, b, c);
-      }
-      if (blocked) continue;
-      out.push(ring[ia] as number, ring[i] as number, ring[ic] as number);
-      ring.splice(i, 1);
-      clipped = true;
-      break;
+  const index = (i: number): number => (ccw ? i : n - 1 - i);
+  const ring = ccw ? points : [...points].reverse();
+  const at = (i: number): Vec2 => ring[i] as Vec2;
+  const before: number[] = [];
+  const after: number[] = [];
+  const gone: boolean[] = [];
+  /** Not yet looked at since something round it changed. */
+  const open: boolean[] = [];
+  const order: number[] = [];
+  for (let i = 0; i < n; i++) {
+    before.push(i === 0 ? n - 1 : i - 1);
+    after.push(i === n - 1 ? 0 : i + 1);
+    gone.push(false);
+    open.push(true);
+    order.push(i);
+  }
+  /** The corners each point is in the way of. */
+  const waiting = new Map<number, number[]>();
+  // Only points level with a triangle can be in it. With many, look them up by x; a few are quicker to go through.
+  const sorted = n > MANY_CORNERS;
+  if (sorted) order.sort((a, b) => at(a).x - at(b).x);
+  const near = (p: Vec2, q: Vec2): boolean => Math.abs(p.x - q.x) < 1e-9 && Math.abs(p.y - q.y) < 1e-9;
+  /** A point in the way of cutting triangle `abc`, or -1. */
+  const inTheWay = (a: Vec2, b: Vec2, c: Vec2): number => {
+    const maxX = Math.max(a.x, b.x, c.x) + 1e-3, minX = Math.min(a.x, b.x, c.x) - 1e-3;
+    const minY = Math.min(a.y, b.y, c.y) - 1e-3, maxY = Math.max(a.y, b.y, c.y) + 1e-3;
+    let k = 0;
+    for (let hi = sorted ? n : 0; k < hi; ) {
+      const mid = (k + hi) >> 1;
+      if (at(order[mid] as number).x < minX) k = mid + 1;
+      else hi = mid;
     }
-    if (!clipped) break;
+    for (; k < n; k++) {
+      const j = order[k] as number;
+      const q = at(j);
+      if (q.x > maxX) {
+        if (sorted) break;
+        continue;
+      }
+      if (q.x < minX || q.y < minY || q.y > maxY || gone[j] || near(q, a) || near(q, b) || near(q, c)) continue;
+      if (inTriangle2(q, a, b, c)) return j;
+    }
+    return -1;
+  };
+
+  const out: number[] = [];
+  let count = n;
+  let i = 0;
+  while (count > 3 && i < n) {
+    if (gone[i] || !open[i]) {
+      i++;
+      continue;
+    }
+    open[i] = false;
+    const ia = before[i] as number, ic = after[i] as number;
+    const a = at(ia), b = at(i), c = at(ic);
+    if (cross2(a, b, c) <= 1e-9) continue;
+    const blocker = inTheWay(a, b, c);
+    if (blocker >= 0) {
+      const held = waiting.get(blocker);
+      if (held) held.push(i);
+      else waiting.set(blocker, [i]);
+      continue;
+    }
+    out.push(index(ia), index(i), index(ic));
+    after[ia] = ic;
+    before[ic] = ia;
+    gone[i] = true;
+    count--;
+    // Back to the first corner this could have freed.
+    open[ia] = open[ic] = true;
+    let first = Math.min(i, ia, ic);
+    for (const k of waiting.get(i) ?? []) {
+      open[k] = true;
+      if (k < first) first = k;
+    }
+    i = first;
   }
-  if (ring.length === 3) {
-    out.push(ring[0] as number, ring[1] as number, ring[2] as number);
-    return out;
-  }
-  for (let i = 1; i + 1 < ring.length; i++) out.push(ring[0] as number, ring[i] as number, ring[i + 1] as number);
+  const rest: number[] = [];
+  for (let k = 0; k < n; k++) if (!gone[k]) rest.push(index(k));
+  for (let k = 1; k + 1 < rest.length; k++) out.push(rest[0] as number, rest[k] as number, rest[k + 1] as number);
   return out;
 }
 

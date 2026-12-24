@@ -66,6 +66,17 @@ describe("a face with two or more holes", () => {
     expectFilled(trianglesOf(face.points, face.triangles), holes, 78.7 * M2);
   });
 
+  it("does not go through every corner again for every triangle", () => {
+    // A 12 x 3 m wall face with 64 round sleeves, counting how often its corners are read.
+    let reads = 0;
+    const counted = (p: Vec2): Vec2 => ({ get x() { reads++; return p.x; }, get y() { return p.y; } });
+    const holes = Array.from({ length: 64 }, (_, i) => roundBore({ x: 3000 + (i % 16) * 500, y: 400 + Math.floor(i / 16) * 700 }, 203));
+    const ring = mergeHolesIntoRing(rect(0, 0, 12_000, 3000), holes);
+    expect(triangulatePolygon2(ring.map(counted))).toHaveLength(3 * (ring.length - 2));
+    // Going through them all reads each corner about seven times for every corner there is.
+    expect(reads / ring.length).toBeLessThan(ring.length / 2);
+  });
+
   it("says it can't when a hole lies outside the face", () => {
     expect(coverFace(FACE, [rect(12_000, 1000, 1000, 1000)])).toBeNull();
   });
