@@ -871,14 +871,16 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
       const ref = spec.refs?.[0];
       const z = ref ? modelAnchor(model, ref)?.z : undefined;
       if (z !== undefined && z !== UNELEVATED_Z_MM) return [z];
+      // Only a plan's points are places on the ground. A section's or an elevation's second number is already the height, and a detail has none.
+      if (view?.viewType === "section" || view?.viewType === "elevation") return [p0.y];
+      if (view?.viewType === "detail") return z !== undefined ? [z] : [];
       const surfaceId = ref?.elementId;
       const sample =
         (surfaceId ? querySurfaceElevation(model.elements, p0.x, p0.y, { elementId: surfaceId as ElementId, includeSlope: false }) : null)
         ?? querySurfaceElevation(model.elements, p0.x, p0.y, { filter: (el) => (el as { role?: unknown }).role === "proposed", includeSlope: false })
         ?? querySurfaceElevation(model.elements, p0.x, p0.y, { includeSlope: false });
       if (sample) return [sample.elevationMm];
-      if (z !== undefined) return [z];
-      return view?.viewType === "section" || view?.viewType === "elevation" ? [p0.y] : [];
+      return z !== undefined ? [z] : [];
     }
     case "spot_coordinate":
       return [p0.x, p0.y];
