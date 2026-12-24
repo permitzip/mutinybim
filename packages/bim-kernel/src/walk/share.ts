@@ -169,6 +169,8 @@ export class WalkRound {
   private asked = 0;
   private askedAt = -Infinity;
   private missed = true;
+  /** After an edit, ask for a fresh copy but keep a complete round eligible for handoff. */
+  private refresh = false;
   /** The parts of a whole state heard so far. */
   private parts: Record<string, WalkStateValue> | null = null;
   private began = false;
@@ -252,15 +254,15 @@ export class WalkRound {
     if (!was) return;
     const play = (this.play = this.host.fresh());
     play.goOnFrom(was);
+    const here = new Set(play.players().map(({ id }) => id));
+    for (const person of this.people.values()) if (person.seat && !here.has(person.seat)) person.seat = "";
     if (!this.runs) {
       // The one who runs it may have had the change before this page.
-      this.missed = true;
+      this.refresh = true;
       this.parts = null;
       this.missedAt = now - WHOLE_AGAIN_MS;
       return;
     }
-    const here = new Set(play.players().map(({ id }) => id));
-    for (const person of this.people.values()) if (person.seat && !here.has(person.seat)) person.seat = "";
     this.wholeWanted = true;
   }
 
@@ -318,7 +320,7 @@ export class WalkRound {
     if (!this.runs) {
       if (this.asks.length > 0 && now - this.askedAt >= ASK_AGAIN_MS) this.askAgain(now);
       // Once on coming in. After that only of someone who runs one.
-      if (this.missed && now - this.missedAt >= WHOLE_AGAIN_MS && (this.runner !== null || this.missedAt === -Infinity)) {
+      if ((this.missed || this.refresh) && now - this.missedAt >= WHOLE_AGAIN_MS && (this.runner !== null || this.missedAt === -Infinity)) {
         this.missedAt = now;
         this.ask({ me: this.me, all: 1 });
       }
@@ -346,6 +348,7 @@ export class WalkRound {
     this.runs = true;
     this.runner = null;
     this.missed = false;
+    this.refresh = false;
     this.parts = null;
     this.asks = [];
     this.said = [];
@@ -374,6 +377,7 @@ export class WalkRound {
     this.asks = [];
     this.said = [];
     this.missed = false;
+    this.refresh = false;
     this.parts = null;
   }
 
@@ -567,6 +571,7 @@ export class WalkRound {
   private adopt(state: WalkGameState, seconds: number, now: number): void {
     this.parts = null;
     this.missed = false;
+    this.refresh = false;
     this.wholeAt = now;
     if (!this.play) {
       if (this.began) this.host.reset();
@@ -613,6 +618,7 @@ export class WalkRound {
   }
 
   private goOn(now: number): void {
+    this.refresh = false;
     this.runs = true;
     this.runner = null;
     const mine = this.mine();

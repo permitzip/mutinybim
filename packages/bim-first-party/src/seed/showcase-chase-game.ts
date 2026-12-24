@@ -9,7 +9,7 @@ const walkId = "view-g448-chase-game";
 /** Samples, so the building's own schedules leave them out. */
 export const EXCLUDE_CHASE_GAME = { path: "group_id", op: "not_equals", value: "group-g448-chase-game" } as const;
 const groupId = EXCLUDE_CHASE_GAME.value;
-const origin = { x: 60_000, y: 430_000 };
+const origin = { x: 90_000, y: 430_000 };
 const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 const FAMILY = "Lights out";
 const part = (id: string) => `showcase-chase-${id}`;

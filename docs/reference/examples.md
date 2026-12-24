@@ -10006,7 +10006,12 @@ export default defineScript({
         { id: "dark", when: { kind: "begin" }, do: [{ kind: "look", atmosphere: DARK }, { kind: "sound", sound: "music_box" }] },
 
         // Caught: only when the mascot can see you, and never on the court. They go home too, so nobody waits at the lobby door.
-        { id: "tagged", when: mascots.map((other) => ({ kind: "near" as const, other, within: mm(1100), sees: true })), if: [{ kind: "inside", place: "onCourt", not: true }, { kind: "inside", place: "lobby", not: true }], do: [{ kind: "count", counter: "tags", by: 1 }, { kind: "sound", sound: "whoosh" }, { kind: "move", place: "start" }, { kind: "move", role: "springtail", place: "round3" }, { kind: "move", role: "tumble", place: "dressing" }] },
+        // Once the power is on the lobby is the way out, so being caught then takes you back to the switch.
+        ...[{ id: "tagged", to: "start", not: true }, { id: "tagged-late", to: "bySwitch", not: false }].map(({ id: rule, to, not }) => ({
+          id: rule, when: mascots.map((other) => ({ kind: "near" as const, other, within: mm(1100), sees: true })),
+          if: [{ kind: "inside" as const, place: "onCourt", not: true }, { kind: "inside" as const, place: "lobby", not: true }, { kind: "done" as const, objective: "power", not }],
+          do: [{ kind: "count" as const, counter: "tags", by: 1 }, { kind: "sound" as const, sound: "whoosh" }, { kind: "move" as const, place: to }, { kind: "move" as const, role: "springtail", place: "round3" }, { kind: "move" as const, role: "tumble", place: "dressing" }],
+        })),
         ...CAUGHT.map((text, i) => ({ id: `line-${i + 1}`, when: { kind: "counter" as const, counter: "tags", atLeast: i + 1, atMost: i + 1 }, do: { kind: "say" as const, text } })),
         ...mascots.map((other) => ({ id: `heart-${other}`, when: { kind: "near" as const, other, within: m(5) }, if: [{ kind: "gentle" as const, not: true }], do: { kind: "sound" as const, sound: "heartbeat" } })),
 

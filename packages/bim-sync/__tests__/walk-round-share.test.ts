@@ -400,6 +400,22 @@ it("goes on when someone changes the game: the score and clock stand, and who is
   expect([a.round.seat(), b.round.seat()].map((seat) => seat?.startsWith("keeper"))).toEqual([true, true]);
 });
 
+it("hands off a saved game when its runner leaves before sending the new state", () => {
+  const w = walk();
+  const [a, b] = [w.enter("a"), w.enter("b")];
+  a.round.begin("player", 0);
+  w.run(5);
+  const [id, seat] = [b.round.round(), b.round.seat()];
+  const before = ticks(b) ?? 0;
+  w.change(make({ title: "Keep playing" }));
+  w.leave(a);
+  w.run(3);
+  expect(w.ran).toEqual(["a", "b"]);
+  expect([b.round.round(), b.round.seat()]).toEqual([id, seat]);
+  expect(b.round.others()).toBe(0);
+  expect(ticks(b)).toBeGreaterThan(before);
+});
+
 it("shows the words that were said, also while one page has a newer copy of the game than the other", () => {
   const talk = (...lines: string[]) => make({ rules: lines.map((text, i) => ({ id: `line-${i}`, when: [{ kind: "timer" as const, seconds: 1, every: true }], do: [{ kind: "say" as const, text }] })) });
   const w = walk(talk("Run", "Hide"));
