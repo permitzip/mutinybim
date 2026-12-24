@@ -6,6 +6,5 @@ export { canonicalBytes, canonicalize, payloadDigest, sha256HexOf } from "./auth
 export * from "./coordination/project-intake";
 export * from "./coordination/project-template";
 export * from "./coordination/source-intake";
-export * from "./drawing/external-plot";
 export * from "./drawing/reviewed-title-block";
 export * from "./schedules/styled-gantt";

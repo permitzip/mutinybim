@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { assessExternalPlot, canonicalBytes, externalPlotExpectationSchema, payloadDigest,
-  type ExternalPlotEvidence, type ExternalPlotExpectation, type PlotPointMm } from "@permitzip/bim-kernel/received-files";
-import { pdfPointsToMm, receivedMediaBox } from "@permitzip/bim-sheets/external-plot-page";
+  type ExternalPlotEvidence, type ExternalPlotExpectation, type PlotPointMm } from "@permitzip/bim-kernel";
+import { pdfPointsToMm, receivedMediaBox } from "@permitzip/bim-sheets";
 import { loadPdfjs, type PdfTextItemLike } from "../support/cut-sheet/pdfjs";
 
 export const MAX_EXTERNAL_PLOT_BYTES = 25 * 1024 * 1024;

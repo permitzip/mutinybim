@@ -701,8 +701,8 @@ export async function runModelCommand(argv: readonly string[], io: MutinyIo): Pr
         if (!file || parsed.positional.length !== 1 || !expectation) throw new UsageError("Use mutiny plot-receipt <author.pdf> --expect <review.json> [--out <receipt.json>].");
         if (dest && !dest.toLowerCase().endsWith(".json")) throw new UsageError("Write the receipt to a new .json file, separate from the author PDF.");
         if (dest && await io.readFileIfExists(dest) !== null) throw new Refusal("Choose a new receipt filename. Existing files are not overwritten.");
-        const { inspectReceivedPlot } = await import("@permitzip/bim-mcp-packs/drawings/external-plot");
-        const receipt = await inspectReceivedPlot(await io.readFile(file), JSON.parse(decode(await io.readFile(expectation))));
+        const { drawings } = await import("@permitzip/bim-mcp-packs");
+        const receipt = await drawings.inspectReceivedPlot(await io.readFile(file), JSON.parse(decode(await io.readFile(expectation))));
         const result = JSON.stringify(receipt, null, 2) + "\n";
         if (dest) await io.writeFile(dest, encode(result));
         out(receipt, result);

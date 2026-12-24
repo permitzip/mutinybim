@@ -5,9 +5,6 @@
       "@permitzip/bim-kernel/audience": [
         "./bim-kernel/src/audience.ts"
       ],
-      "@permitzip/bim-kernel/received-files": [
-        "./bim-kernel/src/received-files.ts"
-      ],
       "@permitzip/bim-kernel": [
         "./bim-kernel/src/index.ts"
       ],
@@ -85,6 +82,9 @@
       ],
       "@permitzip/bim-kernel/intake": [
         "./bim-kernel/src/propose/intake.ts"
+      ],
+      "@permitzip/bim-kernel/received-files": [
+        "./bim-kernel/src/received-files.ts"
       ],
       "@permitzip/bim-kernel/rated-routes": [
         "./bim-kernel/src/routing/rated-routes.ts"

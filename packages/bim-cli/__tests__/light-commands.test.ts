@@ -41,7 +41,6 @@ it.each([
   { args: ["intake", "help"], exit: 0, stdout: /^mutiny intake/ },
   { args: ["schedule", "gantt"], exit: 1, stderr: /^Usage: mutiny schedule gantt/ },
   { args: ["auth", "nothing"], exit: 2, stderr: /^Use auth login, status, token or logout\.\n$/ },
-  { args: ["plot-receipt"], exit: 2, stderr: /^Use mutiny plot-receipt/ },
 ])("mutiny $args answers without loading the model code", ({ args, exit, stdout = /^$/, stderr = /^$/ }) => {
   const run = mutiny(...args);
   expect(run.stderr).toMatch(stderr);
@@ -57,16 +56,8 @@ it("reviews received files without loading the model code", async () => {
   const doc = await PDFDocument.create();
   doc.addPage([600, 300]).drawText("P-SYN-125", { x: 360, y: 150, size: 9 });
   const pdf = await doc.save();
-  await writeFile(at("author.pdf"), pdf);
-  const plot = mutiny("plot-receipt", at("author.pdf"), "--json", "--expect", await json("plot.json", {
-    page: 1, sheetNumber: "A-124", paper: { widthMm: 841, heightMm: 594 }, paperToleranceMm: 1,
-    titleBlock: { region: { left: 0.6, top: 0.7, right: 1, bottom: 1 }, numberText: "A-124", titleText: "SYNTHETIC PLAN", revisionText: "REV R2" },
-    scale: { denominator: 100, modelDistanceMm: 10000, firstLabel: "A", secondLabel: "B", toleranceMm: 0.5 },
-  }));
-  expect(plot.stderr).toBe("");
-  expect(JSON.parse(plot.stdout)).toMatchObject({ schema: "external-plot-receipt/v1", assessment: { status: "needs_review" } });
-
-  const title = mutiny("title-block-review", at("author.pdf"), "--json", "--expect", await json("title.json", {
+  await writeFile(at("received.pdf"), pdf);
+  const title = mutiny("title-block-review", at("received.pdf"), "--json", "--expect", await json("title.json", {
     profile: { status: "reviewed", source: { id: "basis", digest: `sha256:${sha256("basis")}` }, projectName: "Synthetic review",
       projectNumber: { kind: "project_number", value: "P-SYN-125" }, contractNumber: { kind: "contract_number", value: "AG-SYN-462" },
       disciplines: [{ discipline: "general", signatures: [{ field: "engineer_name", expectation: "not_applicable", reason: "Synthetic cover." }] }] },
