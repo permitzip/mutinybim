@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * G-032 (#2505): two charts that follow the campus Room Schedule and one typed
+ * G-032 (#2505): three charts that follow the campus Room Schedule and one typed
  * chart that says so, on a sheet that prints with nothing refused or clipped.
  */
 import { buildSheetSceneFor, evaluateChart, sheetProof, type ModelState } from "@permitzip/bim-kernel";
@@ -17,11 +17,12 @@ describe("Showcase G-032 live charts", () => {
     if ("refused" in result) throw new Error(result.refused);
     return result.drawing;
   };
-  const totalAreaM2 = (m: ModelState) => drawing(m, LIVE_CHARTS.area).series.flatMap((s) => s.points).reduce((sum, p) => sum + (p?.y ?? 0), 0);
+  const totalAreaM2 = (m: ModelState) => drawing(m, LIVE_CHARTS.area).series.flatMap((s) => s.points).reduce((sum, p) => sum + (p?.x ?? 0), 0);
 
   it("draws every chart, and only the typed one says it is typed", () => {
     expect(totalAreaM2(model)).toBeGreaterThan(100);
     expect(drawing(model, LIVE_CHARTS.people).barsLieDown).toBe(true);
+    expect(drawing(model, LIVE_CHARTS.density).series.length).toBeGreaterThan(1);
     expect(drawing(model, LIVE_CHARTS.area).statuses).toEqual([{ kind: "live" }]);
     expect(drawing(model, LIVE_CHARTS.profile).statuses).toEqual([{ kind: "typed" }]);
     const text = JSON.stringify(buildSheetSceneFor(model, LIVE_CHARTS_SHEET, { projectName: "Showcase" }));
@@ -30,9 +31,9 @@ describe("Showcase G-032 live charts", () => {
   });
 
   it("follows the rooms", () => {
-    const room = Object.values(model.elements).find((e) => e.kind === "space" && !e.deleted);
+    const room = Object.values(model.elements).find((e) => e.kind === "space");
     if (!room) throw new Error("no rooms");
-    const fewer: ModelState = { ...model, elements: { ...model.elements, [room.id]: { ...room, deleted: true } } };
+    const fewer: ModelState = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => id !== room.id)) };
     expect(totalAreaM2(fewer)).toBeLessThan(totalAreaM2(model));
   });
 

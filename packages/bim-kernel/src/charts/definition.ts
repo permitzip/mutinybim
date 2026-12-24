@@ -84,6 +84,8 @@ const layerSchema = z
     aggregate: z.enum(CHART_AGGREGATES).optional(),
     /** Bars and areas: pile the series up instead of standing them side by side. */
     stacked: z.boolean().optional(),
+    /** Print each bar's number at its end. Absent: when there are few enough bars to read them. */
+    values: z.boolean().optional(),
     /** What a line follows: `x` left to right, or `rows` as the source lists them (a process). Absent: the space's own. */
     order: z.enum(["x", "rows"]).optional(),
     label: words(120).optional(),

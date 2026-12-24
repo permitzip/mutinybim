@@ -1,4 +1,4 @@
-import { KINDS, UNITS, displayUnit, fromSI, isUnitCode, toSI, unitAllowed, type Kind, type UnitCode } from "@permitzip/bim-units";
+import { KINDS, UNITS, displayUnit, formatter, fromSI, isUnitCode, toSI, unitAllowed, type Kind, type UnitCode } from "@permitzip/bim-units";
 import { pointInPolygon } from "../drawing/polygon-clip";
 import { displayProfileOf, unitSystemOf } from "../display-units";
 import { packNotLoadedMessage } from "../packs/set";
@@ -20,6 +20,8 @@ export interface ChartPoint extends Vec2 {
   /** A bar's or area's start, or a band's other edge, along the value axis. */
   readonly from?: number;
   readonly label?: string;
+  /** A bar's own number, printed at its end. */
+  readonly value?: string;
   readonly elementId?: string;
 }
 
@@ -52,6 +54,8 @@ export interface ChartDrawing {
   /** Bars run along x instead of up y. */
   readonly barsLieDown: boolean;
   readonly barSlots: number;
+  /** Bars whose rows have no value: printed as such, so an empty place never passes for a zero. */
+  readonly noValue: readonly { readonly at: number; readonly slot: number }[];
   readonly legend: boolean;
   /** Each source that isn't live, once. */
   readonly statuses: readonly ChartStatus[];
@@ -64,6 +68,8 @@ export type ChartResult = { readonly drawing: ChartDrawing; readonly reads: Char
 /** Distinct series one chart tells apart in black and white. */
 export const CHART_MAX_SERIES = { line: 20, scatter: 12, fill: 8 } as const;
 const MAX_CATEGORIES = 200;
+/** Bars that still carry a readable number each. */
+const VALUED_BARS = 24;
 
 class Refused extends Error {}
 function refuse(why: string): never {
@@ -154,7 +160,11 @@ function split(l: LayerRows): readonly (readonly [string | null, readonly number
     if (list) list.push(row);
     else by.set(key, [row]);
   }
-  return [...by];
+  const place = (key: string | null) => {
+    const at = key === null ? -1 : (column?.order?.indexOf(key) ?? -1);
+    return at < 0 ? Infinity : at;
+  };
+  return column?.order ? [...by].sort(([a], [b]) => (place(a) === place(b) ? 0 : place(a) - place(b))) : [...by];
 }
 
 const extra = (l: LayerRows, row: number) => {
@@ -165,7 +175,7 @@ const extra = (l: LayerRows, row: number) => {
 
 /** What a message calls a layer or reference line nobody named. */
 const layerName = (l: ChartLayer) => l.label ?? `The ${l.mark}`;
-const referenceName = (r: ChartReference) => r.label ?? "A reference line";
+const referenceName = (r: { readonly label?: string }) => r.label ?? "A reference line";
 
 const seriesLabel = (l: LayerRows, key: string | null, fallback: string) => (key === null ? (l.layer.label ?? fallback) : l.layer.label ? `${l.layer.label}, ${key}` : key);
 
@@ -237,13 +247,20 @@ function countColumn(c: ChartColumn, rowCount: number): ChartColumn {
 
 /** Rows left off, by why. Each prints under the chart: a mark that isn't there must be explained. */
 class LeftOff {
-  noValue = 0;
+  private readonly noValue = new Map<string, { readonly what: string; readonly rows: Set<number>; readonly of: ChartRows }>();
   notPositive = 0;
   impossible = 0;
   offChart = 0;
+  /** One row without a value for `what`. Two layers that miss the same one count it once. */
+  missing(l: LayerRows, what: string, row: number): void {
+    const key = `${l.layer.source} ${what}`;
+    const entry = this.noValue.get(key);
+    if (entry) entry.rows.add(row);
+    else this.noValue.set(key, { what, rows: new Set([row]), of: l.rows });
+  }
   notes(): string[] {
     return [
-      ...(this.noValue ? [`${counted(this.noValue, "row has", "rows have")} no value`] : []),
+      ...[...this.noValue.values()].map(({ what, rows, of }) => `${rows.size} of ${of.rowCount} ${of.rowsAre ?? "rows"} ${rows.size === 1 ? "has" : "have"} no value for ${what}`),
       ...(this.notPositive ? [`${counted(this.notPositive, "value at or below zero isn't", "values at or below zero aren't")} on the logarithmic axis`] : []),
       ...(this.impossible ? [`${counted(this.impossible, "row has values that can't", "rows have values that can't")} occur together`] : []),
       ...(this.offChart ? [`${counted(this.offChart, "point is", "points are")} off the chart`] : []),
@@ -260,7 +277,7 @@ interface RawSeries {
 }
 
 /** One layer's rows as base and value pairs, combined where the layer says how. */
-function rawSeries(l: LayerRows, base: string, value: string, categories: ReadonlyMap<string, number> | null, off: LeftOff): RawSeries[] {
+function rawSeries(l: LayerRows, base: string, value: string, names: { readonly base: string; readonly value: string }, categories: ReadonlyMap<string, number> | null, off: LeftOff): RawSeries[] {
   const { layer, mark } = l;
   const baseColumn = l.columns[base];
   const valueColumn = l.columns[value];
@@ -276,9 +293,10 @@ function rawSeries(l: LayerRows, base: string, value: string, categories: Readon
     for (const row of rows) {
       const at = categories ? (categories.get(textAt(baseColumn, row) ?? "") ?? Number.NaN) : numberAt(baseColumn, row);
       if (Number.isNaN(at)) {
-        off.noValue++;
+        off.missing(l, names.base, row);
         continue;
       }
+      if (Number.isNaN(numberAt(valueColumn, row)) || (other && Number.isNaN(numberAt(other, row)))) off.missing(l, names.value, row);
       if (merges || layer.aggregate) {
         const group = groups.get(at);
         if (group) group.push(row);
@@ -286,8 +304,7 @@ function rawSeries(l: LayerRows, base: string, value: string, categories: Readon
         continue;
       }
       const v = numberAt(valueColumn, row);
-      if (Number.isNaN(v)) off.noValue++;
-      else points.push({ base: at, value: v, ...extra(l, row) });
+      if (!Number.isNaN(v)) points.push({ base: at, value: v, ...extra(l, row) });
     }
     for (const [at, group] of groups) {
       if (group.length > 1 && !layer.aggregate) {
@@ -302,7 +319,6 @@ function rawSeries(l: LayerRows, base: string, value: string, categories: Readon
       const v = read(valueColumn);
       const to = other ? read(other) : 0;
       if (Number.isNaN(v) || Number.isNaN(to)) {
-        off.noValue += group.length;
         gaps.push(at);
         continue;
       }
@@ -369,7 +385,7 @@ function seriesLimit(list: readonly { readonly mark: ChartMark }[]): void {
   over("filled series", list.filter((s) => filled(s.mark)).length, CHART_MAX_SERIES.fill);
 }
 
-type Drawn = Pick<ChartDrawing, "x" | "y" | "series" | "references" | "barsLieDown" | "barSlots">;
+type Drawn = Pick<ChartDrawing, "x" | "y" | "series" | "references" | "barsLieDown" | "barSlots" | "noValue">;
 
 /** An ordinary chart: the axes come from the data. */
 function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources: ReadonlyMap<string, ChartRows>, model: ModelState, off: LeftOff, notes: string[]): Drawn {
@@ -395,6 +411,14 @@ function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources:
         if (text !== null && !categories.has(text)) categories.set(text, categories.size);
       }
     }
+    const order = [...new Set(layers.flatMap((l) => l.columns[base]?.order ?? []))];
+    if (order.length) {
+      const names = [...categories.keys()];
+      const known = order.filter((n) => names.includes(n));
+      const others = names.filter((n) => !order.includes(n));
+      // The first category prints at the top of a y axis, and low belongs at the bottom.
+      categories = new Map((lying ? [...others, ...known.reverse()] : [...known, ...others]).map((n, i) => [n, i]));
+    }
     if (categories.size > MAX_CATEGORIES) refuse(`${baseSubject.label} has ${categories.size} different values, and an axis can list ${MAX_CATEGORIES}. Filter the source, or group it`);
   }
 
@@ -403,13 +427,19 @@ function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources:
     const kind = column && kindOf(column);
     if (l.layer.aggregate && kind && column) checkAggregate(kind, l.layer.aggregate, column);
   }
-  const raw = layers.flatMap((l) => rawSeries(l, base, value, categories, off));
+  const raw = layers.flatMap((l) => rawSeries(l, base, value, { base: baseSubject.label, value: valueSubject.label }, categories, off));
   if (raw.every((s) => s.points.length === 0)) refuse("There is nothing to draw: no row has a value in every column the chart uses");
   seriesLimit(raw.map((s) => ({ mark: s.l.mark })));
   const log = valueDef?.scale === "log";
   const fromZero = raw.some((s) => s.l.mark === "bar" || s.l.mark === "area");
   if (log && fromZero) refuse("Bars and areas start at zero, and a logarithmic axis has no zero. Use line, step or scatter");
   if (raw.some((s) => s.l.layer.stacked && s.l.mark !== "bar" && s.l.mark !== "area")) refuse("Only bars and areas can be stacked");
+  const barred = raw.filter((s) => s.l.mark === "bar");
+  const drawnAt = new Set(barred.flatMap((s) => s.points.map((p) => p.base)));
+  const noValue: { at: number; slot: number }[] = [];
+  const few = barred.reduce((n, s) => n + s.points.length, 0) <= VALUED_BARS;
+  const valued = (s: RawSeries) => s.l.mark === "bar" && (s.l.layer.values ?? few);
+  const own = new Map(barred.flatMap((s) => s.points.map((p) => [p, p.value] as const)));
   stack(raw.filter((s) => s.l.layer.stacked));
 
   const positive = (def: ChartAxisDefinition | undefined, n: number) => def?.scale !== "log" || n > 0;
@@ -430,6 +460,12 @@ function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources:
     }
   }
   if (baseExtent.min > baseExtent.max) refuse("There is nothing to draw: every value is at or below zero, and the axis is logarithmic");
+  // Room past the longest bar for its number.
+  if (raw.some((s) => valued(s) && !s.l.layer.stacked)) {
+    const room = (valueExtent.max - valueExtent.min) * 0.06;
+    if (valueExtent.max > 0) valueExtent.max += room;
+    if (valueExtent.min < 0) valueExtent.min -= room;
+  }
   for (const r of references) if (r.axis === value) wider(valueExtent, r.at);
     else if (!categories) wider(baseExtent, r.at);
   if (categories && references.some((r) => r.axis === base)) refuse(`A reference line needs a number, and the ${base} axis is text`);
@@ -447,12 +483,24 @@ function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources:
   const valueAxis = buildAxis(value, valueSubject, valueDef, valueExtent, model, valueMm);
 
   const outside = (axis: ChartAxisScale, n: number) => n < axis.min - Math.abs(axis.min) * 1e-9 || n > axis.max + Math.abs(axis.max) * 1e-9;
+  const written = (s: RawSeries) => {
+    const column = s.l.columns[value];
+    const kind = column && kindOf(column);
+    if (!valued(s) || !kind || !column) return null;
+    const unit = valueAxis.unit;
+    // Feet and inches keep their own form; anything else prints in the axis unit, rounded as its column is.
+    if (kind === "length" && valueAxis.label === valueSubject.label) return formatter(kind, displayProfileOf(model));
+    return formatter(kind, displayProfileOf(model), { ...(unit ? { unit } : {}), format: "decimal", label: "none", ...(column.precision ? { precision: column.precision } : { trimZeros: true }) });
+  };
   let slots = 0;
   let pile: number | null = null;
   const series = raw.map((s): ChartSeriesDrawn => {
+    const write = written(s);
     const at = (p: RawSeries["points"][number]): ChartPoint => {
       if (outside(baseAxis, p.base) || outside(valueAxis, p.value)) off.offChart++;
-      const { base: b, value: v, ...rest } = p;
+      const { base: b, value: v, ...plain } = p;
+      const number = own.get(p);
+      const rest = write && number !== undefined ? { ...plain, value: write(number) } : plain;
       return lying ? { x: v, y: b, ...rest } : { x: b, y: v, ...rest };
     };
     const placed: (ChartPoint | null)[] = [];
@@ -466,10 +514,11 @@ function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources:
       placed.push(at(p));
     }
     const slot = s.l.mark !== "bar" ? undefined : s.l.layer.stacked ? (pile ??= slots++) : slots++;
+    if (slot !== undefined) for (const b of s.gaps) if (!(s.l.layer.stacked && (drawnAt.has(b) || noValue.some((n) => n.at === b && n.slot === slot)))) noValue.push({ at: b, slot });
     return { layerId: s.l.layer.id, mark: s.l.mark, label: s.label, ...(s.l.layer.style ? { style: s.l.layer.style } : {}), points: placed, ...(slot === undefined ? {} : { slot }) };
   });
   for (const r of references) if (outside(r.axis === "x" ? (lying ? valueAxis : baseAxis) : lying ? baseAxis : valueAxis, r.at)) notes.push(`${referenceName(r)} is off the chart`);
-  return { x: lying ? valueAxis : baseAxis, y: lying ? baseAxis : valueAxis, series, references, barsLieDown: lying, barSlots: slots };
+  return { x: lying ? valueAxis : baseAxis, y: lying ? baseAxis : valueAxis, series, references, barsLieDown: lying, barSlots: slots, noValue };
 }
 
 /** A chart whose space sets the axes: every row is one point, placed by the space. */
@@ -492,12 +541,14 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
         for (const ch of l.position) {
           const column = l.columns[ch.id];
           const n = column ? numberAt(column, row) : Number.NaN;
-          if (Number.isNaN(n)) whole = false;
+          if (Number.isNaN(n)) {
+            whole = false;
+            off.missing(l, column?.label ?? ch.label, row);
+          }
           channels[ch.id] = n;
         }
         const p = whole ? place(channels) : null;
-        if (!whole) off.noValue++;
-        else if (!p) off.impossible++;
+        if (whole && !p) off.impossible++;
         if (p && (p.x < x.min || p.x > x.max || p.y < y.min || p.y > y.max || (frame.region && !pointInPolygon(p, frame.region, 0)))) {
           off.offChart++;
           points.push(null);
@@ -513,7 +564,7 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
     const axis = r.axis === "x" ? x : y;
     if (r.at < axis.min || r.at > axis.max) notes.push(`${referenceName(r)} is off the chart`);
   }
-  return { x, y: { ...y, ...(frame.axes.y.side ? { side: frame.axes.y.side } : {}) }, series, references, barsLieDown: false, barSlots: 0 };
+  return { x, y: { ...y, ...(frame.axes.y.side ? { side: frame.axes.y.side } : {}) }, series, references, barsLieDown: false, barSlots: 0, noValue: [] };
 }
 
 const addOnOf = (id: string) => (id.includes(".") ? id.slice(0, id.indexOf(".")) : null);

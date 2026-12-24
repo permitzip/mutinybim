@@ -1,4 +1,4 @@
-import { displayUnit, formatter, fromSI, kindsOfUnit, toSI, unitLabel, type DisplayOverride, type DisplayProfile, type Kind, type UnitCode } from "@permitzip/bim-units";
+import { KINDS, displayUnit, formatter, fromSI, kindsOfUnit, toSI, unitLabel, type DisplayOverride, type DisplayProfile, type Kind, type UnitCode } from "@permitzip/bim-units";
 import type { ChartScale } from "./definition";
 
 /** Axis arithmetic: round steps in the unit a person reads, positions in SI. */
@@ -65,7 +65,13 @@ export interface NumberAxisOptions {
   readonly target: number;
 }
 
-const withUnit = (label: string, unit: string) => (unit ? `${label} (${unit})` : label);
+/** "Area (sq ft)". A count's name is already what it counts, and a name that ends in its unit needs it only once. */
+function withUnit(label: string, kind: Kind, unit: string): string {
+  const { dimension } = KINDS[kind];
+  const counts = Object.entries(dimension).every(([base, power]) => (base === "C" ? power === 1 : !power));
+  const words = label.toLowerCase().split(/[\s()]+/).filter(Boolean);
+  return !unit || counts || words[words.length - 1] === unit.toLowerCase() ? label : `${label} (${unit})`;
+}
 
 /** The size of a step given in SI, in the display unit. A step is a difference, so an offset unit (°F) must not add its offset. */
 const stepIn = (step: number, unit: UnitCode) => fromSI(step, unit) - fromSI(0, unit);
@@ -97,7 +103,7 @@ export function linearAxis(o: NumberAxisOptions): ChartAxisScale {
     const at = toSI(i * step, unit);
     ticks.push({ at, label: text(at) });
   }
-  return { scale: "linear", min: toSI(lo, unit), max: toSI(hi, unit), ticks, label: withUnit(o.label, marks), kind: o.kind, unit };
+  return { scale: "linear", min: toSI(lo, unit), max: toSI(hi, unit), ticks, label: withUnit(o.label, o.kind, marks), kind: o.kind, unit };
 }
 
 /** Whole decades, with 2 and 5 marked while there is room. The caller has left out values at or below zero. */
@@ -121,7 +127,7 @@ export function logAxis(o: NumberAxisOptions): ChartAxisScale {
       ticks.push({ at, label: formatter(o.kind, o.profile, { unit, format: "decimal", label: "none", precision: { kind: "decimals", digits: Math.max(0, -d) } })(at) });
     }
   }
-  return { scale: "log", min: toSI(first, unit), max: toSI(last, unit), ticks, label: withUnit(o.label, unitLabel(o.kind, o.profile, override)), kind: o.kind, unit };
+  return { scale: "log", min: toSI(first, unit), max: toSI(last, unit), ticks, label: withUnit(o.label, o.kind, unitLabel(o.kind, o.profile, override)), kind: o.kind, unit };
 }
 
 export function categoryAxis(label: string, categories: readonly string[]): ChartAxisScale {

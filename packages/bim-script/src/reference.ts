@@ -8688,6 +8688,8 @@ export interface ChartLayerSpec {
   readonly source?: string;
   /** How rows that share a place become one value. Without it they are refused. */
   readonly aggregate?: ChartAggregate;
+  /** Print each bar's number at its end. Default: when there are few enough bars to read them. */
+  readonly values?: boolean;
   readonly stacked?: boolean;
   /** \`rows\` joins points as the source lists them; \`x\` from left to right. */
   readonly order?: "x" | "rows";

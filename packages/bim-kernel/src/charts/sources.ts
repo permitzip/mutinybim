@@ -1,5 +1,6 @@
 import { isUnitCode, kindsOfUnit, toSI, type Kind, type UnitCode } from "@permitzip/bim-units";
 import { z } from "zod";
+import { activeClassRegistry } from "../registry";
 import { elementsOfKind } from "../store";
 import type { ModelState, ViewElement } from "../types";
 import { scheduleRowsOf } from "../schedules/rows";
@@ -7,6 +8,7 @@ import { scheduleV1ToV2 } from "../schedules/engine/v1";
 import type { ScheduleDefinitionV2 } from "../schedules/definition";
 import { ScheduleDefinitionError } from "../schedules/engine/types";
 import { defineChartSource, type ChartColumn, type ChartReads } from "./contract";
+import type { ColumnValues } from "../schedules/engine/types";
 
 /** The list a schedule view prints, whichever form it is stored in. Null: a filled-in form, or no schedule. */
 function listDefinition(view: ViewElement): ScheduleDefinitionV2 | null {
@@ -21,6 +23,21 @@ function v1List(def: NonNullable<NonNullable<ViewElement["props"]>["schedule"]>)
   let v2 = v1Lists.get(def);
   if (!v2) v1Lists.set(def, (v2 = scheduleV1ToV2(def)));
   return v2;
+}
+
+/** Level names from the lowest up, for a column that holds nothing else: a building reads bottom to top, not A to Z. */
+function levelOrder(values: ColumnValues, levels: () => readonly string[]): readonly string[] | null {
+  if (values.type !== "text") return null;
+  const named = new Set(values.values.filter((v) => v !== null));
+  const order = levels();
+  const known = new Set(order);
+  return named.size > 0 && [...named].every((n) => known.has(n)) ? order : null;
+}
+
+/** What a schedule lists, as its class is called ("doors"). Null: several things, or a table. */
+function listed(def: ScheduleDefinitionV2): string | null {
+  const [only, ...more] = def.source.kind === "classes" ? def.source.classes : [];
+  return only && !more.length ? (activeClassRegistry().getClass(only)?.label.toLowerCase() ?? null) : null;
 }
 
 /** The rows of any list schedule in the model, live. */
@@ -46,15 +63,20 @@ export const SCHEDULE_CHART_SOURCE = defineChartSource({
       return { refused: `${view.name}: ${error.problems[0]?.message ?? error.message}`, reads: { ...reads, whole: true } };
     }
     const { rows, reads: scheduleReads } = table;
+    let names: readonly string[] | undefined;
+    const levels = () => (names ??= [...elementsOfKind(model.elements, "level")].sort((a, b) => a.elevationMm - b.elevationMm).map((l) => l.name));
+    const rowsAre = listed(def);
     return {
       rowCount: rows.rowCount,
+      ...(rowsAre ? { rowsAre } : {}),
       elementIds: rows.elementIds.map((id) => (model.elements[id] ? id : null)),
       columns: rows.columns.flatMap((c): ChartColumn[] => {
         const values = rows.values.get(c.id);
-        return values ? [{ id: c.id, label: c.heading, values, ...(c.unit ? { unit: c.unit } : {}), ...(c.precision ? { precision: c.precision } : {}) }] : [];
+        const order = values && levelOrder(values, levels);
+        return values ? [{ id: c.id, label: c.heading, values, ...(order ? { order } : {}), ...(c.unit ? { unit: c.unit } : {}), ...(c.precision ? { precision: c.precision } : {}) }] : [];
       }),
       status: def.source.kind === "static" ? { kind: "typed" } : { kind: "live" },
-      reads: { ...reads, ...(scheduleReads ? { kinds: scheduleReads.kinds, connections: scheduleReads.connections, whole: scheduleReads.whole } : {}) },
+      reads: { ...reads, ...(scheduleReads ? { kinds: [...scheduleReads.kinds, "level"], connections: scheduleReads.connections, whole: scheduleReads.whole } : {}) },
     };
   },
 });

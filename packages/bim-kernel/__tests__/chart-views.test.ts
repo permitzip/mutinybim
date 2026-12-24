@@ -30,6 +30,7 @@ import {
   type Primitive,
 } from "../src";
 import { roundStep } from "../src/charts/axis";
+import { drawChart } from "../src/charts/layout";
 import { toDocumentRecord } from "../src/commands/views";
 import { contribute, definePack, PackSet, withPackSet } from "../src/packs";
 import type { ScheduleDefinitionV2 } from "../src/schedules/definition";
@@ -115,10 +116,10 @@ describe("chart axes and marks", () => {
     const d = drawn(chart({ sources: [LOADS], layers: [{ mark: "bar", fields: { x: "level", y: "load", series: "part" } }] }));
     expect(d.x.categories).toEqual(["Level 1", "Level 2", "Level 3"]);
     expect(d.y.label).toBe("LOAD (MBH)");
-    expect(d.y.ticks.map((t) => t.label)).toEqual(["-5", "0", "5", "10", "15", "20", "25", "30"]);
-    expect(d.y.max).toBeCloseTo(30 * MBH, 6);
+    expect(d.y.ticks.map((t) => t.label)).toEqual(["-10", "-5", "0", "5", "10", "15", "20", "25", "30", "35"]);
+    expect(d.y.max).toBeCloseTo(35 * MBH, 6);
     expect(d.series.map((s) => [s.label, s.slot])).toEqual([["Walls", 0], ["Glass", 1]]);
-    expect(d.notes).toEqual(["1 row has no value"]);
+    expect(d.notes).toEqual(["1 of 6 rows has no value for LOAD"]);
     expect([0.7, 1, 1.3, 2.2, 30, 0.031].map(roundStep)).toEqual([1, 1, 2, 2.5, 50, 0.05]);
   });
 
@@ -158,7 +159,7 @@ describe("chart axes and marks", () => {
   it("breaks a line at a row with no value and says so", () => {
     const d = drawn(chart({ sources: [table([{ id: "x", label: "X" }, { id: "y", label: "Y" }], [[1, 1], [3, 3], [2, null]])], layers: [{ mark: "line", fields: { x: "x", y: "y" } }] }));
     expect(d.series[0]?.points.map((p) => p && p.x)).toEqual([1, null, 3]);
-    expect(d.notes).toEqual(["1 row has no value"]);
+    expect(d.notes).toEqual(["1 of 3 rows has no value for Y"]);
   });
 
   it("marks decades on a logarithmic axis and says what zero lost", () => {
@@ -173,6 +174,77 @@ describe("chart axes and marks", () => {
     const d = drawn(chart({ sources: [LOADS], layers: [{ mark: "bar", fields: { x: "level", y: "load", series: "part" } }], references: [{ id: "cap", axis: "y", at: { value: 50, unit: "MBH" }, label: "Capacity" }, { id: "top", axis: "y", at: { source: "t", field: "load", aggregate: "max" } }] }));
     expect(d.y.max).toBeCloseTo(50 * MBH, 6);
     expect(d.references.map((r) => Math.round(r.at / MBH))).toEqual([50, 30]);
+  });
+});
+
+describe("what a bar chart prints without being asked", () => {
+  const people = (rows: readonly (readonly Cell[])[], more: Partial<ChartDefinition["layers"][number]> = {}, axes: ChartDefinition["axes"] = { x: { label: "People" } }) =>
+    chart({ sources: [table([{ id: "use", label: "USE" }, { id: "n", label: "OCCUPANTS", unit: "occ" }], rows)], axes, layers: [{ mark: "bar", aggregate: "sum", fields: { y: "use", x: "n" }, ...more }] });
+  const ROWS = [["Office", 20], ["Office", null], ["Storage", null], ["Corridor", 0]] as const;
+  const printed = (def: ChartDefinition) => texts(drawChart(evaluateChart(emptyModel(), def), { x: 0, y: 0 }, { x: 200, y: 130 }));
+
+  it("tells a zero from a missing value, and says how many rows had none", () => {
+    const words = printed(people(ROWS));
+    expect(words.filter((w) => w === "no value")).toHaveLength(1);
+    expect(drawn(people(ROWS)).noValue).toEqual([{ at: 1, slot: 0 }]);
+    expect(drawn(people(ROWS)).series[0]?.points.flatMap((p) => p?.value ?? [])).toEqual(["20", "0"]);
+    expect(words).toContain("2 of 4 rows have no value for People");
+  });
+
+  it("names a count once", () => {
+    expect(drawn(people(ROWS)).x.label).toBe("People");
+  });
+
+  it("prints a number on each bar while they can be read, and on demand", () => {
+    const many = Array.from({ length: 40 }, (_, i) => [`Use ${i}`, i + 1] as const);
+    const values = (def: ChartDefinition) => drawn(def).series.flatMap((s) => s.points.flatMap((p) => p?.value ?? []));
+    expect(values(people(many))).toEqual([]);
+    expect(values(people(many, { values: true }))).toHaveLength(40);
+    expect(values(people(ROWS, { values: false }))).toEqual([]);
+    // Each piece of a pile carries its own number, not the pile's.
+    expect(drawn(chart({ sources: [LOADS], layers: [{ mark: "bar", stacked: true, fields: { x: "level", y: "load", series: "part" } }] })).series.map((s) => s.points.map((p) => p?.value))).toEqual([["10", "20", "-5"], ["30", undefined, "12"]]);
+  });
+
+  it("draws the grid before the bars, and nothing smaller than 3/32 in", () => {
+    const prims = drawChart(evaluateChart(emptyModel(), people(ROWS)), { x: 0, y: 0 }, { x: 200, y: 130 });
+    const firstBar = prims.findIndex((p) => p.kind === "fill");
+    expect(prims.slice(firstBar).filter((p) => p.kind === "line" && p.tone === "halftone")).toEqual([]);
+    for (const p of prims) if (p.kind === "text") expect(p.size).toBeGreaterThanOrEqual(2.38);
+  });
+
+  it("keeps clear paper between the numbers, the axis name, the legend and the status", () => {
+    const def = chart({ sources: [LOADS], axes: { x: { label: "Floor" } }, layers: [{ mark: "bar", fields: { x: "level", y: "load", series: "part" } }] });
+    const at = (word: string) => {
+      const p = drawChart(evaluateChart(emptyModel(), def), { x: 0, y: 0 }, { x: 200, y: 130 }).find((q) => q.kind === "text" && q.text === word);
+      if (p?.kind !== "text") throw new Error(`${word} isn't printed`);
+      return { top: p.at.y - p.size, bottom: p.at.y };
+    };
+    const rows = ["Level 1", "Floor", "Walls", "TYPED VALUES"].map(at);
+    rows.slice(1).forEach((row, i) => expect(row.top - (rows[i]?.bottom ?? 0)).toBeGreaterThanOrEqual(1.8));
+  });
+});
+
+describe("the order of levels", () => {
+  const byLevel = (fields: Record<string, string>): ChartDefinition => chart({ sources: [{ id: "t", source: "schedule", params: { viewId: "sched" } }], layers: [{ mark: "bar", aggregate: "sum", fields }] });
+  const columns: ScheduleDefinitionV2["columns"] = [{ id: "level", kind: "field", path: "level", heading: "LEVEL" }, { id: "len", kind: "field", path: "qto.length", heading: "LENGTH" }];
+  const m = () => run(
+    emptyModel(),
+    { type: "create_level", levelId: "B", name: "Penthouse", elevationMm: 9000 },
+    { type: "create_level", levelId: "L1", name: "Lobby", elevationMm: 0 },
+    { type: "create_level", levelId: "A", name: "Mezzanine", elevationMm: 4000 },
+    { ...wall("w1", 10), levelId: "B" }, { ...wall("w2", 20), levelId: "A" }, wall("w3", 30),
+    { type: "create_view", viewId: "sched", name: "Walls", viewType: "schedule", props: { scheduleV2: { ...wallSchedule, columns } } },
+  );
+
+  it("runs from the lowest up: left to right, or bottom to top", () => {
+    expect(drawn(byLevel({ x: "level", y: "len" }), m()).x.categories).toEqual(["Lobby", "Mezzanine", "Penthouse"]);
+    // The first category of a y axis prints at its top.
+    expect(drawn(byLevel({ y: "level", x: "len" }), m()).y.categories).toEqual(["Penthouse", "Mezzanine", "Lobby"]);
+  });
+
+  it("follows a level that moves", () => {
+    const moved = run(m(), { type: "update_level", levelId: "L1", elevationMm: 20000 });
+    expect(drawn(byLevel({ x: "level", y: "len" }), moved).x.categories).toEqual(["Mezzanine", "Penthouse", "Lobby"]);
   });
 });
 

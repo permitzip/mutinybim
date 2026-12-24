@@ -10,10 +10,13 @@ import { areaInk, drawArea, drawPath, drawSymbol, lineInk, pointInk } from "./st
 
 /** A chart on paper, in mm from `min` with y down. Text keeps its size however small the chart is; marks give way first. */
 
-const TITLE = 3.2;
-const LABEL = 2.4;
-const TICK = 2;
-const NOTE = 1.8;
+const TITLE = 3.5;
+const LABEL = 2.8;
+/** 3/32 in, the smallest text a sheet prints. */
+const TICK = 2.4;
+const NOTE = 2.4;
+/** Clear paper between two neighbours that aren't one paragraph: numbers and the axis name, the name and the legend. */
+const GAP = 2.2;
 const LINE = 1.5;
 const SYMBOL_R = 0.8;
 /** More points than this in one series are shaded by how many share a square. */
@@ -157,7 +160,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
     out.push({ kind: "text", at: { x: min.x + 1, y: foot }, text: n.text, size: NOTE, anchor: "start", ...(n.bold ? { bold: true } : {}) });
     foot -= NOTE * LINE;
   }
-  if (footnotes.length) foot -= 0.8;
+  if (footnotes.length) foot -= GAP;
 
   const ink = inks(c.series);
   const swatch = 8;
@@ -181,25 +184,25 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
       for (const item of row) drawSwatch(out, c.series[item.index], ink[item.index], { x: start + item.at, y: foot - TICK / 2 }, swatch, item.text);
       foot -= TICK * 1.8;
     }
-    foot -= 0.6;
+    foot -= GAP - TICK * 0.8;
   }
 
   const onRight = c.y.side === "right";
   const yWide = Math.min(size.x * 0.35, Math.max(...c.y.ticks.map((t) => wide(t.label, TICK)), 0));
-  const near = LABEL * LINE + yWide + 3;
+  const near = LABEL + GAP + yWide + (c.y.scale === "category" ? 2 : 1.4);
   const lastX = c.x.ticks[c.x.ticks.length - 1];
   const spill = c.x.scale === "category" || !lastX ? 0 : wide(lastX.label, TICK) / 2;
   const x0 = min.x + (onRight ? Math.max(3, spill) : near);
   const x1 = right - (onRight ? near : Math.max(1.5, spill));
   if (c.x.label) {
     out.push({ kind: "text", at: { x: (x0 + x1) / 2, y: foot }, text: fitTextToWidth(c.x.label, LABEL, x1 - x0), size: LABEL, anchor: "middle" });
-    foot -= LABEL * LINE;
+    foot -= LABEL + GAP;
   }
   const sx = (v: number) => x0 + axisPosition(c.x, v) * (x1 - x0);
   const pitch = c.x.scale === "category" ? (x1 - x0) / Math.max(1, c.x.ticks.length) : Infinity;
   const longest = Math.max(...c.x.ticks.map((t) => wide(t.label, TICK)), 0);
   const upright = longest > pitch - 1;
-  const xRoom = upright ? Math.min(longest, size.y * 0.3) + 1 : TICK * LINE + 0.8;
+  const xRoom = upright ? Math.min(longest, size.y * 0.3) + 1 : TICK + 1.6;
   const y1 = foot - xRoom;
   const y0 = top;
   if (x1 - x0 < 15 || y1 - y0 < 12) return refusal("There is no room for the plot at this size. Make the chart larger.", min, size);
@@ -227,13 +230,28 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
     drawPath(out, run, ink);
   };
 
-  // Filled marks lie under the grid, so a value can still be read across them.
+  // The grid first, so no line of it shows through a bar.
+  const xShown = spaced(c.x.ticks, sx, (t) => (upright ? TICK : wide(t.label, TICK)));
+  const yShown = spaced(c.y.ticks, syOf, () => TICK);
   const taken: Box[] = [];
+  if (!c.grid.length || c.x.scale !== "category") {
+    for (const t of c.x.scale === "category" ? [] : c.x.ticks) out.push({ kind: "line", a: { x: sx(t.at), y: y0 }, b: { x: sx(t.at), y: y1 }, pen: "thin", dash: [0.5, 1], tone: "halftone" });
+  }
+  for (const t of c.y.scale === "category" ? [] : c.y.ticks) out.push({ kind: "line", a: { x: x0, y: sy(t.at) }, b: { x: x1, y: sy(t.at) }, pen: "thin", dash: [0.5, 1], tone: "halftone" });
+  for (const line of c.grid) {
+    const path = line.points.map(place);
+    clipped(path, { ...lineInk(0, { dash: line.dash ?? "solid", pen: line.pen ?? "thin" }), tone: "halftone" });
+    if (!line.label) continue;
+    const seen = path.filter((p) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1);
+    const end = seen[seen.length - 1];
+    if (end) label(out, taken, line.label, end, lo, hi, TICK);
+  }
   const bars = c.barSlots || 1;
   const centres = (p: ChartPoint) => (c.barsLieDown ? p.y : p.x);
   const spots = [...new Set(c.series.flatMap((s) => (s.mark === "bar" ? s.points.flatMap((p) => (p ? [centres(p)] : [])) : [])))].sort((a, b) => a - b);
   const gapOf = c.barsLieDown || c.x.scale === "category" ? 1 : spots.slice(1).reduce((least, s, i) => Math.min(least, s - (spots[i] ?? s)), Infinity);
   const group = (Number.isFinite(gapOf) ? gapOf : (c.x.max - c.x.min) / 4) * 0.8;
+  const numbers: { readonly text: string; readonly box: Box; readonly down: boolean; readonly piled: boolean }[] = [];
   c.series.forEach((s, i) => {
     const mine = ink[i];
     if (mine?.kind !== "fill") return;
@@ -250,6 +268,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
         const from = p.from ?? 0;
         const [a, b] = c.barsLieDown ? [place({ x: from, y: at }), place({ x: p.x, y: to })] : [place({ x: at, y: from }), place({ x: to, y: p.y })];
         const box = { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) };
+        if (p.value !== undefined) numbers.push({ text: p.value, box, down: (c.barsLieDown ? p.x : p.y) < from, piled: p.from !== undefined });
         if (box.x1 - box.x0 > 0.02 && box.y1 - box.y0 > 0.02) fill([{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }]);
       }
       return;
@@ -261,21 +280,6 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
     }
   });
 
-  // The grid.
-  const xShown = spaced(c.x.ticks, sx, (t) => (upright ? TICK : wide(t.label, TICK)));
-  const yShown = spaced(c.y.ticks, syOf, () => TICK);
-  if (!c.grid.length || c.x.scale !== "category") {
-    for (const t of c.x.scale === "category" ? [] : c.x.ticks) out.push({ kind: "line", a: { x: sx(t.at), y: y0 }, b: { x: sx(t.at), y: y1 }, pen: "thin", dash: [0.5, 1], tone: "halftone" });
-  }
-  for (const t of c.y.scale === "category" ? [] : c.y.ticks) out.push({ kind: "line", a: { x: x0, y: sy(t.at) }, b: { x: x1, y: sy(t.at) }, pen: "thin", dash: [0.5, 1], tone: "halftone" });
-  for (const line of c.grid) {
-    const path = line.points.map(place);
-    clipped(path, { ...lineInk(0, { dash: line.dash ?? "solid", pen: line.pen ?? "thin" }), tone: "halftone" });
-    if (!line.label) continue;
-    const seen = path.filter((p) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1);
-    const end = seen[seen.length - 1];
-    if (end) label(out, taken, line.label, end, lo, hi, TICK * 0.9);
-  }
   out.push({ kind: "line", a: { x: x0, y: y1 }, b: hi, pen: "medium" }, { kind: "line", a: { x: onRight ? x1 : x0, y: y0 }, b: { x: onRight ? x1 : x0, y: y1 }, pen: "medium" });
   c.x.ticks.forEach((t, i) => {
     if (!xShown.has(i)) return;
@@ -283,9 +287,20 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
     else out.push({ kind: "text", at: { x: sx(t.at), y: y1 + TICK + 1.6 }, text: t.label, size: TICK, anchor: "middle" });
   });
   c.y.ticks.forEach((t, i) => {
-    if (yShown.has(i)) out.push({ kind: "text", at: { x: onRight ? x1 + 1 : x0 - 1, y: syOf(t.at) + TICK / 2 }, text: fitTextToWidth(t.label, TICK, yWide), size: TICK, anchor: onRight ? "start" : "end" });
+    if (yShown.has(i)) out.push({ kind: "text", at: { x: onRight ? x1 + 1.4 : x0 - 1.4, y: syOf(t.at) + TICK / 2 }, text: fitTextToWidth(t.label, TICK, yWide), size: TICK, anchor: onRight ? "start" : "end" });
   });
   if (c.y.label) out.push({ kind: "text", at: { x: onRight ? right - 0.6 : min.x + LABEL, y: (y0 + y1) / 2 }, text: fitTextToWidth(c.y.label, LABEL, y1 - y0), size: LABEL, anchor: "middle", rotate: -90 });
+
+  if (numbers.every((n) => numberFits(n.box, n.text, n.piled, c.barsLieDown))) for (const n of numbers) barNumber(out, taken, n, c.barsLieDown, lo, hi);
+  const axis = c.barsLieDown ? c.y : c.x;
+  const along = (((c.barsLieDown ? y1 - y0 : x1 - x0) / (axis.max - axis.min)) * group) / bars;
+  for (const n of along < TICK ? [] : c.noValue) {
+    const text = "no value";
+    const at = n.at - group / 2 + ((n.slot + 0.5) * group) / bars;
+    if (c.barsLieDown) out.push({ kind: "text", at: { x: x0 + 1.4, y: syOf(at) + TICK / 2 }, text, size: TICK, anchor: "start", italic: true });
+    else if (wide(text, TICK) < along) out.push({ kind: "text", at: { x: sx(at), y: y1 - 1.4 }, text, size: TICK, anchor: "middle", italic: true });
+    else out.push({ kind: "text", at: { x: sx(at) + TICK / 2, y: y1 - 1.4 }, text, size: TICK, anchor: "start", rotate: -90, italic: true });
+  }
 
   for (const r of c.references) {
     const p = r.axis === "x" ? sx(r.at) : syOf(r.at);
@@ -331,6 +346,37 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   const small = [...(densest ? [`Darker squares hold more points, up to ${densest}`] : []), ...(unlabeled ? [`${unlabeled} labels don't fit`] : [])].join(". ");
   if (small) out.push({ kind: "text", at: { x: x1 - 0.5, y: y0 + NOTE }, text: small, size: NOTE, anchor: "end", mask: true });
   return out;
+}
+
+/** Whether a bar's number has room beside its neighbours, or inside its own piece of a pile. */
+const numberFits = (b: Box, text: string, piled: boolean, lying: boolean) =>
+  lying ? b.y1 - b.y0 >= TICK && (!piled || b.x1 - b.x0 > wide(text, TICK) + 1.5) : b.x1 - b.x0 + 1 >= wide(text, TICK) && (!piled || b.y1 - b.y0 > TICK + 1.5);
+
+/** A bar's number just past its end; inside when the plot stops there; in the middle of a piece of a pile. */
+function barNumber(out: Primitive[], taken: Box[], n: { readonly text: string; readonly box: Box; readonly down: boolean; readonly piled: boolean }, lying: boolean, lo: Vec2, hi: Vec2): void {
+  const { box: b, down } = n;
+  const w = wide(n.text, TICK);
+  const [cx, cy] = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+  const gap = 1.2;
+  let at: Vec2;
+  let on = n.piled;
+  if (on) at = { x: cx, y: cy };
+  else if (lying) {
+    const out0 = down ? b.x0 - gap - w / 2 : b.x1 + gap + w / 2;
+    on = out0 - w / 2 < lo.x || out0 + w / 2 > hi.x;
+    at = { x: on ? (down ? b.x0 + gap + w / 2 : b.x1 - gap - w / 2) : out0, y: cy };
+  } else {
+    const out0 = down ? b.y1 + gap + TICK / 2 : b.y0 - gap - TICK / 2;
+    on = out0 - TICK / 2 < lo.y || out0 + TICK / 2 > hi.y;
+    at = { x: cx, y: on ? (down ? b.y1 - gap - TICK / 2 : b.y0 + gap + TICK / 2) : out0 };
+  }
+  const box = { x0: at.x - w / 2 - 0.5, x1: at.x + w / 2 + 0.5, y0: at.y - TICK / 2 - 0.5, y1: at.y + TICK / 2 + 0.5 };
+  taken.push(box);
+  // White under it, over a hatch or a gridline alike.
+  out.push(
+    { kind: "fill", points: [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }], grey: 1 },
+    { kind: "text", at: { x: at.x, y: at.y + TICK / 2 }, text: n.text, size: TICK, anchor: "middle" },
+  );
 }
 
 const inside = (p: Vec2, lo: Vec2, hi: Vec2) => p.x >= lo.x - 0.01 && p.x <= hi.x + 0.01 && p.y >= lo.y - 0.01 && p.y <= hi.y + 0.01;

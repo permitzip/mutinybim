@@ -22,10 +22,18 @@ export interface ChartColumn {
   /** Unit it reads in when the model's profile has none for its kind. */
   readonly unit?: UnitCode;
   readonly precision?: Precision;
+  /**
+   * A text column whose values have an order of their own, low to high (levels
+   * by elevation): along x from the left, up y from the bottom. Absent: as the
+   * rows first name them.
+   */
+  readonly order?: readonly string[];
 }
 
 export interface ChartRows {
   readonly rowCount: number;
+  /** What a row is, in the plural ("doors"), for a note about the ones left off. Absent: "rows". */
+  readonly rowsAre?: string;
   readonly columns: readonly ChartColumn[];
   /** The element behind each row, for selecting it from the chart. Absent: none. */
   readonly elementIds?: readonly (string | null)[];

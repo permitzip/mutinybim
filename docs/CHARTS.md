@@ -27,6 +27,18 @@ license, a signature, a date block, or words like "approved", "certified" or
 "sealed". A review is a courtesy between people, and it must never look like an
 engineer's stamp.
 
+## What a bar chart prints without being asked
+
+- Each bar's number at its end, while there are 24 bars or fewer. Set `values`
+  on the layer to `true` or `false` to decide yourself.
+- "0" for a real zero and "no value" for a missing one. The note under the chart
+  says how many rows had none, and of what: "13 of 40 rooms have no value for
+  People".
+- Levels from the lowest up, not A to Z. A source gives a column its own order
+  with `order`.
+- Fills and line types that tell series apart without color, over the grid. No
+  text is smaller than 3/32 in at full size.
+
 ## Add a source of numbers
 
 A source gives rows. Contribute one from an add-on at `CHART_SOURCE_POINT`
@@ -54,6 +66,7 @@ const PUMP_POINTS = defineChartSource({
 - `reads` lists everything the rows depend on. A sheet redraws the chart only
   when one of those changes, so a missing entry prints an old chart. Use
   `{ whole: true }` when you can't say.
+- `rowsAre` names the rows in notes ("doors"). Without it they are "rows".
 - When there is nothing to draw, return `{ refused, reads }` with a sentence
   that says what to do. It prints in place of the chart.
 - Don't walk every element in `read`. It runs on each print. Use the model's

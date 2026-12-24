@@ -18,14 +18,14 @@ interface FillInk {
   readonly hatch?: { readonly angleDeg: number; readonly spacing: number; readonly cross?: boolean };
 }
 const FILL_ORDER: readonly FillInk[] = [
-  { grey: 0.55 },
-  { grey: 1, hatch: { angleDeg: 45, spacing: 1.4 } },
-  { grey: 0.82 },
-  { grey: 0.2 },
-  { grey: 1, hatch: { angleDeg: 45, spacing: 1.8, cross: true } },
+  { grey: 0.86 },
+  { grey: 1, hatch: { angleDeg: 45, spacing: 1.8 } },
+  { grey: 0.6 },
   { grey: 1 },
-  { grey: 1, hatch: { angleDeg: -45, spacing: 0.8 } },
-  { grey: 0.82, hatch: { angleDeg: 0, spacing: 1.4 } },
+  { grey: 1, hatch: { angleDeg: 45, spacing: 2.2, cross: true } },
+  { grey: 0.35 },
+  { grey: 1, hatch: { angleDeg: -45, spacing: 1 } },
+  { grey: 0.86, hatch: { angleDeg: 0, spacing: 1.8 } },
 ];
 
 export interface LineInk {
@@ -64,8 +64,8 @@ export interface AreaInk extends FillInk {
 }
 
 export function areaInk(index: number, style: ChartStyle | undefined): AreaInk {
-  const base = style?.grey === undefined ? (FILL_ORDER[index % FILL_ORDER.length] ?? { grey: 0.55 }) : { grey: style.grey };
-  return { ...base, pen: style?.pen ?? "thin", ...colorOf(style) };
+  const base = style?.grey === undefined ? (FILL_ORDER[index % FILL_ORDER.length] ?? { grey: 0.86 }) : { grey: style.grey };
+  return { ...base, pen: style?.pen ?? "medium", ...colorOf(style) };
 }
 
 /** A closed shape in an area's ink: paper, hatch, outline. */

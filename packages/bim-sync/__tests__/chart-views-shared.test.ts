@@ -5,7 +5,7 @@
  * another person's page, a view-only person can read it but not change it,
  * and someone whose access was removed can do neither.
  */
-import { DEFAULT_SETTINGS, asRevision, evaluateChart, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { chartDefinitionSchema, DEFAULT_SETTINGS, asRevision, evaluateChart, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { InMemoryCommitStore, Sequencer, SyncClient, SyncHub, type CommitOutcome } from "../src";
 
 const person = (name: string): Actor => ({ id: `user-${name.toLowerCase()}`, name, kind: "human" });
@@ -22,8 +22,8 @@ function join(hub: SyncHub, actor: Actor, canWrite = true) {
   return { client, outcomes, id: conn.id };
 }
 
-const chart = (load: number) => ({
-  v: 1 as const,
+const chart = (load: number) => chartDefinitionSchema.parse({
+  v: 1,
   space: "xy",
   sources: [{ id: "t", source: "table", params: { columns: [{ id: "level", label: "Level" }, { id: "load", label: "Load", unit: "MBH" }], rows: [["1", load], ["2", 20]] } }],
   layers: [{ id: "a", source: "t", mark: "bar", fields: { x: "level", y: "load" } }],
