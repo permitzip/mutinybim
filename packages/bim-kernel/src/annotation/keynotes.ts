@@ -111,7 +111,13 @@ function taggedWithKeynote(model: ModelState, view: ViewElement): ReadonlySet<st
 }
 
 /** Per model revision: each sheet's keys, so its other lists, its text and its proof don't work them out again. */
-const sheetKeys = new WeakMap<object, Map<string, { readonly packs: PackSet; readonly categories: CategoryRegistry; readonly connections: ModelState["connections"] | undefined; readonly keys: readonly string[] }>>();
+const sheetKeys = new WeakMap<object, Map<string, SheetKeys>>();
+interface SheetKeys {
+  readonly packs: PackSet;
+  readonly categories: CategoryRegistry;
+  readonly connections: ModelState["connections"] | undefined;
+  readonly keys: readonly string[];
+}
 
 /**
  * The keys that appear on a sheet: carried by elements its placed plans and
@@ -126,7 +132,7 @@ export function sheetKeynoteKeys(model: Pick<ModelState, "elements"> & Partial<M
   const packs = activePackSet();
   const categories = activeCategoryRegistry();
   let bySheet = sheetKeys.get(model.elements);
-  if (!bySheet) sheetKeys.set(model.elements, (bySheet = new Map()));
+  if (!bySheet) sheetKeys.set(model.elements, (bySheet = new Map<string, SheetKeys>()));
   const hit = bySheet.get(sheet.id);
   if (hit && hit.packs === packs && hit.categories === categories && hit.connections === model.connections) return [...hit.keys];
   const keys = keysShownOn(model, sheet);

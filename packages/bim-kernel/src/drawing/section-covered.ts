@@ -1,26 +1,16 @@
 import { elementLook } from "../categories/element";
-import type { CategoryLook } from "../categories/resolve";
 import { viewContentItems } from "../commands/views";
 import { effectiveCrop } from "../crop";
-import type { DetailLevel } from "../documents";
 import { add, scale, sub, unit } from "../geometry";
 import { kindRowOf } from "../kinds";
 import type { BimElement, ModelState, ViewElement } from "../types";
 import { reachesPlanBox } from "./plan-bounds";
 import { clipSegmentToPolygon } from "./polygon-clip";
 import { FaceIndex, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjPoint } from "./projection";
-import { isSingleLineRun } from "./runs";
+import { drawsCentreline } from "./runs";
 import { ceilingInSection } from "./section-cuts";
-import { elementSolid, type ElementSolid } from "./solids";
+import { elementSolid } from "./solids";
 import { levelElements, organizationStanding, ownFloor, viewFloor, visibleViewLevelElements } from "./view-visibility";
-
-/** Whether a section or elevation draws this duct or pipe as its centreline, which hides nothing. */
-export function drawsCentreline(solid: ElementSolid, look: Pick<CategoryLook, "singleLineBelowMm">, detail: DetailLevel): boolean {
-  if (!solid.centerline || solid.centerline.length === 0) return false;
-  if (solid.category !== "duct" && solid.category !== "duct_fitting" && solid.category !== "pipe") return false;
-  if (look.singleLineBelowMm !== null) return look.singleLineBelowMm > 0 && (solid.sizeMm ?? 0) < look.singleLineBelowMm;
-  return isSingleLineRun(solid.category === "pipe" ? "pipe" : "duct", solid.sizeMm !== undefined ? { shape: "round", diameter: solid.sizeMm } : undefined, detail, null);
-}
 
 /** Showing by less than this, mm, is not showing. */
 const SLIVER_MM = 1;
