@@ -945,6 +945,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["individual wire radius", "switch leg", "chamfered wire", "reset wire radius", "documents.setWireChamferRadius"],
   },
   {
+    name: "switched-lighting",
+    title: "Power lines to switched lights",
+    builds: "On Showcase E-102, show or hide duplicate circuit lines to switched lights. Keep switch legs, switch-to-switch feeds and lighting home runs. Fixture loads stay on the same circuit.",
+    fixture: "showcase",
+    topics: ["switched lighting", "switch to switch", "branch power", "switch legs", "documents.setCircuitGraphics", "showSwitchedFixturePower"],
+  },
+  {
     name: "lighting-control-symbols",
     title: "Check lighting control symbols",
     builds: "Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.",
@@ -1972,6 +1979,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Line-of-sight study for rooftop equipment",
     builds: "A one-story building with a 3'-0\" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6\" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.",
     topics: ["line of sight", "sightline", "sight line", "visibility", "screening", "rooftop equipment", "rooftop unit", "parapet", "screen wall", "hidden from the street", "viewpoint", "eye level", "eye height", "zoning", "planning review", "exhaust discharge", "sightline section", "perspective view"],
+  },
+  {
+    name: "roof-opening",
+    title: "Typed roof with a courtyard opening",
+    builds: "Cuts a rectangular hole out of a sloping roof and changes its assembly from R1 to R2 while keeping the opening.",
+    topics: ["roof opening", "roof holes", "roof type", "assembly", "courtyard", "retype a roof", "architecture"],
   },
   {
     name: "roof-drains",
