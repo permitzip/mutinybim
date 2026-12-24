@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 /** Sheet A-1105: the ceiling plan shows the wall over the first two openings and nothing over the third, which reaches the wall's top. The floor plan of the same wall shows none. */
-import { buildViewScene, paperToModel, sheetProof, type ModelState } from "@permitzip/bim-kernel";
+import { buildViewScene, paperToModel, sheetProof, sheetViewportOverhangs, type ModelState } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { createShowcaseDemoModel } from "../src/seed";
 import { CEILING_PLAN_HEADERS_GROUP } from "../src/seed/showcase-ceiling-plan-headers";
@@ -38,6 +38,7 @@ it("runs an opening's line along its wall, in a north-south and a 45 degree wall
 });
 
 it("prints with no labels colliding", () => {
+  expect(sheetViewportOverhangs(model, "sheet-a1105-ceiling-plan-headers")).toEqual([]);
   expect(sheetProof(model, "sheet-a1105-ceiling-plan-headers", { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
 });
 

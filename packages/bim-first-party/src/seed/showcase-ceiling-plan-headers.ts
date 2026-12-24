@@ -47,7 +47,7 @@ export function showcaseCeilingPlanHeaders(): readonly Command[] {
     },
     plan("view-a1105-ceiling-plan", "Wall over openings: ceiling plan", "ceiling_plan"),
     plan("view-a1105-floor-plan", "Wall over openings: floor plan", "floor_plan"),
-    plan("view-a1105-turned-walls", "Openings in turned walls", "floor_plan", { min: placed(8700, -300), max: placed(11800, 2700) }),
+    plan("view-a1105-turned-walls", "Turned walls", "floor_plan", { min: placed(8700, -300), max: placed(11800, 2700) }),
     {
       type: "create_sheet", sheetId, number: "A-1105", name: "WALL OVER OPENINGS", discipline: "architecture",
       group: "Architectural", sortOrder: 1105, titleBlock: "ansi_b_mutinybim",
@@ -64,6 +64,6 @@ export function showcaseCeilingPlanHeaders(): readonly Command[] {
     { type: "place_viewport", viewportId: "vp-a1105-elevation", sheetId, viewId: "view-a1105-elevation", center: { x: 187, y: 108 }, scale: 50 },
     { type: "place_viewport", viewportId: "vp-a1105-ceiling-plan", sheetId, viewId: "view-a1105-ceiling-plan", center: { x: 175, y: 172 }, scale: 50 },
     { type: "place_viewport", viewportId: "vp-a1105-floor-plan", sheetId, viewId: "view-a1105-floor-plan", center: { x: 175, y: 218 }, scale: 50 },
-    { type: "place_viewport", viewportId: "vp-a1105-turned-walls", sheetId, viewId: "view-a1105-turned-walls", center: { x: 303, y: 195 }, scale: 50 },
+    { type: "place_viewport", viewportId: "vp-a1105-turned-walls", sheetId, viewId: "view-a1105-turned-walls", center: { x: 291, y: 195 }, scale: 50 },
   ];
 }
