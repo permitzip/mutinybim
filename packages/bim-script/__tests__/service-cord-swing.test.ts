@@ -38,7 +38,7 @@
  * of installed clearance.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, isPlaced, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import type { MoveAnswer } from "@permitzip/bim-moves";
 import { qty, to, type Quantity } from "@permitzip/bim-units";
 import { checks, defineScript, runScript, sliceModel, units } from "../src";
@@ -232,7 +232,7 @@ function notProven(input: CordSwingInput, reason: string, availableCordM: number
 function readAnchorMeters(model: ModelState, anchorId: string | null): Point2M | null {
   if (!anchorId) return null;
   const el = model.elements[anchorId];
-  if (el?.kind !== "part") return null;
+  if (el?.kind !== "part" || !isPlaced(el)) return null;
   if (!Number.isFinite(el.position.x) || !Number.isFinite(el.position.y)) return null;
   return { xM: to(qty("length", el.position.x, "mm"), "m"), yM: to(qty("length", el.position.y, "mm"), "m") };
 }
@@ -245,12 +245,12 @@ function evaluateCordSwing(input: CordSwingInput): CordSwingReceipt {
     return notProven(input, "Attachment and anchor must be distinct elements.");
   }
   const leaf = input.model.elements[input.attachmentId];
-  if (leaf?.kind !== "part") {
-    return notProven(input, `Moving attachment "${input.attachmentId}" is missing from the model.`);
+  if (leaf?.kind !== "part" || !isPlaced(leaf)) {
+    return notProven(input, `Moving attachment "${input.attachmentId}" is missing or has not been placed.`);
   }
   const anchorM = readAnchorMeters(input.model, input.anchorId);
   if (!anchorM) {
-    return notProven(input, `Fixed anchor "${input.anchorId ?? "<none>"}" is missing from the model.`);
+    return notProven(input, `Fixed anchor "${input.anchorId ?? "<none>"}" is missing or has not been placed.`);
   }
   if (input.path.kind !== "hinge") {
     return notProven(input, `Unsupported motion path: ${input.path.reason}`);
@@ -551,6 +551,15 @@ describe("service cord swing bound (#2396)", () => {
     expect(receipt.maximum?.angleDeg).toBeCloseTo(90, 9);
     expect(receipt.maximum?.requiredM).toBeCloseTo(3, 9);
     expect(receipt.maximum?.excessM).toBeCloseTo(2, 9);
+  });
+
+  it.each([ANCHOR_ID, LEAF_ID])("withholds the bound when %s is planned and its location is a placeholder", (id) => {
+    const model = buildFixture();
+    const part = model.elements[id];
+    if (part?.kind !== "part") throw new Error("Missing fixture part");
+    const planned = { ...part, planned: {}, position: { x: 0, y: 0 }, offsetMm: 0 };
+    const input = baseInput({ model: { ...model, elements: { ...model.elements, [id]: planned } } });
+    expect(evaluateCordSwing(input)).toMatchObject({ state: "Not proven", maximum: null, firstViolation: null });
   });
 
   it("fails closed as Not proven for missing or non-distinct elements, unsupported path, or invalid cord", () => {
