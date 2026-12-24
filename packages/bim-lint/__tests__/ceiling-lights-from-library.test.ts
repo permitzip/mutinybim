@@ -63,6 +63,20 @@ it("counts a light whose type doesn't say, a firm's own blank type, and a mounti
   expect([...m.notChecked()].sort()).toEqual(["firm-light", "newer", "pendant"]);
 });
 
+it.each<[string, PartTypeDefinition["source"]]>([
+  ["a script", { kind: "script" }],
+  ["the part editor", { kind: "builtin", libraryVersion: "part-editor" }],
+])("counts a pendant %s made and saved under the troffer's id, and reports it once it says ceiling", (_, source) => {
+  const place = (definition: PartTypeDefinition) => {
+    const m = new Rooms();
+    m.light("hung", 9000, TROFFER.id, definition);
+    return { found: Object.keys(m.found()), notChecked: m.notChecked() };
+  };
+  const pendant = { ...PENDANT.definition, source };
+  expect(place(pendant)).toEqual({ found: [], notChecked: ["hung"] });
+  expect(place({ ...pendant, hosting: "ceiling" })).toEqual({ found: ["hung"], notChecked: [] });
+});
+
 describe("an air terminal whose type doesn't say what it mounts on", () => {
   const place = (definition: PartTypeDefinition, extra: { readonly mount?: PartInstance["mount"]; readonly rotationDeg?: number } = {}) => {
     const m = new Rooms();

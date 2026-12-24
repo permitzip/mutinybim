@@ -249,3 +249,12 @@ export function supersededBuiltinPartTypes(): readonly LibraryEntry[] {
 export function builtinPartType(id: string): LibraryEntry | undefined {
   return partTypeIndex().byId.get(id);
 }
+
+/** The library versions the part editor stamps on a part drawn there, and on a script's part it converted. Neither came from the library. */
+export const PART_EDITOR_VERSION = "part-editor";
+export const PART_EDITOR_COPY_VERSION = "part-editor-solid-copy";
+
+/** Whether a definition came from the shipped library, whichever version, rather than a script, an import, a cut sheet or the part editor. */
+export function isLibraryCopy({ source }: Pick<PartTypeDefinition, "source">): boolean {
+  return source.kind === "builtin" && source.libraryVersion !== PART_EDITOR_VERSION && source.libraryVersion !== PART_EDITOR_COPY_VERSION;
+}

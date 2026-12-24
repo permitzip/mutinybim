@@ -27,6 +27,17 @@ function old({ hosting: _said, ...definition }: PartTypeDefinition): PartTypeDef
 /** A type with a mounting a newer version wrote. */
 const newer = (definition: PartTypeDefinition, hosting = "suspended"): PartTypeDefinition => JSON.parse(JSON.stringify({ ...definition, hosting }));
 
+const from = (definition: PartTypeDefinition, source: PartTypeDefinition["source"]): PartTypeDefinition => ({ ...definition, source });
+/** What a person or a script made, saved under a library id. The part editor stamps its own parts "builtin" too. */
+const NOT_THE_LIBRARYS: readonly (readonly [string, PartTypeDefinition["source"]])[] = [
+  ["a script", { kind: "script" }],
+  ["a cut sheet", { kind: "cut_sheet", fileName: "pendant.pdf" }],
+  ["a new part in the part editor", { kind: "builtin", libraryVersion: "part-editor" }],
+  ["a copy the part editor converted", { kind: "builtin", libraryVersion: "part-editor-solid-copy" }],
+];
+/** A copy saved from an earlier library. */
+const EARLIER: PartTypeDefinition["source"] = { kind: "builtin", libraryVersion: "2025.1.0" };
+
 /** Commits like a model server does, keeping the history undo needs. */
 class Site {
   head: ModelState = { modelId: "old-types", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -62,6 +73,19 @@ describe("what a part mounts on", () => {
   it("stays unknown for a type a person or firm made, and for one that reuses a library id for something else", () => {
     expect(partHosting("firm:troffer", old(TROFFER.definition))).toBeUndefined();
     expect(partHosting(TROFFER.id, { ...old(TROFFER.definition), category: "generic" })).toBeUndefined();
+  });
+
+  it.each(NOT_THE_LIBRARYS)("stays unknown under a library id and its category when %s made it", (_, source) => {
+    expect(partHosting(TROFFER.id, from(old(TROFFER.definition), source))).toBeUndefined();
+    expect(partHosting(TROFFER.id, from(TROFFER.definition, source))).toEqual({ mode: "ceiling", from: "type" });
+    // A junction box snaps because the library says wall; its shape alone doesn't.
+    const box = ALL.find((e) => e.definition.hosting === "wall_face" && !isWallFaceMountable(old(e.definition)))!;
+    expect(snapsToWall(box.id, old(box.definition))).toBe(true);
+    expect(snapsToWall(box.id, from(old(box.definition), source))).toBe(false);
+  });
+
+  it("is read from the library for a copy saved from an earlier one", () => {
+    expect(partHosting(TROFFER.id, from(old(TROFFER.definition), EARLIER))).toEqual({ mode: "ceiling", from: "library" });
   });
 
   it("reads a mounting this version doesn't know as blank", () => {
@@ -111,6 +135,23 @@ describe("placing a library type into a model that has its old copy", () => {
     ["a saved mounting a newer version wrote", newer(TROFFER.definition), TROFFER.definition],
   ])("is refused as before with %s", (_, saved, sent) => {
     expect(site(saved).try(place("second", sent))).toContain("already has a different part type");
+  });
+
+  it("is accepted over a copy saved from an earlier library, which stays as it is", () => {
+    const s = site(from(old(TROFFER.definition), EARLIER));
+    const before = s.head.elements[TROFFER.id];
+    s.ok(place("second", TROFFER.definition));
+    expect(s.head.elements[TROFFER.id]).toEqual(before);
+  });
+
+  it.each(NOT_THE_LIBRARYS)("is refused as before under a library id when %s made the saved type", (_, source) => {
+    const saved = from(old(TROFFER.definition), source);
+    expect(site(saved).try(place("second", { ...saved, hosting: "ceiling" }))).toContain("already has a different part type");
+    expect(site(saved).try(place("second", TROFFER.definition))).toContain("already has a different part type");
+  });
+
+  it("is refused as before when the sent type isn't the library's either", () => {
+    expect(site(old(TROFFER.definition)).try(place("second", from(TROFFER.definition, { kind: "script" })))).toContain("already has a different part type");
   });
 
   it("is refused as before for a type a firm made", () => {

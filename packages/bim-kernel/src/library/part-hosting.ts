@@ -2,7 +2,7 @@ import { canonicalJson } from "../canonical";
 import { knownHostingMode, type PartCategory, type PartHostingMode, type PartTypeDefinition } from "../parts";
 import { mountPoint, type PartMount } from "../part-mount";
 import { isWallFaceMountable } from "../spatial";
-import { builtinPartType } from "./builtin";
+import { builtinPartType, isLibraryCopy } from "./builtin";
 
 /** What a part mounts on, and which source said so. */
 export interface PartHosting {
@@ -14,9 +14,9 @@ export interface PartHosting {
 /** What a category mounts on when neither the type nor the library says. Only where nearly every such part does. */
 const CATEGORY_HOSTING: Partial<Record<PartCategory, PartHostingMode>> = { air_terminal: "ceiling" };
 
-/** What the library says today about a built-in type. Blank for a type a person or firm made, or one that reuses a library id for another category. */
+/** What the library says today about a built-in type. Blank for a type a person, a firm or a script made, even under a library id, and for one that reuses that id for another category. */
 function libraryHosting(typeId: string, definition: PartTypeDefinition): PartHostingMode | undefined {
-  const library = builtinPartType(typeId)?.definition;
+  const library = isLibraryCopy(definition) ? builtinPartType(typeId)?.definition : undefined;
   return library?.category === definition.category ? library.hosting : undefined;
 }
 
@@ -55,8 +55,8 @@ export function snapsToWall(typeId: string, definition: PartTypeDefinition): boo
   return hosting && hosting.from !== "category" ? hosting.mode === "wall_face" : isWallFaceMountable(definition);
 }
 
-/** Whether a sent definition is the model's saved copy plus the hosting the library has since stated for it, and nothing else. */
+/** Whether a sent definition is the model's saved library copy plus the hosting the library has since stated for it, and nothing else but which library version it came from. */
 export function onlyAddsLibraryHosting(typeId: string, saved: PartTypeDefinition, sent: PartTypeDefinition): boolean {
-  if (saved.hosting !== undefined || sent.hosting === undefined || sent.hosting !== libraryHosting(typeId, saved)) return false;
-  return canonicalJson(sent) === canonicalJson({ ...saved, hosting: sent.hosting });
+  if (saved.hosting !== undefined || sent.hosting === undefined || !isLibraryCopy(sent) || sent.hosting !== libraryHosting(typeId, saved)) return false;
+  return canonicalJson(sent) === canonicalJson({ ...saved, hosting: sent.hosting, source: sent.source });
 }

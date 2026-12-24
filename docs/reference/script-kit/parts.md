@@ -763,7 +763,7 @@ export default defineScript({
 
 ## parts.hosting
 
-Reads what a part type in the model mounts on: `mode` (`free`, `wall_face`, `ceiling`, `floor`, or null when nothing says), `from`, and `saved`, the type's own stored value. `from` is `type` (the saved type says so), `library` (the model's copy is blank, saved before the library said so, and the library says so today) or `category` (an air terminal goes in a ceiling unless its type says otherwise or its one connector faces sideways, like a sidewall grille's). A type a person or firm made keeps its blank. The no-host check, placing and dragging in the editor, and the lighting calculation read the same answer. A `saved` value this version doesn't know is kept as it is and reads as null. A type that isn't in the model is refused with words. To set it on your own type, pass `hosting` to `parts.part`.
+Reads what a part type in the model mounts on: `mode` (`free`, `wall_face`, `ceiling`, `floor`, or null when nothing says), `from`, and `saved`, the type's own stored value. `from` is `type` (the saved type says so), `library` (the model's copy is blank, saved before the library said so, and the library says so today) or `category` (an air terminal goes in a ceiling unless its type says otherwise or its one connector faces sideways, like a sidewall grille's). A type a person, a firm or a script made keeps its blank, even under a built-in id. The no-host check, placing and dragging in the editor, and the lighting calculation read the same answer. A `saved` value this version doesn't know is kept as it is and reads as null. A type that isn't in the model is refused with words. To set it on your own type, pass `hosting` to `parts.part`.
 
 ```ts
 hosting(ctx: ScriptContext, typeId: string): PartHostingRead
