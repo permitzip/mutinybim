@@ -132,9 +132,10 @@ import { BRANCH_CLOSE_APPROVAL_REASON, BRANCH_MERGE_INTO_APPROVAL_REASON, BRANCH
 import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, notePreview, previewLinesOf, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
+import { savedEarlier } from "./saved-earlier";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { abandonedRunSignal, applyApprovalHooks, createApplyLedger, pinApplyAccess, pinApplyLines, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, pinApplyAccess, pinApplyLines, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
 export type ScriptToolHelpers = ScriptToolHost;
@@ -3011,7 +3012,20 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         : canReplayLanding(helpers, extra, validateBranchModelArgs({ ...args, model_id: modelId }), access),
     });
   }
-  const applyOnce = (args: { project_id: string; model_id: string; branch?: string }, extra: unknown, work: () => Promise<ToolResult>) => onceThrough("apply", args, extra, work);
+  const applyOnce = (args: { project_id: string; model_id: string; branch?: string; base_revision: number }, extra: unknown, work: () => Promise<ToolResult>) => onceThrough("apply", args, extra, async () => {
+    const result = await work();
+    const saveKey = applySaveKey();
+    if (saveKey === undefined || isSavedToolResult(result)) return result;
+    try {
+      return await helpers.withModel(extra, validateBranchModelArgs(args), async (session) => {
+        const earlier = await savedEarlier(session, saveKey, args.base_revision);
+        return earlier && withLandedOn(earlier, { head: session.model(), branchRef: session.branch?.() ?? null });
+      }) ?? result;
+    } catch (err) {
+      console.warn("[mcp:bim_apply_output] looking for an earlier save of this apply failed", err);
+      return result;
+    }
+  });
   const pendingWritebacks = new Map<string, Promise<void>>();
   const target = { project_id: (options.schemas ?? PROJECT_SCHEMAS).scripts.project_id, model_id: MODEL_ID };
   const programmable = programmableDiscovery();
@@ -4584,7 +4598,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             SCRIPT_APPLY_TOOL,
             extra,
             // The person may have decided slowly: nothing saves if a rebase renumbered the branch meanwhile.
-            runForAttempt.branchStart ? { ...editModelArgs, branch_start: runForAttempt.branchStart } : editModelArgs,
+            { ...editModelArgs, ...(runForAttempt.branchStart ? { branch_start: runForAttempt.branchStart } : {}), save_key: applySaveKey() },
             editModelArgs,
             (model) => {
               const lostPin = pin && checkAssistantSelection(pin, normArgs.project_id, model);
@@ -5034,7 +5048,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
     const savedResult = await helpers.edit(
       SCRIPT_APPLY_TOOL,
       extra,
-      activeBranchStart ? { ...editArgs, branch_start: activeBranchStart } : editArgs,
+      { ...editArgs, ...(activeBranchStart ? { branch_start: activeBranchStart } : {}), save_key: applySaveKey() },
       editArgs,
       (model) => {
         if (model.revision === revForAttempt && model.modelId === headForAttempt.modelId) {
