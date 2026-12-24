@@ -10,12 +10,14 @@ import {
   elementBodyInView,
   planCommit,
   tagLeaderTarget,
+  withUpgradePolicy,
   type BimElement,
   type Command,
   type ModelState,
   type PartTypeDefinition,
   type ViewElement,
 } from '@permitzip/bim-kernel'
+import { SERVER_FEATURES } from '@permitzip/bim-sync'
 import { tagTargetAt } from '../src/editor/views-sheets/annotation-tools'
 import { tagMoveCommand } from '../src/editor/views-sheets/tag-elbow/tag-elbow-commands'
 
@@ -128,7 +130,8 @@ describe('a part stood on its side', () => {
 
 describe('dragging the tag of an upper-level wall on an elevation', () => {
   let m = apply(model().model, { type: 'create_level', levelId: 'lvl-2', name: 'Level 2', elevationMm: 12 * FT })
-  m = apply(m, { type: 'create_element', elementId: 'upper', kind: 'wall', levelId: 'lvl-2', placement: { kind: 'line', start: { x: 2 * FT, y: 0 }, end: { x: 18 * FT, y: 0 } }, size: { heightMm: 10 * FT, thicknessMm: 200 } })
+  // Drawn walls need a model server that takes them.
+  m = withUpgradePolicy((f) => (SERVER_FEATURES as readonly string[]).includes(f), () => apply(m, { type: 'create_element', elementId: 'upper', kind: 'wall', levelId: 'lvl-2', placement: { kind: 'line', start: { x: 2 * FT, y: 0 }, end: { x: 18 * FT, y: 0 } }, size: { heightMm: 10 * FT, thicknessMm: 200 } }))
   m = apply(m, { type: 'add_drawing_item', itemId: 'tag', ownerId: 'v-elev', shape: 'tag', points: [{ x: 10 * FT, y: 17 * FT }], tag: { elementId: 'upper', template: 'mark', leader: false } })
   const view = m.elements['v-elev']
   const item = m.elements['tag']
