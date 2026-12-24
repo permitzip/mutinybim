@@ -35,6 +35,7 @@ import {
   meshFileLoaded,
   partMaterialMeshes,
   partDrawnMeshes,
+  partFeatureMeshes,
   partMesh,
   lyingMesh,
   mountedPositions,
@@ -56,7 +57,9 @@ import {
   type PartCategory,
   type PartInstance,
   type PhaseStanding,
+  type PartTypeDefinition,
   type PartTypeElement,
+  type PartDrawnMesh,
   type PartVisualAsset,
   type Partition,
   type Profile,
@@ -82,12 +85,15 @@ import {
   fittingsShowingFinishOf,
   instanceMaterial,
   materialOf,
+  MATERIAL_ID_KEY,
+  GROUND_BODY,
   resolveElementFaceMaterials,
   resolveElementSurfaceMaterial,
   type ClassSolidPart,
   type KindSolidShape,
   type Level,
   type Vec2,
+  wholePlates,
 } from "@permitzip/bim-kernel";
 import { activePackSet, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { kernelToScene, MM, planAngleToSceneYaw, type Vec3Tuple } from "./coords";
@@ -394,6 +400,8 @@ function modeledPartSolids(part: PartInstance, type: PartTypeElement, levelEleva
 /** One body of a placed part in one finish, drawn as its joints leave it at 0. */
 export interface PartBodySolid {
   readonly bodyId: string;
+  /** The one drawn feature this is, when it was asked for feature by feature. */
+  readonly feature?: string;
   readonly solid: Solid;
 }
 
@@ -413,6 +421,43 @@ export function partBodySolids(part: PartInstance, rules: ElevationRules, model:
     const solid = localMeshToSceneSolid(mesh, part, floor, materialId ? { ...base, materialId } : base);
     return finishedSolids(part, [solid], model).map((finished) => ({ bodyId, solid: finished }));
   }));
+}
+
+/** A placed part feature by feature, so solids that touch can move apart. Empty for a part no solid model draws. */
+export function partFeatureSolids(part: PartInstance, rules: ElevationRules, model: ModelState): PartBodySolid[] {
+  const type = model.elements[part.typeId];
+  if (part.planned !== undefined || type?.kind !== "part_type" || !type.definition.model || !partModelReady(type.definition)) return [];
+  const floor = floorOf(part, rules, model);
+  const base = { elementId: part.id, version: part.version, group: PART_GROUP[type.definition.category] };
+  return withModelPacks(model.modelId, () => partFeatureMeshes(type.definition, part.values, "fine").flatMap(({ bodyId, feature, material, mesh }) => {
+    const materialId = material ? (materialOf(material)?.id ?? material) : undefined;
+    const solid = localMeshToSceneSolid(mesh, part, floor, materialId ? { ...base, materialId } : base);
+    return finishedSolids(part, [solid], model).map((finished) => ({ bodyId, feature, solid: finished }));
+  }));
+}
+
+/** One body of a part type in one finish, in the part's own frame (millimetres, Z up), drawn as its joints leave it at 0. */
+export interface PartTypeMesh {
+  readonly bodyId: string;
+  readonly group: RenderGroup;
+  readonly materialId?: string;
+  readonly mesh: PartDrawnMesh["mesh"];
+}
+
+/** A part type body by body, for a host that draws it where no part stands. Empty before the geometry engine or a body's file has loaded. */
+export function partTypeMeshes(definition: PartTypeDefinition, modelId: ModelState["modelId"]): PartTypeMesh[] {
+  if (!definition.model || !partModelReady(definition)) return [];
+  const group = PART_GROUP[definition.category];
+  const own = definition.typeValues[MATERIAL_ID_KEY] ?? definition.typeValues.material_id;
+  return withModelPacks(modelId, () => {
+    const drawn = partDrawnMeshes(definition);
+    const still = drawn.length > 0 ? [] : partMaterialMeshes(definition).map((m) => ({ ...m, bodyId: GROUND_BODY }));
+    return [...drawn, ...still].map(({ bodyId, material, mesh }) => {
+      const finish = material ?? (typeof own === "string" && own ? own : undefined);
+      const materialId = finish ? (materialOf(finish)?.id ?? finish) : undefined;
+      return { bodyId, group, mesh, ...(materialId ? { materialId } : {}) };
+    });
+  });
 }
 
 /** A library fitting as sheet metal: its body triangulated, in scene metres around its insertion point. */
@@ -1515,7 +1560,8 @@ function kindShapeSolids(el: BimElement, shape: KindSolidShape, group: RenderGro
     const solid = kindMeshSolid(el, shape, group);
     return solid ? [solid] : [];
   }
-  const blocks = shape.form === "prism" ? [{ outline: shape.outline, z0: shape.z0, z1: shape.z1 }] : shape.blocks;
+  // A body divided round its openings (a roof) is its whole plates again, so no edge draws where two blocks meet.
+  const blocks = shape.form === "prism" ? [{ outline: shape.outline, z0: shape.z0, z1: shape.z1 }] : shape.divided ? wholePlates(shape.blocks) : shape.blocks;
   const solid = prismsSolid(el.id, el.version, group, blocks);
   return solid ? [solid] : [];
 }
