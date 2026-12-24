@@ -10,7 +10,7 @@ import {
 import { withDefaultModelStatePacks, withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
-import { DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   MAX_REFERENCE_TRIANGLES,
@@ -570,6 +570,11 @@ function allowedRules(types: readonly ClashType[] | undefined): ReadonlySet<stri
   return out;
 }
 
+/** The check type a rule belongs to: its own group, else the first type that runs it. Undefined for a rule only its name reaches. */
+function typeOfRule(rule: Pick<RuleDef, "id" | "coordinationGroup">): ClashType | undefined {
+  return CLASH_TYPES.find((type) => type === rule.coordinationGroup) ?? CLASH_TYPES.find((type) => allowedRules([type])?.has(rule.id));
+}
+
 /** Kinds with no body, that size, place or type nothing with one: drawings, and records of what was asked or decided. */
 const BODILESS_KINDS: ReadonlySet<string> = new Set([
   "view", "view_template", "sheet", "viewport", "tag", "dimension", "drawing_item",
@@ -743,9 +748,13 @@ function* scopedClashSteps(
   });
   // Ask the engine that just ran, so the linked models, settings and words are the ones the editor's coverage panel shows.
   for (const { rule, title, reason } of unavailable ? engine.availability(config) : []) {
-    if (rules && !rules.has(rule)) {
-      if (only?.includes(rule)) unavailable?.push({ rule, title, reason: `The types asked for (${options.types?.join(", ")}) leave it out` });
-    } else if (reason !== null) unavailable?.push({ rule, title, reason: slice && !slice.complete ? `${reason} (in what this script read)` : reason });
+    if (reason !== null && (!rules || rules.has(rule))) unavailable?.push({ rule, title, reason: slice && !slice.complete ? `${reason} (in what this script read)` : reason });
+  }
+  // Not from the engine: with a proximity review it holds only the rules the types keep.
+  if (rules && only) {
+    for (const { id, title } of [...activeLintRules(), ...PROXIMITY_REVIEWS]) {
+      if (only.includes(id) && !rules.has(id)) unavailable?.push({ rule: id, title, reason: `The types asked for (${options.types?.join(", ")}) leave it out` });
+    }
   }
 
   const { idPrefix } = options;
@@ -825,7 +834,8 @@ function namedNotRun(options: RawClashReportOptions, unavailable: readonly RuleN
 
 /** Part of a check that had nothing to evaluate. Other rules can still report findings. */
 export interface ClashNotChecked {
-  readonly type: ClashType;
+  /** Absent for a rule that no type runs. */
+  readonly type?: ClashType;
   /** The rule that skipped them, when it was one rule. */
   readonly rule?: string;
   readonly count: number;
@@ -855,7 +865,9 @@ function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touc
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
     if (unavailable.some((r) => r.rule === rule.id)) return [];
     const skipped = ruleNotChecked(rule, model, asked);
-    return skipped ? [{ type: "placement" as const, ...skipped }] : [];
+    if (!skipped) return [];
+    const type = typeOfRule(rule);
+    return [{ ...(type ? { type } : {}), ...skipped }];
   });
 }
 

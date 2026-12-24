@@ -8,7 +8,8 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { builtinPartType, withUpgradePolicy, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
-import { LintEngine, linkedIndexesFromSources, readLintConfig } from "@permitzip/bim-lint";
+import { LINT_RULE_POINT, LintEngine, linkedIndexesFromSources, readLintConfig, type RuleDef } from "@permitzip/bim-lint";
+import { PACK_CONTRACT_VERSION, PackSet, contribute, definePack, withPackSet } from "@permitzip/bim-pack";
 import { checks, defineScript, runScript, sliceModel } from "@permitzip/bim-script";
 import { Model } from "../../bim-lint/__tests__/fixtures";
 import { evaluateClashReport } from "../src/kit-checks";
@@ -95,6 +96,31 @@ describe("a rule asked for by name that can't run", () => {
     expect(evaluateClashReport(head, { ...NAMED, types: ["placement"] }).not_run).toEqual(NOT_RUN);
     expect(evaluateClashReport(head, { types: ["hard"] }).not_run).toBeUndefined();
     expect(evaluateClashReport(head, { types: ["hard"], onlyRules: ["clash-hard"] }).not_run).toBeUndefined();
+  });
+
+  it.each(["duplicates", "nearby_family"] as const)("is still listed when the types asked for are a proximity review (%s)", (type) => {
+    expect(evaluateClashReport(bare().head, { ...NAMED, types: [type] }).not_run).toEqual([{ rule: "no-host", title: expect.stringContaining("made for a ceiling"), reason: `The types asked for (${type}) leave it out` }]);
+  });
+
+  it("lists a proximity review named without its type", () => {
+    const only = ["duplicate-run"];
+    expect(evaluateClashReport(bare().head, { onlyRules: only, types: ["hard"] }).not_run).toEqual([{ rule: only[0], title: expect.any(String), reason: "The types asked for (hard) leave it out" }]);
+    expect(evaluateClashReport(bare().head, { onlyRules: only }).not_run).toBeUndefined();
+  });
+
+  it("files what a rule skipped under that rule's own type, or under none", () => {
+    const rule = (id: string, group?: "junctions"): RuleDef => ({
+      id, title: "Skips every light", pack: "fixture", version: 1, severity: "info", scope: "element", kinds: ["part"], run: () => undefined,
+      ...(group ? { coordinationGroup: group } : {}),
+      notChecked: { skips: (_, el) => el.id === "light", words: (count) => `skipped ${count}` },
+    });
+    const pack = definePack({ id: "fixture", name: "Fixture", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(LINT_RULE_POINT, [rule("fixture.junction", "junctions"), rule("fixture.other")])]);
+    withPackSet(PackSet.create([pack]), () => {
+      const typeOf = (id: string) => evaluateClashReport(bare().head, { onlyRules: [id] }).not_checked;
+      expect(typeOf("fixture.junction")).toEqual([{ type: "junctions", rule: "fixture.junction", count: 1, message: "skipped 1", elementIds: ["light"] }]);
+      expect(typeOf("fixture.other")).toEqual([{ rule: "fixture.other", count: 1, message: "skipped 1", elementIds: ["light"] }]);
+      expect(evaluateClashReport(bare().head, NAMED, [], undefined, LINKED).not_checked).toEqual([expect.objectContaining({ type: "placement", rule: "no-host" })]);
+    });
   });
 
   it("is reported by checks.clashes too, once", async () => {
