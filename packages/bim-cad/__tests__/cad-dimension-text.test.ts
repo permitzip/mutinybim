@@ -1,8 +1,8 @@
 /** @jest-environment node */
 /** A dimension's text lands in CAD where it prints: centred on its anchor, moved by hand, and hiding what is behind it when it is masked. */
-import { asElementId, asRevision, buildViewScene, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Primitive } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, buildViewScene, DEFAULT_SETTINGS, executeCommand, paperTextWidth, withUpgradePolicy, type Command, type ModelState, type Primitive } from "@permitzip/bim-kernel";
 import { DwgReader, DxfReader, MText, TextEntity } from "@node-projects/acad-ts";
-import { exportDwg, exportDxf } from "../src";
+import { exportDwg, exportDxf, parseCadFile } from "../src";
 
 const STAMP = "2026-12-24T12:00:00.000Z";
 
@@ -56,4 +56,15 @@ describe.each(["dxf", "dwg"] as const)("dimension text in %s", (format) => {
 it("the view the CAD file is written from prints the same words", () => {
   const prints = buildViewScene(model({ mask: true }), "v").scene.primitives.filter((p): p is Extract<Primitive, { kind: "text" }> => p.kind === "text" && p.noteId === "d");
   expect(prints.map((p) => [p.text, p.anchor, p.mask])).toEqual([["20 FT {A}", "middle", true]]);
+});
+
+it.each(["dxf", "dwg"] as const)("a masked number linked back in from %s keeps its words and starts where it printed", (format) => {
+  const m = model({ mask: true });
+  const { bytes } = (format === "dxf" ? exportDxf : exportDwg)(m, { kind: "view", viewId: asElementId("v") }, { unit: "mm" }, STAMP);
+  const { scene, frame } = buildViewScene(m, "v");
+  const number = scene.primitives.find((p): p is Extract<Primitive, { kind: "text" }> => p.kind === "text" && p.noteId === "d")!;
+  const linked = (parseCadFile(bytes, { fileName: `plan.${format}` }).vectors.texts ?? []).filter((t) => t.text === "20 FT {A}");
+  expect(linked).toHaveLength(1);
+  expect(linked[0]!.x).toBeCloseTo(frame.modelCenter.x + (number.at.x - paperTextWidth(number.text, number.size) / 2 - frame.center.x) * frame.scale, 1);
+  expect(linked[0]!.y).toBeCloseTo(frame.modelCenter.y - (number.at.y - frame.center.y) * frame.scale, 1);
 });
