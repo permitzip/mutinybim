@@ -8476,7 +8476,7 @@ export default defineScript({
     for (const [row, y] of [5600, 10400].entries()) {
       for (let bay = 0; bay < 5; bay++) equipment.place(ctx, { level, type: "example.rack-bay", mark: `R-${row + 1}${bay + 1}`, at: at(6700 + 2800 * bay, y) });
     }
-    for (const [n, [x, y]] of [[3000, 13000], [22500, 8000], [13000, 8000]].entries()) equipment.place(ctx, { level, type: "example.loaded-pallet", mark: `P-${n + 1}`, at: at(x, y) });
+    for (const [n, [x, y]] of ([[3000, 13000], [22500, 8000], [13000, 8000]] as const).entries()) equipment.place(ctx, { level, type: "example.loaded-pallet", mark: `P-${n + 1}`, at: at(x, y) });
     ctx.label("Place a forklift to drive in a small warehouse: press W in 3D, walk up to it and press E");
   },
 });
