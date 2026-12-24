@@ -8,7 +8,7 @@
  * again), stale saved framing, clashes, and the NDS-gated member design.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, playCopy, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ClashReport, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
 import { FLOOR_FRAMING_BODY, FLOOR_FRAMING_PLAN_GRAPHICS, FLOOR_KEYS, floorFramingOf, floorMemberId, readFloorSettings, savedFloorPartIds, SAMPLE_SAWN_VALUES } from "../src";
 
@@ -366,5 +366,49 @@ describe("floor member design under the NDS Code of Record", () => {
   it("does not design an engineered joist from invented capacities", async () => {
     const m = recordNds(await framed({ joistSize: undefined, joistProduct: { kind: "i_joist", label: "TEST I-joist 9-1/2", manufacturer: "Test maker", width: inch(1.75), depth: inch(9.5) } }), "2018");
     await expect(design(m, "J1:wW-1>G1")).rejects.toThrow(/an engineered i-joist by Test maker: its capacities come from the maker's evaluation report, and it is not designed here/);
+  });
+});
+
+describe("floor framing in a guest's copy", () => {
+  const SECRET = "Private note";
+  const K = FLOOR_KEYS;
+  const product = JSON.stringify({ kind: "i_joist", label: SECRET, manufacturer: SECRET, series: SECRET, width_mm: 44.5, depth_mm: 235 });
+  const girder = (size: string, post: string) => JSON.stringify({ Private: { x: 2438.4, y: 1828.8, size, posts_mm: [0, 1828.8, 3657.6], post_size: post, post_base_mm: -3028.9 } });
+  // Drawn: whether the model itself draws framing from these settings.
+  const CASES: readonly (readonly [string, Record<string, string | number | null>, boolean])[] = [
+    ["as stated", {}, true],
+    ["an engineered joist", { [K.joistSize]: null, [K.joistProduct]: product, [K.rimSize]: "2x8" }, true],
+    ["overrides and rows", { [K.joists]: '{"3":{"double":true},"5":{"skip":true}}', [K.openings]: '{"hole1":{"header_plies":3}}', [K.blockingRows]: "[1200]", [K.bridgingRows]: "[1800]", [K.blockingAtSupports]: "yes", [K.layoutFrom]: "max" }, true],
+    ["a named girder", { [K.girders]: girder("3-2x10", "4x4") }, true],
+    ["a girder size it can't read", { [K.girders]: girder(SECRET, "4x4") }, true],
+    ["a post size it can't read", { [K.girders]: girder("3-2x10", SECRET) }, true],
+    ["a support that isn't there", { [K.supports]: JSON.stringify(["wW-1", SECRET]) }, true],
+    ["no support that is there", { [K.supports]: JSON.stringify([SECRET]), [K.girders]: null }, true],
+    ["a joist it can't read", { [K.joistSize]: SECRET }, false],
+    ["overrides it can't read", { [K.joists]: SECRET }, false],
+    ["no spacing", { [K.spacing]: null }, false],
+    ["saved as parts", { [K.saved]: SECRET }, false],
+    ["a floor that isn't there", { [K.floor]: SECRET }, false],
+  ];
+
+  it.each(CASES)("draws the same members and sends no stored text: %s", async (_, over, draws) => {
+    const m = await framed();
+    const el = m.elements.FF1!;
+    if (el.kind !== "component") throw new Error("no framing set");
+    const values = Object.fromEntries(Object.entries({ ...el.values, ...over, "struct.floor_future": SECRET }).filter(([, v]) => v !== null));
+    const own = { ...m, elements: { ...m.elements, FF1: { ...el, values } } } as ModelState;
+    const guest = playCopy(own).model;
+    const shapes = (of: ModelState) => { const r = read(of); return r.saved ? [] : r.members.map((x) => [x.outline, x.zBottom, x.zTop]); };
+    expect(shapes(own).length > 0).toBe(draws);
+    expect(shapes(guest)).toEqual(shapes(own));
+    expect(JSON.stringify(guest.elements.FF1)).not.toMatch(/Private/);
+  });
+
+  it("frames a floor once when two sets name it", async () => {
+    const m = await framed();
+    const own = { ...m, elements: { ...m.elements, FF2: { ...m.elements.FF1!, id: "FF2" } } } as unknown as ModelState;
+    const guest = playCopy(own).model;
+    expect(floorFramingOf(guest.elements, guest.elements.FF2!)?.duplicateOf).toBe("FF1");
+    expect(read(guest).members.length).toBe(read(own).members.length);
   });
 });
