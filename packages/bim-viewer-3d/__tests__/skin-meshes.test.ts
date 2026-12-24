@@ -5,7 +5,7 @@
  * their bodies' matrices, and nothing read vertex by vertex to do it.
  */
 import * as THREE from "three";
-import { exampleFoldingLeaves, isPartModel3, partBodyMeshes, paintPart, setPartMeshProvider, type MaterialTextureMaps, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { exampleFoldingLeaves, isPartModel3, partBodyMeshes, paintPart, setPartMeshProvider, type PartMaterial, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { partTypeMeshes, partTypeSkins } from "../src/native-geometry";
@@ -17,6 +17,7 @@ import { avatar } from "../src/walk-together";
 beforeAll(async () => setPartMeshProvider(new MeshCache(await nodeManifoldEngine())));
 afterAll(() => setPartMeshProvider(null));
 
+type Textures = NonNullable<PartMaterial["textures"]>;
 const plain = exampleFoldingLeaves();
 const VALUES = { fold_q: 0.6 };
 /** The folding leaves with a cloth from the fixed frame over every leaf. */
@@ -137,15 +138,15 @@ describe("a worn skin", () => {
     for (let i = 0; i < only(meshes).geometry.attributes.position!.count; i++) expect(ball.distanceToPoint(drawnAt(only(meshes), i))).toBeLessThan(1e-4);
   });
 
-  it("tears apart nothing and drags nothing along, at any distance, where two of one colour only touch", () => {
+  it.each([["nothing in common", {}, 700], ["nearly all of it", { ground: 0.95 }, 35]])("tears apart nothing and drags nothing along, at any distance, where two of one colour only touch and follow %s", (_, shared: Record<string, number>, apart) => {
     const plainly = draped();
     const { model } = plainly;
     if (!model || !isPartModel3(model)) throw new Error("the leaves have joints");
     const leaf = model.bodies[0]!.id;
-    const flap = (body: string, up: number) => ({ around: 24, rings: [0, up / 2, up].map((dz) => ({ at: { x: 400, y: 0, z: 500 + dz }, radius: 60, follow: { [body]: 1 } })) });
+    const flap = (follow: Record<string, number>, up: number) => ({ around: 24, rings: [0, up / 2, up].map((dz) => ({ at: { x: 400, y: 0, z: 500 + dz }, radius: 60, follow })) });
     // Two skins, as patches of one that meet are one surface.
-    const flapOf = (id: string, body: string, up: number) => ({ kind: "skin", id, name: id, operation: "join", material: "#336699", patches: [flap(body, up)] }) satisfies (typeof model.features)[number];
-    const definition: PartTypeDefinition = { ...plainly, model: { ...model, features: [...model.features.filter((f) => f.id !== "cloth"), flapOf("under", "ground", -100), flapOf("over", leaf, 100)] } };
+    const flapOf = (id: string, follow: Record<string, number>, up: number) => ({ kind: "skin", id, name: id, operation: "join", material: "#336699", patches: [flap(follow, up)] }) satisfies (typeof model.features)[number];
+    const definition: PartTypeDefinition = { ...plainly, model: { ...model, features: [...model.features.filter((f) => f.id !== "cloth"), flapOf("under", { ground: 1 }, -100), flapOf("over", { ...shared, [leaf]: 1 - (shared.ground ?? 0) }, 100)] } };
     const worn = new SkinShapes(partTypeSkins(definition, "touching"), () => material).worn();
     const meshes = skinned(worn.root);
     const longest = (mesh: THREE.SkinnedMesh) => {
@@ -155,7 +156,12 @@ describe("a worn skin", () => {
     const together = meshes.map(longest);
     worn.place([{ id: leaf, transform: new THREE.Matrix4().makeTranslation(0, 0, 700).elements }]);
     expect(meshes).toHaveLength(3);
-    meshes.forEach((mesh, i) => expect(longest(mesh)).toBeCloseTo(together[i]!, 3));
+    meshes.forEach((mesh, i) => {
+      expect(longest(mesh)).toBeCloseTo(together[i]!, 3);
+      // Two rims were at one height: one stays there, and the other goes as far as what it follows takes it.
+      const heights = new Set(Array.from(mesh.geometry.index!.array, (v) => Math.round(drawnAt(mesh, v).z * 1000)));
+      expect([500, 500 + apart].map((z) => heights.has(z))).toEqual([true, true]);
+    });
     worn.dispose();
   });
 
@@ -177,8 +183,8 @@ describe("a worn skin", () => {
   it("wears a painting as the surface unrolls, or on the sides it names, without squeezing it into a seam from far off", () => {
     const plainly = draped();
     const own = { id: "part.cloth", name: "Cloth", color: "#336699" } as const;
-    const painted = (laying: Pick<MaterialTextureMaps, "fit" | "faces">) => {
-      const textures: MaterialTextureMaps = { ...laying, paint: { color: { width: 64, height: 64, marks: [] } } };
+    const painted = (laying: Pick<Textures, "fit" | "faces">) => {
+      const textures: Textures = { ...laying, paint: { color: { width: 64, height: 64, marks: [] } } };
       const definition = paintPart(plainly, { ...own, textures }, { replaces: "#336699" });
       if (!definition) throw new Error("nothing painted");
       const seen: SkinFinish[] = [];

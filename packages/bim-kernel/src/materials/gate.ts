@@ -1,6 +1,5 @@
 import { refuse, registerEditHook } from "../command-core";
 import { decidingUndo, peerReads } from "../elements/feature";
-import type { PartTypeDefinition } from "../parts";
 import type { BimElement, ElementId } from "../types";
 import { MATERIALS_PAINT_FEATURE } from "./painting";
 import { partBodyMaterials, partOwnMaterial } from "./part-materials";

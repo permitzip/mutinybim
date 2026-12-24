@@ -96,8 +96,20 @@ export function picturesLeftWords(pictures: number): string {
 
 /** Every material the part type's solids, and the surfaces and spans of its skins, name now, each once. */
 export function partBodyMaterials({ geometry, model }: Pick<PartTypeDefinition, "geometry" | "model">): readonly string[] {
-  const surfaces = [...geometry, ...(model?.features ?? []).flatMap((f) => ("patches" in f ? [f, ...f.patches.flatMap((p) => [p, ...(p.materials ?? [])])] : [f]))];
-  return [...new Set(surfaces.flatMap((s) => ("material" in s && typeof s.material === "string" ? [s.material] : [])))];
+  const names = new Set<string>();
+  const wears = (surface: object) => {
+    if ("material" in surface && typeof surface.material === "string") names.add(surface.material);
+  };
+  geometry.forEach(wears);
+  for (const f of model?.features ?? []) {
+    wears(f);
+    if (f.kind !== "skin") continue;
+    for (const patch of f.patches) {
+      wears(patch);
+      patch.materials?.forEach(wears);
+    }
+  }
+  return [...names];
 }
 
 /** Which solids of a part take a finish: those of these bodies, those that wear this material now, or both. Absent: all of them. */

@@ -12,7 +12,7 @@ const LEVEL_HOLD = 0.1;
 const LEAST_SIZE_M = 0.5;
 /** Further off, points nearer each other than this share of its size are one: about what a pixel or two covers there. */
 const LEVEL_GRAIN = [0, 1 / 300, 1 / 80] as const;
-/** Points become one only when at least this much of what they follow is the same. */
+/** Points of one skin become one only when at least this much of what they follow is the same. Those of two never do. */
 const FOLLOWS_ALIKE = 0.9;
 /** Metres to one unit of `uv`, as every surface has it. */
 const UV_UNIT_M = 1.5;
@@ -109,6 +109,8 @@ const EACH = ["position", "normal", "uv", "uv1", "skinIndex", "skinWeight", "col
 /** What a level is put together from: every array holds something for each vertex, with room for `most`. */
 class Vertices implements Record<keyof typeof WIDTH, Float32Array | Uint16Array> {
   count = 0;
+  /** The first vertex of each skin. A skin's vertices are together. */
+  readonly skins = new Set<number>();
   readonly position: Float32Array;
   readonly normal: Float32Array;
   readonly uv: Float32Array;
@@ -182,6 +184,7 @@ export class SkinShapes {
     /** Triangles by the material they are drawn with. */
     const drawn = new Map<THREE.Material, Uint32Array[]>();
     for (const { surface, parts, bodies } of surfaces) {
+      all.skins.add(all.count);
       /** The vertex each of the surface's last became, counted from 1. One from before the part being read isn't its own. */
       const at = new Uint32Array(surface.positions.length / 3);
       for (const { indices, own, laid } of parts) {
@@ -306,19 +309,21 @@ function followsLike({ skinIndex, skinWeight }: Vertices, a: number, b: number):
 }
 
 /**
- * The points left when all those in one small cube that follow the same
- * bodies become one of them, so what only touches here still comes apart when
- * the bodies do. Each colour keeps a point of its own there, standing at the
- * same place and following the same bodies, so colours still meet without a
- * gap. So does each side of a seam in what is painted, or the whole painting
- * would be squeezed into the seam.
+ * The points left when all those of one skin in one small cube that follow
+ * the same bodies become one of them. Two skins stay two however alike they
+ * are, so what only touches here comes apart when the bodies do. Each colour
+ * keeps a point of its own there, standing at the same place and following
+ * the same bodies, so colours still meet without a gap. So does each side of a seam in what is painted, or the whole painting
+ * would be squeezed into the seam, and each side of a sheet, or its front
+ * would be lit as its back.
  */
 function thinned(all: Vertices, grain: number): { kept: { vertex: number; at: number }[]; sameAs: Uint32Array } {
-  const { position, color, uv, uv1, pictured } = all;
+  const { position, normal, color, uv, uv1, pictured } = all;
+  const facesLike = (a: number, b: number) => (normal[a * 3] ?? 0) * (normal[b * 3] ?? 0) + (normal[a * 3 + 1] ?? 0) * (normal[b * 3 + 1] ?? 0) + (normal[a * 3 + 2] ?? 0) * (normal[b * 3 + 2] ?? 0) > 0;
   const near = (from: Float32Array, a: number, b: number, reach: number) => Math.hypot((from[a * 2] ?? 0) - (from[b * 2] ?? 0), (from[a * 2 + 1] ?? 0) - (from[b * 2 + 1] ?? 0)) < reach;
   const looksLike = (a: number, b: number) => color[a * 3] === color[b * 3] && color[a * 3 + 1] === color[b * 3 + 1] && color[a * 3 + 2] === color[b * 3 + 2]
-    && pictured[a] === pictured[b] && (!pictured[a] || (near(uv, a, b, 4 * grain / UV_UNIT_M) && near(uv1, a, b, SEAM)));
-  const { count } = all;
+    && facesLike(a, b) && pictured[a] === pictured[b] && (!pictured[a] || (near(uv, a, b, 4 * grain / UV_UNIT_M) && near(uv1, a, b, SEAM)));
+  const { count, skins } = all;
   const sameAs = new Uint32Array(count);
   /** The cube a vertex is in, counted from the lowest one, as one number. */
   const low = [0, 1, 2].map((c) => {
@@ -332,6 +337,7 @@ function thinned(all: Vertices, grain: number): { kept: { vertex: number; at: nu
   const points = new Map<number, number[]>();
   const kept: { vertex: number; at: number }[] = [];
   for (let v = 0; v < count; v++) {
+    if (skins.has(v)) cells.clear();
     const cell = step(v, 0) + CELLS * (step(v, 1) + CELLS * step(v, 2));
     let here = cells.get(cell);
     if (!here) cells.set(cell, (here = []));
