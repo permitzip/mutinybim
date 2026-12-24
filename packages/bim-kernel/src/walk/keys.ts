@@ -14,11 +14,19 @@ export const WALK_LETTERS = {
   crouch: "C",
   /** Hides and shows the list of keys. */
   help: "H",
+  /** Turns your microphone on and off in a meeting. */
+  microphone: "M",
 } as const;
 
 type Taken = (typeof WALK_LETTERS)[keyof typeof WALK_LETTERS];
 
-const PAIRS = [["R", "F"], ["T", "G"], ["Y", "H"], ["U", "J"], ["I", "K"], ["O", "L"], ["Z", "X"], ["V", "B"], ["N", "M"]] as const;
+/**
+ * The eight pairs of a part with the most controls it may have
+ * (`MAX_DRIVE_CONTROLS`). Taking one of these letters for the walk leaves such
+ * a part a control without keys. The one letter still free for the walk is P;
+ * after that, use a key that isn't a letter.
+ */
+const PAIRS = [["R", "F"], ["T", "G"], ["U", "J"], ["I", "K"], ["O", "L"], ["Z", "X"], ["V", "B"], ["Y", "N"]] as const;
 type Free<P> = P extends readonly [infer A, infer B] ? (Extract<A | B, Taken> extends never ? P : never) : never;
 export type FreeWalkPair = Free<(typeof PAIRS)[number]>;
 

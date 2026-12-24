@@ -2,7 +2,7 @@
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { MECHANICAL_PACK } from "@permitzip/bim-pack-mechanical";
 import {
-  DRIVE_USE_ID, exampleFoldingLeaves, levelValue, PartPlay, partTypeIssues, partTypeProtocolFeatures, PARTS_INTERACTIONS_2_FEATURE, USABLE_SOURCE_POINT, UsableIndex, usablesOf, usableSourceRowProblems, useFraction, usePrompt,
+  DRIVE_USE_ID, exampleFoldingLeaves, levelValue, PartPlay, partTypeIssues, partTypeProtocolFeatures, PARTS_BEHAVIORS_FEATURE, PARTS_INTERACTIONS_2_FEATURE, rideOn, USABLE_SOURCE_POINT, UsableIndex, usablesOf, usableSourceRowProblems, useFraction, usePrompt,
   type PartTypeDefinition, type PlayablePart, type Usable, type UsableSourceRow, type UseEvent,
 } from "../src";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "../src/packs";
@@ -107,6 +107,27 @@ describe("use.* values", () => {
       expect(use("w1-d1")).toMatchObject({ name: "Vault", trigger: "signal", returnAfterSeconds: 5 });
       m.ok({ type: "set_element_values", elementIds: ["w1-d1"], values: { "use.name": null, "use.by_hand": null } });
       expect(use("w1-d1")).toMatchObject({ name: "Closer", trigger: "use" });
+    });
+  });
+
+  it("say what a part goes along with, whether or not it does anything itself, and only on a part", () => {
+    withPackSet(PACKS, () => {
+      const m = fourDoors();
+      const { positions: _p, interactions: _i, ...plain } = exampleFoldingLeaves();
+      m.ok({ type: "place_part", partId: "hw", typeId: "hw-type", partType: { ...plain, behaviors: [{ kind: "rides", bodies: [{ body: "ground", stays: true }] }] }, levelId: "L1", position: { x: 0, y: 2000 } });
+      expect(rideOn(m.head.elements, "w1-d1", "hw")).toBeNull();
+      m.ok({ type: "set_element_values", elementIds: ["hw"], values: { "use.rides_on": "w1-d1" } });
+      const ride = rideOn(m.head.elements, "w1-d1", "hw");
+      expect(ride?.of("ground")).toBe("stays");
+      expect(ride?.of("leaf")).toBeNull();
+      m.ok({ type: "set_element_values", elementIds: ["hw"], values: { "use.rides_piece": "leaf" } });
+      expect(rideOn(m.head.elements, "w1-d1", "hw")?.of("ground")).toEqual({ piece: "leaf" });
+      expect(m.refused({ type: "set_element_values", elementIds: ["hw"], values: { "use.name": "Hinges" } })).toMatch(/nothing to use/i);
+      expect(m.refused({ type: "set_element_values", elementIds: ["w1"], values: { "use.rides_on": "w1-d1" } })).toMatch(/nothing/i);
+      const riding = (bodies: readonly Record<string, unknown>[]) => ({ ...plain, behaviors: [{ kind: "rides", bodies }] });
+      expect(partTypeProtocolFeatures(riding([{ stays: true }]))).toContain(PARTS_BEHAVIORS_FEATURE);
+      expect(partTypeIssues(riding([{ body: "nope" }]))).toMatchObject([{ message: expect.stringMatching(/no body or feature nope/) }]);
+      expect(partTypeIssues(riding([{ stays: true, piece: "leaf" }]))).toMatchObject([{ message: expect.stringMatching(/not both/) }]);
     });
   });
 

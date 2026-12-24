@@ -1384,7 +1384,7 @@ export default defineScript({
   },
   {
     name: "PartBuilder.drive",
-    summary: "Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.",
+    summary: "Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.",
     signature: "drive(spec: PartDriveSpec): PartBuilder",
     example: part(`const b = parts.part("Lift table", { type: "1500 raised", category: "generic" });
     b.instanceParam("raise", { label: "Height raised", kind: "length", min: 0, max: 1500, default: 0 });
@@ -1395,9 +1395,9 @@ export default defineScript({
       joints: [{ kind: "prismatic", id: "lift", name: "Lift", parent: "ground", child: "deck", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "raise" } }],
       closures: [],
     });
-    b.drive({ name: "Lift table", seat: { y: units.mm(-500), z: units.mm(900) }, topSpeed: units.mm(1500), acceleration: units.mm(1200), turnDegPerSec: 60, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.mm(300) }] });
+    b.drive({ name: "Lift table", seat: { y: units.mm(-500), z: units.mm(730), body: "deck" }, standing: true, topSpeed: units.mm(1500), acceleration: units.mm(1200), turnDegPerSec: 60, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.mm(300) }] });
     ctx.parts.define("example.lift-table", b.build());`),
-    topics: ["drive", "drivable", "vehicle", "forklift", "truck", "scissor lift", "excavator", "crane", "cart", "forks", "boom", "game", "racing", "play", "walk", "interactive parts", "controls", "keys", "WASD"],
+    topics: ["drive", "drivable", "vehicle", "forklift", "truck", "scissor lift", "excavator", "crane", "cart", "forks", "boom", "platform", "seat", "standing", "wheels", "wheels turn", "steering", "tires", "game", "racing", "play", "walk", "interactive parts", "controls", "keys", "WASD"],
   },
   {
     name: "use.set",
@@ -1422,6 +1422,30 @@ export default defineScript({
     example: kitExampleSource("walk-uses"),
     searchPhrases: ["test a button without walking", "try a door in a script", "simulate using parts"],
     topics: ["use", "play", "simulate", "test", "signal", "button", "door", "walk", "events", "game"],
+  },
+  {
+    name: "PartBuilder.rides",
+    summary: "Says how the part goes along when what it is put on moves in a walk, such as hardware kept as a part of its own on a door. Call it once for each body or drawn feature that needs saying: body names it, piece is the moving piece it goes with (leaf, leaf_1 or leaf_2 of a pair, section_1 from the floor up on an overhead door), and stays: true fixes it to the building. Leave body out for all the rest. It applies to a part put on a door's own wall at the door; a part with the type parameter opening_accessory set to true goes along without it. What nobody says is told from where it sits. On a door, a piece against the leaf and inside the opening goes along, on a leaf of sections with the section it is level with, round the bend. A piece that is taller than a section and a half, past the edge like a track, over the head like a spring, or deep and on the floor like a threshold stays. That gets three things wrong: a short bracket on the jamb within 50 mm of the leaf's edge goes up, a threshold under 80 mm deep goes up as if it were the seal, and separate shapes joined into one feature or one mesh file move or stay together. To change one placed part, call use.ride.",
+    signature: "rides(spec: { body?: string; piece?: string; stays?: true }): PartBuilder",
+    example: kitExampleSource("door-hardware-rides"),
+    searchPhrases: ["door hardware stays behind when the door opens", "make hinges move with an overhead door", "keep the tracks still when the door goes up", "attach a handle to a door leaf"],
+    topics: ["hardware", "door hardware", "hinge", "roller", "track", "spring", "handle", "lock", "overhead door", "sectional door", "leaf", "ride", "walk", "opening accessory"],
+  },
+  {
+    name: "use.ride",
+    summary: "Makes one placed part go along when something else moves in a walk, or stops it. on names what it moves with, in place of what it is put on: a door, or another part with bodies that move. piece names the moving piece for all of it, and stays: true keeps it still. null puts back what its type or its place says. The settings are saved as ordinary values (use.rides_on, use.rides_piece, use.rides) and win over the type's PartBuilder.rides.",
+    signature: "ride(ctx: ScriptContext, part: UseTarget, change: RideChange): void",
+    example: kitExampleSource("door-hardware-rides"),
+    searchPhrases: ["make a part move with a door", "attach a sign to a gate", "stop hardware moving with the door"],
+    topics: ["ride", "attach", "hardware", "door", "gate", "walk", "use", "override"],
+  },
+  {
+    name: "use.riders",
+    summary: "The parts that go along when a door or a part moves in a walk, by what their types, their own settings and the add-ons say. Frames and hardware nobody marked can still move with a door by where they are drawn; those aren't listed. Set reads: { all: true }.",
+    signature: "riders(ctx: ScriptContext, element: UseTarget): readonly { readonly element: string; readonly mark: string }[]",
+    example: kitExampleSource("door-hardware-rides"),
+    searchPhrases: ["what moves with this door", "which hardware belongs to a door"],
+    topics: ["ride", "riders", "hardware", "door", "walk", "use", "list"],
   },
   {
     name: "PartBuilder.still",
@@ -3285,7 +3309,7 @@ export default defineScript({
   },
   {
     name: "documents.tag",
-    summary: "A tag on one element in a plan view (stored as `kind: \"drawing_item\"`, `shape: \"tag\"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional segment attachment fraction (`anchorT`) / `anchorPoint` avoiding inline codes, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`\"center\"`, `\"top\"`, `\"bottom\"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.",
+    summary: "For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: \"drawing_item\"`, `shape: \"tag\"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional segment attachment fraction (`anchorT`) / `anchorPoint` avoiding inline codes, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`\"center\"`, `\"top\"`, `\"bottom\"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.",
     signature: "tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: \"auto\" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string",
     example: layout(`${WALLS}\n${PLAN}\n    documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) }, showDetailRef: true });`),
     topics: ["tag", "tags", "label", "mark", "annotate", "see detail", "leader anchor", "tag in 3d view", "isometric tag", "locked 3d view", "anchor3d"],
@@ -5438,7 +5462,7 @@ export default defineScript({
   },
   {
     name: "mechanical.ventilationMultiZone",
-    summary: "Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts. With `unitId` it uses the occupant diversity D and the Ez values stored with their reasons, and `supplyCases` says whether cooling or heating supply governs. Rooms of one model zone count together only when their use, occupant density, Ez and airflow per floor area match. Otherwise each room is a ventilation zone of its own, and `zoningNotes` says so. A room other units bring outdoor air to counts by this unit's share of the supply air there, or whole when a share isn't known. `unitComparison` is the verdict the ventilation table prints (enough, SHORT, not compared): the unit's outdoor air against the need with cool supply air, and `unknown` with a reason in `issues` when the model can't settle it. Its warnings name rooms whose entered people still need approval, and rooms where D below 1 may credit the same absent people twice. With `unitId`, `recirculation` also checks rooms whose space use requires exhaust (art rooms, science labs, locker rooms, shops): the air they can return to the unit, after the exhaust modeled in zones that hold only such rooms (each zone's credit capped at its own supply; required exhaust alone is not credited, and a zone shared with other rooms counts its whole supply), against the use's limit on a shared supply airstream (IMC Table 403.3.1.1 note g: 10%). `over` adds a warning to `issues`. Example `school-ventilation`.",
+    summary: "Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts. With `unitId` it uses the occupant diversity D and the Ez values stored with their reasons, and `supplyCases` says whether cooling or heating supply governs. Rooms of one model zone count together only when their use, occupant density, Ez and airflow per floor area match. Otherwise each room is a ventilation zone of its own, and `zoningNotes` says so. A room other units bring outdoor air to counts by this unit's share of the supply air there, or whole when a share isn't known; `zoningNotes` then names the diffuser with no airflow. A return grille on a unit's supply link isn't counted as supply. `unitComparison` is the verdict the ventilation table prints (enough, SHORT, not compared): the unit's outdoor air against the need with cool supply air, and `unknown` with a reason in `issues` when the model can't settle it. Its warnings name rooms whose entered people still need approval, and rooms where D below 1 may credit the same absent people twice. With `unitId`, `recirculation` also checks rooms whose space use requires exhaust (art rooms, science labs, locker rooms, shops): the air they can return to the unit, against the use's limit on a shared supply airstream (IMC Table 403.3.1.1 note g: 10%). It uses the same ventilation zones, so such a room counts its own supply air less its own exhaust: grilles in the room whose ducts reach a fan and the fan's discharge, or a fan drawn for its zone. Required exhaust alone is never credited. Rooms that can't be told apart count their whole zone's supply. The words say what was credited or why not, and whether a stated lower fan speed isn't covered. `over` adds a warning to `issues`. Example `school-ventilation`.",
     signature: "ventilationMultiZone(ctx: ScriptContext, spec: VentilationMultiZoneSpec): VentilationMultiZoneResult",
     example: route(`    const mz = mechanical.ventilationMultiZone(ctx, { systemLabel: "AHU-1", zones: [{ zoneId: "z1", name: "Office", voz: 200, primaryAirflow: 1000 }, { zoneId: "z2", name: "Conference", voz: 150, primaryAirflow: 300 }] });\n    ctx.report("Multi-zone Ev/Vot", { ev: mz.ev, votCfm: mz.votCfm, critical: mz.criticalZoneName });`, '{ levels: true, calc: ["mech.ventilation_multi_zone"] }'),
     topics: ["mechanical", "hvac", "ventilation", "ashrae 62.1", "multi-zone", "ev", "vot", "outdoor air", "critical zone", "ventilation zone", "ventilation table SHORT", "room served by two units", "recirculation", "exhaust required", "note g", "art room", "science lab", "locker room"],
@@ -6959,9 +6983,10 @@ const authoredRecipes = defineRecipes([
       "An export-only script writes the current saved revision: `bim_run_script` returns the file's download link or path, its counts and its warnings in `exported_files`. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`.",
       "A script that also changes the model previews an export manifest; the file is built from the saved model after approval, so a preview that wasn't applied isn't in the file.",
       "Where the app has Export IFC set up (the Sheets tab, Issue group), a person can export there too. It writes the same IFC 4.3 of the last saved model.",
+      "A pipe's or a part's pipe connector's number is written in the unit its system counts it in: a port's `VolumetricFlowRate` only where the system counts gallons per minute, a gas input (MBH) as `MutinyBIM_Run.GasLoad` in watts, fixture units in `MutinyBIM_FixtureUnits`. A system that names no unit leaves the number out and says so in the warnings. See the `ifc-connector-flow-units` example.",
     ],
     uses: ["documents.exportModel", "ctx.export"],
-    topics: ["ifc", "ifc export", "export ifc", "export", "ifc 4.3", "ifc4x3", "ifc2x3", "ifc4", "open bim", "file", "download", "write a file", "coordination model"],
+    topics: ["ifc", "ifc export", "export ifc", "export", "ifc 4.3", "ifc4x3", "ifc2x3", "ifc4", "open bim", "file", "download", "write a file", "coordination model", "connector flow", "port flow", "VolumetricFlowRate", "gas load"],
     example: layout(`    documents.exportModel(ctx, { format: "ifc", fileName: "coordination.ifc" });\n    ctx.report("IFC export of the saved model", { levels: ctx.model.levels().map((l) => l.name) });`),
   },
   {

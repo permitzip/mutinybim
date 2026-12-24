@@ -6153,6 +6153,38 @@ export default defineScript({
 });
 ```
 
+## Assigned door type
+
+Places a door type tag on a plan and reads the same type from the door schedule.
+
+Run it: `npm run example -- door-type-tag`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-type-tag.ts`](../../packages/bim-script/examples/door-type-tag.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// The type on the plan follows the same assignment as the schedule.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const pt = (x: number, y: number) => ({ x: units.ft(800 + x), y: units.ft(800 + y) });
+    const wall = building.walls(ctx, { level, points: [pt(0, 0), pt(16, 0)], thickness: units.in(6), height: units.ft(9) });
+    const door = building.door(ctx, { wall: wall.element(1), along: units.ft(8), width: units.in(36), mark: "EX-467" });
+    building.setType(ctx, door, "architecture.type.door_single_flush_3070");
+    const plan = documents.planView(ctx, { name: "Door type plan", level: "Level 1", scale: 48 });
+    const tag = documents.tag(ctx, { view: plan, element: door, fields: ["mark", "type"], at: pt(8, 4), leader: true });
+    const schedule = documents.schedule(ctx, { name: "Tagged doors", classes: ["arch.door"], columns: ["mark", "type"] });
+    const row = documents.scheduleRows(ctx, schedule).rows.find(r => r.element === door);
+    ctx.report("Door type", { door, tag, schedule, assigned: row?.cells.type });
+    ctx.note({ publicNote: "Show the assigned door type on both the plan and schedule." });
+    ctx.label("Tag and schedule a sample door");
+  },
+});
+```
+
 ## Short pipe takeoff
 
 Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.
@@ -8193,6 +8225,74 @@ export default defineScript({
     ctx.report("Twelve seconds after both", later.changed);
     if (later.changed.length > 0) throw new Error("Both doors should have closed by themselves.");
     ctx.label("Place two doors and a button: press W in 3D, then E");
+  },
+});
+```
+
+## Take a door's hardware along when it opens
+
+An overhead door with its hinges, struts, track angles and spring in one part. Says which of them go up with the door, and has a second part follow a door it isn't on.
+
+Run it: `npm run example -- door-hardware-rides`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-hardware-rides.ts`](../../packages/bim-script/examples/door-hardware-rides.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Take a door's hardware along when it opens in a walk.
+ *
+ * Many models keep an overhead door's hardware as one part on the wall. The
+ * hinges and struts are on the door and go up with it. The track angles and
+ * the spring are on the building and stay. `PartBuilder.rides` says so for
+ * the spring here; the rest is told from where each piece sits.
+ *
+ * The counterweight is on no door. `use.ride` ties this one to the door.
+ *
+ * Run it: `npm run example -- door-hardware-rides`.
+ */
+import { building, defineScript, equipment, parts, units, use } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+const DOOR = { width: 2438, height: 2134, sections: 4 };
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed an overhead door whose hinges and struts go up with it in a walk, while its track angles and spring stay." },
+  // Any part in the model may go along with the door, so use.riders reads all of it.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const kit = parts.part("Overhead door hardware", { type: "Hardware, 8 ft by 7 ft door", category: "generic", hosting: "wall_face" });
+    const section = DOOR.height / DOOR.sections;
+    // On a wall face, y runs from the wall into the room.
+    for (const n of [1, 2, 3]) {
+      kit.box({ length: mm(80), width: mm(14), height: mm(90) }, { y: mm(7), base: mm(n * section - 45), id: `hinge_${n}` });
+      kit.box({ length: mm(DOOR.width - 120), width: mm(60), height: mm(55) }, { y: mm(30), base: mm(n * section + 380), id: `strut_${n}` });
+    }
+    for (const side of [-1, 1]) kit.box({ length: mm(60), width: mm(40), height: mm(2600) }, { x: mm(side * (DOOR.width / 2 + 60)), y: mm(20), base: mm(0), id: side < 0 ? "angle_left" : "angle_right" });
+    kit.box({ length: mm(DOOR.width), width: mm(100), height: mm(100) }, { y: mm(110), base: mm(2480), id: "spring" });
+    kit.param("opening_accessory", { label: "Opening accessory", value: true });
+    kit.rides({ body: "spring", stays: true });
+
+    const weight = parts.part("Counterweight", { type: "Counterweight", category: "generic" });
+    weight.box({ length: mm(150), width: mm(150), height: mm(400) }, { id: "block" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.overhead-hardware", definition: kit.build() }, { typeId: "example.counterweight", definition: weight.build() }] });
+
+    const level = building.level(ctx, { name: "Garage", elevation: mm(0) });
+    building.floor(ctx, { level, points: [at(-500, -3000), at(6500, -3000), at(6500, 4000), at(-500, 4000)], thickness: mm(150) });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(6000, 0), thickness: mm(150), height: mm(3200) });
+    const door = building.sectionalDoor(ctx, { wall, along: mm(3000), width: mm(DOOR.width), height: mm(DOOR.height), mark: "OH-1", trackRadiusIn: 12, liftType: "standard", sections: DOOR.sections });
+    const hardware = equipment.place(ctx, { level, type: "example.overhead-hardware", mark: "OH-1H", onWall: { wall, along: mm(3000), side: 1 }, height: mm(0) });
+    const block = equipment.place(ctx, { level, type: "example.counterweight", mark: "CW-1", at: at(5200, 400), height: mm(300) });
+
+    const before = use.riders(ctx, door);
+    ctx.report("Goes along with the door", before);
+    if (!before.some((r) => r.element === hardware.id)) throw new Error("The hardware should go along with its door.");
+    use.ride(ctx, block, { on: door, piece: "section_1" });
+    const after = use.riders(ctx, door);
+    ctx.report("With the counterweight", after);
+    if (after.length !== 2) throw new Error("The counterweight should go along too.");
+    ctx.label("Place an overhead door and its hardware: press W in 3D, then E");
   },
 });
 ```
@@ -21677,6 +21777,75 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "ifc", fileName: "model.ifc" });
+  },
+});
+```
+
+## Connector flows in an IFC export, in each system's unit
+
+A boiler (gas 300 MBH, heating water 40 gpm) and a fixture (cold water 4 WSFU, waste 3 DFU) exported as IFC: only the gpm connector's port gets a VolumetricFlowRate; the gas input goes on its port as MutinyBIM_Run.GasLoad in watts, fixture units as MutinyBIM_FixtureUnits.
+
+Run it: `npm run example -- ifc-connector-flow-units`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-connector-flow-units.ts`](../../packages/bim-script/examples/ifc-connector-flow-units.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A part's pipe connectors in an IFC export, each number in the unit its
+ * system counts it in.
+ *
+ * A connector's `flow` is what its system sums: gallons per minute on heating
+ * water, the appliance's gas input in MBH on natural gas, water supply fixture
+ * units on cold water and drainage fixture units on sanitary. The IFC export
+ * writes a port's `VolumetricFlowRate` only where the system counts gallons per
+ * minute. A gas connector's MBH goes on its port as `MutinyBIM_Run.GasLoad` in
+ * watts, and fixture units as `MutinyBIM_FixtureUnits`, as a pipe on the same
+ * system carries them. A system that names no unit leaves the number out, with
+ * a line in the export's warnings. Reading the file back gives each connector
+ * the number it had.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- ifc-connector-flow-units`.
+ * On the tool server, check the export manifest in the preview and approve the
+ * edit; the file's link arrives with the successful apply.
+ */
+import { defineScript, units, building, equipment, parts, routes, documents } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // A boiler: 300 MBH of gas in, 40 gpm of heating water out.
+    const boiler = parts.part("Example boiler", { type: "300 MBH", category: "mechanical_equipment" });
+    boiler.box({ length: inch(30), width: inch(24), height: inch(48) });
+    boiler.connector("front", { id: "gas", label: "Gas", domain: "pipe", systemKind: "natural_gas", shape: "round", diameter: inch(1), flowDirection: "in", role: "load", endType: "plumbing_gas.threaded", flow: 300, offset: [inch(-6), inch(0)] });
+    boiler.connector("front", { id: "hws", label: "Heating water supply", domain: "pipe", systemKind: "heating_water_supply", shape: "round", diameter: inch(1.5), flowDirection: "out", role: "source", endType: "plumbing_gas.threaded", flow: 40, offset: [inch(6), inch(0)] });
+
+    // A fixture: 4 water supply fixture units in, 3 drainage fixture units out.
+    const fixture = parts.part("Example fixture", { type: "one", category: "plumbing_fixture" });
+    fixture.box({ length: inch(24), width: inch(20), height: inch(36) });
+    fixture.connector("back", { id: "cw", label: "Cold water", domain: "pipe", systemKind: "domestic_cold_water", shape: "round", diameter: inch(0.5), flowDirection: "in", role: "load", endType: "plumbing_gas.threaded", flow: 4, offset: [inch(-4), inch(0)] });
+    fixture.connector("bottom", { id: "w", label: "Waste", domain: "pipe", systemKind: "sanitary", shape: "round", diameter: inch(2), flowDirection: "out", role: "load", endType: "plumbing_gas.no_hub", flow: 3 });
+
+    ctx.edit({ type: "save_part_types", label: "Example boiler and fixture", types: [{ typeId: "example.ifc-flow.boiler", definition: boiler.build() }, { typeId: "example.ifc-flow.fixture", definition: fixture.build() }] });
+    const b = equipment.place(ctx, { level, type: "example.ifc-flow.boiler", at: { x: ft(5), y: ft(5) }, mark: "B-1" });
+    equipment.place(ctx, { level, type: "example.ifc-flow.fixture", at: { x: ft(5), y: ft(20) }, mark: "F-1" });
+    // The gas pipe off the boiler carries the same 300 MBH, written on the pipe as its gas load.
+    routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1), "black_steel"), system: { id: ctx.id("gas"), kind: "natural_gas", name: "Natural gas" }, height: ft(2), from: b.connector("gas"), points: [{ x: ft(15), y: ft(4.5) }] });
+
+    documents.exportModel(ctx, { format: "ifc", fileName: "connector-flows.ifc" });
+    ctx.report("Where each connector's number goes in the IFC file", [
+      { connector: "B-1 Gas", flow: "300 MBH", ifc: "MutinyBIM_Run.GasLoad, in watts" },
+      { connector: "B-1 Heating water supply", flow: "40 gpm", ifc: "Pset_DistributionPortTypePipe.VolumetricFlowRate" },
+      { connector: "F-1 Cold water", flow: "4 WSFU", ifc: "MutinyBIM_FixtureUnits.SupplyFixtureUnits" },
+      { connector: "F-1 Waste", flow: "3 DFU", ifc: "MutinyBIM_FixtureUnits.DrainageFixtureUnits" },
+    ]);
+    ctx.label("Built a boiler and a fixture and queued an IFC export with each connector's number in its system's unit");
   },
 });
 ```

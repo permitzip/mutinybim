@@ -27,6 +27,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { PointReadsBuilder } from "./point-reads-idle";
+import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
 import { presenceSchema, type ClientMessage, type Presence, type ServerMessage } from "./protocol";
 import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./protocol-version";
 import { commandDigest } from "./command-digest";
@@ -144,6 +145,8 @@ export interface SyncClientEvents {
   onView?(view: ModelState, info: { confirmedRevision: number; pending: number }): void;
   onOutcome?(request: CommandRequest, outcome: CommitOutcome, recovered?: boolean): void;
   onPresence?(connectionId: string, presence: Presence | null): void;
+  /** The meeting on this model: how many are in, and (once joined) what happens in it. */
+  onMeeting?(message: MeetingServerMessage): void;
   onStatus?(status: ConnectionStatus): void;
   onRemoteChange?(revision: number, actor: Actor): void;
   onDenied?(reason: string): void;
@@ -188,7 +191,7 @@ export interface SubmitOptions {
 const MERGE_SERVER_TYPES: readonly MergeServerMessage["type"][] = ["merge_preview_result", "merge_apply_result", "merge_refused"];
 const QUANTITY_DELTA_SERVER_TYPES: readonly QuantityDeltaServerMessage["type"][] = ["quantity_delta_result", "quantity_delta_refused"];
 
-const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES]);
+const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", "meeting", "meeting_status", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES]);
 
 /** What an older server can pass on. It refuses a whole message over an action it can't read, and the walker would vanish. */
 function withoutNewWalkUses(activity: Presence["activity"]): Presence["activity"] {
@@ -840,6 +843,13 @@ export class SyncClient implements SyncAdapter {
         if (parsed.success && typeof msg.connectionId === "string") this.events.onPresence?.(msg.connectionId, parsed.data);
         return;
       }
+      case "meeting":
+      case "meeting_status": {
+        const parsed = meetingServerMessageSchema.safeParse(msg);
+        // A newer server may send an event this page doesn't know. It is news, not state we depend on.
+        if (parsed.success) this.events.onMeeting?.(parsed.data);
+        return;
+      }
       case "left":
         this.events.onPresence?.(msg.connectionId, null);
         for (const channel of this.scheduleChannels) channel.left(msg.connectionId);
@@ -1083,6 +1093,18 @@ export class SyncClient implements SyncAdapter {
       this.scheduleRetry(request.idempotencyKey);
       this.send({ type: "read_save_receipt", idempotencyKey: request.idempotencyKey, commandDigest: commandDigest(request.command) });
     }
+  }
+
+  /** This server holds meetings (older ones don't, and would answer that they can't read the message). */
+  servesMeetings(): boolean {
+    return peerHas(this.serverProtocol, MEETINGS_FEATURE);
+  }
+
+  /** Say something in this model's meeting. False when there is nobody to say it to. */
+  meet(act: MeetingAct): boolean {
+    if (!this.servesMeetings() || !this.scheduleReady()) return false;
+    this.send({ type: "meeting", act });
+    return true;
   }
 
   publishPresence(activity: Presence["activity"]): void {
