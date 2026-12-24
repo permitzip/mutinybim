@@ -1495,7 +1495,7 @@ export interface SetPartClassSpec {
   readonly parts?: string | PlacedPart | readonly (string | PlacedPart)[];
   /** A part type: every part of it placed so far takes the class. */
   readonly type?: string;
-  /** A class id the model knows (`"struct.framing_part"`: building structure), or null to clear the part's own class. */
+  /** A class id the model knows (`"struct.framing_part"`: building structure; `"arch.roof_part"`: goes with the roof), or null to clear the part's own class. */
   readonly classId: string | null;
 }
 const SET_PART_CLASS_OPTIONS = knownOptionKeys<SetPartClassSpec>({ parts: true, type: true, classId: true });
@@ -5124,6 +5124,8 @@ export const equipment = {
    * it as an obstacle like a column or beam (a duct through it is still a hard
    * clash; standing in a wall or bolting to the next frame piece is not; running out
    * through a roof or an exterior wall is).
+   * Roof trim, a skylight or a hatch drawn as a part takes the Architecture
+   * add-on's `"arch.roof_part"`: a plan cut below it leaves it out with the roof.
    * Include "part" and "part_type" in reads.kinds to class every part of a type.
    * Returns the ids of the parts it classed.
    */
