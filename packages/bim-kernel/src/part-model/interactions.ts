@@ -97,7 +97,7 @@ export const partInteractionSchema = z.looseObject({
    * state (a button and the gate it opens). An empty value links nothing.
    */
   signal: z.string().regex(PARAM_NAME).optional(),
-  /** Where a hand takes hold of it. Absent: worked out from the shape of the body that moves. */
+  /** Where a hand takes hold of it. Absent: worked out from the shape of the body that moves, or of what is in reach on a `climb`. */
   grip: partGripSchema.optional(),
   /** It moves only while the element has what it works from (a door with a motor). Absent: it moves by hand. */
   needsSupply: z.boolean().optional(),

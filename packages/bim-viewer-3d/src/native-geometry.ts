@@ -447,6 +447,12 @@ export function partBodySolids(part: PartInstance, rules: ElevationRules, model:
   }));
 }
 
+/** Where a placed part's own axes stand: a solid with nothing in it. */
+export function partPlace(part: PartInstance, rules: ElevationRules, model: ModelState): Solid {
+  const nothing = { positions: new Float32Array(), indices: new Uint32Array(), triangleCount: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0] } } as const;
+  return localMeshToSceneSolid(nothing, part, floorOf(part, rules, model), { elementId: part.id, version: part.version, group: "equipment" });
+}
+
 /** A placed part feature by feature, so solids that touch can move apart. Empty for a part no solid model draws. */
 export function partFeatureSolids(part: PartInstance, rules: ElevationRules, model: ModelState): PartBodySolid[] {
   const type = model.elements[part.typeId];
