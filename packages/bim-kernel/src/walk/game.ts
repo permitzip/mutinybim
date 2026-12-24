@@ -1,9 +1,10 @@
 import { WALK_STATE_MAX_BYTES, WALK_STATE_MAX_ENTRIES, walkStateSize } from "./round";
 import { z } from "zod";
 import { isRegistryIdShape } from "../ids";
+import { walkHearingSchema, type WalkHearing } from "./hearing";
 import { walkLabelSchema, walkPointSchema, walkRadiusSchema } from "./place";
 import {
-  isKnownWord, WALK_GAME_MAX_SECONDS, walkDoSchema, walkIfSchema, walkNameSchema, WALK_SCORE, WALK_TIMER_MIN_SECONDS, walkWhenSchema, walkWordFields,
+  isKnownWord, WALK_GAME_MAX_SECONDS, walkDoSchema, walkIfSchema, walkNameSchema, walkUseSchema, WALK_SCORE, WALK_STATE_NAME_MAX_CHARS, WALK_TIMER_MIN_SECONDS, walkWhenSchema, walkWordFields,
   type WalkAddedWord, type WalkDo, type WalkIf, type WalkWhen, type WalkWordUse,
 } from "./words";
 
@@ -63,6 +64,8 @@ export interface WalkPlace {
   readonly sizeMm?: { readonly x: number; readonly y: number };
   /** Which way a person put here faces and a rectangle turns, counterclockwise from east (or from the part's own). */
   readonly turnDeg?: number;
+  /** How far voices and sounds carry to someone standing here, in place of the game's. Where two such places overlap, the smaller one's holds. */
+  readonly hearing?: WalkHearing;
 }
 
 /** A line NPCs walk along, measured like a place. */
@@ -211,6 +214,8 @@ export interface WalkGame {
   readonly ordered?: boolean;
   /** Added for every whole second left on the clock when it is won. */
   readonly pointsPerSecondLeft?: number;
+  /** How far voices in a meeting and the game's own sounds carry. */
+  readonly hearing?: WalkHearing;
   readonly bindings: WalkBindings;
   readonly counters?: readonly WalkCounter[];
   /** Each person has a score of their own. Default: one score for everybody. */
@@ -229,7 +234,7 @@ const name = walkNameSchema;
 const elementId = z.string().min(1).max(200);
 const points = z.number().int().min(0).max(100_000);
 const seconds = z.number().finite().positive().max(WALK_GAME_MAX_SECONDS);
-const stateName = z.string().trim().min(1).max(80);
+const stateName = z.string().trim().min(1).max(WALK_STATE_NAME_MAX_CHARS);
 const coord = walkPointSchema.shape.x;
 const spot = { x: coord, y: coord, z: coord.optional() };
 const side = z.number().finite().min(200).max(100_000);
@@ -241,6 +246,7 @@ const placeSchema: z.ZodType<WalkPlace> = z.looseObject({
   radiusMm: walkRadiusSchema.optional(),
   sizeMm: z.looseObject({ x: side, y: side }).optional(),
   turnDeg: z.number().finite().min(-360).max(360).optional(),
+  hearing: walkHearingSchema.optional(),
 });
 
 const table = <T>(value: z.ZodType<T>, max = WALK_GAME_MAX_BINDINGS) =>
@@ -268,7 +274,7 @@ const MOVES: Readonly<Record<string, z.ZodObject>> = {
   follow: z.looseObject({ role: name, nearMm: z.number().finite().min(500).max(20_000).optional(), seconds: seconds.optional() }),
   lead: z.looseObject({ role: name }),
   wait: z.looseObject({ seconds }),
-  use: z.looseObject({ part: name, interaction: name, state: stateName.optional() }),
+  use: z.looseObject({ part: name, interaction: walkUseSchema, state: stateName.optional() }),
   pick: z.looseObject({ part: name }),
   drop: z.looseObject({ place: name.optional() }),
 };
@@ -285,7 +291,7 @@ const step = {
 };
 const OBJECTIVES: Readonly<Record<string, z.ZodObject>> = {
   reach: z.looseObject({ ...step, at: name }),
-  use: z.looseObject({ ...step, part: name, interaction: name, state: stateName.optional(), at: name.optional() }),
+  use: z.looseObject({ ...step, part: name, interaction: walkUseSchema, state: stateName.optional(), at: name.optional() }),
   bring: z.looseObject({ ...step, part: name, at: name, heightMm: z.number().finite().min(0).max(5000).optional() }),
   stay: z.looseObject({ ...step, at: name, seconds }),
   event: z.looseObject({ ...step, when: whens, if: conditions.optional(), at: name.optional() }),
@@ -299,6 +305,7 @@ const walkGameShape: z.ZodType<WalkGame> = z.looseObject({
   timeLimitSeconds: seconds.optional(),
   ordered: z.boolean().optional(),
   pointsPerSecondLeft: z.number().int().min(0).max(1000).optional(),
+  hearing: walkHearingSchema.optional(),
   bindings: bindingsSchema,
   scoreEach: z.boolean().optional(),
   counters: z.array(z.looseObject({ id: name, label: walkLabelSchema.optional(), start: z.number().finite().min(-1_000_000).max(1_000_000).optional(), each: z.boolean().optional() })).max(32).readonly().optional(),
@@ -312,7 +319,7 @@ const walkGameShape: z.ZodType<WalkGame> = z.looseObject({
   items: z.array(z.looseObject({ part: name, name: walkLabelSchema, at: name.optional(), team: z.boolean().optional() })).max(32).readonly().optional(),
   objectives: z.array(walkGameObjectiveSchema).max(WALK_GAME_MAX_OBJECTIVES).readonly().optional(),
   penalties: z.array(z.looseObject({ id: name, label: walkLabelSchema, points, role: name.optional(), when: whens, if: conditions.optional() })).max(32).readonly().optional(),
-  locks: z.array(z.looseObject({ part: name, interaction: name.optional(), if: conditions, say: z.string().trim().min(1).max(200).optional() })).max(32).readonly().optional(),
+  locks: z.array(z.looseObject({ part: name, interaction: walkUseSchema.optional(), if: conditions, say: z.string().trim().min(1).max(200).optional() })).max(32).readonly().optional(),
   rules: z.array(z.looseObject({
     id: name, when: whens, if: conditions.optional(), do: z.array(walkDoSchema).min(1).max(8).readonly(),
     afterSeconds: z.number().finite().min(0.1).max(WALK_GAME_MAX_SECONDS).optional(),

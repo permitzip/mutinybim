@@ -29,6 +29,8 @@ interface Page {
   resets: number;
   stalledUntil: number;
   gone: boolean;
+  /** Whether it has read all it needs to carry out the rules. */
+  ready: boolean;
   /** The game as this page has it. */
   game: WalkGame;
 }
@@ -60,10 +62,11 @@ function walk(game = make(), lagMs = 40, guests: readonly string[] = []) {
   };
   const enter = (name: string, x = 0): Page => {
     const page: Page = {
-      name, seen: [], at: { x, y: 0, z: 0 }, resets: 0, stalledUntil: -1, gone: false, game,
+      name, seen: [], at: { x, y: 0, z: 0 }, resets: 0, stalledUntil: -1, gone: false, ready: true, game,
       round: new WalkRound(game, {
         fresh: () => new WalkGamePlay(page.game, bindWalkGame(page.game, elements)),
         reset: () => { page.resets++; },
+        ready: () => page.ready,
         outranks: (from) => guests.includes(from) && !guests.includes(name),
         send: (said, runs) => post(now + lagMs, () => {
           expect(said.length).toBeLessThanOrEqual(runs ? MAX_WALK_ROUND_CHARS : MAX_WALK_ROUND_ASK_CHARS);
@@ -170,6 +173,97 @@ it("gives a thing two people take at once to one of them", () => {
     expect(a.round.now()?.itemAt("lamp")).toEqual({ x: 5000, y: 0, z: 0 });
     same(a, b, c);
   }
+});
+
+describe("a page that is still reading what the rules work", () => {
+  it("begins a round once it has, and not if its person stopped meanwhile", () => {
+    for (const stops of [false, true]) {
+      const w = walk();
+      const a = w.enter("a");
+      a.ready = false;
+      a.round.begin("player", w.clock());
+      w.run(3);
+      expect([a.round.now(), a.round.opening(), a.resets]).toEqual([null, true, 0]);
+      if (stops) a.round.stop(w.clock());
+      a.ready = true;
+      w.run(1);
+      expect([a.round.now() !== null, a.round.opening(), a.resets]).toEqual([!stops, false, stops ? 0 : 1]);
+    }
+  });
+
+  it.each([["asked first", 0], ["asked after the round began", 2]])("comes into someone else's round and begins none, when it %s", (_, wait) => {
+    const w = walk();
+    const [a, b] = [w.enter("a"), w.enter("b")];
+    a.ready = false;
+    if (wait === 0) a.round.begin("player", w.clock());
+    w.run(1);
+    b.round.begin("player", w.clock());
+    w.run(wait);
+    if (wait > 0) a.round.begin("player", w.clock());
+    w.run(1);
+    const id = b.round.round();
+    expect([a.round.round(), a.round.opening()]).toEqual([id, false]);
+    a.ready = true;
+    w.run(3);
+    expect([a.round.round(), b.round.round(), a.resets, b.resets]).toEqual([id, id, 1, 1]);
+    expect(seats(a, b)).toEqual(["player~2", "player~1"]);
+    expect(w.ran).toEqual(["b"]);
+    same(a, b);
+  });
+
+  it("ends in one round when two wait and are ready at once", () => {
+    const w = walk();
+    const [a, b] = [w.enter("a"), w.enter("b")];
+    for (const page of [a, b]) {
+      page.ready = false;
+      page.round.begin("player", w.clock());
+    }
+    w.run(1);
+    a.ready = b.ready = true;
+    w.run(3);
+    expect(w.ran).toHaveLength(1);
+    expect(seats(a, b).sort()).toEqual(["player~1", "player~2"]);
+    same(a, b);
+  });
+
+  it("only watches a round that arrives after its person stopped", () => {
+    const w = walk();
+    const [a, b] = [w.enter("a"), w.enter("b")];
+    b.round.begin("player", w.clock());
+    w.run(2);
+    a.ready = false;
+    a.round.stop(w.clock());
+    w.run(1);
+    expect(seats(a, b)).toEqual([null, "player~1"]);
+  });
+
+  it("leaves going on to someone who has read it", () => {
+    const w = walk();
+    const [a, b, c] = [w.enter("a"), w.enter("b"), w.enter("c")];
+    a.round.begin("player", w.clock());
+    w.run(3);
+    b.ready = false;
+    w.leave(a);
+    w.run(5);
+    expect([b.round.running(), c.round.running()]).toEqual([false, true]);
+    same(b, c);
+  });
+
+  it("starts over once it has, when someone asks for another", () => {
+    const w = walk(make({ timeLimitSeconds: 10 }));
+    const [a, b] = [w.enter("a"), w.enter("b")];
+    a.round.begin("player", w.clock());
+    w.run(12);
+    expect(a.round.now()?.playing()).toBe(false);
+    a.ready = false;
+    b.round.begin("player", w.clock());
+    w.run(1);
+    expect(a.resets).toBe(1);
+    a.ready = true;
+    w.run(1);
+    expect([a.resets, a.round.now()?.playing(), b.round.now()?.playing()]).toEqual([2, true, true]);
+    same(a, b);
+  });
 });
 
 it.each(["leaves", "hides their page"] as const)("goes on within two seconds when the one who runs it %s, and nothing starts over", (how) => {

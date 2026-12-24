@@ -3,7 +3,7 @@ import { isRegistryIdShape } from "../ids";
 import type { RunPoint } from "../routing/types";
 import { WALK_ROLE_MAX_PEOPLE, type WalkGame } from "./game";
 import type { WalkGameEffect, WalkGamePlay } from "./game-play";
-import { readWalkState, walkSoundMark, walkSoundsOf, WalkStateSent, WALK_STATE_MAX_ENTRIES, type WalkGameState, type WalkStateValue } from "./round";
+import { readWalkState, walkSoundMark, walkSoundsOf, WalkStateSent, WALK_STATE_MAX_ENTRIES, WALK_STATE_MAX_KEY_CHARS, type WalkGameState, type WalkStateValue } from "./round";
 import { walkRoleOf, WALK_GAME_MAX_SECONDS, WALK_SAY_MAX_CHARS } from "./words";
 
 /** Whoever runs a round tells what changed at most this often, and that they are still there at least this often. */
@@ -54,7 +54,7 @@ const newsSchema = z.object({
   more: z.literal(1).optional(),
   began: z.literal(1).optional(),
   set: z.unknown().optional(),
-  gone: z.array(z.string().max(140)).max(WALK_STATE_MAX_ENTRIES).optional(),
+  gone: z.array(z.string().max(WALK_STATE_MAX_KEY_CHARS)).max(WALK_STATE_MAX_ENTRIES).optional(),
   who: z.array(personSchema).max(MAX_PEOPLE).optional(),
   say: z.array(saidSchema).max(MAX_SAID).optional(),
 });
@@ -93,6 +93,8 @@ export interface WalkRoundHost {
   reset(): void;
   /** Tell everyone in the walk. `runs`: as the one who runs the round. A server passes that on for one person at a time. */
   send(said: string, runs: boolean): void;
+  /** Whether this page can carry out what the game's rules do. Until it can, it neither begins a round nor goes on with one. */
+  ready?(): boolean;
   /** Whether this page goes on with a round that person runs: a guest gives way to a member. */
   outranks?(connection: string): boolean;
 }
@@ -172,6 +174,8 @@ export class WalkRound {
   private missedAt = -Infinity;
   private watching = false;
   private wants = "";
+  /** A round was asked for and hasn't begun: this page isn't ready, or someone else's is on its way here. */
+  private asksForOne = false;
   private hidden = false;
   private heard: WalkGameEffect[] = [];
 
@@ -216,13 +220,21 @@ export class WalkRound {
     return this.people.size - (this.people.has(this.me) ? 1 : 0);
   }
 
+  /** Whether a round that was asked for is still to begin. */
+  opening(): boolean {
+    return this.asksForOne;
+  }
+
   /** Play, as this role when it is free; null to watch. It begins a round when there is none, or the last one is over. */
   begin(role: string | null, now: number): void {
     this.watching = role === null;
     this.wants = role ?? "";
     const over = this.play !== null && !this.play.playing();
     // Alone, it is always from the beginning.
-    if (!this.play || (this.runs && (over || this.others() === 0))) this.start(now);
+    if (!this.play || (this.runs && (over || this.others() === 0))) {
+      this.asksForOne = true;
+      this.beginWhenReady(now);
+    }
     else if (this.runs) this.come(this.me, role);
     else {
       this.did([++this.asked, role === null ? "out" : "in", role ?? ""], now);
@@ -232,6 +244,13 @@ export class WalkRound {
 
   /** Stop playing: watch while others are in it, else the round is over. */
   stop(now: number): void {
+    const opening = this.asksForOne;
+    this.asksForOne = false;
+    if (opening && !this.play && this.others() === 0) {
+      // Someone else's may be on its way here, and they don't want a seat in it any more.
+      this.watching = this.runner !== null;
+      return;
+    }
     if (this.others() > 0) {
       this.watching = true;
       if (this.runs) this.come(this.me, null);
@@ -294,7 +313,11 @@ export class WalkRound {
     const ask = read(askSchema, said);
     if (!ask) return;
     if (ask.bye && from === this.runner) {
-      if (ask.bye === "end") this.close();
+      if (ask.bye === "end") {
+        const opening = this.asksForOne;
+        this.close();
+        this.asksForOne = opening;
+      }
       else this.lost(now);
     } else if (this.runs) this.answer(from, ask);
   }
@@ -312,6 +335,7 @@ export class WalkRound {
 
   /** Time passes. `feet`: where everyone in the walk stands, by connection, and this person by "". */
   step(seconds: number, feet: ReadonlyMap<string, RunPoint>, now: number): readonly WalkGameEffect[] {
+    this.beginWhenReady(now);
     if (!this.runs) {
       if (this.asks.length > 0 && now - this.askedAt >= ASK_AGAIN_MS) this.askAgain(now);
       // Once on coming in. After that only of someone who runs one.
@@ -320,7 +344,7 @@ export class WalkRound {
         this.ask({ me: this.me, all: 1 });
       }
       const over = this.runner !== null && now - this.wholeAt >= this.turn() && this.host.outranks?.(this.runner);
-      if (this.play && !this.hidden && !this.missed && (over || now - this.heardAt >= WALK_ROUND_LOST_MS + this.turn())) this.goOn(now);
+      if (this.play && !this.hidden && !this.missed && this.ready() && (over || now - this.heardAt >= WALK_ROUND_LOST_MS + this.turn())) this.goOn(now);
     }
     const heard = this.heard.splice(0);
     const { play } = this;
@@ -338,7 +362,19 @@ export class WalkRound {
     return [...heard, ...effects];
   }
 
+  private ready(): boolean {
+    return this.host.ready?.() ?? true;
+  }
+
+  /** Begin the round this person asked for, unless someone else's began in the meantime: they are in that one. */
+  private beginWhenReady(now: number): void {
+    if (!this.asksForOne || this.hidden || !this.ready()) return;
+    if (this.runner !== null && now - this.heardAt < WALK_ROUND_LOST_MS) return;
+    this.start(now);
+  }
+
   private start(now: number): void {
+    this.asksForOne = false;
     this.id = this.newId();
     this.runs = true;
     this.runner = null;
@@ -363,6 +399,7 @@ export class WalkRound {
   }
 
   private close(): void {
+    this.asksForOne = false;
     this.play = null;
     this.id = "";
     this.runs = false;
@@ -469,8 +506,9 @@ export class WalkRound {
     if (!play) return;
     if (this.again) {
       this.again = false;
-      this.start(now);
-      return;
+      this.asksForOne = true;
+      this.beginWhenReady(now);
+      if (!this.asksForOne) return;
     }
     if (!atOnce && now - this.toldAt < TELL_MS) return;
     const who = [...this.people].map(([page, { conn, seat: is, heard, out }]): z.infer<typeof personSchema> => [page, conn, is, heard, out ? 1 : 0]);
@@ -571,6 +609,9 @@ export class WalkRound {
       this.heard = [];
     }
     this.play.restore(state, seconds);
+    if (!this.asksForOne) return;
+    this.asksForOne = false;
+    if (!this.play.playing()) this.did([++this.asked, "again", ""], now);
   }
 
   private who(from: string, rows: NonNullable<News["who"]>): void {

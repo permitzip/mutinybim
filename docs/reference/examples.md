@@ -8113,7 +8113,7 @@ export default defineScript({
 
 ## Parts to use while walking
 
-A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button and a lever that open a lift gate. Walk up to one in 3D and press E.
+A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, a push button and a lever that open a lift gate, and a pole to climb. Walk up to one in 3D and press E.
 
 Run it: `npm run example -- playable-parts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/playable-parts.ts`](../../packages/bim-script/examples/playable-parts.ts).
 
@@ -8124,7 +8124,7 @@ const mm = units.mm;
 
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "Placed a trampoline, a panelboard, and a push button and a lever that open a gate, all to use while walking." },
+  notes: { publicNote: "Placed a trampoline, a panelboard, a push button and a lever that open a gate, and a pole to climb, all to use while walking." },
   reads: { levels: true },
   parameters: {},
   run(ctx) {
@@ -8196,12 +8196,18 @@ export default defineScript({
       states: [{ name: "Back", action: "Pull back", values: { lean: 28 } }, { name: "Thrown", action: "Throw", values: { lean: -28 } }],
     });
 
+    // Walk into this one and up you go. Hands find rungs and blocks by themselves; this grip says to close round it, anywhere along it.
+    const pole = parts.part("Climbing pole", { type: "44 round", category: "generic" });
+    pole.cylinder({ diameter: mm(44), height: mm(3600) }, { id: "pole" });
+    pole.interaction({ id: "climb", name: "Climbing pole", trigger: "climb", grip: { kind: "bar", at: [mm(0), mm(0), mm(1500)], out: [0, -1, 0], along: [0, 0, 1], thickness: mm(44) } });
+
     // How a walker's hand will take hold of each, seen from where they'd stand.
     ctx.report("How a hand uses them", {
       "panel door": parts.grip(panel.build(), { interaction: "door", eye: [mm(0), mm(900), mm(1650)] })?.grip.kind ?? "none",
       breaker: parts.grip(panel.build(), { interaction: "breaker_1", eye: [mm(0), mm(900), mm(1650)] })?.grip.kind ?? "none",
       button: parts.grip(button.build(), { interaction: "press", eye: [mm(0), mm(-600), mm(1650)] })?.grip.kind ?? "none",
       lever: parts.grip(lever.build(), { interaction: "throw", eye: [mm(0), mm(-600), mm(1650)] })?.grip.kind ?? "none",
+      pole: parts.grip(pole.build(), { interaction: "climb", eye: [mm(0), mm(-400), mm(1650)] })?.grip.kind ?? "none",
     });
 
     const gate = parts.part("Lift gate", { type: "2400 wide", category: "generic" });
@@ -8224,6 +8230,7 @@ export default defineScript({
         { typeId: "example.push-button", definition: button.build() },
         { typeId: "example.throw-lever", definition: lever.build() },
         { typeId: "example.lift-gate", definition: gate.build() },
+        { typeId: "example.climbing-pole", definition: pole.build() },
       ],
     });
     const level = building.level(ctx, { name: "Play yard", elevation: mm(0) });
@@ -8234,7 +8241,8 @@ export default defineScript({
     equipment.place(ctx, { level, type: "example.push-button", mark: "PLAY-3", at: at(4400, 0), values: { link: "yard gate" } });
     equipment.place(ctx, { level, type: "example.throw-lever", mark: "PLAY-5", at: at(5200, 0), values: { link: "yard gate" } });
     equipment.place(ctx, { level, type: "example.lift-gate", mark: "PLAY-4", at: at(6000, 2000), values: { link: "yard gate" } });
-    ctx.label("Place five parts to use while walking: press W in 3D, then E");
+    equipment.place(ctx, { level, type: "example.climbing-pole", mark: "PLAY-6", at: at(8200, 2000) });
+    ctx.label("Place six parts to use while walking: press W in 3D, then E");
   },
 });
 ```
@@ -9671,7 +9679,9 @@ export default defineScript({
         inOven: { ...at(0, 2400), radius: mm(1300) },
         pass: { ...at(1000, -1000), radius: mm(1100) },
         byBell: at(1700, -200),
-        kitchen: { ...at(1000, 1400), size: at(7000, 2800) },
+        kitchen: { ...at(1000, 1400), size: at(7000, 2800),
+          // A loud kitchen: come close to be heard. In the dining room voices carry as they do anywhere.
+          hearing: { fullWithin: mm(1500), faintFrom: mm(8000) } },
         table1: at(-900, -5000), table2: at(3500, -4600),
         onTable2: { ...at(3500, -5500), radius: mm(1200) },
       },
@@ -9723,6 +9733,87 @@ export default defineScript({
     const tries = (first: readonly GameActivity[]) => games.simulate(ctx, dinner, { maxSeconds: 60, people: { server: [...first, { kind: "use", part: "wine", interaction: "door", state: "Open" }] } });
     ctx.report("Bottles found without and with the key", [tries([]), tries([{ kind: "pick", part: "key" }])].map((played) => played.counters[0]?.value ?? 0));
     ctx.label("Dinner service to play in 3D: open the view, press W and pick a role");
+  },
+});
+```
+
+## A room that works as it is wired
+
+A panel with a circuit for two switched lights and one for a power door. In a walk the switch works the lights and the door needs its circuit, and effects reports the same without a viewer.
+
+Run it: `npm run example -- wired-room`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wired-room.ts`](../../packages/bim-script/examples/wired-room.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A room that works as it is wired.
+ *
+ * A panel feeds two lights with a wall switch, and a door with a motor. Walk
+ * up to the switch in 3D and press E, and the lights it shares a switch leg
+ * with go out. Open the panel's circuit 3 and the door stays put. A light
+ * over the door follows the door itself, which no wiring says: a script
+ * made that link with `use.follow`.
+ *
+ * `effects` asks the same thing without a viewer: what follows this breaker,
+ * and what changes when these are turned off in this order.
+ *
+ * It shows how the design is connected. It is no load calculation and no
+ * safety check.
+ *
+ * Run it: `npm run example -- wired-room`.
+ */
+import { building, defineScript, effects, equipment, parts, units, use } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed a panel, a switch with two lights, and a power door, and wired them." },
+  // The links can lead anywhere, so effects reads the whole model.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    // needsSupply: the motor moves it, so without power it stays where it is.
+    const door = parts.part("Power door", { type: "Sliding 1200", category: "generic" });
+    door.instanceParam("open", { label: "Distance open", kind: "length", min: 0, max: 1200, default: 0 });
+    door.box({ length: mm(2500), width: mm(60), height: mm(150) }, { x: mm(600), y: mm(60), base: mm(2180), id: "track" });
+    door.box({ length: mm(1280), width: mm(50), height: mm(2160) }, { base: mm(20), id: "leaf" });
+    door.connector("top", { id: "power", label: "Door motor", domain: "electrical", systemKind: "power", shape: "none", voltage: 277, poles: 1 });
+    door.mechanism({
+      bodies: [{ id: "leaf", name: "Leaf", features: ["leaf"] }],
+      joints: [{ kind: "prismatic", id: "track", name: "Track", parent: "ground", child: "leaf", axis: { at: { x: 0, y: 0, z: 0 }, along: "x" }, value: { param: "open" } }],
+      closures: [],
+    });
+    door.interaction({ id: "slide", name: "Power door", trigger: "use", seconds: 1.4, needsSupply: true, states: [{ name: "Shut", action: "Shut", values: { open: 0 } }, { name: "Open", action: "Open", values: { open: 1200 } }] });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.power-door", definition: door.build() }] });
+
+    const level = building.level(ctx, { name: "Wired room", elevation: mm(0) });
+    building.floor(ctx, { level, points: [at(-500, -500), at(7500, -500), at(7500, 5500), at(-500, 5500)], thickness: mm(150) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225-480@3", mark: "LP-1", at: at(1200, 4800), values: { panel_name: "LP-1" } });
+    const wallSwitch = equipment.place(ctx, { level, type: "builtin:switch-single-pole@1", mark: "S-1", at: at(2400, 4900), height: mm(1100) });
+    const lights = [1800, 5400].map((x, i) => equipment.place(ctx, { level, type: "builtin:troffer-2x4-led-em@1", mark: `L-${i + 1}`, at: at(x, 2500), height: mm(2700) }));
+    const powerDoor = equipment.place(ctx, { level, type: "example.power-door", mark: "D-1", at: at(6900, 2000), rotationDeg: 90 });
+
+    const doorLight = equipment.place(ctx, { level, type: "builtin:downlight-6-led@1", mark: "L-3", at: at(6200, 2000), height: mm(2700) });
+    use.follow(ctx, doorLight, powerDoor);
+
+    // What the walk reads: two circuits, and one switch leg shared by the switch and its lights.
+    ctx.edit({ type: "create_service_link", linkId: "wired-lights", sourceId: panel.id, positions: [1], members: lights.map((l) => ({ elementId: l.id })), electrical: { ratingA: 20 }, description: "Room lights" });
+    ctx.edit({ type: "create_service_link", linkId: "wired-door", sourceId: panel.id, positions: [3], members: [{ elementId: powerDoor.id }], electrical: { ratingA: 20 }, description: "Power door" });
+    equipment.controlZone(ctx, { leg: "a", controllers: [wallSwitch], loads: lights });
+
+    ctx.report("What people can turn off", effects.handles(ctx));
+    ctx.report("What circuit 1 feeds", effects.feeds(ctx, { part: panel, position: 1 }));
+    ctx.report("Switch off", effects.simulate(ctx, [{ part: wallSwitch, turn: "off" }]).changed);
+    const outcome = effects.simulate(ctx, [{ part: panel, position: 1, turn: "off" }, { part: panel, position: 3, turn: "off" }, { part: panel, position: 1, turn: "on" }]);
+    ctx.report("Circuit 3 off", outcome.changed);
+    if (outcome.changed.length !== 1 || outcome.changed[0]?.part !== powerDoor.id) throw new Error("Only the door should have lost its power.");
+    // The same with the things people use: the door stays shut without its circuit, and opens with it.
+    const played = use.play(ctx, [{ element: panel, use: "electrical:way:wired-door", to: "Off" }, { element: powerDoor }, { element: panel, use: "electrical:way:wired-door", to: "On" }, { element: powerDoor, wait: 2 }]);
+    ctx.report("Tried in order", played);
+    if (played.stopped.length !== 1 || played.events.length !== 3) throw new Error("The door should have opened only once its circuit was back on.");
+    ctx.label("Place a wired room: press W in 3D, then E at the switch, the panel or the door");
   },
 });
 ```

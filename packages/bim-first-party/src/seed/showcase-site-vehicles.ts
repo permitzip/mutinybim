@@ -35,6 +35,9 @@ export function showcaseSiteVehiclesSheet(): readonly Command[] {
     ids.push(partId);
     return { type: "place_part", partId, typeId: `showcase-vehicle-${name}-type`, levelId: "L1", position: at(x, y), mark, ...more, ...(first ? { partType: showcaseVehicleType(name) } : {}) };
   };
+  const sheetBox = { center: { ...at(8250, 5100), z: 3000 }, halfSize: { x: 7650, y: 5400, z: 3300 }, rotationDeg: 0 };
+  // A view's box cuts whatever leaves it, so the one to drive in goes 4 m past the floor on every side, and higher than a lift all the way up.
+  const walkBox = { center: { ...at(8000, 5000), z: 6000 }, halfSize: { x: 16_000, y: 14_000, z: 7000 }, rotationDeg: 0 };
   const link = { link: "yard lift" };
   const parts = [
     place("lift", "lift", 4000, 3000, "LIFT-1", { values: link }),
@@ -51,10 +54,10 @@ export function showcaseSiteVehiclesSheet(): readonly Command[] {
     ...parts,
     { type: "assign_elements_to_group", groupId, ids },
     // One to walk in, with every bolt and tread, and line work for the sheet: at its scale they would be specks, and thousands of them.
-    ...([[yardId, "Site vehicles, walk", "realistic", "fine"], [printedId, "Site vehicles", "hidden_line", "coarse"]] as const).flatMap(([viewId, name, visualStyle, detailLevel]): Command[] => [{
+    ...([[yardId, "Site vehicles, walk", "realistic", "fine", walkBox], [printedId, "Site vehicles", "hidden_line", "coarse", sheetBox]] as const).flatMap(([viewId, name, visualStyle, detailLevel, cropBox]): Command[] => [{
       type: "create_3d_view", viewId, name, projection: "perspective", showCropBox: false,
       camera: { eye: { ...at(9800, -5200), z: 3800 }, target: { ...at(7000, 5000), z: 1500 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 50, orthoHeightMm: 8000 },
-      cropBox: { center: { ...at(8250, 5100), z: 3000 }, halfSize: { x: 7650, y: 5400, z: 3300 }, rotationDeg: 0 },
+      cropBox,
     }, { type: "set_view_properties", viewId, props: { ...show, visualStyle, detailLevel } }]),
     {
       type: "create_view", viewId: planId, name: "Site vehicles, plan", viewType: "floor_plan",

@@ -7,6 +7,7 @@ import {
   dayOfYearFromMonthDay,
   solarPositionForSite,
   type SiteFrame,
+  type ViewMood,
 } from '@permitzip/bim-kernel'
 export { atmosphereControlsFromView, viewAtmosphereFromControls } from './view-atmosphere-adapter'
 import type { SceneLightingPreset } from '@permitzip/bim-viewer-3d'
@@ -80,6 +81,8 @@ export interface AtmosphereControlsValue {
   /** Enable hero interior spotlight shadows within the WebGL sampler budget. */
   readonly spotShadows: boolean
   readonly siteLayers: AtmosphereSiteLayers
+  /** Darkness, fog, flicker and flashlight as the view saved them, kept when it is saved again. */
+  readonly mood?: ViewMood
 }
 
 export const DEFAULT_ATMOSPHERE_CONTROLS_VALUE: AtmosphereControlsValue = {
