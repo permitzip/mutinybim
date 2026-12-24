@@ -96,7 +96,8 @@ import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { drawScheduleView } from "../schedules/view";
 import { defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
-import { noteIn2dView, noteReferenceProblems } from "../annotation/anchor-resolution";
+import { leadersOf, noteIn2dView, noteReferenceProblems } from "../annotation/anchor-resolution";
+import { obstaclesFromScene, reportLeaderRoute, routeLeader } from "../annotation/leader-routing";
 import { sheetAnnotationReferenceProblems } from "./annotation-ref-check";
 import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments } from "../annotation/detailing";
 import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphic-style-items";
@@ -3484,7 +3485,71 @@ function styledItemPlans(model: ModelState, view: ViewElement, items: readonly D
   return plans;
 }
 
+/** Notes with automatically routed leaders drawn so far in the current `drawItemsInModel` pass. */
+interface PendingRoute {
+  readonly item: DrawingItem;
+  readonly block: TextBlock;
+  /** Where the note's leader primitives sit in the painter, and how many. */
+  readonly start: number;
+  readonly count: number;
+  halftone: boolean;
+}
+let pendingRoutes: PendingRoute[] | null = null;
+
 function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null = null): void {
+  const outerRoutes = pendingRoutes;
+  const routes: PendingRoute[] = [];
+  pendingRoutes = routes;
+  try {
+    drawItemsInModelBody(p, items, model, view, hostsDrawn);
+  } finally {
+    pendingRoutes = outerRoutes;
+  }
+  if (routes.length > 0) routeViewLeaders(p, model, view, routes);
+}
+
+/**
+ * Phase 5B-3: route the view's automatic leaders once everything else in it is drawn, so each sees the notes, leaders,
+ * dimensions and linework around it. Notes go in id order and each routed leader becomes an obstacle for the next, so the
+ * result does not depend on drawing order. Only the leader primitives of those notes are replaced; nothing else moves.
+ */
+function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, routes: PendingRoute[]): void {
+  const skip = new Set<number>();
+  for (const r of routes) for (let i = r.start; i < r.start + r.count; i++) skip.add(i);
+  const shapes = new Map<string, string>();
+  const ownerShape = (id: string): string | null => {
+    if (!shapes.has(id)) {
+      const el = model.elements[id];
+      shapes.set(id, el?.kind === "drawing_item" ? el.shape : "");
+    }
+    return shapes.get(id) || null;
+  };
+  const obstacles = obstaclesFromScene(p.prims, p.blocks, ownerShape, (i) => skip.has(i));
+  const replaced = new Map<PendingRoute, Primitive[]>();
+  for (const r of [...routes].sort((a, b) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0))) {
+    const paths = new Map<number, readonly Vec2[]>();
+    for (const [i, l] of leadersOf(r.item.note).entries()) {
+      const tip = p.toPaper(l.to);
+      if (l.route !== "auto") continue;
+      const route = routeLeader(r.block, tip, obstacles);
+      paths.set(i, route.path);
+      for (let k = 1; k < route.path.length; k++) obstacles.addSegment({ seg: { a: route.path[k - 1] as Vec2, b: route.path[k] as Vec2 }, kind: "leader", owner: r.item.id });
+      reportLeaderRoute({ ...route, viewId: view.id, itemId: r.item.id, leader: i, tip: { x: Math.round(tip.x * 1000) / 1000, y: Math.round(tip.y * 1000) / 1000 } });
+    }
+    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths);
+    if (!drawn) continue;
+    replaced.set(r, drawn.primitives.map((prim) => (r.halftone && !(prim.kind === "fill" && prim.grey >= 0.99) ? halftoned(prim) : prim)));
+  }
+  for (const r of [...routes].sort((a, b) => b.start - a.start)) {
+    const next = replaced.get(r);
+    if (!next) continue;
+    const wasUnclipped = r.count > 0 && p.unclipped?.has(p.prims[r.start] as Primitive) === true;
+    p.prims.splice(r.start, r.count, ...next);
+    if (wasUnclipped) for (const prim of next) p.unclipped?.add(prim);
+  }
+}
+
+function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null): void {
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims };
   // Detailing linework clips to the view's window on paper, like the model's own.
   const lo = p.toPaper({ x: p.min.x, y: p.max.y });
@@ -3531,6 +3596,10 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
           makeHalftone = true;
         }
       }
+    }
+    if (makeHalftone && item.shape === "text") {
+      const pending = pendingRoutes?.[pendingRoutes.length - 1];
+      if (pending && pending.item.id === item.id) pending.halftone = true;
     }
     if (!makeHalftone) continue;
     for (let i = from; i < p.prims.length; i++) {
@@ -3639,6 +3708,8 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
       if (!drawn) break;
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
+      // Leaders routed when drawn are drawn straight for now and replaced once the whole view is drawn (`routeViewLeaders`).
+      if (pendingRoutes && leadersOf(followed.note).some((l) => l.route === "auto")) pendingRoutes.push({ item: followed, block: drawn.block, start: startIdx, count: drawn.primitives.length, halftone: false });
       if (followed !== item) for (const problem of noteReferenceProblems(model, ctx.view ?? null, item)) p.prims.push(...unresolvedLeaderMark(p.toPaper(problem.fallback), item.id));
       markAnnotationUnclipped(p, startIdx);
       break;

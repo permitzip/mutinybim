@@ -5293,6 +5293,30 @@ export default defineScript({
     topics: ["detach reference", "detach leader", "fixed position", "orphaned leader repair", "copy without following", "drafting"],
   },
   {
+    name: "drafting.leaderRouting",
+    summary: "Turns automatic routing on or off for a note's leaders (all of them, or the positions in `leaders`). With `route: \"auto\"` each leader's path is chosen when the view draws: straight, or with one or two bends, around the view's other notes, leaders and dimensions, and chosen again when anything moves. The tip, and what the leader follows (`drafting.follow`), never change, and the note never moves. With `route: \"manual\"` the leader goes back to a placed one, straight to its tip or through `elbow`. To route from the start, give a leader `route: \"auto\"` in `drafting.note`. Plans, sections, elevations and details only.",
+    signature: 'leaderRouting(ctx: ScriptContext, spec: { view: string; note: string; route: "auto" | "manual"; leaders?: number[]; elbow?: PlanPoint }): void',
+    example: layout(`    const detail = drafting.view(ctx, { name: "Routing Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    drafting.note(ctx, { view: detail, at: { x: units.in(20), y: units.in(4) }, text: "IN THE WAY", width: units.in(1.2) });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(44), y: units.in(8) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "start"), route: "auto" }] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Routed", drafting.leaderRoutes(ctx, detail).map((r) => ({ note: r.itemId, status: r.status, bends: r.bends })));
+    drafting.leaderRouting(ctx, { view: detail, note, route: "manual" });`),
+    topics: ["leader routing", "auto route leader", "leader path", "avoid crossing leaders", "elbow leader", "dogleg leader", "manual leader", "drafting"],
+  },
+  {
+    name: "drafting.leaderRoutes",
+    summary: "Read-only: every automatically routed leader in a view, as it draws now. Each has its `path` (paper mm, note to tip), `bends`, `lengthMm`, `status` and the `issues` behind it, and `target` (what it follows: `ok`, `orphaned`, `unresolved_in_view`, `invalid`, or `none` for a fixed tip). `valid`: nothing in the way. `compromised`: clear of collisions but closer than 1 mm to other annotation, or crossing linework within 3 mm of its tip. `unresolved`: every path crosses text, another leader or a dimension; the least bad is drawn and `drafting.check` lists the note, but the sheet still prints and issues. Scoring, in order: collisions, clearance, crossings by the tip, length (5 mm steps), other linework crossings, bends, awkwardness, a fixed candidate order.",
+    signature: "leaderRoutes(ctx: ScriptContext, view: string): LeaderRouteInView[]",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Routing Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    drafting.note(ctx, { view: detail, at: { x: units.in(44), y: units.in(8) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.fitCrop(ctx, detail);
+    for (const r of drafting.leaderRoutes(ctx, detail)) ctx.report(r.itemId, { status: r.status, bends: r.bends, lengthMm: r.lengthMm, issues: r.issues });`),
+    topics: ["leader route status", "routing diagnostics", "leader collision", "unresolved leader", "annotation qa", "drafting"],
+  },
+  {
     name: "plumbing.setSystemDesign",
     summary: "Configures design inputs on a pipe system via `set_system_design`: fuel gas (inlet pressure, allowable drop, `longest_length` vs `branch_length`, natural gas/propane, heating value), domestic water (static pressure, WS-1 `flowTest` curve, demand curve, fixed losses), DHWR (`dhwr` loop settings), storm (`rainfallInPerHr`), and drainage slopes/rules.",
     signature: "setSystemDesign(ctx: ScriptContext, systemRef: string, spec: PlumbingSystemDesignSpec): { readonly systemId: string }",

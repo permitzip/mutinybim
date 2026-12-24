@@ -5131,7 +5131,11 @@ export type ReferenceResolution =
   | { state: "orphaned"; elementId: string }
   | { state: "unresolved_in_view"; elementId: string; reason: string }
   | { state: "invalid"; elementId: string; reason: string };
-export interface DraftLeaderSpec { to: PlanPoint | Model3dTarget | DraftFollow; elbow?: "auto" | PlanPoint | null; arrow?: NoteLeaderArrow }
+export interface DraftLeaderSpec {
+  to: PlanPoint | Model3dTarget | DraftFollow; elbow?: "auto" | PlanPoint | null; arrow?: NoteLeaderArrow;
+  /** "auto": the path is chosen when the view draws (straight, or one or two bends, around other notes, leaders and dimensions). Plans, sections, elevations and details only; leave out elbow. */
+  route?: "auto";
+}
 export interface DraftNoteSpec {
   view: string; at: PlanPoint; text?: string;
   paragraphs?: readonly { align?: NoteAlign; list?: "bullet" | "number"; runs: readonly { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number }[] }[];
@@ -5186,9 +5190,27 @@ export interface DetailAudit {
   readonly orphanedDimensions: readonly string[];
   /** Notes whose leader follows something that is gone or that the view can't place; the sheet cannot be printed or issued until each is repaired, detached or deleted. */
   readonly unresolvedNoteLeaders?: readonly string[];
+  /** Notes with a routed leader that no path keeps off other text, leaders or dimensions. Keeps ok false; never blocks printing or issuing. */
+  readonly unresolvedLeaderRoutes?: readonly string[];
+  /** Notes with a routed leader that is clear of collisions but closer than 1 mm to something, or crosses linework next to its tip. */
+  readonly compromisedLeaderRoutes?: readonly string[];
   readonly issues: readonly string[];
   /** Present only when drafting.check was called with { annotations: true }. */
   readonly annotationConflicts?: AnnotationConflictReport;
+}
+/** One automatically routed leader, from drafting.leaderRoutes. Paper mm. */
+export interface LeaderRouteInView {
+  readonly viewId: string; readonly itemId: string; readonly leader: number;
+  /** Note to tip, 2 to 4 points. */
+  readonly path: readonly { readonly x: number; readonly y: number }[];
+  readonly tip: { readonly x: number; readonly y: number };
+  readonly bends: number; readonly lengthMm: number;
+  /** valid; compromised (clear, but closer than 1 mm to something or crossing linework next to its tip); unresolved (every path collides; the least bad is drawn). */
+  readonly status: "valid" | "compromised" | "unresolved";
+  readonly issues: readonly { readonly kind: "crosses_leader" | "crosses_text" | "crosses_dimension" | "too_close" | "misleading_crossing"; readonly with: string | null; readonly at: { readonly x: number; readonly y: number } }[];
+  readonly lineworkCrossings: number; readonly candidates: number;
+  /** none (a fixed tip), or the state of what it follows: ok, orphaned, unresolved_in_view, invalid. */
+  readonly target: "none" | "ok" | "orphaned" | "unresolved_in_view" | "invalid";
 }
 export type AnnotationConflictType = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension" | "leader_geometry" | "annotation_symbol" | "annotation_region" | "dimension_dimension";
 /** definite: a graphical conflict. potential: may hurt legibility. uncertain: the scene cannot say. permitted / intentional: returned only with includePermitted. */

@@ -16,7 +16,7 @@ import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { GRAPHIC_STYLES_FEATURE, TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { LEADER_ROUTING_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
@@ -102,7 +102,7 @@ import { siteOf } from "../site";
 import { viewRotationDeg } from "../drawing/north";
 import { normalizeWorkingAngleDeg } from "../work-frame";
 import { noteLabel, richTextNoteSchema, type NoteLeader } from "../annotation/rich-text";
-import { detachNoteReferences, noteHasRefs, resolveReference } from "../annotation/anchor-resolution";
+import { detachNoteReferences, leadersOf, noteHasRefs, resolveReference } from "../annotation/anchor-resolution";
 import { NOTE_FIELDS, executeTextNoteCommand, isTextNoteCommand, noteFieldValue, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
 import { BOX_EDGE_ANCHORS, dimensionPoints, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
@@ -2023,17 +2023,26 @@ function checkReferences(reader: TrackedReader, ownerId: string, itemId: string,
 // ── Executor ─────────────────────────────────────────────────────────────────
 
 /**
- * A note whose leader follows something is written only when every peer reads followed leaders. An older model server
- * (or an older open copy whose edits a server of its own version stores) rebuilds a leader from the fields it knows and
- * drops the reference without a word, so no write of such a note may go to one. Deleting the note, detaching its
- * leaders (the result follows nothing) and undo, which puts back a stored record exactly, are not refused.
+ * A note whose leader follows something, or is routed automatically, is written only when every peer reads that. An older
+ * model server (or an older open copy whose edits a server of its own version stores) rebuilds a leader from the fields it
+ * knows and drops the reference or the routing setting without a word, so no write of such a note may go to one. Deleting
+ * the note, detaching its leaders (the result follows nothing), going back to a placed leader, and undo, which puts back a
+ * stored record exactly, are not refused.
  */
 function checkFollowedNoteWrites(working: Readonly<Record<string, BimElement>>, touched: readonly ElementId[]): void {
-  if (decidingUndo() || peerReads(NOTE_LEADER_REFS_FEATURE)) return;
+  if (decidingUndo()) return;
+  const refsRead = peerReads(NOTE_LEADER_REFS_FEATURE);
+  const routesRead = peerReads(LEADER_ROUTING_FEATURE);
+  if (refsRead && routesRead) return;
   for (const id of touched) {
     const el = working[id];
-    if (el?.kind !== "drawing_item" || el.deleted || !el.note || !noteHasRefs(el.note)) continue;
-    fail("This note's leader follows a drawing item or element, and an open copy or the model server is an older version that would drop what the leader follows when it saves the note. Detach the leader on purpose (detach_drawing_item_references) or edit the note once every copy is updated.", [id]);
+    if (el?.kind !== "drawing_item" || el.deleted || !el.note) continue;
+    if (!refsRead && noteHasRefs(el.note)) {
+      fail("This note's leader follows a drawing item or element, and an open copy or the model server is an older version that would drop what the leader follows when it saves the note. Detach the leader on purpose (detach_drawing_item_references) or edit the note once every copy is updated.", [id]);
+    }
+    if (!routesRead && leadersOf(el.note).some((l) => l.route !== undefined)) {
+      fail("This note's leader is routed automatically, and an open copy or the model server is an older version that would drop that setting when it saves the note. Place the leader by hand (move_text_note with leaders that leave out route) or edit the note once every copy is updated.", [id]);
+    }
   }
 }
 

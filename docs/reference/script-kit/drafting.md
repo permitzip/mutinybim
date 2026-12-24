@@ -44,6 +44,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`drafting.follow`](#draftingfollow): A target for a note leader to follow on a plan, section, elevation or detail view: an element or a drawn item and one of its named points (`start`, `end`, `mid`, `center`, `insertion`, `edge_left`, `edge_right`, or for a footing or column the middle of a box side).
 - [`drafting.anchorState`](#draftinganchorstate): Read-only: whether a reference resolves in a view, and if it doesn't, why.
 - [`drafting.detachReferences`](#draftingdetachreferences): Lets dimensions and notes go of what they follow, on purpose.
+- [`drafting.leaderRouting`](#draftingleaderrouting): Turns automatic routing on or off for a note's leaders (all of them, or the positions in `leaders`).
+- [`drafting.leaderRoutes`](#draftingleaderroutes): Read-only: every automatically routed leader in a view, as it draws now.
 
 ## drafting.view
 
@@ -1194,6 +1196,68 @@ export default defineScript({
     drafting.detachReferences(ctx, { view: detail, items: [note] });
     drafting.fitCrop(ctx, detail);
     ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });
+  },
+});
+```
+
+</details>
+
+## drafting.leaderRouting
+
+Turns automatic routing on or off for a note's leaders (all of them, or the positions in `leaders`). With `route: "auto"` each leader's path is chosen when the view draws: straight, or with one or two bends, around the view's other notes, leaders and dimensions, and chosen again when anything moves. The tip, and what the leader follows (`drafting.follow`), never change, and the note never moves. With `route: "manual"` the leader goes back to a placed one, straight to its tip or through `elbow`. To route from the start, give a leader `route: "auto"` in `drafting.note`. Plans, sections, elevations and details only.
+
+```ts
+leaderRouting(ctx: ScriptContext, spec: { view: string; note: string; route: "auto" | "manual"; leaders?: number[]; elbow?: PlanPoint }): void
+```
+
+Topics: leader routing, auto route leader, leader path, avoid crossing leaders, elbow leader, dogleg leader, manual leader, drafting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Routing Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    drafting.note(ctx, { view: detail, at: { x: units.in(20), y: units.in(4) }, text: "IN THE WAY", width: units.in(1.2) });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(44), y: units.in(8) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "start"), route: "auto" }] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Routed", drafting.leaderRoutes(ctx, detail).map((r) => ({ note: r.itemId, status: r.status, bends: r.bends })));
+    drafting.leaderRouting(ctx, { view: detail, note, route: "manual" });
+  },
+});
+```
+
+</details>
+
+## drafting.leaderRoutes
+
+Read-only: every automatically routed leader in a view, as it draws now. Each has its `path` (paper mm, note to tip), `bends`, `lengthMm`, `status` and the `issues` behind it, and `target` (what it follows: `ok`, `orphaned`, `unresolved_in_view`, `invalid`, or `none` for a fixed tip). `valid`: nothing in the way. `compromised`: clear of collisions but closer than 1 mm to other annotation, or crossing linework within 3 mm of its tip. `unresolved`: every path crosses text, another leader or a dimension; the least bad is drawn and `drafting.check` lists the note, but the sheet still prints and issues. Scoring, in order: collisions, clearance, crossings by the tip, length (5 mm steps), other linework crossings, bends, awkwardness, a fixed candidate order.
+
+```ts
+leaderRoutes(ctx: ScriptContext, view: string): LeaderRouteInView[]
+```
+
+Topics: leader route status, routing diagnostics, leader collision, unresolved leader, annotation qa, drafting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Routing Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    drafting.note(ctx, { view: detail, at: { x: units.in(44), y: units.in(8) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.fitCrop(ctx, detail);
+    for (const r of drafting.leaderRoutes(ctx, detail)) ctx.report(r.itemId, { status: r.status, bends: r.bends, lengthMm: r.lengthMm, issues: r.issues });
   },
 });
 ```

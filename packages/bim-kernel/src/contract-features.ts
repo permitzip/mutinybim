@@ -32,3 +32,10 @@ export const PLACEMENT_ANCHORS_FEATURE = "placement:anchors";
  * the element or drawing item. A peer without it is sent none, and an edit that would drop one is refused.
  */
 export const NOTE_LEADER_REFS_FEATURE = "annotation:leader_refs";
+
+/**
+ * A 2D note leader whose path is chosen when it is drawn (`NoteLeader.route: "auto"`): straight, or with one or two
+ * bends, around the other annotation in the view. A peer without it is sent none, and an edit that would drop the
+ * setting is refused.
+ */
+export const LEADER_ROUTING_FEATURE = "annotation:leader_routing";

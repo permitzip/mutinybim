@@ -12,7 +12,10 @@ import {
   arcStartEndRadius,
   chainLines,
   analyzeAnnotationConflicts,
+  leaderRoutes,
+  leadersOf,
   resolveReference,
+  type LeaderRouteInView,
   checkDetailView,
   componentFormOf,
   componentOptionProblems,
@@ -412,6 +415,12 @@ export interface DraftLeaderSpec {
   readonly elbow?: "auto" | DraftPoint | null;
   /** Arrowhead terminator (`"filled_arrow"` default when CAD standards are active, `"arrow"` otherwise). */
   readonly arrow?: NoteLeaderArrow;
+  /**
+   * `"auto"`: the path is chosen when the view is drawn (straight, or with one or two bends, around the view's other
+   * notes, leaders and dimensions), and chosen again whenever something moves. The tip is still `to`. Leave `elbow` out.
+   * On a plan, section, elevation or detail only. Check the result with `drafting.leaderRoutes`.
+   */
+  readonly route?: "auto";
 }
 
 function isDraftFollow(target: unknown): target is DraftFollow {
@@ -1308,8 +1317,11 @@ export const drafting = {
       if (tied && !in3d) throw new ScriptRunError(`drafting.note: leaders[${i}].to names a place in the model ({ x, y, z } or { element }), which only a note on a locked saved 3D view can follow. Here give a point on the drawing ({ x, y }).`);
       const followed = tied && in3d ? onWorking(ctx, "drafting.note", (m) => resolveModel3dTarget(m, in3d, tied, `note.leaders[${i}].to`)) : null;
       const to = resolved?.state === "ok" ? resolved.at : followed ? followed.at : ptMm(l.to as DraftPoint, `note.leaders[${i}].to`);
+      if (l.route !== undefined && l.route !== "auto") throw new ScriptRunError(`drafting.note: leaders[${i}].route takes "auto" or nothing.`);
+      if (l.route && (in3d || !owner.view)) throw new ScriptRunError(`drafting.note: leaders[${i}].route "auto" works on a plan, section, elevation or detail, not ${in3d ? "a 3D view" : "a sheet"}. Place the leader by hand there.`);
+      if (l.route && l.elbow !== undefined) throw new ScriptRunError(`drafting.note: leaders[${i}] has route "auto", which chooses the path; leave out elbow.`);
       const elbow =
-        l.elbow === null
+        l.route === "auto" || l.elbow === null
           ? undefined
           : l.elbow === undefined || l.elbow === "auto"
             ? autoElbow(at, widthMm, firstMidPaperMm, owner.scale, to)
@@ -1320,6 +1332,7 @@ export const drafting = {
         arrow: l.arrow ?? defaultArrow,
         ...(followed ? { anchor: followed.anchor } : {}),
         ...(ref ? { ref } : {}),
+        ...(l.route ? { route: l.route } : {}),
       };
     });
     const itemId = spec.id ?? ctx.id("note");
@@ -1650,6 +1663,7 @@ export const drafting = {
         ...report.clippedItems.map((id) => `Item clipped outside crop box: ${id}`),
         ...report.orphanedDimensions.map((id) => `Dimension has orphaned element ref: ${id}`),
         ...(report.unresolvedNoteLeaders ?? []).map((id) => `Note leader follows something that is gone or that this view can't place: ${id} (the sheet can't be printed or issued until it is repaired, detached or deleted)`),
+        ...(report.unresolvedLeaderRoutes ?? []).map((id) => `Routed leader can't get past other text, leaders or dimensions: ${id} (move the note or what is in the way; drafting.leaderRoutes says what it crosses)`),
       ];
       return { ...report, ok: report.clean, dimCount: report.dimensionCount, issues, ...(annotationConflicts ? { annotationConflicts } : {}) };
     });
@@ -1680,6 +1694,46 @@ export const drafting = {
   detachReferences(ctx: ScriptContext, spec: { readonly view: string; readonly items: readonly string[] }): void {
     ownerOf(ctx, spec.view, "drafting.detachReferences");
     ctx.edit({ type: "detach_drawing_item_references", itemIds: [...spec.items] });
+  },
+
+  /**
+   * Turns automatic routing on or off for a note's leaders (all of them, or the ones at `leaders` positions). On: each
+   * path is chosen when the view is drawn. Off: the leader goes back to a placed one, drawn straight from its note to its
+   * tip (or through `elbow` if you give one). The tip, and what the leader follows, are kept either way.
+   */
+  leaderRouting(ctx: ScriptContext, spec: { readonly view: string; readonly note: string; readonly route: "auto" | "manual"; readonly leaders?: readonly number[]; readonly elbow?: DraftPoint }): void {
+    const leaders = onWorking(ctx, "drafting.leaderRouting", (m) => {
+      const owner = resolveOwner(ctx, m, spec.view, "drafting.leaderRouting");
+      if (!owner.view || owner.view.viewType === "three_d") throw new ScriptRunError("drafting.leaderRouting works on a plan, section, elevation or detail.");
+      const el = m.elements[spec.note];
+      if (el?.kind !== "drawing_item" || el.deleted || !el.note || el.ownerId !== owner.id) throw new ScriptRunError(`drafting.leaderRouting: ${spec.note} is not a note in ${spec.view}.`);
+      return leadersOf(el.note);
+    });
+    if (spec.route !== "auto" && spec.route !== "manual") throw new ScriptRunError('drafting.leaderRouting: route takes "auto" or "manual".');
+    if (spec.route === "auto" && spec.elbow) throw new ScriptRunError('drafting.leaderRouting: route "auto" chooses the path; leave out elbow.');
+    const picked = new Set(spec.leaders ?? leaders.map((_, i) => i));
+    for (const i of picked) if (!Number.isInteger(i) || i < 0 || i >= leaders.length) throw new ScriptRunError(`drafting.leaderRouting: the note has ${leaders.length} leader(s); there is no leaders[${i}].`);
+    const next = leaders.map((l, i) => {
+      if (!picked.has(i)) return l;
+      const { route: _route, elbow: _elbow, ...rest } = l;
+      if (spec.route === "auto") return { ...rest, route: "auto" as const };
+      return { ...rest, ...(spec.elbow ? { elbow: ptMm(spec.elbow, "leaderRouting.elbow") } : {}) };
+    });
+    ctx.edit({ type: "move_text_note", itemId: spec.note, leaders: next });
+  },
+
+  /**
+   * Read-only: every automatically routed leader in a view, as it draws now. Each has its `path` (paper mm), `bends`,
+   * `lengthMm`, `status` (`valid`; `compromised`: clear of collisions but closer than 1 mm to something, or crossing
+   * linework next to its tip; `unresolved`: every path crosses text, another leader or a dimension, and the least bad one
+   * is drawn), the `issues` behind that status, and `target` (the 5B-2 state of what it follows, or `none`).
+   */
+  leaderRoutes(ctx: ScriptContext, viewRef: string): readonly LeaderRouteInView[] {
+    return onWorking(ctx, "drafting.leaderRoutes", (m) => {
+      const owner = resolveOwner(ctx, m, viewRef, "drafting.leaderRoutes");
+      if (!owner.view) throw new ScriptRunError("drafting.leaderRoutes operates on a view, not a sheet.");
+      return leaderRoutes(m, owner.id);
+    });
   },
 
   /**

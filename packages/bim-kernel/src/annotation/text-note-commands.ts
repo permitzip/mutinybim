@@ -7,7 +7,7 @@ import { KernelError, type TrackedReader } from "../model";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
 import { peerReads } from "../elements/feature";
 import { DRAFTING_CAD_STANDARDS_FEATURE } from "./detailing";
-import { NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { LEADER_ROUTING_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { BOX_EDGE_ANCHORS } from "./annotations";
 import { leadersOf, resolveReference } from "./anchor-resolution";
@@ -257,6 +257,19 @@ function checkLeaderRefs(reader: TrackedReader, owner: BimElement, leaders: read
   });
 }
 
+/**
+ * Leaders whose path is chosen when drawn (`route: "auto"`): only on a plan, section, elevation or detail, never with a
+ * 3D `anchor`, and only when every peer reads them. Leaving the setting off is the way back to a hand-placed leader, so
+ * an edit that names the leaders without it is not refused; its reference, if any, is kept by `checkLeaderRefs`.
+ */
+function checkLeaderRouting(owner: BimElement, leaders: readonly NoteLeader[], itemId: string): readonly NoteLeader[] {
+  if (!leaders.some((l) => l.route !== undefined)) return leaders;
+  if (owner.kind !== "view" || owner.viewType === "three_d") fail("Only a note in a plan, a section, an elevation or a detail view can route its leader automatically.", [itemId]);
+  if (leaders.some((l) => l.route && l.anchor)) fail("A leader tied to a point in a 3D view is drawn as placed; it can't be routed automatically.", [itemId]);
+  if (!peerReads(LEADER_ROUTING_FEATURE)) fail("A leader routed automatically can't be saved yet: the model server this model is open on is an older version. Place the leader by hand, or try again once it is updated.", [itemId]);
+  return leaders;
+}
+
 function liveNote(reader: TrackedReader, itemId: string): DrawingItem {
   const el = reader.find(asElementId(itemId));
   if (!el || ("deleted" in el && el.deleted)) fail("That note no longer exists. Someone may have deleted it.", [itemId], "element_not_found");
@@ -296,7 +309,7 @@ function asRich(item: DrawingItem, space: "paper" | "model", scale: number): { n
 
 /** A note's leaders as stored: the first as `leader`, the rest as `leaders`, coordinates rounded. */
 function leaderFields(list: readonly NoteLeader[]): Pick<RichTextNote, "leader" | "leaders"> {
-  const clean = list.map((l) => ({ to: roundVec(l.to), ...(l.elbow ? { elbow: roundVec(l.elbow) } : {}), ...(l.arrow ? { arrow: l.arrow } : {}), ...(l.anchor ? { anchor: l.anchor } : {}), ...(l.ref ? { ref: l.ref } : {}) }));
+  const clean = list.map((l) => ({ to: roundVec(l.to), ...(l.elbow ? { elbow: roundVec(l.elbow) } : {}), ...(l.arrow ? { arrow: l.arrow } : {}), ...(l.anchor ? { anchor: l.anchor } : {}), ...(l.route ? { route: l.route } : {}), ...(l.ref ? { ref: l.ref } : {}) }));
   const [first, ...rest] = clean;
   return { ...(first ? { leader: first } : {}), ...(rest.length > 0 ? { leaders: rest } : {}) };
 }
@@ -330,7 +343,7 @@ export function executeTextNoteCommand(ctx: NoteCommandContext, command: TextNot
         paragraphs,
         lineSpacing: command.lineSpacing ?? 1,
         ...(command.mask ? { mask: true } : {}),
-        ...leaderFields(checkLeaderRefs(reader, owner, command.leaders ?? (command.leader ? [{ to: command.leader }] : []), [], command.itemId)),
+        ...leaderFields(checkLeaderRouting(owner, checkLeaderRefs(reader, owner, command.leaders ?? (command.leader ? [{ to: command.leader }] : []), [], command.itemId), command.itemId)),
       };
       write({
         version: 0,
@@ -451,7 +464,7 @@ export function executeTextNoteCommand(ctx: NoteCommandContext, command: TextNot
         ...withoutLeader,
         box: { ...note.box, ...(command.rotation !== undefined ? { rotation: normRotation(command.rotation) } : {}) },
         ...(nextMask ? { mask: true } : {}),
-        ...leaderFields(command.leaders !== undefined || command.leader !== undefined ? checkLeaderRefs(reader, owner, leaders, leadersOf(note), item.id) : leaders),
+        ...leaderFields(command.leaders !== undefined || command.leader !== undefined ? checkLeaderRouting(owner, checkLeaderRefs(reader, owner, leaders, leadersOf(note), item.id), item.id) : leaders),
       };
       const { text: _plain, ...rest } = item;
       const next: DrawingItem = { ...rest, points: [at], note: nextNote };

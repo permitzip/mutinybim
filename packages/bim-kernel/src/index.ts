@@ -152,6 +152,8 @@ export * from "./annotation/text-note";
 export * from "./annotation/text-note-commands";
 export * from "./annotation/annotations";
 export * from "./annotation/anchor-resolution";
+export * from "./annotation/leader-routing";
+export * from "./drawing/leader-routes";
 export * from "./drawing/annotation-ref-check";
 export * from "./annotation/view3d-anchors";
 export * from "./annotation/auto-tag";
