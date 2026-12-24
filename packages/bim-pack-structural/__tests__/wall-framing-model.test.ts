@@ -258,9 +258,10 @@ describe("wall framing from the model", () => {
     expect(part.kind).toBe("part");
     expect(part.classId).toBe("struct.framing_part");
     expect(part.values[FRAMING_PART_KEYS.set]).toBe(base.framing);
-    // The saved record stays well under the short-text limit, for any member count.
+    // The saved record stays well under the short-text limit, for any member count: a sha384 signature (103
+    // characters) and a count, so its size doesn't grow with the wall.
     const record = (saved.model.elements[base.framing] as { values: Record<string, unknown> }).values[FRAMING_KEYS.saved] as string;
-    expect(record.length).toBeLessThan(60);
+    expect(record.length).toBeLessThanOrEqual(140);
     expect(record.length).toBeLessThanOrEqual(FRAMING_SAVED_MAX_LENGTH);
     expect(r1.saved).toBe(true);
     expect(r1.stale).toBe(false);
@@ -346,7 +347,7 @@ describe("wall framing from the model", () => {
     expect(r.members.length).toBeGreaterThan(150);
     const saved = await run(model, (ctx) => { structural.saveWallFraming(ctx, "LONG"); });
     const record = (saved.model.elements.LONG as { values: Record<string, unknown> }).values[FRAMING_KEYS.saved] as string;
-    expect(record.length).toBeLessThan(60);
+    expect(record.length).toBeLessThanOrEqual(140);
     expect(read(saved.model, "LONG").stale).toBe(false);
     expect(readFramingSettings(saved.model.elements.LONG!).saved).toEqual({ signature: r.signature, count: r.members.length });
   });

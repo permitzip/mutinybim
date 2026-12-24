@@ -94,5 +94,18 @@ export function ndsCodeOfRecord(elements: Readonly<Record<string, BimElement>>):
   return { ok: false, state: "missing", reason: "The project has no NDS Code of Record. Record and confirm the NDS edition and its source (Codes of Record, Structural, NDS) before designing wood members." };
 }
 
+/**
+ * Every determination the project's NDS Code of Record is read from, whatever
+ * its status: confirming a draft, or superseding one of two confirmed records,
+ * changes the answer without touching the record a design ran under.
+ */
+export function ndsCodeOfRecordIds(elements: Readonly<Record<string, BimElement>>): string[] {
+  const out: string[] = [];
+  for (const el of elementsOfKind(elements, "determination")) {
+    if (isDeterminationRecord(el) && el.determination.key === NDS_CODE_OF_RECORD_KEY && el.determination.subject.kind === "model") out.push(el.id);
+  }
+  return out;
+}
+
 /** The `nds` input a design takes from a confirmed record. */
 export const ndsBasisOf = (r: NdsCodeOfRecord): NdsBasis => ({ edition: r.edition, source_reference: r.source });

@@ -26,7 +26,7 @@
  *   fc = 1,300 / 8.25 = 157.6: 0.155. Plate bearing 157.6 vs 625 × 1.25: 0.202.
  */
 import {
-  columnStabilityFactor, designHeader, runHeaderDesign, runWoodStud, SAMPLE_SAWN_VALUES, sizesOf, woodStud, woodValueSetSchema,
+  bearingAreaFactor, columnStabilityFactor, designHeader, runHeaderDesign, runWoodStud, SAMPLE_SAWN_VALUES, sizesOf, woodStud, woodValueSetSchema,
   WOOD_HEADER_DESIGN_EXAMPLE, WOOD_STUD_EXAMPLE, headerDesignInputSchema, woodStudInputSchema, type HeaderDesignInput, type WoodStudInput,
 } from "../src";
 
@@ -204,6 +204,36 @@ describe("stud design in axial compression", () => {
     expect(end.result.factors.cb).toBe(1);
     expect(check(end.result.checks, "plate_bearing")).toBeCloseTo(157.576 / 625, 3);
     expect(check(soft.result.checks, "plate_bearing")).toBeCloseTo(157.576 / (425 * 1.25), 3);
+  });
+
+  // Hand-worked, NDS Eq. 3.10-2 on the group's bearing length lb = plies x 1.5 in. along the plate. Each ply carries
+  // 1300 lb on 1.5 x 5.5 = 8.25 in2, so fc-perp is 157.576 psi for every group; the plates' Fc-perp is 625 psi.
+  it.each([
+    { plies: 1, lb: 1.5, cb: 1.25, allow: 781.25, use: 0.201697 },
+    { plies: 2, lb: 3, cb: 1.125, allow: 703.125, use: 0.224108 },
+    { plies: 3, lb: 4.5, cb: 1.083333, allow: 677.0833, use: 0.232727 },
+    { plies: 4, lb: 6, cb: 1, allow: 625, use: 0.252121 },
+    { plies: 5, lb: 7.5, cb: 1, allow: 625, use: 0.252121 },
+  ])("takes Cb from the whole group's bearing length: $plies studs bear over $lb in.", ({ plies, cb, allow, use }) => {
+    const s = woodStud({ ...STUD, plies, dead_lbf: 400 * plies, live_lbf: 900 * plies });
+    if (!s.ok) throw new Error(s.missing.join("; "));
+    expect(s.result.factors.cb).toBeCloseTo(cb, 6);
+    expect(s.result.fcPerp).toBeCloseTo(157.5758, 3);
+    expect(s.result.fcPerpAllow).toBeCloseTo(allow, 3);
+    expect(check(s.result.checks, "plate_bearing")).toBeCloseTo(use, 5);
+    // The increase still needs the bearing clear of the plate's end, for any group.
+    const end = woodStud({ ...STUD, plies, bearing_clear_of_plate_end: false });
+    expect(end.ok && end.result.factors.cb).toBe(1);
+    // 3.10.4 is cited only where it raised the value.
+    const cites = s.result.checks.find((c) => c.key === "plate_bearing")?.cite.map((c) => c.clause).join(" ") ?? "";
+    expect(cites.includes("3.10.4")).toBe(cb > 1);
+  });
+
+  it("stops the bearing area factor at 6 in.: just under takes it, 6 in. and over do not", () => {
+    expect(bearingAreaFactor(5.99, true)).toBeCloseTo(6.365 / 5.99, 9);
+    expect(bearingAreaFactor(6, true)).toBe(1);
+    expect(bearingAreaFactor(6.01, true)).toBe(1);
+    expect(bearingAreaFactor(1.5, false)).toBe(1);
   });
 
   it("applies wet service, temperature and incising factors to Fc and Emin", () => {

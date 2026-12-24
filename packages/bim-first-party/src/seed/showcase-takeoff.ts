@@ -6,6 +6,10 @@ import { WOOD_DESIGN_GROUP } from "./showcase-wood-design";
 import { FLOOR_FRAMING_GROUP } from "./showcase-floor-framing";
 import { ROOF_FRAMING_GROUP } from "./showcase-roof-framing";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
+import { STUD_SPACE_GROUP } from "./showcase-stud-space";
+import { INDOOR_DECKS_GROUP } from "./showcase-indoor-decks";
+import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
+import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { CEILING_PLAN_HEADERS_GROUP } from "./showcase-ceiling-plan-headers";
 import { FURNITURE_PLANS_GROUP } from "./showcase-furniture-plans";
@@ -28,7 +32,7 @@ export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 export const EXCLUDE_FRAMING_STUDIES = {
   path: "group_id",
   op: "not_in",
-  value: [WOOD_TRUSS_GROUP, WALL_FRAMING_GROUP, WOOD_DESIGN_GROUP, FLOOR_FRAMING_GROUP, ROOF_FRAMING_GROUP, SHELL_CROSSINGS_GROUP, EXCLUDE_STRUCTURAL_ANNOTATION.value, OWN_SECTION_GROUP, SHOWCASE_STEEL_GROUP, EXCLUDE_SECONDARY_GIRDER.value],
+  value: [WOOD_TRUSS_GROUP, WALL_FRAMING_GROUP, WOOD_DESIGN_GROUP, FLOOR_FRAMING_GROUP, ROOF_FRAMING_GROUP, SHELL_CROSSINGS_GROUP, STUD_SPACE_GROUP, INDOOR_DECKS_GROUP, EXCLUDE_STRUCTURAL_ANNOTATION.value, OWN_SECTION_GROUP, SHOWCASE_STEEL_GROUP, EXCLUDE_SECONDARY_GIRDER.value],
 } as const;
 
 /** The same isolated examples stay out of CAD, wall inventory and both quantity schedules.
@@ -40,6 +44,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     WALL_DEVICE_TRIAL_GROUP,
     FURNITURE_PLANS_GROUP,
     CEILING_PLAN_HEADERS_GROUP,
+    CEILING_CLEARANCE_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
     EXCLUDE_RISER_DATUM.value,
@@ -50,6 +55,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_GENERIC_IMPORT_STUDY.value,
     EXCLUDE_RENOVATION_PHASES.value,
     EXCLUDE_STOREFRONT.value,
+    EXCLUDE_PLAYABLE_PARTS.value,
   ],
 } as const;
 
