@@ -8,6 +8,7 @@ import { GameWalkController } from "../src/game-walk";
 import { DEFAULT_ELEVATIONS, elementSolids } from "../src/native-geometry";
 import { ModelViewer3D } from "../src/viewer";
 import { WalkAvatars } from "../src/walk-avatars";
+import { WalkEffects } from "../src/walk-effects";
 import type { WalkGameView } from "../src/walk-game";
 import { WalkPlay } from "../src/walk-play";
 
@@ -61,7 +62,7 @@ function rig() {
   Object.assign(viewer, {
     scene, perspective, renderer: { domElement: document.createElement("canvas") }, gameWalkOn: true, walkEyesSet: true, gameWalk, gameRun: null,
     avatars: new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], material: () => new THREE.MeshBasicMaterial() }),
-    walkPlayHost, walkPlay: new WalkPlay(walkPlayHost), usables, useListeners, lastAuthored: { view: model },
+    walkPlayHost, walkPlay: new WalkPlay(walkPlayHost), usables, useListeners, walkEffects: new WalkEffects({ changed: () => {}, linked: () => {}, near: () => [], nameOf: (id) => id }), lastAuthored: { view: model },
     solidsById: new Map([["d", elementSolids(el, DEFAULT_ELEVATIONS, model)]]), nativeEntriesByElement: new Map([["d", [{ object: { visible: true } }]]]), instanceSlotsByElement: new Map(),
     takeOverDrawing: () => ({ door: { step() {} }, restore: restored }),
   });

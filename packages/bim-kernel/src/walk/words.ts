@@ -15,6 +15,8 @@ import { isRegistryIdShape } from "../ids";
 
 /** A name in one of the game's tables, and the id of anything the game lists. */
 export const walkNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,39}$/, "a name is letters, digits, - and _, starting with a letter (40 at most)");
+/** The id of something people can use, as `use.list` gives it. An add-on's says what it is wired to, so it is longer than a name. */
+export const walkUseSchema = z.string().regex(/^[A-Za-z][^\s\p{Cc}]{0,199}$/u, "the id of something people can use: it starts with a letter and has no spaces (200 at most)");
 export const WALK_GAME_MAX_SECONDS = 7200;
 /** A timer that repeats waits at least this long, so no game can ask for one every frame. */
 export const WALK_TIMER_MIN_SECONDS = 1;
@@ -99,7 +101,7 @@ export type WalkDo =
   | WalkAddedWord;
 
 const name = walkNameSchema;
-const interaction = name;
+const interaction = walkUseSchema;
 const stateName = z.string().trim().min(1).max(80);
 const amount = z.number().finite().min(-1_000_000).max(1_000_000);
 const saySeconds = z.number().finite().min(0.5).max(600);

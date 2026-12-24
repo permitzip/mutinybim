@@ -4762,8 +4762,8 @@ export interface PartInteractionSpec {
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
-  /** \`use\`: they face it and press E. \`stand\`: their feet come down on it. \`signal\`: a part with the same link value was used. */
-  readonly trigger: "use" | "stand" | "signal" | (string & {});
+  /** \`use\`: they face it and press E. \`stand\`: their feet come down on it. \`signal\`: a part with the same link value was used. \`climb\`: they walk into it and climb it. \`run\`: it goes round its states while the part runs. \`follow\`: it stands in its last state while the part runs, and in its first while it doesn't. */
+  readonly trigger: "use" | "stand" | "signal" | "climb" | "run" | "follow" | (string & {});
   /** The one body this is about. Absent: any of the part. */
   readonly body?: string;
   /** Where the part goes, in order. Each use moves to the next. */
@@ -4785,6 +4785,14 @@ export interface PartInteractionSpec {
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+  /** It moves only while the part's circuit is on (a door with a motor). Absent: it moves by hand. */
+  readonly needsSupply?: boolean;
+  /**
+   * What it turns on and off in the model's own links: its switch leg, or on a panel the circuit at \`position\` (without
+   * one, the main). \`off\` names the state that is off. Without it, a breaker or a switch is on where it starts and off
+   * anywhere else, and a thermostat calls anywhere but where it starts.
+   */
+  readonly turns?: { readonly off?: string; readonly position?: number };
   /** Where a hand takes hold. Absent: worked out from the shape of the body that moves. */
   readonly grip?: PartGripSpec;
 }
@@ -4816,7 +4824,7 @@ export interface UseInfo {
   readonly use: string;
   /** What the prompt calls it. */
   readonly name: string;
-  /** \`use\`: they press E at it. \`stand\`: they step on it. \`signal\`: only a signal works it. */
+  /** \`use\`: they press E at it. \`stand\`: they step on it. \`signal\`: only a signal works it. \`run\`, \`follow\`: it moves while the element runs. */
   readonly trigger: string;
   /** The states each use goes round, in order. */
   readonly states?: readonly string[];
@@ -4826,6 +4834,19 @@ export interface UseInfo {
   readonly returnAfterSeconds?: number;
   /** The signal it answers, when that was set on the element or its type. */
   readonly hears?: string;
+  /** True: it moves only while its element has power. */
+  readonly needsSupply?: boolean;
+  /** What it turns on and off, by name: "P1-3". */
+  readonly turns?: string;
+}
+
+/** What a thing follows: something else in the model, and which of the things people use on it. */
+export interface FollowTarget {
+  readonly element: UseTarget;
+  /** One of its uses, by id. Needed only when it has several. */
+  readonly use?: string;
+  /** A numbered position on it, such as a circuit on a panel. */
+  readonly position?: number;
 }
 
 /** What using something does. A field left out stays as it is; null puts back what its type or add-on says. */
@@ -4867,6 +4888,8 @@ export interface UseStep {
 export interface UseOutcome {
   /** Everything that was used, moved by a signal or went back by itself, in order. */
   readonly events: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string; readonly cause: "used" | "peer" | "signal" | "returned" }[];
+  /** Steps that did nothing for want of power, and what is off above them. */
+  readonly stopped: readonly { readonly step: number; readonly element: string; readonly use: string; readonly why: string }[];
   /** What no longer stands where the model has it. */
   readonly changed: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string }[];
 }
@@ -4943,6 +4966,52 @@ export interface CompactClashFinding {
   readonly subject?: string;
   readonly severityFrom?: "error" | "warning" | "info";
   readonly setBy?: readonly ("firm" | "project" | "session")[];
+}
+/** What a person turns on or off: a switch or a thermostat, a panel's main, or with \`position\` one of its circuits. */
+export interface EffectHandleRef {
+  /** The placed part, or its id. */
+  readonly part: string | PlacedPart;
+  /** A circuit number on a panel. Absent: the part's switch or main. */
+  readonly position?: number;
+  /** One of the things people use on it, by the id \`use.list\` gives, in place of a position. */
+  readonly use?: string;
+}
+
+export interface EffectStep extends EffectHandleRef {
+  readonly turn: "on" | "off";
+}
+
+export interface EffectHandleInfo {
+  readonly part: string;
+  readonly mark: string;
+  /** The circuit numbers it takes on a panel. */
+  readonly positions?: readonly number[];
+  /** "Circuit 3", "Main", "Switch a". */
+  readonly name: string;
+  /** What the circuit is for, as its description says. */
+  readonly note?: string;
+  /** The use that works it, for \`use.play\`. */
+  readonly use?: string;
+}
+
+export interface EffectPart {
+  readonly part: string;
+  readonly mark: string;
+}
+
+export interface EffectPartState extends EffectPart {
+  readonly running: boolean;
+  /** False without power. A part switched off at the wall still has its supply. */
+  readonly supplied: boolean;
+  /** What is off above it, by name. Empty while it runs. */
+  readonly because: readonly string[];
+}
+
+export interface EffectOutcome {
+  /** Parts that ended up different from how the model starts. */
+  readonly changed: readonly EffectPartState[];
+  /** Links the model leaves open, and what to add. */
+  readonly unstated: readonly string[];
 }
 export interface StraightSlider {
   format: "mutiny.straight-slider.v1";

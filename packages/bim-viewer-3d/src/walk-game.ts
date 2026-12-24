@@ -168,6 +168,11 @@ export class WalkGameRun {
     this.host.stand({ x, y, z }, yaw);
   }
 
+  /** The elements the game names. */
+  names(): Iterable<string> {
+    return Object.values(this.game.bindings.parts ?? {}).filter((id) => id !== null);
+  }
+
   /** Why the walker can't use a part now, in the game's words. Null when they can. */
   refusal(partId: string, interactionId: string): string | null {
     return this.role === null ? null : this.play?.refusal(this.role, partId, interactionId) ?? null;

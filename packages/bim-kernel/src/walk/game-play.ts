@@ -1,8 +1,8 @@
+import { EffectRun } from "../effects/run";
+import { effectLinksOf } from "../effects/uses";
 import { PartPlay, type PlayablePart, type UseEvent } from "../part-model/play";
 import type { RunPoint } from "../routing/types";
-import { elementsOfKind } from "../store";
 import type { BimElement } from "../types";
-import { usableKinds, usablesOf } from "../use/usable";
 import { stopShort, WALK_REACH_MM, WalkAisles } from "./aisles";
 import { crossedArea, inArea, WalkAreaIndex, type WalkArea } from "./areas";
 import { bindWalkGame, type BoundWalkGame } from "./bind";
@@ -484,12 +484,12 @@ export class WalkGamePlay {
    * the walk moves things but plays no role, and what already stood there
    * when they used it didn't change, so it sets nothing off again.
    */
-  heard({ element, use, value, state, cause, still }: UseEvent, roleId: string | null = null): void {
+  heard({ element, use, value, state, cause, still, without }: UseEvent, roleId: string | null = null): void {
     const now = state !== undefined ? { kind: "state", state } : this.parts.readingOf(element, use) !== null ? { kind: "reading", value } : null;
     const press = this.pressing?.element === element && this.pressing.use === use ? this.pressing : { element, use };
     if (now && !still) for (const part of this.names.get(element) ?? []) this.happen({ ...now, part, interaction: use }, this.elapsed, press);
     const role = cause === "used" && roleId !== null ? this.roles.get(roleId) : undefined;
-    if (role && !role.npc && this.playing()) this.useCounts(role, press, state ?? null, this.elapsed);
+    if (role && !role.npc && this.playing()) this.useCounts(role, press, state ?? null, this.elapsed, without === undefined);
     this.settle();
   }
 
@@ -772,12 +772,12 @@ export class WalkGamePlay {
     this.count(WALK_SCORE, (this.counters.get(WALK_SCORE) ?? 0) - spec.points, event, at);
   }
 
-  /** Someone used a part by hand. For a person, that does one objective, the first in the list. */
-  private useCounts(role: Role, press: Press, state: string | null, at: number): void {
+  /** Someone used a part by hand. For a person, that does one objective, the first in the list, unless it didn't work. */
+  private useCounts(role: Role, press: Press, state: string | null, at: number, worked = true): void {
     const { element: partId, use: interactionId } = press;
     const names = this.names.get(partId) ?? [];
     for (const part of names) this.happen({ kind: "used", role: role.id, part, interaction: interactionId, ...(state !== null ? { state } : {}) }, at, press);
-    if (role.npc) return;
+    if (role.npc || !worked) return;
     const i = [...role.open].sort((a, b) => a - b).find((n) => {
       const spec = this.tasks[n]?.spec;
       return spec && isKnownObjective(spec) && spec.kind === "use" && spec.interaction === interactionId && names.includes(spec.part) && (spec.state === undefined || spec.state === state);
@@ -1096,29 +1096,32 @@ export interface WalkGameSimulationOptions {
  * The whole game played without a viewer, on the model's real parts: how long
  * it takes, how far each role walks, how long it waits, what the rules did,
  * and which objective never came about. Parts move as `PartPlay` moves them
- * on a walk, so a door that can't open is found here first. Nobody is stopped
+ * on a walk, with the model's own links between them, so a door that can't
+ * open or has no power is found here first. Nobody is stopped
  * by a closed door: walls and doors bar the way only in a viewer.
  */
 export function simulateWalkGame(game: WalkGame, elements: Readonly<Record<string, BimElement>>, options: WalkGameSimulationOptions = {}): WalkGameSimulation {
   const maxSeconds = Math.min(options.maxSeconds ?? WALK_GAME_MAX_SECONDS, WALK_GAME_MAX_SECONDS);
-  // Asked once each, and only about what the game or a signal reaches.
+  const { uses: index, graph } = effectLinksOf(elements);
+  // Asked once each, and only about what the game, a signal or a link reaches.
   const found = new Map<string, PlayablePart | null>();
   const find = (id: string): PlayablePart | null => {
     const known = found.get(id);
     if (known !== undefined) return known;
     const el = elements[id];
     const type = el?.kind === "part" ? elements[el.typeId] : undefined;
-    const uses = usablesOf(elements, id);
+    const uses = index.usesOf(id);
     const part = el?.kind === "part" && type?.kind === "part_type" ? { definition: type.definition, values: el.values, uses } : uses.length > 0 ? { uses, values: {} } : null;
     found.set(id, part);
     return part;
   };
-  const ids = () => [...usableKinds()].flatMap((kind) => elementsOfKind(elements, kind as BimElement["kind"]).map((el) => el.id));
-  const parts = new PartPlay(find, ids, (event) => {
+  const parts = new PartPlay(find, () => index.ids(), (event) => {
     const state = event.state ?? parts.readingOf(event.element, event.use);
     if (!event.still && state !== null) keep({ atSeconds: play.secondsPlayed(), type: "state", partId: event.element, interaction: event.use, state: String(state) });
     play.heard(event);
   });
+  parts.connect(new EffectRun(graph));
+  for (const id of index.withTrigger("follow")) parts.started(id);
   const play: WalkGamePlay = new WalkGamePlay(game, bindWalkGame(game, elements), { parts, ...(options.people ? { acts: options.people } : {}) });
   const log: WalkGameLogEntry[] = [];
   const keep = (entry: WalkGameLogEntry) => {

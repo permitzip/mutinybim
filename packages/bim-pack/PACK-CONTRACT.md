@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.29.0
+# MutinyBIM pack contract, version 1.31.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -101,6 +101,7 @@ are gone: what they installed is a contribution read per model.
 | `kernel.outdoor_air_reader` | `OUTDOOR_AIR_READER_POINT` | `VentilationReader` | The last row in set order is in force (a model's pack overrides the first-party engine). |
 | `kernel.occupant_density_source` | `OCCUPANT_DENSITY_SOURCE_POINT` | `OccupantDensitySource` (`id`, `libraryId`, `row(useId)` → density and its citation or null, `minimum`, `exception`) | 1.24.0. The table a space-use library's occupant densities come from, and the clauses `occupancyOf` prints beside a count that departs from it. The last row for a library is in force. |
 | `kernel.usable_source` | `USABLE_SOURCE_POINT` | `UsableSourceRow` (`kinds`, `classes?`, `ofType?(type)`, `ofElement?(el, elements)` → `Usable[]`, `carries?(carrier, part, elements)`) | 1.27.0. What people can use in a walk: a door, a dial, an add-on's own kind. A usable has `states` to go round or a `level` to turn, how it is aimed at, and the `mover` that draws it. A part type's own `interactions` stand in place of any row. `ofElement` reads the records it depends on by id, and is asked again only when one of them changes. `carries` (1.27.1) says whether a placed part is put on this, so it goes along when this moves. |
+| `kernel.effect_source` | `EFFECT_SOURCE_POINT` | `EffectSourceRow` (`kinds`, `along?: "links"`, `read(record, elements)` → `EffectRead` or null, `readGroup?(group, records, elements)`) | 1.31.0. What is on or off in a model and what follows it, asked about one record at a time. An answer has `nodes` (each on or off, following others by `all`, `any` or `each`), `uses` (elements that work only while a node is on, as a `supply` or a `control`), `handles` (what a person turns on an element, by numbered position) and `unstated` (links the model leaves open, in words). `groups` puts a record in groups by name, and `readGroup` says what the records of one state together. Several answers may state one node: what each says it follows is taken together. Every record an answer looks up in `elements` is noted, so after an edit only the answers that read what changed are asked for again. A handle becomes one of the things people use on its element. A walk asks a little in each frame, nearest first. With `along: "links"` a row promises that what it says of a record hangs only on the links that lead to it, so what is near is known without asking about everything; without it, a walk asks the row about every record before it says anything. State only links the records give: an element no row names works as before. |
 | `viewer.walk_mover` | `WALK_MOVER_POINT` from `@permitzip/bim-viewer-3d/walk-mover-point` | `WalkMover` (`start?(job)` → `WalkMoverMotion`, `readout?(scene)` → `WalkReadout`) | **Version 2** since 1.28.0. Draws what a usable's `mover` names: where it stands now (`step`), and what a hand holds while it is used (`hold`, or `press` for a readout's keys). |
 | `kernel.pressure_target` | `PRESSURE_TARGET_POINT` | `PressureTargetRow` (`id`, `target`) | The last row in set order is in force. |
 | `kernel.drawn_source` | `DRAWN_SOURCE_POINT` | `DrawnSourceRow` (`id`, `check(elements, hostId, sourceId)` → true, false or null) | Whether the network drawn to a piped load comes from the source it names (`load-status-mismatch`). The first row that can tell answers; with none, a piped load is never a mismatch for that reason. |
@@ -1242,6 +1243,15 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
+- 1.31.0 (Dec 24 2026), additive: `kernel.effect_source` (`EFFECT_SOURCE_POINT`), so an add-on says
+  what its links turn on and off in a walk. An interaction or a usable may say `needsSupply` and
+  `turns`, and `run` and `follow` are triggers; a reader that doesn't know them keeps them.
+  `effectLinksOf(elements)` gives every add-on's links joined, and what people can use with them;
+  `EffectRun` follows what changes and never edits the model. The value `use.follows` makes one
+  element follow another without an add-on. The first-party rows read circuits, switch legs and
+  thermostats. `effectReads(row, elements)` gives what a row states, for an add-on's own tests.
+  A rule in a walk game may name any use by its id, up to 200 characters, so a breaker counts. A
+  `UseEvent` says in `without` what stopped a use a person tried.
 - 1.29.0 (Dec 24 2026), additive: `kernel.walk_word` (`WALK_WORD_POINT`) adds words to the rules of
   a walk game: something to wait for, something that must hold, or something to do. A model that
   uses one opens anywhere; without the add-on the rule stays quiet.
@@ -1268,6 +1278,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.31.0: what is on and off in a model, and what follows it.
 - 1.29.0: an add-on's own words for the rules of a walk game.
 - 1.28.0: what a hand holds while people walk.
 - 1.27.1: parts that go along when something else moves.
