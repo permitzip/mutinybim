@@ -18,7 +18,7 @@ const FADE_SECONDS = 0.5;
 export const MAX_WALK_MARKS = 24;
 
 interface Pin {
-  left: number;
+  readonly expiresAtMs: number;
   readonly at: THREE.Vector3;
   readonly root: THREE.Group;
   readonly spot: THREE.Sprite;
@@ -36,7 +36,7 @@ export class WalkMarks {
   private readonly pins = new Map<string, Pin>();
   private readonly seen = new THREE.Vector3();
 
-  constructor() {
+  constructor(private readonly now: () => number = () => performance.now()) {
     this.group.name = "Walk marks";
     this.group.visible = false;
   }
@@ -48,7 +48,7 @@ export class WalkMarks {
     if (oldest !== undefined && this.pins.size >= MAX_WALK_MARKS) this.remove(oldest);
     const label = mark.label.trim().slice(0, WALK_MARK_LABEL_CHARS);
     const pin: Pin = {
-      left: mark.seconds ?? WALK_MARK_SECONDS,
+      expiresAtMs: this.now() + (mark.seconds ?? WALK_MARK_SECONDS) * 1000,
       at: new THREE.Vector3(...kernelToScene(mark.at.x, mark.at.y, mark.at.z)),
       root: new THREE.Group(),
       spot: badge(color, drawSpot),
@@ -71,18 +71,20 @@ export class WalkMarks {
   }
 
   /** Advance one frame. True when something drawn changed. */
-  step(camera: THREE.PerspectiveCamera, dt: number): boolean {
+  step(camera: THREE.PerspectiveCamera): boolean {
     if (this.pins.size === 0) return false;
+    // Walk motion caps long frames and pauses in a hidden tab. A shared mark still expires while away.
+    const now = this.now();
     camera.updateMatrixWorld();
     const [sx = 1] = camera.projectionMatrix.elements;
     const sy = camera.projectionMatrix.elements[5] ?? 1;
     for (const [key, pin] of this.pins) {
-      pin.left -= dt;
-      if (pin.left <= 0) {
+      const left = (pin.expiresAtMs - now) / 1000;
+      if (left <= 0) {
         this.remove(key);
         continue;
       }
-      const opacity = Math.min(1, pin.left / FADE_SECONDS);
+      const opacity = Math.min(1, left / FADE_SECONDS);
       for (const sprite of [pin.spot, pin.arrow, pin.tag?.sprite]) if (sprite) sprite.material.opacity = opacity;
       // In the eye's own axes: right, up, and back.
       const p = this.seen.copy(pin.at).applyMatrix4(camera.matrixWorldInverse);

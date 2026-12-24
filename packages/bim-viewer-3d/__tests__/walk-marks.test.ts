@@ -23,7 +23,7 @@ it("sits at its spot in model millimetres while in view, the same size however f
   const marks = new WalkMarks(), camera = eye();
   marks.place("near", { at: { x: 0, y: 4000, z: 1650 }, label: "Avery" }, red);
   marks.place("far", { at: { x: 1000, y: 40_000, z: 1650 }, label: "Blake" }, red);
-  expect(marks.step(camera, 0.016)).toBe(true);
+  expect(marks.step(camera)).toBe(true);
   const near = parts(marks), far = parts(marks, 1);
   expect(near.spot.position.distanceTo(new THREE.Vector3(0, 1.65, -4))).toBeCloseTo(0);
   expect([near.spot.visible, near.arrow.visible, far.spot.visible]).toEqual([true, false, true]);
@@ -38,7 +38,7 @@ it.each([
 ])("points at a spot %s from a ring around the middle", (_, at, way) => {
   const marks = new WalkMarks(), camera = eye();
   marks.place("a", { at, label: "Avery" }, red);
-  marks.step(camera, 0.016);
+  marks.step(camera);
   const { spot, arrow } = parts(marks);
   expect([spot.visible, arrow.visible]).toEqual([false, true]);
   const { x, y } = arrow.position.clone().project(camera);
@@ -50,19 +50,23 @@ it.each([
 });
 
 it("is gone after its seconds, keeps one per person, can be taken down, and never fills the scene", () => {
-  const marks = new WalkMarks(), camera = eye();
+  let now = 0;
+  const marks = new WalkMarks(() => now), camera = eye();
   const at = { x: 0, y: 4000, z: 0 };
   const first = marks.place("a", { at, label: "Avery" }, red);
   marks.place("a", { at, label: "Avery", seconds: 1 }, red);
   first();
   expect(marks.group.children).toHaveLength(1);
-  marks.step(camera, 1.1);
+  now += 1100;
+  marks.step(camera);
   expect(marks.group.children).toHaveLength(0);
-  expect(marks.step(camera, 1)).toBe(false);
+  expect(marks.step(camera)).toBe(false);
   marks.place("b", { at, label: "Blake" }, red);
-  marks.step(camera, WALK_MARK_SECONDS - 0.1);
+  now += WALK_MARK_SECONDS * 1000 - 100;
+  marks.step(camera);
   expect(marks.group.children).toHaveLength(1);
-  marks.step(camera, 0.2);
+  now += 200;
+  marks.step(camera);
   expect(marks.group.children).toHaveLength(0);
   for (let i = 0; i < MAX_WALK_MARKS + 5; i++) marks.place(`rule-${i}`, { at, label: "" }, red);
   expect(marks.group.children).toHaveLength(MAX_WALK_MARKS);
@@ -70,10 +74,33 @@ it("is gone after its seconds, keeps one per person, can be taken down, and neve
   expect(marks.group.children).toHaveLength(0);
 });
 
+it("drops a stale point on the first frame back but keeps one just received", () => {
+  let now = 0;
+  const marks = new WalkMarks(() => now), camera = eye();
+  const mark = { at: { x: 0, y: 4000, z: 1650 }, label: "Avery" };
+  marks.place("first", mark, red);
+  marks.step(camera);
+  // No draw while the tab is hidden. A new point arrives just before the first frame back.
+  now = 7000;
+  marks.place("second", { ...mark, label: "Blake" }, red);
+  const fresh = marks.group.children[1];
+  now += 16;
+  expect(marks.step(camera)).toBe(true);
+  expect(marks.group.children).toHaveLength(1);
+  expect(marks.group.children[0]).toBe(fresh);
+  // A slow frame lands in the final half-second of the new mark.
+  now = 7000 + WALK_MARK_SECONDS * 1000 - 250;
+  marks.step(camera);
+  expect(parts(marks).spot.material.opacity).toBeCloseTo(0.5);
+  now += 250;
+  expect(marks.step(camera)).toBe(true);
+  expect(marks.group.children).toHaveLength(0);
+});
+
 it("can't be clicked", () => {
   const marks = new WalkMarks(), camera = eye();
   marks.place("a", { at: { x: 0, y: 4000, z: 1650 }, label: "Avery" }, red);
-  marks.step(camera, 0.016);
+  marks.step(camera);
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2(), camera);
   expect(ray.intersectObject(marks.group, true)).toHaveLength(0);

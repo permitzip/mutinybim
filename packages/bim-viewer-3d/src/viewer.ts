@@ -998,7 +998,7 @@ export class ModelViewer3D {
       if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
-      if (this.marks.step(this.perspective, delta)) this.renderDirty = true;
+      if (this.marks.step(this.perspective)) this.renderDirty = true;
     } else {
       this.stepWalk(delta);
       this.controls.update(delta);
@@ -4021,7 +4021,10 @@ export class ModelViewer3D {
     const now = performance.now();
     // As often as the server passes it on, so nobody points at something others don't see.
     if (!this.gameWalkOn || now - this.pointedAt < POINT_AGAIN_MS) return true;
-    const at = this.gameWalk.firstHit(this.perspective.getWorldDirection(new THREE.Vector3()), POINT_REACH_M)?.point;
+    const at = this.gameWalk.firstHit(this.perspective.getWorldDirection(new THREE.Vector3()), POINT_REACH_M, {
+      near: this.perspective.near,
+      planes: this.renderer.clippingPlanes,
+    })?.point;
     if (!at) return false;
     this.pointedAt = now;
     this.marks.place("you", { at: sceneToPoint(at), label: person.name }, walkerAccent(person.id));

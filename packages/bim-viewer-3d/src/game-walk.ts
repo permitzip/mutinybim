@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { DEFAULT_WALKER_BODY, walkerBody, type WalkerAbility, type WalkerBody, type WalkProfile } from "@permitzip/bim-kernel";
 import { ColliderSpatialIndex, interactionHit } from "./collider-index";
+import { firstKeptHit } from "./crop-box";
 import { isInstancedMesh } from "./scene-objects";
 import { clearAhead, findHold, findLedge, holds, type Climbable, type Climber, type Hold } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
@@ -630,7 +631,7 @@ export class GameWalkController {
   }
 
   /** The nearest surface this way from the eye, against the same visible geometry as movement. Looks at the stretches of building along the way, nearest first, never the whole of it. */
-  firstHit(direction: THREE.Vector3, distance: number): THREE.Intersection | undefined {
+  firstHit(direction: THREE.Vector3, distance: number, view?: { readonly near: number; readonly planes: readonly THREE.Plane[] }): THREE.Intersection | undefined {
     if (!this.camera || !this.getColliders || !distance) return;
     if (this.collidersDirty) {
       this.spatialIndex.rebuild(this.getColliders());
@@ -638,11 +639,13 @@ export class GameWalkController {
     }
     const ray = new THREE.Raycaster(this.camera.position, direction.clone().normalize());
     const middle = new THREE.Vector3();
-    for (let from = 0; from < distance; from = ray.far) {
+    // Pointing follows the visible view. A hand still meets a wall hidden by a section cut.
+    for (let from = view?.near ?? 0; from < distance; from = ray.far) {
       ray.near = from;
       ray.far = Math.min(distance, from + LOOK_STRETCH_M);
       ray.ray.at((from + ray.far) / 2, middle);
-      const [hit] = ray.intersectObjects(this.spatialIndex.query(middle.x, middle.z, (ray.far - from) / 2), false);
+      const hits = ray.intersectObjects(this.spatialIndex.query(middle.x, middle.z, (ray.far - from) / 2), false);
+      const hit = view?.planes.length ? firstKeptHit(hits, view.planes) : hits[0];
       if (hit) return interactionHit(hit);
     }
     return undefined;
