@@ -6,6 +6,7 @@ export {
   extractLinkedOpenings,
   extractLinkedSpaces,
   extractLinkedWalls,
+  matchesLinkedSource,
   snapToLinkedWallFace,
   linkedWallAtCut,
   linkedPlanFrame,
