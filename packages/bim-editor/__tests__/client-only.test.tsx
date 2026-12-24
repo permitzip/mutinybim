@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom'
-import { Component, useEffect, type ComponentType, type ReactNode } from 'react'
+import { Component, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast, Toaster } from 'sonner'
 import { clientOnly } from '../src/client-only'
@@ -127,6 +127,53 @@ describe('a panel whose code did not load for a passing reason', () => {
     expect(parts).toHaveBeenCalledTimes(2)
     expect(levels).toHaveBeenCalledTimes(1)
     expect(mounted).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['onCancel', 'onClose', 'onOpenChange'] as const)('loads again when a dialog is asked for again after the message was closed (%s)', async (closeProp) => {
+    const load = jest.fn(async (): Promise<ComponentType<Record<string, unknown>>> => () => <p>Print set ready</p>)
+    load.mockRejectedValueOnce(new Error('Network timeout')).mockRejectedValueOnce(new Error('Network timeout'))
+    const PrintSet = clientOnly(load)
+    // As DrawingSetRequests does: a new request reuses the dialog that is already mounted.
+    function Editor() {
+      const [request, setRequest] = useState<object | null>(null)
+      return <>
+        <button onClick={() => setRequest({ kind: 'print_set' })}>Print set</button>
+        {request && <PrintSet {...{ [closeProp]: () => setRequest(null) }} />}
+      </>
+    }
+    const { expectDraftKept } = openPanels(Editor)
+    const ask = () => fireEvent.click(screen.getByRole('button', { name: 'Print set' }))
+    ask()
+    for (const attempts of [1, 2]) {
+      const retry = await screen.findByRole('button', { name: 'Retry' })
+      expect(load).toHaveBeenCalledTimes(attempts)
+      fireEvent.click(screen.getByRole('button', { name: 'Close toast' }))
+      await waitFor(() => expect(retry).not.toBeInTheDocument())
+      // Closing the message alone fetches nothing.
+      expect(load).toHaveBeenCalledTimes(attempts)
+      expectDraftKept()
+      ask()
+    }
+    expect(await screen.findByText('Print set ready')).toBeVisible()
+    expect(load).toHaveBeenCalledTimes(3)
+    expectDraftKept()
+  })
+
+  it('takes the message away when the tool is closed, and loads it again when it is reopened', async () => {
+    const load = jest.fn(async () => ({ default: () => <p>Rooms</p> })).mockRejectedValueOnce(new Error('Network timeout'))
+    const Rooms = clientOnly(load)
+    function Rail() {
+      const [open, setOpen] = useState(true)
+      return <><button onClick={() => setOpen(!open)}>Toggle rooms</button>{open && <Rooms />}</>
+    }
+    openPanels(Rail)
+    const toggle = screen.getByRole('button', { name: 'Toggle rooms' })
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    fireEvent.click(toggle)
+    await waitFor(() => expect(retry).not.toBeInTheDocument())
+    fireEvent.click(toggle)
+    expect(await screen.findByText('Rooms')).toBeVisible()
+    expect(load).toHaveBeenCalledTimes(2)
   })
 
   it('never offers Retry for a chunk a deployment removed', async () => {

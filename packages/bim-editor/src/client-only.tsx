@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, createElement, lazy, useEffect, useSyncExternalStore, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
+import { Suspense, createElement, lazy, useEffect, useRef, useSyncExternalStore, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { isStaleChunkError } from './editor/contributions/chunk-error'
 
@@ -40,8 +40,11 @@ function MissingTool() {
 
 /** Parts whose code failed to load for another reason, each with how to load it afresh. */
 const failedParts = new Set<() => void>()
+/** Closes each tool that is open but did not load, as its own Close would. */
+const failedCloses = new Set<() => void>()
 /** Names each round's message, so a repeat failure shows a new one while the old one closes. */
 let retryRound = 0
+const messageId = () => `editor-tool-retry-${retryRound}`
 
 function retryFailedParts(): void {
   retryRound += 1
@@ -50,20 +53,41 @@ function retryFailedParts(): void {
   for (const retry of retries) retry()
 }
 
+// Closing the message closes the tools it was about. A host can keep a dialog mounted
+// from one request to the next, and asking again would then change nothing.
+function closeFailedTools(id: string): void {
+  if (id !== messageId()) return
+  retryRound += 1
+  for (const close of [...failedCloses]) close()
+}
+
+type Closable = { readonly onOpenChange?: (open: boolean) => void; readonly onClose?: () => void; readonly onCancel?: () => void }
+
 // Any other loading failure may pass, so offer one Retry for all of them. A part
 // can be a dialog or an overlay with no place of its own, hence a message. Each
 // failure gets its own component: React would keep a shared one mounted across a
 // failed retry, and the message would not come back.
 function failedTool() {
-  return function FailedTool() {
+  return function FailedTool(props: Closable) {
+    const latest = useRef(props)
+    useEffect(() => { latest.current = props })
     useEffect(() => {
+      const close = () => {
+        const { onOpenChange, onClose, onCancel } = latest.current
+        if (onOpenChange) onOpenChange(false)
+        else (onClose ?? onCancel)?.()
+      }
+      failedCloses.add(close)
+      const id = messageId()
       toast.warning('Some editor tools did not load', {
-        id: `editor-tool-retry-${retryRound}`,
+        id,
         description: 'The rest of the editor still works. Press Retry. If they still do not load, wait until all changes are saved, then reload this page.',
         duration: Infinity,
         closeButton: true,
         action: { label: 'Retry', onClick: retryFailedParts },
+        onDismiss: () => closeFailedTools(id),
       })
+      return () => { failedCloses.delete(close) }
     }, [])
     return null
   }
@@ -89,7 +113,13 @@ export function clientOnly<P extends object>(load: () => Promise<Loaded<P>>, opt
   }
   const subscribe = (listener: () => void) => {
     listeners.add(listener)
-    return () => { listeners.delete(listener) }
+    return () => {
+      listeners.delete(listener)
+      // Closed after it failed: opening it again loads it again.
+      if (listeners.size > 0 || !failedParts.delete(retry)) return
+      part = freshPart()
+      if (failedParts.size === 0) toast.dismiss(messageId())
+    }
   }
   const loading = options.loading ?? (() => null)
   function ClientOnly(props: P) {
