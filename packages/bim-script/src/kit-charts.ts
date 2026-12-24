@@ -11,6 +11,7 @@ import {
   type ChartDefinition,
   type ChartDrawing,
   type ChartMark,
+  type ChartNamed,
   type ChartReads,
   type ChartStyle,
   type ModelState,
@@ -21,7 +22,7 @@ import { scheduleReadIssue } from "./kit-documents";
 import { ScriptReadError } from "./slice";
 import { onWorking, sliceOf } from "./working";
 
-export type { ChartAggregate, ChartAxisDefinition, ChartMark, ChartStyle } from "@permitzip/bim-kernel";
+export type { ChartAggregate, ChartAxisDefinition, ChartMark, ChartNamed, ChartStyle } from "@permitzip/bim-kernel";
 
 /**
  * `charts`: graphs drawn from the model and kept in step with it. A chart
@@ -55,6 +56,8 @@ export interface ChartLayerSpec {
   /** `rows` joins points as the source lists them; `x` from left to right. */
   readonly order?: "x" | "rows";
   readonly label?: string;
+  /** Where its name prints: in the `legend` (the default), at its `end`, or `none` for a part that reads with another line. */
+  readonly named?: ChartNamed;
   readonly style?: ChartStyle;
 }
 

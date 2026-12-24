@@ -42,7 +42,7 @@ export const UNIT_AIR_STATES_SOURCE = defineChartSource({
       const state = ran.result.states.find((s) => s.point === point);
       return state ? [{ state, group: REQUIRED, label: state.label, tag: number(point) }] : [];
     });
-    const modes = (ran.result.dehumidification?.modes ?? []).flatMap((m) => (m.leaving ? [{ state: m.leaving, group: `Leaving the unit, ${m.label}`, label: m.label, tag: null }] : []));
+    const modes = (ran.result.dehumidification?.modes ?? []).flatMap((m) => (m.leaving ? [{ state: m.leaving, group: `Leaving the unit, ${m.label}`, label: `Leaving, ${m.label}`, tag: null }] : []));
     const rows = [...states, ...modes];
     const text = (id: string, label: string, of: (r: (typeof rows)[number]) => string | null): ChartColumn => ({ id, label, values: { type: "text", values: rows.map(of) } });
     const quantity = (id: string, label: string, kind: Kind, unitCode: UnitCode, of: (s: SelectionState) => number): ChartColumn => ({ id, label, values: { type: "quantity", kind, values: Float64Array.from(rows, (r) => toSI(of(r.state), unitCode)) } });

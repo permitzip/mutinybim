@@ -130,7 +130,7 @@ export const PSYCHROMETRIC_CHART_SPACE = defineChartSpace({
       },
       grid,
       region: [{ x: kelvin(COLDEST_C), y: 0 }, ...saturation, { x: kelvin(HOTTEST_C), y: WETTEST }, { x: kelvin(HOTTEST_C), y: 0 }],
-      notes: [wetBulbLines ? `${at}. Dashed: wet bulb, ${imperial ? "°F" : "°C"}` : at],
+      notes: [wetBulbLines ? `${at}. Thin dashed lines: wet bulb, ${imperial ? "°F" : "°C"}` : at],
       reads: { ids: [SITE_ID] },
       place: (channels) => {
         const { dry_bulb: dryBulb, humidity_ratio: given, wet_bulb: wet, relative_humidity: rh, dew_point: dew } = channels;

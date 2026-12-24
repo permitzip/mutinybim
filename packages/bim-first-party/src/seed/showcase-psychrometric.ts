@@ -23,11 +23,10 @@ export function showcasePsychrometric(): readonly Command[] {
         sources: [{ id: "unit", source: "mech.unit_air_states", params: { unit: UNIT_SCHEMATIC_UNIT } }],
         axes: { x: { unit: "degF", min: 40, max: 110 }, y: { unit: "gr/lb", min: 0, max: 160 } },
         layers: [
-          { id: "process", source: "unit", mark: "line", fields: { dry_bulb: "dry_bulb", humidity_ratio: "humidity_ratio", series: "group" } },
-          { id: "states", source: "unit", mark: "scatter", fields: { dry_bulb: "dry_bulb", humidity_ratio: "humidity_ratio", label: "point" } },
+          { id: "process", source: "unit", mark: "line", fields: { dry_bulb: "dry_bulb", humidity_ratio: "humidity_ratio", series: "group" }, named: "none" },
+          { id: "states", source: "unit", mark: "scatter", fields: { dry_bulb: "dry_bulb", humidity_ratio: "humidity_ratio", label: "point" }, named: "none" },
         ],
         references: [LIMIT],
-        legend: "none",
       } },
     },
     {

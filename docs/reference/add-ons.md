@@ -119,6 +119,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Built-in part types | 44 |
 | Calculations | 22 |
 | Catalog record types | 2 |
+| Chart coordinate spaces | 1 |
+| Chart data sources | 1 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
 | Commands | 10 |

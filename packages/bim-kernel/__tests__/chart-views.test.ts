@@ -34,6 +34,7 @@ import {
 } from "../src";
 import { roundStep } from "../src/charts/axis";
 import { drawChart } from "../src/charts/layout";
+import { seriesInks } from "../src/charts/style";
 import { toDocumentRecord } from "../src/commands/views";
 import { contribute, definePack, PackSet, withPackSet } from "../src/packs";
 import type { ScheduleDefinitionV2 } from "../src/schedules/definition";
@@ -290,6 +291,92 @@ describe("the order of levels", () => {
   });
 });
 
+describe("a point's name", () => {
+  it("never covers another point", () => {
+    const at = { x: 0, y: 0 };
+    const near = chart({ sources: [table([{ id: "x", label: "X" }, { id: "y", label: "Y" }, { id: "n", label: "N" }], [[1, 5, "A LONG NAME, ONE"], [1.6, 5.1, "A LONG NAME, TWO"], [2.2, 4.9, "A LONG NAME, THREE"], [5, 9, "FAR"], [0, 0, "ORIGIN"]])], layers: [{ mark: "scatter", fields: { x: "x", y: "y", label: "n" } }] });
+    const list = drawChart(evaluateChart(emptyModel(), near), at, { x: 200, y: 130 });
+    const box = (points: readonly { x: number; y: number }[]) => ({ x0: Math.min(...points.map((p) => p.x)), x1: Math.max(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)), y1: Math.max(...points.map((p) => p.y)) });
+    const fills = list.flatMap((p) => (p.kind === "fill" ? [{ grey: p.grey, points: p.points }] : []));
+    const dots = fills.filter((f) => f.points.length === 12).map((f) => box(f.points)).map((b) => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }));
+    const grounds = fills.filter((f) => f.grey === 1 && f.points.length === 4).map((f) => box(f.points));
+    expect(dots).toHaveLength(5);
+    expect(grounds.length).toBeGreaterThanOrEqual(4);
+    expect(dots.filter((d) => grounds.some((g) => d.x > g.x0 && d.x < g.x1 && d.y > g.y0 && d.y < g.y1))).toEqual([]);
+  });
+});
+
+describe("a typed column whose unit several kinds share", () => {
+  it("goes on one axis with a column that says its kind, and stands for a channel that asks for it", () => {
+    const set = PackSet.create([definePack({ id: "acme", version: "1.0.0", kernel: "^1.0.0", name: "Acme" }, [contribute(CHART_SOURCE_POINT, [defineChartSource({
+      id: "acme.shares", label: "Shares", params: z.strictObject({}),
+      read: () => ({ rowCount: 2, columns: [{ id: "n", label: "N", values: { type: "quantity", kind: "dimensionless", values: Float64Array.of(1, 2) } }, { id: "share", label: "Share", values: { type: "quantity", kind: "ratio", values: Float64Array.of(0.4, 0.5) } }], status: { kind: "live" }, reads: {} }),
+    })])])]);
+    const def = chart({
+      sources: [{ id: "t", source: "acme.shares", params: {} }, { ...table([{ id: "n", label: "N" }, { id: "goal", label: "Goal", unit: "%" }], [[1, 45], [2, 60]]), id: "typed" }],
+      layers: [{ mark: "line", fields: { x: "n", y: "share" } }, { mark: "line", source: "typed", fields: { x: "n", y: "goal" } }],
+      references: [{ id: "r", axis: "y", at: { source: "typed", field: "goal", aggregate: "max" } }],
+    });
+    const d = withPackSet(set, () => drawn(def));
+    expect(d.series.map((s) => s.points.map((p) => p?.y))).toEqual([[0.4, 0.5], [0.45, 0.6]]);
+    expect(d.references[0]?.at).toBeCloseTo(0.6, 9);
+  });
+});
+
+describe("telling lines apart", () => {
+  const at = { x: 0, y: 0 };
+  const size = { x: 220, y: 140 };
+  const prims = (def: ChartDefinition) => drawChart(evaluateChart(emptyModel(), def), at, size);
+  const source = table([{ id: "x", label: "X" }, { id: "a", label: "A" }, { id: "b", label: "B" }, { id: "c", label: "C" }], [[0, 40, 50, 80], [1, 62, 55, 70], [2, 45, 52, 66], [3, 70, 64, 40]]);
+  const line = (y: string, more: object = {}) => ({ mark: "line", fields: { x: "x", y }, label: `Line ${y}`, ...more });
+  /** What a legend entry looks like, by its text: every mark on its row to its left, moved to start at zero. */
+  const swatch = (list: readonly Primitive[], text: string) => {
+    const word = list.find((p) => p.kind === "text" && p.text === text);
+    if (word?.kind !== "text") throw new Error(`No ${text}`);
+    const [x0, y] = [word.at.x - 9.5, word.at.y - 1.2];
+    const near = (p: { x: number; y: number }) => p.x >= x0 - 0.1 && p.x <= x0 + 8.1 && Math.abs(p.y - y) < 1.5;
+    const move = (p: { x: number; y: number }) => [Math.round((p.x - x0) * 10), Math.round((p.y - y) * 10)];
+    return JSON.stringify(list.flatMap((p) => (p.kind === "line" && near(p.a) && near(p.b) ? [move(p.a), move(p.b)] : p.kind === "fill" && p.points.every(near) ? [p.points.map(move)] : [])));
+  };
+
+  it("never gives two legend entries one look, whatever dash was asked for", () => {
+    const list = prims(chart({ sources: [source], layers: [line("a", { style: { dash: "dashed" } }), line("b", { style: { dash: "dashed" } }), line("c")] }));
+    const looks = ["Line a", "Line b", "Line c"].map((t) => swatch(list, t));
+    expect(new Set(looks).size).toBe(3);
+    // One the legend doesn't list keeps the dash it was given, plain.
+    const extension = seriesInks([{ mark: "line", style: { dash: "dashed" } }, { mark: "line", style: { dash: "dashed" }, named: "none" }]);
+    expect(extension[1]).toEqual(extension[0]);
+    // Left to the chart, the third line isn't given a dash someone chose.
+    const auto = prims(chart({ sources: [source], layers: [line("a"), line("b", { style: { dash: "solid" } })] }));
+    expect(swatch(auto, "Line a")).not.toBe(swatch(auto, "Line b"));
+  });
+
+  it("names a line at its end, or leaves an extension out of the legend", () => {
+    const list = prims(chart({ sources: [source], layers: [line("a"), line("b", { named: "end" }), line("c", { named: "none" })] }));
+    expect(texts(list).filter((t) => t.startsWith("Line"))).toEqual(expect.arrayContaining(["Line a", "Line b"]));
+    expect(texts(list)).not.toContain("Line c");
+    const of = (text: string) => list.flatMap((p) => (p.kind === "text" && p.text === text ? [p.at] : []))[0] ?? { x: 0, y: 0 };
+    // The legend is under the plot; the named line's own words are up beside it, on the right.
+    expect(of("Line b").y).toBeLessThan(of("Line a").y - 20);
+    expect(of("Line b").x).toBeGreaterThan(110);
+    expect(why(chart({ sources: [source], layers: [{ mark: "bar", fields: { x: "x", y: "a" }, named: "end" }] }))).toMatch(/the legend names its bars/);
+  });
+
+  it("prints a reference line's name where no line runs, over everything", () => {
+    const list = prims(chart({ sources: [source], layers: [line("a"), line("b"), line("c")], references: [{ id: "r", axis: "y", at: { value: 60 }, label: "LIMIT 60" }] }));
+    const index = list.findIndex((p) => p.kind === "text" && p.text === "LIMIT 60");
+    const ground = list[index - 1];
+    if (ground?.kind !== "fill") throw new Error("No ground under the name");
+    const [x0, x1] = [Math.min(...ground.points.map((p) => p.x)), Math.max(...ground.points.map((p) => p.x))];
+    const [y0, y1] = [Math.min(...ground.points.map((p) => p.y)), Math.max(...ground.points.map((p) => p.y))];
+    const through = list.filter((p) => p.kind === "line" && p.tone !== "halftone" && Array.from({ length: 21 }, (_, i) => i / 20).some((t) => {
+      const [x, y] = [p.a.x + (p.b.x - p.a.x) * t, p.a.y + (p.b.y - p.a.y) * t];
+      return x > x0 && x < x1 && y > y0 && y < y1;
+    }));
+    expect(through).toEqual([]);
+  });
+});
+
 describe("a logarithmic axis", () => {
   const source = table([{ id: "x", label: "X" }, { id: "y", label: "Y" }, { id: "low", label: "LOW" }], [[1, 3, 1], [2, 700, -4], [3, 40, 2]]);
   const log = (more: Partial<ChartDefinition>, mark = "line", fields: Record<string, string> = { x: "x", y: "y" }) => chart({ sources: [source], axes: { y: { scale: "log", min: 1 } }, ...more, layers: [{ mark, fields }] });
@@ -465,11 +552,13 @@ describe("sources and axes from an add-on, with no kernel edit", () => {
       [{ id: "flow", label: "Flow", kind: "flow_air" }, { id: "pressure", label: "Pressure", kind: "pressure" }],
       [{ id: "flow", label: "Flow", kind: "flow_air" }, { id: "head", label: "Head", kind: "length" }],
     ],
+    guides: [{ id: "system", label: "System curve", kind: "pressure" }],
     lineOrder: "rows",
     frame: (_ctx, { flow }) => ({
       axes: { x: { label: "Flow", kind: "flow_air", min: 0, max: flow }, y: { label: "Static pressure", kind: "pressure", min: 0, max: 500, side: "right" } },
       grid: [{ points: [0, 0.5, 1].map((t) => ({ x: flow * t, y: 500 * t * t })), dash: "dashed", label: "System" }],
       notes: ["Air at sea level"],
+      guide: (id, value) => (id === "system" && value > 0 ? [0, 0.5, 1].map((t) => ({ x: flow * t, y: value * t * t })) : null),
       place: ({ flow: x = 0, pressure, head = 0 }) => (x < 0 ? null : { x, y: pressure ?? head * 11.8 }),
     }),
   });
@@ -500,6 +589,20 @@ describe("sources and axes from an add-on, with no kernel edit", () => {
       expect(d.series[0]?.points).toEqual([{ x: 0.5, y: 400 }, { x: 1, y: 300 }, null]);
       expect(d.notes).toEqual(["Air at sea level", "1 point is off the chart"]);
       expect(evaluateChart(emptyModel(), def).reads).toEqual({ ids: ["run-A"] });
+    });
+  });
+
+  it("runs a reference along a curve the add-on offers", () => {
+    withPackSet(set, () => {
+      const along = (axis: string, value: number) => chart({ ...def, references: [{ id: "r", axis, at: { value, unit: "in_wc" }, label: "SYSTEM AT 1.5 IN" }] });
+      const d = drawn(along("system", 1.5));
+      expect(d.references[0]).toMatchObject({ axis: "system", unit: "in_wc" });
+      expect(d.references[0]?.path?.map((p) => Math.round(p.y))).toEqual([0, 93, 374]);
+      expect(texts(drawChart(evaluateChart(emptyModel(), along("system", 1.5)), { x: 0, y: 0 }, { x: 200, y: 130 }))).toContain("SYSTEM AT 1.5 IN");
+      expect(why(along("efficiency", 1.5))).toMatch(/follows "efficiency". This chart has x, y, system/);
+      expect(why(along("system", -1))).toMatch(/no system curve line at that value/);
+      const plain = { sources: [table([{ id: "a", label: "A" }], [[1], [2]])], layers: [{ mark: "line", fields: { x: "a", y: "a" } }] };
+      expect(why(chart({ ...plain, references: [{ id: "r", axis: "system", at: { value: 1 } }] }))).toMatch(/This chart has x, y$/);
     });
   });
 

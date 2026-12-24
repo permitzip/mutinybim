@@ -1,7 +1,7 @@
 import { hatchPolygonPrimitives } from "../annotation/survey-primitives";
 import type { Pen, Primitive } from "../drawing/sheet";
 import type { Vec2 } from "../types";
-import type { ChartDash, ChartStyle, ChartSymbol } from "./definition";
+import type { ChartDash, ChartMark, ChartNamed, ChartStyle, ChartSymbol } from "./definition";
 
 /**
  * Inks that stay apart in black and white: lines by dash then by symbol, fills
@@ -37,15 +37,9 @@ export interface LineInk {
 
 const colorOf = (style: ChartStyle | undefined) => (style?.color ? { color: style.color } : {});
 
-/** The `index`th line of a chart. */
-export function lineInk(index: number, style: ChartStyle | undefined): LineInk {
-  const round = Math.floor(index / DASH_ORDER.length);
-  return {
-    pen: style?.pen ?? "medium",
-    dash: DASH_MM[style?.dash ?? DASH_ORDER[index % DASH_ORDER.length] ?? "solid"],
-    symbol: style?.symbol ?? (round === 0 ? null : (SYMBOL_ORDER[(round - 1) % SYMBOL_ORDER.length] ?? null)),
-    ...colorOf(style),
-  };
+/** One line in the ink a style asks for. */
+export function lineInk(style: ChartStyle | undefined): LineInk {
+  return { pen: style?.pen ?? "medium", dash: DASH_MM[style?.dash ?? "solid"], symbol: style?.symbol ?? null, ...colorOf(style) };
 }
 
 export interface PointInk {
@@ -54,18 +48,60 @@ export interface PointInk {
   readonly color?: string;
 }
 
-export function pointInk(index: number, style: ChartStyle | undefined): PointInk {
-  return { symbol: style?.symbol ?? SYMBOL_ORDER[index % SYMBOL_ORDER.length] ?? "circle", solid: Math.floor(index / SYMBOL_ORDER.length) % 2 === 0, ...colorOf(style) };
-}
-
 export interface AreaInk extends FillInk {
   readonly pen: Pen;
   readonly color?: string;
 }
 
-export function areaInk(index: number, style: ChartStyle | undefined): AreaInk {
-  const base = style?.grey === undefined ? (FILL_ORDER[index % FILL_ORDER.length] ?? { grey: 0.86 }) : { grey: style.grey };
-  return { ...base, pen: style?.pen ?? "medium", ...colorOf(style) };
+export type SeriesInk = { readonly kind: "line"; readonly ink: LineInk } | { readonly kind: "point"; readonly ink: PointInk } | { readonly kind: "fill"; readonly ink: AreaInk };
+
+interface Styled {
+  readonly mark: ChartMark;
+  readonly style?: ChartStyle;
+  readonly named?: ChartNamed;
+}
+
+const LINE_LOOKS = [null, ...SYMBOL_ORDER].flatMap((symbol) => DASH_ORDER.map((dash) => ({ dash, symbol })));
+const POINT_LOOKS = [true, false].flatMap((solid) => SYMBOL_ORDER.map((symbol) => ({ symbol, solid })));
+const chosen = (style: ChartStyle | undefined) => style?.dash !== undefined || style?.symbol !== undefined || style?.grey !== undefined;
+const greyOnly = (grey: number): FillInk => ({ grey });
+
+/**
+ * An ink for each series that no other series of its kind has, in black and
+ * white. What a person set is kept, and those series choose first; the rest of
+ * the look is filled in from what is left. Two in the legend that a person set
+ * to the same dash get different symbols; one named at its own end, or not at
+ * all, keeps just what was set. Two set the same in full stay alike.
+ */
+export function seriesInks(series: readonly Styled[]): readonly SeriesInk[] {
+  const out: SeriesInk[] = [];
+  const taken = new Set<string>();
+  const pick = <T extends object>(kind: string, asSet: boolean, looks: readonly T[], fits: (look: T) => boolean): T | undefined => {
+    const own = looks.filter(fits);
+    const look = (asSet ? undefined : own.find((l) => !taken.has(kind + JSON.stringify(l)))) ?? own[0];
+    if (look) taken.add(kind + JSON.stringify(look));
+    return look;
+  };
+  const inkOf = ({ mark, style, named }: Styled): SeriesInk => {
+    const asSet = chosen(style) && named !== undefined && named !== "legend";
+    if (mark === "line" || mark === "step") {
+      const look = pick("line", asSet, LINE_LOOKS, (l) => (style?.dash === undefined || l.dash === style.dash) && (style?.symbol === undefined || l.symbol === style.symbol));
+      return { kind: "line", ink: lineInk({ ...style, dash: look?.dash ?? "solid", ...(look?.symbol ? { symbol: look.symbol } : {}) }) };
+    }
+    if (mark === "scatter") {
+      const look = pick("point", asSet, POINT_LOOKS, (l) => style?.symbol === undefined || l.symbol === style.symbol);
+      return { kind: "point", ink: { symbol: look?.symbol ?? "circle", solid: look?.solid ?? true, ...colorOf(style) } };
+    }
+    const grey = style?.grey;
+    const look = pick("fill", asSet, grey === undefined ? FILL_ORDER : [greyOnly(grey)], () => true);
+    return { kind: "fill", ink: { ...(look ?? greyOnly(0.86)), pen: style?.pen ?? "medium", ...colorOf(style) } };
+  };
+  for (const first of [true, false]) {
+    series.forEach((s, i) => {
+      if (chosen(s.style) === first) out[i] = inkOf(s);
+    });
+  }
+  return out;
 }
 
 /** A closed shape in an area's ink: paper, hatch, outline. */

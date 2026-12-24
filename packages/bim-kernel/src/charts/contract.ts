@@ -21,6 +21,8 @@ export interface ChartColumn {
   readonly values: ColumnValues;
   /** Unit it reads in when the model's profile has none for its kind. */
   readonly unit?: UnitCode;
+  /** The kind was read off `unit`, which other kinds share ("%" is a ratio, a slope or a plain number), so the column may stand for any of them. */
+  readonly kindFromUnit?: boolean;
   readonly precision?: Precision;
   /**
    * A text column whose values have an order of their own, low to high (levels
