@@ -1,3 +1,4 @@
+import { Budget } from "../budget";
 import { MEETING_MAX_PEOPLE, type MeetingAct, type MeetingEvent, type MeetingKey, type MeetingOver, type MeetingPerson, type MeetingServerMessage } from "./protocol";
 
 /** Who a connection is, decided by the server: its sign-in, or a guest it let in. Never by the browser. */
@@ -43,21 +44,6 @@ interface Live {
   readonly removed: Set<string>;
   /** Held here and by the people in, and written nowhere. */
   voiceKey: MeetingKey | null;
-}
-
-/** Tokens that refill with time. Nothing runs between messages. */
-class Budget {
-  private left: number;
-  constructor(private readonly most: number, private readonly perSecond: number, private at: number) {
-    this.left = most;
-  }
-  take(now: number, cost = 1): boolean {
-    this.left = Math.min(this.most, this.left + (Math.max(0, now - this.at) / 1000) * this.perSecond);
-    this.at = now;
-    if (cost > this.left) return false;
-    this.left -= cost;
-    return true;
-  }
 }
 
 /** Joining a full meeting sends about 110 notes and 90 KB, so each limit holds two full rounds. */
@@ -170,8 +156,8 @@ export class MeetingRoom {
     this.tell(id, this.state(live, id, actor));
     for (const to of live.people.keys()) {
       if (to === id) continue;
+      this.tell(to, { kind: "person", person: wire(person), ...(before ? { was: before.id } : {}) });
       if (before) this.tell(to, { kind: "gone", id: before.id });
-      this.tell(to, { kind: "person", person: wire(person) });
       if (live.host === id) this.tell(to, { kind: "host", id });
     }
     if (!before) this.port.announce(this.status());

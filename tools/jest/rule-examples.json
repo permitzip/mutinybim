@@ -9,6 +9,9 @@
   "packages/bim-first-party/__tests__/showcase-post-on-beam-s508.test.ts": [
     "struct.column_on_beam"
   ],
+  "packages/bim-lint/__tests__/annotation-leader-unresolved.test.ts": [
+    "annotation-leader-unresolved"
+  ],
   "packages/bim-lint/__tests__/annotation-lost-anchor.test.ts": [
     "annotation-lost-anchor"
   ],
