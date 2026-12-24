@@ -96,7 +96,8 @@ const layerSchema = z
 const referenceSchema = z
   .object({
     id: localId,
-    axis: z.enum(["x", "y"]),
+    /** `x`, `y`, or one of the space's own guides (`relative_humidity`). */
+    axis: key,
     /** A value, or one read from a source. */
     at: z.union([z.object({ value: num, unit: z.string().min(1).max(40).optional() }).strict(), z.object({ source: localId, field: key, aggregate: z.enum(CHART_AGGREGATES) }).strict()]),
     label: words(120).optional(),

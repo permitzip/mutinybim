@@ -171,6 +171,8 @@ export interface ChartFrame {
   readonly region?: readonly Vec2[];
   /** Conditions the frame rests on, printed under the chart ("Sea level assumed: the site has no elevation"). */
   readonly notes?: readonly string[];
+  /** The curve of one of the space's `guides` at a value (SI), in axis values. Null: there is no such curve here. */
+  readonly guide?: (id: string, value: number) => readonly Vec2[] | null;
   /** What of the model the frame itself read (the site). */
   readonly reads?: ChartReads;
   /** Axis values (SI) for one row's channels (SI). Null: these values are impossible here. Absent: `x` and `y` as they are. */
@@ -188,6 +190,12 @@ export interface ChartSpace {
    * relative humidity, humidity ratio or enthalpy.
    */
   readonly positions: readonly (readonly ChartChannel[])[];
+  /**
+   * Curves a reference line can follow besides the two axes: relative humidity
+   * on a psychrometric chart, efficiency on a pump's. `frame` draws them with
+   * `guide`.
+   */
+  readonly guides?: readonly (ChartChannel & { readonly kind: Kind })[];
   /** What a line follows when its layer doesn't say. Absent: `x`. */
   readonly lineOrder?: "x" | "rows";
   readonly frame: (ctx: ChartSpaceContext, options: unknown) => ChartFrame | ChartRefusal;

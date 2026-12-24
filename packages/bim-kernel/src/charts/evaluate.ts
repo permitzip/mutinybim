@@ -39,8 +39,12 @@ export interface ChartSeriesDrawn {
 }
 
 export interface ChartReferenceDrawn {
-  readonly axis: "x" | "y";
+  /** `x`, `y`, or one of the space's guides. */
+  readonly axis: string;
   readonly at: number;
+  /** A guide's own curve in axis values, and the unit `at` reads in. */
+  readonly path?: readonly Vec2[];
+  readonly unit?: UnitCode;
   readonly label?: string;
   readonly style?: ChartStyle;
 }
@@ -361,6 +365,14 @@ function stack(list: readonly RawSeries[]): void {
   }
 }
 
+const XY_GUIDES: NonNullable<ChartSpace["guides"]> = [];
+
+/** What a reference runs along: an axis, or one of the space's guides. */
+function axisOf(r: ChartReference, guides: NonNullable<ChartSpace["guides"]>): string {
+  if (r.axis === "x" || r.axis === "y" || guides.some((g) => g.id === r.axis)) return r.axis;
+  return refuse(`${referenceName(r)} follows "${r.axis}". This chart has ${["x", "y", ...guides.map((g) => g.id)].join(", ")}`);
+}
+
 function referenceValue(r: ChartReference, kindOfAxis: Kind, sources: ReadonlyMap<string, ChartRows>): number {
   if ("value" in r.at) return setValue(r.axis, kindOfAxis, r.at.value, r.at.unit);
   const { source, field, aggregate } = r.at;
@@ -458,7 +470,7 @@ function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources:
     s.points.splice(0, s.points.length, ...kept);
   }
 
-  const references = (def.references ?? []).map((r) => ({ axis: r.axis, at: referenceValue(r, r.axis === "x" ? x.kind : y.kind, sources), ...(r.label ? { label: r.label } : {}), ...(r.style ? { style: r.style } : {}) }));
+  const references = (def.references ?? []).map((r) => ({ axis: axisOf(r, XY_GUIDES), at: referenceValue(r, r.axis === "x" ? x.kind : y.kind, sources), ...(r.label ? { label: r.label } : {}), ...(r.style ? { style: r.style } : {}) }));
   for (const r of references) if (!positive(r.axis === "x" ? xDef : yDef, r.at)) refuse(`${referenceName(r)} is at zero or below, and the ${r.axis} axis is logarithmic, which has no such place. Move the line above zero, or make the axis linear`);
   const baseExtent: Extent = { min: Infinity, max: -Infinity };
   const valueExtent: Extent = fromZero ? { min: 0, max: 0 } : { min: Infinity, max: -Infinity };
@@ -536,6 +548,10 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
   const size = def.size ?? CHART_SIZE_MM.default;
   const x = fixedAxis("x", frame.axes.x, def.axes?.x, model, size.x);
   const y = fixedAxis("y", frame.axes.y, def.axes?.y, model, size.y);
+  // Compared as fractions of the plot, so a point on the edge counts whatever the axes' units.
+  const share = (p: Vec2): Vec2 => ({ x: (p.x - x.min) / (x.max - x.min), y: (p.y - y.min) / (y.max - y.min) });
+  const region = frame.region?.map(share);
+  const inRegion = region && ((p: Vec2) => pointInPolygon(share(p), region, 1e-6));
   const place = frame.place ?? (({ x: px, y: py }: Readonly<Record<string, number>>) => (px === undefined || py === undefined ? null : { x: px, y: py }));
   const series: ChartSeriesDrawn[] = [];
   for (const l of layers) {
@@ -562,7 +578,7 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
         const p = whole ? place(channels) : null;
         if (p) last = p.x;
         if (whole && !p) off.impossible++;
-        if (p && (p.x < x.min || p.x > x.max || p.y < y.min || p.y > y.max || (frame.region && !pointInPolygon(p, frame.region, 0)))) {
+        if (p && (p.x < x.min || p.x > x.max || p.y < y.min || p.y > y.max || (inRegion && !inRegion(p)))) {
           off.offChart++;
           points.push({ x: last, point: null });
         } else points.push({ x: last, point: p ? { ...p, ...extra(l, row) } : null });
@@ -572,11 +588,23 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
     }
   }
   seriesLimit(series);
-  const references = (def.references ?? []).map((r) => ({ axis: r.axis, at: referenceValue(r, frame.axes[r.axis].kind, sources), ...(r.label ? { label: r.label } : {}), ...(r.style ? { style: r.style } : {}) }));
-  for (const r of references) {
-    const axis = r.axis === "x" ? x : y;
-    if (r.at < axis.min || r.at > axis.max) notes.push(`${referenceName(r)} is off the chart`);
-  }
+  const guides = space.guides ?? [];
+  const inPlot = (p: Vec2) => p.x >= x.min && p.x <= x.max && p.y >= y.min && p.y <= y.max;
+  const references = (def.references ?? []).map((r): ChartReferenceDrawn => {
+    const id = axisOf(r, guides);
+    const rest = { ...(r.label ? { label: r.label } : {}), ...(r.style ? { style: r.style } : {}) };
+    if (id === "x" || id === "y") {
+      const at = referenceValue(r, frame.axes[id].kind, sources);
+      const axis = id === "x" ? x : y;
+      if (at < axis.min || at > axis.max) notes.push(`${referenceName(r)} is off the chart`);
+      return { axis: id, at, ...rest };
+    }
+    const guide = guides.find((g) => g.id === id) ?? refuse(`${referenceName(r)} follows "${id}", which ${space.label.toLowerCase()} doesn't have`);
+    const at = referenceValue(r, guide.kind, sources);
+    const path = frame.guide?.(id, at) ?? refuse(`${referenceName(r)}: there is no ${guide.label.toLowerCase()} line at that value`);
+    if (!path.some(inPlot)) notes.push(`${referenceName(r)} is off the chart`);
+    return { axis: id, at, path, unit: ("value" in r.at ? axisUnit(guide.label, guide.kind, r.at.unit) : undefined) ?? displayUnit(guide.kind, displayProfileOf(model)), ...rest };
+  });
   return { x, y: { ...y, ...(frame.axes.y.side ? { side: frame.axes.y.side } : {}) }, series, references, barsLieDown: false, barSlots: 0, noValue: [] };
 }
 

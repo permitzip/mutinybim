@@ -1,6 +1,7 @@
 import { clipPolygonToConvex } from "../drawing/polygon-clip";
 import type { Primitive } from "../drawing/sheet";
 import { estimateTextWidthMm, fitTextToWidth, wrapTextToWidth } from "../drawing/table-blocks";
+import { segmentSpansInOutline } from "../geometry";
 import { clipSegment } from "../reference";
 import type { Vec2 } from "../types";
 import { axisPosition, type ChartTick } from "./axis";
@@ -239,10 +240,16 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   const xShown = spaced(c.x.ticks, sx, (t) => (upright ? TICK : wide(t.label, TICK)));
   const yShown = spaced(c.y.ticks, syOf, () => TICK);
   const taken: Box[] = [];
-  if (!c.grid.length || c.x.scale !== "category") {
-    for (const t of c.x.scale === "category" ? [] : c.x.ticks) out.push({ kind: "line", a: { x: sx(t.at), y: y0 }, b: { x: sx(t.at), y: y1 }, pen: "thin", dash: [0.5, 1], tone: "halftone" });
-  }
-  for (const t of c.y.scale === "category" ? [] : c.y.ticks) out.push({ kind: "line", a: { x: x0, y: sy(t.at) }, b: { x: x1, y: sy(t.at) }, pen: "thin", dash: [0.5, 1], tone: "halftone" });
+  const region = c.region?.map(place);
+  const gridline = (a: Vec2, b: Vec2) => {
+    // Only over the part of the plot that means anything.
+    const [ux, uy] = [Math.sign(b.x - a.x), Math.sign(b.y - a.y)];
+    const at = (s: number): Vec2 => ({ x: a.x + ux * s, y: a.y + uy * s });
+    const spans = region ? segmentSpansInOutline(region, a, b) : [[0, Math.hypot(b.x - a.x, b.y - a.y)] as const];
+    for (const [from, to] of spans) out.push({ kind: "line", a: at(from), b: at(to), pen: "thin", dash: [0.5, 1], tone: "halftone" });
+  };
+  for (const t of c.x.scale === "category" ? [] : c.x.ticks) gridline({ x: sx(t.at), y: y0 }, { x: sx(t.at), y: y1 });
+  for (const t of c.y.scale === "category" ? [] : c.y.ticks) gridline({ x: x0, y: sy(t.at) }, { x: x1, y: sy(t.at) });
   for (const line of c.grid) {
     const path = line.points.map(place);
     clipped(path, { ...lineInk(0, { dash: line.dash ?? "solid", pen: line.pen ?? "thin" }), tone: "halftone" });
@@ -309,6 +316,13 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   }
 
   for (const r of c.references) {
+    if (r.path) {
+      const path = r.path.map(place);
+      clipped(path, lineInk(0, { pen: "wide", dash: "long_dash", ...r.style }));
+      const end = path.findLast((p) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1);
+      if (r.label && end) label(out, taken, r.label, end, lo, hi, TICK, true);
+      continue;
+    }
     const p = r.axis === "x" ? sx(r.at) : syOf(r.at);
     if (r.axis === "x" ? p < x0 - 0.01 || p > x1 + 0.01 : p < y0 - 0.01 || p > y1 + 0.01) continue;
     const path = r.axis === "x" ? [{ x: p, y: y1 }, { x: p, y: y0 }] : [{ x: x0, y: p }, { x: x1, y: p }];
