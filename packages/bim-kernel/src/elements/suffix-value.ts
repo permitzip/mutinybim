@@ -16,7 +16,7 @@ function bySuffix(values: Values | undefined, suffixes: readonly string[]): unkn
 /**
  * The first of `keys` stated on an element or its type, else the first value
  * whose key ends in one of `suffixes` (an add-on's own name for it, such as
- * `architecture.shgc`): the element's own before its type's.
+ * `<namespace>.shgc`): the element's own before its type's.
  */
 export function readFirstValue(elements: Elements, el: BimElement, keys: readonly string[], suffixes: readonly string[] = []): unknown {
   for (const key of keys) {
