@@ -1510,7 +1510,7 @@ describe("createShowcaseDemoModel", () => {
         const svg = sceneToSvg(scene);
         for (const mark of ["TRUCK-1", "RACK-1", "RACK-6", "LOAD-1", "DECK-1", "LADDER-1"]) expect(svg).toContain(mark);
         const type = model.elements["showcase-drive-truck-type"];
-        expect(type?.kind === "part_type" ? driveOf(type.definition)?.controls?.map((c) => c.param) : null).toEqual(["lift", "tilt"]);
+        expect(type?.kind === "part_type" ? driveOf(type.definition) : null).toMatchObject({ controls: [{ param: "lift" }, { param: "tilt" }], steered: "steer", grips: { left: { body: "steering" }, right: { body: "steering" } } });
       } else if (sh.number === "G-446") {
         // The yard, in 3D and in plan. The lift's driver stands on its deck and holds its controls, and its wheels turn and steer.
         const svg = sceneToSvg(scene);

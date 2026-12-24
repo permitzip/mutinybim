@@ -8,9 +8,10 @@
  */
 import { join } from "node:path";
 import { showcaseVehicleType } from "@permitzip/bim-first-party/seed";
-import { driveControls, driveFollowers, driveOf, driveSeat, partDrawnMeshes, partPoser, partTypeDefinitionSchema, partTypeIssues, playInteractions, type ParamValue, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
+import { asElementId, driveControls, driveFollowers, driveOf, driveSeat, elementsOfKind, partDrawnMeshes, partPoser, partTypeDefinitionSchema, partTypeIssues, playInteractions, type ModelState, type ParamValue, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
+import forklift from "../examples/drivable-forklift";
 import example from "../examples/site-vehicles";
-import { madeBy, modelOf, must, plain, record, writeRecording } from "./support/record-part";
+import { commandsOf, madeBy, modelMadeBy, modelOf, must, plain, record, writeRecording } from "./support/record-part";
 
 const RECORDING = join(__dirname, "../../bim-first-party/src/seed/showcase-site-vehicles.recorded.ts");
 const NAMES = ["lift", "mezzanine", "button", "dock"] as const;
@@ -107,6 +108,16 @@ it.each(MOVING)("the %s holds together and stays on the floor through all its tr
     const apart = carriers.filter(({ child, by }) => !by.some((id) => touch(must(boxes.get(id), id), must(boxes.get(child), child)))).map(({ child }) => child);
     expect([values, apart]).toEqual([values, []]);
   }
+}, 60_000);
+
+it.each([["site vehicles", example, 16_000], ["forklift", forklift, 26_000]] as const)("the %s example starts at the origin, and lands clear of the floors already there", async (_, script, wide) => {
+  const there = await modelMadeBy(script);
+  const floor = must(elementsOfKind(there.elements, "slab")[0], "floor");
+  expect([Math.min(...floor.outline.map(({ x }) => x)), Math.max(...floor.outline.map(({ x }) => x))]).toEqual([0, wide]);
+  // One far off to the north is not in its way.
+  const far = { ...floor, id: asElementId("far"), outline: floor.outline.map(({ x, y }) => ({ x: x + 500_000, y: y + 100_000 })) };
+  const westmost = async (model?: ModelState) => Math.min(...(await commandsOf(script, model)).flatMap((command) => (command.type === "place_part" ? [command.position.x] : [])));
+  expect(await westmost({ ...there, elements: { ...there.elements, far } }) - await westmost()).toBe(wide + 5000);
 }, 60_000);
 
 it("carries the driver up with the platform, standing on its deck", () => {
