@@ -92,7 +92,7 @@ describe("Showcase A-1109: openings through a pitched roof", () => {
     expect(closed).toMatchObject({ skylightM2: 0, hatchM2: 0, countedAsRoof: [] });
     expect(drawn.coolingW).toBeGreaterThan(closed.coolingW + 300);
     const note = m.elements["note-a1109-roof-openings"];
-    expect(JSON.stringify(note)).toContain("SK-1's type states an SHGC");
+    expect(JSON.stringify(note)).toMatch(/peak cooling goes from [\d,]+ Btu\/h uncut to [\d,]+ Btu\/h/);
   });
 
   it("fills each slope as one piece in the sections, with no seam where another opening divides the body", () => {

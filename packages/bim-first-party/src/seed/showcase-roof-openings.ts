@@ -160,9 +160,8 @@ export function roofOpeningsEnergy(model: ModelState) {
 function energyWords(model: ModelState, run: SeedRunner): string {
   const drawn = roofOpeningsEnergy(roofOpeningsRoom(model, run));
   const closed = roofOpeningsEnergy(roofOpeningsRoom(model, run, true));
-  const sf = (m2: number) => `${convert(m2, "m2", "ft2").toFixed(1)} SF`;
   const btuh = (w: number) => `${(Math.round(convert(w, "W", "Btu/h") / 10) * 10).toLocaleString("en-US")} Btu/h`;
-  return `4. Energy model: SK-1's type states an SHGC, so it is ${sf(drawn.skylightM2)} of glass along the slopes. RH-1's states only a U-value, so it is ${sf(drawn.hatchM2)} of opaque hatch. The ducts state neither, so their openings count as roof. In a trial room under this roof (not in this model) the skylight and hatch take peak cooling from ${btuh(closed.coolingW)} to ${btuh(drawn.coolingW)}.`;
+  return `4. Energy model: the skylight counts as glass, the hatch as opaque and the duct openings as roof. For a trial room under this roof, not in this model, peak cooling goes from ${btuh(closed.coolingW)} uncut to ${btuh(drawn.coolingW)}.`;
 }
 
 /** A-1109's group, plan, two sections, 3D view, roof area schedule, sheet and note. Run after `showcaseRoofOpenings`. */
@@ -180,7 +179,7 @@ export function showcaseRoofOpeningsSheet(model: ModelState, run: SeedRunner, id
       crop: { min: at(-3, -7), max: at(W + 3, D + 3) }, props: { level: "Roof", discipline: "architecture", scale: 96, showLineCodes: false, groupDisplay: show },
     },
     section(ROOF_OPENINGS_VIEWS.ducts, "Section through the ducts", ROOF_OPENINGS.rect.x),
-    section(ROOF_OPENINGS_VIEWS.ridge, "Section through the skylight at the ridge", ROOF_OPENINGS.skylight.x + 1.5),
+    section(ROOF_OPENINGS_VIEWS.ridge, "Section at the ridge skylight", ROOF_OPENINGS.skylight.x + 1.5),
     {
       type: "create_3d_view", viewId: ROOF_OPENINGS_VIEWS.body, name: "Roof openings from the south-west", lookFrom: "south_west", projection: "orthographic", showCropBox: false,
       cropBox: { center: { ...at(W / 2, D / 2), z: mm(26) }, halfSize: { x: mm(W / 2 + 2), y: mm(D / 2 + 2), z: mm(7) }, rotationDeg: 0 },
@@ -208,9 +207,9 @@ export function showcaseRoofOpeningsSheet(model: ModelState, run: SeedRunner, id
         { runs: [{ text: "READ IT ON THE SHEET", bold: true }] },
         { runs: [{ text: "1. Plan: four openings. The ridge line stops at the skylight and carries on past it." }] },
         { runs: [{ text: "2. Sections: each duct and curb comes up through its opening with 1 in clear, so the clash check has no finding for it." }] },
-        { runs: [{ text: "3. Schedule: the roof's plan and surface areas are less its openings. Its type, R-1, gives it its 10 in thickness." }] },
+        { runs: [{ text: "3. Schedule: areas less the openings. The roof's type, R-1, gives the 10 in thickness." }] },
         { runs: [{ text: energyWords(model, run) }] },
-        { runs: [{ text: "Run it: building.roofOpening(ctx, { roof, center, width, depth }) cuts a roof already drawn. In the editor: Architecture, Roof opening. building.roofType makes a type and building.setType changes a roof to it: the openings stay. The roof-opening example runs all three; skylight-energy reads the openings back from the energy model." }] },
+        { runs: [{ text: "Script: building.roofOpening. Editor: Architecture, Roof opening. Examples: roof-opening, skylight-energy." }] },
       ],
     },
   ];
