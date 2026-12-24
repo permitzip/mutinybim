@@ -5,7 +5,7 @@
  * discipline visibility and picking.
  */
 import * as THREE from "three";
-import { isInstancedMesh, isLineSegments, isMesh } from "./scene-objects";
+import { holdStill, isInstancedMesh, isLineSegments, isMesh } from "./scene-objects";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { HighlightLook } from "./adaptive-ink";
@@ -38,7 +38,7 @@ import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-under
 import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-heatmap";
 import { SceneLightingController, SCENE_LIGHTING_PRESETS, type SceneLightEmitter, type SceneLightingPreset } from "./scene-lighting";
 import { buildPbrMaterial } from "./pbr-textures";
-import { bandedHorizontalResolver, GameWalkController, type BandedHorizontalOptions } from "./game-walk";
+import { gameWalkConfig, GameWalkController } from "./game-walk";
 import { renderBackendFactory, type RenderBackend, type RenderBackendProgress } from "./render-backend";
 import type { RenderStyleDef } from "./render-style-point";
 import type { VisualAssetDecoderConfig, VisualAssetManager } from "./visual-assets";
@@ -50,7 +50,7 @@ import { kernelToScene, MM, sceneToKernel, type Mat4Rows, type Vec3Tuple } from 
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
-import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
@@ -79,10 +79,11 @@ import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { WalkPlay } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
-import type { WalkCourse } from "@permitzip/bim-kernel";
-import { WalkUse, walkTargets, type ResolveWalkDoor } from "./walk-use";
-import { WalkDoor } from "./walk-door";
-import { fitsOpening, type DoorOpening } from "./walk-fittings";
+import { UsableIndex, type Usable, type UseEvent, type WalkCourse, type WalkProfile } from "@permitzip/bim-kernel";
+import { WalkUse, walkTargets } from "./walk-use";
+import { walkMover } from "./walk-movers";
+import type { WalkMoverMotion } from "./walk-mover-point";
+import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
 import { WalkCourseRun } from "./walk-course";
 import { WalkTogether, type Walker, type WalkPose } from "./walk-together";
 import { walkKeyOf } from "./walk-keys";
@@ -228,6 +229,8 @@ const INSTANCE_THRESHOLD = 4000;
 /** Marker size as a fraction of the view's height (sizeAttenuation off). */
 const MARKER_SCREEN_SIZE = 0.028;
 const MARKER_PICK_SLACK_M = 0.5;
+/** A crop that starts at a floor keeps that floor: it is tested this far above. */
+const CROP_FLOOR_M = 0.1;
 
 /** A device symbol: a filled circle with two short bars (the plan mark for a receptacle or box). */
 function markerTexture(fill: string, outline: string): THREE.CanvasTexture {
@@ -459,8 +462,10 @@ export class ModelViewer3D {
   private gameWalkOn = false;
   private together: WalkTogether | null = null;
   private walkUse?: WalkUse;
+  /** What people can use in the model drawn now, kept across edits. */
+  private readonly usables = new UsableIndex();
+  private readonly useListeners = new Set<(event: UseEvent) => void>();
   private readonly walkDoorColliders = new THREE.Group();
-  private resolveWalkDoor?: ResolveWalkDoor;
   private courseRun: WalkCourseRun | null = null;
 
   private pendingTeleport: { readonly eye: THREE.Vector3; readonly target: THREE.Vector3 } | null = null;
@@ -474,6 +479,19 @@ export class ModelViewer3D {
       const part = elements?.[id];
       const type = part?.kind === "part" ? elements?.[part.typeId] : undefined;
       return part?.kind === "part" && type?.kind === "part_type" ? { part, definition: type.definition } : null;
+    },
+    usesOf: (id) => this.usablesNow().usesOf(id),
+    usableIds: () => this.usablesNow().ids(),
+    move: (id, values) => { this.walkUse?.move(id, values); },
+    near: (id, mm) => this.walkUse?.near(id, mm),
+    used: (event) => { for (const listener of this.useListeners) listener(event); },
+    bounds: (id) => {
+      const box = new THREE.Box3();
+      for (const { center: [x, y, z], size } of this.solidsById.get(id) ?? []) {
+        const plan = Math.hypot(size[0], size[2]) / 2;
+        box.union(new THREE.Box3(new THREE.Vector3(x - plan, y - size[1] / 2, z - plan), new THREE.Vector3(x + plan, y + size[1] / 2, z + plan)));
+      }
+      return box.isEmpty() || this.lastAuthored?.view.elements[id]?.kind === "part" ? null : box;
     },
     partIds: () => (this.lastAuthored ? elementsOfKind(this.lastAuthored.view.elements, "part").map((part) => part.id) : []),
     partIdOf: (hit) => {
@@ -498,6 +516,18 @@ export class ModelViewer3D {
       this.invalidateShadows();
     },
   });
+  /** Avatars drawn from the model's own part types (walk-avatars.ts). Session only: wearing one places nothing. */
+  private readonly avatars = new WalkAvatars({
+    definition: (id) => {
+      const type = this.lastAuthored?.view.elements[id];
+      return type?.kind === "part_type" ? type.definition : null;
+    },
+    types: () => (this.lastAuthored ? elementsOfKind(this.lastAuthored.view.elements, "part_type").map((type) => [type.id, type.definition] as const) : []),
+    meshes: (definition) => (this.lastAuthored ? partTypeMeshes(definition, this.lastAuthored.view.modelId) : []),
+    material: ({ group, materialId }) => this.material(group, undefined, materialId),
+  });
+  /** The open view sets the height people see from, so an avatar doesn't. */
+  private walkEyesSet = false;
   private paused = false;
   private contextLost = false;
   private readonly onContextLostHandler: (e: Event) => void;
@@ -797,8 +827,10 @@ export class ModelViewer3D {
     groundShadow.name = "architectural-ground-shadow";
     this.groundShadowPlane = groundShadow;
     this.scene.add(groundShadow);
+    // The scene and the model's drawings stay where they are put, so a frame doesn't work out thousands of places again.
+    this.scene.matrixAutoUpdate = this.nativeRoot.matrixAutoUpdate = false;
     this.visualAssetRoot.name = "visual-asset-root";
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
@@ -941,7 +973,8 @@ export class ModelViewer3D {
     if (this.gameWalkOn) {
       if (this.gameWalk.step(delta)) this.renderDirty = true;
       if (this.walkPlay.step(delta, this.gameWalk, this.perspective)) this.renderDirty = true;
-      this.walkUse?.step(delta);
+      if (this.walkUse?.step(delta)) this.renderDirty = true;
+      if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
     } else {
@@ -954,8 +987,8 @@ export class ModelViewer3D {
       Math.abs(cam.quaternion.dot(this.lastRenderedCamQuat)) < 0.9999995 ||
       cam.zoom !== this.lastRenderedZoom;
     const realisticFrame = this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle;
-    // A realistic view gets better with every frame, walking never rests, and a new link is toned over several frames.
-    const changing = this.renderDirty || this.redrawAsked || camMoved || Boolean(realisticFrame) || this.gameWalkOn || this.referenceMaterialFrames > 0;
+    // A realistic view gets better with every frame, and a new link is toned over several frames. What moves in a walk said so above.
+    const changing = this.renderDirty || this.redrawAsked || camMoved || Boolean(realisticFrame) || this.referenceMaterialFrames > 0;
     this.redrawAsked = false;
     if (!this.pace.draws(changing)) return;
     if (camMoved) {
@@ -992,6 +1025,7 @@ export class ModelViewer3D {
     }
     // Only the interactive frame sees people. Still captures and exports share this scene.
     this.walkUse?.show(true);
+    if (this.gameWalkOn) this.avatars.group.visible = true;
     if (this.courseRun) this.courseRun.group.visible = true;
     if (this.together) this.together.group.visible = true;
     let handled = false;
@@ -1012,6 +1046,7 @@ export class ModelViewer3D {
       this.renderer.render(this.scene, cam);
     }
     this.walkUse?.show(false);
+    if (this.gameWalkOn) this.avatars.group.visible = false;
     if (this.courseRun) this.courseRun.group.visible = false;
     if (this.together) this.together.group.visible = false;
     if (this.cropOutline.object.visible) {
@@ -2843,7 +2878,7 @@ export class ModelViewer3D {
       const edges = shared && meshes ? meshes.outline(shared) : cleanEdgesGeometry(geometry, 30);
       mesh.add(new THREE.LineSegments(edges, this.palette.edge));
     }
-    this.nativeRoot.add(mesh);
+    this.nativeRoot.add(holdStill(mesh));
     const entry = { object: mesh, elementId: s.elementId, solids: [s] };
     this.nativeEntries.push(entry);
     this.indexNativeEntry(s.elementId, entry);
@@ -2904,7 +2939,7 @@ export class ModelViewer3D {
     mesh.receiveShadow = true;
     mesh.userData.group = b.group;
     if (outline) mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
-    this.nativeRoot.add(mesh);
+    this.nativeRoot.add(holdStill(mesh));
     const first = b.owners[0];
     if (first !== undefined) this.nativeEntries.push({ object: mesh, elementId: first, batch: b, solids: b.solids });
     for (const id of b.owners) this.batchedIds.add(id);
@@ -2955,7 +2990,7 @@ export class ModelViewer3D {
       mesh.computeBoundingSphere();
       const owners = list.map((s) => s.elementId);
       this.instanceLookup.set(mesh, owners);
-      this.nativeRoot.add(mesh);
+      this.nativeRoot.add(holdStill(mesh));
       const entry = { object: mesh, elementId: list[0]!.elementId, solids: list };
       this.nativeEntries.push(entry);
       list.forEach((solid, index) => {
@@ -3744,7 +3779,7 @@ export class ModelViewer3D {
    * the host's slider set it; it outlasts the walk itself.
    */
   setWalkSpeed(scale: number): void {
-    if (!Number.isFinite(scale)) return;
+    if (!Number.isFinite(scale) || (this.gameWalkOn && !this.gameWalk.can("changeSpeed"))) return;
     const next = THREE.MathUtils.clamp(scale, WALK_SPEED_SCALE_MIN, WALK_SPEED_SCALE_MAX);
     if (next === this.walk.speedScale) return;
     this.walk.speedScale = next;
@@ -3763,20 +3798,34 @@ export class ModelViewer3D {
     return () => this.walkSpeedListeners.delete(listener);
   }
 
-  startWalkUse(resolve: ResolveWalkDoor, report: (message: string) => void, actorId?: string) {
+  private usablesNow(): UsableIndex {
+    if (this.lastAuthored) this.usables.read(this.lastAuthored.view.elements);
+    return this.usables;
+  }
+
+  /** Hear what people use while walking: what it was, the state it is in now, and why. Returns an unsubscribe. */
+  onWalkUse(listener: (event: UseEvent) => void): () => void {
+    this.useListeners.add(listener);
+    return () => this.useListeners.delete(listener);
+  }
+
+  startWalkUse(report: (message: string) => void, actorId?: string) {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
-    this.resolveWalkDoor = resolve;
     const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, (t, at) => {
       const hit = this.gameWalk.reachHit(at);
       const id = hit && this.hitElementId(hit);
       return !hit || id === t.id || (!!id && !!t.owns?.(this.solidsById.get(id) ?? []));
     }, report, {
+      play: this.walkPlay.play,
       facing: () => this.walkPlay.current(),
-      use: () => this.walkPlay.use(this.gameWalk, this.perspective),
-      receive: (id, interactionId, state, eye) => this.walkPlay.receive(id, interactionId, state, eye),
+      use: (delta) => this.walkPlay.use(this.gameWalk, this.perspective, delta),
+      driving: () => this.walkPlay.driving(),
+      driven: (id) => this.walkPlay.drove(id),
+      receive: (id, interactionId, state, eye, reached) => this.walkPlay.receive(id, interactionId, state, eye, reached),
     }, actorId);
     this.walkUse = use;
+    use.hands.wear(this.avatars.hands());
     this.refreshWalkTargets();
     return () => {
       if (this.walkUse !== use) return;
@@ -3786,52 +3835,83 @@ export class ModelViewer3D {
   }
 
   private refreshWalkTargets() {
-    if (!this.lastAuthored || !this.walkUse || !this.resolveWalkDoor) return;
-    this.walkUse.setTargets(walkTargets(this.lastAuthored.view, this.solidsById, this.resolveWalkDoor,
-      id => this.nativeEntriesByElement.get(id)?.some(e => e.object.visible) ||
+    const view = this.lastAuthored?.view;
+    if (!view || !this.walkUse) return;
+    const usables = this.usablesNow();
+    this.walkUse.setTargets(walkTargets(usables.ids(), {
+      usesOf: (id) => usables.usesOf(id),
+      markOf: (id) => {
+        const el = view.elements[id];
+        return el && "mark" in el && typeof el.mark === "string" ? el.mark : "";
+      },
+      solids: (id) => this.solidsById.get(id),
+      shown: (id) => this.nativeEntriesByElement.get(id)?.some(e => e.object.visible) ||
         this.instanceSlotsByElement.get(id)?.some(e => e.object.visible) || false,
-      (id, spec, body, opening) => {
-        const restore = this.hidePartForPreview(id);
-        if (!restore.length) return null;
-        const door = new WalkDoor(this.scene, spec, body, s => this.material(s.group, s.tint, s.materialId),
-          this.takeFittings(id, opening, restore), { root: this.walkDoorColliders, id });
-        const indexed = this.gameWalk.colliderBuild();
-        const updateDoors = () => this.gameWalk.setDoorMovers(this.walkDoorColliders.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh));
-        updateDoors();
-        this.invalidateShadows();
-        return { door, restore: () => {
-          door.dispose();
-          updateDoors();
-          for (const show of restore) show();
-          // Indexed again while the door was open, so the closed leaf isn't in it.
-          if (this.gameWalk.colliderBuild() !== indexed) this.gameWalk.invalidateColliders();
-          this.invalidateShadows();
-        } };
-      }));
+      open: (id, use, solids) => this.takeOverDrawing(id, use, solids),
+    }));
   }
 
-  /** The frame and hardware other parts draw in a door's opening, hidden where they are and handed over to swing with it. */
-  private takeFittings(doorId: ElementId, opening: DoorOpening, restore: (() => void)[]): THREE.Mesh[] {
-    const { foot, width } = opening;
+  /** Hide an element's still drawing and have its mover draw it, until `restore`. */
+  private takeOverDrawing(id: ElementId, use: Usable, solids: readonly Solid[]): { door: WalkMoverMotion; restore: () => void } | null {
+    const mover = use.mover === undefined ? undefined : walkMover(use.mover);
+    const restore = mover?.start ? this.hidePartForPreview(id) : [];
+    if (!mover?.start || restore.length === 0) return null;
+    const giveBack = () => { for (const show of restore) show(); };
+    const material = (solid: Solid) => this.material(solid.group, solid.tint, solid.materialId);
+    let motion: WalkMoverMotion | null;
+    try {
+      motion = mover.start({
+        elementId: id, scene: this.scene, colliders: this.walkDoorColliders, how: use.how, solids, material,
+        meshes: () => solids.map((solid) => this.solidMesh(solid, material(solid))),
+        take: (near, fits) => this.takeDrawnNear(id, near, fits, restore),
+      });
+    } catch (err) {
+      giveBack();
+      throw err;
+    }
+    if (!motion) {
+      giveBack();
+      return null;
+    }
+    const door = motion;
+    // The collider index already skips what is hidden, so a door opens without reading the building again.
+    const indexed = this.gameWalk.colliderBuild();
+    const updateDoors = () => this.gameWalk.setDoorMovers(this.walkDoorColliders.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh));
+    updateDoors();
+    this.invalidateShadows();
+    return { door, restore: () => {
+      door.dispose();
+      updateDoors();
+      giveBack();
+      // Indexed again while the door was open, so the closed leaf isn't in it.
+      if (this.gameWalk.colliderBuild() !== indexed) this.gameWalk.invalidateColliders();
+      this.invalidateShadows();
+    } };
+  }
+
+  private solidMesh(solid: Solid, material: THREE.Material): THREE.Mesh {
+    const mesh = new THREE.Mesh(solidGeometry(solid), material);
+    ensureBoxUVs(mesh.geometry);
+    placeSolid(mesh, solid);
+    return mesh;
+  }
+
+  /** What other elements draw near a point that `fits` (a door's frame and hardware), hidden where it is and handed over to move. */
+  private takeDrawnNear(ownId: ElementId, near: { readonly x: number; readonly z: number; readonly reach: number }, fits: (solids: readonly Solid[]) => boolean, restore: (() => void)[]): THREE.Mesh[] {
     const ids = new Set<string>();
-    for (const target of this.gameWalk.collidersNear(foot.x, foot.z, width / 2 + 0.3)) {
+    for (const target of this.gameWalk.collidersNear(near.x, near.z, near.reach)) {
       const { object, instanceId } = colliderSource(target);
       const id: unknown = instanceId === undefined ? object.userData.elementId : isInstancedMesh(object) ? this.instanceLookup.get(object)?.[instanceId] : null;
-      if (typeof id === "string" && id !== doorId) ids.add(id);
+      if (typeof id === "string" && id !== ownId) ids.add(id);
     }
     const meshes: THREE.Mesh[] = [];
     for (const id of ids) {
       const solids = this.solidsById.get(id) ?? [];
-      if (!fitsOpening(opening, solids)) continue;
+      if (!fits(solids)) continue;
       const shown = this.hidePartForPreview(asElementId(id));
       if (shown.length === 0) continue;
       restore.push(...shown);
-      for (const solid of solids) {
-        const mesh = new THREE.Mesh(solidGeometry(solid), this.material(solid.group, solid.tint, solid.materialId));
-        ensureBoxUVs(mesh.geometry);
-        placeSolid(mesh, solid);
-        meshes.push(mesh);
-      }
+      for (const solid of solids) meshes.push(this.solidMesh(solid, this.material(solid.group, solid.tint, solid.materialId)));
     }
     return meshes;
   }
@@ -3840,7 +3920,7 @@ export class ModelViewer3D {
   startWalkCourse(course: WalkCourse, report: (reached: number) => void) {
     if (!this.gameWalkOn) return;
     this.courseRun?.dispose();
-    const run = new WalkCourseRun(this.scene, course, report);
+    const run = new WalkCourseRun(this.scene, course, report, this.avatars.wardrobe);
     this.courseRun = run;
     return () => {
       if (this.courseRun !== run) return;
@@ -3855,9 +3935,26 @@ export class ModelViewer3D {
     this.endSharedWalk();
     if (!this.gameWalkOn) return;
     const walk = new WalkTogether(this.scene, publish, count,
-      () => this.walkUse?.pending, (action, pose) => this.walkUse?.receive(action, pose));
+      () => this.walkUse?.pending, (action, pose) => this.walkUse?.receive(action, pose),
+      this.avatars.wardrobe, () => this.avatars.worn(),
+      () => this.walkUse?.states() ?? [], (states) => this.walkUse?.join(states));
     this.together = walk;
     return () => { if (this.together === walk) this.endSharedWalk(); };
+  }
+
+  /** The part types a person can wear while walking: the model's own and the built-in ones. */
+  avatarChoices(): AvatarChoice[] {
+    return this.avatars.wardrobe.choices();
+  }
+
+  /** Wear a part type (null: the default person) on this walk and the next. Others see it from the next moment; `preview` also stands it in front of the wearer for a few seconds, under this name. */
+  wearAvatar(typeId: string | null, preview?: string): void {
+    this.avatars.wear(typeId);
+    this.walkUse?.hands.wear(this.avatars.hands());
+    if (!this.gameWalkOn) return;
+    if (!this.walkEyesSet) this.avatars.fitEyes(this.gameWalk);
+    if (preview !== undefined) this.avatars.tryOn(this.gameWalk, preview);
+    this.renderDirty = true;
   }
 
   updateWalker(connection: string, person: Walker | null) {
@@ -3880,6 +3977,7 @@ export class ModelViewer3D {
     this.walkUse = undefined;
     this.courseRun?.dispose();
     this.courseRun = null;
+    this.avatars.stop();
     this.endSharedWalk();
     this.releaseGameWalkMode = null;
     this.walkPlay.stop();
@@ -3895,14 +3993,11 @@ export class ModelViewer3D {
   }
 
   /** Change the body used on the next walk. Omit the profile to restore the standing controller. */
-  setGameWalkProfile(profile?: BandedHorizontalOptions & { readonly eyeHeightM: number }): void {
-    const next = new GameWalkController(profile && {
-      eyeHeightM: profile.eyeHeightM,
-      maxStepUpM: profile.maxStepMm / 1000,
-      resolveHorizontal: bandedHorizontalResolver(profile),
-    });
+  setGameWalkProfile(profile?: WalkProfile): void {
+    const next = new GameWalkController(profile && gameWalkConfig(profile));
     this.setGameWalk(false);
     this.gameWalk = next;
+    this.walkEyesSet = profile?.eyeHeightMm !== undefined;
   }
 
   /**
@@ -3931,6 +4026,8 @@ export class ModelViewer3D {
       this.gameWalkOn = true;
       this.controls.enabled = false;
       this.gameWalk.setSpeedScale(this.walk.speedScale);
+      this.gameWalk.setClimbable((hit, ray) => this.walkPlay.climbable(hit, ray));
+      if (!this.walkEyesSet) this.avatars.fitEyes(this.gameWalk);
       this.gameWalk.start(
         this.perspective,
         this.renderer.domElement,
@@ -4014,8 +4111,16 @@ export class ModelViewer3D {
   isCameraAerial(): boolean {
     if (this.mode !== "3d") return true;
     if (this.projection === "orthographic") return true;
-    const box = this.authoredBox();
     const cam = this.perspective.position;
+    const planes = this.renderer.clippingPlanes;
+    const overFloor = () => {
+      const down = new THREE.Raycaster(cam, new THREE.Vector3(0, -1, 0), 0, 2.6);
+      return down.intersectObjects([this.nativeRoot, this.referenceRoot], true)
+        .some(({ object, point }) => shownInScene(object) && !object.userData.nonPickable && keptByPlanes(planes, point));
+    };
+    // How high a cropped view's lowest floor is says nothing about the building's, so look for the floor itself.
+    if (planes.length > 0) return !overFloor();
+    const box = this.authoredBox();
     if (box.isEmpty()) return cam.y > 4.2;
     const margin = 6;
     if (
@@ -4028,8 +4133,7 @@ export class ModelViewer3D {
     }
     if (cam.y - box.min.y <= 4.2) return false;
     // Higher up: an upper floor is still a floor to stand on.
-    const down = new THREE.Raycaster(cam, new THREE.Vector3(0, -1, 0), 0, 2.6);
-    return down.intersectObjects([this.nativeRoot, this.referenceRoot], true).every(({ object }) => !shownInScene(object) || object.userData.nonPickable);
+    return !overFloor();
   }
 
   /**
@@ -4045,9 +4149,12 @@ export class ModelViewer3D {
     const whole = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length();
     const zoomedIn = this.camera().position.distanceTo(target) < whole / 2;
     const elements = this.lastAuthored?.view.elements;
+    const planes = this.renderer.clippingPlanes;
+    const v = new THREE.Vector3();
     const start = elements && walkStart(elements, {
       place,
       shown: (id) => this.solidsById.has(id) && !this.hiddenElements.has(id),
+      ...(planes.length > 0 ? { drawnAt: ({ x, y }, floorMm) => keptByPlanes(planes, v.set(x * MM, floorMm * MM + CROP_FLOOR_M, -y * MM)) } : {}),
       ...(zoomedIn ? { near: { x: target.x / MM, y: -target.z / MM } } : {}),
     });
     if (start) {
@@ -5300,7 +5407,7 @@ export const READS: ReadonlySet<string> = new Set([
   "hitElementId", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",
+  "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",
