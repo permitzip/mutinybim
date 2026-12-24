@@ -18,7 +18,7 @@ installFirstPartyAddOns();
 const SENSOR = builtinPartType("builtin:occupancy-sensor-ceiling@1")!.definition;
 const { hosting: _says, ...SAYS_NOTHING } = SENSOR;
 const NAMED = { onlyRules: ["no-host"] };
-const WHY = "No ceilings in this model or its linked models to host terminals";
+const WHY = "No ceilings in this model or its linked models to check against";
 const NOT_RUN = [{ rule: "no-host", title: expect.stringContaining("made for a ceiling"), reason: WHY }];
 
 /** A ceiling sensor and a light whose type says nothing, in mid-air, with no ceiling anywhere. */

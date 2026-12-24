@@ -2982,6 +2982,8 @@ export type ConnectorDispositionStatus = "open_as_designed" | "capped" | "future
 export interface ConnectorDisposition { readonly status: ConnectorDispositionStatus; readonly reason?: string }
 /** A placed part's placement (parts.placement): insertion point, base height above its level, rotation. */
 export interface PartPlacementRead { readonly id: string; readonly typeId: string; readonly mark: string; readonly levelId: string; readonly levelElevation: Measure; readonly x: Measure; readonly y: Measure; readonly base: Measure; readonly baseElevation: Measure; readonly rotationDeg: number }
+/** What a part type mounts on (parts.hosting): from the saved type, the library's value today for a blank copy of a built-in, or what its category usually does. */
+export interface PartHostingRead { readonly mode: "free" | "wall_face" | "ceiling" | "floor" | null; readonly from: "type" | "library" | "category" | null; readonly saved: string | null }
 /** One connector of a placed part in model terms (parts.connectorAt): z is above the part's level, elevation above project zero. */
 export interface PartConnectorRead {
   readonly partId: string; readonly connectorId: string; readonly label: string; readonly domain: string; readonly systemKind: string; readonly levelId: string;

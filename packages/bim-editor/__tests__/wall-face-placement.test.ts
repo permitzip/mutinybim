@@ -233,4 +233,20 @@ describe("native wall opening snaps", () => {
     if (!far.ok || far.model.elements.p0?.kind !== "part") throw new Error("expected free move");
     expect(far.model.elements.p0.host).toBeUndefined();
   });
+
+  it("a person's drag puts an old wall box on the wall, as it does a new one", () => {
+    // Saved before the library said "wall_face", and its shape alone doesn't say so.
+    const box = builtinPartType("builtin:junction-box-4sq@1")!;
+    const { hosting: _said, ...old } = box.definition;
+    const drag = (typeId: string, partType: typeof box.definition) => dragWallFace(runCmds([
+      { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+      { type: "add_architecture", levelId: "L1", walls: [{ wallId: "w", start: { x: 0, y: 0 }, end: { x: 5000, y: 0 }, thicknessMm: 160, heightMm: 3000 }], openings: [], casework: [], rooms: [] },
+      { type: "place_part", partId: "p", typeId, partType, levelId: "L1", position: { x: 2000, y: 1500 }, offsetMm: 1200 },
+    ]), ["p"], { x: 0, y: -1390 });
+    expect(isWallFaceMountable(old)).toBe(false);
+    expect(drag(box.id, old)).toMatchObject({ host: { kind: "wall_face", elementId: "w" } });
+    expect(drag(box.id, old)).toEqual(drag(box.id, box.definition));
+    // A firm's own blank type is still left where it is dropped.
+    expect(drag("firm:box", old)).toBeNull();
+  });
 });

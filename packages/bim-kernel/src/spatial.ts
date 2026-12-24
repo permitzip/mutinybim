@@ -6,7 +6,7 @@ import { carryHostedIndex } from "./qto/hosted";
 import { planGapsOf } from "./hosting/voids";
 import { viewFloorMm } from "./levels";
 import { footprintOverOpening, inSlabOpening, slabTop, type FootprintOverOpening } from "./placement/slab-top";
-import { localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
+import { knownHostingMode, localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
 import { placeClearance, resolveClearances, resolvePositionEnvelopes, type ClearanceFace, type PlacedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
 import { mountPoint } from "./part-mount";
@@ -565,7 +565,8 @@ export function resolveMovedWallFacePart(
 
 /**
  * Discipline-neutral check for whether a part type mounts flush onto a wall
- * finish face (local +Y pointing into the room):
+ * finish face (local +Y pointing into the room), by its saved copy alone. Placing and
+ * dragging ask `snapsToWall`, which also reads what the library says today:
  * 1. Explicit `definition.hosting` (`"wall_face"` vs `"ceiling"`/`"floor"`/`"free"`).
  * 2. Explicit `typeValues.mounting` hint (`wall`/`counter` vs `ceiling`/`floor`).
  * 3. Geometric self-description: plan symbol anchored on `y = 0` extending strictly
@@ -573,7 +574,8 @@ export function resolveMovedWallFacePart(
  */
 export function isWallFaceMountable(definition: PartTypeDefinition | null | undefined): boolean {
   if (!definition) return false;
-  if (definition.hosting !== undefined) return definition.hosting === "wall_face";
+  const hosting = knownHostingMode(definition.hosting);
+  if (hosting) return hosting === "wall_face";
   const mounting = definition.typeValues?.mounting;
   if (typeof mounting === "string") {
     const m = mounting.toLowerCase();

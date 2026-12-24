@@ -1,6 +1,6 @@
 import { linkedSnapNear } from './linked-reference/linked-reference-store'
 import { DEFAULT_CUT_HEIGHT_MM, extractLinkedWalls, linkedWallAtCut, resolveReferenceDisplay, snapToLinkedWallFace,
-  type LinkedWallSegment, type ReferenceItem, type SheetReference, MODEL_FRAME, describedRecordWords, elementKindTable, elementsOfKind, fromWorkFrame, isWallFaceMountable, mountingPlaneUnder, wallFaceSearch, paperToModelPoint, toWorkFrame, viewModelLevel, type BimElement, type Command, type Level, type ModelState, type PartCategory, type PartHost, type PartInstance, type PartTypeDefinition, type ReferenceSnapCandidates, type Vec2, type ViewOnPaper, type WorkFrame, lengthText, type UnitSystem } from '@permitzip/bim-kernel'
+  type LinkedWallSegment, type ReferenceItem, type SheetReference, MODEL_FRAME, describedRecordWords, elementKindTable, elementsOfKind, fromWorkFrame, isWallFaceMountable, mountingPlaneUnder, snapsToWall, wallFaceSearch, paperToModelPoint, toWorkFrame, viewModelLevel, type BimElement, type Command, type Level, type ModelState, type PartCategory, type PartHost, type PartInstance, type PartTypeDefinition, type ReferenceSnapCandidates, type Vec2, type ViewOnPaper, type WorkFrame, lengthText, type UnitSystem } from '@permitzip/bim-kernel'
 import { DEFAULT_SNAP_GRID_MM, snapGridLabel, snapToIncrement } from './snap-grid'
 
 /**
@@ -155,7 +155,7 @@ export function dragWallFace(model: ModelState, ids: readonly string[], delta: V
   const part = ids.length === 1 && ids[0] ? model.elements[ids[0]] : null
   if (part?.kind !== 'part' || part.planned !== undefined || part.planeId) return null
   const type = model.elements[part.typeId]
-  if (type?.kind !== 'part_type' || !isWallFaceMountable(type.definition)) return null
+  if (type?.kind !== 'part_type' || !snapsToWall(type.id, type.definition)) return null
   const at = { x: part.position.x + delta.x, y: part.position.y + delta.y }
   const linked = linkedSnapNear(model, part.levelId, at, WALL_FACE_SNAP_MM, view && wallCutHeight(view))
   const hit = nearestPlacementFace(model, part.levelId, at, linked, view, backgrounds, part.offsetMm)

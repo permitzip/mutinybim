@@ -4245,6 +4245,13 @@ export default defineScript({
     topics: ["part placement", "base height", "offset above level", "height above level", "part elevation", "part position", "part rotation", "rotationDeg", "offsetMm", "where is the part"],
   },
   {
+    name: "parts.hosting",
+    summary: "Reads what a part type in the model mounts on: `mode` (`free`, `wall_face`, `ceiling`, `floor`, or null when nothing says), `from`, and `saved`, the type's own stored value. `from` is `type` (the saved type says so), `library` (the model's copy is blank, saved before the library said so, and the library says so today) or `category` (an air terminal goes in a ceiling unless its type says otherwise). A type a person or firm made keeps its blank. The no-host check, placing and dragging in the editor, and the lighting calculation read the same answer. A `saved` value this version doesn't know is kept as it is and reads as null. A type that isn't in the model is refused with words. To set it on your own type, pass `hosting` to `parts.part`.",
+    signature: "hosting(ctx: ScriptContext, typeId: string): PartHostingRead",
+    example: layout(`    for (const type of ctx.model.ofKind("part_type")) {\n      const { mode, from } = parts.hosting(ctx, type.id);\n      ctx.report(\`\${type.definition.familyName}, \${type.definition.typeName}\`, mode ? \`\${mode} (\${from})\` : "not stated");\n    }`, `{ kinds: ["part_type"] }`),
+    topics: ["hosting", "mounting", "ceiling mounted", "wall mounted", "recessed light", "no-host", "what does it mount on"],
+  },
+  {
     name: "parts.setConnectorDisposition",
     summary: "Marks one connector on a placed part as intentionally open (`open_as_designed`, `capped`, or `future`) with an optional reason. A rooftop unit's return marked `open_as_designed` takes its air from the rooms or the ceiling plenum, so the unit can have a coil load without return duct (example `plenum-return-coil-load`). Pass `null` to clear an instance disposition so `checks.openEnds` and `open-part-connector` check it again. A duct/pipe run end (`<segmentId>:end`) or a run segment/fitting id is refused in words: run ends take no disposition; cap them with `routes.capEnd` or `routes.trimExtend`, or connect them.",
     signature: "setConnectorDisposition(ctx: ScriptContext, partId: string, connectorId: string, disposition: ConnectorDisposition | null): void",
