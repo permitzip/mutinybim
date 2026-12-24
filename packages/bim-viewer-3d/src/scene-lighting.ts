@@ -985,7 +985,8 @@ export class SceneLightingController {
 
     // 3. Tone mapping exposure scaled cleanly by render quality
     const qBoost = options.renderQuality === "high" ? 0.05 : options.renderQuality === "draft" ? -0.04 : 0;
-    this.exposure = active.exposure + qBoost;
+    // Keep black at zero in high quality and prevent a negative exposure in draft.
+    this.exposure = active.exposure > 0 ? Math.max(0, active.exposure + qBoost) : 0;
     this.eyes.see(active.eyesOpen ?? 1, !this.walking);
     this.renderer.toneMappingExposure = this.exposure * this.eyes.open;
 
