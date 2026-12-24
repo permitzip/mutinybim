@@ -5,6 +5,7 @@ import type { UnitControlId } from "../unit-controls";
 import { COOLING_MODE_LABELS, DEHUMIDIFICATION_MODES, DEHUMIDIFICATION_SETPOINT_PARAM, type CoilFitStage } from "./cooling-capacity-table";
 import type { HvacDehumidificationSummary } from "./hvac-topology";
 import { HVAC_RATING_PARAMS, type Sourced } from "./hvac-product-data";
+import { cellWords } from "./cooling-table-cells";
 import { known } from "./known";
 import { economizerControlText, type EconomizerHighLimit } from "./unit-sections";
 
@@ -72,6 +73,7 @@ export function planDehumidification({ model }: Pick<UnitOperation, "model">, st
         ? `the part type publishes them only below stage ${top}, and EnergyPlus runs this coil at one stage`
         : undefined;
   const below = atTop.reduce((sum, f) => sum + f.pointsBelowZeroSensible, 0);
+  const mostHeat = atTop.reduce<CoilFitStage["mostHeatingLeftOut"]>((most, f) => ((f.mostHeatingLeftOut?.btuh ?? 0) > (most?.btuh ?? 0) ? f.mostHeatingLeftOut : most), undefined);
   return {
     warnings: missing ? [`${model.unitMark}: ${names} left out of the simulation because ${missing}.`] : [],
     plan: {
@@ -85,7 +87,7 @@ export function planDehumidification({ model }: Pick<UnitOperation, "model">, st
         "Within a timestep EnergyPlus blends normal cooling with one dehumidification mode in the share that meets the zone's sensible and latent load. The unit's controls switch between whole modes.",
         "When the unit can't hold both the thermostat and the humidity setpoint, EnergyPlus keeps drying and the room drifts warmer. Read the zone temperatures and unmet hours with the coil results.",
         "In EnergyPlus 26.1 this coil keeps reporting its last compressor power after it stops, so compressor energy totals are too high. Loads, capacities and air states are not affected.",
-        ...(below > 0 ? [`${below} published points have sensible capacity below zero, where the unit heats the air. EnergyPlus holds this coil's sensible heat ratio at zero or more, so it leaves that heating out.`] : []),
+        ...(mostHeat ? [`${below} of ${atTop.reduce((sum, f) => sum + f.residual.points, 0)} points in the tables have sensible capacity below zero, where the unit heats the air. EnergyPlus holds this coil's sensible heat ratio at zero or more, so it leaves that heating out: up to ${mostHeat.btuh.toLocaleString("en-US")} Btu/h, at ${cellWords(mostHeat.at)}.`] : []),
       ],
     },
   };
