@@ -29,7 +29,7 @@ import type { Held } from "./walk-grip";
 import { type WalkPartUse, type WalkPlay, type WalkPlayHost, type WalkPrompt } from "./walk-play";
 import { WalkSign } from "./walk-sign";
 import { WalkSounds } from "./walk-sounds";
-import { avatar, type OtherWalker, type WalkPose } from "./walk-together";
+import { avatar, listenerOf, type OtherWalker, type WalkPose } from "./walk-together";
 
 type Place = { readonly x: number; readonly y: number; readonly z: number };
 
@@ -83,6 +83,8 @@ export interface WalkGameHost {
   resetParts(): void;
   /** Put the walker's feet here in the scene. `yaw` null: facing as they are. */
   stand(feet: Place, yaw: number | null): void;
+  /** Where the walker stands right now, `stand` included. Null when they don't. */
+  pose(): WalkPose | null;
   /** Dress the walker as this part type; null for what they chose themselves. */
   dress(typeId: string | null): void;
   /** Say something of this game to everyone in the walk. `runs`: as the one who plays it for them all. */
@@ -329,8 +331,10 @@ export class WalkGameRun {
       return was;
     }
     this.draft(play);
-    for (const effect of effects) this.draw(effect);
+    for (const effect of effects) if (effect.type !== "sound") this.draw(effect);
     this.sit(play);
+    // Heard from where the walker is once this moment has moved them. Another page's sounds come before its moves.
+    for (const effect of effects) if (effect.type === "sound") this.draw(effect);
     this.sounds?.follow();
     const talking = this.said.length > 0 || this.signs.length > 0;
     if (this.hush(dt, camera)) this.shownSecond = -1;
@@ -383,9 +387,13 @@ export class WalkGameRun {
     return carried && pose && this.thing(carried.partId).carry(pose);
   }
 
-  /** How far the game says sound carries to someone standing here. Undefined when it doesn't say, or nobody is playing. */
+  /** How far the game says voices carry to someone standing here. Undefined when it doesn't say, or the round is over. */
   hearing(feet: Place): WalkHearing | undefined {
-    return this.play && this.bound ? hearingAt(this.game, this.bound, sceneToPoint(feet)) : undefined;
+    return this.play?.playing() ? this.carries(feet) : undefined;
+  }
+
+  private carries(feet: Place): WalkHearing | undefined {
+    return this.bound ? hearingAt(this.game, this.bound, sceneToPoint(feet)) : undefined;
   }
 
   /** Whether someone carried this part off, so it is not where the model has it. */
@@ -480,10 +488,8 @@ export class WalkGameRun {
 
   /** How a sound at a place in the model reaches the walker on this page, whoever's page plays the round. */
   private reaches(at: RunPoint): Heard {
-    const { camera, pose } = this;
-    if (!camera) return { volume: 1, balance: 0 };
-    const { x, z } = camera.getWorldDirection(this.spare);
-    return heardFrom({ at: sceneToPoint(camera.position), facing: { x, y: -z } }, at, hearingRange(pose ? this.hearing(pose) : undefined, GAME_SOUND_RANGE));
+    const pose = this.host.pose();
+    return pose ? heardFrom(listenerOf(pose), at, hearingRange(this.carries(pose), GAME_SOUND_RANGE)) : { volume: 1, balance: 0 };
   }
 
   private speak(effect: Extract<WalkGameEffect, { type: "say" }>): void {

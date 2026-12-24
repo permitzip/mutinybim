@@ -18,7 +18,11 @@ import {
   partConnectorWarnings,
   partDefinition,
   paramValue,
+  paintPart,
+  partMaterialSchema,
   partModelSchema2,
+  type PaintWhere,
+  type PartMaterial,
   partTypeDefinitionSchema,
   partTypeIssues,
   previewPartReloadImpact,
@@ -114,6 +118,7 @@ import {
   type SYSTEM_ZONINGS,
 } from "@permitzip/bim-pack-thermal";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { firstIssue, materialFields, MATERIAL_SPEC_OPTIONS, type MaterialSpec } from "./kit-material-spec";
 import { previewParameterDefinitions } from "./kit-part-parameter-review";
 import { partConnectorAt, partPlacement } from "./kit-part-reads";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -1220,6 +1225,48 @@ export function wornTypeId(model: Pick<ModelState, "elements">, typeId: string, 
   return typeId;
 }
 
+/** A material a part type brings with it (`PartBuilder.material`, `parts.paint`). */
+export interface PartMaterialSpec extends MaterialSpec {
+  /** Lower case letters, digits or underscores: `"seat"`. Solids name it as `part.seat`, with or without the `part.` here. */
+  readonly id: string;
+  /** Its words from the id when left out. */
+  readonly name?: string;
+}
+
+const PAINT_WHERE_OPTIONS = knownOptionKeys<PaintWhere>({ bodies: true, replaces: true });
+
+/** The materials a part type's solids name now. */
+function partFinishes({ geometry, model }: PartTypeDefinition): string[] {
+  const solids: readonly object[] = [...geometry, ...(model?.features ?? [])];
+  return [...new Set(solids.flatMap((s) => ("material" in s && typeof s.material === "string" ? [s.material] : [])))];
+}
+
+const PART_MATERIAL_SPEC_OPTIONS = knownOptionKeys<PartMaterialSpec>({ id: true, name: true, ...MATERIAL_SPEC_OPTIONS });
+
+function ownMaterial(spec: PartMaterialSpec, helper: string): PartMaterial {
+  assertKnownOptions(spec, PART_MATERIAL_SPEC_OPTIONS, helper);
+  const word = String(spec.id).replace(/^part\./, "");
+  const read = partMaterialSchema.safeParse({ id: `part.${word}`, name: spec.name ?? word.replaceAll("_", " "), ...materialFields(spec, `${helper} ${word}`) });
+  if (!read.success) throw new ScriptRunError(`${helper} ${word}: ${firstIssue(read.error)}.`);
+  return read.data;
+}
+
+/** A part type by id, by family and type name, or by a placed part's id or mark. */
+function partTypeAt(model: ModelState, ref: string) {
+  const low = ref.trim().toLowerCase();
+  const types = Object.values(model.elements).filter((e): e is Extract<typeof e, { kind: "part_type" }> => e.kind === "part_type");
+  const type =
+    types.find((t) => t.id === ref) ??
+    types.find((t) => t.id.toLowerCase() === low) ??
+    types.find((t) => `${t.definition.familyName} ${t.definition.typeName}`.trim().toLowerCase() === low) ??
+    types.find((t) => t.definition.familyName.trim().toLowerCase() === low);
+  if (type) return type;
+  const placed = Object.values(model.elements).find((e): e is Extract<typeof e, { kind: "part" }> => e.kind === "part" && (e.id === ref || e.mark.trim().toLowerCase() === low));
+  const of = placed && model.elements[placed.typeId];
+  if (of?.kind === "part_type") return of;
+  throw new Error(`Part type "${ref}" was not found in the model.`);
+}
+
 /** How a part moves when a person wears it while walking (`PartBuilder.avatar`). */
 export interface PartAvatarSpec {
   /** The wearer's eyes above the part's base. Absent: 1650 mm. */
@@ -1258,6 +1305,7 @@ export class PartBuilder {
   private readonly positions: PartPosition[] = [];
   private interactions: PartInteraction[] | undefined;
   private readonly behaviors = new Map<string, PartBehavior>();
+  private readonly materials = new Map<string, PartMaterial>();
   private readonly rideLines: PartRide[] = [];
   private readonly datumFrames: NonNullable<PartTypeDefinition["datumFrames"]> = [];
   private envelope: { readonly length: Dim; readonly width: Dim; readonly height: Dim; readonly x: Dim; readonly y: Dim; readonly base: Dim } | null = null;
@@ -1374,6 +1422,17 @@ export class PartBuilder {
   behavior(spec: PartBehavior): this {
     this.behaviors.set(spec.kind, spec);
     return this;
+  }
+
+  /**
+   * A material of the part's own, plain or painted. It goes wherever the part
+   * goes: placed, worn, saved to a library or copied to another model. Returns
+   * what a solid takes as its `material`. Saying an id again changes it.
+   */
+  material(spec: PartMaterialSpec): string {
+    const material = ownMaterial(spec, "PartBuilder.material");
+    this.materials.set(material.id, material);
+    return material.id;
   }
 
   /** An upright named datum in this part's frame, not a reference to a mesh face. */
@@ -2398,6 +2457,7 @@ export class PartBuilder {
       ...(this.positions.length > 0 ? { positions: [...this.positions] } : {}),
       ...(this.interactions ? { interactions: [...this.interactions] } : {}),
       ...(this.behaviors.size > 0 ? { behaviors: [...this.behaviors.values()] } : {}),
+      ...(this.materials.size > 0 ? { materials: [...this.materials.values()] } : {}),
       ...(this.datumFrames.length > 0 ? { datumFrames: [...this.datumFrames] } : {}),
     });
   };
@@ -2664,26 +2724,7 @@ export const parts = {
   ): { readonly typeId: string } {
     const normalized = primitives.map(normalizePlanSymbolPrimitive);
     const resolved = onWorking(ctx, "parts.setPlanSymbol", (model) => {
-      const low = partTypeRef.trim().toLowerCase();
-      const types = Object.values(model.elements).filter(
-        (e): e is Extract<typeof e, { kind: "part_type" }> => e.kind === "part_type",
-      );
-      let pt =
-        types.find((t) => t.id === partTypeRef) ??
-        types.find((t) => t.id.toLowerCase() === low) ??
-        types.find((t) => `${t.definition.familyName} ${t.definition.typeName}`.trim().toLowerCase() === low) ??
-        types.find((t) => t.definition.familyName.trim().toLowerCase() === low);
-      if (!pt) {
-        const placed = Object.values(model.elements).find(
-          (e): e is Extract<typeof e, { kind: "part" }> =>
-            e.kind === "part" && (e.id === partTypeRef || e.mark.trim().toLowerCase() === low),
-        );
-        if (placed) {
-          const fromPlaced = model.elements[placed.typeId];
-          if (fromPlaced?.kind === "part_type") pt = fromPlaced;
-        }
-      }
-      if (!pt) throw new Error(`Part type "${partTypeRef}" was not found in the model.`);
+      const pt = partTypeAt(model, partTypeRef);
       const nextDef: PartTypeDefinition = {
         ...pt.definition,
         symbol: normalized,
@@ -2699,6 +2740,27 @@ export const parts = {
       types: [{ typeId: resolved.typeId, definition: resolved.definition }],
     });
     return { typeId: resolved.typeId };
+  },
+  /**
+   * Gives a part type or an avatar already in the model a finish of its own:
+   * a colour, a painted logo, a picture, wear. `bodies` and `replaces` choose
+   * the solids; without them all take it. Every placed part of the type and
+   * everyone who wears it shows it, and it is one undo step.
+   */
+  paint(ctx: ScriptContext, partTypeRef: string, spec: PartMaterialSpec, where: PaintWhere = {}): { readonly typeId: string; readonly material: string } {
+    assertKnownOptions(where, PAINT_WHERE_OPTIONS, "parts.paint");
+    const material = ownMaterial(spec, "parts.paint");
+    const { typeId, definition } = onWorking(ctx, "parts.paint", (model) => {
+      const type = partTypeAt(model, partTypeRef);
+      const painted = paintPart(type.definition, material, where);
+      if (!painted) {
+        const bodies = type.definition.model && "bodies" in type.definition.model ? type.definition.model.bodies.map((b) => b.id) : [];
+        throw new Error(`No solid of ${type.id} matches. Its bodies: ${bodies.join(", ") || "none, so leave bodies out"}. Its materials: ${partFinishes(type.definition).join(", ") || "none"}.`);
+      }
+      return { typeId: type.id, definition: painted };
+    });
+    ctx.edit({ type: "save_part_types", label: `Paint ${typeId}`, types: [{ typeId, definition }] });
+    return { typeId, material: material.id };
   },
   /**
    * Mark one connector on a placed part as intentionally open (`"open_as_designed"`, `"capped"`, `"future"`),

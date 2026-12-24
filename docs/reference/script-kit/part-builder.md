@@ -16,6 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.avatar`](#partbuilderavatar): Makes the part an avatar: anything a person can wear while walking through the model with others, such as a worker, a robot, an animal, a dragon or a mascot.
 - [`PartBuilder.behavior`](#partbuilderbehavior): Says what an add-on's own rule lets the part do while people walk, as plain data. kind names the rule (<pack>.<name>); the add-on contributes it at the kernel.part_behavior extension point and reads it back.
 - [`PartBuilder.planSymbol`](#partbuilderplansymbol): In hidden-line floor plans, paper and minimum-paper symbols on native and linked wall faces print above overhead runs in symbol-only mode.
+- [`PartBuilder.material`](#partbuildermaterial): Gives the part a finish of its own, plain or painted: a logo, a face, a label, stitching, wear, a wood floor.
 - [`PartBuilder.param`](#partbuilderparam): Declare a type parameter.
 - [`PartBuilder.box`](#partbuilderbox): A box standing on the base.
 - [`PartBuilder.cylinder`](#partbuildercylinder): A cylinder along x, y or z (default "z", standing on the base): a tank, a water heater, a fan.
@@ -490,6 +491,41 @@ export default defineScript({
     b.box({ length: units.in(3), width: units.in(1), height: units.in(4.5) });
     b.planSymbol([{ kind: "line", from: [0, 0], to: [0, 1.4], pen: "medium", units: "paper" }, { kind: "circle", center: [0, 2.8], radius: 1.4, fill: "mask", pen: "medium", units: "paper" }, { kind: "text", at: [0, 2.8], text: "WS", heightMm: 1.5, mask: true, units: "paper" }]);
     ctx.parts.define("acme.wall_sensor.24v", b.build());
+  },
+});
+```
+
+</details>
+
+## PartBuilder.material
+
+Gives the part a finish of its own, plain or painted: a logo, a face, a label, stitching, wear, a wood floor. Returns the name to put on bodies as material, so call it first. It is saved in the part type, so it looks the same in every model, in a library and on an avatar, and it moves with the part's joints. It takes what rendering.defineMaterial takes (color, roughness, metalness, clearcoat, …) and paint: { color, relief, roughness, glow }, each a painting. relief is height (#808080 is flat), roughness is black for polished and white for matt, glow is light on black. Paintings are data, `{ width, height, marks }` in pixels with x right and y down from the top left (8 to 2048 a side). Marks go on in order: rect, ellipse (x, y is its centre), path (points [x, y, x, y, …], closed, smooth), text (x, y is its middle), speckle (dots from a seed), picture (a file the project keeps, by fileId and its sha384 contentHash; it stays in that project when the part is saved to a library), repeat (its marks again, dx and dy apart, in columns and rows) and ring (its marks count times round x, y). fill is a colour or { from, to, angleDeg }, and stroke, strokeWidth, opacity, turnDeg and erase: true (shows the material's colour) work on shapes. fit: "repeat" lays it at its real size, one tile wide. fit: "once" fits it to each side of a body, upright, and faces keeps it to some sides: front is +x and left is +y. Draw smaller than you think you need: one part holds 40 materials and 16 million painted pixels at most, and one painting's marks cover its sheet at most 100 times over. See painted-trampoline.
+
+```ts
+material(spec: PartMaterialSpec): string
+```
+
+Topics: material, finish, texture, paint, painting, picture, image, logo, label, decal, sticker, stitching, face, draw on a part, skin, wood grain, detailed part, high detail, photorealistic, avatar clothes, painted-trampoline
+
+Search phrases: draw a logo on a part, give a part a texture, paint a face on an avatar, make a part look realistic
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
+  run(ctx, v) {
+    const b = parts.part("Crate", { type: "Painted", category: "generic" });
+    const wood = b.material({ id: "wood", color: "#c79a63", roughness: 0.8, fit: "once", faces: ["front"], paint: { color: { width: 256, height: 256, marks: [
+      { kind: "repeat", dx: 0, dy: 64, columns: 1, rows: 4, marks: [{ kind: "rect", x: 0, y: 0, width: 256, height: 3, fill: "#7d5a33" }] },
+      { kind: "ellipse", x: 128, y: 128, rx: 80, ry: 80, fill: "#d62828", stroke: "#ffffff", strokeWidth: 8 },
+      { kind: "text", text: "TOP", x: 128, y: 128, height: 60, bold: true, fill: "#ffffff" },
+    ] } } });
+    b.box({ length: units.mm(600), width: units.mm(600), height: units.mm(600) }, { material: wood });
+    ctx.parts.define("example.crate", b.build());
   },
 });
 ```

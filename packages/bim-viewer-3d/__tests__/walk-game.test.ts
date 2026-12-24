@@ -92,7 +92,7 @@ function walkIn(eye: Spot, lookAt: Spot, saved: WalkGame = game, together: Pick<
   const worn: (string | null)[] = [];
   const run = new WalkGameRun({
     scene, drawing: host, parts: play, hear: (tell) => { listeners.add(tell); return () => listeners.delete(tell); }, elements: () => model.elements, resetParts: () => play.restart(walk),
-    stand: (feet, yaw) => walk.standAt(feet, yaw), dress: (typeId) => worn.push(typeId), ...together,
+    stand: (feet, yaw) => walk.standAt(feet, yaw), pose: () => walk.pose(), dress: (typeId) => worn.push(typeId), ...together,
   }, saved, (view) => views.push(view));
   const stand = (from: readonly [number, number, number], to: readonly [number, number, number]) => {
     camera.position.set(...from);
@@ -440,6 +440,62 @@ it("lets each person in a round hear it from where they stand, on their own page
   tick(1);
   expect(hearing(b)).toBe(90_000);
   a.walk.stop();
+  over();
+  played.mockRestore();
+});
+
+/** The hall carries sound 8 m and everywhere else 60 m. The bell is 12 m from both spots, and further than either from the other. */
+const loudHall: WalkGame["bindings"] = {
+  ...game.bindings,
+  places: {
+    ...game.bindings.places, inside: at(0, 0), outside: at(0, -12_000), "bell-in": at(12_000, 0), "bell-out": at(12_000, -12_000),
+    hall: { ...at(0, 0), sizeMm: { x: 6000, y: 6000 }, hearing: { fullWithinMm: 1000, faintFromMm: 8000 } },
+  },
+};
+
+it.each([
+  ["out of the hall", "inside", "outside", "bell-out", true],
+  ["into the hall", "outside", "inside", "bell-in", false],
+])("hears a sound made as a rule moves them %s from where they end up, on either page", (_way, from, to, bell, hears) => {
+  const heard = new Map<WalkSounds, Heard | null>();
+  const played = jest.spyOn(WalkSounds.prototype, "play").mockImplementation(function (this: WalkSounds, sound, how) { if (sound === "bell") heard.set(this, how && how()); });
+  const { enter, tick, over } = oneWalk({
+    ...game, hearing: { faintFromMm: 60_000 }, bindings: loudHall,
+    rules: [
+      { id: "ready", when: [{ kind: "timer", seconds: 2 }], do: [{ kind: "move", role: "chef", place: from }, { kind: "move", role: "server", place: from }] },
+      { id: "go", when: [{ kind: "timer", seconds: 4 }], do: [{ kind: "move", role: "chef", place: to }, { kind: "move", role: "server", place: to }, { kind: "sound", sound: "bell", place: bell }] },
+    ],
+  });
+  const a = enter("a", [0, 1.65, 9], [0, 1.65, 0]);
+  a.run.begin("chef");
+  const b = enter("b", [9, 1.65, 9], [9, 1.65, 0]);
+  tick(5);
+  expect([a.last(), b.last()]).toMatchObject([{ role: "chef", others: 1 }, { role: "server", others: 1 }]);
+  const volumes = [...heard.values()].map((how) => how?.volume ?? NaN);
+  expect(volumes).toHaveLength(2);
+  for (const volume of volumes) if (hears) expect(volume).toBeGreaterThan(0.5); else expect(volume).toBe(0);
+  over();
+  played.mockRestore();
+});
+
+it.each([
+  ["complete", { rules: [{ id: "over", when: [{ kind: "timer", seconds: 2 }], do: [{ kind: "sound", sound: "bell", place: "bell-out" }, { kind: "end", won: true }] }] }],
+  ["lost", { rules: [{ id: "over", when: [{ kind: "timer", seconds: 2 }], do: [{ kind: "sound", sound: "bell", place: "bell-out" }, { kind: "end" }] }] }],
+  ["time_up", { timeLimitSeconds: 2 }],
+] satisfies readonly [string, Partial<WalkGame>][])("lets voices carry as usual on both pages once the round is over: %s", (phase, ends) => {
+  const played = jest.spyOn(WalkSounds.prototype, "play").mockImplementation(() => undefined);
+  const { enter, tick, over } = oneWalk({ ...game, hearing: { faintFromMm: 60_000 }, bindings: loudHall, ...ends });
+  const a = enter("a", [0, 1.65, 12], [0, 1.65, 0]);
+  a.run.begin("chef");
+  const b = enter("b", [9, 1.65, 9], [9, 1.65, 0]);
+  const hearing = () => [a, b].map(({ run, walk }) => { const pose = walk.pose(); return pose ? run.hearing(pose)?.faintFromMm : null; });
+  tick(1);
+  // The chef starts in the hall and the server outside it.
+  expect(hearing()).toEqual([8000, 60_000]);
+  tick(2);
+  // The panel with how it went is still up.
+  expect([a.last().status.phase, b.last().status.phase]).toEqual([phase, phase]);
+  expect(hearing()).toEqual([undefined, undefined]);
   over();
   played.mockRestore();
 });
