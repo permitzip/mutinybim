@@ -3762,6 +3762,7 @@ export interface RouteSelectionReview {
   readonly issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[];
   readonly unassessed: readonly string[];
 }
+/** For a hot water return tee use routes.branch with the return system and the hot supply trunk. */
 export interface RouteSpec {
   level: string; domain: Extract<EditCommand, { type: "route_run" }>["domain"]; size: RunSize; system: Extract<EditCommand, { type: "route_run" }>["system"];
   insulation?: Extract<EditCommand, { type: "route_run" }>["insulation"] | null;
@@ -4731,6 +4732,8 @@ export interface PartDriveSpec {
   readonly rolled?: string;
   /** An angle parameter it sets to how far it is steered: its max at full left, 0 straight ahead, its min at full right. */
   readonly steered?: string;
+  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame. */
+  readonly grips?: { readonly left?: PartGripSpec; readonly right?: PartGripSpec };
 }
 /** Letters a walk leaves free, by the key's place on the keyboard. */
 export type DriveKey = "R" | "F" | "T" | "G" | "U" | "J" | "I" | "K" | "O" | "L" | "Z" | "X" | "V" | "B" | "Y" | "N";
@@ -4741,6 +4744,19 @@ export type PartLimit = "sketches" | "profiles" | "features" | "planes" | "polyg
 /** Each part limit's use, cap and room left; tightest has the smallest share left; summary is one line for a report. */
 /** Values a part moves to, by instance parameter name. \`action\` is what the prompt says will happen: "Open". */
 export interface PartInteractionState { readonly name: string; readonly action?: string; readonly values: Record<string, number | string | boolean> }
+/** Where a person's hand holds what they use, in the part's own frame as drawn. It moves with the interaction's body. \`hook\` needs \`free\`: toward the edge's free side. */
+export interface PartGripSpec {
+  readonly kind: "lever" | "bar" | "push" | "knob" | "press" | "flick" | "hook" | "carry" | (string & {});
+  /** The middle of what is held, or the point touched. */
+  readonly at: readonly [Length, Length, Length];
+  /** Out of its face, toward the person: [0, 1, 0]. */
+  readonly out: readonly [number, number, number];
+  /** The way a bar or an edge runs, or the way a flick pushes. Absent: level. */
+  readonly along?: readonly [number, number, number];
+  /** Toward its free side, away from the hinge. The nearer hand takes it. */
+  readonly free?: readonly [number, number, number];
+  readonly thickness?: Length;
+}
 /** What a person can do with a part while walking (\`PartBuilder.interaction\`). */
 export interface PartInteractionSpec {
   readonly id: string;
@@ -4769,6 +4785,25 @@ export interface PartInteractionSpec {
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+  /** Where a hand takes hold. Absent: worked out from the shape of the body that moves. */
+  readonly grip?: PartGripSpec;
+}
+/** Where a person stands to use a part, for \`parts.grip\`. Points are in the part's own frame as drawn. */
+export interface PartGripQuery {
+  /** The interaction's id. */
+  readonly interaction: string;
+  readonly eye: readonly [Measure | number, Measure | number, Measure | number];
+  /** The point they face. Absent: the middle of what moves. */
+  readonly facing?: readonly [Measure | number, Measure | number, Measure | number];
+  /** Where it is: a state by name (absent: the first), or a level's value (absent: where the part stands). */
+  readonly from?: string | number;
+  /** Which way a level is turned. Absent: up. At its limit it is held as though it went on. */
+  readonly turn?: "up" | "down";
+}
+/** The body a hand moves with, and how it holds it: millimetres in the part's own frame as drawn. */
+export interface InteractionGrip {
+  readonly body: string;
+  readonly grip: { readonly kind: string; readonly at: readonly [Dim, Dim, Dim]; readonly out: readonly [number, number, number]; readonly along?: readonly [number, number, number]; readonly free?: readonly [number, number, number]; readonly thicknessMm?: Dim };
 }
 /** Something placed in the model, or its id. */
 export type UseTarget = string | { readonly id: string };
@@ -5040,6 +5075,31 @@ export interface OpenEndsSpec {
   readonly domains?: readonly ("duct" | "pipe" | "electrical")[];
   readonly includeIntentional?: boolean;
 }
+export interface PartInventorySpec {
+  /** Restrict the comparison to an exact part category when trades share a mark. */
+  readonly category?: string;
+  readonly by: "mark" | "typeId";
+  /** One row per exact key. List one system kind per required connector, repeating it for multiple ports. */
+  readonly rows: readonly { readonly key: string; readonly quantity: number; readonly services: readonly string[] }[];
+}
+
+export interface PartInventoryReport {
+  readonly category?: string;
+  readonly phaseId: string;
+  readonly by: "mark" | "typeId";
+  readonly matches: boolean;
+  readonly rows: readonly {
+    readonly key: string;
+    readonly expected: number;
+    readonly placed: number;
+    readonly matches: boolean;
+    /** Number of placed parts missing at least one requested port. */
+    readonly deficient: number;
+    /** First five affected parts in this group, with the exact missing system kinds. */
+    readonly missing: readonly { readonly partId: string; readonly services: readonly string[] }[];
+  }[];
+}
+
 export interface OpenEndsReport {
   readonly scope: "touched" | "level" | "all";
   readonly total: number;
@@ -6355,11 +6415,17 @@ export interface SizeDuctsSpec {
   readonly system?: string; readonly segments?: readonly string[]; readonly cfm?: number; readonly shape?: "rect" | "round";
   readonly systemKind?: string; readonly holdHeight?: Measure | number;
   readonly frictionInPer100Ft?: number; readonly maxVelocityFpm?: number; readonly maxAspectRatio?: number;
-  readonly apply?: boolean; readonly strict?: boolean; readonly idPrefix?: string;
+  readonly apply?: boolean;
+  /** With apply: stop the run on the first resize the model refuses, instead of leaving that segment as it is and listing it in skipped (default false). */
+  readonly strict?: boolean;
+  readonly idPrefix?: string;
 }
 export interface SizeDuctsResult {
+  /** applied: at least one segment was resized. An apply can be partial: compare appliedCount with the changed segments, and read skipped. */
   readonly systemId: string | null; readonly applied: boolean; readonly appliedCount: number;
-  readonly segments: readonly { readonly segmentId: string | null; readonly cfm: number; readonly shape: "rect" | "round"; readonly current: RunSize | null; readonly suggested: RunSize; readonly changed: boolean; readonly applied: boolean; readonly velocityFpm: number | null; readonly frictionInPer100Ft: number | null }[];
+  /** holdHeight: the depth held, mm (null: none). heightHeld false: no width at that depth meets the criteria, so suggested is the least sheet metal at any depth; note says so. */
+  readonly segments: readonly { readonly segmentId: string | null; readonly cfm: number; readonly shape: "rect" | "round"; readonly current: RunSize | null; readonly suggested: RunSize; readonly changed: boolean; readonly applied: boolean; readonly velocityFpm: number | null; readonly frictionInPer100Ft: number | null; readonly holdHeight: number | null; readonly heightHeld: boolean | null; readonly note?: string }[];
+  /** Segments not sized or not resized, and why. With apply, the run's report lists them too. */
   readonly skipped: readonly { readonly segmentId: string; readonly reason: string }[];
 }
 export interface AirBalanceSpec { readonly scope?: "model" | "level" | "zone"; readonly level?: string; readonly zoneId?: string; readonly system?: string }

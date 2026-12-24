@@ -55,7 +55,13 @@ import {
   type DriveKey,
   type InteractionState,
   type InteractionTrigger,
+  type PartGripKind,
   type PartInteraction,
+  interactionGrip,
+  type InteractionGrip,
+  useRest,
+  useValues,
+  partInteractions,
   type PartRide,
   type AvatarMotionKind,
   type PartAvatar,
@@ -1069,6 +1075,25 @@ export interface PartHeadroom {
   readonly summary: string;
 }
 
+/** Where a person's hand holds what they use, in the part's own frame as it is drawn. It moves with the interaction's body. */
+export interface PartGripSpec {
+  /**
+   * `lever`, `bar`: fingers close round it. `push`: the open palm. `knob`: pinched, and turned with. `press`: one finger,
+   * straight on. `flick`: one finger beside it, pushing it over. `hook`: fingers round a free edge. `carry`: the palm on its side.
+   */
+  readonly kind: PartGripKind;
+  /** The middle of what is held, or the point touched. */
+  readonly at: readonly [Length, Length, Length];
+  /** Out of its face, toward the person: [0, 1, 0]. */
+  readonly out: readonly [number, number, number];
+  /** The way a bar or an edge runs, or the way a flick pushes. Absent: level. */
+  readonly along?: readonly [number, number, number];
+  /** Toward its free side, away from the hinge. The nearer hand takes it. `hook` needs it. */
+  readonly free?: readonly [number, number, number];
+  /** How thick what the fingers close round is. */
+  readonly thickness?: Length;
+}
+
 /** What a person can do with a part while walking (`PartBuilder.interaction`). */
 export interface PartInteractionSpec {
   readonly id: string;
@@ -1097,7 +1122,33 @@ export interface PartInteractionSpec {
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+  /** Where a hand takes hold. Absent: worked out from the shape of the body that moves. */
+  readonly grip?: PartGripSpec;
 }
+
+function gripOf({ kind, at, out, along, free, thickness }: PartGripSpec): NonNullable<PartInteraction["grip"]> {
+  return {
+    kind, at: [mm(at[0], "A grip's x"), mm(at[1], "A grip's y"), mm(at[2], "A grip's z")], out: [...out],
+    ...(along ? { along: [...along] } : {}), ...(free ? { free: [...free] } : {}),
+    ...(thickness !== undefined ? { thicknessMm: mm(thickness, "A grip's thickness") } : {}),
+  };
+}
+
+/** Where a person stands to use a part, for `parts.grip`. */
+export interface PartGripQuery {
+  /** The interaction's id. */
+  readonly interaction: string;
+  /** The person's eyes, in the part's own frame as it is drawn. */
+  readonly eye: readonly [Measure | number, Measure | number, Measure | number];
+  /** The point they face. Absent: the middle of what moves. */
+  readonly facing?: readonly [Measure | number, Measure | number, Measure | number];
+  /** Where it is: a state by name (absent: the first), or a level's value (absent: where the part stands). */
+  readonly from?: string | number;
+  /** Which way a level is turned. Absent: up. At its limit it is held as though it went on. */
+  readonly turn?: "up" | "down";
+}
+
+const PART_GRIP_QUERY = knownOptionKeys<PartGripQuery>({ interaction: true, eye: true, facing: true, from: true, turn: true });
 
 /** How a person drives a part while walking (`PartBuilder.drive`). */
 export interface PartDriveSpec {
@@ -1130,6 +1181,8 @@ export interface PartDriveSpec {
     /** The key that raises it and the key that lowers it. Default: R and F, then T and G, U and J. A walk needs W, A, S, D, E, Q, C and H. */
     readonly keys?: readonly [DriveKey, DriveKey];
   }[];
+  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame. */
+  readonly grips?: { readonly left?: PartGripSpec; readonly right?: PartGripSpec };
   /** A length parameter it sets to how far it has rolled, round and round between that parameter's min and max: make them whole turns apart, as min 0 and max 2 × π × the radius. A wheel's joint is then the formula rolled / radius * 57.2958. The driver sees exactly the ground covered; anyone watching sees an estimate, worked out from where the part was and is. */
   readonly rolled?: string;
   /** An angle parameter it sets to how far it is steered: its max at full left, 0 straight ahead, its min at full right. */
@@ -1140,6 +1193,15 @@ function fixedMm(value: Length, what: string): number {
   const out = mm(value, what);
   if (typeof out !== "number") throw new PartBuildError(`${what} is a fixed value, not a parameter.`);
   return out;
+}
+
+/** A driver's grip, whose sizes can't follow a parameter. */
+function heldGrip({ at: [x, y, z], thickness, ...grip }: PartGripSpec) {
+  const { kind, out, along, free } = gripOf({ ...grip, at: [x, y, z] });
+  return {
+    kind, at: [fixedMm(x, "A grip's x"), fixedMm(y, "A grip's y"), fixedMm(z, "A grip's z")] satisfies [number, number, number], out,
+    ...(along ? { along } : {}), ...(free ? { free } : {}), ...(thickness !== undefined ? { thicknessMm: fixedMm(thickness, "A grip's thickness") } : {}),
+  };
 }
 
 /** A part type someone in a walk is to wear, checked: `what` begins the refusal. */
@@ -1224,12 +1286,12 @@ export class PartBuilder {
    * positions can be used between them without this; `still` stops that.
    */
   interaction(spec: PartInteractionSpec): this {
-    const { bounce, clear, ...stored } = spec;
+    const { bounce, clear, grip, ...stored } = spec;
     const clearMm = clear === undefined ? undefined : mm(clear, "Clear distance");
     if (clearMm !== undefined && typeof clearMm !== "number") throw new PartBuildError("A clear distance is a fixed length, not a parameter.");
     const bounceMm = bounce === undefined ? undefined : mm(bounce, "Bounce");
     if (bounceMm !== undefined && typeof bounceMm !== "number") throw new PartBuildError("A bounce is a fixed height, not a parameter.");
-    (this.interactions ??= []).push({ ...stored, ...(bounceMm !== undefined ? { bounceMm } : {}), ...(clearMm !== undefined ? { clearMm } : {}) });
+    (this.interactions ??= []).push({ ...stored, ...(bounceMm !== undefined ? { bounceMm } : {}), ...(clearMm !== undefined ? { clearMm } : {}), ...(grip ? { grip: gripOf(grip) } : {}) });
     return this;
   }
 
@@ -1253,7 +1315,7 @@ export class PartBuilder {
    * Driving never edits the model; leaving the walk puts the part back.
    */
   drive(spec: PartDriveSpec): this {
-    const { seat, topSpeed, acceleration, controls, ...stored } = spec;
+    const { seat, topSpeed, acceleration, controls, grips, ...stored } = spec;
     const drive: PartDrive = {
       ...stored,
       seat: { x: fixedMm(seat.x ?? 0, "Seat x"), y: fixedMm(seat.y ?? 0, "Seat y"), z: fixedMm(seat.z, "Seat height") },
@@ -1263,6 +1325,7 @@ export class PartBuilder {
       ...(controls ? {
         controls: controls.map(({ keys, perSecond, ...control }) => ({ ...control, perSecond: fixedMm(perSecond, `${control.name} speed`), ...(keys ? { keys: [...keys] } : {}) })),
       } : {}),
+      ...(grips ? { grips: { ...(grips.left ? { left: heldGrip(grips.left) } : {}), ...(grips.right ? { right: heldGrip(grips.right) } : {}) } } : {}),
     };
     return this.behavior({ kind: DRIVE_BEHAVIOR.kind, ...drive });
   }
@@ -2420,6 +2483,7 @@ function fixedPoint(frame: ReturnType<typeof planeFrame>, u: number, v: number):
   return [frame.origin[0] + frame.uAxis[0] * u + frame.vAxis[0] * v, frame.origin[1] + frame.uAxis[1] * u + frame.vAxis[1] * v, frame.origin[2] + frame.uAxis[2] * u + frame.vAxis[2] * v];
 }
 
+export type { InteractionGrip } from "@permitzip/bim-kernel";
 export type { TypeChangeImpact, TypeChangeImpactSpec, TypeChangeInstance, TypeChangeValue } from "@permitzip/bim-kernel";
 
 const TYPE_CHANGE_IMPACT_OPTIONS = knownOptionKeys<TypeChangeImpactSpec>({ typeId: true, values: true });
@@ -2446,6 +2510,32 @@ const UNIT_AIR_PATH_OPTIONS = knownOptionKeys<UnitAirPathSpec>({ fan: true, econ
 
 export const parts = {
   previewParameterDefinitions,
+  /**
+   * How a walker's hand will take hold of a part when they use it from there:
+   * the body it moves with, and the grip in the part's own frame
+   * (millimetres). It is the interaction's own `grip`, or the one worked out
+   * from the shape of the body that moves. Null: nothing it moves can be held.
+   */
+  grip(definition: PartTypeDefinition, spec: PartGripQuery): InteractionGrip | null {
+    assertKnownOptions(spec, PART_GRIP_QUERY, "parts.grip");
+    const all = partInteractions(definition);
+    const interaction = all.find((i) => i.id === spec.interaction);
+    if (!interaction) throw new ScriptRunError(`parts.grip: ${definition.typeName} has no interaction "${spec.interaction}". It has ${all.map((i) => i.id).join(", ") || "none"}.`);
+    const states = interaction.states ?? [];
+    const { level } = interaction;
+    if (spec.turn !== undefined && !level) throw new ScriptRunError(`parts.grip: "${spec.interaction}" goes round its states, so it takes no "turn".`);
+    if (level && spec.from !== undefined && !(typeof spec.from === "number" && spec.from >= level.min && spec.from <= level.max)) throw new ScriptRunError(`parts.grip: "${spec.interaction}" turns from ${level.min} to ${level.max}, so "from" is a number between them.`);
+    // Where a walk finds it: a level is the part's own value before it is the level's start.
+    const from = typeof spec.from === "number" && level ? spec.from : spec.from === undefined ? (level ? useRest({ definition, values: {} }, interaction) : 0) : states.findIndex((s) => s.name === spec.from);
+    if (!level && from < 0) throw new ScriptRunError(`parts.grip: "${spec.interaction}" has no state "${spec.from}". It has ${states.map((s) => s.name).join(", ")}.`);
+    const fixed = (v: Measure | number): number => {
+      const dim = mm(v, "parts.grip: a point's x, y or z");
+      if (typeof dim !== "number") throw new ScriptRunError("parts.grip: a point is three lengths, not parameters.");
+      return dim;
+    };
+    const point = (p: PartGripQuery["eye"]) => [fixed(p[0]), fixed(p[1]), fixed(p[2])] as const;
+    return interactionGrip(definition, useValues(interaction, from), interaction, { at: from, turn: spec.turn === "down" ? -1 : 1, eye: point(spec.eye), ...(spec.facing ? { facing: point(spec.facing) } : {}) });
+  },
   /**
    * A packaged unit's air path for `parts.part(name, { …, assembly })`: outdoor
    * air hood and damper, return air, relief, economizer mixing box, filter, DX
