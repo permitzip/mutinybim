@@ -27,6 +27,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, modelStatePackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { agentOnBehalfOf } from "./agent-principal";
+import { Budget } from "./budget";
 import { MEETINGS_FEATURE, MeetingRoom, type MeetingActor } from "./meetings";
 import { messageErrorReply, readClientMessage, type ClientMessage, type Presence, type ServerMessage, type SessionReport } from "./protocol";
 import { peerHas, peerProtocol, PROTOCOL_FEATURES, serverProtocol, type Protocol } from "./protocol-version";
@@ -205,6 +206,8 @@ export class SyncHub {
   private readonly connections = new Map<string, HubConnection>();
   private readonly principals = new Map<string, ConnectionPrincipal>();
   private readonly walkers = new Set<string>();
+  /** How often each walking person may still point at a spot. */
+  private readonly pointing = new Map<string, Budget>();
   private readonly drivers = new WalkDrivers();
   private readonly presence = new Map<string, Presence>();
   /** Loaded areas per connection; absent means the whole model. */
@@ -404,6 +407,7 @@ export class SyncHub {
     this.connections.delete(conn.id);
     this.principals.delete(conn.id);
     this.walkers.delete(conn.id);
+    this.pointing.delete(conn.id);
     this.drivers.leave(conn.id);
     this.presence.delete(conn.id);
     this.interests.delete(conn.id);
@@ -418,6 +422,18 @@ export class SyncHub {
     this.meeting.gone(conn.id);
     this.actors.delete(conn.id);
     this.broadcast({ type: "left", connectionId: conn.id });
+  }
+
+  /** The same presence, without the spot it points at when this person points too often. Their walk goes on. */
+  private pointsWithin(id: string, presence: Presence): Presence {
+    const { activity } = presence;
+    if (activity.kind !== "idle" || !activity.walk?.point) return presence;
+    const now = Date.now();
+    let left = this.pointing.get(id);
+    if (!left) this.pointing.set(id, left = new Budget(3, 1, now));
+    if (left.take(now)) return presence;
+    const { point: _, ...walk } = activity.walk;
+    return { ...presence, activity: { ...activity, walk } };
   }
 
   /** Evaluate schedule commits received so far now instead of on the next tick (tests). */
@@ -749,7 +765,7 @@ export class SyncHub {
           const { states, ...walk } = presence.activity.walk;
           const told = states && this.drivers.admit(conn.id, states);
           const passed: Presence = told ? { actor: presence.actor, activity: { kind: "idle", walk: told.length > 0 ? { ...walk, states: told } : walk } } : presence;
-          this.broadcast({ type: "presence", presence: passed, connectionId: conn.id }, conn.id, this.walkers);
+          this.broadcast({ type: "presence", presence: this.pointsWithin(conn.id, passed), connectionId: conn.id }, conn.id, this.walkers);
           return;
         }
         this.walkers.delete(conn.id);

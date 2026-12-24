@@ -170,3 +170,27 @@ it("identifies the specific wall control reached in an instanced batch without r
     expect(walk.reachHit(point)?.object === wall).toBe(true);
   } finally { walk.stop(); }
 });
+
+it("finds the nearest surface along a long view, across the stretches it is tested in", () => {
+  const box = new THREE.BoxGeometry(6, 3, .2);
+  const hall = [8, 15.95, 40, 120].map((z) => {
+    const wall = new THREE.Mesh(box, material);
+    wall.position.set(0, 1.5, -z);
+    return wall;
+  });
+  const walk = new GameWalkController();
+  const eye = new THREE.PerspectiveCamera();
+  eye.position.y = 1.65;
+  walk.start(eye, null, () => hall);
+  const ahead = new THREE.Vector3(0, 0, -5);
+  const far = () => walk.firstHit(ahead, 100)?.distance;
+  try {
+    for (const [i, metres] of [7.9, 15.85, 39.9].entries()) {
+      expect(far()).toBeCloseTo(metres);
+      hall[i]!.visible = false;
+    }
+    expect(far()).toBeUndefined();
+    expect(walk.firstHit(ahead, 200)?.distance).toBeCloseTo(119.9);
+    expect(walk.firstHit(new THREE.Vector3(0, 1, 0), 200)).toBeUndefined();
+  } finally { walk.stop(); }
+});
