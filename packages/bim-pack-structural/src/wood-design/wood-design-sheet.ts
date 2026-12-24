@@ -9,7 +9,7 @@ import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { isFloorFraming } from "../wood-floor/floor-framing-settings";
-import { floorDesignRecordId, roofDesignRecordId, woodDesignRecordId, woodDesignRecords, woodDesignState, type WoodDesignRecord } from "./design-record";
+import { floorDesignRecordId, roofDesignRecordId, woodDesignDependencies, woodDesignRecordId, woodDesignRecords, woodDesignState, type WoodDesignRecord } from "./design-record";
 import { designFloorMember, WOOD_FLOOR_MEMBER_NOT_CHECKED, WOOD_FLOOR_MEMBER_REVIEW } from "./floor-member-design";
 import { designRoofMember, WOOD_ROOF_MEMBER_NOT_CHECKED, WOOD_ROOF_MEMBER_REVIEW } from "./roof-member-design";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
@@ -219,7 +219,7 @@ export const WOOD_DESIGN_SHEET: CalcSheetTemplateRow = {
   build: (model, request) => woodDesignSheetSpec(model, request),
 };
 
-/** A block about a framing set's design also depends on what the framing reads and on the design records. */
+/** A block about a framing set's design also depends on what the framing reads, the design records, and the NDS Code of Record they ran under and the project has now (its STALE wording). */
 export const WOOD_DESIGN_BLOCK_DEPENDENCY: BlockDependencyDef = {
   id: "struct.wood_design",
   collect(elements, id, out) {
@@ -227,7 +227,7 @@ export const WOOD_DESIGN_BLOCK_DEPENDENCY: BlockDependencyDef = {
     if (!el || (!isWallFraming(el) && !isFloorFraming(el) && !isRoofFraming(el))) return false;
     out.add(el.id);
     for (const dep of (isFloorFraming(el) ? floorFramingOf(elements, el)?.dependsOn : isRoofFraming(el) ? roofFramingOf(elements, el)?.dependsOn : wallFramingOf(elements, el)?.dependsOn) ?? []) if (elements[dep]) out.add(elements[dep].id);
-    for (const r of woodDesignRecords(elements, el.id)) { const rec = elements[r.id]; if (rec) out.add(rec.id); }
+    for (const dep of woodDesignDependencies({ elements }, el.id)) { const e = elements[dep]; if (e) out.add(e.id); }
     return true;
   },
 };

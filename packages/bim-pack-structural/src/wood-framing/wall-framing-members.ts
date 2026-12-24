@@ -78,6 +78,12 @@ export interface FramingFinding {
   readonly severity: FindingSeverity;
   readonly message: string;
   readonly openingId?: string;
+  /**
+   * What the finding is about within its code, when one framing set can report the same code more than once: the
+   * wall end ("start" or "end"), or the wall meeting it at a tee ("tee:<wall id>"). An opening's findings are told
+   * apart by `openingId`. Stable across reads, never a list position, so a check's finding keeps its id.
+   */
+  readonly subject?: string;
   /** True when what it reports leaves framing out (an opening, a corner, a backing): the framing is then incomplete. Every error does too. */
   readonly incomplete?: boolean;
 }
@@ -267,8 +273,8 @@ export function frameWall(input: FramingInput): FramingResult {
   const uStart = input.start.kind === "through" ? -input.start.extendMm : input.start.kind === "butt" ? input.start.trimMm : 0;
   const uEnd = input.end.kind === "through" ? input.lengthMm + input.end.extendMm : input.end.kind === "butt" ? input.lengthMm - input.end.trimMm : input.lengthMm;
   for (const [which, e] of [["start", input.start], ["end", input.end]] as const) {
-    if (e.kind === "unsupported") findings.push({ code: "unsupported-end", severity: "warning", incomplete: true, message: `The wall's ${which} is framed to its end point with no corner or tee assembly: ${e.reason}.` });
-    if (e.kind === "butt" && !e.otherFramed) findings.push({ code: "meets-unframed", severity: "info", message: `The wall's ${which} butts into ${e.otherId}, which has no framing settings: it stops at that wall's face with no backing modelled.` });
+    if (e.kind === "unsupported") findings.push({ code: "unsupported-end", severity: "warning", incomplete: true, subject: which, message: `The wall's ${which} is framed to its end point with no corner or tee assembly: ${e.reason}.` });
+    if (e.kind === "butt" && !e.otherFramed) findings.push({ code: "meets-unframed", severity: "info", subject: which, message: `The wall's ${which} butts into ${e.otherId}, which has no framing settings: it stops at that wall's face with no backing modelled.` });
   }
   if (uEnd - uStart < t * 2) {
     findings.push({ code: "too-short-after-joins", severity: "error", message: "Not framed: after its corners the wall is too short for two end studs." });
@@ -413,15 +419,15 @@ export function frameWall(input: FramingInput): FramingResult {
   endStud("end", input.end);
   for (const tee of input.tees) {
     if (tee.atMm - tee.otherDepthMm / 2 - t < clearLo || tee.atMm + tee.otherDepthMm / 2 + t > clearHi) {
-      findings.push({ code: "tee-near-end", severity: "warning", incomplete: true, message: `Wall ${tee.otherId} meets this wall too near its end for backing studs: not modelled; detail it by hand.` });
+      findings.push({ code: "tee-near-end", severity: "warning", incomplete: true, subject: `tee:${tee.otherId}`, message: `Wall ${tee.otherId} meets this wall too near its end for backing studs: not modelled; detail it by hand.` });
       continue;
     }
     if (tee.unsupported) {
-      findings.push({ code: "tee-unsupported", severity: "warning", incomplete: true, message: `Wall ${tee.otherId} meets this wall's face ${tee.unsupported}: no backing modelled. Detail it by hand.` });
+      findings.push({ code: "tee-unsupported", severity: "warning", incomplete: true, subject: `tee:${tee.otherId}`, message: `Wall ${tee.otherId} meets this wall's face ${tee.unsupported}: no backing modelled. Detail it by hand.` });
       continue;
     }
     if (!tee.otherFramed) {
-      findings.push({ code: "tee-unframed", severity: "info", message: `Wall ${tee.otherId} meets this wall's face with no framing settings of its own: no backing modelled there.` });
+      findings.push({ code: "tee-unframed", severity: "info", subject: `tee:${tee.otherId}`, message: `Wall ${tee.otherId} meets this wall's face with no framing settings of its own: no backing modelled there.` });
       continue;
     }
     const a = tee.atMm - tee.otherDepthMm / 2 - t / 2;
@@ -429,7 +435,7 @@ export function frameWall(input: FramingInput): FramingResult {
     const inZone = zones.find((z) => b + t / 2 > z.lo && a - t / 2 < z.hi);
     const inRough = roughOpenings.some(([lo, hi]) => b + t / 2 > lo && a - t / 2 < hi);
     if (inZone || inRough) {
-      findings.push({ code: "tee-at-opening", severity: "warning", incomplete: true, message: `Wall ${tee.otherId} meets this wall at ${inZone ? `opening ${inZone.id}'s framing` : "an opening"}: no backing modelled; detail it by hand.` });
+      findings.push({ code: "tee-at-opening", severity: "warning", incomplete: true, subject: `tee:${tee.otherId}`, message: `Wall ${tee.otherId} meets this wall at ${inZone ? `opening ${inZone.id}'s framing` : "an opening"}: no backing modelled; detail it by hand.` });
       continue;
     }
     vStud(`tee-${tee.otherId}-a`, "tee_backing", a, plateZ0, plateZ1);
