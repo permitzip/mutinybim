@@ -61,6 +61,7 @@ import {
   DEHUMIDIFICATION_MODES,
   coolingModeTables,
   coolingTableCoverage,
+  coolingTableEstimates,
   coolingTableNotes,
   fitCoolingStage,
   readCoolingCapacityTables,
@@ -328,6 +329,8 @@ export interface HvacTopologyCompileResult {
   /** The packaged units whose coils, airflows and nodes a run can report. */
   readonly reportSystems: readonly HvacReportSystem[];
   readonly warnings: readonly string[];
+  /** Those of `warnings` that name estimated cells in a unit's capacity tables. A reader who sees only the first few warnings must see these. */
+  readonly estimateWarnings: readonly string[];
   /** Element ids read while compiling HVAC topology (parts, part types, links, zones, runs, org curves/schedules). */
   readonly watchedElementIds: readonly ElementId[];
 }
@@ -992,6 +995,7 @@ export function compileHvacTopologyToEpJson(
 ): HvacTopologyCompileResult {
   const zones = normalizeZoneInputs(zonesInput);
   const warnings: string[] = [];
+  const estimateWarnings: string[] = [];
   const objects: Record<string, Record<string, Record<string, unknown>>> = {};
   const usedNames = new Set<string>();
   const compiledCurves = new Map<string, { readonly name: string; readonly type: string }>();
@@ -1047,6 +1051,7 @@ export function compileHvacTopologyToEpJson(
         },
       },
       warnings,
+      estimateWarnings,
       reportSystems: [],
       watchedElementIds: [],
     };
@@ -1860,7 +1865,9 @@ export function compileHvacTopologyToEpJson(
     const simulatedStages = stagePlan?.stages ?? [];
     const topFit = stageFits[stageFits.length - 1];
     const modeTables = operation.tables ? coolingModeTables(operation.tables) : [];
-    for (const note of modeTables.flatMap(coolingTableNotes)) warnings.push(`${rp.part.mark || rp.part.id} ${note}.`);
+    const ofUnit = (note: string): string => `${rp.part.mark || rp.part.id} ${note}.`;
+    warnings.push(...modeTables.flatMap(coolingTableNotes).map(ofUnit));
+    estimateWarnings.push(...modeTables.flatMap((t) => coolingTableEstimates(t) ?? []).map(ofUnit));
     const table = operation.tables && topFit && stagePlan ? { tables: operation.tables, top: topFit, plan: stagePlan } : undefined;
     const oaFlow = plannedOutdoorAirflow(operation);
     const sizing = dxSizing(rp, {
@@ -4306,6 +4313,7 @@ export function compileHvacTopologyToEpJson(
       },
     },
     warnings,
+    estimateWarnings,
     // Read from the finished objects, so the map can't differ from what is exported.
     reportSystems: reportSystems.map((system) => {
       const def = resolvedParts.get(system.equipmentId)?.def;
