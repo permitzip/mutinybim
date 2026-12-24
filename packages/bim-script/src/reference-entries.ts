@@ -2600,6 +2600,15 @@ export default defineScript({
     topics: ["window", "opening", "glazing", "architecture", "sill", "sill height", "partitioning"],
   },
   {
+    name: "building.matchSchedule",
+    summary: "Joins schedule rows (a finish or door schedule read from a specification, one object per row) to rooms or spaces by number, or openings by mark, and reconciles the counts both ways: rows that name nothing in the model, rows with no mark, rooms, spaces or openings no row names, and marks repeated on rows or on elements. Marks match without case or surrounding spaces. Supply elementIds to compare a selection. Use documents.readDrawingSchedule for a linked vector specification. Include the target kind in reads.kinds.",
+    signature: "matchSchedule(ctx: ScriptContext, spec: ScheduleMatchSpec): ScheduleMatch",
+    example: layout(`    const finishes = [{ room: "101", floor: "Sealed concrete" }, { room: "102", floor: "Resilient sheet" }, { room: "105", floor: "Ceramic tile" }];
+    const join = building.matchSchedule(ctx, { rows: finishes, key: "room", to: "room" });
+    ctx.report("Finish schedule against the rooms", { summary: join.summary, unmatchedRows: join.unmatchedRows, unscheduled: join.unscheduled });`, '{ kinds: ["room"] }'),
+    topics: ["schedule", "finish schedule", "door schedule", "specification", "join", "reconcile", "room number", "mark", "unmatched"],
+  },
+  {
     name: "building.spaceUses",
     summary: "Lists the built-in and add-on space uses with what each sets: occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², a recirculation limit where the room must be exhausted, and `ventilationCite`, the table row to cite. Covers the Education (`classroom_5_8`, `classroom_9_plus`, `art_classroom`, `science_laboratory`, `media_center`, `multiuse_assembly`, `locker_dressing_room`, …), Offices and Sports and amusement (`gym_play_area`, `spectator_area`, `swimming_pool_deck`, …) groups of IMC 2021 Table 403.3.1.1, plus `office_space`, `corridor`, `toilet_public`, `restaurant_dining` and others. Filter by `category`. Rates are engineering defaults, not verified against a code library record. Example `school-ventilation`.",
     signature: "spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]",

@@ -112,6 +112,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.slabEdges`](#buildingslabedges): Read only.
 - [`building.wallOpening`](#buildingwallopening): A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`).
 - [`building.window`](#buildingwindow): A window in a wall, its centre `along` the wall from its start, its bottom `sill` above the wall's floor (stored as `opening.sill_mm`, the one sill every reader takes; the type's sill, else 900 mm, when left out; the kernel refuses a sill that puts the head above the wall; a `values` key such as `architecture.sill_height` is refused, and `building.setOpeningSill` changes it later); supports `partitioning` (`SINGLE_PANEL`, `DOUBLE_PANEL_VERTICAL`, `DOUBLE_PANEL_HORIZONTAL`/`"double_hung"`, `TRIPLE_PANEL_VERTICAL`, etc.), `frameDepth`, and `external`; returns its id.
+- [`building.matchSchedule`](#buildingmatchschedule): Joins schedule rows (a finish or door schedule read from a specification, one object per row) to rooms or spaces by number, or openings by mark, and reconciles the counts both ways: rows that name nothing in the model, rows with no mark, rooms, spaces or openings no row names, and marks repeated on rows or on elements.
 - [`building.spaceUses`](#buildingspaceuses): Lists the built-in and add-on space uses with what each sets: occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², a recirculation limit where the room must be exhausted, and `ventilationCite`, the table row to cite.
 - [`building.occupancy`](#buildingoccupancy): Each space's people beside the code table's count for its use: `density` with its citation, `tablePeople`, `designPeople`, `relation` (`table`, `equal`, `above`, `below`, or `unknown` with `unknownReason`), the recorded reason, `approval`, and `needsApproval` with `approvalClause` when fewer people than the table are designed for.
 - [`building.space`](#buildingspace): A space (room) with its number, name, optional `use` (catalog id like `"office_space"` / `"conference_meeting"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level, with `occupantsBasis` saying why it differs from the use's table count; returns its id.
@@ -4062,6 +4063,34 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     building.window(ctx, { wall: walls.element(2), along: units.ft(10), width: units.in(48), height: units.in(48), sill: units.ft(3), partitioning: "DOUBLE_PANEL_HORIZONTAL" });
+  },
+});
+```
+
+</details>
+
+## building.matchSchedule
+
+Joins schedule rows (a finish or door schedule read from a specification, one object per row) to rooms or spaces by number, or openings by mark, and reconciles the counts both ways: rows that name nothing in the model, rows with no mark, rooms, spaces or openings no row names, and marks repeated on rows or on elements. Marks match without case or surrounding spaces. Supply elementIds to compare a selection. Use documents.readDrawingSchedule for a linked vector specification. Include the target kind in reads.kinds.
+
+```ts
+matchSchedule(ctx: ScriptContext, spec: ScheduleMatchSpec): ScheduleMatch
+```
+
+Topics: schedule, finish schedule, door schedule, specification, join, reconcile, room number, mark, unmatched
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["room"] },
+  parameters: {},
+  run(ctx) {
+    const finishes = [{ room: "101", floor: "Sealed concrete" }, { room: "102", floor: "Resilient sheet" }, { room: "105", floor: "Ceramic tile" }];
+    const join = building.matchSchedule(ctx, { rows: finishes, key: "room", to: "room" });
+    ctx.report("Finish schedule against the rooms", { summary: join.summary, unmatchedRows: join.unmatchedRows, unscheduled: join.unscheduled });
   },
 });
 ```

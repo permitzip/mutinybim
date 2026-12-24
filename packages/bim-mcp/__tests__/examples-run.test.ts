@@ -2296,6 +2296,16 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toMatch(/^Small office/);
   }, 120_000);
 
+  it("finish-schedule-join reconciles a linked specification page with the selected rooms", async () => {
+    const { model: m, report } = await run("finish-schedule-join");
+    const page = ofKind(m, "drawing_underlay")[0]!;
+    expect(report).toEqual([{ label: "Finish schedule against the rooms", value: {
+      page: page.id, summary: expect.stringContaining("3 of 4 rows"),
+      matched: [{ row: 1, room: "101", floor: "Sealed concrete" }, { row: 2, room: "102", floor: "Resilient sheet" }, { row: 3, room: "103", floor: "Carpet tile" }],
+      unmatchedRows: [{ row: 4, mark: "105", reason: "no_element" }], unscheduled: [],
+    } }]);
+  }, 120_000);
+
   it("plumbing-plan-tags: four fixture tags on a linked plan become four placed fixtures with their marks", async () => {
     const { model: m, report } = await run("plumbing-plan-tags");
     expect(ofKind(m, "drawing_underlay")).toHaveLength(2);
