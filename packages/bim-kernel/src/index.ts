@@ -11,6 +11,8 @@ export * from "./derived";
 export * from "./tree-network";
 export * from "./kinds";
 export * from "./validate";
+export { finishSteps, type Steps } from "./steps";
+export { onTimedWork, timedSteps, timedWork, type WorkPiece } from "./work-clock";
 export * from "./validate-state";
 export * from "./solver";
 export * from "./commands";
@@ -59,6 +61,7 @@ export * from "./drawing/sheet";
 export * from "./drawing/svg";
 export * from "./documents";
 export * from "./documents/component-catalog";
+export * from "./documents/spec-census";
 export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
@@ -198,12 +201,29 @@ export * from "./quantities";
 export * from "./quantities/input";
 export * from "./load-points";
 export * from "./part-model/clearance";
+export * from "./walk/body";
+export * from "./part-model/behaviors";
+export * from "./part-model/behavior-point";
+export * from "./part-model/drive";
+export * from "./part-model/drive-follow";
+export { WALK_LETTERS } from "./walk/keys";
+export * from "./walk/mark";
+export * from "./part-model/interactions";
+export * from "./part-model/play";
+export * from "./use/usable";
+export * from "./use/settings";
+export * from "./use/ride-schema";
+export * from "./use/ride";
+export { withElementReads, type UnchangedIn } from "./elements/reads";
+export * from "./part-model/avatar";
+export * from "./part-model/avatar-gait";
 export * from "./spatial";
 export * from "./commands/spatial";
 export * from "./annotation/callouts";
 export * from "./annotation/grid-heads";
 export * from "./drawing/polygon-clip";
 export * from "./annotation/figures";
+export * from "./charts";
 export * from "./organization/typicals";
 export * from "./propose";
 export * from "./commands/architecture";
@@ -367,7 +387,8 @@ export * from "./coordination/technical-room-fit";
 export * from "./coordination/element-removals";
 export * from "./coordination/register-crosswalk";
 // Field-level 3-way merge, conflict resolution & command/proposal rebase primitives.
-export { hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, mergeResolutionInputSchema, mergeResolutionsInputSchema } from "./branches/merge-types";
+export { hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, MAX_MERGE_INTO_CHOICES, mergeIntoResolutionsInputSchema, mergeResolutionInputSchema, mergeResolutionsInputSchema } from "./branches/merge-types";
+export { expandMergeIntoResolutions, groupedKeepRefusal, type ExpandedMergeIntoResolutions } from "./branches/merge-into";
 export { threeWayMerge, resolveThreeWayMerge, landMergePart, mergeParts, partDeltaDigest } from "./branches/merge";
 export type {
   ConnectionChanges,
@@ -376,6 +397,8 @@ export type {
   MergeConflict,
   MergeConflictKind,
   MergeFieldConflict,
+  MergeIntoKeepGroup,
+  MergeIntoResolutionInput,
   MergePart,
   MergeProposal,
   MergeResolution,
@@ -404,6 +427,7 @@ export {
   MIN_AREA_MM2 as PLAN_OUTLINE_MIN_AREA_MM2, type UnionResult as PlanUnionResult, type RegionResult as PlanRegionResult,
 } from "./placement/outline-union";
 export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvexRing, signedPolygonArea, subtractPlanPrisms, type PlanPrism, type PlanPoint } from "./placement/area-pieces";
+export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
 export { planAreaCoverage, type PlanAreaCoverage } from "./placement/plan-coverage";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
