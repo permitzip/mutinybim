@@ -18,7 +18,7 @@ import type { Aabb, Convex, P3 } from "./convex";
  */
 
 /** Passing this limit clears the pair: a move `t` with `n·t >= at`. */
-interface Limit {
+export interface Limit {
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -47,7 +47,7 @@ interface Boxed {
 }
 
 export interface ClearingMove {
-  /** For the second body, mm. Null when it isn't found within MOST_STEPS. */
+  /** For the second body, mm. Null when the search stopped first: at MOST_STEPS, or past what the limits are good for. */
   readonly move: P3 | null;
   /** Of that move. When it isn't found, it is at least this long. */
   readonly length: number;
@@ -67,10 +67,10 @@ const dot = (a: Limit, b: Limit): number => a.x * b.x + a.y * b.y + a.z * b.z;
  * or along an edge of each. Most axes made from two edges have no edge of
  * both pieces at their limit, so they give no face and can be left out.
  */
-function limitsOf(a: Convex, b: Convex): readonly Limit[] {
+function limitsOf(a: Convex, b: Convex, furthest: number): readonly Limit[] {
   const out: Limit[] = [];
-  const add = (x: number, y: number, z: number, at: number): void => {
-    for (const l of out) if (l.x * x + l.y * y + l.z * z > 1 - 1e-12) return;
+  const keep = (x: number, y: number, z: number, at: number): void => {
+    for (const l of out) if (Math.abs(l.at - at) < TOUCH_MM && l.x * x + l.y * y + l.z * z > 1 - 1e-12) return;
     out.push({ x, y, z, at });
   };
   const measure = (x: number, y: number, z: number, edges: boolean): void => {
@@ -85,15 +85,15 @@ function limitsOf(a: Convex, b: Convex): readonly Limit[] {
       if (d < b0) b0 = d;
       if (d > b1) b1 = d;
     }
-    if (!edges || (edgeAt(a, x, y, z, a1) && edgeAt(b, x, y, z, b0))) add(x, y, z, a1 - b0);
-    if (!edges || (edgeAt(a, x, y, z, a0) && edgeAt(b, x, y, z, b1))) add(-x, -y, -z, b1 - a0);
+    if (a1 - b0 <= furthest && (!edges || (edgeAt(a, x, y, z, a1) && edgeAt(b, x, y, z, b0)))) keep(x, y, z, a1 - b0);
+    if (b1 - a0 <= furthest && (!edges || (edgeAt(a, x, y, z, a0) && edgeAt(b, x, y, z, b1)))) keep(-x, -y, -z, b1 - a0);
   };
   for (const n of a.normals) measure(n.x, n.y, n.z, false);
   for (const n of b.normals) measure(n.x, n.y, n.z, false);
   for (const p of a.edges) {
     for (const q of b.edges) {
       const x = p.y * q.z - p.z * q.y, y = p.z * q.x - p.x * q.z, z = p.x * q.y - p.y * q.x;
-      const size = Math.hypot(x, y, z);
+      const size = Math.sqrt(x * x + y * y + z * z);
       // Edges this close to parallel separate nothing that a face normal doesn't.
       if (size > 1e-6) measure(x / size, y / size, z / size, true);
     }
@@ -106,6 +106,35 @@ function edgeAt(piece: Convex, x: number, y: number, z: number, at: number): boo
   let corners = 0;
   for (const p of piece.points) if (Math.abs(p.x * x + p.y * y + p.z * z - at) < 1e-4 && ++corners === 2) return true;
   return false;
+}
+
+/**
+ * Each pair's limits, worked out once: they answer more than one question
+ * about it. For moves up to `enoughMm`, limits twice as far are left out:
+ * after any such move they are still further off than `enoughMm`.
+ */
+export class PairLimits {
+  readonly #known = new Map<Convex, Map<Convex, readonly Limit[]>>();
+  readonly furthest: number;
+
+  constructor(readonly enoughMm: number) {
+    this.furthest = 2 * enoughMm;
+  }
+
+  of(a: Convex, b: Convex): readonly Limit[] {
+    let row = this.#known.get(a);
+    if (!row) this.#known.set(a, row = new Map());
+    let limits = row.get(b);
+    if (!limits) row.set(b, limits = limitsOf(a, b, this.furthest));
+    return limits;
+  }
+}
+
+/** How far a pair still is from clear after a move: the least of its limits left to pass. Not above 0 when clear. */
+export function depthAfter(limits: readonly Limit[], move: P3): number {
+  let least = Infinity;
+  for (const l of limits) least = Math.min(least, l.at - along(l, move));
+  return least;
 }
 
 /** The shortest move that stands on these limits, or null when none does. */
@@ -203,26 +232,23 @@ class Queue {
 
 /**
  * The shortest move of `b` that clears all of `a`. `boxesA` and `boxesB` are
- * the pieces' boxes.
+ * the pieces' boxes. Once it is sure to be longer than the limits are good
+ * for, the search stops with the length it has proved.
  */
-export function clearingMove(a: readonly Convex[], b: readonly Convex[], boxesA: readonly Aabb[], boxesB: readonly Aabb[]): ClearingMove {
+export function clearingMove(a: readonly Convex[], b: readonly Convex[], boxesA: readonly Aabb[], boxesB: readonly Aabb[], limitsFor: PairLimits): ClearingMove {
   const boxed = (pieces: readonly Convex[], boxes: readonly Aabb[]): Boxed[] => pieces.flatMap((piece, i) => {
     const box = boxes[i];
     return box ? [{ piece, box }] : [];
   });
   const near = boxed(a, boxesA), other = boxed(b, boxesB);
-  const known = new Map<number, readonly Limit[]>();
   /** The limits of the pair this move leaves deepest in touch, or null when it clears every pair. */
   const stillTouching = (t: P3): readonly Limit[] | null => {
     let deepest = TOUCH_MM;
     let found: readonly Limit[] | null = null;
-    let key = 0;
     for (const { piece: pa, box: p } of near) {
       for (const { piece: pb, box: q } of other) {
-        key++;
         if (p.min.x >= q.max.x + t.x || q.min.x + t.x >= p.max.x || p.min.y >= q.max.y + t.y || q.min.y + t.y >= p.max.y || p.min.z >= q.max.z + t.z || q.min.z + t.z >= p.max.z) continue;
-        let limits = known.get(key);
-        if (!limits) known.set(key, limits = limitsOf(pa, pb));
+        const limits = limitsFor.of(pa, pb);
         let least = Infinity;
         for (const l of limits) {
           const left = l.at - (l.x * t.x + l.y * t.y + l.z * t.z);
@@ -269,6 +295,7 @@ export function clearingMove(a: readonly Convex[], b: readonly Convex[], boxesA:
     if (!turn) break;
     const { step } = turn;
     length = turn.least;
+    if (length > limitsFor.enoughMm) break;
     if (!turn.limits) {
       tried++;
       const limits = stillTouching(step.move);

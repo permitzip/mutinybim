@@ -125,3 +125,24 @@ it("a thin conduit through solid plate is a clash wherever the plate was split",
   }
   expect(onSplit).toBeGreaterThan(20);
 });
+
+it("stops at a proved bound once the exact depth no longer matters, and never before", () => {
+  const plate = plateWith(circleRing(100, 48));
+  for (let bite = 5; bite < 400; bite += 15) {
+    const pipe = pipeOf(circleRing(50, 24, 0.07, 50 + bite, 0));
+    for (const [a, b] of [[plate, [pipe]], [[pipe], plate]] as const) {
+      const exact = measurePair(a, b, Infinity), enough = measurePair(a, b, Infinity, "intersection", 50.8);
+      if (exact.kind !== "overlap" || enough.kind !== "overlap") throw new Error("they overlap");
+      if (enough.atLeast) {
+        expect(enough.depthMm).toBeGreaterThan(50.8);
+        expect(enough.depthMm).toBeLessThanOrEqual(exact.depthMm + 1e-6);
+      } else expect(enough.depthMm).toBeCloseTo(exact.depthMm, 6);
+      expect(enough.atLeast ?? false).toBe(exact.depthMm > 50.8);
+    }
+  }
+});
+
+it("a thin rod right through a plate is as deep as the move that clears it, not as thin as the rod", () => {
+  const plate = plateWith(circleRing(100, 48)).slice(0, 1).map((cell) => ({ ...cell.uncut ?? cell, uncut: cell.uncut }));
+  for (const depth of depths(plate, pipeOf(circleRing(4, 24, 0.07, 300, 0)))) expect(depth).toBeCloseTo(500, 6);
+});

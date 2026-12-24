@@ -131,6 +131,15 @@ it("keeps folded panels that lap clear, and hits a support pressed into one", as
   ])).toEqual(["other + pressed"]);
 });
 
+it("gives a shallow depth exactly, and says \"at least\" where it stopped at a proved one", () => {
+  const panel = slope(60, 2).cut(parts.circle(I(8), { center: [I(-30), I(60)] }), { on: "plan", from: I(-10), to: I(40) }).build();
+  const model = modelOf([["panel", panel, 0, 0, 100], ["rim", pipe(6), -28.5, 60, 90], ["buried", pipe(6), 20, 60, 90]]);
+  const found = evaluateClashes(model, { types: ["hard"], scope: "touched" }, ["panel", "rim", "buried"]);
+  const about = (id: string) => found.filter((f) => f.elementIds.includes(id)).map((f) => [f.message, f.fix?.hint]);
+  expect(about("rim")).toEqual([[expect.stringMatching(/ 0'-0 1\/2"| 0\.5"/), expect.stringMatching(/by at least/)]]);
+  expect(about("buried")).toEqual([[expect.stringMatching(/ at least 0'-\d/), expect.stringMatching(/by more than/)]]);
+});
+
 it("says a shape it can't split was measured on an outline box, and never as an error", async () => {
   // An intersection of two solids needs the solid engine.
   const both = part("Lens").box({ length: I(40), width: I(40), height: I(10) }).extrude(parts.circle(I(40)), { from: I(0), to: I(10) }).build();
