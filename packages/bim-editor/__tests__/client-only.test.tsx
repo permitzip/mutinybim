@@ -159,6 +159,35 @@ describe('a panel whose code did not load for a passing reason', () => {
     expectDraftKept()
   })
 
+  it.each(['pending', 'open'] as const)('loads a mounted dialog on a new %s request after dismissal', async (mode) => {
+    type Props = { pending?: object | null; open?: boolean; onOpenChange?: (value: boolean) => void; onClose?: () => void }
+    const load = jest.fn(async () => ({
+      default: ({ pending, open }: Props) => pending || open ? <p>Confirmation ready</p> : null,
+    })).mockRejectedValueOnce(new Error('Network timeout'))
+    const Confirm = clientOnly(load)
+    function Host() {
+      const [show, setShow] = useState(true)
+      return (
+        <>
+          <button onClick={() => setShow(true)}>Request confirmation</button>
+          {mode === 'open'
+            ? <Confirm open={show} onOpenChange={setShow} />
+            : <Confirm pending={show ? {} : null} onClose={() => setShow(false)} />}
+        </>
+      )
+    }
+    const { expectDraftKept } = openPanels(Host)
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    fireEvent.click(screen.getByRole('button', { name: 'Close toast' }))
+    await waitFor(() => expect(retry).not.toBeInTheDocument())
+    expect(load).toHaveBeenCalledTimes(1)
+    expectDraftKept()
+    fireEvent.click(screen.getByRole('button', { name: 'Request confirmation' }))
+    expect(await screen.findByText('Confirmation ready')).toBeVisible()
+    expect(load).toHaveBeenCalledTimes(2)
+    expectDraftKept()
+  })
+
   it('takes the message away when the tool is closed, and loads it again when it is reopened', async () => {
     const load = jest.fn(async () => ({ default: () => <p>Rooms</p> })).mockRejectedValueOnce(new Error('Network timeout'))
     const Rooms = clientOnly(load)

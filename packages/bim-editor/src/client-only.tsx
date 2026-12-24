@@ -63,14 +63,26 @@ function closeFailedTools(id: string): void {
 
 type Closable = { readonly onOpenChange?: (open: boolean) => void; readonly onClose?: () => void; readonly onCancel?: () => void }
 
+// A host may keep a controlled dialog mounted when it closes. A fresh
+// request to open it should retry just that tool, without losing host state.
+function requested(props: Closable & { readonly open?: boolean; readonly pending?: unknown }): boolean {
+  return (props.onOpenChange !== undefined && props.open === true) || (props.onClose !== undefined && Boolean(props.pending))
+}
+
 // Any other loading failure may pass, so offer one Retry for all of them. A part
 // can be a dialog or an overlay with no place of its own, hence a message. Each
 // failure gets its own component: React would keep a shared one mounted across a
 // failed retry, and the message would not come back.
-function failedTool() {
+function failedTool(retry: () => void) {
   return function FailedTool(props: Closable) {
     const latest = useRef(props)
-    useEffect(() => { latest.current = props })
+    useEffect(() => {
+      const opening = !requested(latest.current) && requested(props)
+      latest.current = props
+      if (!opening || !failedParts.delete(retry)) return
+      if (failedParts.size === 0) toast.dismiss(messageId())
+      retry()
+    })
     useEffect(() => {
       const close = () => {
         const { onOpenChange, onClose, onCancel } = latest.current
@@ -102,7 +114,7 @@ export function clientOnly<P extends object>(load: () => Promise<Loaded<P>>, opt
       if (isStaleChunkError(error)) return { default: MissingTool }
       console.error('[building-model] an editor tool did not load', error)
       failedParts.add(retry)
-      return { default: failedTool() }
+      return { default: failedTool(retry) }
     }
   })
   let part = freshPart()
