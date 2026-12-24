@@ -127,6 +127,15 @@ describe("A unit run in whole stages", () => {
     expect(refusal(both)[0]).toMatch(/More than one unit is marked RTU-S1/);
   });
 
+  it("refuses a mode that would bring in more outdoor air than it moves", () => {
+    // Stage 1 and the fan alone move 1,300 cfm, and stage 2 and heating 1,900.
+    const bringing = (cfm: number) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, outdoor_cfm: cfm } }));
+    expect(refusal(bringing(1500))).toEqual(["Fan only", "Cooling, stage 1"].map((mode) => `RTU-S1: ${mode} asks for 1,500 cfm of outdoor air, more than the 1,300 cfm the unit supplies then. Check the outdoor airflow and that mode's supply airflow.`));
+    expect(staged(bringing(1300)).stages).toBe(2);
+    // Above the whole unit's airflow, the ordinary export already leaves the unit out.
+    expect(refusal(bringing(2000))).toEqual([expect.stringMatching(/2,?000 cfm/)]);
+  });
+
   it("refuses a run whose results the worker would cut short", () => {
     const many = change(model, (e) => {
       if (e.kind !== "site" || !e.designConditions) return e;
@@ -168,6 +177,23 @@ describe("A unit run in whole stages", () => {
     };
     return { timesteps, get: (key, variable) => ({ values: Float64Array.from(timesteps, (_, i) => of(key, variable, i)) }) };
   };
+
+  it("follows the control room by its zone when two rooms have the same name", () => {
+    const twins = change(model, (e) => (e.kind === "space" ? { ...e, number: "101", name: "Office" } : e));
+    const { stagedUnits } = compile(twins);
+    const [unit] = stagedUnits!.units;
+    expect(unit!.rooms.map((r) => r.label)).toEqual(["101 Office", "101 Office"]);
+    for (const room of unit!.rooms) {
+      const run = fakeRun(stagedUnits!);
+      const result = readStagedUnitsResult({ ...stagedUnits!, units: [{ ...unit!, controlZoneName: room.zoneName }] }, {
+        ...run, get: (key, variable) => (variable === STAGED_ROOM_VARIABLES.dryBulbC ? { values: new Float64Array(run.timesteps.length).fill(key === room.zoneName ? 21 : 28) } : run.get(key, variable)),
+      });
+      expect(dayOf(result?.units ?? [], "SUMMER").hours[5]?.temperatureC).toBe(21);
+    }
+    // The zone the EnergyPlus control reads is the one the results follow.
+    expect(Object.values((compile(twins).epJson as unknown as Doc)["EnergyManagementSystem:Sensor"] ?? {}).find((s) => s.output_variable_or_output_meter_name === "Zone Mean Air Temperature")).toMatchObject({ output_variable_or_output_meter_index_key_name: unit!.controlZoneName });
+    expect(readStagedUnitsResult({ ...stagedUnits!, units: [{ ...unit!, controlZoneName: "gone" }] }, fakeRun(stagedUnits!))).toMatchObject({ units: [], notes: [expect.stringMatching(/reports nothing for 101 Office/)] });
+  });
 
   it("reports hours by mode, starts, times, rooms, outdoor air and table edges, and saves them", () => {
     const { stagedUnits, watchedElementIds } = compile();

@@ -1315,7 +1315,7 @@ describe("createShowcaseDemoModel", () => {
       "M-315",
       "M-316",
       "M-317",
-      "M-318",
+      "M-319",
       "M-401",
       "M-402",
       "M-403",
@@ -1783,7 +1783,7 @@ describe("createShowcaseDemoModel", () => {
         // One live drawing: six capacity tables, and what in them isn't the maker's own.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("STAGE 2  /  HOT GAS REHEAT");
-      } else if (sh.number === "M-318") {
+      } else if (sh.number === "M-319") {
         // Three charts of a recorded run and its results in tables.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const words of ["RTU-81: MINUTES IN EACH MODE", "RTU-81: ROOM HUMIDITY", "Hot gas reheat, stage 2", "Stage 2, shortest run"]) expect(printed).toContain(words);

@@ -8551,6 +8551,7 @@ export interface CompiledStagedUnit {
   readonly equipmentId: string; readonly equipmentMark: string; readonly airLoopName: string;
   /** The room whose temperature and humidity the unit follows. */
   readonly controlRoom: string;
+  readonly controlZoneName: string;
   readonly stages: number;
   readonly rooms: readonly { readonly spaceId: string; readonly zoneName: string; readonly label: string }[];
   readonly controls: readonly StagedControlUsed[];

@@ -9551,7 +9551,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHvacZonesSheet(m));
   // M-315: RTU-1 and RTU-81 on their own CO2 controls, charted from a recorded EnergyPlus run.
   m = runCmds(m, showcaseCo2ControlSheet());
-  // M-318: RTU-81 in whole compressor stages, charted from a recorded EnergyPlus run.
+  // M-319: RTU-81 in whole compressor stages, charted from a recorded EnergyPlus run.
   m = runCmds(m, showcaseStagedUnitSheet());
   // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.
   m = runCmds(m, showcaseUnitEnergy(m));

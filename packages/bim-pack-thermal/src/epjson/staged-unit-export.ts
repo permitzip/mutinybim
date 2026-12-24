@@ -105,6 +105,8 @@ export interface CompiledStagedUnit {
   readonly airLoopName: string;
   /** The room whose temperature and humidity the unit follows. */
   readonly controlRoom: string;
+  /** Its zone: two rooms can have the same name. */
+  readonly controlZoneName: string;
   readonly stages: number;
   readonly rooms: readonly CompiledStagedRoom[];
   readonly controls: readonly StagedControlUsed[];
@@ -257,6 +259,17 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
   const controller = doc["Controller:OutdoorAir"]?.[`${loop.name}_OAController`];
   const outside = (m: UnitOperatingMode | undefined): number => flowOf(m, m?.outdoorAirflow, "outdoor");
   const outdoor = controller ? { fanOnly: outside(fanMode), stages: coolingModes.map(outside), heat: heatMode && loop.heatingCoilType ? outside(heatMode) : 0 } : null;
+  // The most outdoor air a mode can bring in is all the air it moves. The ordinary export checks the unit's full airflow only.
+  const atMost = (label: string, supplied: number, asked: number): void => {
+    const cfm = (m3PerS: number): string => `${Math.round(convert(m3PerS, "m3/s", "cfm")).toLocaleString("en-US")} cfm`;
+    // Half a cfm allows for the rounding of a stated airflow.
+    if (supplied > 0 && asked > supplied + convert(0.5, "cfm", "m3/s")) say(`${label} asks for ${cfm(asked)} of outdoor air, more than the ${cfm(supplied)} the unit supplies then. Check the outdoor airflow and that mode's supply airflow.`);
+  };
+  if (outdoor) {
+    atMost(fanMode?.label ?? "Fan only", fanOnly, outdoor.fanOnly);
+    coolingModes.forEach((m, i) => atMost(m.label, stageFlows[i] ?? 0, outdoor.stages[i] ?? 0));
+    if (heatMode && loop.heatingCoilType) atMost(heatMode.label, heatFlow, outdoor.heat);
+  }
   for (const t of equipment.terminals ?? []) {
     if (number(doc[t.object]?.[t.name]?.maximum_air_flow_rate) === null) say(`the airflow to ${input.rooms.get(t.zoneName)?.label ?? t.zoneName} isn't stated, so a stage's airflow can't be shared between its rooms. Give its supply diffusers their airflow.`);
     else if (t.airflow.source === "assumed") limits.push(`${input.rooms.get(t.zoneName)?.label ?? t.zoneName} gets ${t.airflow.detail}.`);
@@ -680,7 +693,7 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   });
   const needs = loop.servedZoneNames.map((z) => input.rooms.get(z)?.outdoorAirM3PerS ?? null);
   return {
-    equipmentId: equipment.equipmentId, equipmentMark: equipment.equipmentMark, airLoopName: loop.name, controlRoom: input.rooms.get(zone)?.label ?? zone, stages: stageCount, rooms,
+    equipmentId: equipment.equipmentId, equipmentMark: equipment.equipmentMark, airLoopName: loop.name, controlRoom: input.rooms.get(zone)?.label ?? zone, controlZoneName: zone, stages: stageCount, rooms,
     controls: [...new Set(plan.used)].flatMap((id) => {
       const c = unitControl(operation.model, id);
       return c?.text ? [{ id, label: c.label, text: c.text, from: c.from }] : [];

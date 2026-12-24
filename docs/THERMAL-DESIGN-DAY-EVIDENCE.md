@@ -145,5 +145,5 @@ thermal.runEnergyPlus(ctx, { hvacMode: "auto", stagedUnits: ["RTU-1"], writeback
   worker stops at 60 s (300 s at most) and returns up to 4 MB, so a weather-file
   run, or more days than fit, is refused before it starts.
 
-`npm run example -- staged-unit-run` compiles one, and Showcase sheet M-318
+`npm run example -- staged-unit-run` compiles one, and Showcase sheet M-319
 shows a recorded run.

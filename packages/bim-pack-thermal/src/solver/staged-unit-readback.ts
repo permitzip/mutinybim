@@ -147,7 +147,8 @@ function readUnit(unit: CompiledStagedUnit, eso: EsoSeries): readonly StagedUnit
     coolingUnmet: read(room.zoneName, STAGED_ROOM_VARIABLES.coolingUnmet), heatingUnmet: read(room.zoneName, STAGED_ROOM_VARIABLES.heatingUnmet),
   }));
   if (problems.length > 0) return [...new Set(problems)].join(" ");
-  const control = rooms.find((r) => r.room.label === unit.controlRoom) ?? rooms[0];
+  const control = rooms.find((r) => r.room.zoneName === unit.controlZoneName);
+  if (!control) return `the run reports nothing for ${unit.controlRoom}, the room it follows.`;
 
   const days: { readonly name: string; readonly steps: number[] }[] = [];
   eso.timesteps.forEach((t, i) => {
@@ -209,7 +210,7 @@ function readUnit(unit: CompiledStagedUnit, eso: EsoSeries): readonly StagedUnit
       coilEnergyWh: { total: round(totalWh, 0), sensible: round(sensibleWh, 0), latent: round(totalWh - sensibleWh, 0) },
       hours: [...byHour.values()].map((group) => ({
         at: labelOf(group.at(-1) ?? 0), minutes: byMode(group, 60),
-        temperatureC: control ? round(mean(group, control.temperature), 2) : 0, relativeHumidityPct: control ? round(mean(group, control.humidity), 1) : 0,
+        temperatureC: round(mean(group, control.temperature), 2), relativeHumidityPct: round(mean(group, control.humidity), 1),
         outdoorAirM3PerS: outdoor === null ? null : round(mean(group, outdoor), 6),
       })),
       controls: unit.controls, gaps: unit.gaps, limits: unit.limits,

@@ -6,7 +6,7 @@ import { RECORDED_STAGED_UNIT } from "./showcase-staged-unit.recorded";
 import { showcaseTable } from "./showcase-table";
 
 /**
- * M-318: RTU-81 run in whole compressor stages, the way its sequence of
+ * M-319: RTU-81 run in whole compressor stages, the way its sequence of
  * operation says, from its published cooling and reheat tables.
  *
  * The Showcase is built without EnergyPlus, so the numbers are from a recorded
@@ -18,7 +18,7 @@ import { showcaseTable } from "./showcase-table";
 /** A recorded day: ids are plain text in the file. */
 export type RecordedStagedDay = Omit<StagedUnitResult, "equipmentId" | "rooms"> & { readonly equipmentId: string; readonly rooms: readonly (Omit<StagedUnitResult["rooms"][number], "spaceId"> & { readonly spaceId: string })[] };
 
-export const STAGED_UNIT_SHEET = "sheet-m318";
+export const STAGED_UNIT_SHEET = "sheet-m319";
 export const RECORDED_STAGED_MARK = "RTU-81";
 const NAMES = ["Hot day", "Humid day", "Cold day"] as const;
 
@@ -35,7 +35,7 @@ export function showcaseStagedUnitSheet(): readonly Command[] {
   const [first] = days;
   if (!first) return [];
   const chart = (show: StagedUnitChartShows, x: number, y: number, designDay: string): Command => ({
-    type: "add_drawing_item", itemId: `fig-m318-${show}`, ownerId: STAGED_UNIT_SHEET, shape: "figure",
+    type: "add_drawing_item", itemId: `fig-m319-${show}`, ownerId: STAGED_UNIT_SHEET, shape: "figure",
     points: [{ x, y }, { x: x + 345, y: y + 150 }],
     figure: { kind: "chart", chart: STAGED_UNIT_CHART_ID, params: { unit: first.equipmentId, show, designDay } },
   });
@@ -48,10 +48,10 @@ export function showcaseStagedUnitSheet(): readonly Command[] {
   const of = (d: StagedUnitResult, stage: number) => d.compressors.find((c) => c.stage === stage);
   const room = (d: StagedUnitResult) => d.rooms[0];
   return [
-    { type: "create_sheet", sheetId: STAGED_UNIT_SHEET, number: "M-318", name: "RTU-81 IN WHOLE COMPRESSOR STAGES", discipline: "mechanical", group: "Mechanical", sortOrder: 428 },
+    { type: "create_sheet", sheetId: STAGED_UNIT_SHEET, number: "M-319", name: "RTU-81 IN WHOLE COMPRESSOR STAGES", discipline: "mechanical", group: "Mechanical", sortOrder: 429 },
     chart("modes", 45, 40, humid), chart("humidity", 45, 200, humid), chart("temperature", 45, 360, humid),
-    showcaseTable(STAGED_UNIT_SHEET, "note-m318-modes", 4, 415, 40, 345, "HOURS IN EACH MODE", [`Mode | ${heads}`, ...modes.map((id) => row(stagedModeLabel(id), (d) => hours(d.hoursByMode[id])))]),
-    showcaseTable(STAGED_UNIT_SHEET, "note-m318-compressors", 4, 415, 145, 345, "COMPRESSORS", [
+    showcaseTable(STAGED_UNIT_SHEET, "note-m319-modes", 4, 415, 40, 345, "HOURS IN EACH MODE", [`Mode | ${heads}`, ...modes.map((id) => row(stagedModeLabel(id), (d) => hours(d.hoursByMode[id])))]),
+    showcaseTable(STAGED_UNIT_SHEET, "note-m319-compressors", 4, 415, 145, 345, "COMPRESSORS", [
       `Compressor stage | ${heads}`,
       ...compressors.flatMap((stage) => [
         row(`Stage ${stage}, starts an hour`, (d) => hours(of(d, stage)?.startsPerHour)),
@@ -59,7 +59,7 @@ export function showcaseStagedUnitSheet(): readonly Command[] {
         row(`Stage ${stage}, shortest off`, (d) => time(of(d, stage)?.shortestOffMinutes)),
       ]),
     ]),
-    showcaseTable(STAGED_UNIT_SHEET, "note-m318-room", 4, 415, 235, 345, `ROOM ${first.controlRoom} AND OUTDOOR AIR`, [
+    showcaseTable(STAGED_UNIT_SHEET, "note-m319-room", 4, 415, 235, 345, `ROOM ${first.controlRoom} AND OUTDOOR AIR`, [
       `Result | ${heads}`,
       row("Room, °F", (d) => { const r = room(d); return r ? `${F(r.temperatureC.least)} to ${F(r.temperatureC.most)}` : "-"; }),
       row("Room, % RH", (d) => { const r = room(d); return r ? `${r.relativeHumidityPct.least} to ${r.relativeHumidityPct.most}` : "-"; }),
@@ -71,7 +71,7 @@ export function showcaseStagedUnitSheet(): readonly Command[] {
       row("Hours held at a table's edge", (d) => hours(d.heldAtTableEdge.hours)),
     ]),
     {
-      type: "create_text_note", itemId: "note-m318-basis", ownerId: STAGED_UNIT_SHEET, at: { x: 415, y: 345 }, width: 345, textSize: 4,
+      type: "create_text_note", itemId: "note-m319-basis", ownerId: STAGED_UNIT_SHEET, at: { x: 415, y: 345 }, width: 345, textSize: 4,
       paragraphs: [
         { runs: [{ text: "HOW IT IS SIMULATED", bold: true }] },
         { runs: [{ text: `EnergyPlus ${RECORDED_STAGED_UNIT.engineVersion} design days in one-minute steps. A stage is on or off, at its own airflow and at the capacity of the unit's published table (M-308). Times and differentials are from its sequence of operation (BA-201).` }] },
