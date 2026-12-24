@@ -384,7 +384,11 @@ export class WalkGameRun {
   /** The model was drawn again: hide the still copy of whatever is being carried or was set down somewhere new. */
   redraw(): void {
     // Something the game names was moved, added or deleted.
-    if (this.play && standing(bindWalkGame(this.game, this.host.elements())) !== this.stands) this.change(this.game);
+    if (this.play && standing(bindWalkGame(this.game, this.host.elements())) !== this.stands) {
+      const held = this.seat === null ? null : this.play.carriedBy(this.seat);
+      this.change(this.game);
+      if (held && !this.host.elements()[held.partId]) this.say(`${held.name} is no longer visible in the model.`, null, 4);
+    }
     for (const [id, before] of this.carried) {
       const away = before.away();
       const next = away ? new CarriedPart(this.drawing, id) : null;
@@ -411,6 +415,8 @@ export class WalkGameRun {
 
   private clear(): void {
     this.cast = null;
+    // Rebinding twice within one second can produce the same revision on two different plays.
+    this.shownRevision = -1;
     this.seat = null;
     this.seatedIn = "";
     this.lastPenalty = null;

@@ -287,6 +287,8 @@ export class WalkGamePlay {
   /** Everyone in the play now. People come and go. */
   private readonly roles = new Map<string, Role>();
   private readonly items: ReadonlyMap<string, Item>;
+  /** A deleted model part can return on undo. It occupies no hand while absent. */
+  private readonly missingGrips = new Map<string, Role>();
   /** The game's names for each element. */
   private readonly names = new Map<string, string[]>();
   private readonly penalties: readonly WalkGamePenalty[];
@@ -433,6 +435,7 @@ export class WalkGamePlay {
     const role = this.roles.get(id);
     if (!role || role.npc) return;
     this.goOn();
+    this.forgetGrip(role);
     const { cast } = role;
     role.at ??= this.bound.places.get(cast.spec.start)?.at ?? null;
     const stays = this.seatsOf(cast).every((r) => r === role || r.npc);
@@ -766,6 +769,8 @@ export class WalkGamePlay {
       if (heldBy !== null) say(heldBy, "item", part);
       else if (at !== from) say([Math.round(at.x), Math.round(at.y), Math.round(at.z), Math.round(raisedMm)], "item", part);
     }
+    // Keep the existing item entry across a handoff even while the model lacks the part.
+    for (const [part, role] of this.missingGrips) say(role.id, "item", part);
     for (const role of this.roles.values()) this.saveRole(role, say);
     for (const cast of this.casts.values()) {
       const { id, many = 1 } = cast.spec;
@@ -840,7 +845,12 @@ export class WalkGamePlay {
       const kind = walkStateKindOf(key);
       return kind === "objective" ? !tasks.has(name) : (kind === "seat" || kind === "npc" || kind === "does") && !was.casts.has(walkRoleOf(name));
     });
-    this.restore({ ...Object.fromEntries(fresh), ...state }, was.elapsed);
+    const next = { ...Object.fromEntries(fresh), ...state };
+    // Rebinding the name to another model element is not an undo.
+    for (const part of was.missingGrips.keys()) {
+      if (was.game.bindings.parts?.[part] !== this.game.bindings.parts?.[part]) delete next[walkStateKey("item", part)];
+    }
+    this.restore(next, was.elapsed);
   }
 
   /** Entries of a play someone else goes on with, that changed. What this game has no name for is left out. */
@@ -981,16 +991,28 @@ export class WalkGamePlay {
     }
   }
 
+  private forgetGrip(role: Role): void {
+    for (const [part, holder] of this.missingGrips) if (holder === role) this.missingGrips.delete(part);
+  }
+
   private takeItem(name: string, is: WalkStateOf<"item"> | null): void {
     const item = this.items.get(name);
-    if (!item) return;
     const holder = typeof is === "string" ? this.roles.get(is) : undefined;
+    if (!item) {
+      this.missingGrips.delete(name);
+      if (holder && !holder.npc && !holder.carrying && !this.bound.parts.has(name) && this.game.bindings.parts?.[name] && this.game.items?.some(({ part }) => part === name)) {
+        this.forgetGrip(holder);
+        this.missingGrips.set(name, holder);
+      }
+      return;
+    }
     const before = item.heldBy;
     if (before !== null && before !== holder?.id) {
       const held = this.roles.get(before);
       if (held?.carrying === name) held.carrying = null;
     }
     if (holder) {
+      this.forgetGrip(holder);
       item.heldBy = holder.id;
       holder.carrying = name;
       if (before !== holder.id) this.effects.push({ type: "pick", role: holder.id, partId: item.partId });
@@ -1007,6 +1029,7 @@ export class WalkGamePlay {
 
   private takeSeat(id: string, is: WalkStateOf<"seat"> | null): void {
     const was = this.roles.get(id);
+    if (was && (!is || is[0] === 1)) this.forgetGrip(was);
     if (!is) {
       if (was?.carrying) this.takeItem(was.carrying, null);
       this.roles.delete(id);
@@ -1318,6 +1341,7 @@ export class WalkGamePlay {
   private take(role: Role, part: string, at: number): void {
     const item = this.items.get(part);
     if (!item) return;
+    this.forgetGrip(role);
     item.heldBy = role.id;
     role.carrying = part;
     this.version++;

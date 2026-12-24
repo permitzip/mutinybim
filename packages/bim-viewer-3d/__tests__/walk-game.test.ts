@@ -209,6 +209,34 @@ it("takes over the server: looks at the plate to pick it up, keeps it through a 
   walk.stop();
 });
 
+it("releases a deleted plate and takes hold of it again after undo without restarting the round", () => {
+  const { run, stand, tick, last, redrawWith, walk, shown } = walkIn([7, 1.65, 1.8], [7, 1.2, 0]);
+  run.begin("server");
+  stand([7, 1.65, 1.8], [7, 1.2, 0]);
+  tick(2.5);
+  stand([7, 1.65, 1.2], [6.9, 1.2, 0]);
+  tick(0.1);
+  expect(run.use()).toMatchObject({ local: true });
+  tick(0.1);
+  expect(run.holding(walk.pose())).not.toBeNull();
+  const score = last().status.score;
+  let before: ModelState;
+  redrawWith((m) => {
+    before = m;
+    return { ...m, elements: Object.fromEntries(Object.entries(m.elements).filter(([id]) => id !== "plate")) };
+  });
+  tick(0.1);
+  expect(run.holding(walk.pose())).toBeNull();
+  expect(last().said.map((line) => line.text)).toContain("Plate is no longer visible in the model.");
+  redrawWith(() => before);
+  tick(0.1);
+  expect(run.holding(walk.pose())).not.toBeNull();
+  expect(shown("plate")).toBe(false);
+  expect(last().status).toMatchObject({ phase: "playing", score, carrying: { server: "Plate" } });
+  run.dispose();
+  walk.stop();
+});
+
 it("says which parts are gone, and an edit that deletes one mid-play doesn't stop the walk", () => {
   const { run, tick, redrawWith, walk } = walkIn([0, 1.65, 12], [0, 1.65, 0]);
   run.begin(null);
