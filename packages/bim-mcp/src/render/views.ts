@@ -5,6 +5,7 @@ import { Socket } from "node:net";
 import { builtinCategoryRegistry, elementEntries, encodeMeshFile, meshFileBodies, meshFileDigestsOf, type CategoryRegistry, type LinkedSurfaceElement, type LinkedSurfaceSource, type ModelState, type ViewBackgrounds } from "@permitzip/bim-kernel";
 import type { ExportedArtifact } from "@permitzip/bim-kernel/formats";
 import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
+import { mergeProposalChecksSchema, type MergeProposalChecks, type ProposalCheckInput } from "@permitzip/bim-lint";
 import type { ScriptRenderRequest } from "@permitzip/bim-script";
 import type { RenderedSheetPdf, SheetDigest, SheetImageSource } from "@permitzip/bim-sheets";
 import type { ScriptRenderedImage } from "../host";
@@ -65,6 +66,20 @@ export const VIEW_RENDER_LIMITS = {
   /** An idle renderer stays up this long. */
   idleMs: 120_000,
   maxJobs: 50,
+} as const;
+
+/**
+ * The automated checks of a merge proposal, in a renderer of their own so that
+ * pictures and PDFs never wait minutes behind them. Checks run one at a time
+ * over the whole server. They lay out every sheet the branch changed: a branch
+ * that brings a whole building (7,900 elements, 75 sheets) takes a minute or
+ * more and 1.2 GB.
+ */
+export const PROPOSAL_CHECK_LIMITS = {
+  timeoutMs: 600_000,
+  heapMb: 1536,
+  memoryMb: 2048,
+  maxRunning: 1,
 } as const;
 
 export type ViewRenderLimits = { readonly [K in keyof typeof VIEW_RENDER_LIMITS]: number };
@@ -143,6 +158,16 @@ const SET_CHECK = printWords("Checking how the sheets draw now", FEWER_SHEETS, S
 /** An issue isn't cancelled, so `stopped` is only for a host that asks for it. The tool adds "Not issued". */
 const SET_ISSUE = printWords("Drawing the set to issue", FEWER_SHEETS, "Drawing the set to issue was stopped. Nothing was written.", "Nothing was written.");
 
+const CHECKS: JobWords = {
+  drawing: "Checking the branch",
+  smaller: "Propose the branch in smaller parts.",
+  waited: (waitedMs, ms) => `The checks waited ${seconds(waitedMs)} of their ${seconds(ms)} for others and were stopped. Try again in a minute.`,
+  busy: (ms) => `The server was busy with other checks for ${seconds(ms)}. Try again in a minute.`,
+  full: (running, waiting) => `The server is running ${running} other checks and ${waiting} more are waiting, as many as it takes. Try again in a minute.`,
+  stopped: "The checks were stopped.",
+  nothing: "",
+};
+
 interface Renderer {
   readonly child: ChildProcess;
   jobs: number;
@@ -201,8 +226,8 @@ export class ViewRenderers implements SavedDrawings {
   private running = 0;
   private printing = 0;
 
-  /** `start` begins one renderer (tests stand in for it). */
-  constructor(limits: Partial<ViewRenderLimits> = {}, private readonly start: (heapMb: number) => ChildProcess = startRenderProcess) {
+  /** `start` begins one renderer (tests stand in for it). `quiet`: nothing a renderer prints reaches this server's log. */
+  constructor(limits: Partial<ViewRenderLimits> = {}, private readonly start: (heapMb: number) => ChildProcess = startRenderProcess, private readonly quiet = false) {
     this.limits = { ...VIEW_RENDER_LIMITS, ...limits };
   }
 
@@ -302,6 +327,16 @@ export class ViewRenderers implements SavedDrawings {
       const [drawn] = await this.drawAll<readonly SheetDigest[]>(model, { digests }, 1, turn, (answer) => "digests" in answer ? answer.digests : undefined);
       if (!drawn) throw new RenderJobError("The view renderer answered with no digests. Try again.");
       return drawn;
+    });
+  }
+
+  /** The automated checks of a merge proposal (`mergeProposalChecks`). Its time starts with its turn, however long it waits for one. */
+  async proposalChecks(model: ModelState, checks: ProposalCheckInput, opts: { readonly signal?: AbortSignal | undefined } = {}): Promise<MergeProposalChecks> {
+    return this.inTurn({ printing: false, timeoutMs: this.limits.timeoutMs, words: CHECKS, signal: opts.signal, approved: true }, async (turn) => {
+      const [answered] = await this.drawAll<unknown>(model, { checks }, 1, turn, (answer) => "checks" in answer ? answer.checks : undefined);
+      const read = mergeProposalChecksSchema.safeParse(answered);
+      if (!read.success || read.data.revision !== model.revision) throw new RenderJobError("The process that runs the checks gave an answer this server can't read.");
+      return read.data;
     });
   }
 
@@ -514,7 +549,7 @@ export class ViewRenderers implements SavedDrawings {
       return warm;
     }
     const child = this.start(this.limits.heapMb);
-    const renderer: Renderer = { child, jobs: 1, stderr: viewStderr(child.stderr, this.limits.heapMb) };
+    const renderer: Renderer = { child, jobs: 1, stderr: viewStderr(child.stderr, this.limits.heapMb, this.quiet) };
     // One that ends while idle must not be handed the next job.
     renderer.child.on("exit", () => this.forget(renderer)).on("error", () => this.forget(renderer));
     return renderer;
@@ -589,3 +624,10 @@ export const savedDrawingsApart: SavedDrawings = {
   drawingSet: (model, drawing, opts) => (shared ??= new ViewRenderers()).drawingSet(model, drawing, opts),
   sheetDigests: (model, drawing, opts) => (shared ??= new ViewRenderers()).sheetDigests(model, drawing, opts),
 };
+
+let checkers: ViewRenderers | undefined;
+
+/** `mergeProposalChecks` in a process apart, within `PROPOSAL_CHECK_LIMITS`. Rejects in words when they can't finish: that is never a pass. */
+export function proposalChecksApart(model: ModelState, checks: ProposalCheckInput, signal?: AbortSignal): Promise<MergeProposalChecks> {
+  return (checkers ??= new ViewRenderers(PROPOSAL_CHECK_LIMITS, undefined, true)).proposalChecks(model, checks, { signal });
+}

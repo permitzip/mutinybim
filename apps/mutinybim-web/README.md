@@ -1106,6 +1106,34 @@ memory.
   takes about 3 s. It is given the model for one job and none of the app's
   secrets.
 
+### A branch's checks
+
+The automated checks of a pull request or a proposed branch lay out every sheet
+the branch changes. One sheet can take seconds in one piece, so they run in a
+process of their own too (`proposalChecksApart` in the same file, started by
+`src/hosted-checks.ts`). A made-up branch that adds a whole building (7,800
+elements, 75 sheets) takes 75 to 95 s. In the web process, a page request made
+meanwhile waited up to 10 to 23 s. With the checks apart it waits 3 ms, 0.5 s at worst.
+
+- **Limits** (`PROPOSAL_CHECK_LIMITS`): one run at a time over the whole
+  server, 10 minutes, 1.5 GB of JavaScript heap and 2 GB in all. That made-up
+  branch takes 1.2 GB.
+- **Memory.** This process is beside those that draw pictures, so the worst
+  case is 6 GB of helpers and the web process's own 3 GB heap: more than the 8
+  GB machine has. It takes two heavy drawings and heavy checks at once. Linux
+  then ends a helper before the web process.
+- **Waiting.** The next branch waits for its turn, and that wait doesn't count
+  as its own time. People who ask about the same branch head share one run.
+- **When they can't finish** (a crash, a limit, add-ons that differ from the
+  server's) the answer says "The checks could not finish" and why. It never
+  counts as passed. They run again after 5 minutes, or as soon as the branch
+  changes. Drafting and discussion go on.
+- **A save on the branch** stops the run and starts one for the new head. **A
+  restart** stops it as well: whoever waits is told to try again, and nothing
+  is saved.
+- **The log** gets the model's id, its revision and the reason, never what the
+  process printed.
+
 ### Render machine
 
 Presentation renders (`rendering.renderStill`, `rendering.renderFlythrough`)

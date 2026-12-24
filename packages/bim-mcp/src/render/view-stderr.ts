@@ -7,9 +7,10 @@ const HEAP_FAILURE = /^FATAL ERROR:.*(?:Reached heap limit|JavaScript heap out o
 /**
  * Read a renderer's stderr until its pipes close. V8 can emit a GC preamble
  * before the fatal line and many pages of stack afterwards. Only that line
- * identifies a heap failure. Keep the verdict, never the report.
+ * identifies a heap failure. Keep the verdict, never the report. `quiet`
+ * drops every other line too, for work whose words may name parts of a model.
  */
-export function viewStderr(stream: Readable | null, heapMb: number) {
+export function viewStderr(stream: Readable | null, heapMb: number, quiet = false) {
   let pending = "";
   let continued = false;
   let gc = false;
@@ -26,7 +27,7 @@ export function viewStderr(stream: Readable | null, heapMb: number) {
       if (part.startsWith("FATAL ERROR:")) gc = false;
     }
     continued = !part.endsWith("\n");
-    if (!gc) process.stderr.write(part);
+    if (!gc && !quiet) process.stderr.write(part);
   };
   const flush = () => {
     forward(pending);

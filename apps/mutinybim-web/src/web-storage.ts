@@ -14,6 +14,7 @@ import type { Db } from "./db";
 import { createJsonFileLibraryAssetRepository, createLibraryAssetStore, type LibraryAssetStore, type LibraryCatalog, type LibraryBlobStore } from "./library-asset-store";
 import { ModelCreator } from "./model-creation";
 import { createModelFileStore, type ModelFileStore } from "./model-file-store";
+import { hostedChecks } from "./hosted-checks";
 import { ModelStore } from "./models";
 import type { NotePublicationModels } from "./note-publication";
 
@@ -69,12 +70,13 @@ export type WebStorageFactory<Models extends WebModels = WebModels> = (context: 
 export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?: ObjectStore,
   hosted?: { uploads: HostedUploads; ifc?: ReturnType<typeof ifcReferences>; library?: ObjectStore | { blobs: LibraryBlobStore }; catalog?: LibraryCatalog }): WebStorage<ModelStore> {
   const touches = new Set<Promise<void>>();
+  const checks = hostedChecks();
   const models = new ModelStore(path.join(config.dataDir, "models"), (modelId) => {
     const touch: Promise<void> = db.touchModel(modelId)
       .catch((err: unknown) => console.error("[mutinybim-web] touching model updated_at failed", { modelId, err }))
       .finally(() => touches.delete(touch));
     touches.add(touch);
-  }, undefined, db, config.meetingVoice);
+  }, undefined, db, config.meetingVoice, checks.run);
   const creator = new ModelCreator(db, path.join(config.dataDir, "models"));
   const filesRoot = path.join(config.dataDir, "assistant-files");
   const files = createModelFileStore({
@@ -108,7 +110,10 @@ export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?
   });
   return {
     models, creator, files, library, ...(hosted && { uploads: hosted.uploads, ifc: hosted.ifc }),
-    beginShutdown: () => models.beginShutdown(),
+    beginShutdown() {
+      checks.stop();
+      models.beginShutdown();
+    },
     async close() {
       try { await models.flush(); }
       finally { await Promise.all(touches); }
