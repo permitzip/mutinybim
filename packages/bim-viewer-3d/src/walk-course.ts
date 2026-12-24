@@ -1,7 +1,10 @@
 import * as THREE from "three";
-import { walkCheckpointReached, type WalkCourse } from "@permitzip/bim-kernel";
+import { DEFAULT_WALKER_BODY, walkCheckpointReached, type Point3, type WalkCourse } from "@permitzip/bim-kernel";
 import { kernelToScene, MM, sceneToKernel } from "./coords";
+import type { Wardrobe } from "./walk-avatars";
 import { avatar, type WalkPose } from "./walk-together";
+
+const GUIDE_EYE_M = DEFAULT_WALKER_BODY.eyeHeightMm * MM;
 
 /** A single local playthrough. Its guide has no connection, actor or presence. */
 export class WalkCourseRun {
@@ -14,10 +17,11 @@ export class WalkCourseRun {
   private readonly guidePosition = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
   private readonly points: THREE.Vector3[];
+  private previous: Point3 | undefined;
   private reached = 0;
   private guideIndex = 0;
 
-  constructor(scene: THREE.Scene, private readonly course: WalkCourse, private readonly report: (reached: number) => void) {
+  constructor(scene: THREE.Scene, private readonly course: WalkCourse, private readonly report: (reached: number) => void, wardrobe?: Wardrobe) {
     this.points = course.checkpoints.map(p => new THREE.Vector3(...kernelToScene(p.x, p.y, p.z)));
     this.group.visible = false;
     this.group.name = "Walk course";
@@ -34,8 +38,8 @@ export class WalkCourseRun {
       this.guide = avatar({
         id: "course-guide",
         name: `NPC · ${course.guide.name}`,
-        pose: { x, y, z, yaw: 0, pitch: 0, eyeHeight: 1.65 },
-      }, 0);
+        pose: { x, y, z, yaw: 0, pitch: 0, eyeHeight: GUIDE_EYE_M, avatar: course.guide.avatar },
+      }, 0, wardrobe);
       this.guide.root.name = "Course guide (NPC)";
       this.group.add(this.guide.root);
     }
@@ -44,6 +48,7 @@ export class WalkCourseRun {
   }
 
   reset() {
+    this.previous = undefined;
     this.reached = this.guideIndex = 0;
     const first = this.points[0];
     if (first) {
@@ -57,8 +62,11 @@ export class WalkCourseRun {
 
   step(foot: WalkPose | null, camera: THREE.Camera, dt: number) {
     const checkpoint = this.course.checkpoints[this.reached];
-    if (!foot || !checkpoint) return false;
-    if (walkCheckpointReached(checkpoint, { ...sceneToKernel(foot), z: foot.y / MM }, this.course.radiusMm)) {
+    const previous = this.previous;
+    const current = foot ? { ...sceneToKernel(foot), z: foot.y / MM } : undefined;
+    this.previous = current;
+    if (!current || !checkpoint) return false;
+    if (walkCheckpointReached(checkpoint, current, this.course.radiusMm, previous)) {
       this.report(++this.reached);
       const next = this.points[this.reached];
       if (!next) {
@@ -86,7 +94,7 @@ export class WalkCourseRun {
       } else {
         d.subVectors(camera.position, p);
       }
-      this.guide.target = { x: p.x, y: p.y, z: p.z, yaw: Math.atan2(-d.x, -d.z), pitch: 0, eyeHeight: 1.65 };
+      this.guide.target = { ...this.guide.target, x: p.x, y: p.y, z: p.z, yaw: Math.atan2(-d.x, -d.z) };
       this.guide.step(dt, camera);
     }
     return true;
