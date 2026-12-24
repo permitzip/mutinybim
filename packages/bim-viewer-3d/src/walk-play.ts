@@ -1,9 +1,10 @@
 import * as THREE from "three";
-import { OBB } from "three/examples/jsm/math/OBB.js";
+import type { OBB } from "three/examples/jsm/math/OBB.js";
 import { isLineSegments, isMesh } from "./scene-objects";
 import {
   bounceSpeedMps,
   interactionGrip,
+  movedByHand,
   resolveDim,
   driveControlLimits,
   driveControls,
@@ -40,8 +41,9 @@ import type { PartBodySolid } from "./native-geometry";
 import type { HandHold, Held } from "./walk-grip";
 import { HAND_LEAD_SECONDS, handGrip, holdSeconds } from "./walk-hold";
 import type { WalkRider } from "./walk-mover-point";
-import { findRoom } from "./walk-climb";
+import { findRoom, roomAt } from "./walk-climb";
 import { DrivenPart } from "./walk-drive";
+import { clearOfPeople, turnedBox } from "./walk-people";
 import { isTyping } from "./walk-keys";
 import { WalkNear, type WalkUsable } from "./walk-near";
 import type { SharedDriving, WalkSender } from "./walk-together";
@@ -53,11 +55,19 @@ const AIM_SECONDS = 0.1;
 /** A person standing still is on the same thing as before. */
 const FOOT_MOVE_M = 0.02;
 const DOWN = new THREE.Vector3(0, -1, 0);
+/** About where the eyes of someone else in the walk are. */
+const EYE_M = 1.6;
 /** Parts to drive are looked at from this far away. Longer than any reach, plus the part itself. */
 const NEAR_M = 15;
 const BOARD_SECONDS = 0.35;
 /** Room between a person getting off and what they got off. */
 const BESIDE_M = 0.45;
+/** From a raised platform a person reaches across a gap to a floor beside it: this much room is tried in turn. */
+const ACROSS_M = [0.45, 0.75, 1.05] as const;
+/** A person getting off climbs down this far. From higher up they stay where they stand. */
+const CLIMB_DOWN_M = 1.2;
+/** Lower than this, the floor beside it is the one they are on. */
+const STEP_DOWN_M = 0.3;
 /** Someone else's controls move this quickly to where they have them, as the part does (walk-drive.ts). */
 const FOLLOW_RATE = 16;
 /** Closer than this share of a control's travel is there. */
@@ -115,6 +125,12 @@ interface PeerDrive {
   rolling: boolean;
 }
 
+/** Someone else in the walk. */
+export interface WalkPerson {
+  readonly connection: string;
+  readonly feet: THREE.Vector3;
+}
+
 /** What play needs from the scene that draws the model. */
 export interface WalkPlayHost {
   part(id: string): { readonly part: PartInstance; readonly definition: PartTypeDefinition } | null;
@@ -125,14 +141,14 @@ export interface WalkPlayHost {
   usableIds?(): Iterable<string>;
   /** Draw something that has a mover of its own where play now has it. */
   move?(id: string, values: Readonly<Record<string, ParamValue>>): void;
-  /** Whether the walker is this close to something aimed at from a point; undefined for anything else. */
-  near?(id: string, mm: number): boolean | undefined;
+  /** Whether any of these eyes is this close to something aimed at from a point; undefined for anything else. */
+  near?(id: string, mm: number, eyes: readonly THREE.Vector3[]): boolean | undefined;
   /** What was used, moved by a signal or went back, as it happens. */
   used?(event: UseEvent): void;
   /** The box round an element that isn't a part, in the scene. */
   bounds?(id: string): THREE.Box3 | null;
-  /** Feet of the other people in the walk, in the scene. */
-  people?(): readonly THREE.Vector3[];
+  /** The other people in the walk, with their feet where the scene has them. */
+  people?(): readonly WalkPerson[];
   /** The part a hit belongs to, null for anything else. */
   partIdOf(hit: THREE.Intersection): string | null;
   /** The part body by body, each as it was drawn. Empty when it can't be drawn that way. */
@@ -145,6 +161,8 @@ export interface WalkPlayHost {
   /** A part came to rest somewhere new, or its drawing was swapped. */
   settled(): void;
 }
+
+const handKey = (element: string, use: string) => `${element}\n${use}`;
 
 /** Take a part's own bodies out of the scene for good. */
 export function dropMeshes(meshes: readonly THREE.Mesh[]): void {
@@ -165,12 +183,6 @@ export function mounted(part: PartInstance, out = new THREE.Matrix4()): THREE.Ma
   return x && y && z ? out.makeBasis(x, y, z) : out;
 }
 
-/** A box moved and turned by a matrix. three's own `OBB.applyMatrix4` leaves its middle unturned. */
-function turnedBox(box: THREE.Box3, by: THREE.Matrix4): OBB {
-  const turned = new OBB().fromBox3(box).applyMatrix4(by);
-  box.getCenter(turned.center).applyMatrix4(by);
-  return turned;
-}
 
 /** A used part drawn as separate bodies, so moving one is a matrix and no new geometry. */
 class Rig {
@@ -286,6 +298,28 @@ class Rig {
         }
       }
       return at ? [turnedBox(own, at), ...riders] : riders;
+    });
+  }
+
+  /**
+   * How much of a move, 0 to 1, its bodies can make before one meets one of
+   * these people. `values` says how it is posed that far along. It stops at a
+   * pose its joints can't hold, unless the move carries on `past` those.
+   */
+  clearOf(feet: readonly THREE.Vector3[], values: (share: number) => PartInstance["values"], past = false): number {
+    if (feet.length === 0) return 1;
+    const placed: unknown = this.meshes[0]?.userData.placed;
+    if (!(placed instanceof THREE.Matrix4)) return 1;
+    // Someone may have driven it away, and its bodies are posed where it was placed.
+    const toPart = placed.clone().invert();
+    const toHere = this.carried ? toPart.clone().multiply(this.carried.clone().invert()) : toPart;
+    const [from, to] = [values(0), values(1)];
+    let last: readonly OBB[] | null = null;
+    const degrees = this.definition.instanceParams.reduce((most, { name, kind }) => (kind === "angle" ? Math.max(most, Math.abs(Number(to[name] ?? 0) - Number(from[name] ?? 0))) : most), 0);
+    return clearOfPeople(feet.map((at) => at.clone().applyMatrix4(toHere)), degrees, (share) => {
+      const there = this.solid(toPart, values(share));
+      if (past) last = there ?? last;
+      return there ?? last;
     });
   }
 
@@ -420,6 +454,8 @@ export class WalkPlay implements SharedDriving {
   private readonly straightening = new Set<string>();
   /** What this walker last said of a part they drove. */
   private lastSaid: WalkState | undefined;
+  /** Who has a hand on what they moved, by part and use: null for the walker here. It doesn't stop for them. */
+  private readonly inHand = new Map<string, string | null>();
   private readonly eye = new THREE.Vector3();
   private readonly middle = new THREE.Vector3();
 
@@ -434,7 +470,29 @@ export class WalkPlay implements SharedDriving {
       const uses = this.host.usesOf?.(id);
       if (found) return { definition: found.definition, values: found.part.values, ...(uses ? { uses } : {}) };
       return uses && uses.length > 0 ? { uses, values: {} } : null;
-    }, () => this.host.usableIds?.() ?? this.host.partIds(), (event) => this.host.used?.(event));
+    }, () => this.host.usableIds?.() ?? this.host.partIds(), (event) => {
+      // A signal moves it, or it goes back: nobody has a hand on it.
+      if (event.cause === "signal" || event.cause === "returned") this.inHand.delete(handKey(event.element, event.use));
+      this.host.used?.(event);
+    });
+  }
+
+  /** Someone used this, here (null) or somewhere else. */
+  private took(id: string, use: Usable, who: string | null): void {
+    const definition = this.host.part(id)?.definition;
+    if (definition && use.mover === undefined && movedByHand(definition, this.play.valuesOf(id), use)) this.inHand.set(handKey(id, use.id), who);
+    else this.inHand.delete(handKey(id, use.id));
+  }
+
+  /** How much of its step a used part can make before it meets someone. Whoever moves it by hand is not in its way. */
+  private clearOf(id: string, use: Usable, values: (share: number) => PartInstance["values"], walker: GameWalkController): number {
+    const rig = this.rig(id);
+    if (!rig) return 1;
+    const hand = this.inHand.get(handKey(id, use.id));
+    const feet = (this.host.people?.() ?? []).flatMap((person) => (person.connection === hand ? [] : [person.feet]));
+    const here = hand === null ? null : walker.pose();
+    if (here) feet.push(new THREE.Vector3(here.x, here.y, here.z));
+    return rig.clearOf(feet, values, true);
   }
 
   private usesOf(id: string): readonly Usable[] {
@@ -463,6 +521,7 @@ export class WalkPlay implements SharedDriving {
     const hold = (level ?? use.states) ? this.hold(prompt, use, at, delta || 1, camera.position) : null;
     // The hand sets off at once, and what it moves goes as the fingers close on it.
     if (!this.play.use(prompt.partId, prompt.interactionId, level && useStep(use, at, delta || 1), "used", undefined, HAND_LEAD_SECONDS)) return null;
+    this.took(prompt.partId, use, null);
     this.sinceAim = Infinity;
     return { prompt, state: Math.max(level ? -Infinity : 0, this.play.valueOf(prompt.partId, use)), hold };
   }
@@ -728,18 +787,35 @@ export class WalkPlay implements SharedDriving {
 
   /** Step down beside it, wherever there is room to stand. False when there is none. */
   private getOff(ride: Ride, walker: GameWalkController): boolean {
-    const { driven } = ride;
-    const { eyeHeight: eyeHeightM = 0 } = walker.pose() ?? {};
+    const room = this.landing(ride.driven, walker);
+    if (!room) return false;
+    walker.stepOff(room);
+    this.endRide(walker);
+    return true;
+  }
+
+  /**
+   * Where someone who gets off stands: on the ground beside it when that is a
+   * short way down, else on a floor beside it at the height they are at, else
+   * on what they drive it from, if they stand to drive. Null when none has room.
+   */
+  private landing(driven: DrivenPart, walker: GameWalkController): THREE.Vector3 | null {
+    const body = { eyeHeightM: walker.pose()?.eyeHeight ?? 0, radiusM: 0.3 };
     const from = driven.middle(this.middle).clone();
-    for (const spot of driven.beside(BESIDE_M)) {
-      const near = walker.collidersNear(spot.x, spot.z, spot.distanceTo(from) + 0.5);
-      const room = findRoom(near, spot, from, { eyeHeightM, radiusM: 0.3 });
-      if (!room) continue;
-      walker.stepOff(room);
-      this.endRide(walker);
-      return true;
-    }
-    return false;
+    const beside = (at: THREE.Vector3, up: number, across: readonly number[]) => {
+      for (const clear of across) for (const spot of driven.beside(clear, up)) {
+        const room = findRoom(walker.collidersNear(spot.x, spot.z, Math.hypot(spot.x - at.x, spot.z - at.z) + 0.5), spot, at, body);
+        if (room) return room;
+      }
+      return null;
+    };
+    const { footUp } = driven;
+    const down = footUp > CLIMB_DOWN_M ? null : beside(from, 0, [BESIDE_M]);
+    if (down || footUp < STEP_DOWN_M) return down;
+    const stands = driven.footing(this.eye).clone();
+    const across = beside(from.setY(stands.y), footUp, ACROSS_M);
+    if (across || !driven.drive.standing) return across;
+    return roomAt([...this.rig(driven.id)?.meshes ?? [], ...walker.collidersNear(stands.x, stands.z, 0.5)], stands, body);
   }
 
   private endRide(walker: GameWalkController | null): void {
@@ -776,7 +852,7 @@ export class WalkPlay implements SharedDriving {
     const rig = this.rig(id);
     if (!rig) return false;
     const near = (radius: number) => this.around(driven, walker, radius);
-    driven.people = this.host.people?.() ?? [];
+    driven.people = (this.host.people?.() ?? []).map(({ feet }) => feet);
     const straight = this.straight(driven);
     let worked = false;
     for (const control of controls) {
@@ -788,8 +864,7 @@ export class WalkPlay implements SharedDriving {
       const value = this.controlAt(id, control.param, limits);
       const whole = stepDriveControl(control, value, direction, seconds, limits);
       if (whole === value) continue;
-      const angular = driven.people.length > 0 && rig.definition.instanceParams.find((p) => p.name === control.param)?.kind === "angle";
-      const share = driven.clearOfPeople(rig, angular ? Math.abs(whole - value) : 0, (part) => ({ ...values, ...straight, [control.param]: value + (whole - value) * part }));
+      const share = rig.clearOf(driven.people, (part) => ({ ...values, ...straight, [control.param]: value + (whole - value) * part }));
       const next = share === 1 ? whole : value + (whole - value) * share;
       // Something is in its way, or its joints won't go there: it stays.
       if (next === value || !rig.pose({ ...values, [control.param]: next })) continue;
@@ -824,9 +899,12 @@ export class WalkPlay implements SharedDriving {
   }
 
   /** Someone else in the walk used a part: move it here too. Refused unless it is within their reach. */
-  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[]): boolean {
-    if (this.interaction(id, interactionId)?.trigger !== "use" || !this.near(id, eye)) return false;
-    return this.play.use(id, interactionId, state, "peer", reached);
+  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[], connection = ""): boolean {
+    const use = this.interaction(id, interactionId);
+    if (use?.trigger !== "use" || !this.near(id, [eye])) return false;
+    if (!this.play.use(id, interactionId, state, "peer", reached)) return false;
+    this.took(id, use, connection);
+    return true;
   }
 
   private driveOf(id: string): PartDrive | null {
@@ -838,13 +916,13 @@ export class WalkPlay implements SharedDriving {
     return this.usesOf(id).find((i) => i.id === interactionId);
   }
 
-  private near(id: string, eye: THREE.Vector3, reach = REACH_M + 0.5): boolean {
+  private near(id: string, eyes: readonly THREE.Vector3[], reach = REACH_M + 0.5): boolean {
     const box = this.host.bounds?.(id)?.clone() ?? new THREE.Box3();
     for (const mesh of this.rig(id)?.meshes ?? []) {
       mesh.updateMatrixWorld(true);
       box.expandByObject(mesh);
     }
-    return !box.isEmpty() && box.distanceToPoint(eye) <= reach;
+    return !box.isEmpty() && eyes.some((eye) => box.distanceToPoint(eye) <= reach);
   }
 
   /** Advance one frame. True when something drawn changed. */
@@ -854,7 +932,8 @@ export class WalkPlay implements SharedDriving {
     const followed = this.follow(seconds, walker);
     const drove = this.ride ? this.drive(this.ride, seconds, walker) : false;
     this.stand(walker);
-    const { moved, settled } = this.play.step(seconds, (id, mm) => this.host.near?.(id, mm) ?? this.near(id, camera.position, mm * MM));
+    const eyes = () => [camera.position, ...(this.host.people?.() ?? []).map(({ feet }) => feet.clone().setY(feet.y + EYE_M))];
+    const { moved, settled } = this.play.step(seconds, (id, mm) => this.host.near?.(id, mm, eyes()) ?? this.near(id, eyes(), mm * MM), (id, use, values) => this.clearOf(id, use, values, walker));
     const drawn = moved.filter((id) => this.draw(id));
     for (const id of drawn) {
       const rig = this.rig(id);
@@ -926,6 +1005,7 @@ export class WalkPlay implements SharedDriving {
     this.wasAirborne = false;
     this.lastFoot.set(Infinity, Infinity, Infinity);
     this.play = this.newPlay();
+    this.inHand.clear();
     this.prompt = null;
   }
 
@@ -988,7 +1068,11 @@ export class WalkPlay implements SharedDriving {
     const id = hit ? this.host.partIdOf(hit) : null;
     const interaction = hit && id !== null ? this.found(id, hit, this.ray, "use") : null;
     // A body with a use of its own is used. Anywhere else on a part to drive, open sides included, a person gets on.
-    const ahead = interaction?.body === undefined ? this.toDrive(walker, this.ray.ray.clone(), hit && id !== null && this.driveOf(id) ? REACH_M : hit?.distance ?? REACH_M) : null;
+    const ahead = interaction?.body === undefined
+      ? this.toDrive(walker, this.ray.ray.clone(), hit && id !== null && this.driveOf(id) ? REACH_M : hit?.distance ?? REACH_M)
+        // Up on a platform they see over its rails, so with nothing else to use it is what they stand on.
+        ?? (interaction ? null : this.toDrive(walker, new THREE.Ray(eye.clone(), DOWN), REACH_M, true))
+      : null;
     const driver = ahead && this.peers.get(ahead.id)?.by;
     if (ahead && driver) {
       const text = `${driver.name} is driving`;
@@ -1014,15 +1098,15 @@ export class WalkPlay implements SharedDriving {
     };
   }
 
-  /** The nearest part to drive that `ray` looks at within `reach`. */
-  private toDrive(walker: GameWalkController, ray: THREE.Ray, reach: number): { readonly id: string; readonly drive: PartDrive; readonly away: number } | null {
+  /** The nearest part to drive that `ray` looks at within `reach`. `standing`: only those driven standing up. */
+  private toDrive(walker: GameWalkController, ray: THREE.Ray, reach: number, standing = false): { readonly id: string; readonly drive: PartDrive; readonly away: number } | null {
     this.drivable ??= new WalkNear(this.toDriveAt());
     let best: { readonly id: string; readonly drive: PartDrive; readonly away: number } | null = null;
     // What someone drove off is wherever they left it.
     const near = new Set([...this.drivable.within(this.middle.set(ray.origin.x, 0, ray.origin.z), NEAR_M).map(({ id }) => id), ...this.driven.keys()]);
     for (const id of near) {
       const drive = this.driveOf(id);
-      if (!drive) continue;
+      if (!drive || (standing && !drive.standing)) continue;
       let at = this.driven.get(id) ?? this.approached.get(id);
       if (at === undefined) {
         const rig = this.rig(id);

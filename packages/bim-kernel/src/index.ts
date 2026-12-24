@@ -228,7 +228,7 @@ export * from "./use/usable";
 export * from "./use/settings";
 export * from "./use/ride-schema";
 export * from "./use/ride";
-export { withElementReads, type UnchangedIn } from "./elements/reads";
+export { ReadIndex, readingKinds, withElementReads, type ElementReads } from "./elements/reads";
 export * from "./part-model/avatar";
 export * from "./part-model/avatar-gait";
 export * from "./spatial";
