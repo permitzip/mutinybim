@@ -25,9 +25,11 @@ import {
   SPACE_USE_RATE_VALUE_POINT,
   TAG_FIELD_ALIAS_POINT,
   TAG_STYLE_PRESET_POINT,
+  USABLE_SOURCE_POINT,
   type ErasedContribution,
   type Pack,
 } from "@permitzip/bim-pack/runtime";
+import { MECHANICAL_USABLES } from "./controls/usables";
 import { OCCUPANT_DIVERSITY_READER, SEQUENCE_VENTILATION_READER } from "./sequence/ventilation-settings";
 import {
   MECHANICAL_THERMAL_PARAMETER_SET,
@@ -252,6 +254,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(DETAIL_ASSEMBLY_POINT, MECHANICAL_DETAIL_ASSEMBLIES),
   contribute(LIBRARY_ROWS_POINT, [...MECHANICAL_SCHEDULE_TEMPLATES, ...MECHANICAL_KEYNOTE_TABLES]),
   contribute(MATERIAL_POINT, MECHANICAL_MATERIALS),
+  contribute(USABLE_SOURCE_POINT, [MECHANICAL_USABLES]),
 ];
 
 export const MECHANICAL_PACK: Pack = definePack(MECHANICAL_MANIFEST, MECHANICAL_CONTRIBUTIONS);

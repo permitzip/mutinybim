@@ -4730,13 +4730,78 @@ export interface PartInteractionSpec {
   readonly body?: string;
   /** Where the part goes, in order. Each use moves to the next. */
   readonly states?: PartInteractionState[];
+  /** A value a person turns up and down, in place of states. \`param\` is a parameter that moves its joints, or a new name, which moves nothing. */
+  readonly level?: { readonly param: string; readonly min: number; readonly max: number; readonly step: number; readonly start: number; readonly unit?: string };
   readonly seconds?: number;
   /** It goes back to the first state by itself, this long after arriving. */
   readonly returnAfterSeconds?: number;
+  /** It starts to move this long after it is used. */
+  readonly delaySeconds?: number;
+  /** It waits to go back to its first state while a person is this close. */
+  readonly clear?: Length;
+  /** What moves its drawing, by an add-on's id. Absent: the part's own bodies and joints. */
+  readonly mover?: string;
+  /** What that mover needs to know. */
+  readonly how?: Record<string, unknown>;
   /** Throws a person standing on it this high. */
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+}
+/** Something placed in the model, or its id. */
+export type UseTarget = string | { readonly id: string };
+
+/** One thing a person walking through the model can do. */
+export interface UseInfo {
+  readonly element: string;
+  readonly mark: string;
+  /** Which of its uses, by id. */
+  readonly use: string;
+  /** What the prompt calls it. */
+  readonly name: string;
+  /** \`use\`: they press E at it. \`stand\`: they step on it. \`signal\`: only a signal works it. */
+  readonly trigger: string;
+  /** The states each use goes round, in order. */
+  readonly states?: readonly string[];
+  /** The value each use turns, in place of states. */
+  readonly level?: { readonly min: number; readonly max: number; readonly step: number; readonly start: number; readonly unit?: string };
+  readonly seconds?: number;
+  readonly returnAfterSeconds?: number;
+  /** The signal it answers, when that was set on the element or its type. */
+  readonly hears?: string;
+}
+
+/** What using something does. A field left out stays as it is; null puts back what its type or add-on says. */
+export interface UseChange {
+  /** False: nobody can use it by hand, though a signal still can. */
+  readonly byHand?: boolean | null;
+  /** What the prompt calls it. */
+  readonly name?: string | null;
+  /** How long it takes to move, 0 to 60. */
+  readonly seconds?: number | null;
+  /** It goes back by itself this long after it is used, 0 to 600 seconds. */
+  readonly returnAfterSeconds?: number | null;
+  /** Using it also works everything that answers this signal. */
+  readonly sends?: string | null;
+  /** It moves when something that sends this signal is used. */
+  readonly hears?: string | null;
+}
+
+export interface UseStep {
+  readonly element: UseTarget;
+  /** Which of its uses. Needed only when it has several. */
+  readonly use?: string;
+  /** The state to go to by name, or the level to turn to. Absent: the next one. */
+  readonly to?: string | number;
+  /** Seconds to let pass after it. */
+  readonly wait?: number;
+}
+
+export interface UseOutcome {
+  /** Everything that was used, moved by a signal or went back by itself, in order. */
+  readonly events: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string; readonly cause: "used" | "peer" | "signal" | "returned" }[];
+  /** What no longer stands where the model has it. */
+  readonly changed: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string }[];
 }
 export interface PartHeadroom { readonly limits: readonly { readonly limit: PartLimit; readonly used: number; readonly cap: number; readonly left: number }[]; readonly tightest: PartLimit; readonly summary: string; }
 /** A measured verdict and its display focus have separate provenance. Coordinates are in model millimetres. */

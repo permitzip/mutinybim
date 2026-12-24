@@ -91,6 +91,7 @@ export * from "./kit-controls";
 export * from "./kit-sequence";
 export * from "./kit-automation";
 export * from "./kit-thermal";
+export * from "./kit-use";
 export * from "./kit-civil";
 export * from "./kit-rendering";
 export * from "./kit-sightlines";
