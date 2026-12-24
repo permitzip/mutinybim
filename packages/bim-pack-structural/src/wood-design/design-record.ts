@@ -8,7 +8,7 @@ import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { designHeader, framingHeaderSize, WOOD_HEADER_DESIGN_CALC_ID, WOOD_HEADER_DESIGN_VERSION } from "./header-design";
-import { ndsCodeOfRecord, type NdsCodeOfRecord } from "./nds-edition";
+import { ndsCodeOfRecord, ndsCodeOfRecordIds, type NdsCodeOfRecord } from "./nds-edition";
 import { studPasses, WOOD_STUD_CALC_ID, WOOD_STUD_VERSION, woodStud } from "./stud-design";
 
 /**
@@ -372,11 +372,10 @@ export const DELETE_WOOD_DESIGN_COMMAND: PackCommandDef = {
   },
 };
 
-/** The ids a framing set's designs depend on beyond the framing: for lint and calc blocks. */
+/** The ids a framing set's designs depend on beyond the framing: its records, the Code of Record each ran under and the project's now. For lint and calc blocks. */
 export function woodDesignDependencies(model: Pick<ModelState, "elements">, framingId: string): string[] {
   const records = woodDesignRecords(model.elements, framingId);
   const codes = new Set(records.map((r) => r.codeOfRecord.determinationId));
-  const now = ndsCodeOfRecord(model.elements);
-  if (now.ok) codes.add(now.record.determinationId);
+  for (const id of ndsCodeOfRecordIds(model.elements)) codes.add(id);
   return [...records.map((r) => r.id), ...[...codes].filter((id) => model.elements[id])];
 }

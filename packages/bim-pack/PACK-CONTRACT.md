@@ -1247,7 +1247,6 @@ own words. Every name is trade-neutral.
 - 1.20.0: a material for each part of a class body, and the view's detail level.
 - 1.19.0: a check on what a saved load may replace.
 - 1.21.0: the built-in use a library use stands for.
-- 1.22.0: structural editions, resolved from a confirmed Code of Record.
 - 1.17.0: code provision sets.
 - 1.16.0: section detail parameters and profiles supplied by members.
 - 1.15.0: travel evidence and supplemental geometry (this file).
