@@ -1,19 +1,31 @@
 import { z } from "zod";
-import { actorSchema, commandRequestSchema, interestSchema, type BimElement, type Connection, type Interest } from "@permitzip/bim-kernel";
+import { actorSchema, commandRequestSchema, driveControlValuesSchema, driveFloorSchema, drivePoseSchema, interestSchema, type BimElement, type Connection, type Interest } from "@permitzip/bim-kernel";
 import { protocolSchema, type Protocol } from "./protocol-version";
 import { scheduleClientMessageSchemas, type ScheduleServerMessage } from "./schedules/protocol";
 import { branchClientMessageSchemas, type BranchServerMessage } from "./branches/protocol";
 import { mergeClientMessageSchemas, type MergeServerMessage } from "./merge/messages";
 import { quantityDeltaRequestSchema, type QuantityDeltaServerMessage } from "./delta/messages";
 import { lineageClientMessageSchemas, type LineageServerMessage } from "./lineages/protocol";
+import { meetingClientMessageSchema, type MeetingServerMessage } from "./meetings/protocol";
 
 /** The names a walk action had before anything could be used by any add-on. A new reader still takes them, with the limits they had. */
 const OLD_WALK_KINDS = ["door", "thermostat", "part"] as const;
 
 const walkUse = { id: z.string().trim().min(1).max(200), use: z.string().min(1).max(200), value: z.number().finite() };
 
-/** Where one thing stands, for someone who joins a walk after it was used. */
-const walkStateSchema = z.object(walkUse);
+/**
+ * Where one thing stands: everything used so far, for someone who joins a walk
+ * later, and what a person drives, with each pose they send.
+ */
+const walkStateSchema = z.object({
+  ...walkUse,
+  /**
+   * A part to drive: where it is, measured from where the model has it, the
+   * floor its driver has under it there, and its controls. Its `value` is 1 while the sender is at the wheel, else 0.
+   * The hub lets one walker at a time be there (walk-drivers.ts).
+   */
+  drive: z.object({ pose: drivePoseSchema, floor: driveFloorSchema, controls: driveControlValuesSchema.optional() }).optional(),
+});
 export type WalkState = z.infer<typeof walkStateSchema>;
 export const MAX_WALK_STATES = 256;
 
@@ -32,7 +44,7 @@ const walkInteractionSchema = z.object({
   value: walkUse.value,
   seq: z.number().int().nonnegative(),
   /** Where its signal left everything it reaches, so hearing of it twice moves nothing twice. Absent: it reaches nothing, or the sender didn't say. */
-  reached: z.array(walkStateSchema).max(MAX_WALK_STATES).optional(),
+  reached: z.array(z.object(walkUse)).max(MAX_WALK_STATES).optional(),
 }).refine(a => a.kind === undefined ? a.use !== undefined : saidBefore(a.kind, a.use, a.value));
 export type WalkInteraction = z.infer<typeof walkInteractionSchema>;
 
@@ -64,7 +76,7 @@ export const presenceSchema = z.object({
       /** The part type this person wears, by id: never its shape. A reader whose model has no such type draws its own default. */
       avatar: z.string().min(1).max(200).optional().catch(undefined),
       action: walkInteractionSchema.optional(),
-      /** Where everything used so far stands, sent when someone joins. */
+      /** Where everything used so far stands, sent when someone joins. A driver sends the one thing they drive each time. */
       states: z.array(walkStateSchema).max(MAX_WALK_STATES).optional(),
     }).optional() }),
     z.object({
@@ -106,6 +118,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("sync"), fromRevision: z.number().int().min(0) }),
   z.object({ type: z.literal("presence"), presence: presenceSchema }),
+  /** The meeting on this model (meetings/protocol.ts): never persisted, never a model edit. */
+  meetingClientMessageSchema,
   /** What this session measured (regional sessions); the server logs it and shows totals on /metrics. */
   z.object({ type: z.literal("report"), report: z.lazy(() => sessionReportSchema) }),
   /** Schedule subscriptions and cell holds (schedules/protocol.ts). */
@@ -220,7 +234,9 @@ export type ServerMessage =
   | MergeServerMessage
   | QuantityDeltaServerMessage
   /** Round 11 W11: answers to the lineage messages. */
-  | LineageServerMessage;
+  | LineageServerMessage
+  /** The meeting on this model (servers advertising `presence:meetings`, to people whose page reads it). */
+  | MeetingServerMessage;
 
 export type UnsavedReason = "storage_unavailable" | "not_owner";
 

@@ -17,6 +17,7 @@ import { ALIGNMENT_GUIDES_FEATURE, DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, LEVELS_BU
 import { VIEW_CHART_FEATURE, DETAIL_SOURCE_FEATURE, ANNOTATION_TEXT_STYLES_FEATURE, DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_COMPONENT_OPTIONS_FEATURE, SCHEDULES_COLUMN_WIDTHS_FEATURE, SCHEDULES_FOOTER_NOTES_FEATURE, SCHEDULE_AUTO_COUNT_FEATURE, SCHEDULES_LIST_FILTERS_FEATURE, SITE_CRS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAGS_STRUCTURAL_STYLES_FEATURE, VIEW_PROFILE_FEATURE, GRAPHIC_STYLES_FEATURE } from "@permitzip/bim-kernel";
 import { ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE, PIPES_OPEN_SPECS_FEATURE, ROUTING_PROFILE_FEATURE, ROUTING_TAP_FACES_FEATURE, SPACES_BOUNDED_FEATURE, SPACES_NESTED_FEATURE, SPACES_SEPARATORS_FEATURE } from "@permitzip/bim-kernel";
 import { z } from "zod";
+import { MEETINGS_FEATURE } from "./meetings/protocol";
 import { LINEAGES_DELTA_FEATURE, LINEAGES_GRANTS_FEATURE } from "./lineages/features";
 import { BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
@@ -134,6 +135,8 @@ export const PROTOCOL_FEATURES = {
    * Branch list / create / close and `~` branch sessions; welcome carries the branch.
    */
   branchesSessions: BRANCHES_SESSIONS_FEATURE,
+  /** The meeting on a model: `meeting` messages and `meeting_status` (served by every hub, read by the editor). */
+  meetings: MEETINGS_FEATURE,
   /** `merge_preview` / `merge_apply` on a branch session. */
   branchesMerge: MERGE_FEATURE,
   /** `state_at` and `changed_between` history reads. */
@@ -235,6 +238,11 @@ export const PROTOCOL_FEATURES = {
    * second, so a client sends an older server only what its form can say.
    */
   walkUses: "presence:walk_uses",
+  /**
+   * The server lets one walker at a time drive a part, and passes on where it is (`WalkState.drive`). An older server
+   * would drop where it is and let two people drive, so a client sends it nothing of driving.
+   */
+  walkDrive: "presence:walk_drive",
   /** A part type may say what else it does while people walk (`behaviors`: driven, worn, an add-on's). An older peer would drop the field on its next write, so writers refuse first. A new kind needs no new feature. Advertised by both peers. */
   partsBehaviors: PARTS_BEHAVIORS_FEATURE,
   /** `connect_into`: open ends joined into a run in one action (lane K15); advertised by both peers since K15 built it. */
@@ -419,6 +427,7 @@ export function peerHas(protocol: Protocol | undefined, feature: string): boolea
 
 /** Features a client of this release reads. */
 export const CLIENT_FEATURES: readonly string[] = [
+  PROTOCOL_FEATURES.meetings,
   PROTOCOL_FEATURES.welcomeParts,
   PROTOCOL_FEATURES.savedSnapshotReceipts,
   PROTOCOL_FEATURES.modelWriteAccess,
@@ -541,6 +550,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions,
   PROTOCOL_FEATURES.partsInteractions2,
   PROTOCOL_FEATURES.walkUses,
+  PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.partsConnectorRole,
   PROTOCOL_FEATURES.partsConnectorDispositions,
@@ -679,6 +689,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions,
   PROTOCOL_FEATURES.partsInteractions2,
   PROTOCOL_FEATURES.walkUses,
+  PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.partsConnectorRole,
   PROTOCOL_FEATURES.partsConnectorDispositions,
