@@ -40,20 +40,41 @@ function drawn(deg: number, planDeg: number, props: object = {}, halfFt = 22) {
   pipe("hw", 1, 2900, "domestic_hot_water", [at(-19, -9), at(19, -9)]);
   pipe("sa", 1.5, 2700, "domestic_cold_water", [at(-15, -14), at(-15, 14)]);
   run({ type: "route_run", idPrefix: "d", levelId: "L", domain: "duct", size: { shape: "rect", width: 500, height: 300 }, elevationMm: 2600, system: { id: "sys-d", kind: "supply_air", name: "SA-1" }, points: [at(-19, 4), at(19, 4)] });
+  // A riser, whose label prints up and to its right.
+  run({ type: "route_run", idPrefix: "v", levelId: "L", domain: "pipe", size: { shape: "pipe", nominalMm: 2 * IN, material: "copper" }, elevationMm: 0, system: { id: "sys-v", kind: "domestic_cold_water", name: "v" }, points: [{ ...at(-3, 11), elevationMm: 0 }, { ...at(-3, 11), elevationMm: 3000 }] });
   run({ type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: { x: -halfFt * FT, y: -halfFt * FT }, max: { x: halfFt * FT, y: halfFt * FT } }, props: { level: "Level 1", scale: 64, orientation: "true_north", offsetStackedRuns: false, ...props } });
   run({ type: "add_drawing_item", itemId: "tag", ownerId: "plan", shape: "tag", points: [at(3, 8)], tag: { elementId: "p6", template: "mark", leader: false } });
   // A room as older models keep them, beside the spaces.
   const room = { ...m.elements["w" as keyof typeof m.elements], id: "r1", kind: "room", name: "Store", number: "103", outline: box(6, 2, 19, 14), areaSqM: 0 };
-  m = { ...m, elements: { ...m.elements, r1: room } } as unknown as ModelState;
+  // Two flex ducts, one across the page and one up it.
+  const flex = (id: string, from: Vec2, to: Vec2) => {
+    const [start, end] = [from, to].map((q) => ({ ...q, z: 2600 }));
+    return { [id]: { ...m.elements["d-s1" as keyof typeof m.elements], id, start, end, links: {}, branches: [], size: { shape: "round", diameter: 200 }, flex: { path: [start, end] } } };
+  };
+  m = { ...m, elements: { ...m.elements, r1: room, ...flex("fx", at(-18, 9), at(-12, 9)), ...flex("fy", at(-7, 6), at(-7, 13)) } } as unknown as ModelState;
   const { scene, frame } = buildViewScene(m, "plan");
-  const r = (v: number) => Math.round(v * 20) / 20 + 0;
   const view = m.elements["plan" as keyof typeof m.elements] as ViewElement;
+  const word = (w: Word): Word => ({ text: w.text, at: { x: w.at.x, y: w.at.y } });
   return {
-    words: scene.primitives.flatMap((p) => (p.kind === "text" ? [`${p.text} at ${r(p.at.x)}, ${r(p.at.y)}`] : [])).sort(),
-    hits: planAutoPartMarks(m, view, frame).map((h) => `${h.text} at ${r(h.at.x)}, ${r(h.at.y)}`).sort(),
+    words: scene.primitives.flatMap((p) => (p.kind === "text" ? [word(p)] : [])),
+    hits: planAutoPartMarks(m, view, frame).map(word),
     printed: planPrintedText(m, view).map((t) => t.text).sort(),
   };
 }
+
+type Word = { readonly text: string; readonly at: Vec2 };
+const spot = (w: Word) => `${w.text} at ${w.at.x.toFixed(2)}, ${w.at.y.toFixed(2)}`;
+/** Words of one plan that the other doesn't print within 0.05 mm of the same place. */
+function moved(a: readonly Word[], b: readonly Word[]) {
+  const left = [...b];
+  const missing = a.filter((w) => {
+    const i = left.findIndex((v) => v.text === w.text && Math.hypot(v.at.x - w.at.x, v.at.y - w.at.y) < 0.05);
+    if (i >= 0) left.splice(i, 1);
+    return i < 0;
+  });
+  return { missing: missing.map(spot), extra: left.map(spot) };
+}
+const NONE = { missing: [], extra: [] };
 
 describe.each([90, 180, 270])("a building turned %i degrees and drawn square", (deg) => {
   const back = 360 - deg;
@@ -61,15 +82,15 @@ describe.each([90, 180, 270])("a building turned %i degrees and drawn square", (
     const square = drawn(0, 0);
     expect(square.words.length).toBeGreaterThan(20);
     const turned = drawn(deg, back);
-    expect(turned.words).toEqual(square.words);
-    expect(turned.hits).toEqual(square.hits);
+    expect(moved(square.words, turned.words)).toEqual(NONE);
+    expect(moved(square.hits, turned.hits)).toEqual(NONE);
     expect(turned.printed).toEqual(square.printed);
   });
 
   it("leaves off the same words at a crop that cuts through them", () => {
     const square = drawn(0, 0, {}, 13);
     expect(square.words.length).toBeLessThan(drawn(0, 0).words.length);
-    expect(drawn(deg, back, {}, 13).words).toEqual(square.words);
+    expect(moved(square.words, drawn(deg, back, {}, 13).words)).toEqual(NONE);
   });
 });
 
@@ -77,6 +98,6 @@ describe.each([90, 180, 270])("a building turned %i degrees and drawn square", (
 it("prints a stacked run's callout the same on a building turned 90 degrees", () => {
   const props = { offsetStackedRuns: true, stackedRunCallout: true };
   const square = drawn(0, 0, props);
-  expect(square.words.some((w) => w.includes("@"))).toBe(true);
-  expect(drawn(90, 270, props).words).toEqual(square.words);
+  expect(square.words.some((w) => w.text.includes("@"))).toBe(true);
+  expect(moved(square.words, drawn(90, 270, props).words)).toEqual(NONE);
 });

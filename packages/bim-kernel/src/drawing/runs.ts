@@ -904,11 +904,11 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     if (label) {
       const txt = opts?.labelText ?? `${sizeLabel(seg.size, model.settings.unitSystem)} FLEX`;
       const tagSz = resolveTextStyle(model, "tag")?.textSizeMm ?? 2.4;
-      const fdx = Math.abs(seg.end.x - seg.start.x);
-      const fdy = Math.abs(seg.end.y - seg.start.y);
+      const page = pageOf(opts?.takenBoxes);
+      const { x: fdx, y: fdy } = page.to(sub(plan(seg.end), plan(seg.start)));
       const pad = (singleLine ? 0 : sizeWidth(seg.size) / 2) + 4.5 * scaleMmPerPaperMm;
-      // Offset label perpendicular to the flex run's dominant plan direction so vertical runs don't collide with horizontal trunks.
-      const baseAt = fdy > fdx ? add(plan(mid), { x: pad + txt.length * 0.45 * tagSz * scaleMmPerPaperMm, y: 0 }) : add(plan(mid), { x: 0, y: pad });
+      // Offset label perpendicular to the flex run's dominant direction on the page so vertical runs don't collide with horizontal trunks.
+      const baseAt = add(plan(mid), page.from(Math.abs(fdy) > Math.abs(fdx) ? { x: pad + txt.length * 0.45 * tagSz * scaleMmPerPaperMm, y: 0 } : { x: 0, y: pad }));
       drawRunLabel(label, baseAt, txt, tagSz, scaleMmPerPaperMm, opts);
     }
     return;
@@ -956,7 +956,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
       const code = opts?.lineCode ? ` ${opts.lineCode}` : "";
       const txt = opts?.labelText ?? `${sizeLabel(seg.size, model.settings.unitSystem)}${code} ${vertDir}`;
       const tagSz = Math.min(2.2, resolveTextStyle(model, "tag")?.textSizeMm ?? 2.2);
-      const baseAt = add(a, { x: h + (txt.length * 0.34 * tagSz + 2.5) * scaleMmPerPaperMm, y: 2.2 * scaleMmPerPaperMm });
+      const baseAt = add(a, pageOf(opts?.takenBoxes).from({ x: h + (txt.length * 0.34 * tagSz + 2.5) * scaleMmPerPaperMm, y: 2.2 * scaleMmPerPaperMm }));
       drawRunLabel(label, baseAt, txt, tagSz, scaleMmPerPaperMm, opts);
     }
     return;
