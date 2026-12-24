@@ -62,6 +62,23 @@ describe("the viewer's own frame", () => {
     expect(camera.projectionMatrix.equals(cameraAt([0, 40, 45]).projectionMatrix)).toBe(true);
   });
 
+  it("draws a moved object in its new place in the same frame, with its matrices worked out once", () => {
+    const part = box([1, 1, 1]);
+    const camera = cameraAt([0, 40, 45]);
+    const scene = sceneOf(new THREE.Group().add(part));
+    const drawn: object[] = [];
+    const render = (what: THREE.Scene, { near }: THREE.PerspectiveCamera) => {
+      if (what === scene) drawn.push({ x: part.matrixWorld.elements[12], again: scene.matrixWorldAutoUpdate, atTheClosest: near === CLOSEST_NEAR_M });
+    };
+    const more = { overlayScene: new THREE.Scene(), renderer: { render, info: { reset: noop }, clippingPlanes: [] } };
+    frame(camera, scene, more);
+    part.position.set(7, 39.5, 44);
+    camera.position.x = 7;
+    frame(camera, scene, more);
+    expect(drawn).toEqual([{ x: 0, again: false, atTheClosest: false }, { x: 7, again: false, atTheClosest: true }]);
+    expect(scene.matrixWorldAutoUpdate).toBe(true);
+  });
+
   it("keeps the closest limit in first person, where the hands are", () => {
     const walk = { gameWalkOn: true, gameWalk: { step: noop }, walkPlay: { step: noop }, avatars: { step: noop, group: {} } };
     expect(frame(cameraAt([0, 40, 45]), roof(), walk)[0]).toBe(CLOSEST_NEAR_M);

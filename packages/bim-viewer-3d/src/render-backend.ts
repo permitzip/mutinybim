@@ -41,7 +41,11 @@ export interface RenderBackend {
   resize(width: number, height: number, pixelRatio: number): void;
   /** Discard any accumulated temporal samples (called on camera move, model edit, or lighting change). */
   resetAccumulation(): void;
-  /** Render one frame. Returns true if the backend handled drawing to the canvas. */
+  /**
+   * Render one frame. Returns true if the backend handled drawing to the canvas. World matrices are
+   * up to date when it is called and three.js doesn't redo them, so a backend that adds or moves
+   * something here calls `updateMatrixWorld()` on it.
+   */
   render(frame: RenderBackendFrame): boolean;
   /** Current progressive refinement status. */
   progress(): RenderBackendProgress;

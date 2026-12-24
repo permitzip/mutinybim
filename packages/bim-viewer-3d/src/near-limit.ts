@@ -91,17 +91,21 @@ export function nearLimit(root: THREE.Object3D, camera: THREE.PerspectiveCamera)
 /**
  * Draws one frame with the limit moved out as far as the scene allows, then puts the limit
  * back. Picking, streaming of linked models and saved views always see the camera's own limit.
+ * World matrices are brought up to date once, here, and not again by each render inside `draw`.
  */
 export function drawWithNearLimit<T>(scene: THREE.Scene, camera: ViewCamera, draw: () => T): T {
   if (!(camera instanceof THREE.PerspectiveCamera)) return draw();
   const own = camera.near;
-  scene.updateMatrixWorld();
+  const auto = scene.matrixWorldAutoUpdate;
+  if (auto) scene.updateMatrixWorld();
   camera.updateMatrixWorld();
   camera.near = nearLimit(scene, camera);
   camera.updateProjectionMatrix();
+  scene.matrixWorldAutoUpdate = false;
   try {
     return draw();
   } finally {
+    scene.matrixWorldAutoUpdate = auto;
     camera.near = own;
     camera.updateProjectionMatrix();
   }
