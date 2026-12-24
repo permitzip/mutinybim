@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { asElementId } from "@permitzip/bim-kernel";
 import { linePull, tieStepPx } from "../src/depth-ties";
 import type { RenderGroup } from "../src/native-geometry";
+import { nearLimit } from "../src/near-limit";
 import { prismsSolid, type PrismBlock } from "../src/prism-mesh";
 import { mountVectorUnderlays, type VectorUnderlayBatch } from "../src/vector-underlays";
 import { ModelViewer3D } from "../src/viewer";
@@ -35,6 +36,21 @@ function look(at: THREE.Vector3Tuple, elevationDeg: number, distanceM: number, a
   camera.position.set(Math.cos(e) * Math.cos(a), Math.sin(e), -Math.cos(e) * Math.sin(a)).multiplyScalar(distanceM).add(target);
   camera.lookAt(target);
   camera.updateMatrixWorld();
+  return camera;
+}
+
+/** The camera as the viewer draws these bodies: its near limit out toward them. */
+function drawing(bodies: readonly Body[], camera: THREE.PerspectiveCamera): THREE.PerspectiveCamera {
+  const scene = new THREE.Scene();
+  bodies.forEach(({ group, block }, i) => {
+    const solid = prismsSolid(asElementId(`b${i}`), 0, group, [block])!;
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(solid.mesh!.positions, 3)));
+    mesh.position.set(...solid.center);
+    scene.add(mesh);
+  });
+  scene.updateMatrixWorld();
+  camera.near = nearLimit(scene, camera);
+  camera.updateProjectionMatrix();
   return camera;
 }
 
@@ -98,17 +114,34 @@ describe("a roof plate with a body 1/16 in. under its top", () => {
   });
 });
 
+describe("a 1.5 mm roof membrane 0.3 mm above tapered insulation", () => {
+  const tilt = { at: { x: 0, y: 0 }, rise: { x: 0, y: 1 / 48 } };
+  const membrane = (group: RenderGroup): Body => ({ group, block: { outline: rect(0, 0, 24000, 16000), z0: 6000.3, z1: 6001.8, tilt0: tilt, tilt1: tilt } });
+  const insulation: Body = { group: "furnishing", block: { outline: rect(300, 300, 23700, 15700), z0: 5995, z1: 6000, tilt0: tilt, tilt1: tilt } };
+
+  it.each([20, 30, 45, 60, 90])("shows alone from %d m away", (distance) => {
+    for (const group of ["slab", "structure"] as const) for (const elevation of [10, 25, 55, 90]) {
+      // Seen low from this far, the offset that settles a slab's flush faces is itself about as deep as the gap.
+      if (group === "slab" && distance * Math.cos(THREE.MathUtils.degToRad(elevation)) > 55) continue;
+      const bodies = [membrane(group), insulation];
+      const [roof, body] = draw(bodies, drawing(bodies, look([12000, 8000, 6170], elevation, distance)), CARD);
+      expect(roof).toBeGreaterThan(80);
+      expect(body! / roof!).toBeLessThan(0.01);
+    }
+  });
+});
+
 describe("faces in one plane keep their order from every angle", () => {
   const angles = [8, 25, 50, 90];
-  /** `front` covers part of `back`'s face in the same plane, and shows whichever is drawn first. A few pixels differ along its outline. */
+  /** `front` covers part of `back`'s face in the same plane, and shows whichever is drawn first. A few pixels differ along its outline, and more in software, which rounds coarsely. */
   function settles(front: Body, back: Body, at: THREE.Vector3Tuple, elevations: readonly number[]) {
     for (const renderer of [CARD, SOFTWARE]) for (const elevation of elevations) for (const distance of [15, 30]) {
-      const camera = look(at, elevation, distance);
+      const camera = drawing([front, back], look(at, elevation, distance));
       const [alone] = draw([front], camera, renderer);
       const [first] = draw([front, back], camera, renderer);
       const [, second] = draw([back, front], camera, renderer);
       expect(alone).toBeGreaterThan(20);
-      for (const shown of [first, second]) expect(shown! / alone!).toBeGreaterThan(0.95);
+      for (const shown of [first, second]) expect(shown! / alone!).toBeGreaterThan(renderer === SOFTWARE ? 0.92 : 0.95);
     }
   }
   const floor: Body = { group: "slab", block: { outline: rect(0, 0, 12000, 8000), z0: -300, z1: 0 } };
@@ -127,8 +160,10 @@ describe("faces in one plane keep their order from every angle", () => {
 describe("plan lines on a floor", () => {
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
-  it.each([4, 10, 35, 70, 90])("stay in front of it seen from %d degrees", (elevation) => {
+  it.each([4, 10, 35, 70, 90].flatMap((elevation) => [0.15, 4].map((near) => [elevation, near])))("stay in front of it seen from %d degrees, drawn from %d m on", (elevation, near) => {
     const camera = look([6000, 4000, 0], elevation, 30);
+    camera.near = near;
+    camera.updateProjectionMatrix();
     const pull = linePull(floor, camera, WIDTH, HEIGHT);
     const ray = new THREE.Raycaster();
     const depthAt = (x: number, y: number) => {
@@ -140,7 +175,7 @@ describe("plan lines on a floor", () => {
       expect(depthAt(x, y) - pull).toBeLessThan(depthAt(x, y - 1 / HEIGHT));
     }
     // No farther forward than two pixels of floor.
-    expect(depthAt(0, 0) - pull).toBeGreaterThan(depthAt(0, -4 / HEIGHT) - 1e-6);
+    expect(depthAt(0, 0) - pull).toBeGreaterThan(depthAt(0, -4 / HEIGHT) - 1e-6 * (near / 0.15));
   });
 
   it("are drawn that way, except in front of the model, where nothing hides them", () => {

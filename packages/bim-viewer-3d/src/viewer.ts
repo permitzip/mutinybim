@@ -39,11 +39,12 @@ import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-hea
 import { SceneLightingController, SCENE_LIGHTING_PRESETS, type SceneLightEmitter, type SceneLightingPreset } from "./scene-lighting";
 import { buildPbrMaterial } from "./pbr-textures";
 import { gameWalkConfig, GameWalkController } from "./game-walk";
-import { renderBackendFactory, type RenderBackend, type RenderBackendProgress } from "./render-backend";
+import { renderBackendFactory, type RenderBackend, type RenderBackendFrame, type RenderBackendProgress } from "./render-backend";
 import type { RenderStyleDef } from "./render-style-point";
 import type { VisualAssetDecoderConfig, VisualAssetManager } from "./visual-assets";
 import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
 import { tieOffset, tieStepPx } from "./depth-ties";
+import { CLOSEST_NEAR_M, drawWithNearLimit } from "./near-limit";
 import { updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { kernelToScene, MM, sceneToKernel, type Mat4Rows, type Vec3Tuple } from "./coords";
@@ -833,7 +834,7 @@ export class ModelViewer3D {
     this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
-    this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
+    this.perspective = new THREE.PerspectiveCamera(45, width / height, CLOSEST_NEAR_M, 3000);
     this.perspective.position.set(40, 30, 40);
     this.ortho = new THREE.OrthographicCamera(-50, 50, 50, -50, -1000, 1000);
     // A parallel view has no "behind the eye": the near plane sits far back so orbiting close never clips the model.
@@ -1028,23 +1029,9 @@ export class ModelViewer3D {
     if (this.gameWalkOn) this.avatars.group.visible = true;
     if (this.courseRun) this.courseRun.group.visible = true;
     if (this.together) this.together.group.visible = true;
-    let handled = false;
-    if (realisticFrame && this.activeBackend && this.realisticStyle) {
-      handled = this.activeBackend.render({
-        renderer: this.renderer,
-        scene: this.scene,
-        camera: cam,
-        width,
-        height: hPx,
-        pixelRatio: this.renderer.getPixelRatio(),
-        style: this.realisticStyle,
-        quality: this.renderQuality,
-        dirty: frameDirty,
-      });
-    }
-    if (!handled) {
-      this.renderer.render(this.scene, cam);
-    }
+    this.renderScene(cam, realisticFrame && this.activeBackend && this.realisticStyle
+      ? { width, height: hPx, style: this.realisticStyle, quality: this.renderQuality, dirty: frameDirty }
+      : null);
     this.walkUse?.show(false);
     if (this.gameWalkOn) this.avatars.group.visible = false;
     if (this.courseRun) this.courseRun.group.visible = false;
@@ -1062,6 +1049,18 @@ export class ModelViewer3D {
     this.fpsWindow.push(delta);
     if (this.fpsWindow.length > 60) this.fpsWindow.shift();
     if (++this.frameCount % 30 === 0 && this.options.onStats) this.options.onStats(this.stats());
+  }
+
+  /** Draws the scene once: with the render backend when `realistic` is given and it can, otherwise plainly. */
+  private renderScene(camera: ViewCamera, realistic: Omit<RenderBackendFrame, "renderer" | "scene" | "camera" | "pixelRatio"> | null): void {
+    const { renderer, scene } = this;
+    const draw = () => {
+      if (realistic && this.activeBackend?.render({ renderer, scene, camera, pixelRatio: renderer.getPixelRatio(), ...realistic })) return;
+      renderer.render(scene, camera);
+    };
+    // In first person the walker's own hands are drawn right behind the camera's own near limit.
+    if (this.gameWalkOn) draw();
+    else drawWithNearLimit(scene, camera, draw);
   }
 
   /** For what draws into `scene` itself: it changed, so draw it. */
@@ -2441,20 +2440,7 @@ export class ModelViewer3D {
             const sz = this.renderer.getSize(new THREE.Vector2());
             const style = this.resolveEffectiveRealisticStyle(this.realisticStyle ?? mod.DEFAULT_REALISTIC_RENDER_STYLE);
             if (this.sunCsm?.isActive()) this.sunCsm.update();
-            const handled = this.activeBackend?.render({
-              renderer: this.renderer,
-              scene: this.scene,
-              camera: cam,
-              width: sz.x,
-              height: sz.y,
-              pixelRatio: this.renderer.getPixelRatio(),
-              style,
-              quality: "high",
-              dirty: frameOpts?.dirty ?? false,
-            });
-            if (!handled) {
-              this.renderer.render(this.scene, cam);
-            }
+            this.renderScene(cam, { width: sz.x, height: sz.y, style, quality: "high", dirty: frameOpts?.dirty ?? false });
           },
           getBackendId: () => this.customRenderBackendId,
           applyBackend: applyBackendAsync,
@@ -2576,20 +2562,10 @@ export class ModelViewer3D {
             const sz = this.renderer.getSize(new THREE.Vector2());
             if (this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle) {
               if (this.sunCsm?.isActive()) this.sunCsm.update();
-              const handled = this.activeBackend.render({
-                renderer: this.renderer,
-                scene: this.scene,
-                camera: cam,
-                width: sz.x,
-                height: sz.y,
-                pixelRatio: this.renderer.getPixelRatio(),
-                style: this.resolveEffectiveRealisticStyle(this.realisticStyle),
-                quality: this.renderQuality,
-                dirty: true,
-              });
-              if (handled) return;
+              this.renderScene(cam, { width: sz.x, height: sz.y, style: this.resolveEffectiveRealisticStyle(this.realisticStyle), quality: this.renderQuality, dirty: true });
+              return;
             }
-            this.renderer.render(this.scene, cam);
+            this.renderScene(cam, null);
           },
         },
       );
@@ -5401,7 +5377,7 @@ function shownInScene(object: THREE.Object3D): boolean {
 
 /** What only reads the viewer, or runs inside every frame. A call to anything else draws the picture again. */
 export const READS: ReadonlySet<string> = new Set([
-  "requestRedraw", "tick", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "requestRedraw", "tick", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "hitElementId", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",

@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import type { RenderGroup } from "./native-geometry";
+import { CLOSEST_NEAR_M } from "./near-limit";
 
 /**
  * A wall's face shows over a flush column, and both show over a flush floor edge, roof or
@@ -32,7 +33,7 @@ export function tieOffset(group: RenderGroup, stepPx: number): { readonly factor
 const LINE_REACH_PX = 0.75;
 /** Three steps of a 24-bit depth buffer, for rounding. */
 const LINE_ROUNDING = 3 / 2 ** 23;
-/** Close to edge-on a plane's slope has no limit. */
+/** Close to edge-on a plane's slope has no limit. In perspective the same pull grows with the near limit. */
 const LINE_PULL_MAX = 1e-3;
 
 const viewProjection = new THREE.Matrix4();
@@ -47,7 +48,8 @@ export function linePull(plane: THREE.Plane, camera: THREE.Camera, widthPx: numb
   viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert().transpose();
   clipPlane.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant).applyMatrix4(viewProjection);
   const slope = ((Math.abs(clipPlane.x) * 2) / widthPx + (Math.abs(clipPlane.y) * 2) / heightPx) / Math.abs(clipPlane.z);
-  return Math.min(LINE_PULL_MAX, (Number.isFinite(slope) ? slope : LINE_PULL_MAX) * LINE_REACH_PX + LINE_ROUNDING);
+  const max = camera instanceof THREE.PerspectiveCamera ? LINE_PULL_MAX * (camera.near / CLOSEST_NEAR_M) : LINE_PULL_MAX;
+  return Math.min(max, (Number.isFinite(slope) ? slope : max) * LINE_REACH_PX + LINE_ROUNDING);
 }
 
 const drawnSize = new THREE.Vector2();
