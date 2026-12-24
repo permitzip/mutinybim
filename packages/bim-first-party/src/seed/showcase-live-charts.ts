@@ -42,8 +42,8 @@ export function showcaseLiveCharts(): readonly Command[] {
     },
     { type: "place_viewport", viewportId: "vp-g032-area", sheetId: LIVE_CHARTS_SHEET, viewId: LIVE_CHARTS.area, center: { x: 210, y: 145 } },
     { type: "place_viewport", viewportId: "vp-g032-people", sheetId: LIVE_CHARTS_SHEET, viewId: LIVE_CHARTS.people, center: { x: 605, y: 145 } },
-    { type: "place_viewport", viewportId: "vp-g032-density", sheetId: LIVE_CHARTS_SHEET, viewId: LIVE_CHARTS.density, center: { x: 605, y: 420 } },
     { type: "place_viewport", viewportId: "vp-g032-profile", sheetId: LIVE_CHARTS_SHEET, viewId: LIVE_CHARTS.profile, center: { x: 210, y: 420 } },
+    { type: "place_viewport", viewportId: "vp-g032-density", sheetId: LIVE_CHARTS_SHEET, viewId: LIVE_CHARTS.density, center: { x: 605, y: 420 } },
     {
       type: "create_text_note", itemId: "note-g032-charts", ownerId: LIVE_CHARTS_SHEET, at: { x: 25, y: 570 }, width: 380,
       paragraphs: [

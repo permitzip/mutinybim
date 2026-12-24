@@ -16,7 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## charts.create
 
-Adds a graph as a view that redraws when what it reads changes, on screen, in the PDF and in renders; returns the view id, to put on a sheet with documents.place. Give it `data` (or several named `sources`), and layers that say which column goes on `x`, `y` and `series`. Marks: line, step, bar, area, band, scatter. Bars lie down when `y` is the text column. Scales: linear, log, category, time (hours). `references` draw a set value or one read from a column across the chart. Rows that share a place need `aggregate`. A chart that can't be drawn is refused in words. Never draw a graph with lines or detail items: they don't follow the model.
+Adds a graph as a view that redraws when what it reads changes, on screen, in the PDF and in renders; returns the view id, to put on a sheet with documents.place. Give it `data` (or several named `sources`), and layers that say which column goes on `x`, `y` and `series`. Marks: line, step, bar, area, band, scatter. Bars lie down when `y` is the text column. Scales: linear, log, category, time (hours). `references` draw a set value or one read from a column across the chart. Rows that share a place need `aggregate`. Bars print their numbers while there are 24 or fewer (`values` decides otherwise). A chart that can't be drawn is refused in words. Never draw a graph with lines or detail items: they don't follow the model.
 
 ```ts
 create(ctx: ScriptContext, spec: ChartSpec): string

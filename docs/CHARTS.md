@@ -34,6 +34,9 @@ engineer's stamp.
 - "0" for a real zero and "no value" for a missing one. The note under the chart
   says how many rows had none, and of what: "13 of 40 rooms have no value for
   People".
+- How many rows a total covers when some had no value: "29 (7 of 9 spaces)".
+- An axis that starts at zero. A bar or area chart refuses an axis that leaves
+  zero out, a logarithmic one, and temperatures. Use a line or scatter there.
 - Levels from the lowest up, not A to Z. A source gives a column its own order
   with `order`.
 - Fills and line types that tell series apart without color, over the grid. No

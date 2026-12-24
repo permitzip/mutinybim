@@ -196,6 +196,31 @@ describe("what a bar chart prints without being asked", () => {
     expect(drawn(people([...ROWS, [null, null]])).notes).toEqual(["1 of 5 rows has no value for USE", "3 of 5 rows have no value for People"].reverse());
   });
 
+  it("says how many rows a total covers when some had no value", () => {
+    const upright = (n: number): ChartDefinition => ({ ...people(ROWS), axes: {}, layers: [{ id: "l0", source: "t", mark: "bar", aggregate: "sum", fields: { x: "use", y: "n" } }], sources: people([...ROWS, ...Array.from({ length: n }, (_, i) => [`Use ${i}`, 1] as const)]).sources });
+    expect(printed(people(ROWS))).toContain("20 (1 of 2 rows)");
+    expect(printed(people(ROWS))).toContain("0");
+    // Over an upright bar the count has its own line, shorter when the bar is narrow.
+    expect(printed(upright(0))).toEqual(expect.arrayContaining(["20", "(1 of 2 rows)"]));
+    expect(printed(upright(7))).toEqual(expect.arrayContaining(["20", "(1 of 2)"]));
+    // A count is of the rows there are.
+    expect(drawn(people(ROWS, { aggregate: "count" })).series[0]?.points.some((p) => p?.of)).toBe(false);
+  });
+
+  it("starts bars at zero or refuses", () => {
+    expect(drawn(people([["Office", 20], ["Lobby", 22]])).x.min).toBe(0);
+    expect(why(people(ROWS, {}, { x: { label: "People", min: 5 } }))).toMatch(/Bars and areas start at zero, so People must include it.*lowest value/);
+    expect(why(people([["Office", -4]], {}, { x: { label: "People", max: -1 } }))).toMatch(/highest value/);
+    expect(drawn(people([["Office", 20]], {}, { x: { label: "People", min: -5 } })).x.min).toBeLessThan(0);
+    const temps = table([{ id: "x", label: "X" }, { id: "t", label: "SUPPLY", unit: "degF" }], [["A", 55], ["B", 57]]);
+    expect(why(chart({ sources: [temps], layers: [{ mark: "bar", fields: { x: "x", y: "t" } }] }))).toMatch(/zero on SUPPLY doesn't mean none/);
+  });
+
+  it("names the rows that have no series", () => {
+    const def = chart({ sources: [table([{ id: "use", label: "USE" }, { id: "n", label: "N" }], [["Office", 2], [null, 4]])], layers: [{ mark: "scatter", fields: { x: "n", y: "n", series: "use" } }] });
+    expect(drawn(def).series.map((s) => s.label)).toEqual(["Office", "No use set"]);
+  });
+
   it("leaves a series with nothing drawn out of the legend", () => {
     const def = chart({ sources: [LOADS], layers: [{ mark: "scatter", fields: { x: "load", y: "load", series: "level" } }] });
     const none = chart({ sources: [table([{ id: "use", label: "USE" }, { id: "n", label: "N" }], [["Office", 2], ["Storage", null], ["Lobby", 4]])], layers: [{ mark: "scatter", fields: { x: "n", y: "n", series: "use" } }] });

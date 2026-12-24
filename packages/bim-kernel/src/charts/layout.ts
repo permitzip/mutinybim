@@ -258,7 +258,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   const along = c.barsLieDown ? c.y : c.x;
   const mmPerUnit = (c.barsLieDown ? y1 - y0 : x1 - x0) / (along.max - along.min);
   const group = Math.min((Number.isFinite(gapOf) ? gapOf : (c.x.max - c.x.min) / 4) * 0.8, (BAR * bars) / mmPerUnit);
-  const numbers: { readonly text: string; readonly box: Box; readonly down: boolean; readonly piled: boolean }[] = [];
+  const numbers: BarNumber[] = [];
   c.series.forEach((s, i) => {
     const mine = ink[i];
     if (mine?.kind !== "fill") return;
@@ -275,7 +275,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
         const from = p.from ?? 0;
         const [a, b] = c.barsLieDown ? [place({ x: from, y: at }), place({ x: p.x, y: to })] : [place({ x: at, y: from }), place({ x: to, y: p.y })];
         const box = { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) };
-        if (p.value !== undefined) numbers.push({ text: p.value, box, down: (c.barsLieDown ? p.x : p.y) < from, piled: p.from !== undefined });
+        if (p.value !== undefined) numbers.push({ lines: numberLines(p.value, p.of, c.barsLieDown, box), box, down: (c.barsLieDown ? p.x : p.y) < from, piled: p.from !== undefined });
         if (box.x1 - box.x0 > 0.02 && box.y1 - box.y0 > 0.02) fill([{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }]);
       }
       return;
@@ -298,7 +298,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   });
   if (c.y.label) out.push({ kind: "text", at: { x: onRight ? right - 0.6 : min.x + LABEL, y: (y0 + y1) / 2 }, text: fitTextToWidth(c.y.label, LABEL, y1 - y0), size: LABEL, anchor: "middle", rotate: -90 });
 
-  if (numbers.every((n) => numberFits(n.box, n.text, n.piled, c.barsLieDown))) for (const n of numbers) barNumber(out, taken, n, c.barsLieDown, lo, hi);
+  if (numbers.every((n) => numberFits(n, c.barsLieDown))) for (const n of numbers) barNumber(out, taken, n, c.barsLieDown, lo, hi);
   const thick = (mmPerUnit * group) / bars;
   for (const n of thick < TICK ? [] : c.noValue) {
     const text = "no value";
@@ -354,14 +354,35 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   return out;
 }
 
+interface BarNumber {
+  readonly lines: readonly string[];
+  readonly box: Box;
+  readonly down: boolean;
+  readonly piled: boolean;
+}
+
+/** "29 (7 of 9 spaces)" for a total some rows had no value for; the count goes on a line of its own over an upright bar, which is seldom wide enough. */
+function numberLines(value: string, of: ChartPoint["of"], lying: boolean, box: Box): readonly string[] {
+  if (!of) return [value];
+  const count = `${of.have} of ${of.all}`;
+  if (lying) return [`${value} (${count} ${of.rowsAre})`];
+  const full = `(${count} ${of.rowsAre})`;
+  return [value, wide(full, TICK) <= box.x1 - box.x0 + 1 ? full : `(${count})`];
+}
+
+const LINES_APART = TICK * 1.4;
+const linesWide = (lines: readonly string[]) => Math.max(...lines.map((t) => wide(t, TICK)));
+const linesHigh = (lines: readonly string[]) => TICK + (lines.length - 1) * LINES_APART;
+
 /** Whether a bar's number has room beside its neighbours, or inside its own piece of a pile. */
-const numberFits = (b: Box, text: string, piled: boolean, lying: boolean) =>
-  lying ? b.y1 - b.y0 >= TICK && (!piled || b.x1 - b.x0 > wide(text, TICK) + 1.5) : b.x1 - b.x0 + 1 >= wide(text, TICK) && (!piled || b.y1 - b.y0 > TICK + 1.5);
+const numberFits = ({ box: b, lines, piled }: BarNumber, lying: boolean) =>
+  lying ? b.y1 - b.y0 >= TICK && (!piled || b.x1 - b.x0 > linesWide(lines) + 1.5) : b.x1 - b.x0 + 1 >= linesWide(lines) && (!piled || b.y1 - b.y0 > linesHigh(lines) + 1.5);
 
 /** A bar's number just past its end; inside when the plot stops there; in the middle of a piece of a pile. */
-function barNumber(out: Primitive[], taken: Box[], n: { readonly text: string; readonly box: Box; readonly down: boolean; readonly piled: boolean }, lying: boolean, lo: Vec2, hi: Vec2): void {
+function barNumber(out: Primitive[], taken: Box[], n: BarNumber, lying: boolean, lo: Vec2, hi: Vec2): void {
   const { box: b, down } = n;
-  const w = wide(n.text, TICK);
+  const w = linesWide(n.lines);
+  const h = linesHigh(n.lines);
   const [cx, cy] = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
   const gap = 1.2;
   let at: Vec2;
@@ -372,16 +393,16 @@ function barNumber(out: Primitive[], taken: Box[], n: { readonly text: string; r
     on = out0 - w / 2 < lo.x || out0 + w / 2 > hi.x;
     at = { x: on ? (down ? b.x0 + gap + w / 2 : b.x1 - gap - w / 2) : out0, y: cy };
   } else {
-    const out0 = down ? b.y1 + gap + TICK / 2 : b.y0 - gap - TICK / 2;
-    on = out0 - TICK / 2 < lo.y || out0 + TICK / 2 > hi.y;
-    at = { x: cx, y: on ? (down ? b.y1 - gap - TICK / 2 : b.y0 + gap + TICK / 2) : out0 };
+    const out0 = down ? b.y1 + gap + h / 2 : b.y0 - gap - h / 2;
+    on = out0 - h / 2 < lo.y || out0 + h / 2 > hi.y;
+    at = { x: cx, y: on ? (down ? b.y1 - gap - h / 2 : b.y0 + gap + h / 2) : out0 };
   }
-  const box = { x0: at.x - w / 2 - 0.5, x1: at.x + w / 2 + 0.5, y0: at.y - TICK / 2 - 0.5, y1: at.y + TICK / 2 + 0.5 };
+  const box = { x0: at.x - w / 2 - 0.5, x1: at.x + w / 2 + 0.5, y0: at.y - h / 2 - 0.5, y1: at.y + h / 2 + 0.5 };
   taken.push(box);
   // White under it, over a hatch or a gridline alike.
   out.push(
     { kind: "fill", points: [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }], grey: 1 },
-    { kind: "text", at: { x: at.x, y: at.y + TICK / 2 }, text: n.text, size: TICK, anchor: "middle" },
+    ...n.lines.map((text, i): Primitive => ({ kind: "text", at: { x: at.x, y: at.y - h / 2 + TICK + i * LINES_APART }, text, size: TICK, anchor: "middle" })),
   );
 }
 

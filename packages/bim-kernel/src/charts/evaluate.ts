@@ -22,6 +22,8 @@ export interface ChartPoint extends Vec2 {
   readonly label?: string;
   /** A bar's own number, printed at its end. */
   readonly value?: string;
+  /** Set when the bar combines rows and some had no value: how many had one, of how many. Its total isn't the whole group's. */
+  readonly of?: { readonly have: number; readonly all: number; readonly rowsAre: string };
   readonly elementId?: string;
 }
 
@@ -151,11 +153,14 @@ function readLayer(layer: ChartLayer, space: ChartSpace, rows: ChartRows): Layer
 }
 
 /** Rows split by the layer's `series` field, in the order the values first appear. */
+/** What the rows with nothing in the series column are called: "No use set". */
+const unset = (label: string) => `No ${/^[A-Z][a-z]|^[^a-z]+$/.test(label) ? label.toLowerCase() : label} set`;
+
 function split(l: LayerRows): readonly (readonly [string | null, readonly number[]])[] {
   const by = new Map<string | null, number[]>();
   const column = l.columns.series;
   for (let row = 0; row < l.rows.rowCount; row++) {
-    const key = column ? (textAt(column, row) ?? "(none)") : null;
+    const key = column ? (textAt(column, row) ?? unset(column.label)) : null;
     const list = by.get(key);
     if (list) list.push(row);
     else by.set(key, [row]);
@@ -323,7 +328,9 @@ function rawSeries(l: LayerRows, base: string, value: string, names: { readonly 
         gaps.push(at);
         continue;
       }
-      points.push({ base: at, value: v, ...(other ? { from: to } : {}), ...(group.length === 1 ? extra(l, group[0] ?? 0) : {}) });
+      const have = how === "count" ? group.length : group.filter((row) => !Number.isNaN(numberAt(valueColumn, row))).length;
+      const partly = have < group.length ? { of: { have, all: group.length, rowsAre: l.rows.rowsAre ?? "rows" } } : {};
+      points.push({ base: at, value: v, ...partly, ...(other ? { from: to } : {}), ...(group.length === 1 ? extra(l, group[0] ?? 0) : {}) });
     }
     if (order === "x" && mark !== "scatter") points.sort((a, b) => a.base - b.base);
     return { l, label, points, gaps };
@@ -434,6 +441,8 @@ function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources:
   const log = valueDef?.scale === "log";
   const fromZero = raw.some((s) => s.l.mark === "bar" || s.l.mark === "area");
   if (log && fromZero) refuse("Bars and areas start at zero, and a logarithmic axis has no zero. Use line, step or scatter");
+  if (fromZero && valueSubject.kind && toSI(0, displayUnit(valueSubject.kind, displayProfileOf(model))) !== 0) refuse(`Bars and areas start at zero, and zero on ${valueSubject.label} doesn't mean none. Use line, step or scatter`);
+  if (fromZero && ((valueDef?.min ?? 0) > 0 || (valueDef?.max ?? 0) < 0)) refuse(`Bars and areas start at zero, so ${valueSubject.label} must include it. Take off the ${value} axis's ${(valueDef?.min ?? 0) > 0 ? "lowest" : "highest"} value, or use line, step or scatter`);
   if (raw.some((s) => s.l.layer.stacked && s.l.mark !== "bar" && s.l.mark !== "area")) refuse("Only bars and areas can be stacked");
   const barred = raw.filter((s) => s.l.mark === "bar");
   const drawnAt = new Set(barred.flatMap((s) => s.points.map((p) => p.base)));
