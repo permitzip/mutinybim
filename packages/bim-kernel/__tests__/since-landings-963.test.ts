@@ -194,6 +194,59 @@ describe("where a branch and Main last agreed after a landing (#963)", () => {
     expect(since(base, main, branch).base(id("x"))).toBe(base.x);
   });
 
+  describe("branch work saved while an older landing was on its way", () => {
+    // Older landings don't say which branch revision they came from, only when they were saved. `recorded` is the same history with it.
+    const at = "2026-11-01T06:00:11Z";
+    const same = (revision: number, over: Partial<Changeset>) => cs(revision, { ...over, committedAt: at });
+    const landed = (sourceRevision: number | undefined, over: Partial<Changeset>) => landing(11, sourceRevision, { ...over, committedAt: at });
+    const fresh = el("n", { mark: "1" });
+    const x = (mark: string, extra: Rec = {}) => el("x", { mark, ...extra });
+    const cases: { name: string; base: Record<string, BimElement>; onMain: Partial<Changeset>; branch: Partial<Changeset>[]; source: number; expected: object }[] = [
+      { name: "deleting a record that had just landed new", base: {}, onMain: { elements: [fresh] }, branch: [{ elements: [fresh] }, { removedIds: [id("n")] }], source: 11, expected: { writes: [{ elementId: "n", record: null }], conflicts: [] } },
+      { name: "a record made just before it landed", base: {}, onMain: { elements: [fresh] }, branch: [{ elements: [fresh] }], source: 11, expected: { writes: [], conflicts: [] } },
+      { name: "a record made, deleted and made again before it landed", base: {}, onMain: { elements: [fresh] }, branch: [{ elements: [fresh] }, { removedIds: [id("n")] }, { elements: [fresh] }], source: 13, expected: { writes: [], conflicts: [] } },
+      { name: "a deletion that landed", base: { x: x("1") }, onMain: { removedIds: [id("x")] }, branch: [{ removedIds: [id("x")] }], source: 11, expected: { writes: [], conflicts: [] } },
+      { name: "putting back a record whose deletion had just landed", base: { x: x("1") }, onMain: { removedIds: [id("x")] }, branch: [{ removedIds: [id("x")] }, { elements: [x("1")] }], source: 11, expected: { writes: [{ elementId: "x", record: { mark: "1" } }], conflicts: [] } },
+      { name: "changing a landed value back", base: { x: x("1") }, onMain: { elements: [x("2")] }, branch: [{ elements: [x("2")] }, { elements: [x("1")] }], source: 11, expected: { writes: [{ elementId: "x", record: { mark: "1" } }], conflicts: [] } },
+      { name: "changing a record that landed together with Main's own change to it", base: { x: x("1", { note: "a" }) }, onMain: { elements: [x("2", { note: "main" })] }, branch: [{ elements: [x("2", { note: "a" })] }, { elements: [x("3", { note: "a" })] }], source: 11, expected: { writes: [{ elementId: "x", record: { mark: "3", note: "main" } }], conflicts: [] } },
+      { name: "deleting a new record that Main recomputed as it landed", base: {}, onMain: { elements: [el("n", { mark: "1", length: 6 })], before: { n: null } }, branch: [{ elements: [el("n", { mark: "1", length: 5 })] }, { removedIds: [id("n")] }], source: 11, expected: { writes: [], conflicts: [{ elementId: "n", kind: "deleted_on_branch" }] } },
+    ];
+
+    it.each(cases.flatMap((c) => [{ ...c, when: "in its own millisecond", gap: 0 }, { ...c, when: "just before it was saved", gap: 1 }]))("$name, $when", ({ base, onMain, branch, source, expected, gap }) => {
+      const eid = Object.keys(base)[0] ?? "n";
+      const saved = branch.map((over, i) => cs(11 + i, { ...over, committedAt: new Date(Date.parse(at) - gap).toISOString() }));
+      const recorded = merged(eid, base, [landed(source, onMain)], saved);
+      expect(recorded).toMatchObject(expected);
+      expect(merged(eid, base, [landed(undefined, onMain)], saved)).toEqual(recorded);
+    });
+
+    it("deleting a view that landed, after hiding something in it on the way", () => {
+      const view = (name: string, props: Rec) => el("v", { kind: "view", name, viewType: "floor_plan", props });
+      const branch = [same(11, { elements: [view("B", {})] }), same(12, { elements: [view("B", { hiddenElementIds: ["h"] })] }), cs(13, { removedIds: [id("v")] })];
+      const main = [landed(undefined, { elements: [view("B", {})], before: { v: view("A", {}) } })];
+      expect(merged("v", { v: view("A", {}) }, main, branch)).toMatchObject({ writes: [{ elementId: "v", record: null }], conflicts: [] });
+    });
+
+    it("a value Main had already set itself is Main's, even when the branch once held it", () => {
+      // The branch tried mark 2 and went back to 1. Main set 2 itself; the landing only recomputed the length.
+      const base = { x: x("1", { length: 5 }) };
+      const branch = [same(11, { elements: [x("2", { length: 5 })] }), same(12, { elements: [x("1", { length: 5 })] })];
+      const main = [cs(11, { elements: [x("2", { length: 5 })], committedAt: "2026-11-01T06:00:01Z" }), { ...landed(undefined, { elements: [x("2", { length: 6 })], before: { x: x("2", { length: 5 }) } }), revision: 12 }] as Changeset[];
+      expect(since(base, main, branch).base(id("x"))).toMatchObject({ mark: "1" });
+      expect(merged("x", base, main, branch)).toMatchObject({ writes: [], conflicts: [] });
+    });
+
+    it("settings and connections changed back are new changes too", () => {
+      const metric: ModelSettings = { ...settings, unitSystem: "metric" };
+      const imperial: ModelSettings = { ...settings, unitSystem: "imperial" };
+      const c = { id: "c-1", a: { elementId: id("x"), end: "end" }, b: { elementId: id("y"), end: "start" } } as unknown as Connection;
+      const branch = [same(11, { settings: metric, addedConnections: [c] }), same(12, { settings: imperial, removedConnections: [c] })];
+      const out = since({}, [landed(undefined, { settings: metric, addedConnections: [c] })], branch);
+      expect(out.settings.unitSystem).toBe("metric");
+      expect(out.connections).toEqual({ branch: { added: [], removed: [c] }, main: none });
+    });
+  });
+
   it("a landing undone on the target moves no base, but an approval from before it stays spent", () => {
     const base = { x: el("x", { mark: "1" }) };
     const branch = [cs(11, { elements: [el("x", { mark: "2" })] })];

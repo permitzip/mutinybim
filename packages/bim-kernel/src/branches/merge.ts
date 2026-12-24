@@ -32,7 +32,7 @@ import type { ElementCoverage } from "../responsibility/types";
 import { danglingReferenceConflicts, mergeElementName, resolvedJointConflicts } from "./merge-refs";
 export { mergeElementName } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
-import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeBase, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
+import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
 
 const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
 
@@ -360,6 +360,42 @@ export function agreedRecord(prior: BimElement | null, main: BimElement | null, 
   const unshared = Object.fromEntries([...(onMain ?? []), ...(onBranch ?? [])].map(([key]) => [key, undefined]));
   const kept: Record<string, unknown> = Object.fromEntries((was ?? []).filter(([key]) => !settled(key)));
   return Object.assign({}, main, { ...unshared, ...kept, ...agreed });
+}
+
+/** A record's values one by one, by path. A view's hidden ids count one by one too, as the merge treats them. */
+function valuesByPath(el: BimElement | null): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  const add = (value: unknown, path: readonly string[]) => {
+    if (isPlainRecord(value)) for (const [key, inner] of Object.entries(value)) add(inner, [...path, key]);
+    else if (path.at(-1) === "hiddenElementIds" && isIdList(value)) for (const id of value) out.set(JSON.stringify([...path, id]), "true");
+    else if (value !== undefined) out.set(JSON.stringify(path), canonicalJson(value));
+  };
+  for (const [key, value] of Object.entries(normalizeSchemaForMerge(el) ?? {})) if (!IGNORED_MERGE_KEYS.has(key)) add(value, [key]);
+  return out;
+}
+
+/**
+ * The version of a record a landing came from, out of those the branch held up
+ * to then (oldest first): the very record that landed, else the one with the
+ * most of what the landing changed on Main (`before` to `main`), and the
+ * newest of equals.
+ */
+export function landedVersion(versions: readonly (BimElement | null)[], before: BimElement | null, main: BimElement | null): BimElement | null {
+  let source = versions.at(-1) ?? null;
+  if (versions.length < 2) return source;
+  const landed = content(main);
+  const same = versions.findLast((version) => content(version) === landed);
+  if (same !== undefined) return same;
+  const was = valuesByPath(before), now = valuesByPath(main);
+  const changed = [...new Set([...was.keys(), ...now.keys()])].filter((path) => was.get(path) !== now.get(path));
+  let most = -1;
+  for (let i = versions.length - 1; i >= 0 && most < changed.length; i -= 1) {
+    const version = versions[i] ?? null;
+    const held = valuesByPath(version);
+    const matching = changed.filter((path) => held.get(path) === now.get(path)).length;
+    if (matching > most) [source, most] = [version, matching];
+  }
+  return source;
 }
 
 /** Branch-to-branch words: name both branches and settle with resolutions, then preview again. */
@@ -691,7 +727,7 @@ function duplicateViewportWords(
  * also catch collisions with pre-fork Main schedules.
  */
 export function threeWayMerge(
-  base: MergeBase,
+  base: ElementAt,
   main: ElementAt,
   branch: ElementAt,
   changedOnBranch: readonly ElementId[],
@@ -739,16 +775,6 @@ export function threeWayMerge(
     seen.add(id);
     const theirs = branch(id);
     const baseEl = base(id);
-    if (base.uncertainLandings?.has(id)) {
-      const ours = main(id);
-      if (sameMergeContent(ours, theirs)) alreadyOnMain.push(id);
-      else conflicts.push({
-        elementId: id,
-        kind: !theirs ? "deleted_on_branch" : !ours ? "deleted_on_main" : "both_modified",
-        words: `${mergeElementName(theirs ?? ours, id)} changed at the same time as an older merge. Choose which version to keep before merging again.`,
-      });
-      continue;
-    }
     if (content(baseEl) === content(theirs)) {
       // Branch edited and later reverted this element back to its base state:
       // net no-op on the branch, so keep Main's state without conflict.
@@ -899,7 +925,7 @@ export function threeWayMerge(
  * Any conflict not covered by `resolutions` remains in `conflicts`.
  */
 export function resolveThreeWayMerge(
-  base: MergeBase,
+  base: ElementAt,
   main: ElementAt,
   branch: ElementAt,
   changedOnBranch: readonly ElementId[],

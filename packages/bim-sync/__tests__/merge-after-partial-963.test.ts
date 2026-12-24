@@ -10,7 +10,7 @@
 import type { BimElement, Changeset, Command, ElementId, MergeApprovalRecord, ModelState, Responsibility } from "@permitzip/bim-kernel";
 import { airflowOf } from "@permitzip/bim-pack-mechanical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
-import { computeMerge, InMemoryBranchHost, storeHistory, type ApprovalSnapshot, type HistoryReader, type MergeApprovalSource, type MergeServerMessage } from "../src";
+import { computeBranchRebase, computeMerge, InMemoryBranchHost, storeHistory, type ApprovalSnapshot, type HistoryReader, type MergeApprovalSource, type MergeServerMessage } from "../src";
 import { attach, avery, expectAnswer, jordan, settle, type Attached } from "./support/b8-branch-host";
 
 const PROPOSAL = "33333333-3333-4333-8333-333333333333";
@@ -316,7 +316,7 @@ describe("editing a branch after some of its parts merged (#963)", () => {
     expect((await w.apply()).landed).toEqual([]);
   });
 
-  it.each([0, 60_000])("reads a legacy landing with follow-up edits %d ms later", async (delay) => {
+  it.each([-5, 0, 60_000])("reads a legacy landing with follow-up edits saved %d ms after it", async (delay) => {
     const w = await world();
     await w.onBranch(thickness("w0", 200), wall("w-new", 6000), airflow(420));
     await w.landArchitecture();
@@ -331,18 +331,19 @@ describe("editing a branch after some of its parts merged (#963)", () => {
         return { ...cs, command, committedAt: new Date(0).toISOString() };
       }),
     });
-    // Put every branch edit up to the landing in the same millisecond, then vary the follow-up edits.
+    // Vary when the follow-up edits were saved: before the landing was (it had read the branch by then), in its millisecond or later.
     const timed = (history: HistoryReader): HistoryReader => ({
       ...history,
       changesBetween: async (from, to) => (await history.changesBetween(from, to)).map((cs): Changeset =>
-        ({ ...cs, committedAt: new Date(cs.revision > landedFrom ? delay : 0).toISOString() })),
+        ({ ...cs, committedAt: new Date(cs.revision > landedFrom ? delay : Math.min(0, delay)).toISOString() })),
     });
-    const computed = await computeMerge({
-      branch: w.branch, branchHead: await w.ours(),
-      mainHistory: older(storeHistory(w.host.main.store)), branchHistory: timed(storeHistory(w.served.store)),
-    }, w.snapshot());
+    const mainHistory = older(storeHistory(w.host.main.store)), branchHistory = timed(storeHistory(w.served.store));
+    const computed = await computeMerge({ branch: w.branch, branchHead: await w.ours(), mainHistory, branchHistory }, w.snapshot());
     expect(computed.preview.conflicts).toEqual([]);
     expect([...computed.writes.keys()]).toEqual(expect.arrayContaining(["w0", "w-new"]));
+    const rebased = await computeBranchRebase({ branch: w.branch, mainHeadModel: await w.main(), branchHeadModel: await w.ours(), mainHistory, branchHistory, actor: avery });
+    if (rebased.status !== "rebased") throw new Error(`the rebase ended as ${rebased.status}`);
+    expect([thick(rebased.model, "w0"), rebased.model.elements["w-new"]]).toEqual([250, undefined]);
   });
 
   describe("after someone undoes a landing on Main", () => {
