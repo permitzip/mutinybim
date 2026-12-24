@@ -8,6 +8,7 @@ import { kitExampleSource } from "./example-source";
 import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { namespacePage, type KitNamespaceQueryResult, type NamespacePageOptions } from "./namespace-page";
 import { stepRefusal } from "./output";
+import { KitTypes } from "./kit-types";
 import { CONTROL_DECLARATIONS, CONTROL_ENTRIES } from "./reference-controls";
 import { SEQUENCE_DECLARATIONS, SEQUENCE_ENTRIES } from "./reference-sequence";
 import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_NAMESPACE_SEARCH_PREFIXES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
@@ -960,6 +961,13 @@ function sharedTypes(): ReadonlyMap<string, PreludeType> {
   }
   preludeTypes = out;
   return out;
+}
+
+let kitTypeIndex: KitTypes | null = null;
+
+/** The same shared types as text, for an answer to carry. Read once, when something first asks. */
+export function kitTypes(): KitTypes {
+  return (kitTypeIndex ??= new KitTypes(KIT_PRELUDE));
 }
 
 /** Utility types whose fields are those of their first argument. */
@@ -5019,6 +5027,13 @@ export interface WalkGame {
 }
 /** A name in the game's \`parts\`, a placed part, or a placed element's id. */
 export type GamePart = string | PlacedPart;
+/** How far sound carries to whoever stands there: voices in a meeting, when they fade with distance, and the game's own sounds. Voices never fade out altogether. */
+export interface GameHearing {
+  /** This close, it is at full volume. Default 3 m; 0.5 to 100 m. */
+  readonly fullWithin?: Measure;
+  /** From here on, voices are at their quietest and the game's sounds are gone. More than \`fullWithin\`. Default 30 m; 1 to 500 m. */
+  readonly faintFrom?: Measure;
+}
 /** A place on a floor, and how much of it counts as there. */
 export interface GamePlace {
   readonly x: Measure;
@@ -5035,6 +5050,8 @@ export interface GamePlace {
   readonly size?: { readonly x: Measure; readonly y: Measure };
   /** The way a person put here faces and a rectangle turns, counterclockwise from east. */
   readonly turnDeg?: number;
+  /** For whoever stands here, in place of the game's. Where two overlap, the smaller place's holds. */
+  readonly hearing?: GameHearing;
 }
 /** A name in the game's \`places\`, or a place. */
 export type GameAt = string | GamePlace;
@@ -5221,6 +5238,8 @@ export interface GameSpec {
   readonly ordered?: boolean;
   /** Added for every whole second left on the clock when it is won. */
   readonly pointsPerSecondLeft?: number;
+  /** How far voices and the game's sounds carry. Default: voices as people talking in a building, and sounds 40 m. */
+  readonly hearing?: GameHearing;
   readonly counters?: readonly GameCounterSpec[];
   /** Each person has a score of their own. Default: one score for everybody. */
   readonly scoreEach?: boolean;

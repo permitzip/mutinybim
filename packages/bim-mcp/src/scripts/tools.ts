@@ -65,6 +65,7 @@ import {
   kitTopic,
   consequencePreview,
   discoveryTopic,
+  hitTypes,
   searchHits,
   runFailureWords,
   scriptAddOnReads,
@@ -2243,7 +2244,7 @@ function referenceDetailBody(args: ReferenceLookup, programmable: boolean, reser
   }
   if (args.search) {
     const hits = searchHits(args.search, programmable, reservedBytes);
-    return { search: args.search, hits, ...(hits.length === 0 ? { message: "Nothing on that topic. Try a shorter word (wall, run, part, sheet) or ask for the index (no arguments)." } : {}) };
+    return { search: args.search, hits, ...(programmable ? {} : hitTypes(hits)), ...(hits.length === 0 ? { message: "Nothing on that topic. Try a shorter word (wall, run, part, sheet) or ask for the index (no arguments)." } : {}) };
   }
   return null;
 }

@@ -3494,11 +3494,12 @@ export default defineScript({
   },
   {
     name: "games.save",
-    summary: "Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. For a crowd, `many` on a role lets that many people play it; `scoreEach`, and `each` on a counter, give each their own, and `team` on an item lets one person carry it for everybody. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) Everyone in the walk is in the same round: whoever is there or comes in later gets a free role, and it goes on when someone leaves or when you save the game again or edit the building while they play. It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Open the view, start walking and pick a role.",
+    summary: "Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `hearing`, on the game or on one of its places, says how far meeting voices and the game's sounds carry. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. For a crowd, `many` on a role lets that many people play it; `scoreEach`, and `each` on a counter, give each their own, and `team` on an item lets one person carry it for everybody. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) Everyone in the walk is in the same round: whoever is there or comes in later gets a free role, and it goes on when someone leaves or when you save the game again or edit the building while they play. It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Open the view, start walking and pick a role.",
     signature: "save(ctx: ScriptContext, spec: GameSpec): string",
     example: gameLayout(`    games.save(ctx, {
       name: "Night watch", level: "L1", timeLimitSeconds: 120, pointsPerSecondLeft: 1,
-      places: { desk: at(0, 0), till: at(3, 0), vault: { ...at(12, 0), size: { x: units.m(4), y: units.m(3) } } },
+      places: { desk: at(0, 0), till: at(3, 0), vault: { ...at(12, 0), size: { x: units.m(4), y: units.m(3) }, hearing: { fullWithin: units.m(1), faintFrom: units.m(6) } } },
+      hearing: { faintFrom: units.m(60) },
       counters: [{ id: "alarms", label: "Alarms" }],
       roles: [
         { id: "thief", name: "Thief", start: at(0, 6) },
@@ -3514,8 +3515,8 @@ export default defineScript({
         { when: { kind: "timer", seconds: 60 }, if: [{ kind: "done", objective: "till", not: true }], do: { kind: "say", text: "Hurry" } },
       ],
     });`),
-    topics: ["game", "play", "walk", "npc", "role", "objective", "score", "timer", "training", "simulation", "race", "3d view", "rule", "trigger", "when", "lock", "key", "alarm", "patrol", "sound", "counter", "event", "escape room", "multiplayer", "team", "co-op"],
-    searchPhrases: ["door that opens only while you carry the key", "unlock a door with a key", "lights out after 60 seconds", "alarm when someone enters a room", "gate that opens after three switches", "when a door opens", "when the thermostat is turned up", "make a game"],
+    topics: ["game", "play", "walk", "npc", "role", "objective", "score", "timer", "training", "simulation", "race", "3d view", "rule", "trigger", "when", "lock", "key", "alarm", "patrol", "sound", "counter", "event", "escape room", "multiplayer", "team", "co-op", "voice", "hearing"],
+    searchPhrases: ["how far voices carry in a room", "make a room quieter", "door that opens only while you carry the key", "unlock a door with a key", "lights out after 60 seconds", "alarm when someone enters a room", "gate that opens after three switches", "when a door opens", "when the thermostat is turned up", "make a game"],
   },
   {
     name: "games.simulate",
