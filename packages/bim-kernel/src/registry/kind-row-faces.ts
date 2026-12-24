@@ -1,6 +1,6 @@
 import type { StoryRead } from "../story-reads";
 import type { UnitSystem } from "../display-units";
-import type { ViewCategory } from "../documents";
+import type { DetailLevel, ViewCategory } from "../documents";
 import type { ViewGraphicsHints } from "../layout/view-graphics-point";
 import type { PhaseStanding } from "../organization/standing";
 import type { SolidRole } from "../drawing/solids";
@@ -174,8 +174,8 @@ export type KindSolidShape =
   | { readonly form: "run"; readonly a: RunPoint; readonly b: RunPoint; readonly size: RunSize; readonly sizeMm: number; readonly category: ViewCategory; readonly role: KindSolidRole }
   /** An upright prism over a convex plan outline, from `z0` to `z1`. */
   | { readonly form: "prism"; readonly outline: readonly Vec2[]; readonly z0: number; readonly z1: number; readonly category: ViewCategory; readonly role: KindSolidRole }
-  /** Several upright prisms as one body (a wall left in blocks round its openings, a stepped footing). A tilted bottom or top is a sloped plane through `z0` / `z1` (a pitched roof). */
-  | { readonly form: "prisms"; readonly blocks: readonly { readonly outline: readonly Vec2[]; readonly z0: number; readonly z1: number; readonly tilt0?: Tilt; readonly tilt1?: Tilt; readonly finishRole?: "body" | "accessory" }[]; readonly category: ViewCategory; readonly role: KindSolidRole }
+  /** Several upright prisms as one body (a wall left in blocks round its openings, a stepped footing). A tilted bottom or top is a sloped plane through `z0` / `z1` (a pitched roof). `divided`: some of the blocks are one plate split round its openings, so views draw no line where they meet. */
+  | { readonly form: "prisms"; readonly divided?: boolean; readonly blocks: readonly { readonly outline: readonly Vec2[]; readonly z0: number; readonly z1: number; readonly tilt0?: Tilt; readonly tilt1?: Tilt; readonly finishRole?: "body" | "accessory" }[]; readonly category: ViewCategory; readonly role: KindSolidRole }
   /**
    * An indexed triangle mesh in world millimetres (`positionsMm`: flat `[x0, y0, z0, ...]`, `indices`: triangle triples, optional `uvs` `[u0, v0, ...]` and `materialId`).
    * `convex` (1.14.0, optional): the same body as convex pieces that fill it once, for clash and clearance checks. A mesh without them
@@ -265,6 +265,8 @@ export interface KindSolidContext {
   readonly whole?: boolean;
   /** What stands in the view's phase, as in `PlanGraphicsContext.standing`. */
   readonly standing?: PhaseStanding;
+  /** Contract 1.20.0. A printed view's detail level for this record. Absent: the full body. */
+  readonly detail?: DetailLevel;
 }
 
 /** A record's body, or null when this one has none (a zero-length run). */

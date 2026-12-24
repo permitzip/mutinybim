@@ -144,6 +144,13 @@ function gainInputTag(...inputs: readonly GainInput<unknown>[]): string {
 
 const sharePct = (v: number): string => fmtInt(v * 100);
 
+/** One line for each reason rooms have no design count, with the rooms: nobody is counted, or a general default is. */
+function peopleLines(rooms: readonly SpaceLoadAssumptionRow[]): string[] {
+  const byNote = new Map<string, string[]>();
+  for (const { occupantNote, spaceNumber, spaceName } of rooms) if (occupantNote) byNote.set(occupantNote, [...(byNote.get(occupantNote) ?? []), spaceNumber || spaceName]);
+  return [...byNote].map(([note, names]) => `People in ${names.join(", ")}: ${note}`);
+}
+
 /** What a room's people, lights and equipment give off and how it splits: the inputs of EnergyPlus and of the quick estimate. */
 function gainCells(sp: SpaceLoadAssumptionRow, temp: (f: number) => string): string[] {
   const { people, lighting, equipment } = sp.gains;
@@ -171,6 +178,22 @@ function gainRows(rooms: readonly SpaceLoadAssumptionRow[], temp: (f: number) =>
     alike.set(inputs, [...(alike.get(inputs) ?? []), sp]);
   }
   return [...alike].map(([inputs, same]) => `${same.map((sp) => (same.length === 1 ? `${sp.spaceNumber} ${sp.spaceName}` : sp.spaceNumber || sp.spaceName)).join(", ")} | ${inputs}`);
+}
+
+/** Rooms whose use comes from another library: what their defaults follow, and the uses nothing matched. */
+function useLines(rooms: readonly SpaceLoadAssumptionRow[]): string[] {
+  const matched = new Map<string, string[]>();
+  const unmatched = new Map<string, string[]>();
+  for (const { use, spaceNumber, spaceName } of rooms) {
+    if (!use || ("matchedBy" in use && use.matchedBy === "id")) continue;
+    const [group, words] = "problem" in use ? ([unmatched, use.problem] as const) : ([matched, `"${use.name}" as "${use.builtinName}"`] as const);
+    group.set(words, [...(group.get(words) ?? []), spaceNumber || spaceName]);
+  }
+  const list = (group: ReadonlyMap<string, readonly string[]>, between: string): string => [...group].map(([words, names]) => `${words} (${names.join(", ")})`).join(between);
+  return [
+    ...(matched.size > 0 ? [`Uses from another library take the defaults of a built-in use: ${list(matched, "; ")}.`] : []),
+    ...(unmatched.size > 0 ? [`Use not recognized: ${list(unmatched, " ")} General defaults stand in for what the room doesn't state. Link the use to a built-in one, or state the room's own values.`] : []),
+  ];
 }
 
 function collectDeps(report: ThermalEnvelopeAndAssumptionsReport, extraDeps: readonly ElementId[]): ElementId[] {
@@ -429,6 +452,8 @@ export function renderLoadAssumptionsTable(
     "SPACES | PEOPLE ACTIVITY | HEAT PER PERSON (W) | SENSIBLE / LATENT (W) | RADIANT (% OF SENSIBLE) | LIGHT MOUNTING | LIGHTS: RETURN / RADIANT / VISIBLE / CONVECTIVE (%) | EQUIPMENT: RADIANT / CONVECTIVE / LATENT / VENTED (%) | OWN HOURS",
     ...gainRows(spaceAssumptions, temp),
   );
+
+  lines.push(...peopleLines(spaceAssumptions), ...useLines(spaceAssumptions));
 
   const named = new Map(
     spaceAssumptions.flatMap((sp) => [sp.gainHours, sp.gains.people.hours, sp.gains.lighting.hours, sp.gains.equipment.hours].flatMap((h) => (h.scheduleKey ? [[h.scheduleKey, h.scheduleName] as const] : []))),
