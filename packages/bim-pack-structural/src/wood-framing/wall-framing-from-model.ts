@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, elementsOfKind, elementTypeValue, lineMeetingsOf, OPENING_SILL_KEY, openingSillMm, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
-import { frameWall, isComplete, type FramingEnd, type FramingFinding, type FramingMember, type FramingOpeningInput, type FramingResult, type FramingSettings, type FramingTee } from "./wall-framing-members";
+import { canonicalBytes, derivedId, elementsOfKind, elementTypeValue, lineMeetingsOf, OPENING_SILL_KEY, openingSillMm, sha384Digest, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { frameWall, isComplete, type FramingEnd, type FramingFinding, type FramingMember, type FramingOpeningInput, type FramingResult, type FramingTee } from "./wall-framing-members";
 import { isWallFraming, readFramingSettings, type ReadFramingSettings } from "./wall-framing-settings";
 
 /**
@@ -43,7 +43,7 @@ export interface WallFramingRead {
   /** Every element the members were worked out from (wall, openings, walls it meets and their framing sets): a change to one can change them. */
   readonly dependsOn: readonly string[];
   readonly assumptions: readonly string[];
-  /** A short digest of everything the members were worked out from: changes whenever the members could. */
+  /** A digest (`sha384:<hex>`) of everything the members were worked out from: changes whenever the members could. */
   readonly signature: string;
 }
 
@@ -112,13 +112,12 @@ function wallOf(elements: Elements, id: string | null): (BimElement & { kind: "w
 }
 
 /** What each end of `wall` meets, and the tees on its faces, from the kernel's join solve. */
-function joinsOf(elements: Elements, wall: BimElement & { kind: "wall" }, own: FramingSettings): { start: FramingEnd; end: FramingEnd; tees: FramingTee[]; met: string[] } {
+function joinsOf(elements: Elements, wall: BimElement & { kind: "wall" }): { start: FramingEnd; end: FramingEnd; tees: FramingTee[]; met: string[] } {
   const meetings = lineMeetingsOf(elements, wall.id);
   const met = [...(meetings?.atEnds ?? []), ...(meetings?.onFace ?? [])].map((m) => m.otherId);
   const ends: Record<"start" | "end", FramingEnd> = { start: { kind: "free" }, end: { kind: "free" } };
   const me = dirOf(wall);
   if (!me) return { ...ends, tees: [], met };
-  const myDepth = own.studSize?.depthMm ?? wall.thickness;
   for (const which of ["start", "end"] as const) {
     const at = (meetings?.atEnds ?? []).filter((m) => m.end === which);
     if (at.length === 0) continue;
@@ -148,9 +147,12 @@ function joinsOf(elements: Elements, wall: BimElement & { kind: "wall" }, own: F
       ends[which] = { kind: "butt", otherId: other.id, trimMm: other.thickness / 2, lapMm: 0, otherFramed: false };
       continue;
     }
-    // Two framed walls at a corner: the one whose id sorts first runs through. Both sides read the same rule.
+    // Two framed walls at a corner: the one whose id sorts first runs through. Both sides read the same rule, each
+    // with the other wall's depth: the through wall runs on by half the butting wall's depth and leaves a gap that wide
+    // in its upper plate; the butting wall stops at the through wall's inner face (half the through wall's depth short
+    // of the corner point) and its upper plate laps across the whole through wall to its outer face.
     if (wall.id < other.id) ends[which] = { kind: "through", otherId: other.id, extendMm: otherDepth / 2, lapGapMm: otherDepth };
-    else ends[which] = { kind: "butt", otherId: other.id, trimMm: myDepth / 2, lapMm: myDepth, otherFramed: true };
+    else ends[which] = { kind: "butt", otherId: other.id, trimMm: otherDepth / 2, lapMm: otherDepth, otherFramed: true };
   }
   // A butt end's upper top plate laps over the through wall: trimmed by half the through wall's depth, it runs on by the whole depth.
   for (const which of ["start", "end"] as const) {
@@ -192,14 +194,16 @@ export function openingsOf(elements: Elements, wall: BimElement & { kind: "wall"
   return out.sort((a, b) => a.centerMm - b.centerMm || a.id.localeCompare(b.id));
 }
 
-/** A short, stable digest of a string (FNV-1a, 32 bits, hex). Not a security digest: it only tells two inputs apart. */
-function digest(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h.toString(16).padStart(8, "0");
+/** The version of what `digest` covers: a change to the inputs it reads moves it, so older saves read as stale. */
+const SIGNATURE_VERSION = 1;
+
+/**
+ * The digest of what the members were worked out from: `sha384:<hex>` of its canonical JSON (RFC 8785), as the
+ * kernel pins other records. The value goes through JSON first, so what JSON can't hold (an undefined in a list, a
+ * NaN) reads as null, as it always has, rather than throwing.
+ */
+function digest(value: unknown): string {
+  return sha384Digest(canonicalBytes({ framing: SIGNATURE_VERSION, of: JSON.parse(JSON.stringify(value)) as unknown }));
 }
 
 const memo = new WeakMap<BimElement, { readonly elements: Elements; readonly units: UnitSystem | undefined; readonly read: WallFramingRead }>();
@@ -218,7 +222,7 @@ function computeWallFraming(elements: Elements, el: BimElement, units: UnitSyste
   const settings = readFramingSettings(el);
   const base = { framingId: el.id, wallId: settings.wallId, settings, assumptions: [] as string[], saved: settings.saved !== null };
   const fail = (code: string, message: string, dependsOn: readonly string[] = settings.wallId ? [settings.wallId] : []): WallFramingRead => {
-    const signature = digest(`${code}|${message}`);
+    const signature = digest({ code, message });
     return { ...base, members: [], findings: [{ code, severity: "error", message }], complete: false, duplicateOf: code === "duplicate-set" ? (dependsOn[1] ?? null) : null, stale: settings.saved !== null && settings.saved.signature !== signature, dependsOn, signature };
   };
   if (!settings.wallId) return fail("no-wall", "This wall framing names no wall (struct.framing_wall_id).");
@@ -248,7 +252,7 @@ function computeWallFraming(elements: Elements, el: BimElement, units: UnitSyste
   for (const id of Object.keys(settings.settings.openings)) {
     if (!known.has(id)) findings.push({ code: "orphan-override", severity: "warning", openingId: id, message: `The override for opening ${id} names an opening that is no longer in wall ${wall.id}. Remove it or point it at the opening that replaced it.` });
   }
-  const joins = joinsOf(elements, wall, settings.settings);
+  const joins = joinsOf(elements, wall);
   const input = { lengthMm: dir.l, heightMm, thicknessMm: wall.thickness, openings, start: joins.start, end: joins.end, tees: joins.tees, settings: settings.settings, ...(units ? { unitSystem: units } : {}) };
   const result: FramingResult = frameWall(input);
   const n = { x: -dir.y, y: dir.x };
@@ -260,10 +264,11 @@ function computeWallFraming(elements: Elements, el: BimElement, units: UnitSyste
     zBottom: baseMm + m.z0,
     zTop: baseMm + m.z1,
   }));
-  const signature = digest(JSON.stringify([wall.start, wall.end, wall.thickness, heightMm, baseMm, openings, joins.start, joins.end, joins.tees, settings.settings, settings.problems]));
+  const signature = digest([wall.start, wall.end, wall.thickness, heightMm, baseMm, openings, joins.start, joins.end, joins.tees, settings.settings, settings.problems]);
   const all = [...findings, ...result.findings];
   const stale = settings.saved !== null && settings.saved.signature !== signature;
-  if (settings.savedDamaged) all.push({ code: "saved-damaged", severity: "warning", message: "The framing's saved-as-parts record can't be read. Save the framing again to replace its parts." });
+  if (settings.saved?.legacy) all.push({ code: "saved-legacy", severity: "warning", message: "The framing was saved as parts with an older record that can't be checked against the wall. Save the framing again to replace its parts and record it as current." });
+  else if (settings.savedDamaged) all.push({ code: "saved-damaged", severity: "warning", message: "The framing's saved-as-parts record can't be read. Save the framing again to replace its parts." });
   else if (stale) all.push({ code: "saved-stale", severity: "warning", message: `The framing was saved as parts, and the wall, its openings, its joins or the framing settings have changed since. The saved parts no longer match: save the framing again to replace them.` });
   const neighbours = joins.met;
   const neighbourSets = neighbours.flatMap((id) => (setsByWall(elements).get(id) ?? []).map((s) => s.id));
