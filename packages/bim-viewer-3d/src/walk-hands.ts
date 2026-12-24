@@ -94,6 +94,14 @@ class Hand {
     if (!this.keeps()) this.letGo();
   }
 
+  /** The model was drawn again: what it used may have moved or gone, and its drawing with it. */
+  redrawn(scene: THREE.Object3D): void {
+    if (!this.hold || this.keeps()) return;
+    let top: THREE.Object3D = this.hold.frame;
+    while (top.parent) top = top.parent;
+    if (top !== scene) this.letGo();
+  }
+
   /** Hold on to this until it is another or null. A use in between is finished first, and what is out of view is taken when they look back. */
   keep(hold: HandHold | null, reduced: boolean): void {
     if (this.hold === hold || (this.hold && !this.keeps())) return;
@@ -225,7 +233,7 @@ export class WalkHands {
   private posedLens = NaN;
 
   /** `actorId` is whose hands these are: their gloves take the colour other walkers see them in. */
-  constructor(scene: THREE.Scene, private readonly actorId?: string, private readonly reduced: () => boolean = prefersReducedMotion) {
+  constructor(private readonly scene: THREE.Scene, private readonly actorId?: string, private readonly reduced: () => boolean = prefersReducedMotion) {
     const [left, right] = this.body.hands;
     this.hands = [new Hand(-1, left), new Hand(1, right)];
     this.group.name = "Walk hands";
@@ -264,6 +272,11 @@ export class WalkHands {
 
   letGo(): void {
     for (const hand of this.hands) hand.letGo();
+  }
+
+  /** The model was drawn again. A hand lets go, where it was, of anything that isn't drawn any more. What it keeps hold of, `keep` answers for. */
+  redrawn(): void {
+    for (const hand of this.hands) hand.redrawn(this.scene);
   }
 
   private look(camera: THREE.Camera): void {

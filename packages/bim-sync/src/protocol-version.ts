@@ -245,6 +245,11 @@ export const PROTOCOL_FEATURES = {
    * would drop where it is and let two people drive, so a client sends it nothing of driving.
    */
   walkDrive: "presence:walk_drive",
+  /**
+   * The server passes on a round everyone in the walk is in (`walk.round`) and lets one person at a time run it. With an
+   * older server each page plays its own.
+   */
+  walkRound: "presence:walk_round",
   /** A part type may say what else it does while people walk (`behaviors`: driven, worn, an add-on's). An older peer would drop the field on its next write, so writers refuse first. A new kind needs no new feature. Advertised by both peers. */
   partsBehaviors: PARTS_BEHAVIORS_FEATURE,
   /** A part model may hold a skin: a smooth surface that follows several bodies. An older peer can't read the feature, so writers refuse first. Advertised by both peers. */
@@ -551,6 +556,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions2,
   PROTOCOL_FEATURES.walkUses,
   PROTOCOL_FEATURES.walkDrive,
+  PROTOCOL_FEATURES.walkRound,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.geometryPartSkin1,
   PROTOCOL_FEATURES.partsConnectorRole,
@@ -692,6 +698,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions2,
   PROTOCOL_FEATURES.walkUses,
   PROTOCOL_FEATURES.walkDrive,
+  PROTOCOL_FEATURES.walkRound,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.geometryPartSkin1,
   PROTOCOL_FEATURES.partsConnectorRole,

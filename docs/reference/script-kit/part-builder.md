@@ -233,7 +233,7 @@ export default defineScript({
 
 ## PartBuilder.drive
 
-Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are: up high they get off onto a floor beside them at that height, or stay on the platform. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
+Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are: up high they get off onto a floor beside them at that height, or stay on the platform. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes; its body names what that hand is on, so hands turn with a wheel whose joint follows steered). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
 
 ```ts
 drive(spec: PartDriveSpec): PartBuilder
@@ -878,7 +878,7 @@ export default defineScript({
 A smooth closed or open surface that follows several of the part's bodies at once and bends between them: a character, clothes, a hose, a cable carrier, a boot over a joint. Each patch is rings of points in the part's own frame, joined ring to ring; each ring is a list of points or a circle (at, radius, across, facing). The surface passes through every point. Points of two patches in the same place join them, so branches and legs grow from one trunk; holes leaves faces out for another patch to start from. follow says which bodies a skin, a ring or each point moves with, as shares; without it, points follow the nearest bodies. materials paints ranges of rings and points. An end with nothing joined gets a flat lid; close the last ring to radius 0 for a round one. smooth is 0 (flat faces) to 3; sharp: true on a ring keeps a crisp edge. Everyone who wears or places the part shares its shape, and posing costs its bodies, not its points. Limits: 24,000 points and 200,000 when smoothed, 256 round a ring, four bodies a point.
 
 ```ts
-skin(spec: { patches: { rings: ({ points: [Length, Length, Length][]; follow?; sharp? } | { at: [Length, Length, Length]; radius: Length; across?: Length; facing?: [x, y, z]; toward?: [x, y, z]; follow?; sharp? })[]; around?: number; sheet?: boolean; ends?: "open" | "closed" | "first" | "last" | "joined"; holes?: { rings?; points? }[]; material?; materials?: { material; rings?: [from, to]; points?: [from, to] }[] }[]; follow?: string[]; regions?: { body; at; radius; strength? }[]; smooth?: number; bothSides?: boolean; material?; id? }): PartBuilder
+skin(spec: { patches: readonly { rings: readonly ({ points: readonly (readonly [Length, Length, Length])[]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean } | { at: readonly [Length, Length, Length]; radius: Length; across?: Length; facing?: readonly [x: number, y: number, z: number]; toward?: readonly [x: number, y: number, z: number]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean })[]; around?: number; sheet?: boolean; ends?: "open" | "closed" | "first" | "last" | "joined"; holes?: readonly { rings?: readonly [from: number, to: number]; points?: readonly [from: number, to: number] }[]; material?: string; materials?: readonly { material: string; rings?: readonly [from: number, to: number]; points?: readonly [from: number, to: number] }[] }[]; follow?: readonly string[]; regions?: readonly { body: string; at: readonly [Length, Length, Length]; radius: Length | readonly [Length, Length, Length]; strength?: number }[]; smooth?: number; bothSides?: boolean; material?: string; show?: readonly DetailLevel[]; id?: string }): PartBuilder
 ```
 
 Topics: skin, skinning, smooth surface, organic, character, avatar, npc, person, animal, face, hand, clothes, cloth, costume, hose, cable, bellows, flexible, bend, deform, joints, subdivision, weights, rig, wrinkles, folds
@@ -892,7 +892,7 @@ export default defineScript({
   reads: {},
   parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
   run(ctx, v) {
-    const b = parts.part("Lift arm", { type: "1.2 m", category: "equipment" });
+    const b = parts.part("Lift arm", { type: "1.2 m", category: "mechanical_equipment" });
     b.instanceParam("lift", { label: "Lift", kind: "angle", default: 0, min: 0, max: 60 });
     b.extrude(parts.rect(units.mm(120), units.mm(120)), { from: units.mm(0), to: units.mm(800), id: "post" });
     b.box({ length: units.mm(1200), width: units.mm(80), height: units.mm(80) }, { x: units.mm(600), base: units.mm(800), id: "beam" });
@@ -915,7 +915,7 @@ export default defineScript({
 Repeat earlier bodies (by id, or "last") in a line or around an axis: coil fins, louvre blades, bolt circles, breaker rows.
 
 ```ts
-pattern(ids: string[] | "last", spec: { along: "x" | "y" | "z"; count: number; spacing: Length } | { around: "x" | "y" | "z"; count: number; angle?: number; center?: [Length, Length, Length] }, opts?: { id?: string }): PartBuilder
+pattern(ids: readonly string[] | "last", spec: { along: "x" | "y" | "z"; count: number; spacing: Length } | { around: "x" | "y" | "z"; count: number; angle?: number; center?: [Length, Length, Length] }, opts?: { id?: string }): PartBuilder
 ```
 
 Topics: pattern, repeat, array, louvre, fins, bolt circle
@@ -945,7 +945,7 @@ export default defineScript({
 A mirrored copy of earlier bodies across the plane square to an axis (at along it; default the centre).
 
 ```ts
-mirror(ids: string[] | "last", spec: { across: "x" | "y" | "z"; at?: Length }, opts?: { id?: string }): PartBuilder
+mirror(ids: readonly string[] | "last", spec: { across: "x" | "y" | "z"; at?: Length }, opts?: { id?: string }): PartBuilder
 ```
 
 Topics: mirror, symmetric, copy, opposite side

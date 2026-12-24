@@ -535,7 +535,7 @@ export default defineScript({
 An outline drawn flat, stood in the part as a ring for PartBuilder.skin: at is where its origin goes, facing the way the surface runs through it (up unless you say), and toward the way the outline's first axis points.
 
 ```ts
-parts.skinRing(outline: [Length, Length][], place: { at: [Length, Length, Length]; facing?: [x, y, z]; toward?: [x, y, z]; follow?; sharp? }): PartSkinRing
+skinRing(outline: readonly (readonly [Length, Length])[], place: { at: readonly [Length, Length, Length]; facing?: readonly [x: number, y: number, z: number]; toward?: readonly [x: number, y: number, z: number]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean }): PartSkinRing
 ```
 
 Topics: skin, ring, outline, section, smooth surface, place
@@ -568,7 +568,7 @@ export default defineScript({
 The other side of a patch, ring or region of PartBuilder.skin, across a plane square to an axis. bodies names what each body becomes over there, so a left sleeve follows the right arm.
 
 ```ts
-parts.mirrorSkin(drawn: PartSkinPatch | PartSkinRing | PartSkinRegion, mirror: { across: "x" | "y" | "z"; at?: Length; bodies?: Record<string, string> })
+mirrorSkin<T extends PartSkinPatch | PartSkinRing | PartSkinRegion>(drawn: T, mirror: { across: "x" | "y" | "z"; at?: Length; bodies?: Record<string, string> }): T
 ```
 
 Topics: skin, mirror, other side, left and right, symmetry, character
