@@ -1554,6 +1554,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
   },
   {
+    name: "hide-levels",
+    title: "Hide a level in one elevation",
+    builds: "Two elevations of one wall. The first draws every level; the second hides the joist bearing level with documents.setView and hideElements, so its line and head are gone from that view alone.",
+    topics: ["level line", "level head", "hide level", "hide a level in one section", "hideElements", "section", "elevation", "datum"],
+  },
+  {
     name: "duct-under-sloped-ceiling",
     title: "A duct out through the low end of a sloped ceiling",
     builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
@@ -1967,6 +1973,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Sequence of operation: live steps from the unit and its control points",
     builds: "A rooftop unit with electric heat, two compressor stages, hot gas reheat, an economizer and barometric relief, and the exhaust fan its fan proof starts. sequence.addStarter writes one step for each thing the unit has and a control point for each setpoint, sequence.addStep adds one more, and sheets BA-102 and BA-103 print the steps, the air balance, the alarms and the test plan. sequence.review lists what is still missing.",
     topics: ["sequence of operation", "sequence of operations", "SOO", "controls", "BAS", "rooftop unit", "electric heat", "hot gas reheat", "economizer", "barometric relief", "demand control ventilation", "exhaust interlock", "air balance", "alarms", "commissioning", "BA-102", "BA-103"],
+  },
+  {
+    name: "unit-operating-model",
+    title: "How a two-stage rooftop unit runs, with what is missing and what disagrees",
+    builds: "A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.",
+    topics: ["operating model", "operating modes", "rooftop unit", "two-stage", "stage-up delay", "minimum run time", "thermostat differential", "humidity setpoint", "hot gas reheat", "subcooling", "economizer high limit", "night setpoint", "sequence of operation", "EnergyPlus", "unitOperatingModel", "BA-107", "BA-206"],
   },
   {
     name: "path-of-travel",
