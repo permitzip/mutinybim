@@ -232,7 +232,13 @@ export interface ClashCheckSpec {
   /** Include clashes and clearances against attached references (default true). Closed linked roof
    * and slab faces can disprove a static clearance-intrusion bounds overlap. Review remaining linked depths in section. */
   readonly includeLinked?: boolean;
-  /** Distance threshold for hard clashes and junction findings (default 1/2"). */
+  /**
+   * How deep something may stand in the building (a wall, slab, roof, column, beam, a part classed as structure, or
+   * a linked element other than MEP) before it is a hard clash, and the threshold for junction findings (default 1/2").
+   * An overlap within it is listed as clash-soft. It doesn't apply between services and equipment (two pipes, two
+   * parts, a duct and a part), or to a riser that catches the edge of its floor opening: those are a hard clash from
+   * 0.1 mm deep.
+   */
   readonly tolerance?: Measure;
   /** Minimum clearance between MEP services (default 1"). */
   readonly softClearance?: Measure;
