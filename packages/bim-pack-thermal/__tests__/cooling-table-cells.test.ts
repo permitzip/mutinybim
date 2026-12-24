@@ -123,6 +123,46 @@ describe("a reheat table printed at one dry bulb", () => {
     expect(coolingTableNotes(t)[0]).toContain("published at 80 °F entering dry bulb only. 63 cells at other dry bulbs follow the maker's correction, sensible changing by 1.08 (sea level)");
   });
 
+  it("loads rows that heat the air while they dry it, and carries them on below zero", () => {
+    // Another 25,000 Btu/h back from the reheat coil: many rows heat the air, and total is still above zero.
+    const heating = REHEAT.map((r) => ({ ...r, sensibleBtuh: r.sensibleBtuh - 25_000 }));
+    const warm = unit({ rows: grid() }, { rows: heating, dryBulbCorrection: { tableDryBulbF: 80, bypassFactors: BYPASS } });
+    const stored = buildCoolingCapacityTables(warm).curves[coolingCapacityCurveKey(1, "sensible_capacity", "hot_gas_reheat")];
+    expect(stored?.kind === "table_lookup_nd" && stored.values).toEqual(heating.map((r) => r.sensibleBtuh));
+    expect(heating.filter((r) => r.sensibleBtuh < 0).length).toBeGreaterThan(10);
+    const t = table(warm, "hot_gas_reheat");
+    const at80 = coolingCapacityAt(t, at(2000, 66, 80, 95));
+    expect(at80.ok && at80.grossSensibleBtuh).toBe(-15_000);
+    // −15,000 ∓ 1.08 × 2,000 × (1 − 0.08) × 5 or 6 Btu/h, by hand.
+    const [cooler, warmer] = [75, 86].map((db) => coolingCapacityAt(t, at(2000, 66, db, 95)));
+    expect(cooler!.ok && cooler!.grossSensibleBtuh).toBeCloseTo(-15_000 - 9_936, 6);
+    expect(cooler!.ok && cooler!.grossLatentBtuh).toBeCloseTo(30_000 + 24_936, 6);
+    expect(warmer!.ok && warmer!.grossSensibleBtuh).toBeCloseTo(-15_000 + 11_923.2, 6);
+    // EnergyPlus holds them at zero sensible: how many points, and the most heating left out at one.
+    const f = fitCoolingStage(t) as CoilFitStage;
+    const corrected = coolingModeTables(tablesOf(warm)).find((x) => x.mode === "hot_gas_reheat")!;
+    const real = corrected.sensible.values.filter((_, i) => corrected.cells!.origins[i] !== "impossible");
+    expect(f.pointsBelowZeroSensible).toBe(real.filter((v) => v < 0).length);
+    expect(f.mostHeatingLeftOut?.btuh).toBe(Math.round(-Math.min(...real)));
+    const most = coolingCapacityAt(t, f.mostHeatingLeftOut!.at);
+    expect(most.ok && Math.round(-most.grossSensibleBtuh)).toBe(f.mostHeatingLeftOut!.btuh);
+  });
+
+  it("estimates a row left out because its sensible is above total, below zero too, and lists it by condition", () => {
+    const bad = (r: CoolingCapacityRow) => r.airflowCfm === 2500 && r.ewbF === 77 && r.odbF === 80;
+    const heating = REHEAT.map((r) => ({ ...r, sensibleBtuh: r.sensibleBtuh - 25_000 }));
+    const spec2 = unit({ rows: grid() }, { rows: heating.filter((r) => !bad(r)), extrapolateMissing: true, dryBulbCorrection: { tableDryBulbF: 80, bypassFactors: BYPASS } });
+    const t = table(spec2, "hot_gas_reheat");
+    const left = heating.find(bad)!;
+    const got = coolingCapacityAt(t, at(2500, 77, 80, 80));
+    expect(got).toMatchObject({ ok: true, reads: ["extrapolated"] });
+    expect(got.ok && got.grossSensibleBtuh).toBeCloseTo(left.sensibleBtuh, 6);
+    expect(left.sensibleBtuh).toBeLessThan(0);
+    // The estimate and what the correction carries it to stay estimates.
+    expect(coolingTableCoverage(t).extrapolated).toEqual([at(2500, 77, 80, 80), at(2500, 77, 86, 80)]);
+    expect(coolingTableNotes(t)[0]).toBe("cooling stage 1, hot gas reheat: 2 cells of 99 are estimates, extrapolated from the published ones and not the maker's: 2500 cfm, 77 °F wb, 80 °F db, 80 °F outdoors; 2500 cfm, 77 °F wb, 86 °F db, 80 °F outdoors");
+  });
+
   it("holds sensible at total", () => {
     const dry = REHEAT.map((r) => ({ ...r, sensibleBtuh: r.totalBtuh - 1_000 }));
     const t = table(unit({ rows: grid() }, { rows: dry, dryBulbCorrection: { tableDryBulbF: 80, bypassFactors: BYPASS } }), "hot_gas_reheat");
@@ -146,6 +186,11 @@ describe("a reheat table printed at one dry bulb", () => {
 });
 
 describe("rows that can't be right", () => {
+  it("refuses a reheat row whose total is zero or less", () => {
+    const rows = REHEAT.map((r, i) => (i === 4 ? { ...r, totalBtuh: 0, sensibleBtuh: -500 } : r));
+    expect(issues(unit({ rows: grid() }, { rows }))).toMatch(/hot gas reheat: row 5 needs positive airflow and capacities/);
+  });
+
   it("refuses a reheat row that adds moisture, and names it", () => {
     const rows = REHEAT.map((r, i) => (i === 4 ? { ...r, sensibleBtuh: r.totalBtuh + 500 } : r));
     expect(issues(unit({ rows: grid() }, { rows }))).toMatch(/hot gas reheat: row 5 \(1500 cfm, 66 °F wb, 80 °F db, 95 °F outdoors\): sensible capacity .* is more than total .* would add moisture/);

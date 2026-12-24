@@ -8084,6 +8084,8 @@ export interface HvacCoolingTableRow {
     readonly referenceGrossTotalBtuh: number; readonly referenceSensibleHeatRatio: number; readonly referenceCop: number | null;
     /** Published points where the unit heats the air; EnergyPlus holds them at zero sensible. */
     readonly pointsBelowZeroSensible: number;
+    /** The most heating EnergyPlus leaves out at one of those points, and where. */
+    readonly mostHeatingLeftOut?: { readonly btuh: number; readonly at: { readonly airflowCfm: number; readonly ewbF: number; readonly edbF: number; readonly odbF: number } };
     /** The fit's error over every published point. In a reheat mode the sensible error is a percent of the published total. */
     readonly residual: { readonly points: number; readonly totalMaxPct: number; readonly totalMeanPct: number; readonly sensibleMaxPct: number; readonly sensibleMeanPct: number; readonly worstAt: { readonly airflowCfm: number; readonly ewbF: number; readonly edbF: number; readonly odbF: number } };
   }[];

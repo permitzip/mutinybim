@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { convert } from "@permitzip/bim-units";
 import { known } from "./known";
 
 /**
@@ -48,7 +49,11 @@ export const possibleCount = (g: CoolingGrid): number =>
 export function* cellsOf(g: CoolingGrid): Generator<CoolingCell> {
   for (const airflowCfm of g.airflowCfm) for (const ewbF of g.ewbF) for (const edbF of g.edbF) for (const odbF of g.odbF) yield { airflowCfm, ewbF, edbF, odbF };
 }
-export const cellWords = (c: CoolingCell): string => `${c.airflowCfm} cfm, ${c.ewbF} °F wb, ${c.edbF} °F db, ${c.odbF} °F outdoors`;
+export function cellWords(c: CoolingCell, metric = false): string {
+  const air = metric ? `${convert(c.airflowCfm, "cfm", "L/s").toFixed(0)} L/s` : `${c.airflowCfm} cfm`;
+  const [wb, db, outdoors] = [c.ewbF, c.edbF, c.odbF].map((f) => (metric ? `${convert(f, "degF", "degC").toFixed(1)} °C` : `${f} °F`));
+  return `${air}, ${wb} wb, ${db} db, ${outdoors} outdoors`;
+}
 
 const indexOf = (g: CoolingGrid, p: Position): number => ((p[0] * g.ewbF.length + p[1]) * g.edbF.length + p[2]) * g.odbF.length + p[3];
 function positionOf(g: CoolingGrid, index: number): Position {

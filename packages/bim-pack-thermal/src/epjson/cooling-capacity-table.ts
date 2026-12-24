@@ -468,13 +468,23 @@ export function coolingTableCoverage(table: CoolingModeTable): CoolingTableCover
 
 const cells = (n: number): string => `${n.toLocaleString("en-US")} ${n === 1 ? "cell" : "cells"}`;
 
+const tableWords = (c: Pick<CoolingTableCoverage, "stage" | "mode">): string => `cooling stage ${c.stage}${c.mode === "cooling" ? "" : `, ${COOLING_MODE_LABELS[c.mode]}`}`;
+
+/** How many of a table's cells are estimates, and where. Null when none are. */
+export function coolingTableEstimates(table: CoolingModeTable, metric = false): string | null {
+  if (!table.cells?.origins.includes("extrapolated")) return null;
+  const c = coolingTableCoverage(table);
+  return `${tableWords(c)}: ${cells(c.extrapolated.length)} of ${(c.published + c.corrected + c.extrapolated.length).toLocaleString("en-US")} ${c.extrapolated.length === 1 ? "is an estimate" : "are estimates"}, extrapolated from the published ones and not the maker's: ${c.extrapolated.slice(0, 3).map((x) => cellWords(x, metric)).join("; ")}${c.extrapolated.length > 3 ? `; and ${c.extrapolated.length - 3} more` : ""}`;
+}
+
 /** What a reader must know about a table that is not all the maker's, one sentence each. Empty for one that is. */
 export function coolingTableNotes(table: CoolingModeTable): readonly string[] {
   if (!table.cells) return [];
   const c = coolingTableCoverage(table);
-  const at = `cooling stage ${c.stage}${c.mode === "cooling" ? "" : `, ${COOLING_MODE_LABELS[c.mode]}`}`;
+  const at = tableWords(c);
+  const estimates = coolingTableEstimates(table);
   return [
-    ...(c.extrapolated.length > 0 ? [`${at}: ${cells(c.extrapolated.length)} of ${(c.published + c.corrected + c.extrapolated.length).toLocaleString("en-US")} ${c.extrapolated.length === 1 ? "is an estimate" : "are estimates"}, extrapolated from the published ones and not the maker's: ${c.extrapolated.slice(0, 3).map(cellWords).join("; ")}${c.extrapolated.length > 3 ? `; and ${c.extrapolated.length - 3} more` : ""}`] : []),
+    ...(estimates ? [estimates] : []),
     ...(c.correction ? [`${at}: published at ${c.correction.tableDryBulbF} °F entering dry bulb only. ${cells(c.corrected)} at other dry bulbs follow the maker's correction, sensible changing by ${STANDARD_AIR_BTUH_PER_CFM_F} (sea level) × cfm × (1 − bypass factor) × the difference${c.heldAtTotal > 0 ? `; sensible is held at total in ${c.heldAtTotal}` : ""}`] : []),
     ...(c.impossible > 0 ? [`${at}: ${cells(c.impossible)} would have a wet bulb above the dry bulb, which can't happen. They are filled only because EnergyPlus needs a full grid`] : []),
     ...c.repeatedAirflows.map(([a, b]) => `${at}: ${a} and ${b} cfm have the same capacity in every row, and other airflows differ. Check the source for a column given twice`),
@@ -548,6 +558,8 @@ export interface CoilFitStage {
   readonly referenceAt: { readonly edbF: number; readonly ewbF: number; readonly odbF: number };
   /** Published points whose sensible is below zero. EnergyPlus holds this coil's sensible heat ratio at zero or more, so it leaves out that much heating. */
   readonly pointsBelowZeroSensible: number;
+  /** The most heating left out at one of them, and where. Left out when there are none. */
+  readonly mostHeatingLeftOut?: { readonly btuh: number; readonly at: CoolingConditions };
   /** Gross capacity at the reference condition and the stage's airflow. */
   readonly referenceGrossTotalBtuh: number;
   readonly referenceSensibleHeatRatio: number;
@@ -630,6 +642,7 @@ export function fitCoolingStage(stage: CoolingModeTable): CoilFitStage | string 
   let index = -1;
   let n = 0;
   let below = 0;
+  let most: CoilFitStage["mostHeatingLeftOut"];
   let tMax = 0;
   let tSum = 0;
   let sMax = 0;
@@ -648,7 +661,10 @@ export function fitCoolingStage(stage: CoolingModeTable): CoilFitStage | string 
     const sensible = total * Math.min(1, ratedShr * curve(shrT, [toC(w), toC(d)]) * curve(shrF, f / cfm));
     const te = (Math.abs(total - pub.grossTotalBtuh) / pub.grossTotalBtuh) * 100;
     const se = (Math.abs(sensible - pub.grossSensibleBtuh) / (stage.mode === "cooling" ? pub.grossSensibleBtuh : pub.grossTotalBtuh)) * 100;
-    if (pub.grossSensibleBtuh < 0) below += 1;
+    if (pub.grossSensibleBtuh < 0) {
+      below += 1;
+      if (-pub.grossSensibleBtuh > (most?.btuh ?? 0)) most = { btuh: Math.round(-pub.grossSensibleBtuh), at: c };
+    }
     n += 1;
     tSum += te;
     sSum += se;
@@ -665,6 +681,7 @@ export function fitCoolingStage(stage: CoolingModeTable): CoilFitStage | string 
     mode: stage.mode,
     referenceAt: { edbF, ewbF, odbF },
     pointsBelowZeroSensible: below,
+    ...(most ? { mostHeatingLeftOut: most } : {}),
     airflowCfm: cfm,
     referenceGrossTotalBtuh: ref.grossTotalBtuh,
     referenceSensibleHeatRatio: refShr,
