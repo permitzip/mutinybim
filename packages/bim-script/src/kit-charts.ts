@@ -10,7 +10,6 @@ import {
   type ChartAxisScale,
   type ChartDefinition,
   type ChartDrawing,
-
   type ChartMark,
   type ChartReads,
   type ChartStyle,
@@ -119,7 +118,8 @@ export interface ChartValues {
 }
 
 const ONLY = "data";
-const compact = <T extends object>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+/** Without the fields nobody gave, which the definition's schema refuses. */
+const compact = (value: object): unknown => JSON.parse(JSON.stringify(value));
 
 function definitionOf(spec: ChartSpec): ChartDefinition {
   if ((spec.data === undefined) === (spec.sources === undefined)) throw new ScriptRunError("A chart takes `data` (one source) or `sources` (several, by name), not both.");
@@ -189,7 +189,7 @@ export const charts = {
   },
   /** A small table typed into the chart. It always prints TYPED VALUES: chart a schedule or a calculation when the model has the numbers. */
   table(spec: ChartTableSpec): ChartDataSpec {
-    return { source: "table", params: compact({ columns: spec.columns, rows: spec.rows }) };
+    return { source: "table", params: { columns: spec.columns, rows: spec.rows } };
   },
   /** The data sources this model's add-ons offer, with what there is to pick from each. */
   sources(ctx: ScriptContext): readonly { readonly id: string; readonly label: string; readonly choices: readonly { readonly label: string; readonly group?: string; readonly params: Readonly<Record<string, unknown>> }[] }[] {
