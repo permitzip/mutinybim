@@ -24,7 +24,7 @@ import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_MEASUREMENTS_FEATURE, UNDERLAYS_CAD_3D_FEATURE } from "@permitzip/bim-kernel";
-import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALKER_FEATURE } from "@permitzip/bim-kernel";
+import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
 import { PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE } from "@permitzip/bim-kernel";
 
@@ -390,6 +390,8 @@ export const PROTOCOL_FEATURES = {
   viewsWalkCourse: VIEW_WALK_COURSE_FEATURE,
   /** The body a view gives its walkers (`walkProfile`: speeds, gravity, what they may do) and what a course's guide wears. An older peer parses both strictly, so writers refuse first. Advertised by both peers. */
   viewsWalker: VIEW_WALKER_FEATURE,
+  /** Dec 2026: games to play while walking, on 3D views (`ViewProps.walkGame`). Both peers must read the view record. */
+  viewsWalkGame: VIEW_WALK_GAME_FEATURE,
   /** Dec 2026: pictures kept in the model as PNG/JPEG `data:` URIs (a sheet figure's `image.uri`, a title block graphic panel's `images`). An older peer's strict schemas refuse them, so writers refuse first. Advertised by both peers. */
   documentsSheetInlineImages: SHEET_INLINE_IMAGES_FEATURE,
   /** Sheet figures with a saved PDF page and reversible crop margins. */
@@ -554,6 +556,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalker,
+  PROTOCOL_FEATURES.viewsWalkGame,
   PROTOCOL_FEATURES.documentsSheetInlineImages,
   PROTOCOL_FEATURES.documentsSheetPdf,
   PROTOCOL_FEATURES.viewsLinkedHiddenElements,
@@ -693,6 +696,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalker,
+  PROTOCOL_FEATURES.viewsWalkGame,
   PROTOCOL_FEATURES.documentsSheetInlineImages,
   PROTOCOL_FEATURES.documentsSheetPdf,
   PROTOCOL_FEATURES.viewsLinkedHiddenElements,

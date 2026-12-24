@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import { MAX_WALK_STATES, WALKER_GONE_MS, type WalkInteraction, type WalkPoint, type WalkState } from "@permitzip/bim-sync";
+import { heardFrom, TALKING_RANGE, type Heard, type Point3 } from "@permitzip/bim-kernel";
+import { MM, sceneToKernel } from "./coords";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
 import type { Figure } from "./walk-figure";
+import type { WalkPerson } from "./walk-play";
 import { PersonFigure } from "./walk-person";
 
 export type { WalkInteraction };
@@ -157,6 +160,8 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   };
 }
 
+const headOf = (pose: WalkPose): Point3 => ({ ...sceneToKernel(pose), z: (pose.y + pose.eyeHeight) / MM });
+
 /** Session-only objects live outside all authored/pick/collision roots. */
 export class WalkTogether {
   private readonly peers = new Map<string, ReturnType<typeof avatar>>();
@@ -179,7 +184,7 @@ export class WalkTogether {
     private publish: (pose: WalkPose | null) => void,
     private count: (n: number) => void,
     private readAction?: () => WalkInteraction | undefined,
-    private receiveAction?: (action: WalkInteraction, pose: WalkPose) => void,
+    private receiveAction?: (action: WalkInteraction, pose: WalkPose, connection: string) => void,
     private wardrobe?: Wardrobe,
     private readWorn?: () => string | undefined,
     private readStates?: () => readonly WalkState[],
@@ -223,7 +228,7 @@ export class WalkTogether {
     if (action && action.seq > (this.lastReceivedSeq.get(connection) ?? -1)) {
       this.lastReceivedSeq.set(connection, action.seq);
       this.peers.get(connection)?.reach(action.kind);
-      this.receiveAction?.(action, pose);
+      this.receiveAction?.(action, pose, connection);
     }
   }
 
@@ -235,6 +240,13 @@ export class WalkTogether {
   /** Where someone last said they are. */
   poseOf(connection: string): WalkPose | undefined {
     return this.peers.get(connection)?.target;
+  }
+
+  /** How this walker (`you`) hears someone else talk. Null when either isn't walking here. */
+  hear(connection: string, you: WalkPose | null): Heard | null {
+    const them = this.poseOf(connection);
+    if (!you || !them) return null;
+    return heardFrom({ at: headOf(you), facing: { x: -Math.sin(you.yaw), y: Math.cos(you.yaw) } }, headOf(them), TALKING_RANGE);
   }
 
   step(controller: GameWalkController, camera: THREE.Camera, dt: number, now = performance.now()) {
@@ -277,9 +289,9 @@ export class WalkTogether {
     return hadPeers;
   }
 
-  /** Feet of the others, where they are drawn. */
-  people(): THREE.Vector3[] {
-    return [...this.peers.values()].map(({ root }) => root.position);
+  /** The others, where they are drawn. */
+  people(): WalkPerson[] {
+    return [...this.peers].map(([connection, { root }]) => ({ connection, feet: root.position }));
   }
 
   dispose() {

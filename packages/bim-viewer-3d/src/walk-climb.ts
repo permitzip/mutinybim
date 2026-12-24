@@ -30,6 +30,12 @@ const SOLE_M = 0.12;
 const LEDGE_REACH_M = [0.12, 0.36, 0.6] as const;
 const RUNG_PITCH_MIN_M = 0.18;
 const RUNG_PITCH_MAX_M = 0.42;
+/**
+ * Heights above the foot where a guard's top rail is, metres: 34 to 45 in. A
+ * rail is too thin for the body's two probes to meet, so these are closer
+ * together than one is thick, straight ahead only: a rail runs across.
+ */
+export const GUARD_M: readonly number[] = Array.from({ length: 9 }, (_, i) => 0.87 + i * 0.034);
 /** Rays this far apart find any rung at least this thick. */
 const RUNG_SCAN_M = 0.024;
 /** A rung is no deeper than this: shelves and treads go on. */
@@ -90,14 +96,22 @@ export function findLedge(index: ColliderSpatialIndex, body: Climber, { minY, ma
   return null;
 }
 
-/** Floor at about `spot`'s height with room to stand on it, and nothing between there and `from`. */
-export function findRoom(near: THREE.Object3D[], spot: THREE.Vector3, from: THREE.Vector3, { eyeHeightM, radiusM }: Pick<Climber, "eyeHeightM" | "radiusM">): THREE.Vector3 | null {
+type Body = Pick<Climber, "eyeHeightM" | "radiusM">;
+
+/** Floor at about `spot`'s height with room to stand on it. */
+export function roomAt(near: THREE.Object3D[], spot: THREE.Vector3, { eyeHeightM, radiusM }: Body): THREE.Vector3 | null {
   const floor = cast(near, spot.x, spot.y + 0.5, spot.z, DOWN, 1.1)[0];
-  if (!floor || !facesUp(floor) || !standsAt(near, spot.x, floor.point.y, spot.z, eyeHeightM, radiusM)) return null;
+  return floor && facesUp(floor) && standsAt(near, spot.x, floor.point.y, spot.z, eyeHeightM, radiusM) ? floor.point.clone() : null;
+}
+
+/** Room at about `spot`'s height, and nothing between there and `from`: no wall, and no guard rail. */
+export function findRoom(near: THREE.Object3D[], spot: THREE.Vector3, from: THREE.Vector3, body: Body): THREE.Vector3 | null {
+  const room = roomAt(near, spot, body);
+  if (!room) return null;
   FACING.set(spot.x - from.x, 0, spot.z - from.z);
   const far = FACING.length();
   FACING.normalize();
-  return [0.5, 1.3].every((up) => clear(near, from.x, from.y + up, from.z, FACING, far + radiusM)) ? floor.point.clone() : null;
+  return [0.5, ...GUARD_M, 1.3].every((up) => clear(near, from.x, from.y + up, from.z, FACING, far + body.radiusM)) ? room : null;
 }
 
 /** Whether what a ray hit is made for climbing. Reads the ray at once: the next look moves it. */

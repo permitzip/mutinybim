@@ -1099,7 +1099,7 @@ export interface PartInteractionSpec {
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
-  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. */
+  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. `carry`: they carry the part in a game, and `grip` says how a hand holds it: one for one hand, two for both. */
   readonly trigger: InteractionTrigger;
   /** The one body this is about. Absent: any of the part. */
   readonly body?: string;
@@ -1112,7 +1112,7 @@ export interface PartInteractionSpec {
   readonly returnAfterSeconds?: number;
   /** It starts to move this long after it is used. */
   readonly delaySeconds?: number;
-  /** It waits to go back to its first state while a person is this close. */
+  /** It waits to go back to its first state while a person is this close. Without it, it still stops short of touching anyone. */
   readonly clear?: Length;
   /** What moves its drawing, by an add-on's id. Absent: the part's own bodies and joints. */
   readonly mover?: string;

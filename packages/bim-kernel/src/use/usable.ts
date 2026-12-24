@@ -1,8 +1,8 @@
-import { elementsOfKind } from "../store";
+import { changesBetween, elementsOfKind, type ElementChange } from "../store";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
-import { withElementReads, type UnchangedIn } from "../elements/reads";
+import { Listed, ReadIndex, withElementReads } from "../elements/reads";
 import type { PartInteraction } from "../part-model/interactions";
 import { driveOf, DRIVE_USE_ID } from "../part-model/drive";
 import { playInteractions } from "../part-model/play";
@@ -147,24 +147,24 @@ export function usableKinds(): ReadonlySet<string> {
 }
 
 interface Entry {
-  readonly el: BimElement;
   readonly uses: readonly Usable[];
   /** What it says it goes along with (`use.rides_on`). */
   readonly on?: string;
-  readonly unchangedIn: UnchangedIn;
 }
 
 /**
  * Everything people can use in a model, kept across edits. After an edit it
  * asks again only about elements that changed or that read something that
- * did, so an element nobody touched keeps the very same answer.
+ * did, so an element nobody touched keeps the very same answer, and an edit
+ * costs what it touched and not the size of the model.
  */
 export class UsableIndex {
   private entries = new Map<string, Entry>();
   private elements: Elements | null = null;
   private packs: PackSet | null = null;
   private rows: readonly UsableSourceRow[] = [];
-  private riders: Map<string, string[]> | null = null;
+  private readers = new ReadIndex();
+  private riders = new Listed();
   private types = new WeakMap<BimElement, readonly Usable[]>();
   /** How many elements the last `read` had to ask about. */
   asked = 0;
@@ -176,26 +176,44 @@ export class UsableIndex {
     this.asked = 0;
     const rows = packs.items(USABLE_SOURCE_POINT);
     this.packs = packs;
-    if (rows.length !== this.rows.length || rows.some((row, i) => row !== this.rows[i])) {
+    const kinds = usableKinds();
+    if (this.elements && rows.length === this.rows.length && rows.every((row, i) => row === this.rows[i])) this.follow(changesBetween(this.elements, elements), elements, kinds);
+    else {
       this.rows = rows;
       this.entries = new Map();
       this.types = new WeakMap();
+      this.readers = new ReadIndex();
+      this.riders = new Listed();
+      for (const kind of kinds) for (const el of elementsOfKind(elements, kind as BimElement["kind"])) this.ask(el.id, el, elements);
     }
-    const next = new Map<string, Entry>();
-    for (const kind of usableKinds()) {
-      for (const el of elementsOfKind(elements, kind as BimElement["kind"])) {
-        const held = this.entries.get(el.id);
-        next.set(el.id, held && held.el === el && held.unchangedIn(elements) ? held : this.ask(el, elements));
-      }
-    }
-    this.entries = next;
-    this.riders = null;
     this.elements = elements;
   }
 
-  private ask(el: BimElement, elements: Elements): Entry {
+  /** Ask again about what changed and what read it, and nothing else. */
+  private follow(changes: readonly ElementChange[], elements: Elements, kinds: ReadonlySet<string>): void {
+    const again = this.readers.touchedBy(changes);
+    for (const { id } of changes) again.add(id);
+    for (const id of again) {
+      const el = elements[asElementId(id)];
+      if (el && kinds.has(el.kind)) this.ask(id, el, elements);
+      else {
+        this.readers.put(id, null);
+        this.put(id, null);
+      }
+    }
+  }
+
+  private put(id: string, entry: Entry | null): void {
+    const before = this.entries.get(id);
+    if (before?.on !== undefined) this.riders.remove(before.on, id);
+    if (entry) this.entries.set(id, entry);
+    else this.entries.delete(id);
+    if (entry?.on !== undefined) this.riders.add(entry.on, id);
+  }
+
+  private ask(id: string, el: BimElement, elements: Elements): void {
     this.asked++;
-    const { result, unchangedIn } = withElementReads(elements, (read) => {
+    const { result, reads } = withElementReads(elements, (read) => {
       const given = givenUses(el, read, this.rows, (type) => {
         if (!type) return NONE;
         let known = this.types.get(type);
@@ -205,7 +223,8 @@ export class UsableIndex {
       const on = el.kind === "part" ? rideSettings(el, read).on : undefined;
       return { uses: withUseSettings(given, el, read), ...(on !== undefined ? { on } : {}) };
     });
-    return { el, ...result, unchangedIn };
+    this.readers.put(id, reads);
+    this.put(id, result);
   }
 
   /** What people can do with this element: the same list until something it depends on changes. */
@@ -215,16 +234,7 @@ export class UsableIndex {
 
   /** Parts that name this element as what they go along with, wherever they are. */
   ridersOf(id: string): readonly string[] {
-    if (!this.riders) {
-      this.riders = new Map();
-      for (const [rider, { on }] of this.entries) {
-        if (on === undefined) continue;
-        const listed = this.riders.get(on);
-        if (listed) listed.push(rider);
-        else this.riders.set(on, [rider]);
-      }
-    }
-    return this.riders.get(id) ?? [];
+    return [...this.riders.get(id)];
   }
 
   /** Every element with something to use. */

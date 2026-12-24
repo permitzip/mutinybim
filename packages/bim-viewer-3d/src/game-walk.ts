@@ -4,7 +4,7 @@ import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { firstKeptHit } from "./crop-box";
 import { isInstancedMesh } from "./scene-objects";
 import type { OnRungs } from "./walk-rungs";
-import { clearAhead, findHold, findLedge, holds, rungsBeside, type Climbable, type Climber, type Hold } from "./walk-climb";
+import { clearAhead, findHold, findLedge, GUARD_M, holds, rungsBeside, type Climbable, type Climber, type Hold } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
@@ -216,13 +216,6 @@ export function resolveGroundHeight(
   }
   return null;
 }
-
-/**
- * Heights above the foot where a guard's top rail is, metres: 34 to 45 in. A
- * rail is too thin for the body's two probes to meet, so these are closer
- * together than one is thick, straight ahead only: a rail runs across.
- */
-const GUARD_M: readonly number[] = Array.from({ length: 9 }, (_, i) => 0.87 + i * 0.034);
 
 interface HorizontalSweepHit {
   readonly distance: number;
@@ -829,6 +822,15 @@ export class GameWalkController {
       typeof document !== "undefined" && domElement !== null && document.pointerLockElement === domElement;
 
     this.bindEvents(onLens);
+  }
+
+  /** Put the walker's feet here at once, facing `yaw` (null: as they are) and looking level. */
+  standAt(feet: { readonly x: number; readonly y: number; readonly z: number }, yaw: number | null): void {
+    if (!this.active || !this.camera) return;
+    this.camera.position.set(feet.x, feet.y + this.config.eyeHeightM, feet.z);
+    this.camera.quaternion.setFromEuler(new THREE.Euler(0, yaw ?? this.yaw, 0, "YXZ"));
+    this.camera.updateMatrixWorld();
+    this.resetFromCamera();
   }
 
   /** Adopt a new pose without releasing pointer lock or restarting the walk session. */

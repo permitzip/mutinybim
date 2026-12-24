@@ -20,6 +20,19 @@ function undo(m: Mat4Tuple): Mat4Tuple {
   return [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, at(0), at(1), at(2), 1];
 }
 
+/**
+ * Whether the hand that uses it is on what moves: a door, a drawer, a lever.
+ * False for a button or a switch that names a body of its own and moves
+ * another, so whoever works it can be in the way like anyone else.
+ */
+export function movedByHand(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, use: Pick<PartInteraction, "body" | "states" | "level">): boolean {
+  const { body, states, level } = use;
+  if (body === undefined) return true;
+  const ends = level ? [level.min, level.max] : (states ?? []).map((_, i) => i);
+  const posed = ends.map((at) => partBodyPoses(def, { ...values, ...useValues(use, at) }).find(({ id }) => id === body)?.transform);
+  return posed.some((there) => there?.some((n, i) => Math.abs(n - (posed[0]?.[i] ?? n)) > 1e-6));
+}
+
 /** One use of an interaction, by a person. */
 export interface InteractionReach {
   /** Where it stands: the number of its state, or its level. */

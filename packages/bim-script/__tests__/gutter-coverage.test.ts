@@ -94,6 +94,14 @@ it("unions exclusions and locates the remaining breaks from the selected start",
   });
 });
 
+it("keeps a one-micron break when the selected tolerance is tighter than plan rounding", async () => {
+  const checkGap = (gap: number) => check({ ...broken, exclusions: [interval(1500, 1799.999)], gapTolerance: mm(gap) });
+  const strict = await checkGap(0);
+  expect(strict).toMatchObject({ status: "warning", uncovered: [{ from: mm(1799.999), to: mm(1800) }] });
+  if (strict.status !== "not_verified") expect(strict.uncoveredLength.value).toBeCloseTo(mm(0.001).value, 12);
+  expect(await checkGap(0.001)).toMatchObject({ status: "pass" });
+});
+
 it("checks both alignment and elevation, including a rotated piece on the opposite eave", async () => {
   expect(await check({ ...broken, gutterIds: [...broken.gutterIds, "other", "offset", "low", "skew"] })).toMatchObject({
     status: "warning", ignoredGutterIds: ["low", "offset", "other", "skew"], uncovered: [gap(1500, 1800)],

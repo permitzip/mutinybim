@@ -242,13 +242,15 @@ export function checkGutterCoverage(elements: Elements, spec: GutterCoverageSpec
   const sum = (spans: Span[]) => spans.reduce((n, s) => n + (s.to - s.from), 0);
   const excludedMm = sum(outlineGeometry.mergeSpans(excluded, total));
   // These spans were clipped before merging. The two end gaps stay separate.
+  // Rounding a turned edge can leave tiny seams. Never hide one outside the requested tolerance.
+  const seam = Math.min(JOIN, gap + EPS);
   let cursor = 0;
   const gaps: Span[] = [];
   for (const span of outlineGeometry.mergeSpans([...pieces, ...excluded], total)) {
-    if (span.from > cursor + JOIN) gaps.push({ from: cursor, to: span.from });
+    if (span.from > cursor + seam) gaps.push({ from: cursor, to: span.from });
     cursor = span.to;
   }
-  if (total > cursor + JOIN) gaps.push({ from: cursor, to: total });
+  if (total > cursor + seam) gaps.push({ from: cursor, to: total });
   const uncoveredMm = sum(gaps);
   return {
     status: gaps.some(s => s.to - s.from > gap + EPS) ? "warning" : "pass",
