@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, DRIVER_EYE_MM, easeDrive, stepDrive, type DriveFloor, type DriveInput, type DrivePose, type DriveState, type PartDrive } from "@permitzip/bim-kernel";
+import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driverEyeMm, driveSeat, easeDrive, travelDrive, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
 
 const MM = 0.001;
 /** A driven part rolls up or down this much at once: a threshold, a ramp's start. More is a kerb or an edge. */
@@ -14,8 +14,12 @@ const FOLLOW_RATE = 16;
 /** Further off than this it is put there, as a walker is. A fast part may cover more between two messages. */
 const JUMP_M = 4;
 const JUMP_SECONDS = 0.25;
-/** The room a person standing in its way needs, round and up. */
-const PERSON_M = { radius: 0.25, from: 0.15, to: 1.7 } as const;
+/** The room a person standing in its way needs, round and up. It starts at their feet: forks can be 50 mm off the floor. */
+const PERSON_M = { radius: 0.25, from: 0.02, to: 1.7 } as const;
+function touchesPerson({ min, max }: THREE.Box3, { x, y, z }: { readonly x: number; readonly y: number; readonly z: number }): boolean {
+  const { radius, from, to } = PERSON_M;
+  return x > min.x - radius && x < max.x + radius && z > min.z - radius && z < max.z + radius && y + from < max.y && y + to > min.y;
+}
 const DOWN = new THREE.Vector3(0, -1, 0);
 const RAY = new THREE.Raycaster();
 const FROM = new THREE.Vector3();
@@ -25,6 +29,9 @@ const TO_LOCAL = new THREE.Matrix4();
 
 /** A driven part's bodies as the scene has them where the part was placed. */
 export interface DrivenBodies {
+  readonly definition: PartTypeDefinition;
+  /** The bodies where they are posed now, in the part's own frame. */
+  readonly posed: readonly Pick<ResolvedBody, "id" | "transform">[];
   /** The part's own frame, millimetres, to the scene. Null when nothing of it is drawn. */
   readonly partToScene: THREE.Matrix4 | null;
   /** One box for each body as it is posed now, in scene axes turned by `sceneToFrame`. */
@@ -41,12 +48,18 @@ export interface DrivenBodies {
  */
 export class DrivenPart {
   state: DriveState = DRIVE_START;
+  /** What its driver's last step covered. */
+  travel: DriveTravel = { rolledMm: 0, seconds: 0 };
   /** Takes the part's drawing from where it was placed to where it is. */
   readonly carry = new THREE.Matrix4();
   private readonly frame = new THREE.Matrix4();
   private readonly unframe = new THREE.Matrix4();
   private readonly here = new THREE.Matrix4();
   private readonly eyeAt = new THREE.Vector3();
+  /** How far the seat has turned with the body it is on, counterclockwise. */
+  private seatYaw = 0;
+  /** What the drive sets by itself as it goes: wheels that turn and steer. */
+  readonly followers: DriveFollowers | null;
   private boxes: THREE.Box3[] = [];
   private readonly outline = new THREE.Box3();
   private back = -0.5;
@@ -61,11 +74,13 @@ export class DrivenPart {
   /** Feet of the other walkers, in the scene. It stops short of a person, so nobody ends up inside it. */
   people: readonly THREE.Vector3[] = [];
 
-  private constructor(readonly id: string, readonly drive: PartDrive) {}
+  private constructor(readonly id: string, readonly drive: PartDrive, definition: PartTypeDefinition) {
+    this.followers = driveFollowers(definition, drive);
+  }
 
   /** Null for a part that isn't drawn, or doesn't stand upright. */
   static of(id: string, drive: PartDrive, bodies: DrivenBodies): DrivenPart | null {
-    const part = new DrivenPart(id, drive);
+    const part = new DrivenPart(id, drive, bodies.definition);
     return part.fit(bodies) ? part : null;
   }
 
@@ -80,8 +95,7 @@ export class DrivenPart {
     const ahead = new THREE.Vector3(Math.cos(forward) * 1000, Math.sin(forward) * 1000, 0).applyMatrix4(partToScene).sub(origin).setY(0).normalize();
     this.frame.makeBasis(ahead, new THREE.Vector3(0, 1, 0), new THREE.Vector3().crossVectors(ahead, THREE.Object3D.DEFAULT_UP)).setPosition(origin);
     this.unframe.copy(this.frame).invert();
-    const { x, y, z } = this.drive.seat;
-    this.eyeAt.set(x, y, z + DRIVER_EYE_MM).applyMatrix4(partToScene).applyMatrix4(this.unframe);
+    this.sit(bodies);
     this.boxes = bodies.boxes(this.unframe).filter((box) => !box.isEmpty());
     const all = this.outline.makeEmpty();
     for (const box of this.boxes) all.union(box);
@@ -91,6 +105,19 @@ export class DrivenPart {
     this.front = all.min.x + 0.6 * length;
     this.place(this.state);
     return true;
+  }
+
+  /** Put the driver where their seat is with the bodies as they are posed now. */
+  sit({ partToScene, posed }: DrivenBodies): void {
+    if (!partToScene) return;
+    const { drive } = this;
+    const forward = THREE.MathUtils.degToRad(drive.forwardDeg ?? DEFAULT_DRIVE_FORWARD_DEG);
+    const { x, y, z } = driveSeat(drive, posed);
+    const ahead = driveSeat({ ...drive, seat: { ...drive.seat, x: drive.seat.x + Math.cos(forward) * 1000, y: drive.seat.y + Math.sin(forward) * 1000 } }, posed);
+    const turned = Math.atan2(ahead.y - y, ahead.x - x) - forward;
+    // Nothing turns it unless a joint does: no rounding for a seat that stands still.
+    this.seatYaw = drive.seatBody === undefined || Math.hypot(ahead.x - x, ahead.y - y) < 1 ? 0 : Math.atan2(Math.sin(turned), Math.cos(turned));
+    this.eyeAt.set(x, y, z + driverEyeMm(drive)).applyMatrix4(partToScene).applyMatrix4(this.unframe);
   }
 
   /** Take stock of what is around it before the first move. */
@@ -119,10 +146,10 @@ export class DrivenPart {
     return TO.set(0, this.outline.max.y, 0).applyMatrix4(this.here).y;
   }
 
-  /** The way it faces, as a camera's yaw. */
+  /** The way the driver's seat faces, as a camera's yaw. */
   yaw(): number {
     const [x = 0, , z = 0] = this.here.elements;
-    return Math.atan2(-x, -z);
+    return Math.atan2(-x, -z) + this.seatYaw;
   }
 
   /** Its middle at floor level, in the scene. */
@@ -150,10 +177,11 @@ export class DrivenPart {
   /** Move for one frame. True when it went anywhere or is still settling on the floor. `near` reads what is around its middle. */
   step(input: DriveInput, seconds: number, near: (radius: number) => THREE.Object3D[]): boolean {
     const before = this.state;
+    this.travel = { rolledMm: 0, seconds };
     const idle = before.speedMmPerSec === 0 && input.throttle === 0 && input.steer === 0;
     if (!idle) {
       const around = near(this.reach());
-      this.state = stepDrive(this.drive, before, input, seconds, (pose) => this.fits(pose, around));
+      ({ state: this.state, travel: this.travel } = travelDrive(this.drive, before, input, seconds, (pose) => this.fits(pose, around)));
       if (this.state !== before) this.settleFloor(this.state, around);
     }
     const settling = this.level(1 - Math.exp(-seconds * LEVEL_RATE));
@@ -207,19 +235,23 @@ export class DrivenPart {
     if (!this.floating && !this.floorUnder(pose, near)) return false;
     const clear = this.clearAt(pose, near);
     if (clear) this.wedged = false;
-    return (clear || this.wedged) && !this.people.some((feet) => this.meetsPerson(pose, feet) && !this.meetsPerson(this.state, feet));
+    return (clear || this.wedged) && !this.people.some((feet) => this.meetsPerson(pose, feet));
   }
 
-  /** Whether one of its bodies at `pose` is where this person stands. */
+  /** Whether going to `pose` runs one of its bodies into this person. A body that is already where they stand may move on, or off them. */
   private meetsPerson(pose: DrivePose, feet: THREE.Vector3): boolean {
-    const at = TO.copy(feet).applyMatrix4(this.unframe);
+    const local = TO.copy(feet).applyMatrix4(this.unframe);
+    const then = this.fromPose(pose, local);
+    const now = this.fromPose(this.state, local);
+    return this.boxes.some((box) => touchesPerson(box, then) && !touchesPerson(box, now));
+  }
+
+  /** A point of its frame as the part has it at `pose`, up from the floor under it there. */
+  private fromPose(pose: DrivePose, { x: atX, y, z: atZ }: THREE.Vector3): { readonly x: number; readonly y: number; readonly z: number } {
     const turn = THREE.MathUtils.degToRad(pose.headingDeg);
-    const [dx, dz] = [at.x - pose.xMm * MM, at.z + pose.yMm * MM];
+    const [dx, dz] = [atX - pose.xMm * MM, atZ + pose.yMm * MM];
     const x = dx * Math.cos(turn) - dz * Math.sin(turn);
-    const z = dx * Math.sin(turn) + dz * Math.cos(turn);
-    const y = at.y - this.heightAt(this.floor, x);
-    const { radius, from, to } = PERSON_M;
-    return this.boxes.some(({ min, max }) => x > min.x - radius && x < max.x + radius && z > min.z - radius && z < max.z + radius && y + from < max.y && y + to > min.y);
+    return { x, y: y - this.heightAt(this.floor, x), z: dx * Math.sin(turn) + dz * Math.cos(turn) };
   }
 
   /** A point in its frame, at `pose` and `up` above the floor there, in the scene. */
