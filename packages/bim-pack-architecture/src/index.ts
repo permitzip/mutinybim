@@ -28,7 +28,7 @@ export {
   type LinkedDoorPlanSymbolConfig,
   type LinkedDoorSymbolKind,
 } from "./linked-plan-display";
-export { ARCHITECTURE_CLASSES } from "./classes";
+export { ARCHITECTURE_CLASSES, ROOF_PART_CLASS_ID } from "./classes";
 export { isCurtainWall } from "./curtain-wall";
 export { bottomRailMm, bottomRailProblem, doorBottomRailMm, doorBottomRailProblem, hasBottomRail } from "./bottom-rail";
 export { mullionValues, type MullionSettings } from "./mullions";
