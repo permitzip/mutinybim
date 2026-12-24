@@ -838,7 +838,7 @@ export default defineScript({
   },
   {
     name: "ctx.edit",
-    summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields. In `set_element_placement`, `holes` replaces the whole list, so a script that sends only its own hole closes the others: add one with building.roofOpening or building.floorOpening.",
+    summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields. In `set_element_placement`, `holes` replaces the whole list, so a script that sends only its own hole closes the others: add one with building.roofOpening or building.floorOpening, close one with building.removeOpening.",
     signature: "edit(command: EditCommand): void",
     example: layout(`    ctx.edit({ type: "create_level", levelId: "L9", name: "Level 9", elevationMm: 32000 });`),
     topics: ["edit", "command", "change the model", "any command", "verify saved edit", "post-apply verification", "readback"],
@@ -2495,7 +2495,7 @@ export default defineScript({
   },
   {
     name: "building.floorOpening",
-    summary: "Cut a through-hole in an existing floor slab. Supply a plan center and either a clear diameter (circumscribed 64-sided bore) or axis-aligned width and depth. Include sleeve outside diameter and installation allowance. Preserves prior cuts and returns the slab id.",
+    summary: "Cut a through-hole in an existing floor slab. Supply a plan center and either a clear diameter (circumscribed 64-sided bore) or axis-aligned width and depth, or give `points`, the corners in order, for any other shape. Include sleeve outside diameter and installation allowance. Preserves prior cuts and returns the slab id.",
     signature: "floorOpening(ctx: ScriptContext, spec: FloorOpeningSpec): string",
     example: layout(`const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
     const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
@@ -2504,7 +2504,7 @@ export default defineScript({
   },
   {
     name: "building.roofOpening",
-    summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. In the energy model an opening is a skylight when the part in it states an SHGC (`shgc`), an opaque hatch when it states only a U-value (`u_value`), default glass with a warning when nothing is in it, and roof otherwise (example `skylight-energy`). To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
+    summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth, or `points`, the corners in order, for any other shape. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. In the energy model an opening is a skylight when the part in it states an SHGC (`shgc`), an opaque hatch when it states only a U-value (`u_value`), default glass with a warning when nothing is in it, and roof otherwise (example `skylight-energy`). Close one with `building.removeOpening`; to move one, close it and cut it again. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
     signature: "roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string",
     example: kitExampleSource("roof-opening"),
     topics: ["set_element_placement", "holes", "roof opening", "roof penetration", "duct through roof", "pipe through roof", "vent through roof", "roof curb", "skylight opening", "roof hatch", "cut roof", "gable opening", "hip opening"],
@@ -2515,6 +2515,20 @@ export default defineScript({
     signature: "opening(ctx: ScriptContext, spec: CasedOpeningSpec): string",
     example: kitExampleSource("pocket-and-casing"),
     topics: ["cased opening", "passage", "no leaf", "trim", "doorway", "pocket door", "architecture"],
+  },
+  {
+    name: "building.removeOpening",
+    summary: "Close one opening in a floor slab or a roof: the one the plan point `at` is in. The others stay, and so do the slab or roof's id, slope and thickness. Returns its id. `building.planArea(ctx, id).holes` lists the corners of every opening. Refused where no opening is. To move an opening, close it and cut it again with `building.floorOpening` or `building.roofOpening`. For a door, window or opening in a wall, delete the opening itself.",
+    signature: "removeOpening(ctx: ScriptContext, spec: RemoveOpeningSpec): string",
+    example: layout(`const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(20,0), p(20,10), p(0,10)], thickness: units.in(8) });
+    building.floorOpening(ctx, { floor, center: p(4,5), diameter: units.in(6) });
+    // An L-shaped chase, by its corners.
+    building.floorOpening(ctx, { floor, points: [p(10,2), p(14,2), p(14,4), p(12,4), p(12,7), p(10,7)] });
+    // Close the round one. The chase stays.
+    building.removeOpening(ctx, { host: floor, at: p(4,5) });
+    ctx.report("Openings left", building.planArea(ctx, floor).holes.length);`),
+    topics: ["remove opening", "close opening", "delete hole", "fill hole", "patch slab", "infill opening", "holes", "floor opening", "roof opening", "move opening", "undo opening"],
   },
   {
     name: "building.planArea",

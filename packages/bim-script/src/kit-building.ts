@@ -3,7 +3,7 @@ import { sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { asRoof, roofHolesCommand, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
-import { isReadonlyArray, componentBaseMm, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd } from "@permitzip/bim-kernel";
+import { isReadonlyArray, componentBaseMm, pointInOutline, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
@@ -118,6 +118,7 @@ import {
   type Ceiling,
   type CeilingGrid,
   type BimElement,
+  type Vec2,
   type Command,
   type FloorRoomCoverage,
   type GroupAssignmentReview,
@@ -230,18 +231,31 @@ type Values = NonNullable<CreateElements["values"]>;
 /** A plan point, as lengths. */
 export interface FloorOpeningSpec {
   readonly floor: string;
-  readonly center: PlanPoint;
+  /** The corners of an opening of any shape, in order. Give it alone, in place of a center and a size. */
+  readonly points?: readonly PlanPoint[];
+  readonly center?: PlanPoint;
   readonly diameter?: Measure;
   readonly width?: Measure;
   readonly depth?: Measure;
 }
-const FLOOR_CUT_KEYS = knownOptionKeys<FloorOpeningSpec>({ floor: true, center: true, diameter: true, width: true, depth: true });
+const FLOOR_CUT_KEYS = knownOptionKeys<FloorOpeningSpec>({ floor: true, points: true, center: true, diameter: true, width: true, depth: true });
 /** `building.roofOpening`: the same cut, through a roof. */
 export type RoofOpeningSpec = Omit<FloorOpeningSpec, "floor"> & { readonly roof: string };
-const ROOF_CUT_KEYS = knownOptionKeys<RoofOpeningSpec>({ roof: true, center: true, diameter: true, width: true, depth: true });
+const ROOF_CUT_KEYS = knownOptionKeys<RoofOpeningSpec>({ roof: true, points: true, center: true, diameter: true, width: true, depth: true });
+/** `building.removeOpening`: the floor or roof, and a plan point in the opening to close. */
+export interface RemoveOpeningSpec {
+  readonly host: string;
+  readonly at: PlanPoint;
+}
+const REMOVE_OPENING_KEYS = knownOptionKeys<RemoveOpeningSpec>({ host: true, at: true });
 
 /** The plan ring of one opening through a floor or a roof, mm. */
 function openingRing(spec: Omit<FloorOpeningSpec, "floor">): { x: number; y: number }[] {
+  if (spec.points !== undefined) {
+    if (spec.center !== undefined || spec.diameter !== undefined || spec.width !== undefined || spec.depth !== undefined) throw new Error("Give the opening's points alone, or a center with a diameter or a width and depth.");
+    return spec.points.map((p, i) => planMm(p, `Opening corner ${i + 1}`));
+  }
+  if (spec.center === undefined) throw new Error("Give the opening's center and size, or its points.");
   const { x, y } = planMm(spec.center, "Opening center");
   const half = (value: Measure, label: string) => {
     const n = mm(value, label);
@@ -252,6 +266,15 @@ function openingRing(spec: Omit<FloorOpeningSpec, "floor">): { x: number; y: num
   if (spec.diameter !== undefined || spec.width === undefined || spec.depth === undefined) throw new Error("Specify diameter or both width and depth.");
   const a = half(spec.width, "Width"), b = half(spec.depth, "Depth");
   return [{ x: x-a, y: y-b }, { x: x+a, y: y-b }, { x: x+a, y: y+b }, { x: x-a, y: y+b }];
+}
+
+/** A floor slab's or a roof's openings, and the one command that gives it others. Its slope, thickness and id stay. */
+function openingHost(el: BimElement): { readonly holes: readonly (readonly Vec2[])[]; withHoles(holes: readonly (readonly Vec2[])[]): Command } | null {
+  const roof = asRoof(el);
+  if (roof) return { holes: roof.holes ?? [], withHoles: (holes) => roofHolesCommand(roof, holes) };
+  const placement = el.kind === "slab" && el.placement?.kind === "area" ? el.placement : null;
+  if (!placement) return null;
+  return { holes: placement.holes ?? [], withHoles: (holes) => ({ type: "set_element_placement", elementId: el.id, placement: { ...placement, holes: holes.map((hole) => [...hole]) } }) };
 }
 
 /**
@@ -2126,19 +2149,31 @@ export const building = {
     assertKnownOptions(spec, FLOOR_CUT_KEYS, "floorOpening");
     const floor = ctx.model.get(spec.floor);
     if (asRoof(floor)) throw new Error(`${spec.floor} is a roof. Cut it with building.roofOpening.`);
-    if (floor.kind !== "slab" || floor.placement?.kind !== "area") throw new Error("Expected a floor slab.");
-    ctx.edit({ type: "set_element_placement", elementId: floor.id,
-      placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), openingRing(spec)] } });
+    const host = openingHost(floor);
+    if (!host) throw new Error("Expected a floor slab.");
+    ctx.edit(host.withHoles([...host.holes, openingRing(spec)]));
     return floor.id;
   },
   /** Append a plumb through-hole to a roof of any form, preserving its slope, all previous openings and its identity. */
   roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string {
     assertKnownOptions(spec, ROOF_CUT_KEYS, "roofOpening");
     const el = ctx.model.get(spec.roof);
-    const roof = asRoof(el);
-    if (!roof) throw new Error(el.kind === "slab" ? `${spec.roof} is a slab. Cut it with building.floorOpening.` : `${spec.roof} is a ${el.kind}. Give the id of a roof drawn with building.roof.`);
-    ctx.edit(roofHolesCommand(roof, [...(roof.holes ?? []), openingRing(spec)]));
-    return roof.id;
+    const host = asRoof(el) && openingHost(el);
+    if (!host) throw new Error(el.kind === "slab" ? `${spec.roof} is a slab. Cut it with building.floorOpening.` : `${spec.roof} is a ${el.kind}. Give the id of a roof drawn with building.roof.`);
+    ctx.edit(host.withHoles([...host.holes, openingRing(spec)]));
+    return el.id;
+  },
+  /** Close the one opening of a floor slab or a roof that a plan point is in. The others stay. `building.planArea` lists them. */
+  removeOpening(ctx: ScriptContext, spec: RemoveOpeningSpec): string {
+    assertKnownOptions(spec, REMOVE_OPENING_KEYS, "removeOpening");
+    const el = ctx.model.get(spec.host);
+    const host = openingHost(el);
+    if (!host) throw new Error(`${spec.host} is a ${el.kind}. Give the id of a floor slab or a roof.`);
+    const at = planMm(spec.at, "Point");
+    const left = host.holes.filter((hole) => !pointInOutline(at, hole));
+    if (left.length === host.holes.length) throw new Error(`No opening in ${spec.host} is at (${Math.round(at.x)}, ${Math.round(at.y)}) mm. ${host.holes.length ? `building.planArea lists the corners of its ${host.holes.length}.` : "It has none."}`);
+    ctx.edit(host.withHoles(left));
+    return el.id;
   },
   /**
    * A turned-down or thickened edge on a slab: concrete `width` wide inside its edge, hanging `depth` below its underside

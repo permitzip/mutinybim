@@ -205,6 +205,44 @@ describe("openings and the shape of a roof", () => {
     ]) await expect(cutAgain).rejects.toThrow(/holes 1 and 4 overlap/);
   });
 
+  describe.each([["roof", "roofOpening"], ["slab", "floorOpening"]] as const)("on a %s", (host, fn) => {
+    const corners = [point(0, 0), point(12_000, 0), point(12_000, 9000), point(0, 9000)];
+    const L = [[2000, 1000], [6000, 1000], [6000, 2000], [3000, 2000], [3000, 3500], [2000, 3500]] as const;
+    const saved = () => script({ modelId: "shapes", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, (ctx) => {
+      const level = building.level(ctx, { id: "L1", name: "Shed", elevation: units.mm(0) });
+      building.roof(ctx, { id: "roof", level, form: "gable", slopeRise: 1 / 12, slopeDirectionDeg: 90, thickness: units.mm(200), points: corners });
+      building.floor(ctx, { id: "slab", level, thickness: units.mm(150), points: corners });
+    });
+    const add = (ctx: Parameters<typeof building.roofOpening>[0], shape: Omit<Parameters<typeof building.roofOpening>[1], "roof">) => (fn === "roofOpening" ? building.roofOpening(ctx, { roof: host, ...shape }) : building.floorOpening(ctx, { floor: host, ...shape }));
+    const holes = (model: ModelState) => planRings(model.elements[host]!)?.holes ?? [];
+
+    it("cuts an opening of any shape, and closes one by a point in it", async () => {
+      const start = await saved();
+      const cutTwice = await script(start, (ctx) => {
+        add(ctx, { points: L.map(([x, y]) => point(x, y)) });
+        add(ctx, { center: point(9000, 4500), diameter: units.mm(600) });
+      });
+      expect(holes(cutTwice)[0]).toEqual(L.map(([x, y]) => ({ x, y })));
+      expect(holes(cutTwice)).toHaveLength(2);
+      const one = await script(cutTwice, (ctx) => { building.removeOpening(ctx, { host, at: point(9000, 4500) }); });
+      expect(holes(one)).toEqual([holes(cutTwice)[0]]);
+      // In the L's notch there is no opening, so nothing is closed.
+      await expect(script(one, (ctx) => { building.removeOpening(ctx, { host, at: point(5000, 3000) }); })).rejects.toThrow(/No opening in .* is at \(5000, 3000\) mm/);
+      const none = await script(one, (ctx) => { building.removeOpening(ctx, { host, at: point(2500, 3000) }); });
+      expect(holes(none)).toEqual([]);
+      expect(measureElement(none.elements, none.elements[host]!)?.values["qto.area"]).toBe(measureElement(start.elements, start.elements[host]!)?.values["qto.area"]);
+      await expect(script(none, (ctx) => { building.removeOpening(ctx, { host, at: point(2500, 3000) }); })).rejects.toThrow(/It has none/);
+    });
+
+    it("refuses corners with a size, and corners that cross", async () => {
+      const start = await saved();
+      const points = L.map(([x, y]) => point(x, y));
+      await expect(script(start, (ctx) => { add(ctx, { points, diameter: units.mm(300) }); })).rejects.toThrow(/points alone/);
+      await expect(script(start, (ctx) => { add(ctx, { width: units.mm(300), depth: units.mm(300) }); })).rejects.toThrow(/center and size, or its points/);
+      await expect(script(start, (ctx) => { add(ctx, { points: [point(1000, 1000), point(3000, 3000), point(3000, 1000), point(1000, 2000)] }); })).rejects.toThrow(/crosses or touches itself/);
+    });
+  });
+
   it("says which of the two cuts takes a slab and which a roof, and keeps an opening inside the roof", async () => {
     const model = await drawn("flat");
     const at = { center: point(500, 500), width: units.mm(200), depth: units.mm(200) };
