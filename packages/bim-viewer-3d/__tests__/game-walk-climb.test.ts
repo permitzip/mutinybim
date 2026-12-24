@@ -29,6 +29,35 @@ describe("clearance after a wall is added", () => {
       if (gap > radius) expect(Math.hypot(x, z)).toBe(0);
     } finally { walk.stop(); }
   });
+
+  // Walking into a wall at an angle takes people closer to it than their radius.
+  it.each([[10, 1.9, false], [86, 1.3, true]])("leaves someone who leans on a wall at %i degrees (%s m away) alone, until something is built where they stand", (degrees, away, sprint) => {
+    const camera = new THREE.PerspectiveCamera(60);
+    camera.position.set(0, 1.65, 0);
+    camera.rotation.set(0, THREE.MathUtils.degToRad(degrees), 0, "YXZ");
+    const walk = new GameWalkController({ collisionRadiusM: 0.32 });
+    const scene = [block(60, 0.2, 60, 0, -0.2, 0), block(60, 2.7, 0.2, 0, 0, -away - 0.1)];
+    const run = (steps: number) => { for (let n = 0; n < steps; n++) walk.step(1 / 60); };
+    walk.start(camera, null, () => scene);
+    try {
+      if (sprint) press("ShiftLeft");
+      press("KeyW");
+      run(150);
+      release("KeyW");
+      release("ShiftLeft");
+      run(30);
+      const leaning = camera.position.clone();
+      expect(leaning.z + away).toBeLessThan(0.32);
+      walk.modelChanging();
+      scene.push(block(1, 1, 1, leaning.x, 0, 5));
+      run(2);
+      expect(camera.position.distanceTo(leaning)).toBe(0);
+      walk.modelChanging();
+      scene.push(block(0.15, 2.7, 3, leaning.x + 0.05, 0, leaning.z));
+      run(2);
+      expect(Math.abs(camera.position.x - leaning.x - 0.05)).toBeGreaterThanOrEqual(0.075 + 0.32);
+    } finally { walk.stop(); }
+  });
 });
 
 /** Two rails and round rungs up to `top`, with its rungs at z. */
