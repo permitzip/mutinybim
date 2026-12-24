@@ -3,6 +3,7 @@ import {
   bindWalkGame,
   DEFAULT_WALKER_BODY,
   DEFAULT_WALK_RADIUS_MM,
+  DRIVE_USE_ID,
   WALK_LOCKED,
   WalkGamePlay,
   type BimElement,
@@ -210,6 +211,8 @@ export class WalkGameRun {
 
   /** The prompt for a part the walker faces, saying so when a lock keeps it shut. */
   prompted(prompt: WalkPrompt | null): WalkPrompt | null {
+    // A lock can prevent boarding, but must never prevent getting off.
+    if (prompt?.interactionId === DRIVE_USE_ID && this.parts.driving() !== null) return prompt;
     if (!prompt || !this.locked(prompt.partId, prompt.interactionId, false)) return prompt;
     const { text: _shown, ...rest } = prompt;
     return { ...rest, action: WALK_LOCKED };
@@ -245,7 +248,8 @@ export class WalkGameRun {
   holding(pose: WalkPose | null): Held | null {
     const { play, role } = this;
     const carried = play && role !== null ? play.carriedBy(role) : null;
-    return carried && pose && this.thing(carried.partId).carry(pose);
+    const thing = carried && this.carried.get(carried.partId);
+    return pose && thing?.drawn() ? thing.carry(pose) : null;
   }
 
   /** Whether someone carried this part off, so it is not where the model has it. */
@@ -255,11 +259,18 @@ export class WalkGameRun {
 
   /** The model was drawn again: hide the still copy of whatever is being carried or was set down somewhere new. */
   redraw(): void {
+    const carried = this.role === null ? null : this.play?.carriedBy(this.role);
     for (const [id, before] of this.carried) {
       const away = before.away();
-      const next = away ? new CarriedPart(this.drawing, id) : null;
+      const inHand = carried?.partId === id;
+      const next = away || inHand ? new CarriedPart(this.drawing, id) : null;
       if (next?.drawn()) {
-        next.follow(before, this.group);
+        if (away) next.follow(before, this.group);
+        else next.lift(this.group, this.pose?.yaw ?? 0);
+        this.carried.set(id, next);
+      } else if (next && inHand) {
+        // Keep the round intact. An undo can restore the drawing and its grip on the next redraw.
+        if (away) this.say(`${carried.name} is no longer visible in the model.`, null, 4);
         this.carried.set(id, next);
       } else {
         next?.dispose(false);
