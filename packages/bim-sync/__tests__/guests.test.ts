@@ -8,7 +8,7 @@ import { gunzipSync } from "node:zlib";
 import { asElementId, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { GUEST_MAY_DO, GUEST_MAY_SEND, GUEST_OUT, KNOWN_CLIENT_TYPES, MEETING_MAX_GUESTS, MEETINGS_FEATURE, clientMessageSchema, meetingActSchema, serverProtocol, type GuestServerMessage, type MeetingAct, type PlayCopyText, type ServerMessage, type SyncHub } from "../src";
 import { GuestClient } from "../src/guests/client";
-import { PlayCopies } from "../src/guests/play-copies";
+import { GuestsClosed, PlayCopies } from "../src/guests/play-copies";
 import { avery, jordan, settle, startHost } from "./support/b8-branch-host";
 
 type Heard = GuestServerMessage | ServerMessage;
@@ -54,9 +54,11 @@ function copyOf(one: ReturnType<typeof connect>): PlayCopyText {
   return JSON.parse(gunzipSync(Buffer.concat(pieces.map((p) => Buffer.from(p.data, "base64")))).toString()) as PlayCopyText;
 }
 
-async function start() {
+const link = { startViewId: null, removed: () => {}, closed: () => {}, endsInMs: () => 60_000 };
+async function start(open = true) {
   const host = await startHost();
   const hub = host.main.hub;
+  if (open) await hub.openToGuests(link);
   const a = await member(hub, avery, "a");
   return { host, hub, a, head: () => host.main.store.head() };
 }
@@ -201,8 +203,9 @@ test("a guest gets the building once, then what changes in it", async () => {
 });
 
 test("32 people coming in at once make one copy", async () => {
-  const { hub, host } = await start();
+  const { hub, host } = await start(false);
   const reads = jest.spyOn(host.main.sequencer, "head");
+  void hub.openToGuests(link);
   let zips = 0;
   const Zip = globalThis.CompressionStream;
   globalThis.CompressionStream = class extends Zip {
@@ -228,7 +231,8 @@ test("guests never fill the team's meeting, hear only what is said while they ar
   const removed: string[] = [];
   const host = await startHost();
   const { hub } = host.main;
-  expect(await hub.openToGuests({ startViewId: null, removed: (id) => { removed.push(id); }, closed: () => {}, endsInMs: () => 60_000 })).toEqual({ kinds: {}, fileParts: 0, pictures: 0, sounds: 0 });
+  await hub.openToGuests({ ...link, removed: (id) => { removed.push(id); } });
+  expect(await hub.leftOutForGuests()).toEqual({ kinds: {}, fileParts: 0, pictures: 0, sounds: 0 });
   const a = await member(hub, avery, "a");
   const say = (one: ReturnType<typeof connect>, act: MeetingAct) => one.say({ type: "meeting", act });
   await say(a, { kind: "join", start: true });
@@ -384,7 +388,7 @@ test("a guest whose line falls behind gets the building afresh once it catches u
 test("guests hear how long the link has left as they come in, and again when it is kept open", async () => {
   const { hub } = await startHost().then((host) => host.main);
   let left = 60_000;
-  await hub.openToGuests({ startViewId: null, removed: () => {}, closed: () => {}, endsInMs: () => left });
+  await hub.openToGuests({ ...link, endsInMs: () => left });
   expect(hub.membersHere()).toBe(false);
   await member(hub, avery, "a");
   expect(hub.membersHere()).toBe(true);
@@ -395,7 +399,7 @@ test("guests hear how long the link has left as they come in, and again when it 
 });
 
 test("nothing is worked out for guests while nobody may come in", async () => {
-  const { hub, a, head, host } = await start();
+  const { hub, a, head, host } = await start(false);
   const reads = jest.spyOn(host.main.sequencer, "head");
   const edit = async (key: string) => {
     await a.say({ type: "command", request: { command: { type: "create_level", levelId: key, name: key, elevationMm: 9000 + 100 * Number(key.at(-1)) }, actor: avery, baseRevision: (await head()).revision, idempotencyKey: `edit-${key}` } });
@@ -405,10 +409,62 @@ test("nothing is worked out for guests while nobody may come in", async () => {
     return reads.mock.calls.length;
   };
   expect(await edit("loft-1")).toBe(0);
-  await hub.openToGuests({ startViewId: null, removed: () => {}, closed: () => {}, endsInMs: () => 0 });
+  await hub.openToGuests(link);
   expect(await edit("loft-2")).toBeGreaterThan(0);
   hub.closeToGuests("ended");
   expect(await edit("loft-3")).toBe(0);
+});
+
+test("a link that closes while the building is being made leaves nothing behind, and one opened again meanwhile makes it once", async () => {
+  const { host } = await start(false);
+  const model = await host.main.store.head();
+  const reads: (() => void)[] = [];
+  const head = () => new Promise<ModelState>((resolve) => { reads.push(() => resolve(model)); });
+  const copies = new PlayCopies({ head, changed: () => {}, replaced: () => {} });
+  const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
+  /** What became of it, without waiting for one that never ends. */
+  const ending = (work: Promise<unknown>) => {
+    const end = { is: "waiting" };
+    work.then(() => { end.is = "done"; }, (err: unknown) => { end.is = err instanceof GuestsClosed ? "closed" : String(err); });
+    return end;
+  };
+
+  const waiting = [ending(copies.open(null)), ending(copies.current()), ending(copies.leftOut())];
+  expect(reads).toHaveLength(1);
+  copies.close();
+  reads[0]?.();
+  await building();
+  expect(waiting.map((w) => w.is)).toEqual(["closed", "closed", "closed"]);
+  copies.edited([Object.keys(model.elements)[0] ?? ""], 0);
+  await building();
+  expect(reads).toHaveLength(1);
+  expect(ending(copies.current())).toEqual({ is: "waiting" });
+  expect(reads).toHaveLength(1);
+
+  // Closed and opened again before the first read answers: the old one ends, and everyone gets the new one.
+  const before = ending(copies.open(null));
+  copies.close();
+  const after = [ending(copies.open(null)), ending(copies.current())];
+  expect(reads).toHaveLength(3);
+  reads[1]?.();
+  await building();
+  expect([before.is, ...after.map((w) => w.is)]).toEqual(["waiting", "waiting", "waiting"]);
+  reads[2]?.();
+  await building();
+  expect([before.is, ...after.map((w) => w.is)]).toEqual(["done", "done", "done"]);
+  expect(reads).toHaveLength(3);
+
+  // Closed while it is being packed.
+  copies.restart();
+  const packing = ending(copies.current());
+  reads[3]?.();
+  await copies.leftOut();
+  copies.close();
+  await building();
+  expect(packing.is).toBe("closed");
+  expect(reads).toHaveLength(4);
+  expect(quiet).not.toHaveBeenCalled();
+  quiet.mockRestore();
 });
 
 test("edits while the copy is being packed, and one that can't be followed, still leave a guest with the building as it is", async () => {

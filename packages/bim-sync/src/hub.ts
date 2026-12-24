@@ -390,12 +390,17 @@ export class SyncHub {
   }
 
   /**
-   * The owner opened a link on this model: make the building guests get, and say what stays out of it.
-   * Kept, and following the edits, until `closeToGuests`.
+   * The owner opened a link on this model: make the building guests get.
+   * Kept, and following the edits, until `closeToGuests`, which ends this with an error if it wasn't made yet.
    */
-  openToGuests(link: GuestLink): Promise<PlayLeftOut> {
+  openToGuests(link: GuestLink): Promise<void> {
     this.link = link;
-    return this.guests.open(link.startViewId);
+    return this.guests.copies.open(link.startViewId);
+  }
+
+  /** What stays out of the building guests get, as it is now. An error once no link is open. */
+  leftOutForGuests(): Promise<PlayLeftOut> {
+    return this.guests.copies.leftOut();
   }
 
   /** The link is over: everyone it let in is out of the walk and the meeting, and their copy goes. */

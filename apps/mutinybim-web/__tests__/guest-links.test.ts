@@ -190,6 +190,31 @@ test("the owner's link lets people without an account into the session they are 
   expect((await send("/api/walk/join", { key: again.key, name: "Late" })).status).toBe(410);
 }, 60_000);
 
+test("what a link leaves out is said as the building is now, not as it was when the link was made", async () => {
+  const owner = await signUp("Quinn");
+  const modelId = (await form("/models", { name: "Shed", start: "blank" }, owner.cookie)).headers.get("location")?.match(/\/m\/([a-z0-9-]+)/)?.[1] ?? "";
+  expect(await copyLink(modelId, owner.cookie)).toMatchObject({ leftOut: { fileParts: 0 } });
+  const { main } = await app.models.host(modelId);
+  const status = async () => ((await (await send(`/api/models/${modelId}/walk/status`, {}, owner.cookie)).json()) as { active: Active }).active.leftOut;
+  const edit = async (idempotencyKey: string, command: Command) => {
+    const { revision } = await main.sequencer.head();
+    expect(await main.sequencer.submit({ actor: { id: owner.id, name: "Quinn", kind: "human" }, idempotencyKey, baseRevision: revision, command })).toMatchObject({ status: "committed" });
+  };
+  const until = async (fileParts: number) => {
+    for (let i = 0; i < 100 && ((await status()) as { fileParts: number }).fileParts !== fileParts; i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await status()).toMatchObject({ fileParts });
+  };
+  const partType = {
+    familyName: "Statue", typeName: "Statue", category: "generic" as const, typeParams: [], typeValues: {}, instanceParams: [], connectors: [], symbol: [], tagFields: [],
+    geometry: [{ kind: "box" as const, center: [0, 0, 500] as [number, number, number], size: [500, 500, 1000] as [number, number, number] }],
+    visualAsset: { format: "glb" as const, uri: "/api/files/statue.glb" }, source: { kind: "builtin" as const, libraryVersion: "test" },
+  };
+  await edit("statue", { type: "place_part", partId: asElementId("statue-1"), typeId: asElementId("statue"), partType, levelId: asElementId("level-1"), position: { x: 0, y: 0 } });
+  await until(1);
+  await edit("no-statue", { type: "delete_elements", ids: [asElementId("statue-1")], policy: "cascade" });
+  await until(0);
+}, 60_000);
+
 test("a link made on a branch opens that branch and ends with it", async () => {
   const owner = await signUp("Casey");
   const modelId = (await form("/models", { name: "Clinic", start: "blank" }, owner.cookie)).headers.get("location")?.match(/\/m\/([a-z0-9-]+)/)?.[1] ?? "";
@@ -263,7 +288,7 @@ test("a link ends when its owner no longer has the model, holds so many people, 
     const out: string[] = [];
     const hub = {
       join: jest.fn(), handle: jest.fn(async () => {}), leave: jest.fn(async () => {}), putOut: jest.fn((id: string, why: string) => { out.push(`${id} ${why}`); }),
-      inMeeting: () => true, closeToGuests: jest.fn(), openToGuests: jest.fn(async () => ({ kinds: { "pack.thing": 2 }, fileParts: 1, pictures: 3, sounds: 0 })), guestsKept: jest.fn(), membersHere: () => here,
+      inMeeting: () => true, closeToGuests: jest.fn(), openToGuests: jest.fn(async () => {}), leftOutForGuests: async () => ({ kinds: { "pack.thing": 2 }, fileParts: 1, pictures: 3, sounds: 0 }), guestsKept: jest.fn(), membersHere: () => here,
     };
     let here = true;
     let served: unknown = hub;

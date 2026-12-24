@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { PlayLeftOut } from "@permitzip/bim-kernel";
 import { GUEST_OUT, type GuestOut, type HubConnection } from "@permitzip/bim-sync";
 import { z } from "zod";
 import { digestSha512, randomToken } from "./secrets";
@@ -30,8 +29,8 @@ const joining = z.strictObject({ key: walkKey, name: guestName });
 const asking = z.strictObject({ startViewId: z.string().min(1).max(200).nullish() });
 
 /** Hosts whose model server has no guests simply have no links. */
-type GuestHub = WebModelHub & Required<Pick<WebModelHub, "openToGuests" | "closeToGuests" | "guestsKept" | "membersHere" | "putOut" | "inMeeting">>;
-const takesGuests = (hub: WebModelHub): hub is GuestHub => Boolean(hub.openToGuests && hub.closeToGuests && hub.guestsKept && hub.membersHere && hub.putOut && hub.inMeeting);
+type GuestHub = WebModelHub & Required<Pick<WebModelHub, "openToGuests" | "leftOutForGuests" | "closeToGuests" | "guestsKept" | "membersHere" | "putOut" | "inMeeting">>;
+const takesGuests = (hub: WebModelHub): hub is GuestHub => Boolean(hub.openToGuests && hub.leftOutForGuests && hub.closeToGuests && hub.guestsKept && hub.membersHere && hub.putOut && hub.inMeeting);
 
 interface Guest {
   /** Made up here. It says nothing about them and is in no other list. */
@@ -54,8 +53,8 @@ interface Link {
   timer?: NodeJS.Timeout;
   /** By the digest of the only thing that proves it is them. */
   readonly guests: Map<string, Guest>;
-  /** What stays out of the building they get, once it is made. */
-  leftOut: Promise<PlayLeftOut>;
+  /** The building they get is made. */
+  ready: Promise<void>;
 }
 
 export interface Admission {
@@ -122,7 +121,7 @@ export class GuestLinks {
     let link = this.links.get(model);
     if (!link) {
       if (this.links.size >= MAX_LINKS) return { status: 503, error: "Too many guest links are open on this server. Try again later." };
-      link = { base, model, owner, hub, key: null, expires: 0, guests: new Map(), leftOut: Promise.resolve({ kinds: {}, fileParts: 0, pictures: 0, sounds: 0 }) };
+      link = { base, model, owner, hub, key: null, expires: 0, guests: new Map(), ready: Promise.resolve() };
       this.links.set(model, link);
       this.watch();
     }
@@ -130,7 +129,7 @@ export class GuestLinks {
     if (!open.key) {
       open.key = randomToken();
       open.expires = 0;
-      open.leftOut = hub.openToGuests({
+      open.ready = hub.openToGuests({
         startViewId: asked.data.startViewId ?? null,
         removed: (connectionId) => this.removed(open, connectionId),
         closed: () => this.end(open, "ended"),
@@ -138,13 +137,14 @@ export class GuestLinks {
       });
     }
     if (open.expires === 0 || hub.membersHere()) this.keep(open);
-    try { await open.leftOut; }
+    try { await open.ready; }
     catch (err) {
+      if (this.links.get(model) !== open) return gone;
       this.end(open, "ended");
       throw err;
     }
-    if (!await this.owned(open)) return gone;
-    return { active: await this.told(open, true) };
+    const active = await this.owned(open) && await this.told(open, true);
+    return active ? { active } : gone;
   }
 
   /** Two hours from now, for the same link and everyone on it. */
@@ -161,11 +161,19 @@ export class GuestLinks {
     if (link?.owner !== owner || !await this.owned(link)) return gone;
     if (!link.hub.membersHere()) return { status: 409, error: "Open the model first, so someone is there with your guests." };
     this.keep(link);
-    return { active: await this.told(link, false) };
+    const active = await this.told(link, false);
+    return active ? { active } : gone;
   }
 
+  /** Null once the link is over, which can be while this waits for the building. */
   private async told(link: Link, withKey: boolean) {
-    return { expires: link.expires, open: link.key !== null, guests: link.guests.size, leftOut: await link.leftOut, ...(withKey && link.key ? { key: link.key } : {}) };
+    const over = () => this.links.get(link.model) !== link;
+    const leftOut = await link.hub.leftOutForGuests().catch((err: unknown) => {
+      if (over()) return null;
+      throw err;
+    });
+    if (!leftOut || over()) return null;
+    return { expires: link.expires, open: link.key !== null, guests: link.guests.size, leftOut, ...(withKey && link.key ? { key: link.key } : {}) };
   }
 
   async status(model: string, owner: string) {

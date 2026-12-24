@@ -29,6 +29,9 @@ export interface PlayCopiesPort {
   replaced(): void;
 }
 
+/** The link closed before the copy was ready. Not a fault: whoever waited for it is out too. */
+export class GuestsClosed extends Error {}
+
 const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const message = (sent: GuestServerMessage): string => JSON.stringify(sent);
 
@@ -42,8 +45,9 @@ function base64(bytes: Uint8Array): string {
  * Its JSON, compressed as it is written, so a big building is never one long
  * text in memory. An edit can land while this runs. What it changed is sent
  * after the copy too, so it doesn't matter which of the two versions is in it.
+ * Stops where it is once nobody wants it.
  */
-async function gzipped(copy: PlayCopy): Promise<Uint8Array> {
+async function gzipped(copy: PlayCopy, wanted: () => boolean): Promise<Uint8Array> {
   const zip = new CompressionStream("gzip");
   const out = new Response(zip.readable).arrayBuffer();
   const writer = zip.writable.getWriter();
@@ -59,6 +63,11 @@ async function gzipped(copy: PlayCopy): Promise<Uint8Array> {
     await writer.write(encoder.encode(text));
     text = "";
     await turn();
+    if (!wanted()) {
+      out.catch(() => undefined);
+      await writer.abort();
+      throw new Error("the guests' copy was replaced while it was being packed");
+    }
     since = performance.now();
   }
   await writer.write(encoder.encode(`${text}}}}`));
@@ -66,8 +75,8 @@ async function gzipped(copy: PlayCopy): Promise<Uint8Array> {
   return new Uint8Array(await out);
 }
 
-async function piecesOf(copy: PlayCopy): Promise<readonly string[]> {
-  const bytes = await gzipped(copy);
+async function piecesOf(copy: PlayCopy, wanted: () => boolean): Promise<readonly string[]> {
+  const bytes = await gzipped(copy, wanted);
   const count = Math.ceil(bytes.length / PIECE_BYTES);
   return Array.from({ length: count }, (_, index) =>
     message({ type: "play_copy", revision: copy.model.revision, index, count, data: base64(bytes.subarray(index * PIECE_BYTES, (index + 1) * PIECE_BYTES)) }));
@@ -79,6 +88,7 @@ async function piecesOf(copy: PlayCopy): Promise<readonly string[]> {
  * it is kept while nobody may come in.
  */
 export class PlayCopies {
+  private opened = false;
   private copy: PlayCopy | null = null;
   private making: Promise<PlayCopy> | null = null;
   private packed: Packed | null = null;
@@ -91,16 +101,24 @@ export class PlayCopies {
 
   constructor(private readonly port: PlayCopiesPort) {}
 
-  /** Guests may come in, and start in this view (or the one the model has for them). Says what stays out of their copy. */
-  async open(startViewId: string | null): Promise<PlayLeftOut> {
+  /** Guests may come in, and start in this view (or the one the model has for them). Done once their copy is made. */
+  async open(startViewId: string | null): Promise<void> {
+    this.opened = true;
     if (startViewId !== this.view) {
       this.view = startViewId;
       this.restart();
     }
+    await this.made();
+  }
+
+  /** What stays out of their copy as it is now, edits included. */
+  async leftOut(): Promise<PlayLeftOut> {
     return (await this.made()).leftOut;
   }
 
+  /** Nobody may come in. What was under way ends unfinished, and whoever waits for it gets `GuestsClosed`. */
   close(): void {
+    this.opened = false;
     this.view = null;
     this.forget();
   }
@@ -126,13 +144,14 @@ export class PlayCopies {
   async current(): Promise<{ readonly pieces: readonly string[]; readonly since: readonly string[] }> {
     for (;;) {
       const copy = await this.made();
-      const packed = (this.packed ??= { pieces: piecesOf(copy), since: [] });
+      const packed: Packed = (this.packed ??= { pieces: piecesOf(copy, () => this.packed === packed), since: [] });
       const pieces = await packed.pieces.catch((err: unknown) => {
-        if (this.packed === packed) this.packed = null;
+        if (this.packed !== packed) return null;
+        this.packed = null;
         throw err;
       });
-      // Too much changed while it was being packed.
-      if (this.packed === packed) return { pieces, since: packed.since };
+      // Otherwise too much changed while it was being packed, or the link closed.
+      if (pieces && this.packed === packed) return { pieces, since: packed.since };
     }
   }
 
@@ -144,6 +163,7 @@ export class PlayCopies {
   }
 
   private made(): Promise<PlayCopy> {
+    if (!this.opened) return Promise.reject(new GuestsClosed());
     if (this.copy) return Promise.resolve(this.copy);
     return (this.making ??= this.make());
   }
@@ -153,16 +173,18 @@ export class PlayCopies {
     try {
       // Edits from here on are followed once it is made, whether or not this read has them already.
       this.touched.clear();
-      const making = makePlayCopy(await this.port.head(), this.view);
+      const head = await this.port.head();
+      if (round !== this.round) return await this.made();
+      const making = makePlayCopy(head, this.view);
       let since = performance.now();
       for (let step = making.next(); ; step = making.next()) {
         if (step.done) {
-          if (round !== this.round) return await this.made();
           this.copy = step.value;
           return step.value;
         }
         if (performance.now() - since < TURN_MS) continue;
         await turn();
+        if (round !== this.round) return await this.made();
         since = performance.now();
       }
     } finally {

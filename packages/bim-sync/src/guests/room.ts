@@ -1,10 +1,10 @@
-import { sentOf, type Actor, type Decided, type PlayLeftOut } from "@permitzip/bim-kernel";
+import { sentOf, type Actor, type Decided } from "@permitzip/bim-kernel";
 import { Budget } from "../budget";
 import type { ConnectionPrincipal, HubConnection } from "../hub";
 import type { MeetingAct, MeetingEvent, MeetingPerson, MeetingServerMessage } from "../meetings/protocol";
 import type { Presence, ServerMessage } from "../protocol";
 import type { Protocol } from "../protocol-version";
-import { PlayCopies, type PlayCopiesPort } from "./play-copies";
+import { GuestsClosed, PlayCopies, type PlayCopiesPort } from "./play-copies";
 import { GUEST_NOT_UNDERSTOOD, GUEST_OUT, GUEST_UNAVAILABLE, nameForGuests, readGuestMessage, walkOnly, type GuestOut, type GuestServerMessage } from "./protocol";
 
 /** What guests share with everyone else on the model: the walk and the meeting. Nothing else of the hub is within reach here. */
@@ -145,10 +145,6 @@ export class GuestRoom {
     this.guests.delete(id);
   }
 
-  async open(startViewId: string | null): Promise<PlayLeftOut> {
-    return this.copies.open(startViewId);
-  }
-
   async handle(conn: HubConnection, raw: string): Promise<void> {
     const guest = this.guests.get(conn.id);
     if (!guest) return;
@@ -193,6 +189,7 @@ export class GuestRoom {
       for (const text of since) this.write(guest, text);
       guest.ready = true;
     } catch (err) {
+      if (err instanceof GuestsClosed) return;
       console.error("[bim-sync] couldn't make the guests' copy of the building", { err });
       guest.againAt = Date.now() + TRY_AGAIN_MS;
       this.tell(guest, { type: "unavailable", message: GUEST_UNAVAILABLE });
