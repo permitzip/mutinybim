@@ -15,7 +15,6 @@
     "maxTotalOpenPrs": 5,
     "extended": {
       "logins": [
-        "5hyycjb77y",
         "Ah-chill",
         "AyushSki",
         "Binoybalanpz",
@@ -23,7 +22,6 @@
         "herinreynold",
         "keneek",
         "Pnbpz",
-        "sc-frederick",
         "vibhanshu-mishra",
         "VonHoltenCodes",
         "vsmidhun"
@@ -33,7 +31,7 @@
       "maxTotalOpenPrs": 20
     },
     "mutinymaxx": {
-      "logins": ["ReverseZoom2151"],
+      "logins": ["5hyycjb77y", "ReverseZoom2151", "sc-frederick"],
       "maxReadyOpenPrs": 50,
       "maxDraftOpenPrs": 50,
       "maxTotalOpenPrs": 50

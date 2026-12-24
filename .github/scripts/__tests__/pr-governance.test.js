@@ -16,8 +16,10 @@ describe("pr-governance config and rules", () => {
     expect(config.limits.maxDraftOpenPrs).toBe(3);
     expect(config.limits.maxTotalOpenPrs).toBe(5);
     expect(config.limits.extended.logins).not.toContain("ReverseZoom2151");
+    expect(config.limits.extended.logins).not.toContain("5hyycjb77y");
+    expect(config.limits.extended.logins).not.toContain("sc-frederick");
     expect(config.limits.mutinymaxx).toEqual({
-      logins: ["ReverseZoom2151"],
+      logins: ["5hyycjb77y", "ReverseZoom2151", "sc-frederick"],
       maxReadyOpenPrs: 50,
       maxDraftOpenPrs: 50,
       maxTotalOpenPrs: 50,
@@ -285,6 +287,7 @@ describe("pr-governance config and rules", () => {
       const legacy = gov.validateConfig({ ...config, limits: defaults });
       expect(queue("ReverseZoom2151", 3, 0, false, legacy).overLimit).toBe(true);
       expect(queue("5hyycjb77y", 3, 0, false, legacy).overLimit).toBe(true);
+      expect(queue("Ah-chill", 3, 0, false, legacy).overLimit).toBe(true);
       for (const invalid of [
         { logins: [""] },
         { maxReadyOpenPrs: 0 },
