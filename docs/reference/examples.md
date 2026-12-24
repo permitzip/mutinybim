@@ -5053,30 +5053,38 @@ export default defineScript({
 });
 ```
 
-## Check diffusers against modeled ceilings
+## Check diffusers and sensors against modeled ceilings
 
-Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage.
+Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage. Then checks two ceiling occupancy sensors: each is on its own ceiling, so neither is found. Also reports how many lights and electrical devices were not checked because their types don't say what they mount on.
 
 Run it: `npm run example -- native-ceiling-hosts --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/native-ceiling-hosts.ts`](../../packages/bim-script/examples/native-ceiling-hosts.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-/** Compare the four supply diffusers on Showcase M-101 with the ceilings on A-104. */
+/** Compare Showcase diffusers (M-101) and ceiling sensors (M-101's studio, M-701) with the ceilings on A-104. */
 import { checks, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "report", reads: { all: true }, parameters: {},
   run(ctx) {
-    const ids = ["sd-1", "sd-2", "sd-3", "sd-4"];
-    if (!ctx.model.find("clg-l1-studio") || !ids.every(id => ctx.model.find(id))) {
-      ctx.report("Open Showcase", "Use the Level 1 diffusers on M-101 and the ceiling plan on A-104.");
+    const diffusers = ["sd-1", "sd-2", "sd-3", "sd-4"];
+    const sensors = ["os-b1", "m701-os-1"];
+    if (!ctx.model.find("clg-l1-studio") || ![...diffusers, ...sensors].every(id => ctx.model.find(id))) {
+      ctx.report("Open Showcase", "Use the Level 1 diffusers on M-101, the sensors in the studio and on M-701, and the ceiling plan on A-104.");
       return;
     }
-    // The studio cloud covers the first two diffusers. A room height alone cannot host the other two.
-    const report = checks.clashReport(ctx, {
+    const hosts = (ids: readonly string[]) => checks.clashReport(ctx, {
       onlyRules: ["no-host"], scope: "all", ids, involving: true, includeLinked: false, detail: "full",
     });
-    ctx.report("M-101 diffusers without a modeled ceiling", report);
+    // The studio cloud covers the first two diffusers. A room height alone cannot host the other two.
+    ctx.report("M-101 diffusers without a modeled ceiling", hosts(diffusers));
+    // Their type's hosting is "ceiling". The studio's sensor is on one; OS-71 on M-701 is on its toilet room's. So neither is found.
+    ctx.report("Ceiling sensors without a ceiling", hosts(sensors));
+    // A light or device whose type has no hosting isn't guessed at, only counted.
+    const all = checks.clashReport(ctx, { onlyRules: ["no-host"], detail: "summary" });
+    // On a model with no ceilings the rule can't run at all. Its 0 findings then aren't a pass, and not_run says why.
+    ctx.report("Couldn't run", all.not_run ?? []);
+    ctx.report("Not checked", all.not_checked?.map(({ count, message }) => ({ count, message })) ?? []);
   },
 });
 ```
@@ -10770,6 +10778,68 @@ export default defineScript({
     ctx.report("Missing convention", cost.repeatingAssembly(ctx, face, { ...pattern, pitch: units.mm(100) }));
     ctx.label("Compare stock quantities for one synthetic slatted soffit");
     ctx.note({ publicNote: "One full-length stock piece per slat. The two pitches are alternatives for the same face." });
+  },
+});
+```
+
+## Census specification references
+
+Checks a synthetic spec_sheet citing 08 71 00, 087100 and 09 91 00 against complete, partial and stale tables of contents. Preserves original anchors and reports absence as not_assessed whenever coverage is partial or stale.
+
+Run it: `npm run example -- spec-reference-census`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/spec-reference-census.ts`](../../packages/bim-script/examples/spec-reference-census.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- spec-reference-census
+import { defineScript, documents, type SpecSheetTableSpec, type SpecTableOfContents } from "@permitzip/bim-script";
+
+const spec: SpecSheetTableSpec = {
+  kind: "spec_sheet",
+  title: "Synthetic Handoff Specification Extract",
+  columns: 2,
+  widthMm: 420,
+  sections: [
+    {
+      code: "08 71 00",
+      heading: "Door Hardware",
+      paragraphs: [
+        "Coordinate keying and closers with Section 087100 and submit paint sample schedule per 09 91 00.",
+      ],
+    },
+  ],
+};
+
+const specSource = {
+  id: "synth-spec-extract",
+  revision: "R2",
+  digest: "sha512:" + "c".repeat(128),
+};
+
+const completeToc: SpecTableOfContents = {
+  id: "synth-toc",
+  revision: "R2",
+  digest: "sha512:" + "a".repeat(128),
+  coverage: "complete",
+  coverageNote: "Complete synthetic table of contents manifest.",
+  entries: [{ code: "08 71 00", title: "Door Hardware", anchor: "toc:p1:r1" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Complete fresh TOC", documents.censusSpecReferences(spec, completeToc, specSource));
+    ctx.report("Partial TOC", documents.censusSpecReferences(spec, {
+      ...completeToc,
+      coverage: "partial",
+      coverageNote: "Division 09 pages omitted from export.",
+    }, specSource));
+    ctx.report("Stale TOC", documents.censusSpecReferences(spec, {
+      ...completeToc,
+      revision: "R1",
+      expectedRevision: "R2",
+    }, specSource));
   },
 });
 ```

@@ -2626,6 +2626,52 @@ export interface ComponentRatingReview {
     readonly coverage: readonly (ComponentResultEvidence & { readonly match: "inside" | "outside"; readonly sample: ComponentSample })[];
   }[];
 }
+export type SpecReferenceCoverage = "complete" | "partial" | "stale";
+export type SpecReferenceStatus = "found" | "missing" | "not_assessed";
+export type SpecCensusOverallStatus = "complete" | "missing_sections" | "not_assessed";
+export interface SpecSheetSection {
+  readonly code?: string; readonly heading: string; readonly paragraphs: readonly string[];
+}
+export interface SpecSheetTableSpec {
+  readonly kind: "spec_sheet"; readonly title: string; readonly columns: 2 | 3 | 4;
+  readonly columnGapMm?: number; readonly maxHeightMm?: number; readonly widthMm?: number;
+  readonly sections: readonly SpecSheetSection[]; readonly graphics?: SheetTableGraphics;
+}
+export interface SpecSourceMeta { readonly id: string; readonly revision: string; readonly digest?: string }
+export interface SpecTocEntry { readonly code: string; readonly title: string; readonly anchor?: string }
+export interface SpecTableOfContents {
+  readonly id: string; readonly revision: string; readonly digest?: string;
+  readonly coverage: SpecReferenceCoverage; readonly coverageNote?: string;
+  readonly expectedRevision?: string; readonly expectedDigest?: string;
+  readonly entries: readonly SpecTocEntry[];
+}
+export interface SpecCitationOccurrence {
+  readonly raw: string; readonly normalizedCode: string; readonly anchor: string;
+  readonly source: "section_code" | "heading" | "paragraph"; readonly sectionIndex: number; readonly paragraphIndex?: number;
+}
+export interface SpecTocOccurrence {
+  readonly raw: string; readonly normalizedCode: string; readonly title: string; readonly anchor: string;
+}
+export interface SpecCensusRow {
+  readonly normalizedCode: string; readonly status: SpecReferenceStatus; readonly rawCodes: readonly string[];
+  readonly citations: readonly SpecCitationOccurrence[]; readonly matchedTocEntries: readonly SpecTocOccurrence[];
+  readonly duplicateVariants: boolean; readonly duplicateTocEntries: boolean; readonly reason: string;
+}
+export interface SpecReferenceCensusReport {
+  readonly status: SpecCensusOverallStatus;
+  readonly spec: { readonly title: string; readonly source: SpecSourceMeta | null; readonly sectionCount: number };
+  readonly reference: {
+    readonly id: string; readonly revision: string; readonly digest: string | null;
+    readonly declaredCoverage: SpecReferenceCoverage; readonly effectiveCoverage: SpecReferenceCoverage;
+    readonly staleReason: string | null; readonly coverageNote: string | null; readonly entryCount: number;
+  };
+  readonly summary: {
+    readonly uniqueCitedCount: number; readonly totalCitationOccurrences: number;
+    readonly foundCount: number; readonly missingCount: number; readonly notAssessedCount: number;
+    readonly duplicateVariantCount: number; readonly duplicateTocCount: number;
+  };
+  readonly rows: readonly SpecCensusRow[]; readonly reasons: readonly string[];
+}
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface ZoneCeilingAssemblySpec { readonly zoneId: string; readonly expected?: { readonly modelId: string; readonly revision: number } }
 export interface ZoneAssemblySource { readonly id: string; readonly version: number; readonly kind: string }
@@ -4726,7 +4772,7 @@ export interface ClashCheckSpec {
   readonly structureClearance?: Measure;
   readonly maxFindings?: number;
   readonly skipRules?: readonly string[];
-  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. Use ["parallel-supply-flow"] to check shared supply headers or ["no-host"] for ceiling air terminals. */
+  /** Run these rules and no others (ids from checks.rules). With no ruleset given, every rule set is searched. Use ["parallel-supply-flow"] to check shared supply headers or ["no-host"] for air terminals and devices made for a ceiling. */
   readonly onlyRules?: readonly string[];
   /** Parameters for this check only, by rule id (checks.rules lists them), e.g. { "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }. Unknown rules, parameters or bad values are refused. */
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
@@ -4829,6 +4875,8 @@ export interface ClashReport {
   /** With ids: "near" (default) or "involving", how many were given, and ids the model doesn't have. */
   readonly ids?: { readonly match: "near" | "involving"; readonly given: number; readonly notFound?: readonly string[] };
   readonly turned_off?: readonly { readonly rule: string; readonly title: string; readonly setBy: "firm" | "project"; readonly note?: string }[];
+  /** Rules named in onlyRules that did not run, with why (nothing for them in this model, or types leaves them out), so a 0 there is not a pass. */
+  readonly not_run?: readonly { readonly rule: string; readonly title: string; readonly reason: string }[];
   /** Check types that could not run on part of the scope (walls with no named junction), so a 0 there is not a pass. */
   readonly not_checked?: readonly { readonly type: string; readonly count: number; readonly message: string; readonly elementIds: readonly string[] }[];
   readonly findings?: readonly (CompactClashFinding | Finding)[];
