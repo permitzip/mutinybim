@@ -13334,6 +13334,42 @@ export default defineScript({
 });
 ```
 
+## Power lines to switched lights
+
+On Showcase E-102, show or hide duplicate circuit lines to switched lights. Keep switch legs, switch-to-switch feeds and lighting home runs. Fixture loads stay on the same circuit.
+
+Run it: `npm run example -- switched-lighting --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/switched-lighting.ts`](../../packages/bim-script/examples/switched-lighting.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- switched-lighting --showcase
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["view"] },
+  parameters: {
+    showCircuits: { type: "boolean", label: "Branch power lines", default: true },
+    showSwitchedFixturePower: { type: "boolean", label: "Power lines to switched lights", default: true },
+  },
+  run(ctx, { showCircuits, showSwitchedFixturePower }) {
+    const plan = "view-elec-ctrl";
+    if (!ctx.model.find(plan)) {
+      ctx.report("No edits", "Open Showcase to try the lighting controls on E-102.");
+      return;
+    }
+    // Home runs stay visible even if you hide all branch lines.
+    const label = !showCircuits ? "Show home runs and switch legs only"
+      : showSwitchedFixturePower ? "Show power lines to switched lights" : "Show only switch legs at switched lights";
+    ctx.note({ publicNote: label });
+    documents.setCircuitGraphics(ctx, plan, {
+      showCircuits, homeRuns: true, switchLegs: true, showSwitchedFixturePower,
+    });
+    ctx.label(label);
+  },
+});
+```
+
 ## Check lighting control symbols
 
 Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.
@@ -22007,6 +22043,59 @@ export default defineScript({
 });
 ```
 
+## Hide a level in one elevation
+
+Two elevations of one wall. The first draws every level; the second hides the joist bearing level with documents.setView and hideElements, so its line and head are gone from that view alone.
+
+Run it: `npm run example -- hide-levels`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hide-levels.ts`](../../packages/bim-script/examples/hide-levels.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Hide a level in one elevation.
+ *
+ * Every section and elevation draws each level in its crop as a line with a
+ * head. `documents.setView(ctx, view, { hideElements: [levelId] })` leaves a
+ * level's line and head out of that view alone; the level stays in the model
+ * and in every other view, and `hideElements: []` brings it back.
+ *
+ * Run it: `npm run example -- hide-levels`. On Showcase, sheet M-208
+ * shows the same.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft, in: inch, mm } = units;
+/** Far from anything else in the model. */
+const at = (x: number, y: number) => ({ x: ft(-600 + x), y: ft(-300 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "Two elevations of one wall: every level in the first, the joist bearing level hidden in the second." },
+  run(ctx) {
+    const floor = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const bearing = building.level(ctx, { name: "Joist Bearing", elevation: ft(9), buildingStory: false });
+    building.level(ctx, { name: "Top of Wall", elevation: ft(13), buildingStory: false });
+    building.wall(ctx, { level: floor, from: at(0, 0), to: at(20, 0), height: ft(13), thickness: inch(8) });
+
+    const look = {
+      from: at(-2, -6), to: at(22, -6), direction: 1, depth: ft(12), scale: 48,
+      crop: { from: { x: ft(0), y: ft(-1) }, to: { x: ft(34), y: ft(15) } },
+    } as const;
+    const all = documents.elevationView(ctx, { ...look, name: "Wall elevation, every level" });
+    const fewer = documents.elevationView(ctx, { ...look, name: "Wall elevation, bearing level hidden" });
+    documents.setView(ctx, fewer, { hideElements: [bearing] });
+
+    const sheet = documents.sheet(ctx, { number: "A-952", name: "Levels in elevations" });
+    documents.place(ctx, sheet, all, { x: mm(280), y: mm(300) });
+    documents.place(ctx, sheet, fewer, { x: mm(600), y: mm(300) });
+    ctx.report("Hidden in the second elevation", documents.viewSettings(ctx, fewer).hiddenElementIds);
+    ctx.label("Hide a level in one elevation");
+  },
+});
+```
+
 ## A duct out through the low end of a sloped ceiling
 
 An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.
@@ -26449,6 +26538,124 @@ export default defineScript({
 });
 ```
 
+## How a two-stage rooftop unit runs, with what is missing and what disagrees
+
+A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.
+
+Run it: `npm run example -- unit-operating-model`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/unit-operating-model.ts`](../../packages/bim-script/examples/unit-operating-model.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How a two-stage rooftop unit runs, read from its data and its sequence.
+ *
+ * A packaged unit has a handful of modes (fan only, each cooling stage,
+ * subcooling, hot gas reheat, each heating stage) and a few settings that move
+ * it between them. This script builds one, then asks for both with
+ * `thermal.unitOperatingModel`. The EnergyPlus export reads the same answer.
+ *
+ * Demonstrates:
+ * - each mode with its supply airflow, outdoor airflow and capacity;
+ * - each setting with its source: the unit, its sequence, the run, or a stated
+ *   assumption;
+ * - `gaps`: the compressor's minimum off time is left out on purpose, so it is
+ *   named with the way to set it, and never guessed;
+ * - `conflicts`: the unit dries at 55% RH and its sequence at 60%, on purpose;
+ * - both put right with `controls.addPoints` and `controls.setPoint`;
+ * - sheet BA-107, which prints the modes and settings live.
+ *
+ * Every number is made up for the example. Needs licensed review.
+ *
+ * Run it: `npm run example -- unit-operating-model`.
+ */
+import { building, controls, defineScript, documents, equipment, parts, sequence, thermal, units, type ScriptContext, type UnitOperatingModel } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+
+/** Made-up gross capacity that falls as it gets hotter outdoors and rises with the entering wet bulb. */
+function capacityRows(cfm: number, btuh: number, reheatShare = 0) {
+  const row = (airflowCfm: number, ewbF: number, edbF: number, odbF: number) => {
+    const total = Math.round(btuh * (1 + 0.012 * (ewbF - 67)) * (1 - 0.006 * (odbF - 95)) * (1 + (0.1 * (airflowCfm - cfm)) / cfm));
+    const cooling = Math.min(total, Math.round(total * (0.72 + 0.03 * (edbF - 80) - 0.035 * (ewbF - 67))));
+    // Reheat puts part of the capacity back into the air as heat.
+    return { airflowCfm, ewbF, edbF, odbF, totalBtuh: total, sensibleBtuh: Math.round(cooling - reheatShare * total) };
+  };
+  return [0.85, 1, 1.15].flatMap((f) => [62, 67, 72].flatMap((ewb) => [75, 80, 85].flatMap((edb) => [85, 95, 105].map((odb) => row(Math.round(cfm * f), ewb, edb, odb)))));
+}
+
+function rooftopUnit(ctx: ScriptContext): string {
+  const path = parts.unitAirPath({ fan: "draw_through", economizer: true, economizerHighLimitF: 68, reheat: "hot_gas", heat: "electric", coolingStages: 2 });
+  const unit = parts.part("Rooftop unit", {
+    type: "Two-stage with reheat (synthetic)",
+    category: "mechanical_equipment",
+    // The product data says this heater has one stage. Without it, the model lists the heating stages as missing.
+    assembly: { ...path, sections: path.sections.map((s) => (s.role === "heating_coil" ? { ...s, params: { ...s.params, stages: 1 } } : s)) },
+  });
+  unit.box({ length: inch(90), width: inch(54), height: inch(42) });
+  unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
+  unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, seer2: 14 });
+  unit.coolingCapacityTables({
+    basis: "gross",
+    source: "Synthetic table SYN-EXAMPLE, not a manufacturer's data",
+    stages: [[1300, 38_000], [1900, 60_000]].map(([cfm = 0, btuh = 0]) => ({
+      airflowCfm: cfm, rows: capacityRows(cfm, btuh), subcooling: { rows: capacityRows(cfm, btuh, 0.25) }, hotGasReheat: { rows: capacityRows(cfm, btuh, 0.65) },
+    })),
+  });
+  ctx.edit({ type: "save_part_types", label: "Two-stage rooftop unit", types: [{ typeId: "example.operating.rtu", definition: unit.build() }] });
+  return "example.operating.rtu";
+}
+
+/** The two tables on the sheet, as rows. */
+const modeRows = (m: UnitOperatingModel) =>
+  m.modes.map((mode) => ({
+    mode: mode.label,
+    supplyCfm: mode.supplyAirflow.value ? Math.round(units.in_(mode.supplyAirflow.value, "cfm")) : null,
+    from: mode.supplyAirflow.source ?? "missing",
+    outdoorCfm: mode.outdoorAirflow.value ? Math.round(units.in_(mode.outdoorAirflow.value, "cfm")) : null,
+    capacity: mode.capacity?.kind ?? "none",
+  }));
+const settingRows = (m: UnitOperatingModel) => m.controls.map((c) => ({ setting: c.label, value: c.text, source: c.source ?? "missing" }));
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Read a two-stage rooftop unit's operating modes and control settings, with what is missing and what disagrees." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Equipment platform", elevation: ft(0) });
+    const unit = equipment.place(ctx, { level, type: rooftopUnit(ctx), at: { x: ft(10), y: ft(10) }, mark: "RTU-E1", values: { dehumidification_setpoint_rh_pct: 55 } });
+
+    // Its sequence of operation. The compressor's minimum off time (coff) is left out on purpose.
+    controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
+    const { settings } = sequence.addStarter(ctx, unit, {
+      setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: "180", edly: "120", rhsp: "60", rhrel: "50" },
+    });
+
+    const before = thermal.unitOperatingModel(ctx, unit);
+    ctx.report("Modes", modeRows(before));
+    ctx.report("Settings", settingRows(before));
+    ctx.report("Missing", before.gaps.map((g) => g.message));
+    ctx.report("The unit and its sequence disagree", before.conflicts.map((c) => c.message));
+
+    // Set both right: the off time from the made-up submittal, and one humidity for the unit and its sequence.
+    if (!settings.coff || !settings.rhsp) throw new Error("The starter sequence has no compressor off time or humidity setpoint.");
+    controls.setPoint(ctx, settings.coff, { setpoint: "300" });
+    controls.setPoint(ctx, settings.rhsp, { setpoint: "55" });
+    const after = thermal.unitOperatingModel(ctx, unit);
+    ctx.report("After the two edits", { missing: after.gaps.map((g) => g.id), disagree: after.conflicts.length, minimumOff: after.controls.find((c) => c.id === "cooling.minimum_off")?.text });
+
+    // The live sheet. It prints this model, so nothing on it is typed.
+    const viewId = ctx.id("view");
+    ctx.edit({ type: "create_view", viewId, name: "RTU-E1 operating modes and settings", viewType: "detail", props: { discipline: "mechanical.automation", diagram: { kind: "mechanical.unit_operation", hints: { roots: [unit.id] } } } });
+    const sheet = documents.sheet(ctx, { number: "BA-107", name: "RTU-E1 OPERATING MODES AND SETTINGS", discipline: "mechanical.automation" });
+    documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
+    ctx.label(`RTU-E1: ${after.modes.length} modes and ${after.controls.length} settings on BA-107`);
+  },
+});
+```
+
 ## Path of travel from every seat of a full dining room
 
 A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination: needs licensed review.
@@ -26676,6 +26883,45 @@ export default defineScript({
       const unit = r.targets.find((t) => t.mark === "ST-RTU-1")!;
       return { viewpoint: r.viewpoint, verdict: unit.verdict, screen: unit.critical.occluderLabel, clearance: unit.clearanceText };
     }));
+  },
+});
+```
+
+## Typed roof with a courtyard opening
+
+Cuts a rectangular hole out of a sloping roof and changes its assembly from R1 to R2 while keeping the opening.
+
+Run it: `npm run example -- roof-opening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-opening.ts`](../../packages/bim-script/examples/roof-opening.ts).
+
+```ts
+/** Run locally with `npm run example -- roof-opening`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x + 80000), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Keep the courtyard open as the roof changes from assembly R1 to R2." });
+    const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
+    const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
+    const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
+    const roof = building.roof(ctx, {
+      id: "courtyard-roof", level, typeId: r1, slopeRise: 0.02, slopeDirectionDeg: 90,
+      points: [at(0, 0), at(10000, 0), at(10000, 8000), at(0, 8000)],
+      holes: [[at(4000, 3000), at(6000, 3000), at(6000, 5000), at(4000, 5000)]],
+    });
+    building.setType(ctx, roof, r2);
+    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof?.source;
+    const courtyard = covered(5000);
+    const deck = covered(2000);
+    ctx.report("Roof coverage", {
+      courtyardOpen: courtyard?.kind !== "element" || courtyard.id !== roof,
+      deckPresent: deck?.kind === "element" && deck.id === roof,
+    });
   },
 });
 ```
