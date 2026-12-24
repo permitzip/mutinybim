@@ -341,6 +341,17 @@ const PIPE_LOADS: Readonly<Record<string, { readonly set: string; readonly quant
  * names no primary quantity. Reading the primary quantity prevents a system like `domestic_hot_water_return` (whose
  * routing rules say `GPM` for loop sizing while load points sum `wsfu_hot` into `el.flow`) from exporting WSFU as GPM.
  */
+/**
+ * A pipe's or a pipe connector's number in the unit its system counts it in, as the property `PIPE_LOADS` names, with
+ * any conversion through bim-units (a gas load in MBH is written in watts). Null for a flow in gallons per minute (a
+ * `VolumetricFlowRate` instead) and for a system that says no unit.
+ */
+function pipeLoadProperty(unit: ServiceFlowUnit, value: number): { readonly set: string; readonly quantity: boolean; readonly prop: PropertyInput & { readonly kind: "number" } } | null {
+  const load = Object.hasOwn(PIPE_LOADS, unit) ? PIPE_LOADS[unit] : undefined;
+  if (!load) return null;
+  return { set: load.set, quantity: load.quantity, prop: { kind: "number", name: load.name, value: load.as ? fromSI(toSI(value, load.unit), load.as) : value, unit: load.as ?? load.unit } };
+}
+
 function pipeFlowUnitOf(systemKind: string | undefined, services: ServiceRegistry): ServiceFlowUnit {
   if (!systemKind) return "";
   const row = services.byId.get(systemKind);
@@ -417,7 +428,7 @@ interface PortFacts {
   readonly width?: number;
   readonly height?: number;
   readonly diameter?: number;
-  /** CFM at a duct port, GPM at a pipe port. */
+  /** CFM at a duct port, GPM at a pipe port (a pipe connector on a system that counts gallons per minute only). */
   readonly flow?: number;
   readonly voltage?: number;
   /** Electrical only: the breaker poles a load connector takes (1, 2 or 3). */
@@ -1665,8 +1676,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       if (el.domain === "pipe" && el.flow > 0) {
         const sk = system?.kind === "mep_system" ? system.systemKind : undefined;
         const unit = pipeFlowUnitOf(sk, services);
-        const load = Object.hasOwn(PIPE_LOADS, unit) ? PIPE_LOADS[unit] : undefined;
-        if (load) bag[load.quantity ? "quantity" : "set"](load.set, { kind: "number", name: load.name, value: load.as ? fromSI(toSI(el.flow, load.unit), load.as) : el.flow, unit: load.as ?? load.unit });
+        const load = pipeLoadProperty(unit, el.flow);
+        if (load) bag[load.quantity ? "quantity" : "set"](load.set, load.prop);
         else if (unit !== "GPM") {
           const rules = serviceRoutingRules(sk ?? "", services);
           warn(`${el.id}: it carries ${Math.round(el.flow * 100) / 100}, but its system (${rules.label}) doesn't say in what unit, so that number isn't in the file. To send it, put the pipe on a system whose kind counts its flow, then export again.`);
@@ -2449,8 +2460,17 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         const [dx, dy, dz] = mountPoint(el.mount, c.direction);
         const across = def?.widthAxis ? mountPoint(el.mount, def.widthAxis) : null;
         const placement = host.placement ? geo.placement(host.placement, geo.facing({ x, y, z }, { x: dx, y: dy, z: dz }, across ? { x: across[0], y: across[1], z: across[2] } : undefined)) : null;
-        const facts: PortFacts = c.shape === "rect" ? { width: c.width, height: c.height, flow: c.flow, voltage: c.voltage, poles: c.poles } : { diameter: c.diameter, flow: c.flow, voltage: c.voltage, poles: c.poles };
+        // A pipe connector's flow counts in its system's unit, as a pipe's on that system does (#1315): only gallons per
+        // minute is a flow rate. Fixture units and a gas load go on the port in the property a pipe carries them in.
+        const pipeUnit = c.domain === "pipe" && c.flow !== undefined && c.flow > 0 ? pipeFlowUnitOf(c.systemKind, services) : null;
+        const flow = pipeUnit === null || pipeUnit === "GPM" ? c.flow : undefined;
+        const facts: PortFacts = c.shape === "rect" ? { width: c.width, height: c.height, flow, voltage: c.voltage, poles: c.poles } : { diameter: c.diameter, flow, voltage: c.voltage, poles: c.poles };
         const port = writePort(el.id, c.id, c.label, def?.flowDirection, c.domain, c.systemKind, placement, facts);
+        if (port && pipeUnit !== null && pipeUnit !== "GPM" && c.flow !== undefined) {
+          const load = pipeLoadProperty(pipeUnit, c.flow);
+          if (load) sharePortSet(port, load.set, [load.prop]);
+          else warn(`${el.id}: its ${c.label} connector carries ${Math.round(c.flow * 100) / 100}, but its system (${serviceRoutingRules(c.systemKind, services).label}) doesn't say in what unit, so that number isn't in the file. To send it, put the connector on a system whose kind counts its flow, then export again.`);
+        }
         // Keep the standard single Voltage. Discrete nameplate ratings belong only to this port,
         // never the shared cable set reused by other connectors with the same voltage and poles.
         if (!port) continue;
