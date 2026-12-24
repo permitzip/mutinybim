@@ -11,6 +11,7 @@
  */
 import { asElementId, type Command, type LibraryEntry, type ModelState, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { CFM_TO_M3S } from "@permitzip/bim-pack-thermal";
 import { FT, K15Model } from "../../bim-kernel/__tests__/k15-fixtures";
 import { Drawing } from "../src/automation/drawing-paper";
 import { drawModes, drawTests } from "../src/automation/drawing-program";
@@ -19,6 +20,7 @@ import { starterPointsOf } from "../src/controls/starter";
 import { sequenceRules } from "../src/sequence/lint";
 import { drawControlStrip } from "../src/automation/drawing-strip";
 import { sequenceProgramOf } from "../src/sequence/program";
+import { SEQUENCE_VENTILATION_READER } from "../src/sequence/ventilation-settings";
 import { RECORD_SEQUENCE_TEST } from "../src/sequence/record-test";
 import { starterSequenceOf } from "../src/sequence/starter";
 import { CREATE_SEQUENCE_STEPS, STEP, stepRefKey } from "../src/sequence/steps";
@@ -299,6 +301,34 @@ describe("sequence of operation", () => {
     if (!point) throw new Error("Missing humidity setpoint");
     m.ok(set(point.id, { [POINT.setpoint]: "55" }));
     expect(findings(m.head).some(s => s.startsWith("sequence-energy-humidity:"))).toBe(false);
+  });
+
+  it("a setpoint with misplaced commas is a finding and nothing is worked out from it", () => {
+    const m = new Plant();
+    m.unit("u1", type("t-rh", [...(HEAT_PUMP_LIKE.definition.sections ?? [])], { supply_cfm: 1600, outdoor_cfm: 500, dehumidification_setpoint_rh_pct: 60 }), 0, "RTU-1");
+    m.starter("u1", { rhsp: "5,,5", rhrel: "50", co2sp: "1,,100", co2rel: "950", boost: "6,50" });
+    const why = "which isn't a number: commas only group thousands, as in 1,200.5";
+    const warnings = findings(m.head);
+    expect(warnings).toContainEqual(expect.stringContaining(`can't use Dehumidification setpoint: it is "5,,5", ${why}`));
+    expect(warnings).toContainEqual(expect.stringContaining(`can't use Outdoor airflow on CO2: it is "6,50", ${why}`));
+    // Read as 55 it would differ from the unit's 60 %, and that would be a false finding.
+    expect(warnings.some((w) => w.startsWith("sequence-energy-humidity:"))).toBe(false);
+    expect(program(m.head).balance!.notes.join(" ")).toContain(`Outdoor airflow on CO2 is "6,50", ${why}`);
+
+    const u1 = asElementId("u1");
+    expect(SEQUENCE_VENTILATION_READER.controls!(m.head.elements, u1)!.find((c) => c.id === "space.humidity_setpoint")).toMatchObject({ value: null, problem: `is "5,,5", ${why}` });
+    expect(SEQUENCE_VENTILATION_READER.read(m.head.elements, u1)).toMatchObject({
+      setpointPpm: null, releasePpm: 950, airflowM3PerS: null, blank: [], unreadable: [{ name: "CO2 setpoint", problem: `is "1,,100", ${why}` }, { name: "Outdoor airflow on CO2", problem: `is "6,50", ${why}` }],
+    });
+
+    m.ok(set("u1.outdoor.co2_airflow", { [POINT.setpoint]: "1,200" }));
+    m.ok(set("u1.space.co2_setpoint", { [POINT.setpoint]: "1,100" }));
+    m.ok(set("u1.space.humidity_setpoint", { [POINT.setpoint]: "55" }));
+    expect(findings(m.head).some((w) => w.includes("can't use"))).toBe(false);
+    expect(findings(m.head)).toContain("sequence-energy-humidity: RTU-1 dehumidifies at 55% RH in its sequence and at 60% RH in its EnergyPlus run");
+    const read = SEQUENCE_VENTILATION_READER.read(m.head.elements, u1)!;
+    expect(read).toMatchObject({ setpointPpm: 1100, blank: [], unreadable: [] });
+    expect(read.airflowM3PerS! / CFM_TO_M3S).toBeCloseTo(1200, 6);
   });
 
   it("alarms name a point the unit has, by id", () => {

@@ -14,7 +14,7 @@ import { MISSING } from "./text";
  * exactly what prints MISSING.
  *
  *   sequence-step-reference-gone   its unit, a section, a point or that point's device is gone
- *   sequence-step-no-value         a live value in its text has nothing to read
+ *   sequence-step-no-value         a live value in its text has nothing to read, or a setpoint that isn't a number
  *   sequence-alarm-no-value        an alarm on BA-103 has no limit or delay
  *   sequence-energy-humidity       the sequence and the unit's EnergyPlus run hold different humidity
  *   sequence-energy-economizer     the sequence and the unit's EnergyPlus run close free cooling at different limits
@@ -62,7 +62,7 @@ const conflictRule = (id: string, title: string, control: UnitControlId, hint: s
 
 export const sequenceRules: readonly RuleDef[] = [
   stepRule("sequence-step-reference-gone", "A sequence step whose unit, section, point or device is gone", "error", ["no_unit", "no_section", "no_point", "no_device"], "give the step another point with sequence.setStep, or delete it"),
-  stepRule("sequence-step-no-value", "A sequence step with a live value that is missing", "warning", ["no_value"], "set the point's setpoint with controls.setPoint, or the unit's airflow"),
+  stepRule("sequence-step-no-value", "A sequence step with a live value that is missing or can't be read", "warning", ["no_value"], "set the point's setpoint with controls.setPoint, or the unit's airflow"),
   unitRule("sequence-alarm-no-value", "An alarm with no limit or delay", (ctx, el, emit) => {
     for (const a of sequenceProgramOf(ctx.model.elements, el.id)?.alarms ?? []) {
       if (a.unresolved.length > 0 || a.trigger === MISSING) emit([a.pointId], `${el.mark || el.id} alarm on ${a.tag} prints "${a.trigger}"`, "give the point alarmLimits, or its delay a setpoint, with controls.setPoint");

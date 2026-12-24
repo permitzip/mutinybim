@@ -102,6 +102,8 @@ export interface SequenceVentilationSettings {
   readonly airflowM3PerS: number | null;
   /** Names of the settings that hold no number. */
   readonly blank: readonly string[];
+  /** Settings with text that can't be read as a number, with why: `is "5,,5", which isn't a number`. */
+  readonly unreadable?: readonly { readonly name: string; readonly problem: string }[];
   /** The records read. */
   readonly recordIds: readonly ElementId[];
 }
@@ -301,6 +303,7 @@ export function readVentilationControl(elements: Elements, unitId: ElementId, ro
     const base = flow(HVAC_RATING_PARAMS.outdoorAirCfm);
     const missing = [
       ...sequence.blank.map((b) => `the setting "${b}" has no number`),
+      ...(sequence.unreadable ?? []).map((u) => `the setting "${u.name}" ${u.problem}`),
       ...(sequence.place === null ? ["no CO2 sensor is placed for it"] : []),
       ...(base === undefined ? [`the unit states no outdoor airflow (${HVAC_RATING_PARAMS.outdoorAirCfm})`] : []),
     ];
