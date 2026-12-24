@@ -125,10 +125,15 @@ function isSurfaceKind(b: BodyRecord, ctx: RuleContext): boolean {
   return false;
 }
 
+/** A linked floor or deck, including the slabs a linked roof is made of. An IfcRoof's own body is not one. */
+function isLinkedDeck(b: BodyRecord): boolean {
+  return b.linkedKind === "slab" || (b.linkedKind === "roof" && /^IFCSLAB/i.test(b.linked?.ifcClass ?? ""));
+}
+
 /** Supports and finishes can meet a body by design. Review overlap beyond
  * tolerance without inventing a separation at a bearing or mounting face. */
 function linkedContact(el: BimElement, other: BodyRecord): boolean {
-  return other.linkedKind === "covering" || ((el.kind === "component" || el.kind === "slab") && other.linkedKind === "slab") ||
+  return other.linkedKind === "covering" || ((el.kind === "component" || el.kind === "slab") && isLinkedDeck(other)) ||
     (el.kind === "part" && (other.linkedKind === "roof" || other.linkedKind === "slab"));
 }
 
@@ -584,7 +589,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
   const far = Math.max(soft, structure, 1);
   const isPart = el.kind === "part";
   for (const other of ctx.obstaclesNear(checkDeck ? body.box : growAabb(body.box, far))) {
-    if (checkDeck && other.linkedKind !== "slab") continue;
+    if (checkDeck && !isLinkedDeck(other)) continue;
     if (other.key === body.key) continue;
     // Two elements whose heights are both assumed from different level names can't be compared in height.
     if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;

@@ -10,7 +10,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { linkedIfcKind, type LinkedSurfaceElement, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import { ifcOccurrenceKind, type IfcOccurrence, type LinkedSurfaceElement, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import type { LinkedPointSample } from "@permitzip/bim-script";
 import type { Column, Probe } from "./elevations";
@@ -49,11 +49,13 @@ export function fragmentReader(files: FragmentFiles): Read {
             timeout: 30000, killSignal: "SIGKILL", maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
           });
         // Keep the fragment worker independent of the full model runtime.
-        const raw = JSON.parse(stdout) as { elements: (Omit<LinkedSurfaceElement, "name" | "kind"> & { name?: string })[]; skipped: number; columns?: Column[] };
+        const raw = JSON.parse(stdout) as { elements: (Omit<LinkedSurfaceElement, "name" | "kind"> & IfcOccurrence & { name?: string })[]; skipped: number; columns?: Column[] };
         return {
           skipped: raw.skipped, ...(raw.columns ? { columns: raw.columns } : {}),
           // A file that names an occurrence keeps that name. The class stands in only where it gives none.
-          elements: raw.elements.map(el => ({ ...el, name: el.name || el.ifcClass, kind: linkedIfcKind(el.ifcClass) })),
+          elements: raw.elements.map(({ predefinedType, partOf, ...el }) => ({
+            ...el, name: el.name || el.ifcClass, kind: ifcOccurrenceKind({ ifcClass: el.ifcClass, predefinedType, partOf }),
+          })),
         };
       } finally { await rm(folder, { recursive: true, force: true }); }
     } finally { active--; }
