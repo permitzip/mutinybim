@@ -1,7 +1,7 @@
 import type { Mat4Tuple, Vec3Tuple } from "@permitzip/bim-geometry";
 import { paramValue, resolveDim, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
-import { partBodyPoses } from "./engine";
+import { partBodyPoses, partPieces, type PartPiece } from "./engine";
 import { gripAlong, gripFromShape, gripStill, type GripBox } from "./grip-shape";
 import type { PartGrip } from "./grips";
 import type { PartInteraction } from "./interactions";
@@ -55,8 +55,8 @@ export interface InteractionReach {
 export function interactionGrip(
   def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, interaction: PartInteraction, { at, turn = 1, eye, facing }: InteractionReach,
 ): InteractionGrip | null {
+  if (interaction.trigger === "climb") return stillGrip(def, values, interaction, partPieces(def, values), eye, facing ?? eye);
   const now = partBodyPoses(def, values);
-  if (interaction.trigger === "climb") return stillGrip(def, values, interaction, now, eye, facing ?? eye);
   const posed = (where: number) => new Map(partBodyPoses(def, { ...values, ...useValues(interaction, where) }).map((body) => [body.id, body.transform]));
   const next = useStep(interaction, at, turn);
   const stopped = interaction.level !== undefined && next === at;
@@ -89,7 +89,7 @@ export function interactionGrip(
 }
 
 function stillGrip(
-  def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, { body: only, grip }: PartInteraction, bodies: ReturnType<typeof partBodyPoses>, eye: Vec3Tuple, near: Vec3Tuple,
+  def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, { body: only, grip }: PartInteraction, bodies: readonly PartPiece[], eye: Vec3Tuple, near: Vec3Tuple,
 ): InteractionGrip | null {
   const at = grip && ([resolveDim(def, values, grip.at[0]), resolveDim(def, values, grip.at[1]), resolveDim(def, values, grip.at[2])] as const);
   let best: { readonly body: (typeof bodies)[number]; readonly piece: GripBox; readonly away: number } | null = null;

@@ -139,6 +139,14 @@ test("a part that says how it is held is held that way, anywhere it reaches", ()
   for (const [i, { at }] of left.entries()) for (const { at: other } of right.slice(Math.max(0, i - 1), i + 1)) expect(Math.abs(at.y - other.y)).toBeGreaterThan(0.1);
 });
 
+test("hands feel for the shape of a part whose own grip comes to nothing", () => {
+  const strands = Array.from({ length: 24 }, (_, i) => block(2, 0.02, 0.02, 0, 0.25 * (i + 1), -0.8));
+  for (const grips of goingUp([block(2, 6, 0.01, 0, 0, -0.83), ...strands], () => ({ hold: () => null }))) {
+    expect(grips.length).toBeGreaterThan(1);
+    for (const { at } of grips) expect((at.y - 0.01) / 0.25).toBeCloseTo(Math.round((at.y - 0.01) / 0.25), 1);
+  }
+});
+
 test("both hands go on a ledge while the body comes up over it", () => {
   const { walk, run } = climbing([block(4, 1.2, 3, 0, 0, -2.6)]);
   try {

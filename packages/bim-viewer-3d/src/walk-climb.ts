@@ -276,12 +276,15 @@ export function handhold(index: ColliderSpatialIndex, body: Climber, hold: Hold,
   /** For what can be held at any height: apart from the other hand. */
   const level = free(want) ? want : (low + high) / 2;
   if (hold.part?.hold) {
+    let held = false;
     for (const y of [want, (low + high) / 2, low + high - want]) {
       const found = hold.part.hold(beside(body, side * HAND_APART_M, hold.distance, y).clone());
+      held ||= found !== null;
       const at = found && heightOf(found);
       if (at !== null && at >= low - 0.005 && at <= high + 0.005 && (taken === null || Math.abs(at - taken) > STACKED_M)) return found;
     }
-    return null;
+    // With nothing of its own to hold after all, a hand feels for its shape.
+    if (held) return null;
   }
   const near = index.query(body.x, body.z, hold.distance + 0.5);
   for (const apart of hold.rungs ? HANDS_APART_M.slice(0, 1) : HANDS_APART_M) {
