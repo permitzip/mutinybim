@@ -4726,7 +4726,7 @@ export interface PartDriveSpec {
   readonly controls?: readonly { readonly name: string; readonly param: string; readonly perSecond: Length; readonly keys?: readonly [DriveKey, DriveKey] }[];
 }
 /** Letters a walk leaves free, by the key's place on the keyboard. */
-export type DriveKey = "R" | "F" | "T" | "G" | "U" | "J" | "I" | "K" | "O" | "L" | "Z" | "X" | "V" | "B" | "N" | "M";
+export type DriveKey = "R" | "F" | "T" | "G" | "U" | "J" | "I" | "K" | "O" | "L" | "Z" | "X" | "V" | "B" | "Y" | "N";
 /** Per missing input, how many results it blocks (most first); top is the one to ask for, null when nothing is missing. */
 export interface BlockingInputsReport { readonly results: number; readonly blocked: number; readonly ready: number; readonly inputs: readonly BlockingInput[]; readonly top: BlockingInput | null; readonly tiedWithTop: readonly string[]; readonly ask: string; }
 /** A part limit PartBuilder.headroom reports on. */
@@ -4800,6 +4800,16 @@ export interface UseChange {
   readonly sends?: string | null;
   /** It moves when something that sends this signal is used. */
   readonly hears?: string | null;
+}
+
+/** How a placed part goes along with something else that moves. null puts back what its type or its place says. */
+export interface RideChange {
+  /** What it moves with, in place of the thing it is put on. */
+  readonly on?: UseTarget | null;
+  /** The moving piece all of it goes with: "leaf", "leaf_2", "section_1" from the floor on a door, or a body's id on a part. */
+  readonly piece?: string | null;
+  /** True: it never goes along with anything. */
+  readonly stays?: boolean | null;
 }
 
 export interface UseStep {
@@ -6941,7 +6951,7 @@ export interface JustifiedValue { readonly value: number; readonly reason: strin
 /** Ez for cool and for warm supply air, 0.5 to 1.2. null clears one. */
 export interface AirDistributionSpec { readonly cooling?: JustifiedValue | null; readonly heating?: JustifiedValue | null }
 export interface VentilationRecirculationCheck {
-  readonly status: "not_applicable" | "within" | "over";
+  readonly status: "not_applicable" | "within" | "over" | "unknown";
   readonly groups: readonly { readonly maxSupplyFraction: number; readonly spaceIds: readonly string[]; readonly suppliedCfm: number; readonly requiredExhaustCfm: number; readonly exhaustCfm: number; readonly returnedCfm: number; readonly share: number; readonly within: boolean }[];
 }
 export type ConcentrationUnit = "ug/m3" | "ppm" | "ppb";

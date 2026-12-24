@@ -54,6 +54,8 @@ export interface SystemRoom {
   readonly space: Space;
   /** The part of the room's outdoor air counted for this unit: 1 unless other units bring it outdoor air too and each one's supply there is known. */
   readonly share: number;
+  /** This unit's part of all the supply air units bring the room, outdoor air or not. Null: not known. */
+  readonly supplyShare: number | null;
   /** The same while heating. It differs only when a unit there states an outdoor airflow of its own for heating. */
   readonly heatingShare: number;
 }
@@ -210,6 +212,34 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
     const outdoorCfm = outdoorIn(source, mode);
     return supplyCfm !== null && outdoorCfm !== null && supplyCfm > 0 && outdoorCfm >= supplyCfm;
   };
+  /** The other units that supply a room. */
+  const othersIn = (space: Space): readonly BimElement[] => {
+    const others = new Map<ElementId, BimElement>();
+    for (const z of zonesOfSpace(elements, space.id)) {
+      const other = z.servedBy && z.servedBy !== unitId && (z.purpose === "thermal" || z.purpose === "ventilation") ? elements[z.servedBy] : undefined;
+      if (other) others.set(other.id, other);
+    }
+    for (const at of new Set([space.id, ...leaves(space.id)])) {
+      for (const source of sourcesInRoom(elements, at) ?? []) if (source.id !== unitId) others.set(source.id, source);
+    }
+    return [...others.values()];
+  };
+  /** False only for a part whose ducts are all for other air, such as an exhaust fan that a zone names as its unit. */
+  const suppliesAir = (source: BimElement): boolean => {
+    const ducts = (source.kind === "part" ? definitionOf(elements, source) : null)?.connectors.filter((c) => c.domain === "duct") ?? [];
+    return ducts.length === 0 || ducts.some((c) => c.systemKind === "supply_air");
+  };
+  /** An outdoor air unit takes none of the room's air back, so supply airflow doesn't divide what leaves between it and one that does. */
+  const supplyShareOf = (space: Space): number | null => {
+    const others = othersIn(space).filter(suppliesAir);
+    if (!unit || others.length === 0) return 1;
+    const all = [unit, ...others];
+    if ((["cooling", "heating"] as const).some((mode) => new Set(all.map((source) => allOutdoorAir(source, mode))).size > 1)) return null;
+    const flows = all.map((source) => supplyTo(source, space).cfm);
+    const total = flows.reduce<number | null>((a, f) => (a === null || f === null ? null : a + f), 0);
+    const mine = flows[0] ?? null;
+    return mine === null || total === null ? null : mine / total;
+  };
   const own = supplyOutletsOf(elements, unitId);
   let countedWhole = false;
   let heatingCountedWhole: string | null = null;
@@ -248,17 +278,9 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
   const shareOf = (space: Space): RoomShare => {
     const known = shares.get(space.id);
     if (known) return known;
-    const others = new Map<ElementId, BimElement>();
-    for (const z of zonesOfSpace(elements, space.id)) {
-      const other = z.servedBy && z.servedBy !== unitId && (z.purpose === "thermal" || z.purpose === "ventilation") ? elements[z.servedBy] : undefined;
-      if (other) others.set(other.id, other);
-    }
-    for (const at of new Set([space.id, ...leaves(space.id)])) {
-      for (const source of sourcesInRoom(elements, at) ?? []) if (source.id !== unitId) others.set(source.id, source);
-    }
+    const sources = othersIn(space);
     let answer: RoomShare = { share: 1, heatingShare: 1, cfm: null, why: null, shared: false };
-    if (unit && others.size > 0) {
-      const sources = [...others.values()];
+    if (unit && sources.length > 0) {
       const sharing = sources.filter((o) => bringsOutdoorAir(o, "cooling"));
       const [room, mark, who] = [labelOf(space), markOf(unit), list(sharing.map(markOf))];
       const cooling = partOf(space, unit, sharing, "cooling");
@@ -279,7 +301,7 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
     shares.set(space.id, answer);
     return answer;
   };
-  const roomOf = (space: Space): SystemRoom => ({ space, share: shareOf(space).share, heatingShare: shareOf(space).heatingShare });
+  const roomOf = (space: Space): SystemRoom => ({ space, share: shareOf(space).share, heatingShare: shareOf(space).heatingShare, supplyShare: supplyShareOf(space) });
 
   const out: SystemZone[] = [];
   const lumped: string[] = [];

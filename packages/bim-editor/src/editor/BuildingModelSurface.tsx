@@ -85,6 +85,7 @@ import type { MergeApplyResult } from './merge/ProposeMergeDialog'
 import type { LineageRequest, MergePreview } from '@permitzip/bim-sync'
 
 const EditCatalogPart = dynamic(() => import('./parts-list/EditCatalogPart').then(m => m.EditCatalogPart), { ssr: false })
+const MeetPanel = dynamic(() => import('./meet/MeetPanel'), { ssr: false })
 const PartLibrary = dynamic(() => import('./parts-list/PartLibrary'), { ssr: false })
 const PartEditorWindow = dynamic(() => import('./part-editor/PartEditorWindow'), { ssr: false })
 const ModelSchedulePane = dynamic(() => import('./schedules/ModelSchedulePane').then((m) => m.ModelSchedulePane), { ssr: false })
@@ -275,6 +276,8 @@ import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
 import { typingInField } from './input/typing-in-field'
 import { WalkControls } from './WalkControls'
+import { MeetButton } from './meet/MeetButton'
+import { useMeet } from './meet/use-meet'
 import { NewVersionNotice, reloadWaitReason } from './page-build/NewVersionNotice'
 import { toolBlocker } from './tool-readiness'
 import { escapeLeavesField, leftFieldHint } from './escape-step'
@@ -1629,6 +1632,38 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [index, viewDisplayPrefs, requested, projectId, authorityModelId, userId],
   )
+
+  // A meeting puts people in Walk wherever they were: the 3D model first, then on their feet once it shows.
+  const [walkWanted, setWalkWanted] = useState<number | null>(null)
+  useEffect(() => {
+    if (walkWanted === null || !viewer || !model) return
+    if (!live3dOpen) return openItem({ kind: 'model', mode: '3d' })
+    setWalkWanted(null)
+    viewer.enterWalk(walkWanted)
+  }, [walkWanted, viewer, model, live3dOpen, openItem])
+  const joinOnOpen = searchParams.get('meet') === '1'
+  const meet = useMeet({
+    session: live,
+    branch: pageBranch,
+    online: socketLive && (onBranch?.branchId ?? null) === pageBranch && !problem,
+    denied: connection === 'denied',
+    walking: gameWalking,
+    goWalk: setWalkWanted,
+    ...(host.data.meetingRelay ? { relay: host.data.meetingRelay } : {}),
+    ...(host.data.meetingVoiceWorker ? { voiceWorker: host.data.meetingVoiceWorker } : {}),
+    joinOnOpen,
+    // Used once: a reload after leaving must not walk back in.
+    onJoined: useCallback(() => {
+      const rest = new URLSearchParams(searchParams.toString())
+      rest.delete('meet')
+      router.replace(`${pathname}${rest.size > 0 ? `?${rest.toString()}` : ''}`)
+    }, [router, pathname, searchParams]),
+  })
+  const [meetPanelOpen, setMeetPanelOpen] = useState(true)
+  const meetLink = () => {
+    const query = new URLSearchParams(pageBranch ? { branch: pageBranch, meet: '1' } : { meet: '1' })
+    return new URL(`${pathname}?${query.toString()}`, window.location.href).href
+  }
 
   // The desk has its own Back and list navigation. Re-selecting a badge is
   // a new navigation even when the requested discussion id hasn't changed.
@@ -4171,6 +4206,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   })
   const headerStatus = (
     <div className="flex shrink-0 items-center gap-2">
+      <MeetButton meet={meet} panelOpen={meetPanelOpen} onTogglePanel={() => setMeetPanelOpen(!meetPanelOpen)} />
       {others.length > 0 && (
         <div className="flex -space-x-2" aria-label={`${others.length} other ${others.length === 1 ? 'person' : 'people'} here`}>
           {others.slice(0, 5).map(([id, p]) => (
@@ -4983,7 +5019,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               saved3dViews={saved3dViews}
               onOpen3dView={(id) => openItem({ kind: 'view', id })}
               onWalkToggle={handleWalkToggle}
-              walkSession={socketLive && (onBranch?.branchId ?? null) === pageBranch && !problem ? live : null}
+              walkSession={!meet.room && socketLive && (onBranch?.branchId ?? null) === pageBranch && !problem ? live : null}
             />
           )}
           {redlineReview && live3dOpen && (
@@ -5511,6 +5547,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <strong className="truncate">{course.checkpoints[reached]?.label ?? 'Course complete'}</strong>
             </div>
           )}
+          {meet.room && meetPanelOpen && <MeetPanel meet={meet} room={meet.room} link={meetLink} onClose={() => setMeetPanelOpen(false)} />}
           {gameWalking && !showDrawing && !planOpen && (
             <div
               className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"

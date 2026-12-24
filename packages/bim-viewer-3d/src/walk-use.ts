@@ -4,8 +4,8 @@ import { asElementId, PartPlay, useFraction, usePrompt, type ElementId, type Par
 import { walkUseMessage, type WalkState } from "@permitzip/bim-sync";
 import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
-import type { WalkMoverMotion, WalkReadout } from "./walk-mover-point";
-import { moverProblem, OWN_JOINTS, plainUse, walkMover } from "./walk-movers";
+import type { WalkMover, WalkMoverMotion, WalkReadout } from "./walk-mover-point";
+import { builtinMover, moverProblem, OWN_JOINTS, plainUse, walkMover } from "./walk-movers";
 import type { WalkPartUse, WalkPrompt } from "./walk-play";
 import { nearestWalkPoint, NOTICE_M, WalkMarkers, WalkNear, type WalkUsable } from "./walk-near";
 
@@ -15,6 +15,8 @@ export interface WalkTarget extends WalkUsable {
   id: ElementId;
   /** What draws it moving, a mover's id. A "part" is drawn by its own joints and aimed at body by body (`WalkParts`); here it only gets its marker. */
   kind: string;
+  /** That mover, found with the model's add-ons in force. Absent: one of the viewer's own. */
+  mover?: WalkMover;
   mark: string;
   /** What a person does with it. Absent: whatever its mover is plainly for. */
   use?: Usable;
@@ -43,6 +45,7 @@ export interface WalkParts {
 
 const REACH = 2.4;
 
+const moverOf = (t: WalkTarget): WalkMover | undefined => t.mover ?? builtinMover(t.kind);
 const useOf = (t: WalkTarget): Usable | undefined => t.use ?? plainUse(t.kind);
 /** A thing only a signal works has no key and no marker. */
 const byHand = (t: WalkTarget) => t.use === undefined || t.use.trigger === "use";
@@ -96,7 +99,7 @@ export function findWalkTarget(targets: Iterable<WalkTarget>, camera: THREE.Pers
 /** Walk-only simulation. No command or model changes. */
 export class WalkUse {
   readonly hands: WalkHands;
-  private readonly readouts = new Map<string, WalkReadout>();
+  private readonly readouts = new Map<WalkMover, WalkReadout>();
   /** The drawings taken over while they are away from where the model has them. */
   private readonly motions = new Map<string, Motion>();
   private targets = new WalkNear<WalkTarget>();
@@ -212,7 +215,7 @@ export class WalkUse {
     if (!this.apply(t, use, value, "used")) return false;
     const motion = this.motions.get(t.id);
     if (readout) this.hands.reach("press", readout.button(step));
-    else this.hands.reach(walkMover(t.kind)?.reach ?? "press", motion?.door.handle?.(this.camera.position) ?? t.point);
+    else this.hands.reach(moverOf(t)?.reach ?? "press", motion?.door.handle?.(this.camera.position) ?? t.point);
     // The same thing again only once it has arrived.
     this.cooldown = use.level ? .65 : Math.min(.98, (use.delaySeconds ?? 0) + (use.seconds ?? 0) + .04);
     this.pending = walkUseMessage({ id: t.id, use: use.id, value: this.play.valueOf(t.id, use), seq: ++this.sent }, false, this.reached(t.id, use.id));
@@ -320,16 +323,20 @@ export class WalkUse {
   }
 
   private readout(t: WalkTarget): WalkReadout | undefined {
-    const known = this.readouts.get(t.kind);
-    if (known) return known;
-    const made = walkMover(t.kind)?.readout?.(this.scene);
-    if (made) this.readouts.set(t.kind, made);
+    const mover = moverOf(t);
+    const known = mover && this.readouts.get(mover);
+    if (!mover || known) return known;
+    const made = mover.readout?.(this.scene);
+    if (made) this.readouts.set(mover, made);
     return made;
   }
 
   private showReadout(t: WalkTarget, readout: WalkReadout) {
     const use = useOf(t);
-    if (use) readout.show(this.camera, t.point, t.mark, this.play.valueOf(t.id, use));
+    if (!use) return;
+    readout.show(this.camera, t.point, t.mark, this.play.valueOf(t.id, use));
+    const clear = readout.key?.();
+    if (clear) this.markers.clearOf(clear);
   }
 
   show(visible: boolean) {
@@ -360,10 +367,10 @@ export interface WalkTargetHost {
   solids(id: string): readonly Solid[] | undefined;
   shown(id: ElementId): boolean;
   /** Take the element's drawing over and have its mover draw it. */
-  open(id: ElementId, use: Usable, solids: readonly Solid[]): Motion | null;
+  open(id: ElementId, use: Usable, solids: readonly Solid[], mover: WalkMover): Motion | null;
 }
 
-/** Everything drawn that people can use. Hidden or unmodelled things get no controls. */
+/** Everything drawn that people can use. Hidden or unmodelled things get no controls. Call it with the model's add-ons in force. */
 export function walkTargets(ids: Iterable<string>, host: WalkTargetHost): WalkTarget[] {
   const result: WalkTarget[] = [];
   for (const each of ids) {
@@ -375,7 +382,7 @@ export function walkTargets(ids: Iterable<string>, host: WalkTargetHost): WalkTa
     const use = uses.find(u => u.mover !== undefined);
     if (!use && !uses.some(u => u.trigger === "use")) continue;
     const mover = use?.mover === undefined ? undefined : walkMover(use.mover);
-    const why = use ? moverProblem(use) : null;
+    const why = use ? moverProblem(use, mover) : null;
     const body = !why && mover?.body?.(solids, use?.how) || solids;
     if (!why && mover?.body && body.length === 0) continue;
     const mark = host.markOf(each);
@@ -390,7 +397,7 @@ export function walkTargets(ids: Iterable<string>, host: WalkTargetHost): WalkTa
     if (at) point.set(at.x / 1000, point.y, -at.y / 1000);
     let active = false;
     result.push({
-      id, kind: use?.mover ?? OWN_JOINTS, mark: mark || (use?.level ? use.name : ""), point, ...(use ? { use } : {}),
+      id, kind: use?.mover ?? OWN_JOINTS, mark: mark || (use?.level ? use.name : ""), point, ...(use ? { use } : {}), ...(mover ? { mover } : {}),
       standoff: standoffMm === undefined ? (box.max.x - box.min.x) / 2 + .05 : standoffMm / 1000,
       span: span && { along: new THREE.Vector3(span.along.x, 0, -span.along.y).normalize(), half: span.halfMm / 1000 },
       visible: () => active || host.shown(id),
@@ -398,7 +405,7 @@ export function walkTargets(ids: Iterable<string>, host: WalkTargetHost): WalkTa
       ...(use && mover?.owns && !why ? { owns: mover.owns(use.how, body) } : {}),
       ...(use && mover?.start && !why ? {
         open() {
-          const moving = host.open(id, use, solids);
+          const moving = host.open(id, use, solids, mover);
           if (!moving) return null;
           active = true;
           return { door: moving.door, restore() { active = false; moving.restore(); } };
