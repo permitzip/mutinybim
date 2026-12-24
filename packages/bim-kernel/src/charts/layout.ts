@@ -22,7 +22,7 @@ const OFF_AXIS = 2.4;
 /** A bar no thicker than this, however few there are. */
 const BAR = 24;
 const LINE = 1.5;
-const SYMBOL_R = 0.8;
+const SYMBOL_R = 1.1;
 /** More points than this in one series are shaded by how many share a square. */
 const SINGLE_POINTS = 2000;
 const CELL = 1.5;
