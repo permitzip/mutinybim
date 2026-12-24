@@ -656,6 +656,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["repeating assembly", "quantity takeoff", "slats", "pitch", "stock pieces", "waste allowance"],
   },
   {
+    name: "spec-reference-census",
+    title: "Census specification references",
+    builds: "Checks a synthetic spec_sheet citing 08 71 00, 087100 and 09 91 00 against complete, partial and stale tables of contents. Preserves original anchors and reports absence as not_assessed whenever coverage is partial or stale.",
+    topics: ["specification", "spec census", "table of contents", "section code", "source completeness", "handoff"],
+  },
+  {
     name: "sized-delta-pricing",
     title: "Price a sized change order line",
     builds: "Prices a 40 ft change using its explicit code and reports an ambiguous legacy row as unpriced.",
