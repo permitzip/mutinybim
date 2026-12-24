@@ -30,5 +30,8 @@ export const THERMAL_PACK: Pack = definePack(THERMAL_MANIFEST, [
 
 /** The point other packs answer a unit's CO2 settings at; pass to `runPackConformance` as `points`. */
 export const THERMAL_POINTS: readonly KnownPoint[] = [
-  declaredPoint(SEQUENCE_VENTILATION_POINT, (items) => items.flatMap((r) => (typeof r.read === "function" ? [] : [`sequence CO2 reader ${r.id} has no read`]))),
+  declaredPoint(SEQUENCE_VENTILATION_POINT, (items) => items.flatMap((r) => [
+    ...(typeof r.read === "function" ? [] : [`sequence settings reader ${r.id} has no read`]),
+    ...(r.controls === undefined || typeof r.controls === "function" ? [] : [`sequence settings reader ${r.id} has a controls that isn't a function`]),
+  ])),
 ];

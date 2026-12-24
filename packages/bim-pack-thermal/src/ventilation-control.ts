@@ -16,6 +16,7 @@ import { activePackSet, defineExtensionPoint } from "@permitzip/bim-pack/runtime
 import { convert, to } from "@permitzip/bim-units";
 import { ENERGY_CODE_PARAMS } from "./energy-code-data";
 import { CFM_TO_M3S, HVAC_RATING_PARAMS } from "./epjson/hvac-product-data";
+import type { SequenceControlSetting } from "./unit-controls";
 
 /**
  * How a unit sets its outdoor airflow, for the energy model: read from the
@@ -109,15 +110,27 @@ export interface SequenceVentilationReader {
   readonly id: string;
   /** Null: the unit's sequence says nothing about CO2 control. */
   read(elements: Elements, unitId: ElementId): SequenceVentilationSettings | null;
+  /**
+   * The unit control settings its sequence states: thermostat differentials,
+   * stage delays, compressor times, humidity, economizer and night setpoints.
+   * Null: the unit has no such settings. A reader from before this was added
+   * leaves it out, and its CO2 settings are read as before.
+   */
+  controls?(elements: Elements, unitId: ElementId): readonly SequenceControlSetting[] | null;
 }
 
-/** Who reads a unit's CO2 settings from its sequence of operation: the Mechanical pack. The last row is in force. */
+/** Who reads a unit's settings from its sequence of operation: the Mechanical pack. The last row is in force. */
 export const SEQUENCE_VENTILATION_POINT = defineExtensionPoint<SequenceVentilationReader>({
   id: "thermal.sequence_ventilation",
   version: 1,
-  label: "Sequence CO2 settings",
+  label: "Unit settings from a sequence of operation",
   idOf: (r) => r.id,
 });
+
+/** The control settings a unit's sequence of operation states, from the last reader that answers them. Empty when none does. */
+export function sequenceControlSettings(elements: Elements, unitId: ElementId): readonly SequenceControlSetting[] {
+  return activePackSet().items(SEQUENCE_VENTILATION_POINT).filter((r) => r.controls !== undefined).at(-1)?.controls?.(elements, unitId) ?? [];
+}
 
 export interface RoomOutdoorAirRates {
   readonly spaceId: ElementId;

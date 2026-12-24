@@ -121,15 +121,19 @@ describe("sequence of operation", () => {
     for (const id of ["u1", "u2", "u3"]) m.starter(id, { ehi: "72" });
     expect(step(m.head, "economizer", "u1").text).toContain("(OAT) at or below 65 °F, open");
     expect(step(m.head, "economizer", "u2").text).toContain("(OAT) at or below 70 °F and 28 Btu/lb, open");
-    // No limit stated: someone sets one, and the finding says the simulation doesn't have it.
+    // No limit stated: the sequence sets one, and the energy model now runs with it.
     expect(step(m.head, "economizer", "u3").text).toContain("(OAT) at or below 72 °F, open");
     expect(program(m.head, "u1").names.ehi).toBeUndefined();
     const found = () => findings(m.head).filter((f) => f.startsWith("sequence-energy-economizer"));
-    expect(found()).toEqual(["sequence-energy-economizer: RTU-3 closes free cooling above 72 °F in its sequence, and the unit states no dry bulb limit for its EnergyPlus run"]);
+    expect(found()).toEqual([]);
     m.points("u1", [{ purpose: "economizer.high_limit", name: "Economizer high limit", tag: "ECON-HI", type: "AV", units: "°F", setpoint: "70" }]);
     m.points("u2", [{ purpose: "economizer.high_limit", name: "Economizer high limit", tag: "ECON-HI", type: "AV", units: "°F", setpoint: "70" }]);
-    expect(found()).toHaveLength(2);
-    expect(found()).toContain("sequence-energy-economizer: RTU-1 closes free cooling above 70 °F in its sequence, and at 65 °F in its EnergyPlus run");
+    // RTU-2 states the same 70 °F.
+    expect(found()).toEqual(["sequence-energy-economizer: RTU-1 closes free cooling above 70 °F in its sequence, and at 65 °F in its EnergyPlus run"]);
+    // A unit that doesn't say it has an economizer runs without one, whatever its sequence says.
+    m.unit("u4", type("t-modulating", [section("oa_damper", "Outdoor air damper", "damper", { control: "modulating" }), ...FAN_AND_DX, OWN], { supply_cfm: 1600, outdoor_cfm: 500 }), 60 * FT, "RTU-4");
+    m.starter("u4", { ehi: "72" });
+    expect(found()[1]).toBe("sequence-energy-economizer: RTU-4 closes free cooling above 72 °F in its sequence, and its data doesn't say it has an economizer, so its EnergyPlus run has no free cooling");
   });
 
   it("the control flow strip shows a damper position until the unit measures outdoor air, and leaves out what a step no longer says", () => {

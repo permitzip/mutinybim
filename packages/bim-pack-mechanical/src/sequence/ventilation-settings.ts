@@ -3,6 +3,7 @@ import { asElementId, spaceOf, type BimElement } from "@permitzip/bim-kernel";
 import { CFM_TO_M3S, type SequenceVentilationReader } from "@permitzip/bim-pack-thermal";
 import type { ResolvedControlPoint } from "../controls/resolve";
 import { SETTINGS, unitNames } from "./aliases";
+import { unitControlSettings } from "./control-settings";
 import { unitFactsOf, unitPointsOf } from "./unit";
 
 /**
@@ -22,6 +23,7 @@ export function settingNumber(value: string, unit: RegExp): number | null {
 
 export const SEQUENCE_VENTILATION_READER: SequenceVentilationReader = {
   id: "mechanical.sequence",
+  controls: unitControlSettings,
   read(elements: Elements, unitId) {
     const facts = unitFactsOf(elements, unitId);
     if (!facts) return null;

@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * @jest-environment node
+ *
+ * The control settings a sequence of operation gives a unit's operating model,
+ * read from its control points in the units they are written in, and the sheet
+ * that prints the model.
+ */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { unitControlDef, unitOperatingModel, type UnitControlId } from "@permitzip/bim-pack-thermal";
+import { measureIn } from "@permitzip/bim-units";
+import { drawOperation } from "../src/automation/drawing-operation";
+import { Drawing } from "../src/automation/drawing-paper";
+import { readSetpoint } from "../src/sequence/control-settings";
+
+const reading = (id: UnitControlId, setpoint: string, units = ""): number | string => {
+  const def = unitControlDef(id)!;
+  const value = readSetpoint({ setpoint, units }, def);
+  return typeof value === "string" ? value : Math.round(measureIn(value, def.unit) * 1000) / 1000;
+};
+
+describe("a control point's setpoint as a setting", () => {
+  it("reads the unit written with the number, then the point's own, then the one the setting prints in", () => {
+    expect(reading("cooling.stage_2_delay", "5 min", "s")).toBe(300);
+    expect(reading("cooling.stage_2_delay", "300", "s")).toBe(300);
+    expect(reading("cooling.stage_2_delay", "300")).toBe(300);
+    expect(reading("space.humidity_setpoint", "60", "% RH")).toBe(60);
+    expect(reading("space.humidity_setpoint", "60% RH")).toBe(60);
+    expect(reading("economizer.high_limit", "65", "°F")).toBe(65);
+    // A temperature and a difference between temperatures convert differently.
+    expect(reading("economizer.high_limit", "20", "°C")).toBe(68);
+  });
+
+  it("says what is written when it isn't a value, and doesn't guess", () => {
+    expect(reading("cooling.minimum_off", "soon")).toBe(`is "soon", which can't be read as a duration`);
+    expect(reading("cooling.minimum_off", "5", "°F")).toMatch(/^is "5" °F, which can't be read as a duration$/);
+  });
+});
+
+describe("RTU-81 on Showcase", () => {
+  const showcase = withShowcaseFixture();
+  it("prints its modes, settings, sources and what is missing", () => {
+    installFirstPartyAddOns();
+    const m = showcase();
+    const { model, printed } = withModelStatePacks(m, () => {
+      const model = unitOperatingModel(m.elements, "ba201-rtu")!;
+      const p = new Drawing("operation");
+      drawOperation(p, model);
+      return { model, printed: p.items.flatMap((i) => (i.shape === "text" ? i.lines.map((l) => l.text) : [])).join("\n") };
+    });
+    expect(model.modes.map((x) => x.label)).toEqual([
+      "Fan only", "Cooling, stage 1", "Cooling, stage 2", "Subcooling reheat, stage 1", "Subcooling reheat, stage 2", "Hot gas reheat, stage 1", "Hot gas reheat, stage 2", "Heating, stage 1", "Heating, stage 2",
+    ]);
+    for (const text of ["Hot gas reheat, stage 2", "1,100", "1,600", "ASSUMED", "60% RH", "65 °F"]) expect(printed).toContain(text);
+    for (const g of model.gaps) expect(printed.replace(/\n/g, " ")).toContain(g.message.split(" ").slice(0, 6).join(" "));
+  });
+});
