@@ -4732,7 +4732,7 @@ export interface PartDriveSpec {
   readonly rolled?: string;
   /** An angle parameter it sets to how far it is steered: its max at full left, 0 straight ahead, its min at full right. */
   readonly steered?: string;
-  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame. */
+  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame as drawn. They go with the body the seat is on. */
   readonly grips?: { readonly left?: PartGripSpec; readonly right?: PartGripSpec };
 }
 /** Letters a walk leaves free, by the key's place on the keyboard. */
