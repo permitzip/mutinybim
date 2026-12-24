@@ -33,6 +33,7 @@ const TYPES = [
   type("combined", { familyName: "Wall module", sections: [section("room", "sensor", { zone_temperature: true, zone_co2: true })] }),
   type("co2", { familyName: "Wall module", sections: [section("room", "sensor", { sensor_kind: "co2" })] }),
   type("duct-sensor", { familyName: "Probe", connectors: [duct("in", "supply_air")], sections: [section("air", "sensor", { sensor_kind: "temperature" })] }),
+  type("duct-thermostat", { familyName: "Duct thermostat", connectors: [duct("in", "supply_air")], sections: [section("air", "sensor", { sensor_kind: "temperature" })] }),
   type("thermostat", { familyName: "Wall thermostat" }),
   type("panel", { familyName: "Control panel", sections: [section("ddc", "controls")] }),
   type("plain-panel", { familyName: "Control panel", category: "electrical_equipment" }),
@@ -134,6 +135,26 @@ describe("the room that runs a unit serving several", () => {
     });
   });
 
+  it("breaks a tie on load by floor area, not by name", () => {
+    const equal = [load("A", 2000), load("B", 2000), load("C", 2000)];
+    const swapped = [room("A", 10, 12), room("C", 0, 6)];
+    const sensors = [place("TS-1", "sensor", 11), place("TS-2", "sensor", 3)];
+    // Room A is now 10 m² and room C 30 m².
+    expect(control(...swapped, ...sensors, link("rtu-1", "ts-1", "ts-2"), ...equal)).toMatchObject({ room: "C", basis: "largest_design_cooling_load" });
+    expect(control(...swapped, ...equal)).toMatchObject({ room: "C", basis: "largest_design_cooling_load" });
+  });
+
+  it("does not take an airflow link for control wiring", () => {
+    const flow = (from: string, to: string, kind?: string): BimElement => ({ ...signal(from, to), design: { mechanical: kind ? { kind } : {} } }) as BimElement;
+    for (const kind of ["flow", "return", "bypass"]) {
+      // It neither ties the sensor to other equipment nor to this unit.
+      expect(control(place("TS-1", "sensor", "C"), place("EH-1", "unit-heater", "C"), flow("ts-1", "eh-1", kind))).toMatchObject({ room: "C", detail: "room temperature sensor TS-1 is in it" });
+      expect(control(place("TS-1", "sensor", "C"), flow("ts-1", "rtu-1", kind))).toMatchObject({ room: "C", detail: "room temperature sensor TS-1 is in it" });
+    }
+    // An older link that doesn't say what it is still counts.
+    expect(control(place("TS-1", "sensor", "C"), flow("ts-1", "rtu-1"))).toMatchObject({ room: "C", detail: "room temperature sensor TS-1 is linked to it" });
+  });
+
   it("still takes a lone unlinked thermostat, then a lone unlinked sensor, and guesses between none", () => {
     expect(control(place("T-1", "thermostat", "C"), place("TS-1", "sensor", "B"))).toMatchObject({ room: "C", basis: "thermostat", detail: "thermostat T-1 is in it" });
     expect(control(place("TS-1", "sensor", "B"))).toMatchObject({ room: "B", basis: "thermostat", detail: "room temperature sensor TS-1 is in it" });
@@ -145,7 +166,7 @@ describe("the room that runs a unit serving several", () => {
   });
 
   it("takes no other device for a room temperature sensor", () => {
-    for (const device of ["co2", "duct-sensor", "unit-heater"]) {
+    for (const device of ["co2", "duct-sensor", "duct-thermostat", "unit-heater"]) {
       expect(control(place("X-1", device, "C"), link("rtu-1", "x-1"))).toMatchObject({ room: "A", basis: "largest_floor_area", detail: "largest floor area (30 m²); no thermostat or room temperature sensor modelled in its rooms; not every room has a design cooling load" });
     }
   });

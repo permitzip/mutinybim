@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { orderedPartSections, type BimElement, type ElementId, type PartInstance, type PartSection, type PartTypeDefinition, type ServiceLink } from "@permitzip/bim-kernel";
+import { linkDesign, orderedPartSections, type BimElement, type ElementId, type PartInstance, type PartSection, type PartTypeDefinition, type ServiceLink } from "@permitzip/bim-kernel";
 
 /**
  * Room sensors and what they run, read one way for every caller: which parts
@@ -14,7 +14,8 @@ export const sensorReads = (s: PartSection, kind: "temperature" | "co2"): boolea
 
 const isControlSection = (s: Pick<PartSection, "role">): boolean => s.role === "sensor" || s.role === "controls";
 
-const carriesAirOrWater = (def: Pick<PartTypeDefinition, "connectors">): boolean => def.connectors.some((c) => c.domain === "duct" || c.domain === "pipe");
+/** It has a duct or pipe connection, so it is in the duct or pipe, not in the room. */
+export const carriesAirOrWater = (def: Pick<PartTypeDefinition, "connectors">): boolean => def.connectors.some((c) => c.domain === "duct" || c.domain === "pipe");
 
 /**
  * Whether a part type is a room sensor for this reading. It is all sensor and
@@ -50,6 +51,17 @@ export function linkControllerId(elements: Elements, link: Pick<ServiceLink, "so
   if (from.length === 0 || !from.every((s) => s.role === "sensor")) return link.source.elementId;
   const controllers = [...new Set(link.members.map((m) => m.elementId))].filter((id) => sectionsAt(elements, id).some((s) => s.role === "controls"));
   return (controllers.length === 1 ? controllers[0] : undefined) ?? link.source.elementId;
+}
+
+/**
+ * Whether a mechanical or controls link can carry a control signal. One that says it is an airflow or piping link
+ * can't. An older link that doesn't say still can.
+ */
+export function mayCarrySignal(link: ServiceLink): boolean {
+  if (link.adapter === CONTROLS_LINK_ADAPTER) return true;
+  const design = linkDesign(link, "mechanical");
+  const kind = design && typeof design === "object" && "kind" in design ? design.kind : undefined;
+  return kind !== "flow" && kind !== "return" && kind !== "bypass";
 }
 
 /**
