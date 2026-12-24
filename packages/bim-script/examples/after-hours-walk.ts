@@ -19,7 +19,8 @@
 import { building, defineScript, equipment, rendering, units } from "@permitzip/bim-script";
 
 const { m, mm } = units;
-const at = (x: number, y: number) => ({ x: m(x), y: m(y) });
+// Keep this hall clear of the Showcase reception and its two walks on G-450.
+const at = (x: number, y: number) => ({ x: m(260 + x), y: m(200 + y) });
 
 export default defineScript({
   kind: "layout",
@@ -44,9 +45,9 @@ export default defineScript({
       equipment.place(ctx, { level, type: "builtin:troffer-2x4-led@1", at: at(x, y), height: m(2.7), mark: "Light" });
     }
 
-    const day = rendering.walkthroughPreset(ctx, { roomId, name: "Walk, daytime" });
+    const day = rendering.walkthroughPreset(ctx, { roomId, name: "Hall walk, daytime" });
     rendering.setViewAtmosphere(ctx, day, { lightingPreset: "afternoon", useSolarTime: true, localTimeHours: 15.5, dayOfYear: 172 });
-    const night = rendering.walkthroughPreset(ctx, { roomId, name: "Walk, after hours" });
+    const night = rendering.walkthroughPreset(ctx, { roomId, name: "Hall walk, after hours" });
     rendering.setViewAtmosphere(ctx, night, {
       lightingPreset: "night",
       darkness,
