@@ -30,7 +30,7 @@ const pad: PartTypeDefinition = {
   interactions: [{ id: "bounce", name: "Pad", trigger: "stand", bounceMm: 2000 }],
 };
 
-type Place = { readonly partType: PartTypeDefinition; readonly rotationDeg?: number; readonly mount?: "on_side" | "upside_down"; readonly offsetMm?: number };
+type Place = { readonly partType: PartTypeDefinition; readonly position?: { readonly x: number; readonly y: number }; readonly rotationDeg?: number; readonly mount?: "on_side" | "upside_down"; readonly offsetMm?: number };
 
 function modelWith(places: Record<string, Place>): ModelState {
   let state: ModelState = { modelId: "walk-play", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -264,9 +264,9 @@ describe("a part used while walking", () => {
   it("is climbed hand over hand when it is one piece, such as the pole a script makes", async () => {
     const [pole] = await madeBy(playableParts, ["example.climbing-pole"]);
     if (!pole) throw new Error("the example makes a pole");
-    // Turned round and raised, and met 50 mm to one side of the middle.
-    const model = modelWith({ pole: { partType: pole, rotationDeg: 180, offsetMm: 100 } });
-    const { play, walk, tick } = walkIn(model, [0.05, 1.65, 0.8], [0.05, 1.65, 0]);
+    // Away from the origin, turned round and raised, and met 50 mm to one side of the middle.
+    const model = modelWith({ pole: { partType: pole, position: { x: 3000, y: 2000 }, rotationDeg: 180, offsetMm: 100 } });
+    const { play, walk, tick } = walkIn(model, [3.05, 1.65, -1.2], [3.05, 1.65, -2]);
     walk.setClimbable((hit, ray) => play.climbable(hit, ray));
     const hands = new ClimbingHands();
     const held = [new Set<number>(), new Set<number>()];
@@ -277,7 +277,7 @@ describe("a part used while walking", () => {
         const { x, y, z } = spotOf(hold);
         expect(hold.grip.kind).toBe("bar");
         expect(hold.grip.radius).toBeCloseTo(0.022);
-        expect(Math.hypot(x, z)).toBeLessThan(0.023);
+        expect(Math.hypot(x - 3, z + 2)).toBeLessThan(0.023);
         expect(y).toBeGreaterThan(0.1);
         expect(y).toBeLessThan(3.7);
         held[side]?.add(Math.round(y * 100));

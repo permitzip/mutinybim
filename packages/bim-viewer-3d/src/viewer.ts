@@ -482,6 +482,9 @@ export class ModelViewer3D {
   private readonly walkDoorColliders = new THREE.Group();
   private courseRun: WalkCourseRun | null = null;
   private gameRun: WalkGameRun | null = null;
+  /** The view whose game it is, when others in the walk can be in the round. */
+  private gameId: string | undefined;
+  private readonly roundListeners = new Set<(viewId: string) => void>();
 
   private pendingTeleport: { readonly eye: THREE.Vector3; readonly target: THREE.Vector3 } | null = null;
   private releaseGameWalkMode: (() => void) | null = null;
@@ -4004,8 +4007,11 @@ export class ModelViewer3D {
     };
   }
 
-  /** Offer the open view's game on this walk. `report` hears each play's progress, and null when it is left. */
-  startWalkGame(game: WalkGame, report: (view: WalkGameView | null) => void): WalkGameControls | undefined {
+  /**
+   * Offer a saved view's game on this walk. `report` hears each play's progress, and null when it is left. `id`: the
+   * view's, which everyone in the walk who has it open plays one round of. Without it this walker plays by themselves.
+   */
+  startWalkGame(game: WalkGame, report: (view: WalkGameView | null) => void, id?: string): WalkGameControls | undefined {
     if (!this.gameWalkOn) return;
     this.gameRun?.dispose();
     const run = new WalkGameRun({
@@ -4024,8 +4030,11 @@ export class ModelViewer3D {
         this.avatars.dress(typeId);
         this.dressWalker();
       },
+      others: () => (id === undefined ? [] : this.together?.others() ?? []),
+      tell: (said, runs) => { if (id !== undefined) this.together?.say({ id, said, ...(runs ? { runs } : {}) }); },
     }, game, report);
     this.gameRun = run;
+    this.gameId = id;
     const redraw = <T extends unknown[]>(act: (...given: T) => void) => (...given: T) => {
       if (this.gameRun !== run) return;
       act(...given);
@@ -4035,11 +4044,23 @@ export class ModelViewer3D {
       missing: run.missing(),
       begin: redraw((role: string | null) => run.begin(role)),
       end: redraw(() => run.end()),
+      change: (next: WalkGame) => {
+        run.change(next);
+        this.renderDirty = true;
+        return run.missing();
+      },
       dispose: redraw(() => {
         run.dispose();
         this.gameRun = null;
+        this.gameId = undefined;
       }),
     };
+  }
+
+  /** Hear which other view's game people in this walk play now, several times a second while they do. Returns an unsubscribe. */
+  onWalkRound(listener: (viewId: string) => void): () => void {
+    this.roundListeners.add(listener);
+    return () => this.roundListeners.delete(listener);
   }
 
   /** Attach a single live connection for the current first-person walk. */
@@ -4047,7 +4068,11 @@ export class ModelViewer3D {
     this.endSharedWalk();
     if (!this.gameWalkOn) return;
     const walk = new WalkTogether(this.scene, publish, count,
-      () => this.walkUse?.pending, (action, pose, connection) => this.walkUse?.receive(action, pose, connection),
+      () => this.walkUse?.pending, (action, pose, from) => {
+        const receive = () => this.walkUse?.receive(action, pose, from);
+        if (this.gameRun) this.gameRun.by(from, receive);
+        else receive();
+      },
       this.avatars.wardrobe, () => this.avatars.worn(),
       () => [...this.walkPlay.driveStates(), ...(this.walkUse?.states() ?? [])],
       (states, from) => {
@@ -4055,7 +4080,13 @@ export class ModelViewer3D {
         this.walkPlay.hear(states, from);
       },
       this.walkPlay,
-      (connection, person, at) => this.marks.place(connection, { at: sceneToPoint(at), label: person.name }, walkerAccent(person.id)));
+      (connection, person, at) => this.marks.place(connection, { at: sceneToPoint(at), label: person.name }, walkerAccent(person.id)), {
+        heard: (from, { id, said, runs }) => {
+          if (id === this.gameId) this.gameRun?.heard(from, said, runs === true);
+          else if (runs) for (const listener of this.roundListeners) listener(id);
+        },
+        left: (from) => this.gameRun?.left(from),
+      });
     this.together = walk;
     return () => { if (this.together === walk) this.endSharedWalk(); };
   }
@@ -4134,6 +4165,7 @@ export class ModelViewer3D {
   private endSharedWalk() {
     this.company.end();
     if (this.walkUse) this.walkUse.pending = undefined;
+    if (this.together) this.gameRun?.part(this.together.others());
     this.together?.dispose();
     this.together = null;
     this.renderDirty = true;

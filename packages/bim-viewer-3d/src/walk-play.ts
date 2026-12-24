@@ -224,8 +224,7 @@ class Rig {
     }
     const placed: unknown = this.meshes[0]?.userData.placed ?? host.placed?.(part);
     this.placed = placed instanceof THREE.Matrix4 ? placed : null;
-    this.still.matrixAutoUpdate = false;
-    if (this.placed) this.still.matrix.copy(this.placed);
+    if (this.placed) this.still.applyMatrix4(this.placed);
     mounted(part, this.place);
     this.unplace = this.place.clone().invert();
   }

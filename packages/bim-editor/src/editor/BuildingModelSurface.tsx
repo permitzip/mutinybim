@@ -276,7 +276,7 @@ import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
 import { typingInField } from './input/typing-in-field'
 import { WalkControls } from './WalkControls'
-import { WalkGameHud } from './WalkGameHud'
+import { WalkGames } from './WalkGameHud'
 import { MeetButton } from './meet/MeetButton'
 import { useMeet } from './meet/use-meet'
 import { NewVersionNotice, reloadWaitReason } from './page-build/NewVersionNotice'
@@ -5552,7 +5552,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <strong className="truncate">{course.checkpoints[reached]?.label ?? 'Course complete'}</strong>
             </div>
           )}
-          {gameWalking && viewer && live3dOpen && openView?.viewType === 'three_d' && openView.props?.walkGame && <WalkGameHud viewer={viewer} game={openView.props.walkGame} units={unitSystem} />}
+          {gameWalking && viewer && live3dOpen && <WalkGames viewer={viewer} view={openView} views={index?.views ?? []} units={unitSystem} />}
           {meet.room && meetPanelOpen && <MeetPanel meet={meet} room={meet.room} link={meetLink} onClose={() => setMeetPanelOpen(false)} />}
           {gameWalking && !showDrawing && !planOpen && (
             <div
