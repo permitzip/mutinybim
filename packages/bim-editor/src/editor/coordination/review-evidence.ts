@@ -14,7 +14,6 @@ export function coordinationCoverage(state: Ready) {
   return {
     rulesAvailable: state.availableRuleCount,
     rulesNotAssessable: state.notAvailable.map(({ rule, reason }) => ({ status: 'unsupported' as const, rule, reason })),
-    rulesPartlyChecked: state.partlyChecked,
     links: linked,
   }
 }

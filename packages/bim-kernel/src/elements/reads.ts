@@ -23,7 +23,8 @@ export function withElementReads<T>(source: Elements, work: (elements: Elements)
   const tracked = new Proxy(source, {
     get(target, key, receiver) {
       if (typeof key === "string") reads.set(key, records[key]);
-      return Reflect.get(target, key, receiver);
+      const value: unknown = Reflect.get(target, key, receiver);
+      return value;
     },
     has(target, key) {
       if (typeof key === "string") reads.set(key, records[key]);
