@@ -2,6 +2,7 @@ import { simplifyStroke } from "../annotation/markups";
 import type { Command } from "../commands";
 import type { ClearanceFace } from "../part-model/faces";
 import type { PartTypeDefinition } from "../parts";
+import { elementsOfKind } from "../store";
 import type { BimElement, Vec2 } from "../types";
 import { MATERIAL_ID_KEY, type MaterialDef } from "./contract";
 import { MATERIAL_FIELDS } from "./material-fields";
@@ -156,7 +157,7 @@ export function drawingCommand(elements: Elements, typeId: string, drawing: Part
   const typeName = on.typeName.trim();
   if (!typeName) return { problem: "Give the new type a name." };
   const family = type.definition.familyName.trim().toLowerCase();
-  const clash = Object.values(elements).some((e) => e.kind === "part_type" && e.definition.familyName.trim().toLowerCase() === family && e.definition.typeName.trim().toLowerCase() === typeName.toLowerCase());
+  const clash = elementsOfKind(elements, "part_type").some((e) => e.definition.familyName.trim().toLowerCase() === family && e.definition.typeName.trim().toLowerCase() === typeName.toLowerCase());
   if (clash) return { problem: `There is already a ${type.definition.familyName} called "${typeName}". Give this one another name.` };
   const word = typeName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "drawn";
   // A type drawn on is the project's own: it doesn't keep the prefix of the library it came from.
@@ -182,7 +183,7 @@ export function ownTypeName(elements: Elements, typeId: string, mark: string): s
   const type = elements[typeId];
   if (type?.kind !== "part_type") return mark.trim() || "Drawn on";
   const { familyName, typeName } = type.definition;
-  const taken = new Set(Object.values(elements).flatMap((e) => (e.kind === "part_type" && e.definition.familyName === familyName ? [e.definition.typeName.trim().toLowerCase()] : [])));
+  const taken = new Set(elementsOfKind(elements, "part_type").flatMap((e) => (e.definition.familyName === familyName ? [e.definition.typeName.trim().toLowerCase()] : [])));
   const base = `${typeName}, ${mark.trim() ? `drawn on ${mark.trim()}` : "drawn on"}`.slice(0, 110);
   for (let n = 1; ; n++) {
     const name = n === 1 ? base : `${base} ${n}`;

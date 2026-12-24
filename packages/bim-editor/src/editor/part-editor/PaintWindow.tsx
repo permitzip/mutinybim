@@ -2,6 +2,7 @@
 
 import {
   drawingCommand,
+  elementsOfKind,
   finishPainting,
   ownTypeName,
   paintingCost,
@@ -143,8 +144,8 @@ export function PaintWindow({ partId, finish: first, model, now, save, readPictu
   const [problem, setProblem] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false)
   const [said, setSaid] = useState('')
-  const copies = useMemo(() => Object.values(model.elements).reduce((n, e) => n + (e.kind === 'part' && e.typeId === typeId ? 1 : 0), 0), [model.elements, typeId])
-  const ownName = typeName ?? ownTypeName(model.elements, typeId, mark)
+  const copies = useMemo(() => elementsOfKind(model.elements, 'part').reduce((n, part) => n + (part.typeId === typeId ? 1 : 0), 0), [model.elements, typeId])
+  const ownName = useMemo(() => typeName ?? ownTypeName(model.elements, typeId, mark), [mark, model.elements, typeId, typeName])
   /** The brush across, in pixels of the sheet. */
   const across = Math.max(1, Math.round((Math.max(width, height) * size) / 200))
 
@@ -342,7 +343,8 @@ export function PaintWindow({ partId, finish: first, model, now, save, readPictu
     const elements = now()?.elements
     if (!elements) return setProblem("The model isn't open any more. Your drawing is still here.")
     const drawing = { finish, sheet, marks, fresh, ...(repeats ? {} : { faces }) }
-    const made = drawingCommand(elements, typeId, drawing, everyone || copies < 2 ? 'all' : { partId, typeName: ownName })
+    // A peer may remove or retype this copy. Keep the chosen scope so the kernel checks the original part.
+    const made = drawingCommand(elements, typeId, drawing, everyone ? 'all' : { partId, typeName: ownName })
     if ('problem' in made) return setProblem(`Not saved. ${made.problem}`)
     setProblem(null)
     setSaving(true)
@@ -462,11 +464,11 @@ export function PaintWindow({ partId, finish: first, model, now, save, readPictu
             </div>
           </div>
         </div>
-        {copies > 1 ? (
+        {copies > 1 || !everyone ? (
           <Field className="gap-1.5">
             <FieldLabel id={`${ids}-for`}>Save to</FieldLabel>
             <ToggleGroup type="single" size="sm" variant="outline" className="justify-start" aria-labelledby={`${ids}-for`} disabled={saving} value={everyone ? 'all' : 'one'} onValueChange={(v) => { if (v) setEveryone(v === 'all') }}>
-              <ToggleGroupItem value="all">All {copies} copies</ToggleGroupItem>
+              {copies > 1 ? <ToggleGroupItem value="all">All {copies} copies</ToggleGroupItem> : null}
               <ToggleGroupItem value="one">Only this one</ToggleGroupItem>
             </ToggleGroup>
             {everyone ? null : (

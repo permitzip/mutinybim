@@ -2,7 +2,7 @@
  * Drawing on a part by hand (materials/draw-on-part.ts): a line becomes a
  * mark, and marks become the edit a script's `parts.paint` makes.
  */
-import { asRevision, DEFAULT_SETTINGS, drawingCommand, drawOnPart, executeCommand, ownTypeName, PAINT_LIMITS, paintingCost, paintPart, paintRoom, partFinishes, strokeMark, type Command, type ModelState, type PaintMark, type PartDrawing, type PartTypeDefinition } from "../src";
+import { asRevision, withUpgradePolicy, DEFAULT_SETTINGS, drawingCommand, drawOnPart, executeCommand, ownTypeName, PAINT_LIMITS, paintingCost, paintPart, paintRoom, partFinishes, strokeMark, type Command, type ModelState, type PaintMark, type PartDrawing, type PartTypeDefinition } from "../src";
 
 const locker: PartTypeDefinition = {
   familyName: "Locker", typeName: "300 wide", category: "generic", source: { kind: "builtin", libraryVersion: "1.0.0" }, typeParams: [], typeValues: {}, instanceParams: [], connectors: [], symbol: [{ kind: "rect", center: [0, 0], size: [450, 300] }], tagFields: ["mark"],
@@ -18,7 +18,8 @@ const sheet = { width: 256, height: 1024 };
 const on = (drawing: Partial<PartDrawing> = {}): PartDrawing => ({ finish: null, sheet, marks: [line(10)], faces: ["front"], ...drawing });
 
 function run(model: ModelState, command: Command): ModelState {
-  const result = executeCommand(model, command);
+  // This fixture represents a current model server with painting and part materials.
+  const result = withUpgradePolicy(() => true, () => executeCommand(model, command));
   if (!result.ok) throw new Error(result.error.message);
   return result.model;
 }

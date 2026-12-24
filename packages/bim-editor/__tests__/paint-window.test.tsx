@@ -108,7 +108,8 @@ test('everything can be done from the keyboard, and is said', async () => {
   fireEvent.keyDown(sheet, { key: 'ArrowRight', shiftKey: true })
   expect(screen.getByRole('status')).toHaveTextContent('60% across, 50% down')
   fireEvent.keyDown(sheet, { key: ' ' })
-  for (const name of ['Tool', 'Color', 'Sides that show it']) expect(screen.getByRole('group', { name })).toBeInTheDocument()
+  for (const name of ['Tool', 'Color']) expect(screen.getByRole('radiogroup', { name })).toBeInTheDocument()
+  expect(screen.getByRole('toolbar', { name: 'Sides that show it' })).toBeInTheDocument()
   expect(screen.getByRole('slider', { name: 'Brush and letter size' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('radio', { name: 'Words' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'Words' }), { target: { value: 'MIA' } })
@@ -129,6 +130,23 @@ test('one copy can be drawn on alone, in one edit', async () => {
   press('Save drawing')
   await waitFor(() => expect(save).toHaveBeenCalled())
   expect(save.mock.calls[0]?.[0]).toMatchObject({ type: 'batch_edits', commands: [{ type: 'save_part_types' }, { type: 'set_part_type', partIds: ['p0'] }] })
+})
+
+test('only this one never paints the remaining copy if a peer deletes the target', async () => {
+  const save = jest.fn(async () => null)
+  const onClose = jest.fn()
+  const panel = (model: ModelState) => <PaintWindow partId="p1" model={model} now={() => model} save={save} onClose={onClose} />
+  const { rerender } = render(panel(hall(2)))
+  await act(async () => { await Promise.resolve() })
+  drag(screen.getByTestId('paint-sheet'), 'mouse', 1, [[10, 10], [20, 20]])
+  fireEvent.click(screen.getByRole('radio', { name: 'Only this one' }))
+  // Only p0 remains, and the original type still exists.
+  rerender(panel(hall(1)))
+  press('Save drawing')
+  expect(await screen.findByText(/Someone deleted this part while you drew/)).toBeInTheDocument()
+  expect(save).not.toHaveBeenCalled()
+  expect(onClose).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled()
 })
 
 test('a refused save keeps the drawing and says why, and it can be saved again', async () => {
