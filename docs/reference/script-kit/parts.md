@@ -777,13 +777,14 @@ Topics: hosting, mounting, ceiling mounted, wall mounted, recessed light, no-hos
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["part_type"] },
+  reads: { levels: true, kinds: ["part", "part_type"] },
   parameters: {},
   run(ctx) {
-    for (const type of ctx.model.ofKind("part_type")) {
-      const { mode, from } = parts.hosting(ctx, type.id);
-      ctx.report(`${type.definition.familyName}, ${type.definition.typeName}`, mode ? `${mode} (${from})` : "not stated");
-    }
+    equipment.place(ctx, { level: "L1", type: "builtin:troffer-2x4-led@1", at: { x: units.ft(10), y: units.ft(10) }, height: units.ft(9), mark: "LT-1" });
+    const { mode, from, saved } = parts.hosting(ctx, "builtin:troffer-2x4-led@1");
+    ctx.report("LT-1 mounts on", mode ?? "not stated");
+    ctx.report("Said by", from ?? "nothing");
+    ctx.report("Saved in this model", saved ?? "blank");
   },
 });
 ```
