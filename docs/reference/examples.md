@@ -1761,7 +1761,12 @@ Run it: `npm run example -- school-ventilation --showcase`, or paste it to an as
  * it comes from. The art room's use also requires exhaust and limits how much
  * of its air may come back in a supply airstream shared with other rooms. As
  * drawn, fan EF-S1 draws only the required 700 cfm and the unit is over that
- * limit; raising the fan brings it within. To put a use on a room of your own:
+ * limit; raising the fan brings it within.
+ *
+ * Warm air supplied and returned at the ceiling mixes less well, so the gym
+ * needs more outdoor air in heating (Ez 0.8). RTU-S1 states an airflow for each:
+ * `outdoor_cfm` and `heating_outdoor_cfm`. Without the second, a need that only
+ * heating raises above the first is "unknown". To put a use on a room of your own:
  * `building.editSpace(ctx, spaceId, { use: "art_classroom" })`.
  */
 import { building, defineScript, mechanical, parts, units } from "@permitzip/bim-script";
@@ -1776,8 +1781,9 @@ export default defineScript({
   notes: { publicNote: "Drew three school rooms by space use on one rooftop unit and raised the art room exhaust fan so less of that room's air can return to the unit." },
   parameters: {
     exhaust_cfm: { type: "number", label: "Art room fan exhaust, cfm (700 is the code minimum here; try 900)", default: 900 },
+    heating_outdoor_cfm: { type: "number", label: "RTU-S1 outdoor airflow while heating, cfm", default: 3000 },
   },
-  run(ctx, { exhaust_cfm }) {
+  run(ctx, { exhaust_cfm, heating_outdoor_cfm }) {
     const education = building.spaceUses(ctx).filter((u) => u.category === "Education");
     ctx.report(
       "Education space uses",
@@ -1811,7 +1817,7 @@ export default defineScript({
         for (const key of airflows) part.instanceParam(key, { kind: "number", label: key.replace("_cfm", " airflow"), unit: "cfm", min: 0 });
         return part.build();
       };
-      ctx.edit({ type: "place_part", partId: UNIT, typeId: "example.school-unit", partType: box("Rooftop unit", 2000, ["supply_cfm", "outdoor_cfm"]), levelId: level, position: mmAt(-12, 15), mark: "RTU-S1", values: { supply_cfm: 7400, outdoor_cfm: 3000 } });
+      ctx.edit({ type: "place_part", partId: UNIT, typeId: "example.school-unit", partType: box("Rooftop unit", 2000, ["supply_cfm", "outdoor_cfm", "heating_outdoor_cfm"]), levelId: level, position: mmAt(-12, 15), mark: "RTU-S1", values: { supply_cfm: 7400, outdoor_cfm: 3000 } });
       ctx.edit({ type: "place_part", partId: FAN, typeId: "example.school-fan", partType: box("Exhaust fan", 600, ["exhaust_cfm"]), levelId: level, position: mmAt(60, 12), mark: "EF-S1", values: { exhaust_cfm: 700 } });
       const zone = (zoneId: string, name: string, spaceId: string, supply_cfm: number) => {
         ctx.edit({ type: "create_zone", zoneId, name, purpose: "ventilation", spaceIds: [spaceId], servedBy: UNIT });
@@ -1833,6 +1839,17 @@ export default defineScript({
     check("Recirculation as drawn");
     ctx.edit({ type: "set_parameters", id: FAN, scope: "instance", values: { exhaust_cfm } });
     check("Recirculation with the fan raised");
+
+    // The gym with warm supply air, and a cooling airflow that covers cooling only.
+    mechanical.setAirDistribution(ctx, "sp-m306-gym", { cooling: { value: 1, reason: "Ceiling supply of cool air" }, heating: { value: 0.8, reason: "Ceiling supply of warm air, ceiling return" } });
+    ctx.edit({ type: "set_parameters", id: UNIT, scope: "instance", values: { outdoor_cfm: 2500 } });
+    const outdoorAir = (label: string) => {
+      const system = mechanical.ventilationMultiZone(ctx, { unitId: UNIT, standard: "imc" });
+      ctx.report(label, { verdict: system.unitComparison, neededCooling: system.supplyCases?.cooling.votCfm ?? null, neededHeating: system.supplyCases?.heating.votCfm ?? null, heating: system.heatingOutdoorAir });
+    };
+    outdoorAir("Outdoor air with one airflow stated");
+    ctx.edit({ type: "set_parameters", id: UNIT, scope: "instance", values: { heating_outdoor_cfm } });
+    outdoorAir("Outdoor air with one for heating too");
 
     const balance = mechanical.airBalance(ctx, { scope: "zone", zoneId: ART_ZONE });
     ctx.report("Art room air balance", { zones: balance.zones, issues: balance.issues });
@@ -27424,7 +27441,8 @@ Run it: `npm run example -- unit-operating-model`, or paste it to an assistant c
  * `thermal.unitOperatingModel`. The EnergyPlus export reads the same answer.
  *
  * Demonstrates:
- * - each mode with its supply airflow, outdoor airflow and capacity;
+ * - each mode with its supply airflow, outdoor airflow and capacity. This unit
+ *   states another outdoor airflow for heating (`heatingOutdoorAirCfm`);
  * - each setting with its source: the unit, its sequence, the run, or a stated
  *   assumption;
  * - `gaps`: the compressor's minimum off time is left out on purpose, so it is
@@ -27464,7 +27482,7 @@ function rooftopUnit(ctx: ScriptContext): string {
   unit.box({ length: inch(90), width: inch(54), height: inch(42) });
   unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
   unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
-  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, seer2: 14 });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, heatingOutdoorAirCfm: 375, seer2: 14 });
   unit.coolingCapacityTables({
     basis: "gross",
     source: "Synthetic table SYN-EXAMPLE, not a manufacturer's data",
@@ -27914,9 +27932,9 @@ export default defineScript({
 });
 ```
 
-## Typed roof with a courtyard opening
+## Typed roof with a courtyard and a curb opening
 
-Cuts a rectangular hole out of a sloping roof and changes its assembly from R1 to R2 while keeping the opening.
+Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb with building.roofOpening, and changes the roof's assembly from R1 to R2. Both openings stay.
 
 Run it: `npm run example -- roof-opening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-opening.ts`](../../packages/bim-script/examples/roof-opening.ts).
 
@@ -27932,7 +27950,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Keep the courtyard open as the roof changes from assembly R1 to R2." });
+    ctx.note({ publicNote: "Cut a curb opening, and keep it and the courtyard open as the roof changes from assembly R1 to R2." });
     const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
     const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
     const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
@@ -27941,14 +27959,11 @@ export default defineScript({
       points: [at(0, 0), at(10000, 0), at(10000, 8000), at(0, 8000)],
       holes: [[at(4000, 3000), at(6000, 3000), at(6000, 5000), at(4000, 5000)]],
     });
+    // An opening for a rooftop curb, 1 in clear all round. Its sides are plumb and its size is level, as the curb is.
+    building.roofOpening(ctx, { roof, center: at(8000, 1500), width: units.in(50), depth: units.in(38) });
     building.setType(ctx, roof, r2);
-    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof?.source;
-    const courtyard = covered(5000);
-    const deck = covered(2000);
-    ctx.report("Roof coverage", {
-      courtyardOpen: courtyard?.kind !== "element" || courtyard.id !== roof,
-      deckPresent: deck?.kind === "element" && deck.id === roof,
-    });
+    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
+    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000) });
   },
 });
 ```
