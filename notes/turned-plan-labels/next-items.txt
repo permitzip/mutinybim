@@ -1,0 +1,13 @@
+Roof slope marks, not started. Reproduction with made-up roofs, plan scale 96, cut height 40 ft (copy the setup of
+packages/bim-pack-architecture/__tests__/roofs-above-the-plan-cut.test.ts):
+- a gable, 40 x 30 ft, at 14 ft;
+- a narrow shed below it, corners (-4,-5) to (44,0.8) ft;
+- a side shed, corners (39.2,5) to (44,25) ft.
+At 0 and at 90 degrees the slope text crosses an edge or the ridge, and the arrowhead is hidden under the upper roof.
+Cause: slopeArrow and planGraphics in packages/bim-pack-architecture/src/kinds.ts place text at the roof's middle, with no layout step.
+Agreed: move the text off the ridge everywhere, onto the slope it describes, beside its arrow, clear of ridge, hip, valley and
+edge lines. Marks already clear do not move, nor does text placed by hand. The PR needs before and after pictures and a count
+of Showcase marks that moved.
+
+Plumbing isometric, not started: packages/bim-pack-plumbing/src/diagrams/isometric-layout.ts, elevationText(lvl.elevationMm)
+needs the model's units (opts.units). packages/bim-viewer-3d/src/level-planes.ts makes the same call without units.

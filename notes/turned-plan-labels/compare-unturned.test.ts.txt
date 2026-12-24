@@ -1,0 +1,18 @@
+/** @jest-environment node */
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { buildSheetSceneFor, buildViewScene, planPrintedText, planAutoPartMarks, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel } from "../src/seed/showcase";
+const h = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16);
+it("hashes", () => {
+  const model: ModelState = createShowcaseDemoModel("same");
+  const out: Record<string, string> = {};
+  for (const el of Object.values(model.elements)) {
+    if (el.kind === "view" && !el.deleted && (el.viewType === "floor_plan" || el.viewType === "ceiling_plan" || el.viewType === "section" || el.viewType === "elevation")) {
+      const built = buildViewScene(model, el.id);
+      out[el.id] = h([built.scene, planPrintedText(model, el as ViewElement), planAutoPartMarks(model, el as ViewElement, built.frame)]);
+    }
+    if (el.kind === "sheet" && !el.deleted) out[`sheet ${el.id}`] = h(buildSheetSceneFor(model, el.id, { projectName: "Same" }));
+  }
+  writeFileSync(process.env.OUT!, JSON.stringify(out, null, 1));
+}, 900000);

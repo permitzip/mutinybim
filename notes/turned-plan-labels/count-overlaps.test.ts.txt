@@ -1,0 +1,27 @@
+/** @jest-environment node */
+import { writeFileSync } from "node:fs";
+import { buildViewScene, commandSchema, executeCommand, withUpgradePolicy, paperTextWidth, planAutoPartMarks, sceneToSvg, type Command, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel } from "../src/seed/showcase";
+it("turns", () => {
+  const start = createShowcaseDemoModel("same"); const lines: string[] = [];
+  for (const turn of [0, 180]) {
+    const r = turn === 0 ? ({ ok: true, model: start } as const) : withUpgradePolicy(() => true, () => executeCommand(start, commandSchema.parse({ type: "set_true_north", angleDeg: turn }) as Command)); if (!r.ok) throw new Error(r.error.message);
+    for (const el of Object.values(r.model.elements)) {
+      if (el.kind !== "view" || el.deleted || (el.viewType !== "floor_plan" && el.viewType !== "ceiling_plan")) continue;
+      const view = { ...el, props: { ...el.props, orientation: "true_north" } } as unknown as ViewElement;
+      const model = { ...r.model, elements: { ...r.model.elements, [el.id]: view } } as unknown as ModelState;
+      const { scene, frame } = buildViewScene(model, el.id);
+      const hits = planAutoPartMarks(model, view, frame);
+      const b = scene.primitives.flatMap((p) => {
+        if (p.kind !== "text" || p.rotate || !p.text.trim()) return [];
+        const w = paperTextWidth(p.text, p.size, p.bold === true); const x = p.anchor === "middle" ? p.at.x - w / 2 : p.anchor === "end" ? p.at.x - w : p.at.x; const y = p.vAlign === "middle" ? p.at.y + p.size * 0.36 : p.at.y;
+        const hit = hits.find((h) => (h.text === p.text || h.text.includes(p.text)) && Math.hypot(h.at.x - p.at.x, h.at.y - p.at.y) < 5);
+        return [{ t: p.text, id: (hit as { partId?: string } | undefined)?.partId, k: hit !== undefined || /CLR|ACCESS|SPACE|SERVICE/.test(p.text), x0: x + 0.2, x1: x + w - 0.2, y0: y - p.size * 0.72 + 0.2, y1: y - 0.2 }];
+      });
+      let n = 0;
+      for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) { const p = b[i]!, q = b[j]!; if (p.k && q.k && p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1) { n++; const f = (v: number) => v.toFixed(1); lines.push(`${turn} ${el.id}: ${p.t} [${p.id}] ${f(p.x0)}-${f(p.x1)},${f(p.y0)}-${f(p.y1)} | ${q.t} [${q.id}] ${f(q.x0)}-${f(q.x1)},${f(q.y0)}-${f(q.y1)}`); } }
+      if ((turn === 180 && n) || /view-(rcp-l1|elec-ltg|elec-site-power|plumb-dwv-enlarged|civil-utilities)$/.test(el.id)) writeFileSync(`${process.env.OUT}-${el.id}-${turn}.svg`, sceneToSvg(scene));
+    }
+  }
+  writeFileSync(`${process.env.OUT}-pairs.txt`, lines.join("\n"));
+}, 900000);
