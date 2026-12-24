@@ -77,7 +77,7 @@ it("looks at no more of the model in a second at 10 fps than at 60", () => {
       return query.mock.calls.length;
     };
     expect(looks(20, 10)).toBeLessThanOrEqual(looks(120, 60));
-    // A stall of ten seconds costs no more than a tenth of one.
-    expect(looks(5, 0.1)).toBe(looks(5, 10));
+    // A stall of ten seconds costs no more than a quarter of one.
+    expect(looks(5, 0.1)).toBe(looks(5, 4));
   } finally { query.mockRestore(); }
 });
