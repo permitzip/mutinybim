@@ -51,7 +51,7 @@ import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
-import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
@@ -86,6 +86,7 @@ import { RungHands } from "./walk-rungs";
 import { WalkUse, walkTargets } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
+import { SkinShapes } from "./skin-meshes";
 import { WalkCourseRun } from "./walk-course";
 import { WalkGameRun, type WalkGameControls, type WalkGameView } from "./walk-game";
 import { walkerAccent } from "./walk-colors";
@@ -529,6 +530,16 @@ export class ModelViewer3D {
       mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
       return mesh;
     },
+    skins: (part) => {
+      const { view } = this.lastAuthored ?? {};
+      const type = view?.elements[part.typeId];
+      const skins = view && type?.kind === "part_type" ? partTypeSkins(type.definition, view.modelId, part.values) : [];
+      if (!view || skins.length === 0) return null;
+      const at = new THREE.Object3D();
+      placeSolid(at, partPlace(part, this.elevations, view));
+      at.updateMatrix();
+      return { shapes: new SkinShapes(skins, ({ group }, materialId) => this.material(group, undefined, materialId)), placed: at.matrix };
+    },
     hide: (id) => this.hidePartForPreview(asElementId(id)),
     settled: () => {
       this.syncCropCaps();
@@ -545,6 +556,7 @@ export class ModelViewer3D {
     },
     types: () => (this.lastAuthored ? elementsOfKind(this.lastAuthored.view.elements, "part_type").map((type) => [type.id, type.definition] as const) : []),
     meshes: (definition) => (this.lastAuthored ? partTypeMeshes(definition, this.lastAuthored.view.modelId) : []),
+    skins: (definition) => (this.lastAuthored ? partTypeSkins(definition, this.lastAuthored.view.modelId) : []),
     material: ({ group, materialId }) => this.material(group, undefined, materialId),
   });
   /** The open view sets the height people see from, so an avatar doesn't. */

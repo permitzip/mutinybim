@@ -35,6 +35,9 @@ import {
   meshFileLoaded,
   partMaterialMeshes,
   partDrawnMeshes,
+  partDrawnSkins,
+  partModelHasSkins,
+  type PartDrawnSkin,
   partFeatureMeshes,
   partMesh,
   lyingMesh,
@@ -423,6 +426,12 @@ export function partBodySolids(part: PartInstance, rules: ElevationRules, model:
   }));
 }
 
+/** Where a placed part's own axes stand: a solid with nothing in it. */
+export function partPlace(part: PartInstance, rules: ElevationRules, model: ModelState): Solid {
+  const nothing = { positions: new Float32Array(), indices: new Uint32Array(), triangleCount: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0] } } as const;
+  return localMeshToSceneSolid(nothing, part, floorOf(part, rules, model), { elementId: part.id, version: part.version, group: "equipment" });
+}
+
 /** A placed part feature by feature, so solids that touch can move apart. Empty for a part no solid model draws. */
 export function partFeatureSolids(part: PartInstance, rules: ElevationRules, model: ModelState): PartBodySolid[] {
   const type = model.elements[part.typeId];
@@ -444,14 +453,14 @@ export interface PartTypeMesh {
   readonly mesh: PartDrawnMesh["mesh"];
 }
 
-/** A part type body by body, for a host that draws it where no part stands. Empty before the geometry engine or a body's file has loaded. */
+/** A part type's solids body by body, for a host that draws it where no part stands (its skins: `partTypeSkins`). Empty before the geometry engine or a body's file has loaded. */
 export function partTypeMeshes(definition: PartTypeDefinition, modelId: ModelState["modelId"]): PartTypeMesh[] {
   if (!definition.model || !partModelReady(definition)) return [];
   const group = PART_GROUP[definition.category];
   const own = definition.typeValues[MATERIAL_ID_KEY] ?? definition.typeValues.material_id;
   return withModelPacks(modelId, () => {
     const drawn = partDrawnMeshes(definition);
-    const still = drawn.length > 0 ? [] : partMaterialMeshes(definition).map((m) => ({ ...m, bodyId: GROUND_BODY }));
+    const still = drawn.length > 0 || partModelHasSkins(definition.model) ? [] : partMaterialMeshes(definition).map((m) => ({ ...m, bodyId: GROUND_BODY }));
     return [...drawn, ...still].map(({ bodyId, material, mesh }) => {
       const finish = material ?? (typeof own === "string" && own ? own : undefined);
       const materialId = finish ? (materialOf(finish)?.id ?? finish) : undefined;
@@ -459,6 +468,40 @@ export function partTypeMeshes(definition: PartTypeDefinition, modelId: ModelSta
     });
   });
 }
+
+/** One skin of a part type (a smooth surface that follows several bodies), in the part's own frame (millimetres, Z up), every joint at 0. */
+export interface PartTypeSkin {
+  readonly group: RenderGroup;
+  /** What its vertices' body numbers count in. */
+  readonly bodies: readonly string[];
+  /** The box of the points that follow each body. */
+  readonly boxes: PartDrawnSkin["boxes"];
+  /** Fine, medium, coarse: the same surface with fewer points. */
+  readonly levels: readonly (Omit<PartDrawnSkin["surface"], "parts"> & { readonly parts: readonly { readonly materialId?: string; readonly indices: Uint32Array }[] })[];
+}
+
+/** A part type's skins, for a host that moves them. Solids are in `partTypeMeshes`. */
+export function partTypeSkins(definition: PartTypeDefinition, modelId: ModelState["modelId"], values: PartInstance["values"] = {}): PartTypeSkin[] {
+  if (!partModelHasSkins(definition.model) || !partModelReady(definition)) return [];
+  const group = PART_GROUP[definition.category];
+  const own = definition.typeValues[MATERIAL_ID_KEY] ?? definition.typeValues.material_id;
+  return withModelPacks(modelId, () => {
+    const levels = SKIN_LEVELS.map((detail) => partDrawnSkins(definition, values, detail));
+    // One shown only at some levels keeps the finest it has at the rest.
+    const byId = new Map(levels.flat().map((s) => [s.id, s]).reverse() as [string, PartDrawnSkin][]);
+    return Array.from(byId.values(), ({ id, bodies, boxes }) => ({
+      group, bodies, boxes,
+      levels: levels.flatMap((skins) => skins.find((s) => s.id === id) ?? []).map(({ surface }) => ({
+        ...surface,
+        parts: surface.parts.map(({ material, indices }) => {
+          const finish = material ?? (typeof own === "string" && own ? own : undefined);
+          return { indices, ...(finish ? { materialId: materialOf(finish)?.id ?? finish } : {}) };
+        }),
+      })),
+    }));
+  });
+}
+const SKIN_LEVELS = ["fine", "medium", "coarse"] as const;
 
 /** A library fitting as sheet metal: its body triangulated, in scene metres around its insertion point. */
 function fittingMeshSolid(el: RunFitting, elements: ModelState["elements"], levelElevationMm: number, group: RenderGroup): Solid | null {

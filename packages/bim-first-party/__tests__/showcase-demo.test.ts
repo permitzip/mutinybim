@@ -59,7 +59,7 @@ import { SMALL_AIR_TERMINALS_PART_IDS } from "../src/seed/showcase-small-air-ter
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { NECK_SWAP_GRILLES } from "../src/seed/showcase-terminal-neck-swap";
 import { codeOfRecordCalcBasis, supportedCodeOfRecordEditionOf } from "@permitzip/bim-calc";
-import { avatarOf, codesOfRecord, driveOf, partTypeDefinitionSchema, playInteractions, projectJurisdiction, commandSchema, highestRoofTopAt, simulateWalkGame, technicalRoomFitSchedule, view3dShownElements } from "@permitzip/bim-kernel";
+import { avatarOf, codesOfRecord, driveOf, partDrawnSkins, partTypeDefinitionSchema, playInteractions, projectJurisdiction, commandSchema, highestRoofTopAt, simulateWalkGame, technicalRoomFitSchedule, view3dShownElements } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
 describe("createShowcaseDemoModel", () => {
@@ -1260,6 +1260,7 @@ describe("createShowcaseDemoModel", () => {
       "G-443",
       "G-444",
       "G-446",
+      "G-449",
       "G-700",
       "G-704",
       "G-705",
@@ -1489,6 +1490,14 @@ describe("createShowcaseDemoModel", () => {
           const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
           expect(type?.kind === "part_type" ? avatarOf(type.definition)?.motions?.map((m) => m.when) : []).toEqual(["still", "walk", "crouch", "air", ...(id === "dragon" ? [] : ["use"])]);
         }
+      } else if (sh.number === "G-449") {
+        // One part down and raised: its hoses follow both of its bodies.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["ARM-1", "ARM-2", "FOX-1"]) expect(svg).toContain(mark);
+        const arm = model.elements["showcase-skins-arm-up"];
+        const type = arm?.kind === "part" ? model.elements[arm.typeId] : undefined;
+        const [hoses] = type?.kind === "part_type" ? partDrawnSkins(type.definition) : [];
+        expect(hoses?.bodies).toEqual(expect.arrayContaining(["ground", "arm"]));
       } else if (sh.number === "G-443") {
         // The dinner service: everything it names is in the model, NPCs get dinner out on time, and its rules work.
         const svg = sceneToSvg(scene);

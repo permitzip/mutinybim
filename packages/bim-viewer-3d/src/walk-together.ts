@@ -5,6 +5,7 @@ import { MM, sceneToKernel } from "./coords";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
+import type { Held } from "./walk-grip";
 import type { Figure } from "./walk-figure";
 import type { WalkPerson } from "./walk-play";
 import { PersonFigure } from "./walk-person";
@@ -64,11 +65,26 @@ export interface SharedDriving {
   /** They stopped walking or went quiet: what they drove stays where it is. */
   left(connection: string): void;
   /** Where the eyes of someone at the wheel are, and the height of the top of what they drive, as it is drawn. */
-  seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number; /** They drive it on their feet. */ readonly standing: boolean } | null;
+  seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number; /** They drive it on their feet. */ readonly standing: boolean; /** What their hands hold. */ readonly hands?: Held } | null;
 }
 
 /** A type that couldn't be drawn yet (its shapes are still loading) is tried again this often. */
 const DRESS_AGAIN_SECONDS = 1;
+
+const middle = new THREE.Vector3();
+/** Room for arms, wings and a wide load beside someone this tall. */
+const ROUND_THEM = 1.6;
+
+/** Whether any of a figure this tall, standing here, can be in the picture. */
+function inSight(feet: THREE.Vector3, topM: number, camera: THREE.Camera): boolean {
+  const radius = Math.max(1, topM) * ROUND_THEM;
+  const { x, y, z } = middle.set(feet.x, feet.y + topM / 2, feet.z).applyMatrix4(camera.matrixWorldInverse);
+  const { elements } = camera.projectionMatrix;
+  // A camera without a lens, or one looking square on, is never far enough off to matter.
+  if (elements[15] !== 0) return true;
+  const [across, up] = [elements[0], elements[5]];
+  return z < radius && Math.abs(x) * across <= -z + radius * Math.hypot(1, across) && Math.abs(y) * up <= -z + radius * Math.hypot(1, up);
+}
 
 /** Someone else in the walk, in what they wear. Local forward is -Z, just like the walk camera. A frame costs one matrix per body of it. */
 export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
@@ -95,6 +111,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   let elapsed = Infinity;
   let hold = 0;
   let aboard = false;
+  const unseen = { seconds: 0, movedM: 0 };
   // How far they still are from the seat they are getting onto.
   const aside = new THREE.Vector3();
   const seat = new THREE.Vector3();
@@ -140,8 +157,14 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       elapsed += dt;
       const reach = elapsed >= hold + .33 ? 0 : THREE.MathUtils.smoothstep(elapsed, 0, .26)
         * (1 - THREE.MathUtils.smoothstep(elapsed, hold, hold + .33));
-      figure.step({ seconds: dt, movedM: stride, pitch, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach });
       const distance = root.position.distanceTo(camera.position);
+      unseen.seconds += dt;
+      unseen.movedM += stride;
+      // Out of sight nobody moves. What they did meanwhile is done in one step when they come back into view.
+      if (inSight(root.position, figure.topM, camera)) {
+        figure.step({ seconds: unseen.seconds, movedM: unseen.movedM, pitch, yaw: root.rotation.y, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach, holds: driver?.hands ?? null, awayM: distance });
+        unseen.seconds = unseen.movedM = 0;
+      }
       // Never fill the screen when two people drop at exactly the same spot.
       root.visible = Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) > .48 || distance > 2.3;
       if (tag) {

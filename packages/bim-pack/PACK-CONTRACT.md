@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.29.0
+# MutinyBIM pack contract, version 1.32.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -1242,6 +1242,12 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
+- 1.32.0 (Dec 24 2026), additive: a part model feature may be a `skin` (`PartFeature2`), one smooth
+  surface through rings of points that follows several bodies of the part at once. It is written only
+  to peers advertising `geometry:part_skin_1`. Code that goes through a part's features by kind meets
+  one more kind. The built-in part behaviour `avatar` may say which points stay planted (`plants`),
+  small movements on top of the others (`layers`), a parameter that turns the head first (`turn`),
+  what its hands hold (`holds`) and a `sit` motion. A reader that doesn't know them keeps them.
 - 1.29.0 (Dec 24 2026), additive: `kernel.walk_word` (`WALK_WORD_POINT`) adds words to the rules of
   a walk game: something to wait for, something that must hold, or something to do. A model that
   uses one opens anywhere; without the add-on the rule stays quiet.
@@ -1268,6 +1274,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.32.0: surfaces that follow several bodies of a part, and what an avatar does with them.
 - 1.29.0: an add-on's own words for the rules of a walk game.
 - 1.28.0: what a hand holds while people walk.
 - 1.27.1: parts that go along when something else moves.
