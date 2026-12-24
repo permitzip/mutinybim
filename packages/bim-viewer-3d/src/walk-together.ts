@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { MAX_WALK_STATES, WALKER_GONE_MS, type WalkInteraction, type WalkPoint, type WalkState } from "@permitzip/bim-sync";
+import { MAX_WALK_STATES, WALKER_GONE_MS, type WalkInteraction, type WalkPoint, type WalkRoundMessage, type WalkState } from "@permitzip/bim-sync";
 import { heardFrom, TALKING_RANGE, type Heard, type Point3 } from "@permitzip/bim-kernel";
 import { MM, sceneToKernel } from "./coords";
 import { walkerAccent } from "./walk-colors";
@@ -16,6 +16,8 @@ export type WalkPose = Omit<NonNullable<ReturnType<GameWalkController["pose"]>>,
   readonly states?: WalkState[] | undefined;
   /** A spot this person points at, sent once. */
   readonly point?: WalkPoint | undefined;
+  /** What they say of the round everyone is in (walk-game.ts). */
+  readonly round?: WalkRoundMessage | undefined;
   /** The part type this person wears, by id (walk-avatars.ts). Absent, or not in this model: the default person. */
   readonly avatar?: string | undefined;
 };
@@ -65,6 +67,21 @@ export interface SharedDriving {
   left(connection: string): void;
   /** Where the eyes of someone at the wheel are, and the height of the top of what they drive, as it is drawn. */
   seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number; /** They drive it on their feet. */ readonly standing: boolean } | null;
+}
+
+const MAX_UNSAID = 8;
+
+/** The round of a game everyone in the walk is in: what others say of it, and who left. */
+export interface SharedRounds {
+  heard(connection: string, message: WalkRoundMessage): void;
+  left(connection: string): void;
+}
+
+/** Someone else in the walk: the feet they last said they have, in the scene, and how they are drawn. */
+export interface OtherWalker {
+  readonly connection: string;
+  readonly feet: { readonly x: number; readonly y: number; readonly z: number };
+  readonly root: THREE.Object3D;
 }
 
 /** A type that couldn't be drawn yet (its shapes are still loading) is tried again this often. */
@@ -177,6 +194,8 @@ export class WalkTogether {
   private readonly lastPointed = new Map<string, number>();
   private lastDrive: string | undefined;
 
+  /** Said of a round before this walker had a place. */
+  private readonly unsaid: WalkRoundMessage[] = [];
   readonly group = new THREE.Group();
 
   constructor(
@@ -191,6 +210,7 @@ export class WalkTogether {
     private receiveStates?: (states: readonly WalkState[], from: WalkSender) => void,
     private driving?: SharedDriving,
     private receivePoint?: (connection: string, person: Walker, at: WalkPoint) => void,
+    private rounds?: SharedRounds,
   ) {
     this.group.visible = false;
     scene.add(this.group);
@@ -203,13 +223,14 @@ export class WalkTogether {
       peer.dispose();
       this.peers.delete(connection);
       this.driving?.left(connection);
+      this.rounds?.left(connection);
       this.lastReceivedSeq.delete(connection);
       this.lastPointed.delete(connection);
       this.count(this.peers.size);
       return;
     }
     // Keep only the pose for interpolation. Never relay a peer's action to the next walker.
-    const { action, states, point, ...pose } = person.pose;
+    const { action, states, point, round, ...pose } = person.pose;
     if (peer) {
       peer.target = pose;
       peer.seen = now;
@@ -230,6 +251,19 @@ export class WalkTogether {
       this.peers.get(connection)?.reach(action.kind);
       this.receiveAction?.(action, pose, connection);
     }
+    if (round) this.rounds?.heard(connection, round);
+  }
+
+  /** Say something of the round at once, with where this walker was last. */
+  say(round: WalkRoundMessage): void {
+    if (this.last) this.publish({ ...this.last, round });
+    // Whoever misses one asks for all of it.
+    else if (this.unsaid.push(round) > MAX_UNSAID) this.unsaid.shift();
+  }
+
+  /** Everyone else in the walk. */
+  *others(): Generator<OtherWalker> {
+    for (const [connection, { target, root }] of this.peers) yield { connection, feet: target, root };
   }
 
   /** Show the others this spot. Goes with the next pose. */
@@ -279,6 +313,7 @@ export class WalkTogether {
         if (action) this.lastSentSeq = action.seq;
         this.point = undefined;
         this.publish(action || told.length > 0 || point ? { ...p, ...(action ? { action } : {}), ...(told.length > 0 ? { states: told } : {}), ...(point ? { point } : {}) } : p);
+        for (const round of this.unsaid.splice(0)) this.say(round);
       }
     }
     const hadPeers = this.peers.size > 0;

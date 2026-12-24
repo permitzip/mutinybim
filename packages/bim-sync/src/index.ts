@@ -4,7 +4,7 @@ export * from "./group-commit";
 export * from "./saved-store";
 export * from "./sequencer";
 export * from "./protocol";
-export { WALKER_GONE_MS } from "./walk-drivers";
+export { WALK_ROUND_QUIET_MS, WALKER_GONE_MS } from "./walk-leases";
 export * from "./protocol-version";
 export * from "./changeset-patch";
 export * from "./client";

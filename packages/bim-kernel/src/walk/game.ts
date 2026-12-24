@@ -1,3 +1,4 @@
+import { WALK_STATE_MAX_BYTES, WALK_STATE_MAX_ENTRIES, walkStateSize } from "./round";
 import { z } from "zod";
 import { isRegistryIdShape } from "../ids";
 import { walkLabelSchema, walkPointSchema, walkRadiusSchema } from "./place";
@@ -25,9 +26,11 @@ import {
  */
 
 /** Peers that store and read `ViewProps.walkGame` (an older peer's strict view schema refuses the field). */
-export const VIEW_WALK_GAME_FEATURE = "views:walk-game_1";
+export const VIEW_WALK_GAME_FEATURE = "views:walk-game_2";
 
-export const WALK_GAME_MAX_ROLES = 16;
+export const WALK_GAME_MAX_ROLES = 64;
+/** People who can play one role at once. */
+export const WALK_ROLE_MAX_PEOPLE = 32;
 export const WALK_GAME_MAX_OBJECTIVES = 64;
 export const WALK_GAME_MAX_RULES = 128;
 export const WALK_GAME_MAX_BINDINGS = 128;
@@ -91,6 +94,8 @@ export interface WalkCounter {
   readonly label?: string;
   /** Default 0. */
   readonly start?: number;
+  /** Each person has their own. Default: one for everybody. */
+  readonly each?: boolean;
 }
 
 /**
@@ -123,6 +128,8 @@ export interface WalkRole {
   readonly speedMmPerSec?: number;
   /** Never played by a person. */
   readonly npc?: boolean;
+  /** How many people can play it at once. They share its objectives. Default 1. */
+  readonly many?: number;
   readonly does?: readonly WalkActivity[];
 }
 
@@ -132,6 +139,8 @@ export interface WalkItem {
   readonly name: string;
   /** Where it is reached from. Default: where it stands. */
   readonly at?: string;
+  /** While one person carries it, everyone counts as holding it: a key that opens a door for all. */
+  readonly team?: boolean;
 }
 
 interface WalkStep {
@@ -204,6 +213,8 @@ export interface WalkGame {
   readonly pointsPerSecondLeft?: number;
   readonly bindings: WalkBindings;
   readonly counters?: readonly WalkCounter[];
+  /** Each person has a score of their own. Default: one score for everybody. */
+  readonly scoreEach?: boolean;
   /** A role nobody takes is played by an NPC. */
   readonly roles: readonly WalkRole[];
   readonly items?: readonly WalkItem[];
@@ -289,14 +300,16 @@ const walkGameShape: z.ZodType<WalkGame> = z.looseObject({
   ordered: z.boolean().optional(),
   pointsPerSecondLeft: z.number().int().min(0).max(1000).optional(),
   bindings: bindingsSchema,
-  counters: z.array(z.looseObject({ id: name, label: walkLabelSchema.optional(), start: z.number().finite().min(-1_000_000).max(1_000_000).optional() })).max(32).readonly().optional(),
+  scoreEach: z.boolean().optional(),
+  counters: z.array(z.looseObject({ id: name, label: walkLabelSchema.optional(), start: z.number().finite().min(-1_000_000).max(1_000_000).optional(), each: z.boolean().optional() })).max(32).readonly().optional(),
   roles: z.array(z.looseObject({
     id: name, name: walkLabelSchema, start: name, avatar: elementId.optional(),
     speedMmPerSec: z.number().finite().min(100).max(8000).optional(),
     npc: z.boolean().optional(),
+    many: z.number().int().min(1).max(WALK_ROLE_MAX_PEOPLE).optional(),
     does: z.array(activitySchema).max(16).readonly().optional(),
   })).min(1).max(WALK_GAME_MAX_ROLES).readonly(),
-  items: z.array(z.looseObject({ part: name, name: walkLabelSchema, at: name.optional() })).max(32).readonly().optional(),
+  items: z.array(z.looseObject({ part: name, name: walkLabelSchema, at: name.optional(), team: z.boolean().optional() })).max(32).readonly().optional(),
   objectives: z.array(walkGameObjectiveSchema).max(WALK_GAME_MAX_OBJECTIVES).readonly().optional(),
   penalties: z.array(z.looseObject({ id: name, label: walkLabelSchema, points, role: name.optional(), when: whens, if: conditions.optional() })).max(32).readonly().optional(),
   locks: z.array(z.looseObject({ part: name, interaction: name.optional(), if: conditions, say: z.string().trim().min(1).max(200).optional() })).max(32).readonly().optional(),
@@ -395,6 +408,7 @@ export function walkGameProblems(game: WalkGame): readonly WalkGameProblem[] {
   const items = new Set((game.items ?? []).map((i) => i.part));
   game.roles.forEach((r, i) => {
     uses("place", r.start, ["roles", i, "start"]);
+    if (r.npc && r.many !== undefined) out.push({ path: ["roles", i, "many"], message: `"${r.id}" is always an NPC, so nobody can play it. Leave out npc or many` });
     (r.does ?? []).forEach((b, n) => {
       if (!isWalkMove(b)) return;
       if (b.kind === "patrol") b.places.forEach((p, k) => uses("place", p, ["roles", i, "does", n, "places", k]));
@@ -438,6 +452,11 @@ export function walkGameProblems(game: WalkGame): readonly WalkGameProblem[] {
     }
     if (word.kind === "count" && (word.by === undefined) === (word.to === undefined)) out.push({ path, message: "say by or to" });
     if (word.kind === "timer" && word.every && word.seconds < WALK_TIMER_MIN_SECONDS) out.push({ path: [...path, "seconds"], message: "a timer that repeats waits at least 1 second" });
+  }
+  // Everyone in a round holds all of it, so it has to be small enough to send.
+  const size = walkStateSize(game);
+  if (size.bytes > WALK_STATE_MAX_BYTES || size.entries > WALK_STATE_MAX_ENTRIES) {
+    out.push({ path: [], message: `too much for everyone in it to keep up with: a round could take ${Math.ceil(size.bytes / 1024)} KB in ${size.entries} pieces, and the most is ${WALK_STATE_MAX_BYTES / 1024} KB in ${WALK_STATE_MAX_ENTRIES}. Most of it is ${size.most}: have fewer of those, or a smaller \`many\`` });
   }
   return out;
 }

@@ -144,6 +144,7 @@ function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: P
   };
   tick(0.1);
   return { play, walk, camera, still, settled, reads: () => reads, tick, where, use: () => play.use(walk, camera), model: () => model, redraw: () => { still.clear(); draw(); walk.invalidateColliders(); play.redraw(walk); },
+    build: (mesh: THREE.Mesh) => { world.push(mesh); },
     remove: () => { model = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => id !== "truck")) }; } };
 }
 
@@ -1274,6 +1275,70 @@ describe("a seat that moves, and wheels that turn", () => {
     expect(wheel(ben).steer).toBe(0);
     // At rest it asks for no more drawing.
     expect(ben.play.step(0.02, ben.walk, ben.camera)).toBe(false);
+  });
+
+  it("turns a hand with the wheel its grip is on, and keeps the other with the seat", () => {
+    // It steers about (625, 750), 30 degrees at most.
+    const [r, z] = [165, 1180];
+    const on = { kind: "bar" as const, at: [625 - r, 750, z] as [number, number, number], out: [0, 0, 1] as [number, number, number], along: [0, 1, 0] as [number, number, number] };
+    const type = truck({ ...WHEELS, grips: { left: { ...on, body: "fork" }, right: on } });
+    expect(partTypeIssues(type)).toEqual([]);
+    const here = yard([], { type });
+    here.use();
+    here.tick(0.6);
+    const held = here.play.holding();
+    const straight = heldAt(here, 0).seen;
+    const gone = (hand: 0 | 1) => heldAt(here, hand).seen.distanceTo(straight);
+    expect(gone(1)).toBeLessThan(1e-6);
+    here.tick(1.5, "W", "A");
+    expect(wheel(here).steer).toBe(30);
+    // To the left: its far left comes back toward the driver.
+    expect(gone(0)).toBeCloseTo(2 * (r / 1000) * Math.sin(Math.PI / 12), 3);
+    expect(heldAt(here, 0).seen.z).toBeGreaterThan(straight.z + 0.05);
+    expect(gone(1)).toBeLessThan(0.001);
+    here.redraw();
+    expect(gone(0)).toBeCloseTo(2 * (r / 1000) * Math.sin(Math.PI / 12), 3);
+    here.tick(1.5, "Space");
+    expect(gone(0)).toBeLessThan(0.001);
+    expect(here.play.holding()).toBe(held);
+  });
+
+  it("stays at the wheel while others build, and still stops for a person in front of the forks", () => {
+    const people: THREE.Vector3[] = [];
+    const here = yard([], { drive: { ...WHEELS, grips: { left: side(-150), right: side(150) } }, people });
+    const { play, camera, tick } = here;
+    const changed = () => { here.build(block([4, 2, 0.1], [12, 1, 0])); here.redraw(); };
+    here.use();
+    tick(0.5);
+    tick(0.7, "W", "A");
+    const [steer, hands, at] = [wheel(here).steer, play.holding(), camera.position.clone()];
+    const seen = heldAt(here, 0).seen;
+    expect(steer).toBeGreaterThan(20);
+    changed();
+    expect(play.driving()).toBe("Truck");
+    expect(wheel(here).steer).toBe(steer);
+    expect(play.holding()).toBe(hands);
+    expect(heldAt(here, 0).seen.distanceTo(seen)).toBeLessThan(1e-6);
+    tick(0.1, "W", "A");
+    // It never slowed down for the edit: at 4 m/s2 it has been going for 0.7 s.
+    expect(camera.position.distanceTo(at)).toBeGreaterThan(0.2);
+    tick(1, "Space");
+
+    // The driver sits 200 mm behind the middle, and the forks end 2 m ahead of it.
+    const ahead = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const person = camera.position.clone().addScaledVector(ahead, 3.2).setY(0);
+    people.push(person);
+    tick(0.2, "W");
+    changed();
+    tick(3, "W");
+    const gap = Math.hypot(person.x - camera.position.x, person.z - camera.position.z) - 2.2;
+    expect(play.driving()).toBe("Truck");
+    expect(gap).toBeGreaterThan(0.1);
+    expect(gap).toBeLessThan(0.6);
+    // Once they step away it goes on.
+    people.length = 0;
+    tick(1, "W");
+    expect(camera.position.distanceTo(person)).toBeLessThan(2.2);
   });
 
   it("straightens its wheels after the driver gets off, then rests", () => {
