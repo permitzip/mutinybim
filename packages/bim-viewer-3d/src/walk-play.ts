@@ -777,7 +777,8 @@ export class WalkPlay implements SharedDriving {
       const value = this.controlAt(id, control.param, limits);
       const whole = stepDriveControl(control, value, direction, seconds, limits);
       if (whole === value) continue;
-      const share = driven.clearOfPeople(rig, (part) => ({ ...values, ...straight, [control.param]: value + (whole - value) * part }));
+      const angular = driven.people.length > 0 && rig.definition.instanceParams.find((p) => p.name === control.param)?.kind === "angle";
+      const share = driven.clearOfPeople(rig, angular ? Math.abs(whole - value) : 0, (part) => ({ ...values, ...straight, [control.param]: value + (whole - value) * part }));
       const next = share === 1 ? whole : value + (whole - value) * share;
       // Something is in its way, or its joints won't go there: it stays.
       if (next === value || !rig.pose({ ...values, [control.param]: next })) continue;

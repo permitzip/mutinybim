@@ -697,8 +697,8 @@ describe("a part someone else in the walk drives", () => {
   });
 });
 
-/** The truck with its plate at another height, or swinging round the truck's middle, and its one control as fast and as far as asked. */
-function plated({ from, to, most = 1500, perSecond = 1000, swings = false }: { readonly from: number; readonly to: number; readonly most?: number; readonly perSecond?: number; readonly swings?: boolean }): PartTypeDefinition {
+/** The truck with its plate at another height, or swinging round a pivot, and its one control as fast and as far as asked. */
+function plated({ from, to, most = 1500, perSecond = 1000, swings = false, pivotY = 0 }: { readonly from: number; readonly to: number; readonly most?: number; readonly perSecond?: number; readonly swings?: boolean; readonly pivotY?: number }): PartTypeDefinition {
   const plain = truck({ ...HOW, controls: [{ name: "Forks", param: "lift", perSecond }] });
   const { model } = plain;
   if (!model || !("joints" in model)) throw new Error("the truck should have joints");
@@ -708,7 +708,7 @@ function plated({ from, to, most = 1500, perSecond = 1000, swings = false }: { r
     model: {
       ...model,
       features: model.features.map((f) => (f.id === "plate_s" && f.kind === "extrude" ? { ...f, start: from, end: to } : f)),
-      joints: model.joints.map((j) => (swings && j.id === "mast" ? { kind: "revolute", id: "mast", name: "Swing", parent: "ground", child: "forks", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "lift" } } : j)),
+      joints: model.joints.map((j) => (swings && j.id === "mast" ? { kind: "revolute", id: "mast", name: "Swing", parent: "ground", child: "forks", axis: { at: { x: 0, y: pivotY, z: 0 }, along: "z" }, value: { param: "lift" } } : j)),
     },
   };
 }
@@ -781,6 +781,22 @@ describe("people under and beside what a driver works", () => {
       const stopped = swung(perSecond, [-1.06, 0, -1.06]);
       expect(stopped).toBeGreaterThan(1);
       expect(stopped).toBeLessThan(25);
+    });
+
+    // At +90° the plate centre (0, 1500) is at (3000, 4500) about the offset pivot,
+    // or (-1500, 0) about the origin. Scene z is the negative of model y.
+    it.each([
+      { turn: "one turn around an offset pivot", pivotY: 4500, degrees: 360, x: 3, z: -4.5 },
+      { turn: "four turns around the origin", pivotY: 0, degrees: 1440, x: -1.5, z: 0 },
+    ])("stops before reaching a person when one frame requests $turn", ({ pivotY, degrees, x, z }) => {
+      const type = plated({ from: 500, to: 600, most: degrees, perSecond: degrees * 50, swings: true, pivotY });
+      expect(partTypeIssues(type)).toEqual([]);
+      const here = yard([], { type, people: [new THREE.Vector3(x, 0, z)] });
+      here.use();
+      here.tick(0.5);
+      here.tick(0.02, "R");
+      expect(liftOf(here)).toBeGreaterThan(0);
+      expect(liftOf(here)).toBeLessThan(90);
     });
 
     it("goes by someone behind it, or just out of its reach", () => {

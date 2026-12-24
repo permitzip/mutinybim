@@ -302,26 +302,31 @@ export class DrivenPart {
    * How much of a control's step, 0 to 1, its bodies can go before one comes
    * to touch someone. `values` says how the part is posed that far along.
    */
-  clearOfPeople(bodies: DrivenBodies, values: (share: number) => PartInstance["values"]): number {
-    const end = this.people.length > 0 ? bodies.solid(this.unframe, values(1)) : null;
-    if (!end) return 1;
-    const far = Math.max(reachOf(this.solid), reachOf(end)) + 1;
-    if (!this.people.some((feet) => { const { x, z } = this.fromPose(this.state, this.local(feet)); return Math.hypot(x, z) < far; })) return 1;
-    // Joints can move a body unevenly through a step, so its longest quarter says how closely to look.
-    const quarters = [0.25, 0.5, 0.75].map((share) => bodies.solid(this.unframe, values(share))).concat([end]);
-    let most = 0;
+  clearOfPeople(bodies: DrivenBodies, degrees: number, values: (share: number) => PartInstance["values"]): number {
+    if (!this.people.length) return 1;
+    // An offset pivot can swing well beyond both endpoints. A full turn can
+    // also end where it began, so split by the commanded angle before measuring travel.
+    const spans = Math.max(4, Math.ceil(degrees / 45));
     let before = this.solid;
-    for (const quarter of quarters) {
-      if (!quarter) continue;
-      quarter.forEach((body, i) => { const was = before[i]; if (was) most = Math.max(most, movedM(was, body)); });
-      before = quarter;
+    let budget = MAX_LOOKS;
+    for (let i = 0; i < spans; i++) {
+      if (!budget) return i / spans;
+      const end = bodies.solid(this.unframe, values((i + 1) / spans));
+      if (!end) return i / spans;
+      let most = 0;
+      end.forEach((body, j) => { const was = before[j]; if (was) most = Math.max(most, movedM(was, body)); });
+      // At 45 degrees the arc is less than 1.027 times its chord.
+      const looks = Math.max(1, Math.ceil(most * (degrees ? 1.027 : 1) / SWEEP_M));
+      for (let j = 1; j <= looks; j++) {
+        const safe = (i + (j - 1) / looks) / spans;
+        if (!budget) return safe;
+        budget--;
+        const there = j === looks ? end : bodies.solid(this.unframe, values((i + j / looks) / spans));
+        if (!there || this.meetsAnyone(there, this.state)) return safe;
+      }
+      before = end;
     }
-    const looks = 4 * Math.max(1, Math.ceil(most / SWEEP_M));
-    for (let i = 1; i <= Math.min(looks, MAX_LOOKS); i++) {
-      const there = looks === 4 ? quarters[i - 1] : bodies.solid(this.unframe, values(i / looks));
-      if (there && this.meetsAnyone(there, this.state)) return (i - 1) / looks;
-    }
-    return Math.min(1, MAX_LOOKS / looks);
+    return 1;
   }
 
   /**
