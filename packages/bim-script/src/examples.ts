@@ -551,6 +551,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["local trial", "discard trial", "local history", "wall face", "inline definition", "pull station", "equipment.place"],
   },
   {
+    name: "one-short-elbow",
+    title: "Point elbows",
+    builds: "Report both elbows on a 400 mm duct where only the 300 mm drop needs a compact elbow.",
+    topics: ["point fitting", "short elbow", "diffuser drop", "per point elbow"],
+  },
+  {
     name: "reviewed-title-block",
     title: "Bind reviewed project and contract identifiers",
     builds: "A synthetic native cover and index title block, with separate identifiers and an explicit administrative signature-field exception that never names a signer.",
