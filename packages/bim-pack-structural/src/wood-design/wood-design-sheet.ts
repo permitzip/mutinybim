@@ -7,8 +7,9 @@ import { printableCalcText } from "../calc-words";
 import { WOOD_BEAM_NOTICE } from "../wood-beam-calc";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
-import { woodDesignDependencies, woodDesignRecordId, woodDesignRecords, woodDesignState } from "./design-record";
+import { readWoodDesignRecord, woodDesignDependencies, woodDesignRecordId, woodDesignRecords, woodDesignState } from "./design-record";
 import { designHeader } from "./header-design";
+import { isNdsCodeOfRecord } from "./nds-edition";
 import { WOOD_STUD_NOT_CHECKED, woodStud } from "./stud-design";
 import { WOOD_DESIGN_REVIEW, WOOD_HEADER_NOT_CHECKED } from "./wood-design-calc";
 
@@ -124,5 +125,10 @@ export const WOOD_DESIGN_BLOCK_DEPENDENCY: BlockDependencyDef = {
     for (const dep of wallFramingOf(elements, el)?.dependsOn ?? []) if (elements[dep]) out.add(elements[dep].id);
     for (const dep of woodDesignDependencies({ elements }, el.id)) { const e = elements[dep]; if (e) out.add(e.id); }
     return true;
+  },
+  // An NDS record or a design of this set saved after the sheet was drawn.
+  couldRead(elements, id, candidate) {
+    const el = elements[id];
+    return !!el && isWallFraming(el) && (isNdsCodeOfRecord(candidate) || readWoodDesignRecord(candidate)?.framingId === el.id);
   },
 };

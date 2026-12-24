@@ -357,6 +357,22 @@ describe("the live calculation block follows the NDS Code of Record", () => {
     expect(dependsOn(next)).toEqual(expect.arrayContaining(["det-nds", "det-nds-2"]));
   });
 
+  it("redraws when a second record that conflicts is added, though the sheet was drawn before it existed", async () => {
+    const model = onSheet((await savedHeader(await framedWall())).model);
+    expect(sheetText(model)).not.toMatch(/STALE/);
+    // The cached drawing can't list det-nds-b: it was not in the model. The block's dependency row says it would read it.
+    const two = recordNds(model, "2024", { id: "det-nds-b" });
+    expect(sheetText(two)).toMatch(/STALE/);
+  });
+
+  it("redraws a sheet drawn before the design was saved", async () => {
+    const before = onSheet(await framedWall());
+    const drawn = sheetText(before);
+    const saved = (await savedHeader(before)).model;
+    expect(woodDesignRecordId("F1", "N1") in saved.elements).toBe(true);
+    expect(sheetText(saved)).not.toBe(drawn);
+  });
+
   it("depends on every NDS Code of Record in the project, so settling two that conflict redraws the sheet", async () => {
     const two = recordNds(onSheet((await savedHeader(await framedWall())).model), "2024", { id: "det-nds-b" });
     expect(sheetText(two)).toMatch(/STALE/);
