@@ -240,6 +240,25 @@ describe("links in a model", () => {
     return m;
   }
 
+  it("refreshes hand and signal settings on a linked lever after an edit and undo", () => {
+    withRow(row({}), () => {
+      const m = walls();
+      m.ok({ type: "set_element_values", elementIds: ["bell"], values: { "use.follows": "lever#arm" } });
+      const [uses, index] = [new UsableIndex(), new EffectIndex()];
+      const read = (elements: typeof m.head.elements) => {
+        uses.read(elements);
+        index.read(elements, uses);
+        expect(uses.usesOf("lever")).toEqual(effectLinksOf(elements).uses.usesOf("lever"));
+        return uses.usesOf("lever")[0];
+      };
+      const original = m.head.elements;
+      expect(read(original)).toMatchObject({ trigger: "use", works: { node: "use:lever:arm" } });
+      m.ok({ type: "set_element_values", elementIds: ["lever"], values: { "use.by_hand": false, "use.hears": "call" } });
+      expect(read(m.head.elements)).toMatchObject({ trigger: "signal", hears: "call" });
+      expect(read(original)).toMatchObject({ trigger: "use" });
+    });
+  });
+
   it("makes a handle nothing works yet into something people use, under an id that stays the same", () => {
     withRow(row({}), () => {
       const m = walls();

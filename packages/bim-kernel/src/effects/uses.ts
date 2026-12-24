@@ -326,7 +326,7 @@ export class EffectIndex implements Reading {
     if (!shown && own.length === 0) return;
     const startsOff = new Set(handles.flatMap(({ node }) => (this.graph.startsOff(node) ? [node] : [])));
     const kept = held?.own === own && same(handles, held.handles, sameHandle) && held.uses.every((u) => !u.works || startsOff.has(u.works.node) === u.works.startsOff);
-    const entry = kept ? held : { own, handles, uses: withHandles(own, handles, startsOff, held?.uses ?? []) };
+    const entry = kept ? held : { own, handles, uses: withHandles(own, handles, startsOff, held) };
     this.linked.set(id, entry);
     if (shown) {
       uses.link(id, entry.uses);
@@ -338,7 +338,7 @@ export class EffectIndex implements Reading {
 }
 
 /** `held` is what this element had before: one that comes out the same stays the very same, so whoever threw it finds it as they left it. */
-function withHandles(own: readonly Usable[], handles: readonly EffectHandle[], startsOff: ReadonlySet<string>, held: readonly Usable[]): readonly Usable[] {
+function withHandles(own: readonly Usable[], handles: readonly EffectHandle[], startsOff: ReadonlySet<string>, held: Linked | undefined): readonly Usable[] {
   const uses = [...own];
   for (const handle of handles) {
     const off = startsOff.has(handle.node);
@@ -348,7 +348,7 @@ function withHandles(own: readonly Usable[], handles: readonly EffectHandle[], s
     // Followed, though its type says nothing about off: its first state is.
     const first = handle.use !== undefined && !use?.turns ? use?.states?.[0]?.name : undefined;
     const made = use ? { ...use, ...(first !== undefined ? { turns: { off: first } } : {}), works: { node: handle.node, startsOff: off } } : handleUse(handle, off);
-    const before = held.find((u) => u.id === made.id && u.works?.node === handle.node && u.works.startsOff === off && u.name === made.name && (!use || (u.states === use.states && u.level === use.level)));
+    const before = held?.uses.find((u, i) => u.id === made.id && u.works?.node === handle.node && u.works.startsOff === off && u.name === made.name && held.own[i] === use);
     if (use) uses[at] = before ?? made;
     else uses.push(before ?? made);
   }

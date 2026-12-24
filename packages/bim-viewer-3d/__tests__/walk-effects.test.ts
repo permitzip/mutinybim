@@ -119,6 +119,34 @@ describe("what a walker can throw", () => {
     expect([at.effects.reading, at.effects.light("lt1"), at.uses.usesOf("lp1").length]).toEqual([false, "off", 22]);
   });
 
+  it("keeps a greeting through link discovery without overwriting a more recent local throw", () => {
+    const at = office();
+    at.enter();
+    const { use } = facing(at, "lp1");
+    try {
+      expect(at.uses.usesOf("lp1")).toHaveLength(0);
+      use.join([{ id: "lp1", use: "electrical:way:c1", value: 1 }, { id: "lp1", use: "electrical:way:c2", value: 1 }]);
+      use.step(0.1);
+      at.step();
+      expect(at.play.use("lp1", "electrical:way:c2", 0)).toBe(true);
+      use.relink(["lp1"], []);
+      expect([at.effects.light("lt1"), at.effects.light("lt2")]).toEqual(["lost", "on"]);
+    } finally { use.dispose(); }
+  });
+
+  it("drops a pending breaker greeting when the walk starts over", () => {
+    const at = office();
+    at.enter();
+    const { use } = facing(at, "lp1");
+    try {
+      use.join([{ id: "lp1", use: "electrical:way:c1", value: 1 }]);
+      use.startOver();
+      at.step();
+      use.relink(["lp1"], []);
+      expect(at.effects.light("lt1")).toBe("on");
+    } finally { use.dispose(); }
+  });
+
   it("stands breakers where the people already there left them", () => {
     const at = office();
     at.start();

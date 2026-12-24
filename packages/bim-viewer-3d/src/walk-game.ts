@@ -58,6 +58,8 @@ export interface WalkGameHost {
   readonly scene: THREE.Scene;
   readonly drawing: WalkPlayHost;
   readonly parts: WalkPlay;
+  /** Some things a rule can work, such as breakers, appear only as the links are read. */
+  readingLinks?(): boolean;
   /** Hear what people use and what moves, once each. Returns what stops it. */
   hear(listener: (event: UseEvent) => void): () => void;
   readonly wardrobe?: Wardrobe | undefined;
@@ -114,6 +116,7 @@ export class WalkGameRun {
   private shownSecond = -1;
   private readonly drawing: WalkPlayHost;
   private readonly parts: WalkPlay;
+  private waitingForLinks: string | null | undefined;
   private readonly unhear: () => void;
 
   constructor(private readonly host: WalkGameHost, private readonly game: WalkGame, private readonly report: (view: WalkGameView | null) => void) {
@@ -133,6 +136,11 @@ export class WalkGameRun {
 
   begin(role: string | null): void {
     this.clear();
+    if (this.host.readingLinks?.()) {
+      // Even a spectator (null) can start a game. Wait before evaluating its opening rules.
+      this.waitingForLinks = role;
+      return;
+    }
     this.host.resetParts();
     const mine = role === null ? undefined : this.game.roles.find((r) => r.id === role && !r.npc);
     this.role = mine?.id ?? null;
@@ -186,7 +194,7 @@ export class WalkGameRun {
   }
 
   end(): void {
-    if (!this.play) return;
+    if (!this.play && this.waitingForLinks === undefined) return;
     this.clear();
     this.host.resetParts();
     this.report(null);
@@ -194,6 +202,11 @@ export class WalkGameRun {
 
   /** Advance one frame. True while the game draws something that moves. */
   step(pose: WalkPose | null, camera: THREE.Camera, dt: number): boolean {
+    if (this.waitingForLinks !== undefined) {
+      if (this.host.readingLinks?.()) return false;
+      this.begin(this.waitingForLinks);
+      return true;
+    }
     this.camera = camera;
     this.pose = pose;
     const { play, role } = this;
@@ -282,6 +295,7 @@ export class WalkGameRun {
   }
 
   private clear(): void {
+    this.waitingForLinks = undefined;
     this.play = null;
     this.role = null;
     this.feet.clear();

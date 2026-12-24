@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Solid } from "./native-geometry";
 import { asElementId, PartPlay, STILL_MOVER, useFraction, usePrompt, useStep, type ElementId, type ParamValue, type Usable, type UseState, WALK_LETTERS, WALK_LOCKED } from "@permitzip/bim-kernel";
-import { walkUseMessage, type WalkState } from "@permitzip/bim-sync";
+import { MAX_WALK_STATES, walkUseMessage, type WalkState } from "@permitzip/bim-sync";
 import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
 import { HAND_LEAD_SECONDS, holdSeconds, touch } from "./walk-hold";
@@ -54,7 +54,7 @@ export interface WalkParts {
   locked?(id: string, useId: string, tried: boolean): boolean;
   receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[], connection?: string): boolean;
   /** What the model's links say about something: "No power", and what a call from it runs. */
-  readonly links?: { without(id: string): string | null; called(use: Usable): string };
+  readonly links?: { readonly reading: boolean; without(id: string): string | null; called(use: Usable): string };
   /** What each hand holds on to for now: a wheel, two rungs. */
   holding?(): Held | null;
 }
@@ -130,6 +130,8 @@ export class WalkUse {
   private target?: WalkTarget;
   /** Which of a target's choices the walker has picked, by its id. */
   private readonly picked = new Map<string, string>();
+  /** Greetings can arrive before a panel has its handles. Keep at most one greeting's worth. */
+  private readonly waiting = new Map<string, UseState>();
   /** The one thing the use key works now. */
   private ready?: string;
   private readonly readyAt = new THREE.Vector3();
@@ -188,6 +190,7 @@ export class WalkUse {
 
   /** Everything stands where the model has it again, because its play started over: give the drawings back. */
   startOver() {
+    this.waiting.clear();
     for (const motion of this.motions.values()) motion.restore();
     this.motions.clear();
     this.changed = true;
@@ -195,7 +198,8 @@ export class WalkUse {
 
   /** What can be done at these changed, and nothing else did. */
   relink(ids: Iterable<string>, targets: readonly WalkTarget[]) {
-    for (const id of ids) {
+    const linked = this.waiting.size > 0 ? new Set(ids) : null;
+    for (const id of linked ?? ids) {
       this.motions.get(id)?.restore();
       this.motions.delete(id);
       this.targets.remove(id);
@@ -203,6 +207,12 @@ export class WalkUse {
     for (const t of targets) {
       this.targets.put(t);
       if (!this.play.atHome(t.id)) this.move(t.id, this.play.valuesOf(t.id));
+    }
+    if (linked) for (const [key, state] of this.waiting) {
+      if (!linked.has(state.element)) continue;
+      this.waiting.delete(key);
+      // As on arrival, place only if no one has worked this use here in the meantime.
+      if (!this.targets.get(state.element)?.problem) this.play.place(state);
     }
     this.elapsed = 1;
   }
@@ -334,7 +344,14 @@ export class WalkUse {
 
   /** Someone who was here first says where things stand. What this walker already used stays as they left it. */
   join(states: readonly WalkState[]) {
-    for (const { id: element, use, value } of states) if (!this.targets.get(element)?.problem) this.play.place({ element, use, value });
+    for (const { id: element, use, value, drive } of states) {
+      if (drive || this.targets.get(element)?.problem) continue;
+      const state = { element, use, value };
+      if (this.play.place(state) || !this.parts?.links?.reading || this.waiting.size >= MAX_WALK_STATES) continue;
+      if (this.play.stateOf(element, use) !== null || this.play.readingOf(element, use) !== null) continue;
+      const key = JSON.stringify([element, use]);
+      if (!this.waiting.has(key)) this.waiting.set(key, state);
+    }
   }
 
   private apply(t: WalkTarget, use: Usable, value: number, by: "used" | "peer", reached?: readonly UseState[]): boolean {
@@ -390,6 +407,8 @@ export class WalkUse {
 
   /** Advance one frame. True when something drawn changed. */
   step(dt: number): boolean {
+    // An unknown use after discovery must not take effect on a later edit.
+    if (this.waiting.size && !this.parts?.links?.reading) this.waiting.clear();
     const moving = this.camera.position.distanceToSquared(this.previous) > 1e-7;
     this.previous.copy(this.camera.position);
     this.cooldown = Math.max(0, this.cooldown - dt);
