@@ -527,6 +527,19 @@ export function modelAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef)
   return pointOf(model, el);
 }
 
+/**
+ * The points a dimension can follow on an element, whatever view it is in. A room's or space's middle counts even
+ * where nothing encloses it yet or a section misses it: that can change, and until it does the dimension keeps its place.
+ */
+export function anchorsOn(model: Pick<ModelState, "elements">, elementId: string): readonly AnchorName[] {
+  const el = model.elements[elementId];
+  if (!el || ("deleted" in el && el.deleted)) return [];
+  const edges: readonly string[] = BOX_EDGE_ANCHORS;
+  if (el.kind === "room" || el.kind === "space") return ANCHORS.filter((a) => !edges.includes(a));
+  if (el.kind === "drawing_item") return el.points.length > 0 ? ANCHORS : [];
+  return ANCHORS.filter((anchor) => modelAnchor(model, { elementId, anchor }) !== null);
+}
+
 /** Where a reference sits in a view's drawing frame (plan x/y, section along-cut/elevation, detail model mm). */
 export function anchorInView(model: Pick<ModelState, "elements">, view: ViewElement | null, ref: AnchorRef): Vec2 | null {
   const el = model.elements[ref.elementId];

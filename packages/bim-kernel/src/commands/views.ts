@@ -104,7 +104,7 @@ import { normalizeWorkingAngleDeg } from "../work-frame";
 import { noteLabel, richTextNoteSchema } from "../annotation/rich-text";
 import { executeTextNoteCommand, isTextNoteCommand, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
-import { BOX_EDGE_ANCHORS, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
+import { anchorsOn, BOX_EDGE_ANCHORS, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
 import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
@@ -1873,8 +1873,11 @@ function checkDimStored(itemId: string, dim: DimSpec | undefined): void {
 }
 
 /** References an annotation names must exist: model elements, or drawing items in the same view. */
-function checkReferences(reader: TrackedReader, ownerId: string, itemId: string, dim: DimSpec | undefined, tag: TagSpec | undefined): void {
-  const ids = [...(dim?.refs ?? []).flatMap((r) => (r ? [r.elementId] : [])), ...(tag ? [tag.elementId] : [])];
+function checkReferences(reader: TrackedReader, ownerId: string, itemId: string, dim: DimSpec | undefined, tag: TagSpec | undefined, stored?: DimSpec): void {
+  // A reference the dimension already had is kept as it is, even if it lost its element: the rest of the dimension can still change.
+  const had = (stored?.refs ?? []).filter((r) => r !== null);
+  const refs = (dim?.refs ?? []).filter((r) => r !== null).filter((r) => !had.some((h) => h.elementId === r.elementId && h.anchor === r.anchor && h.index === r.index));
+  const ids = [...refs.map((r) => r.elementId), ...(tag ? [tag.elementId] : [])];
   for (const ref of ids) {
     // A linked model's element is outside the model: the dimension keeps its point and follows it while the link is loaded.
     if (dim && !tag && parseLinkedElementKey(ref)) {
@@ -1885,6 +1888,21 @@ function checkReferences(reader: TrackedReader, ownerId: string, itemId: string,
     if (!el || ("deleted" in el && el.deleted)) refuseMissing(`The element ${ref} this annotation points at doesn't exist.`, [{ id: asElementId(ref) }], [asElementId(itemId)]);
     if (el.kind === "drawing_item" && el.ownerId !== ownerId) fail("A dimension can follow drawing items only in its own view.", [itemId, ref]);
     if (tag && ref === tag.elementId && (el.kind === "drawing_item" || el.kind === "view" || el.kind === "sheet" || el.kind === "viewport")) fail("Tags label model elements, not drawings.", [itemId, ref], "wrong_kind");
+  }
+  for (const ref of refs) {
+    if (parseLinkedElementKey(ref.elementId)) continue;
+    const points = anchorsOn(reader.model, ref.elementId);
+    const el = reader.model.elements[ref.elementId];
+    if (!el || (points.includes(ref.anchor) && !(el.kind === "drawing_item" && ref.anchor === "start" && (ref.index ?? 0) >= el.points.length))) continue;
+    const what = el.kind.replace(/_/g, " ");
+    fail(
+      points.length === 0
+        ? `A dimension can't follow a ${what} yet, so this end would stay where it is drawn. Leave its reference out (null) and place that end by its point.`
+        : el.kind === "drawing_item"
+          ? `That ${el.shape} has ${el.points.length} points, so it has no point ${ref.index ?? 0}. Points count from 0.`
+          : `A ${what} has no "${ref.anchor}" for a dimension to follow. It has ${points.join(", ")}.`,
+      [itemId, ref.elementId],
+    );
   }
   if (tag?.styleId) {
     // Read the style's record (when stored) so an edit racing its deletion conflicts.
@@ -2717,7 +2735,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const callout = command.callout ?? item.callout;
         if (!item.note) checkPoints(item.shape, points, text, item.id, dim, tag);
         if (command.callout || command.points) checkCallout(reader, item.shape, callout, item.ownerId, item.id, points);
-        if (command.dim || command.tag) checkReferences(reader, item.ownerId, item.id, command.dim, command.tag);
+        if (command.dim || command.tag) checkReferences(reader, item.ownerId, item.id, command.dim, command.tag, item.dim);
         if (command.dim || command.tag) {
           const itemOwner = reader.find(item.ownerId);
           if (itemOwner) checkOn3dView(reader, itemOwner, item.id, item.shape, command.dim ?? item.dim, command.tag);
