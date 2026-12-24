@@ -3974,6 +3974,8 @@ export interface PlanViewSpec {
   browserGroup?: string; sortOrder?: number; viewTemplate?: string;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
+  /** Shaded styles: the materials' own colors (default) or gray. */
+  surfaceColors?: "material" | "gray";
   showLineCodes?: boolean;
   offsetStackedRuns?: boolean;
   stackedRunSpacingMm?: number;
@@ -4010,6 +4012,8 @@ export interface ViewChanges {
   siteImagery?: boolean | { opacityPct?: number; halftone?: boolean } | null;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
+  /** Shaded styles: the materials' own colors (default) or gray. */
+  surfaceColors?: "material" | "gray";
   showLineCodes?: boolean;
   offsetStackedRuns?: boolean;
   stackedRunSpacingMm?: number;
@@ -4071,6 +4075,8 @@ export interface ViewTemplateSpec {
   viewBottom?: Measure; viewDepth?: Measure; showFloorUnderlay?: boolean;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
+  /** Shaded styles: the materials' own colors (default) or gray. */
+  surfaceColors?: "material" | "gray";
   showHiddenLines?: boolean; hiddenLineCategories?: readonly string[];
   cutPattern?: "cross" | "solid" | "hatch";
   lineWeights?: Readonly<Record<string, { readonly cut?: SystemLineWeight; readonly projection?: SystemLineWeight }>>;
@@ -5639,7 +5645,7 @@ export interface ViewSettingsReport {
     readonly cutHeightMm: number | null; readonly viewBottomMm: number | null; readonly viewDepthMm: number | null; readonly showFloorUnderlay: boolean;
     readonly effectiveLowMm: number | null; readonly effectiveHighMm: number | null; readonly autoTopDescription: string | null;
   };
-  readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null;
+  readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly surfaceColors: "material" | "gray";
   readonly offsetStackedRuns: boolean; readonly stackedRunSpacingMm: number; readonly stackedRunCallout: boolean;
   readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[];
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;

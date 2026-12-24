@@ -49,6 +49,8 @@ import {
   VIEW_CATEGORIES,
   VIEW_FLOOR_UNDERLAY_FEATURE,
   VIEW_SITE_IMAGERY_FEATURE,
+  VIEW_SURFACE_COLORS_FEATURE,
+  SURFACE_COLORS,
   VIEW_3D_ANNOTATIONS_FEATURE,
   VIEW_GRID_HEADS_FEATURE,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
@@ -461,6 +463,7 @@ const viewPropsPatchObject = z
     /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors (0.5–3.0). */
     symbolScale: z.number().finite().min(0.5).max(3),
     visualStyle: z.enum(VISUAL_STYLES),
+    surfaceColors: z.enum(SURFACE_COLORS),
     showHiddenLines: z.boolean(),
     hiddenLineCategories: z.array(z.enum(VIEW_CATEGORIES)).max(VIEW_CATEGORIES.length),
     lineWeights: z.partialRecord(z.enum(VIEW_CATEGORIES), z.object({ cut: z.enum(LINE_WEIGHTS), projection: z.enum(LINE_WEIGHTS) }).partial().strict()),
@@ -1492,6 +1495,9 @@ function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId:
   }
   if (props.siteImagery != null && !peerReads(VIEW_SITE_IMAGERY_FEATURE)) {
     fail("Site imagery on plans can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
+  }
+  if (props.surfaceColors !== undefined && !peerReads(VIEW_SURFACE_COLORS_FEATURE)) {
+    fail("Color or gray surfaces can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   }
   if (props.siteImagery != null && viewType !== "floor_plan") {
     fail("Site imagery shows on floor plans only (a site plan). Sections, ceiling plans and 3D views keep their own background; 3D drapes it on the terrain.", [viewId]);

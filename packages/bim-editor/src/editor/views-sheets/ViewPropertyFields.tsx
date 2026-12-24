@@ -4,8 +4,10 @@ import { useState, type ReactNode } from 'react'
 import {
   DEFAULT_CUT_HEIGHT_MM,
   DRAFTING_CATEGORIES,
+  SURFACE_COLORS,
   VISUAL_STYLES,
   disciplineLabel,
+  fillsFaces,
   isBuildingStoryLevel,
   isRoofDatumLevel,
   listDisciplines,
@@ -13,6 +15,7 @@ import {
   type DetailLevel,
   type DraftingCategory,
   type Level,
+  type SurfaceColors,
   type ViewElement,
   type ViewProps,
   type ViewPropsPatch,
@@ -32,9 +35,14 @@ export const DETAIL_LEVELS: readonly DetailLevel[] = ['coarse', 'medium', 'fine'
 export const VISUAL_STYLE_LABEL: Record<VisualStyle, { label: string; hint: string }> = {
   wireframe: { label: 'Wireframe', hint: 'Every edge, nothing hides anything.' },
   hidden_line: { label: 'Hidden line', hint: 'Edges behind nearer elements are hidden.' },
-  shaded: { label: 'Shaded', hint: 'Surfaces filled grey, no edges.' },
-  shaded_edges: { label: 'Shaded with edges', hint: 'Surfaces filled grey with their edges.' },
+  shaded: { label: 'Shaded', hint: 'Surfaces filled in their own colors, no edges.' },
+  shaded_edges: { label: 'Shaded with edges', hint: 'Surfaces filled in their own colors with their edges.' },
   realistic: { label: 'Realistic', hint: 'Physically based materials, procedural/external PBR textures, physical sky, ambient occlusion, and bloom.' },
+}
+
+export const SURFACE_COLORS_LABEL: Record<SurfaceColors, { label: string; hint: string }> = {
+  material: { label: 'Material', hint: 'The same colors as the 3D view. A black and white print turns them gray.' },
+  gray: { label: 'Gray', hint: 'Grays as light or dark as each material.' },
 }
 
 export const DETAIL_HINT: Record<DetailLevel, string> = {
@@ -130,6 +138,7 @@ export function LinesFields({
 }) {
   const props = view.props ?? {}
   const style = props.visualStyle ?? 'hidden_line'
+  const surfaceColors = props.surfaceColors ?? 'material'
   const detail = props.detailLevel ?? 'medium'
   const hiddenLinesUnavailable = !canEditVisual || style === 'wireframe' || style === 'shaded'
   const globalHidden = props.showHiddenLines === true
@@ -184,6 +193,30 @@ export function LinesFields({
               </SelectContent>
             </Select>
             <FieldDescription className="text-xs">{VISUAL_STYLE_LABEL[style].hint}</FieldDescription>
+          </Field>
+        )}
+        {showVisual && fillsFaces(style) && (
+          <Field>
+            <FieldLabel>Surface colors</FieldLabel>
+            <ToggleGroup
+              type="single"
+              size="sm"
+              variant="outline"
+              value={surfaceColors}
+              onValueChange={(v) => {
+                const picked = SURFACE_COLORS.find((c) => c === v)
+                if (picked) set({ surfaceColors: picked }, 'change the surface colors')
+              }}
+              disabled={!canEditVisual}
+              data-testid={isDefaultPrefix ? 'view-surface-colors' : `${idPrefix}-surface-colors`}
+            >
+              {SURFACE_COLORS.map((c) => (
+                <ToggleGroupItem key={c} value={c}>
+                  {SURFACE_COLORS_LABEL[c].label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <FieldDescription className="text-xs">{SURFACE_COLORS_LABEL[surfaceColors].hint}</FieldDescription>
           </Field>
         )}
         {showDetail && (

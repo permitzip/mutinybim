@@ -8,7 +8,8 @@ import { hostSolidBlocks } from "../hosting/voids";
 import { classSolidsOf, hasClassSolids, type ClassSolidPart } from "../kinds/class-solids-point";
 import { kindRowOf } from "../kinds/rows";
 import { loadPointPosition } from "../load-points/model";
-import { instanceMaterial, materialIn, parseHexColor, resolveElementSurfaceMaterial } from "../materials/registry";
+import { instanceMaterial, materialIn, parseHexColor } from "../materials/registry";
+import { elementSurfaceGroup, elementSurfaces, surfaceGroupOfClassPart, surfaceGroupOfShape, surfaceLook, shapeMaterial, type Surface, type SurfaceGroup, type SurfacePiece } from "../materials/surface";
 import type { MaterialDef } from "../materials/contract";
 import { partMaterialMeshes, partMesh, partModelReady } from "../part-model/engine";
 import type { PhaseStanding } from "../organization/standing";
@@ -36,7 +37,6 @@ import { drawnWidth } from "../routing/pipe/geometry";
 import { sizeHeight } from "../routing/rules";
 import { isFaceConnection } from "../routing/topology";
 import type { RunPoint, RunSize } from "../routing/types";
-import { serviceById } from "../services/registry";
 import { elementValues } from "../store";
 import { levelOf } from "../fields/providers/level-room";
 import type { BimElement, ElementId, ModelState, PartInstance, PartTypeElement, Vec2 } from "../types";
@@ -218,6 +218,9 @@ function elementDisplayName(model: ModelState, el: BimElement): string {
 // scene origin is known. The target decides whether to narrow them.
 type WorldMeshNode = Omit<ExportMeshNode, "positions"> & { readonly positions: number[] | Float64Array };
 
+/** What a piece of a body says of its own surface; `elementSurfaces` decides what it shows. */
+type PieceRef = { readonly [K in keyof Pick<SurfacePiece, "group" | "materialId">]?: SurfacePiece[K] | undefined };
+
 /** Mutable triangle soup accumulator in millimetres (Z-up) with explicit per-vertex normals. */
 class MeshBuilder {
   readonly pos: number[] = [];
@@ -225,20 +228,25 @@ class MeshBuilder {
   readonly idx: number[] = [];
 
   /** Keep triangles together by finish, even for non-adjacent features. */
-  private readonly surfaces?: Map<string, MeshBuilder>;
+  private readonly surfaces?: Map<string, { readonly ref: PieceRef; readonly builder: MeshBuilder }>;
 
   constructor(readonly splitMaterials = false) {
     if (splitMaterials) this.surfaces = new Map();
   }
 
-  surface(material?: string): MeshBuilder {
-    if (!material || !this.surfaces) return this;
-    let surface = this.surfaces.get(material);
+  /** What the body says it is, for triangles kept together. */
+  group: SurfaceGroup | undefined;
+
+  surface(ref: PieceRef): MeshBuilder {
+    this.group ??= ref.group;
+    if ((!ref.materialId && !ref.group) || !this.surfaces) return this;
+    const key = `${ref.group ?? ""}|${ref.materialId ?? ""}`;
+    let surface = this.surfaces.get(key);
     if (!surface) {
-      surface = new MeshBuilder();
-      this.surfaces.set(material, surface);
+      surface = { ref, builder: new MeshBuilder() };
+      this.surfaces.set(key, surface);
     }
-    return surface;
+    return surface.builder;
   }
 
   addVertex(x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
@@ -300,11 +308,11 @@ class MeshBuilder {
     this.idx.push(i0, i1, i2, i0, i2, i3);
   }
 
-  build(material: (ref?: string) => number): Omit<WorldMeshNode, "id" | "name" | "kind"> | null {
+  build(material: (ref: PieceRef) => number): Omit<WorldMeshNode, "id" | "name" | "kind"> | null {
     if (!this.surfaces?.size) {
       if (this.idx.length < 3 || this.pos.length < 9) return null;
       return {
-        materialIndex: material(),
+        materialIndex: material({ group: this.group }),
         positions: this.pos,
         normals: Float32Array.from(this.nrm),
         indices: Uint32Array.from(this.idx),
@@ -314,7 +322,7 @@ class MeshBuilder {
     // or a material that doesn't resolve) share one group: one primitive per material.
     const byMaterial = new Map<number, MeshBuilder[]>();
     let positionCount = 0, totalIndices = 0;
-    for (const [ref, part] of [[undefined, this] as const, ...this.surfaces]) {
+    for (const { ref, builder: part } of [{ ref: {}, builder: this }, ...this.surfaces.values()]) {
       if (!part.idx.length) continue;
       const key = material(ref);
       const group = byMaterial.get(key);
@@ -585,7 +593,7 @@ function appendResolvedPrimitives(
   toWorld: (lx: number, ly: number, lz: number) => RunPoint,
 ): void {
   for (const prim of prims) {
-    const builder = target.surface(prim.material);
+    const builder = target.surface({ materialId: prim.material });
     if (prim.kind === "box") {
       const [cx, cy, cz] = prim.center;
       const [sx, sy, sz] = prim.size;
@@ -673,8 +681,7 @@ function appendKindSolidShape(builder: MeshBuilder, shape: KindSolidShape, radia
 
 function appendClassSolidParts(builder: MeshBuilder, parts: readonly ClassSolidPart[], radialSegments: number, creaseAngleDeg: number): void {
   for (const part of parts) {
-    const surface = part.materialId ?? (part.look === "glazing" ? GLAZING_SURFACE : undefined);
-    appendKindSolidShape(builder.surface(surface), part.shape, radialSegments, creaseAngleDeg);
+    appendKindSolidShape(builder.surface({ group: surfaceGroupOfClassPart(part), materialId: shapeMaterial(part.shape) ?? part.materialId }), part.shape, radialSegments, creaseAngleDeg);
   }
 }
 
@@ -729,7 +736,7 @@ function appendPartInstance(
         worldPos[i + 1] = w.y;
         worldPos[i + 2] = z + (mounted[i + 2] ?? 0);
       }
-      appendTriMeshWithCreaseNormals(builder.surface(material), worldPos, local.indices, creaseAngleDeg);
+      appendTriMeshWithCreaseNormals(builder.surface({ materialId: material }), worldPos, local.indices, creaseAngleDeg);
     }
     appendResolvedPrimitives(builder, placedIntakePrimitives(type, el), radialSegments, toWorld);
     return;
@@ -759,7 +766,7 @@ function appendPartTypeDefinition(
       ? partMaterialMeshes(el.definition, el.definition.typeValues, detail)
       : [{ mesh: partMesh(el.definition, el.definition.typeValues, detail), material: undefined }];
     for (const { mesh, material } of pieces) {
-      appendTriMeshWithCreaseNormals(builder.surface(material), mesh.positions, mesh.indices, creaseAngleDeg);
+      appendTriMeshWithCreaseNormals(builder.surface({ materialId: material }), mesh.positions, mesh.indices, creaseAngleDeg);
     }
     return;
   }
@@ -769,75 +776,43 @@ function appendPartTypeDefinition(
   appendResolvedPrimitives(builder, resolveGeometry(el.definition, el.definition.typeValues), radialSegments, toLocal);
 }
 
-function defaultMaterialHexForElement(model: ModelState, el: BimElement): { hex: string; name: string; roughness: number; metallic: number } {
-  if ("systemId" in el && typeof el.systemId === "string") {
-    const sys = model.elements[el.systemId];
-    if (sys?.kind === "mep_system") {
-      if (sys.graphics?.colour && parseHexColor(sys.graphics.colour) !== null) {
-        return { hex: sys.graphics.colour, name: sys.name || sys.systemKind, roughness: 0.45, metallic: 0.25 };
-      }
-      const svc = serviceById(sys.systemKind);
-      if (svc?.graphics?.colour && parseHexColor(svc.graphics.colour) !== null) {
-        return { hex: svc.graphics.colour, name: svc.label || sys.systemKind, roughness: 0.45, metallic: 0.25 };
-      }
-    }
-  }
-  switch (el.kind) {
-    case "wall":
-      return { hex: "#e2e5e8", name: "Wall default", roughness: 0.85, metallic: 0 };
-    case "slab":
-      return { hex: "#bfc5cc", name: "Slab default", roughness: 0.88, metallic: 0 };
-    case "ceiling":
-      return { hex: "#f1f3f5", name: "Ceiling default", roughness: 0.9, metallic: 0 };
-    case "column":
-    case "beam":
-      return { hex: "#8e96a0", name: "Member default", roughness: 0.55, metallic: 0.35 };
-    case "run_segment":
-    case "run_fitting":
-      return { hex: "#7b8a97", name: "Run default", roughness: 0.42, metallic: 0.45 };
-    case "part":
-    case "part_type":
-      return { hex: "#c8d0d8", name: "Part default", roughness: 0.55, metallic: 0.2 };
-    default:
-      return { hex: "#cfd5dc", name: "Default surface", roughness: 0.78, metallic: 0 };
-  }
-}
-
-function partTypeMaterial(model: ModelState, el: BimElement): MaterialDef | null {
-  const type = el.kind === "part_type" ? el : el.kind === "part" ? model.elements[el.typeId] : undefined;
-  if (type?.kind !== "part_type") return null;
-  const values = type.definition.typeValues;
-  const ref = values["material.id"] ?? values.material_id;
-  return typeof ref === "string" ? materialIn(model.elements, ref) : null;
-}
-
-/** The surface of see-through class parts that name no material. */
-const GLAZING_SURFACE = "look:glazing";
-
-/** Glass for a pane whose own record isn't see-through (a window's in its painted frame). */
-const GLAZING_MATERIAL: ExportMaterial = {
-  id: GLAZING_SURFACE,
-  name: "Glass",
-  hexColor: "#7ba9c4",
-  baseColorFactor: [...hexToLinearRgb("#7ba9c4"), 0.36],
-  metallicFactor: 0,
-  roughnessFactor: 0.06,
-  doubleSided: false,
-  alphaMode: "BLEND",
+const GROUP_NAME: Readonly<Record<SurfaceGroup, string>> = {
+  duct: "Duct default",
+  duct_fitting: "Duct fitting default",
+  terminal: "Air terminal default",
+  equipment: "Equipment default",
+  pipe: "Pipe default",
+  electrical: "Electrical default",
+  sprinkler: "Sprinkler default",
+  wall: "Wall default",
+  slab: "Slab default",
+  structure: "Structure default",
+  riser: "Riser default",
+  furnishing: "Part default",
+  insulation: "Insulation default",
+  mounting_plane: "Mounting plane default",
+  filler: "Frame default",
+  glazing: "Glass",
 };
 
-function fallbackMaterial(model: ModelState, el: BimElement): ExportMaterial {
-  const fallback = defaultMaterialHexForElement(model, el);
-  const [r, g, b] = hexToLinearRgb(fallback.hex);
+/** The material of one piece of an element: the surface the 3D editor and printed drawings show there. */
+function exportMaterialOf(model: ModelState, el: BimElement, surface: Surface): ExportMaterial {
+  const mat = surface.materialId ? materialIn(model.elements, surface.materialId) : null;
+  const look = surfaceLook(surface, mat);
+  const system = surface.tint !== undefined && "systemId" in el && typeof el.systemId === "string" ? model.elements[el.systemId] : undefined;
+  const hexColor = mat && surface.tint === undefined ? mat.color : `#${look.color.toString(16).padStart(6, "0")}`;
+  const base = mat ? `mat:${mat.id}` : `default:${surface.group}`;
+  const alpha = clamp01(look.opacity ?? 1, 1);
   return {
-    id: `fallback:${fallback.hex}:${fallback.roughness}:${fallback.metallic}`,
-    name: fallback.name,
-    hexColor: fallback.hex,
-    baseColorFactor: [r, g, b, 1],
-    metallicFactor: fallback.metallic,
-    roughnessFactor: fallback.roughness,
+    id: surface.tint === undefined ? base : `system:${hexColor}:${base}`,
+    name: system?.kind === "mep_system" ? system.name || system.systemKind : (mat?.name ?? GROUP_NAME[surface.group]),
+    hexColor,
+    baseColorFactor: [...hexToLinearRgb(hexColor), alpha],
+    metallicFactor: clamp01(look.metalness, 0),
+    roughnessFactor: clamp01(look.roughness, 0.8),
     doubleSided: false,
-    alphaMode: "OPAQUE",
+    alphaMode: alpha < 0.99 ? "BLEND" : "OPAQUE",
+    ...(mat ? emissionOf(mat) : {}),
   };
 }
 
@@ -909,7 +884,7 @@ function appendElementGeometry(
   const kindSolidFace = kindRow?.solid;
   if (kindSolidFace) {
     const shape = kindSolidFace(el, { elements: model.elements, floorMm });
-    if (shape) appendKindSolidShape(builder, shape, radialSegments, creaseAngleDeg);
+    if (shape) appendKindSolidShape(builder.surface({ group: surfaceGroupOfShape(shape), materialId: shapeMaterial(shape) }), shape, radialSegments, creaseAngleDeg);
     return "handled";
   }
 
@@ -1173,31 +1148,18 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
   const materialMap = new Map<string, number>();
   const materials: ExportMaterial[] = [];
 
-  const getMaterialIndex = (el: BimElement, ref?: string): number => {
-    const own = (ref ? materialIn(model.elements, ref) : null) ?? resolveElementSurfaceMaterial(model, el) ?? partTypeMaterial(model, el);
-    const pane = ref === GLAZING_SURFACE && clamp01(own?.opacity ?? 1, 1) >= 0.99;
-    const mat = pane ? null : own;
-    const fallback = mat ? undefined : pane ? GLAZING_MATERIAL : fallbackMaterial(model, el);
-    const id = mat ? `mat:${mat.id}` : fallback!.id;
-    const existing = materialMap.get(id);
-    if (existing !== undefined) return existing;
-    const idx = materials.length;
-    materialMap.set(id, idx);
-    if (mat) {
-      const alpha = clamp01(mat.opacity ?? 1, 1);
-      materials.push({
-        id, name: mat.name, hexColor: mat.color,
-        baseColorFactor: [...hexToLinearRgb(mat.color), alpha],
-        metallicFactor: clamp01(mat.metalness ?? 0, 0),
-        roughnessFactor: clamp01(mat.roughness ?? 0.8, 0.8),
-        doubleSided: false,
-        alphaMode: alpha < 0.99 ? "BLEND" : "OPAQUE",
-        ...emissionOf(mat),
-      });
-    } else {
-      materials.push(fallback!);
-    }
-    return idx;
+  const materialIndexesOf = (el: BimElement): ((ref: PieceRef) => number) => {
+    const surfaceOf = elementSurfaces(model, el);
+    return (ref) => {
+      const materialId = ref.materialId ? materialIn(model.elements, ref.materialId)?.id : undefined;
+      const material = exportMaterialOf(model, el, surfaceOf({ group: ref.group ?? elementSurfaceGroup(model, el) ?? "structure", ...(materialId ? { materialId } : {}) }));
+      let index = materialMap.get(material.id);
+      if (index === undefined) {
+        index = materials.push(material) - 1;
+        materialMap.set(material.id, index);
+      }
+      return index;
+    };
   };
 
   const nodes: WorldMeshNode[] = [];
@@ -1221,7 +1183,7 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
     const split = options.separatePartMaterials === true && !oneFinish;
     const builder = new MeshBuilder(split);
     const outcome = appendElementGeometry(builder, model, el, detail, radialSegments, creaseAngleDeg, warn, standing);
-    const built = builder.build(ref => getMaterialIndex(el, ref));
+    const built = builder.build(materialIndexesOf(el));
     if (!built) {
       if (outcome === "planned") {
         skippedPlanned += 1;

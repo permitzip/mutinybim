@@ -38,6 +38,7 @@ import {
   type ViewCategory,
   type Viewport,
   type VisualStyle,
+  fillsFaces,
 } from "../documents";
 import { add, length, perp, scale, segmentSpansInOutline, sub, unit } from "../geometry";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
@@ -113,11 +114,12 @@ import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChai
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
 import { layerJointPoint, layerJointsOf } from "../joins/layer-joints";
 import { lineJoinsOf } from "../joins/solve";
-import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
+import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, solidInFinishes, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTopRange } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
 import { reachesPlanBox, type PlanBox } from "./plan-bounds";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
+import { SurfaceInks, type FaceInk } from "./surface-ink";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
 import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
 import { linkedContextSolids } from "./linked-3d";
@@ -657,6 +659,8 @@ interface Display {
   pen(category: ViewCategory | null, kind: "cut" | "projection", fallback: Pen, owner?: string): Pen;
   /** The element look for an owner drawn as a solid of `category` (sections and 3D). */
   lookOf(owner: string, category: ViewCategory | null): CategoryLook;
+  /** What each face is filled with; null in a style that fills none. */
+  readonly inks: SurfaceInks | null;
   /** Remember an element drawn as a solid, so its own category overrides reach its pens. */
   note(el: BimElement): void;
 }
@@ -678,6 +682,7 @@ function displayOf(model: ModelState, view: ViewElement): Display {
     style: props.visualStyle ?? "hidden_line",
     detail: props.detailLevel ?? "medium",
     cutPattern: props.cutPattern ?? "cross",
+    inks: fillsFaces(props.visualStyle ?? "hidden_line") ? new SurfaceInks(model, props.surfaceColors === "gray") : null,
     dashed: (c) => all || (c !== null && some.has(c)),
     pen: (c, kind, fallback, owner) => (owner !== undefined ? lookOf(owner, c) : c ? categoryLook(view, c) : DEFAULT_LOOK).lineWeights[kind] ?? fallback,
     lookOf,
@@ -696,14 +701,6 @@ function detailFor(model: ModelState, view: ViewElement, el: BimElement, display
 export const HIDDEN_DASH: readonly number[] = [1.5, 1];
 const hidesEdges = (s: VisualStyle) => s !== "wireframe";
 const drawsEdges = (s: VisualStyle) => s !== "shaded";
-const fillsFaces = (s: VisualStyle) => s === "shaded" || s === "shaded_edges" || s === "realistic";
-
-/** Surface grey per role in shaded styles, before lighting. */
-const ROLE_GREY: Readonly<Record<SolidRole, number>> = { mep: 0.72, equipment: 0.62, architecture: 0.86 };
-
-function shade(role: SolidRole, light: number): number {
-  return Math.min(0.95, ROLE_GREY[role] * (0.82 + 0.18 * light));
-}
 
 /** Clip a polygon to the painter's window (Sutherland–Hodgman); empty when it falls outside. */
 function clipPolyToWindow(poly: readonly Vec2[], min: Vec2, max: Vec2): Vec2[] {
@@ -741,9 +738,9 @@ function clipFillToPainter(p: Painter, poly: readonly Vec2[]): Vec2[][] {
   return clipPolygonToPieces(rectClipped, p.clipPieces, 0.04 * p.scale);
 }
 
-function fillIn(p: Painter, poly: readonly Vec2[], grey: number, tone: Tone): void {
+function fillIn(p: Painter, poly: readonly Vec2[], ink: FaceInk, tone: Tone): void {
   for (const piece of clipFillToPainter(p, poly)) {
-    p.fills.push({ kind: "fill", points: piece.map((q) => p.toPaper(q)), grey, ...(tone !== "ink" ? { tone } : {}) });
+    p.fills.push({ kind: "fill", points: piece.map((q) => p.toPaper(q)), ...ink, ...(tone !== "ink" ? { tone } : {}) });
   }
 }
 
@@ -759,11 +756,20 @@ function solidNearest(solid: ElementSolid, proj: Projector): number {
   return nearest;
 }
 
-/** Front faces filled so that nearer surfaces cover farther ones (`paint-order.ts`). */
-function fillFaces(p: Painter, faces: readonly Face[], roleOf: (owner: string) => SolidRole, toneOf: (owner: string) => Tone): void {
+/** A solid as a drawing in this style sees it. One that fills faces takes them from the solid in its own finishes; lines and cuts stay the whole body's. */
+function projectShown(display: Display, solid: ElementSolid, project: (solid: ElementSolid) => ProjectedSolid): ProjectedSolid {
+  const whole = project(solid);
+  return display.inks && solid.painted ? { ...whole, faces: project(solidInFinishes(solid)).faces } : whole;
+}
+
+/** Front faces filled so that nearer surfaces cover farther ones (`paint-order.ts`), each in its own surface's color. */
+function fillFaces(p: Painter, faces: readonly Face[], inkOf: (face: Face, tone: Tone) => FaceInk, toneOf: (owner: string) => Tone): void {
   const { painted, limited } = paintOrder(faces, p.scale);
   if (limited) p.facesUnordered = true;
-  for (const { face, outline } of painted) fillIn(p, outline, shade(roleOf(face.owner), face.light), toneOf(face.owner));
+  for (const { face, outline } of painted) {
+    const tone = toneOf(face.owner);
+    fillIn(p, outline, inkOf(face, tone), tone);
+  }
 }
 
 // ── Plans ────────────────────────────────────────────────────────────────────
@@ -1627,14 +1633,16 @@ function drawPlan(
   const cutProjector = planProjector(ceiling, cutZ);
   const index = new FaceIndex();
   const top = new Map<string, number>();
-  const roles = new Map<string, SolidRole>();
+  const solids = new Map<string, ElementSolid>();
   const tones = new Map<string, Tone>();
   const faces: Face[] = [];
+  const inks = display.inks?.through(projector, (o) => solids.get(o));
   for (const el of bodies) {
     const solid = elementSolid(model, el, reached.get(el.id) ?? floor, "display", graphicsCtx.standing, detailFor(model, view, el, display));
     if (!solid) continue;
     const cutAway = solid.role === BUILDING_ROLE;
-    const projectedFaces = projectSolidFaces(solid, cutAway ? cutProjector : projector);
+    solids.set(el.id, solid);
+    const projectedFaces = projectSolidFaces(inks ? solidInFinishes(solid) : solid, cutAway ? cutProjector : projector);
     if (projectedFaces.length === 0) {
       // Wholly beyond the cut: it hides nothing. Its own linework keeps its own height, so services above it still hide it.
       const own = cutAway ? solidNearest(solid, projector) : -Infinity;
@@ -1643,15 +1651,14 @@ function drawPlan(
     }
     let nearest = -Infinity;
     for (const f of projectedFaces) {
-      index.add(f);
+      if (!inks?.seeThrough(f)) index.add(f);
       faces.push(f);
       for (const q of f.poly) nearest = Math.max(nearest, q.near);
     }
     top.set(el.id, nearest);
-    roles.set(el.id, solid.role);
     tones.set(el.id, shownAs(el).halftone ? "halftone" : toneFor(model, view, el));
   }
-  if (fillsFaces(style)) fillFaces(p, facesInSight(faces), (o) => roles.get(o) ?? "mep", (o) => tones.get(o) ?? "ink");
+  if (inks) fillFaces(p, facesInSight(faces, inks.seeThrough), inks.ink, (o) => tones.get(o) ?? "ink");
   if (!drawsEdges(style)) {
     const idx = flushParts();
     emitRunLabels();
@@ -2601,7 +2608,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     }
     const solid = elementSolid(model, el, ownFloor(model, el, floor), "display", standing, detailFor(model, view, el, display));
     if (!solid) continue;
-    const proj = projectSolid(solid, projector);
+    const proj = projectShown(display, solid, (s) => projectSolid(s, projector));
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
     display.note(el);
     projected.push(proj);
@@ -2694,19 +2701,22 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       }
     }
   }
-  const faces = facesInSight(allFaces);
-  for (const f of faces) index.add(f);
+  // What is behind glass shows through it, so in a style that fills, glass hides no face and no line.
+  const inks = display.inks?.through(projector, (o) => solidOf.get(o));
+  const faces = facesInSight(allFaces, inks?.seeThrough);
+  const hidingFaces = inks ? faces.filter((f) => !inks.seeThrough(f)) : faces;
+  for (const f of hidingFaces) index.add(f);
   // Linked-model context (`linked-3d.ts`): hidden by the view's own faces and by itself, never hiding the work.
   let contextIndex: FaceIndex | null = null;
   if (context.length > 0) {
     contextIndex = new FaceIndex();
     const contextFaces = facesInSight(context.flatMap((x) => x.faces));
-    for (const f of faces) contextIndex.add(f);
+    for (const f of hidingFaces) contextIndex.add(f);
     for (const f of contextFaces) contextIndex.add(f);
     // Under the work: the view's own fills paint over the context's.
-    if (fillsFaces(style)) fillFaces(p, contextFaces, () => BUILDING_ROLE, () => "halftone");
+    if (inks) fillFaces(p, contextFaces, inks.ink, () => "halftone");
   }
-  if (fillsFaces(style)) fillFaces(p, faces, (o) => solidOf.get(o)?.role ?? "mep", toneOf);
+  if (inks) fillFaces(p, faces, inks.ink, toneOf);
 
   const drawEdge = (a: { u: number; v: number; near: number }, b: { u: number; v: number; near: number }, pen: Pen, tone: Tone, category: ViewCategory | null, edge?: ProjEdge) => {
     if (!hidesEdges(style)) {
@@ -3092,7 +3102,7 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
     // Floors and ceilings draw whole and hide what is under or over them.
     const solid = viewSolid3d(model, el, ownFloor(model, el, floor), standing, detailFor(model, view, el, display));
     if (!solid) continue;
-    projected.push(projectSolid(solid, lowered));
+    projected.push(projectShown(display, solid, (s) => projectSolid(s, lowered)));
     display.note(el);
     tones.set(el.id, projectedTone(model, view, el, solid.role, shown.halftone));
     if (shown.dashed) dashed.add(el.id);
@@ -3140,10 +3150,11 @@ function camera3dElements(model: ModelState, view: ViewElement, bottomMm: number
  * partition's name is not a key for the floor. Floor slabs and ceilings are
  * solids here too (`viewSolid3d`), so they draw and hide what is behind them.
  */
-function solidKeptIn3d(model: ModelState, el: BimElement, projector: Projector, planes: ReturnType<typeof boxKeepPlanes>, standing: PhaseStanding, detail?: DetailLevel): { solid: ElementSolid; proj: ProjectedSolid } | null {
+function solidKeptIn3d(model: ModelState, el: BimElement, projector: Projector, planes: ReturnType<typeof boxKeepPlanes>, standing: PhaseStanding, detail?: DetailLevel, display?: Display): { solid: ElementSolid; proj: ProjectedSolid } | null {
   const solid = viewSolid3d(model, el, elementFloorMm(model, el), standing, detail);
   if (!solid) return null;
-  const proj = projectSolidInBox(solid, projector, planes);
+  const project = (s: ElementSolid) => projectSolidInBox(s, projector, planes);
+  const proj = display ? projectShown(display, solid, project) : project(solid);
   return proj.faces.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0 ? null : { solid, proj };
 }
 
@@ -3207,7 +3218,7 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
     if (!reachesPlanBox(model, el, reach)) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    const kept = solidKeptIn3d(model, el, projector, planes, standing, detailFor(model, view, el, display));
+    const kept = solidKeptIn3d(model, el, projector, planes, standing, detailFor(model, view, el, display), display);
     if (!kept) continue;
     const { solid, proj } = kept;
     projected.push(proj);

@@ -54,7 +54,7 @@ import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFea
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
-import { isProjectAssetRef, materialFingerprint, materialIn, parseHexColor } from "@permitzip/bim-kernel";
+import { isProjectAssetRef, materialFingerprint, materialIn, SURFACE_GROUP_LOOK, surfaceLook } from "@permitzip/bim-kernel";
 import { readAuthoringTool, readReferenceItem, type ReferenceItemProperties } from "./item-properties";
 import { nearestTurn, type Orientation, type PlanRectMm } from "./orientation";
 import { screenBoxes, type ScreenRect } from "./box-select";
@@ -195,25 +195,6 @@ export interface ViewerOptions {
   /** On-screen colors from the host's theme; missing slots use neutral defaults. */
   readonly colors?: Partial<ViewerColors>;
 }
-
-const GROUP_STYLE: Record<RenderGroup, { color: number; roughness: number; metalness: number; opacity?: number }> = {
-  duct: { color: 0x2f7fd8, roughness: 0.45, metalness: 0.35 },
-  duct_fitting: { color: 0x2569b8, roughness: 0.45, metalness: 0.35 },
-  terminal: { color: 0xe9eef5, roughness: 0.6, metalness: 0.1 },
-  equipment: { color: 0xb8c2cc, roughness: 0.24, metalness: 0.82 },
-  pipe: { color: 0x2ea86b, roughness: 0.4, metalness: 0.3 },
-  electrical: { color: 0xd9a21b, roughness: 0.5, metalness: 0.2 },
-  sprinkler: { color: 0xd8463b, roughness: 0.45, metalness: 0.3 },
-  wall: { color: 0xdedbd5, roughness: 0.9, metalness: 0 },
-  slab: { color: 0xc9c6c0, roughness: 0.95, metalness: 0 },
-  structure: { color: 0x9aa3ab, roughness: 0.8, metalness: 0.1 },
-  riser: { color: 0x7a5bd8, roughness: 0.45, metalness: 0.3 },
-  furnishing: { color: 0xb59a7a, roughness: 0.85, metalness: 0 },
-  insulation: { color: 0xe8d9a8, roughness: 0.95, metalness: 0, opacity: 0.35 },
-  mounting_plane: { color: 0x8fb3d9, roughness: 0.9, metalness: 0, opacity: 0.25 },
-  filler: { color: 0x3c3a37, roughness: 0.42, metalness: 0.32 },
-  glazing: { color: 0x7ba9c4, roughness: 0.06, metalness: 0.28, opacity: 0.36 },
-};
 
 /** Plan symbols sit this far under the cut, so the cut never clips them. */
 const PLAN_SYMBOL_BELOW_CUT_MM = 50;
@@ -1716,7 +1697,7 @@ export class ModelViewer3D {
     const key = `${group}:${tone}:${tint ?? ""}`;
     let entry = this.toneMaterials.get(key);
     if (!entry) {
-      const style = GROUP_STYLE[group];
+      const style = SURFACE_GROUP_LOOK[group];
       const material = new THREE.MeshStandardMaterial({ color: tint ?? style.color, roughness: style.roughness, metalness: style.metalness, transparent: true, opacity: tone === "halftone" ? 0.35 : 0.15, depthWrite: false });
       entry = { group, tone, material, ...(tint !== undefined ? { tint } : {}) };
       this.styleToneMaterial(entry);
@@ -1727,7 +1708,7 @@ export class ModelViewer3D {
 
   private styleToneMaterial(entry: { group: RenderGroup; tint?: number; material: THREE.MeshStandardMaterial }) {
     entry.material.wireframe = this.visualStyle === "wireframe";
-    entry.material.color.set(this.visualStyle === "hidden_line" ? 0xffffff : (entry.tint ?? GROUP_STYLE[entry.group].color));
+    entry.material.color.set(this.visualStyle === "hidden_line" ? 0xffffff : (entry.tint ?? SURFACE_GROUP_LOOK[entry.group].color));
     entry.material.needsUpdate = true;
   }
 
@@ -2209,12 +2190,7 @@ export class ModelViewer3D {
     const key = `${group}:${tint ?? ""}:${materialId ?? ""}:${physical ? "p" : "s"}:${depthM ?? ""}${own ? `:${materialFingerprint(own)}` : ""}`;
     let entry = this.materials.get(key);
     if (!entry) {
-      const style = GROUP_STYLE[group];
-      const matColor = matDef ? (parseHexColor(matDef.color) ?? style.color) : style.color;
-      const color = tint ?? matColor;
-      const roughness = matDef?.roughness ?? style.roughness;
-      const metalness = matDef?.metalness ?? style.metalness;
-      const opacity = matDef?.opacity ?? style.opacity;
+      const { color, roughness, metalness, opacity } = surfaceLook({ group, ...(tint !== undefined ? { tint } : {}) }, matDef);
       const tie = tieOffset(group, this.tieStep);
       const mat = buildPbrMaterial({
         group,
@@ -2826,7 +2802,7 @@ export class ModelViewer3D {
     const m = entry.material;
     m.wireframe = this.visualStyle === "wireframe";
     const surfaceColor = typeof m.userData.surfaceColor === "number" ? m.userData.surfaceColor : undefined;
-    m.color.set(this.visualStyle === "hidden_line" || m.map ? 0xffffff : (surfaceColor ?? entry.tint ?? GROUP_STYLE[entry.group].color));
+    m.color.set(this.visualStyle === "hidden_line" || m.map ? 0xffffff : (surfaceColor ?? entry.tint ?? SURFACE_GROUP_LOOK[entry.group].color));
     m.needsUpdate = true;
   }
 

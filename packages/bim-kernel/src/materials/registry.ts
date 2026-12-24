@@ -278,8 +278,8 @@ export function resolveElementMaterial(
 ): MaterialDef | null {
   const direct = instanceMaterial(model, el, packSet);
   if (direct) return direct;
-  if (el.kind === "part") {
-    const pt = model.elements[el.typeId];
+  if (el.kind === "part" || el.kind === "part_type") {
+    const pt = el.kind === "part_type" ? el : model.elements[el.typeId];
     const ptRef = pt?.kind === "part_type" ? (pt.definition.typeValues[MATERIAL_ID_KEY] ?? pt.definition.typeValues.material_id) : undefined;
     if (typeof ptRef === "string") {
       const found = materialIn(model.elements, ptRef, packSet ?? activePackSet());

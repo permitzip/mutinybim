@@ -106,6 +106,11 @@ export function partMesh(def: PartTypeDefinition, values: Readonly<Record<string
   return remember(posedMeshes, key, joinedMesh(partBodyMeshes(def, values, detail).map((b) => b.mesh)));
 }
 
+/** The finishes a modeled part's features name (undefined: the part's own). Two or more, and `partMaterialMeshes` splits it. */
+export function partFinishes(def: PartTypeDefinition): ReadonlyArray<string | undefined> {
+  return def.model && !meshFileBodyOf(def) ? [...featureMaterials(def.model).finishes] : [];
+}
+
 /** One material bucket of a modeled part's triangles in its local frame (millimetres). */
 export interface PartMaterialMesh {
   readonly material?: string;
