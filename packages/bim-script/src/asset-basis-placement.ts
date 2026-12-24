@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-import { commandIssueMessage, commandSchema, executeCommand, round, roundVec, type Command, type GeneratedAssetBasis } from "@permitzip/bim-kernel";
+import { canonicalJson, commandIssueMessage, commandSchema, elementLevel, executeCommand, lockedRefusal, lockRefusal, round, roundVec, type Command, type GeneratedAssetBasis } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { units } from "./define";
 import { parts } from "./kit-parts";
 import { chunkEdits } from "./output";
 import { markScriptRefusal } from "./refusal";
-import { onWorking } from "./working";
+import { onWorking, sliceOf } from "./working";
 
 type Member = GeneratedAssetBasis["members"][number];
 const partIdFor = (id: string) => `asset-candidate:${id}`;
@@ -46,6 +46,88 @@ function placement(member: Member, levelId: string, levelElevationMm: number) {
 
   return { type: "place_part" as const, partId: partIdFor(member.id), typeId: typeIdFor(member.id), partType: definition,
     levelId, position, offsetMm, rotationDeg };
+}
+
+const placeable = (member: Member) => member.reference.state === "specified" && member.geometry !== null && member.section !== null;
+
+/**
+ * Regenerate only the changed members of an already placed basis, in place and under their
+ * stable IDs. Each changed member's part type is redefined and its part moved or turned to
+ * the new insertion; every unchanged member and datum line gets no command at all.
+ */
+export function regenerateAssetMembers(
+  ctx: ScriptContext, before: GeneratedAssetBasis, after: GeneratedAssetBasis, levelId: string, changed: ReadonlySet<string>,
+): { regenerated: string[]; retained: string[]; referenceOnly: string[] } {
+  ctx.model.get(levelId);
+  const slice = sliceOf(ctx);
+  if (!slice?.complete && !["grid", "part", "part_type", "organization"].every((kind) => slice?.reads.kinds?.includes(kind))) {
+    throw new ScriptRunError('Read all "grid", "part", "part_type" and "organization" records before regenerating a saved candidate.');
+  }
+  const old = new Map(before.members.map((member) => [member.id, member]));
+  const must = <T>(value: T | undefined, id: string): T => {
+    if (value === undefined) throw new ScriptRunError(`Member ${id} is not in the previous basis. Place the whole revision as a fresh candidate instead.`);
+    return value;
+  };
+  const redo = after.members.filter((member) => changed.has(member.id));
+  const flipped = redo.find((member) => placeable(member) !== placeable(must(old.get(member.id), member.id)));
+  if (flipped) throw new ScriptRunError(`Member ${flipped.id} would change between a placed body and a reference line. Place the whole revision as a fresh candidate instead.`);
+  const bodies = redo.filter(placeable);
+  const regenerated = new Set<string>();
+  const commands = onWorking(ctx, "placeAssetBasis", (model) => {
+    const level = model.elements[levelId];
+    if (level?.kind !== "level") throw new ScriptRunError("Choose the level the earlier candidate was placed on.");
+    const verifyOld = (member: Member) => {
+      const expected = placement(member, levelId, level.elevationMm);
+      const part = model.elements[expected.partId], type = model.elements[expected.typeId];
+      if (part?.kind !== "part" || part.typeId !== expected.typeId || part.levelId !== levelId || type?.kind !== "part_type") {
+        throw new ScriptRunError(`Candidate ${member.id} is not placed on this level. Regenerate only a basis that was placed here before.`);
+      }
+      if (part.host || part.planeId || part.mount || part.positionId || part.planned || part.position.x !== expected.position.x ||
+          part.position.y !== expected.position.y || part.offsetMm !== expected.offsetMm || part.rotationDeg !== expected.rotationDeg ||
+          canonicalJson(type.definition) !== canonicalJson(expected.partType)) {
+        throw new ScriptRunError(`Candidate ${member.id} no longer matches the previous basis on this level. Keep the saved work and review the current candidate before regenerating.`);
+      }
+      return part;
+    };
+    const prior = new Map(before.members.filter(placeable).map((member) => [member.id, verifyOld(member)]));
+    for (const row of before.grids) {
+      const grid = model.elements[row.id];
+      if (grid?.kind !== "grid" || elementLevel(model.elements, grid)?.id !== levelId || grid.label !== row.label ||
+          grid.start.x !== row.a.x || grid.start.y !== row.a.y || grid.end.x !== row.b.x || grid.end.y !== row.b.y) {
+        throw new ScriptRunError(`Saved datum line ${row.id} no longer matches the previous basis. Review the current datum before regenerating.`);
+      }
+    }
+    const partsByType = new Map<string, number>();
+    for (const part of Object.values(model.elements)) if (part.kind === "part") {
+      partsByType.set(part.typeId, 1 + (partsByType.get(part.typeId) ?? 0));
+    }
+    return bodies.flatMap((member): Command[] => {
+      const part = must(prior.get(member.id), member.id);
+      const next = placement(member, levelId, level.elevationMm);
+      const previous = placement(must(old.get(member.id), member.id), levelId, level.elevationMm);
+      const out: Command[] = canonicalJson(next.partType) === canonicalJson(previous.partType) ? []
+        : [{ type: "save_part_types", label: `Regenerate ${member.label}`, types: [{ typeId: next.typeId, definition: next.partType }] }];
+      const turn = round(((next.rotationDeg - part.rotationDeg) % 360 + 540) % 360 - 180, 6);
+      if (turn !== 0) out.push({ type: "rotate_elements", ids: [next.partId], angleDeg: turn });
+      const dx = round(next.position.x - part.position.x), dy = round(next.position.y - part.position.y), dz = round(next.offsetMm - part.offsetMm);
+      if (dx !== 0 || dy !== 0 || dz !== 0) out.push({ type: "move_elements", ids: [next.partId], delta: { x: dx, y: dy }, ...(dz !== 0 ? { dzMm: dz } : {}) });
+      if (!out.length) return out;
+      if (partsByType.get(part.typeId) !== 1) throw new ScriptRunError(`The type for ${member.id} is shared by other instances. Regeneration would change more than the chosen body.`);
+      const locked = lockedRefusal(part) ?? lockRefusal(model, {}, [part.id])?.message;
+      if (locked) throw new ScriptRunError(locked);
+      if (Object.keys(part.links ?? {}).length || Object.keys(part.served ?? {}).length || part.feeds?.length) {
+        throw new ScriptRunError(`Candidate ${member.id} now has connections. Review the attached work separately before regenerating.`);
+      }
+      regenerated.add(next.partId);
+      return out;
+    });
+  });
+  for (const command of commands) ctx.edit(command);
+  return {
+    regenerated: [...regenerated],
+    retained: after.members.filter((member) => !regenerated.has(partIdFor(member.id)) && placeable(member)).map(({ id }) => partIdFor(id)),
+    referenceOnly: after.members.filter((member) => !placeable(member)).map(({ id }) => id),
+  };
 }
 
 /** Check all datum lines and reviewed member bodies before staging any of them. */

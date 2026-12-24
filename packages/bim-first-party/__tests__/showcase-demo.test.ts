@@ -1918,6 +1918,7 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("reference-only");
         expect(plain).toContain("Far section elevation 2928 mm");
         expect(plain).toContain("Far section elevation 3392.424 mm");
+        expect(plain).toContain("REGENERATE IN PLACE");
       }
       if (sh.number === "G-025") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
