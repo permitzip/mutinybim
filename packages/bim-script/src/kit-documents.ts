@@ -743,7 +743,7 @@ export interface TagSpec {
   readonly template?: TagSpecOf["template"];
   /** With template "fields": the field paths it prints, one per line ("pipe.size", "pipe.slope", "pipe.carries.dfu"). */
   readonly fields?: readonly string[];
-  /** A leader line to the element (default yes). */
+  /** A leader line to the element (default yes). On a section or elevation it ends where the view shows the element. */
   readonly leader?: boolean;
   /** Override the tag style's leader choice for this tag only. */
   readonly leaderOverride?: boolean;

@@ -21,6 +21,7 @@ import { querySurfaceElevation } from "../placement/terrain-query";
 import { organizationOf, resolveTextStyle, type TagLeaderEnd, type TagStyleBox, type TagStyleCategory, type TagStyleUnits } from "../organization/model";
 import { fieldPaths, fieldText, isListedFieldPath, isRelationshipField, isResolvableFieldPath } from "../fields/resolver";
 import { fillTemplate, parseFieldTemplate, type TemplatePart } from "../fields/template";
+import { drawnTarget, landsOnBody } from "./drawn-target";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
 import { kindFieldValue } from "../kinds";
 import { openingBottomOffsetMm } from "../hosting/voids";
@@ -1726,8 +1727,17 @@ function symbolRimPoint(outline: readonly PlanOutline[], from: Vec2, to: Vec2): 
   return best > 0 ? { x: from.x + dx * best, y: from.y + dy * best } : null;
 }
 
-/** The tag's element anchor in the view frame (its centreline middle, or insertion). */
-export function tagTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec): Vec2 | null {
+/**
+ * The place a tag points at in the view frame: its element's anchor (its centreline middle, or insertion). In a section
+ * or elevation, for a wall, roof, railing or other body, the place nearest `towardModel` where the view shows it; null
+ * when the view shows none of it.
+ */
+export function tagTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec, towardModel?: Vec2): Vec2 | null {
+  const el = model.elements[spec.elementId];
+  if (towardModel && el && landsOnBody(el) && (view?.viewType === "section" || view?.viewType === "elevation")) {
+    const shown = drawnTarget(model as ModelState, view, el.id, towardModel);
+    if (shown !== undefined) return shown;
+  }
   return anchorInView(model, view, { elementId: spec.elementId, anchor: "mid" });
 }
 
@@ -1828,9 +1838,10 @@ export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: Vi
  *   through a symbol down to its wall-face insertion point.
  * - For a part on a section or elevation: snaps to the drawn body's edge facing the tag,
  *   so a cabinet's leader meets the cabinet rather than the floor under it.
+ * - For a wall, roof, railing or other body there: the nearest place that shows (`tagTarget`).
  */
 export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec, towardModel?: Vec2): Vec2 | null {
-  const base = tagTarget(model, view, spec);
+  const base = tagTarget(model, view, spec, towardModel);
   if (!base) return null;
   const el = model.elements[spec.elementId];
   if (!el || ("deleted" in el && el.deleted)) return base;
