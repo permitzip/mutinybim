@@ -149,6 +149,19 @@ function planeOf(outline: readonly Vec2[], at: (p: Vec2) => number | null): Roof
   return { at: c, z: z0, rise: { x: r(zx - z0), y: r(zy - z0) } };
 }
 
+/**
+ * The roof before its own openings are cut out of it. A roof's planes come with its holes already taken out, in convex
+ * pieces; framing starts from whole planes and frames each opening with headers and trimmers.
+ */
+function uncutRoof(roof: BimElement): BimElement {
+  if (!("holes" in roof)) return roof;
+  const { holes: _framedAround, ...whole } = roof as BimElement & { readonly holes?: unknown };
+  return whole as BimElement;
+}
+
+/** Whether a roof falls to its drains in slope zones, which meet in valleys. */
+const hasSlopeZones = (roof: BimElement): boolean => Array.isArray((roof as { readonly zones?: unknown }).zones);
+
 const memo = new WeakMap<BimElement, { readonly elements: Elements; readonly units: UnitSystem | undefined; readonly read: RoofFramingRead }>();
 
 /** The framing a roof framing set describes in this model, or null when `el` is not one. Never throws. */
@@ -177,8 +190,10 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   const twins = setsOf(elements).get(roof.id) ?? [];
   const first = twins[0];
   if (first && first.id !== el.id) return fail("duplicate-set", `Roof ${roof.id} is already framed by ${first.id}. This set (${el.id}) frames nothing: delete it, or move its settings onto ${first.id}.`, [roof.id, first.id], first.id);
+  if (hasSlopeZones(roof)) return fail("unsupported-geometry", `Roof ${roof.id} falls to its drains in slope zones: they meet in valleys, which this release does not frame. Frame it by hand.`);
+  const whole = uncutRoof(roof);
   const footprint = row.footprint(roof, elements);
-  const facetRings = row.planarFacets?.(roof, elements) ?? null;
+  const facetRings = row.planarFacets?.(whole, elements) ?? null;
   if (!footprint || !facetRings || facetRings.length === 0) return fail("unsupported-geometry", `Roof ${roof.id}'s planes can't be read: frame it by hand.`);
   // Facets may run past the outline (a hip over a bounding box): framing needs them to fill it exactly.
   const facetArea = facetRings.reduce((sum, f) => sum + Math.abs(signedPolygonArea(f)), 0);
@@ -186,7 +201,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   if (Math.abs(facetArea - roofArea) > 0.005 * roofArea || !isConvex(footprint)) {
     return fail("unsupported-geometry", `Roof ${roof.id}'s outline is not one its planes fill (an L-shaped or other non-convex roof): that needs valleys, which this release does not frame. Frame it by hand.`);
   }
-  const faceUnder = (p: Vec2) => row.faceAt(roof, elements, p)?.underside ?? null;
+  const faceUnder = (p: Vec2) => row.faceAt(whole, elements, p)?.underside ?? null;
   const facets: RoofFacetInput[] = [];
   for (const [i, ring] of facetRings.entries()) {
     const plane = planeOf(ring, faceUnder);
