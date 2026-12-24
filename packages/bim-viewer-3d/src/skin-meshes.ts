@@ -26,24 +26,27 @@ interface BodyPlace {
 export class BodySkeleton extends THREE.Skeleton {
   private readonly at: ReadonlyMap<string, number>;
   private moved = true;
-  private readonly matrices: Float32Array;
+
+  // Three replaces the initial array with the texture's padded buffer on first draw.
+  private get matrices(): Float32Array {
+    return this.boneMatrices ??= new Float32Array(this.bones.length * 16);
+  }
 
   constructor(bodies: readonly string[]) {
     const still = bodies.map(() => new THREE.Matrix4());
     super(bodies.map(() => new THREE.Bone()), still);
-    // The buffer the renderer sends, kept for good.
-    this.matrices = this.boneMatrices ??= new Float32Array(bodies.length * 16);
     this.at = new Map(bodies.map((id, i) => [id, i]));
     for (const [i, m] of still.entries()) m.toArray(this.matrices, i * 16);
   }
 
   /** Put the bodies here. One it isn't given stays where it was. */
   place(bodies: Iterable<BodyPlace>): void {
+    const matrices = this.matrices;
     for (const { id, transform } of bodies) {
       const i = this.at.get(id);
       if (i === undefined) continue;
-      this.matrices.set(transform, i * 16);
-      for (let k = 12; k < 15; k++) this.matrices[i * 16 + k] = (this.matrices[i * 16 + k] ?? 0) * MM;
+      matrices.set(transform, i * 16);
+      for (let k = 12; k < 15; k++) matrices[i * 16 + k] = (matrices[i * 16 + k] ?? 0) * MM;
     }
     this.moved = true;
   }

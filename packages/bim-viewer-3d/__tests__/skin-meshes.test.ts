@@ -9,7 +9,7 @@ import { exampleFoldingLeaves, isPartModel3, partBodyMeshes, setPartMeshProvider
 import { MeshCache } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { partTypeMeshes, partTypeSkins } from "../src/native-geometry";
-import { SkinShapes, WornSkins } from "../src/skin-meshes";
+import { BodySkeleton, SkinShapes, WornSkins } from "../src/skin-meshes";
 import { Wardrobe, type WardrobeHost } from "../src/walk-avatars";
 import { WalkCourseRun } from "../src/walk-course";
 import { avatar } from "../src/walk-together";
@@ -64,6 +64,22 @@ const drawnAt = ({ geometry, skeleton }: THREE.SkinnedMesh, i: number): THREE.Ve
 const STILL = { seconds: 1, movedM: 0, pitch: 0, eyeHeightM: 1.6, crouched: false, airborne: false, seated: false, reach: 0 };
 
 describe("a worn skin", () => {
+  it("sends the next pose to the bone texture after the first draw", () => {
+    const skeleton = new BodySkeleton(["arm"]);
+    try {
+      skeleton.update();
+      skeleton.computeBoneTexture();
+      const texture = skeleton.boneTexture!;
+      const version = texture.version;
+      skeleton.place([{ id: "arm", transform: new THREE.Matrix4().makeTranslation(1250, -500, 250).elements }]);
+      skeleton.update();
+      expect(texture.version).toBeGreaterThan(version);
+      expect(Array.from(texture.image.data!.slice(12, 15))).toEqual([1.25, -0.5, 0.25]);
+    } finally {
+      skeleton.dispose();
+    }
+  });
+
   it("is where the kernel puts it, point for point", () => {
     const definition = draped();
     const figure = wardrobeOf({ draped: definition }).figure(definition);
