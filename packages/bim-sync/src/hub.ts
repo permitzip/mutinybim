@@ -713,7 +713,7 @@ export class SyncHub {
         if (outcome.status === "committed") {
           this.metrics.commits += 1;
           const run = this.assistantRun(conn.id, principal);
-          if (run && "label" in request.command && request.command.label) this.asks.landed(run.hearer, request.command.label);
+          if (run && "label" in request.command && request.command.label) this.asks.landed(run.id, run.hearer, request.command.label);
         } else this.metrics.rejections += 1;
         let savedSnapshot = false;
         if (outcome.status === "committed" && this.wantsSavedSnapshot(conn)) {

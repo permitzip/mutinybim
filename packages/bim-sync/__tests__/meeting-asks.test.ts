@@ -112,6 +112,10 @@ describe("a change that was brought", () => {
     await settle();
     await save(theirs, "Add a level");
     expect(b.sees()).toMatchObject([{ state: "ready" }]);
+    const second = connect(hub, assistantOf(avery, "run-2"), "agent-2");
+    await settle();
+    await save(second, "Add a level");
+    expect(b.sees()).toMatchObject([{ state: "ready" }]);
     await save(mine, "Add a level");
     expect([a.sees(), b.sees()]).toEqual([[], []]);
   });

@@ -114,9 +114,9 @@ export class AskBook {
     this.listeners.set(hearer, { connectionId, run, answer, timer });
   }
 
-  /** An assistant's change was saved here. A request that waited for that change, by its name, is over. */
-  landed(hearer: string | null, change: string): void {
-    if (this.end((ask) => ask.hearer === hearer && ask.state === "ready" && ask.change === change)) this.show();
+  /** An assistant's change was saved here. Only its own matching requests are over. */
+  landed(run: string, hearer: string | null, change: string): void {
+    if (this.end((ask) => ask.hearer === hearer && ask.state === "ready" && ask.taker === run && ask.change === change)) this.show();
   }
 
   /** The connection closed. A request stays open: its person may be back in a second. */
