@@ -172,8 +172,8 @@ export interface MultiZoneIssue {
   readonly severity: "error" | "warning" | "info";
   readonly message: string;
   readonly cite: readonly VentilationCite[];
-  /** Set on the shortage of the unit's own outdoor air. */
-  readonly code?: "unit_short";
+  /** `unit_short`: the shortage of the unit's own outdoor air. `below_minimum`: it is under the minimum the unit states. */
+  readonly code?: "unit_short" | "below_minimum";
 }
 
 export interface MultiZoneStep {
@@ -352,6 +352,31 @@ function compareUnit(unit: Pick<MultiZoneVentilationResult, "systemLabel" | "uni
       ? { severity: "warning", code: "unit_short", message: `${systemLabel}: unit outdoor air (${fmtCfm(unitOutdoorAirCfm)} cfm) is short of ${needs} (${fmtCfm(votCfm)} cfm) by ${fmtCfm(Math.abs(marginCfm))} cfm.`, cite: [cite] }
       : null,
   };
+}
+
+/** What the unit's outdoor air and stated minimum are held to: the need, how to name it, and the most any supply case needs. Null: no verdict. */
+interface JudgedNeed {
+  readonly cfm: number;
+  readonly name: string;
+  readonly mostCfm: number;
+}
+
+/** The unit's outdoor air under its own stated minimum. Which of the two meets the need is said only from a settled verdict. */
+function belowMinimum(unit: Pick<MultiZoneVentilationResult, "systemLabel" | "unitOutdoorAirCfm" | "unitMinOutdoorAirCfm">, need: JudgedNeed | null): string | null {
+  const { systemLabel, unitOutdoorAirCfm: stated, unitMinOutdoorAirCfm: minimum } = unit;
+  if (stated === null || minimum === null || stated + 1e-6 >= minimum) return null;
+  const verdict = need !== null && stated + 1e-6 < need.cfm && minimum + 1e-6 >= need.mostCfm
+    ? ` (commanded ${fmtCfm(stated)} cfm is short of ${need.name} ${fmtCfm(need.cfm)} cfm, whereas stated minimum ${fmtCfm(minimum)} cfm meets Vot)`
+    : "";
+  return `${systemLabel}: scheduled/commanded outdoor air (${fmtCfm(stated)} cfm) is below the unit's stated minimum outdoor air (${fmtCfm(minimum)} cfm)${verdict}; resolve the schedule conflict rather than silently adopting one value.`;
+}
+
+/** The conflict with the stated minimum, worded again for the verdict the result ends with. */
+function withMinimumJudged(result: MultiZoneVentilationResult, need: JudgedNeed | null): MultiZoneVentilationResult {
+  const before = result.issues.find((i) => i.code === "below_minimum")?.message;
+  const now = belowMinimum(result, need);
+  if (before === undefined || now === null || before === now) return result;
+  return { ...result, conflicts: result.conflicts.map((c) => (c === before ? now : c)), issues: result.issues.map((i) => (i.code === "below_minimum" ? { ...i, message: now } : i)) };
 }
 
 /**
@@ -894,14 +919,10 @@ export function evaluateMultiZoneVentilation(input: MultiZoneVentilationInput): 
     });
   }
 
-  if (unitOutdoorAirCfm !== null && unitMinOutdoorAirCfm !== null && unitOutdoorAirCfm + 1e-6 < unitMinOutdoorAirCfm) {
-    const complianceSuffix =
-      votCfm !== null && unitOutdoorAirCfm + 1e-6 < votCfm && unitMinOutdoorAirCfm + 1e-6 >= votCfm
-        ? ` (commanded ${fmtCfm(unitOutdoorAirCfm)} cfm is short of Vot ${fmtCfm(votCfm)} cfm, whereas stated minimum ${fmtCfm(unitMinOutdoorAirCfm)} cfm meets Vot)`
-        : "";
-    const msg = `${systemLabel}: scheduled/commanded outdoor air (${fmtCfm(unitOutdoorAirCfm)} cfm) is below the unit's stated minimum outdoor air (${fmtCfm(unitMinOutdoorAirCfm)} cfm)${complianceSuffix}; resolve the schedule conflict rather than silently adopting one value.`;
-    conflicts.push(msg);
-    issues.push({ severity: "warning", message: msg, cite: [citesMap.vot] });
+  const underMinimum = belowMinimum({ systemLabel, unitOutdoorAirCfm, unitMinOutdoorAirCfm }, votCfm === null ? null : { cfm: votCfm, name: "Vot", mostCfm: votCfm });
+  if (underMinimum !== null) {
+    conflicts.push(underMinimum);
+    issues.push({ severity: "warning", code: "below_minimum", message: underMinimum, cite: [citesMap.vot] });
   }
 
   if (unitOutdoorAirCfm !== null && vpsCfm > 0 && unitOutdoorAirCfm > vpsCfm + 1e-6) {
@@ -1278,7 +1299,8 @@ function statedAirflowCfm(elements: Elements, opts: MultiZoneFromModelOptions, i
 }
 
 /** Takes back a verdict the model can't settle, and says why. `warn` false: an error already says it. */
-function withoutVerdict(result: MultiZoneVentilationResult, why: string, warn = true): MultiZoneVentilationResult {
+function withoutVerdict(judged: MultiZoneVentilationResult, why: string, warn = true): MultiZoneVentilationResult {
+  const result = withMinimumJudged(judged, null);
   const cite = result.cites[0];
   const said: readonly MultiZoneIssue[] = warn ? [{ severity: "warning", message: `${result.systemLabel}: its outdoor air isn't compared with the need. ${why}`, cite: cite ? [cite] : [] }] : [];
   return {
@@ -1314,7 +1336,10 @@ function withUnitCheck(from: MultiZoneVentilationResult, need: SystemNeed, zoned
     const at = steps.findIndex((s) => s.label === EZ_CASES_LABEL);
     if (check) steps.splice(at < 0 ? steps.length : at, 0, check.step);
     const issues = result.issues.filter((i) => i.code !== "unit_short");
-    return {
+    // A lower bound settles that the unit is short, not that its minimum is enough.
+    const warmest = need.warmCfm === undefined ? votCfm : need.warmCfm;
+    const judged = atLeast || votCfm === null || warmest === null ? null : { cfm: votCfm, name: need.warmCfm === undefined ? "Vot" : "Vot with cool supply air", mostCfm: Math.max(votCfm, warmest) };
+    return withMinimumJudged({
       ...result,
       ...(zoned.notes.length > 0 ? { zoningNotes: zoned.notes } : {}),
       unitCheck: { coolVotCfm: votCfm, ...warm, ...(atLeast ? { atLeast: true } : {}), undecided: [] },
@@ -1322,7 +1347,7 @@ function withUnitCheck(from: MultiZoneVentilationResult, need: SystemNeed, zoned
       unitMarginCfm: check?.marginCfm ?? null,
       steps,
       issues: check?.issue ? [...issues, check.issue] : issues,
-    };
+    }, judged);
   };
   const oa = result.unitOutdoorAirCfm;
   if (zoned.lumped !== null || cool === null) {

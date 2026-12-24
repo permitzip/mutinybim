@@ -169,6 +169,40 @@ describe("cool and warm supply air", () => {
     expect(between.z.systemNote).toContain("the model states no outdoor airflow for heating to compare with that");
     expect(read(building(780, {}, ROOMS, WARM)).result).toBe("enough");
   });
+
+  it("says which of the airflow and the stated minimum meets the need only when the table gives a verdict", () => {
+    const said = (m: ModelState, zoneId?: string) => {
+      const { calc, result } = read(m, zoneId);
+      const warning = calc.issues.filter((i) => i.message.includes("stated minimum outdoor air")).map((i) => i.message);
+      // The conflict and its warning are one sentence, and it always names both figures.
+      expect(calc.conflicts).toEqual(warning);
+      expect(warning).toHaveLength(1);
+      return { result, conflict: warning[0], issues: calc.issues.map((i) => i.message).join(" ") };
+    };
+    const minimum = { min_outdoor_cfm: 780 };
+    // 750 covers cool supply air (717) and not warm (776): no verdict, and the minimum is still reported.
+    const open = said(building(750, minimum, ROOMS, WARM));
+    expect(open.result).toBe("not compared");
+    expect(open.conflict).toContain("(750 cfm) is below the unit's stated minimum outdoor air (780 cfm); resolve");
+    expect(`${open.conflict} ${open.issues}`).not.toMatch(/short of|meets Vot/);
+    // 700 is short with cool supply air. 780 covers both cases, and 750 only the cool one.
+    const short = said(building(700, minimum, ROOMS, WARM));
+    expect(short.result).toBe("SHORT");
+    expect(short.conflict).toContain("(commanded 700 cfm is short of Vot with cool supply air 717.4 cfm, whereas stated minimum 780 cfm meets Vot)");
+    expect(short.issues).toContain("is short of required Vot with cool supply air (717.4 cfm)");
+    expect(said(building(700, { min_outdoor_cfm: 750 }, ROOMS, WARM)).conflict).not.toContain("meets Vot");
+    // One Ez: a verdict either way.
+    expect(said(building(700, minimum)).conflict).toContain("(commanded 700 cfm is short of Vot 717.4 cfm, whereas stated minimum 780 cfm meets Vot)");
+    expect(said(building(750, minimum))).toMatchObject({ result: "enough", conflict: expect.not.stringMatching(/short of|meets Vot/) });
+    // A room with no airflow: 500 is under Vou, but whether 780 is enough isn't known.
+    const least = said(building(500, minimum, [{ ...CLASS, supply: null }, CONF, OFFICE]));
+    expect(least.result).toBe("SHORT");
+    expect(least.conflict).not.toContain("meets Vot");
+    // Rooms that may or may not be one zone: 255 together, 270 apart.
+    const either = said(building(260, { min_outdoor_cfm: 300 }, [OFFICE, { ...OFFICE, id: "office-2", x: 60, areaFt2: 2000, people: 10, supply: 1000 }]));
+    expect(either.result).toBe("not compared");
+    expect(either.conflict).not.toMatch(/short of|meets Vot/);
+  });
 });
 
 describe("a room two units supply", () => {
