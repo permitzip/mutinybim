@@ -62,7 +62,7 @@ import { spacesOnLevel } from "../spaces/space-index";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { pointInPolygon } from "./polygon-clip";
 import { proofViewports, ProofViewports, type ProofViewport } from "./proof-viewports";
-import type { Primitive } from "./sheet";
+import { paintedPrimitives, type Primitive } from "./sheet";
 import { estimatedTextBox } from "./printed-text";
 export { estimatedTextBox } from "./printed-text";
 import { buildSheetSceneFor, drawView, sheetViewportOverhangs, sheetViewportOverlaps, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchorInView, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
@@ -402,7 +402,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
       message: "A review label covers printed text. Move the markup before printing the check set.",
     });
   }
-  coveredDimensions(model, scene.primitives, findings);
+  coveredDimensions(model, paintedPrimitives(scene).primitives, findings);
   for (const p of scene.primitives) {
     if (p.kind !== "text" || viewTextKeys.has(key(p.text, p.at))) continue;
     allTexts.push(printed(p, null, "view", null, -1));

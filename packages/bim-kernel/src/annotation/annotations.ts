@@ -42,6 +42,7 @@ import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 import { cropIsOn, GRID_MARGIN_MM, viewCrop } from "../view-extents";
+import { clipSegmentToPolygon } from "../drawing/polygon-clip";
 import { AXES_3D, anchor3dInView, anchor3dPointSchema, anchor3dSchema, dimension3d, tagTargetInView3d, type Anchor3d, type Axis3d } from "./view3d-anchors";
 
 /**
@@ -844,15 +845,19 @@ function cropOnPaper(ctx: AnnotationDrawContext): readonly Vec2[] | null {
 /**
  * The extension line from a measured point to its place on the dimension line, or null when the two are too close to
  * need one. A point past the crop and the grid margin round it is not on the drawing (a grid line's far end, from a
- * detail of one column), and a line from there would cross the sheet: it starts at the crop's near edge instead, on
- * whichever side of it the dimension line runs. The measurement still reads from the point.
+ * detail of one column), and a line from there would cross the sheet: it starts where it first meets the crop's
+ * outline instead, on whichever side of it the dimension line runs. One that passes beside the outline starts level
+ * with its near side. The measurement still reads from the point.
  */
 function extensionLine(p: Vec2, q: Vec2, crop: readonly Vec2[] | null): readonly [Vec2, Vec2] | null {
   const past = 2;
   const length = len(sub(q, p));
   if (length <= EXTENSION_GAP_MM) return null;
   const u = unit(sub(q, p));
-  const edge = crop ? Math.min(...crop.map((c) => (c.x - p.x) * u.x + (c.y - p.y) * u.y)) : 0;
+  const along = (c: Vec2) => (c.x - p.x) * u.x + (c.y - p.y) * u.y;
+  const reach = crop ? Math.max(...crop.map(along)) + 1 : 0;
+  const entry = crop && reach > 0 ? clipSegmentToPolygon(p, add(p, mul(u, reach)), crop)[0] : undefined;
+  const edge = entry ? along(entry[0]) : crop ? Math.min(...crop.map(along)) : 0;
   if (edge <= GRID_MARGIN_MM) return [add(p, mul(u, EXTENSION_GAP_MM)), add(q, mul(u, past))];
   return [add(p, mul(u, edge)), add(q, mul(u, edge < length ? past : -past))];
 }

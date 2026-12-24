@@ -3244,7 +3244,7 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims };
   const solids = (el: BimElement) => drawn.get(el.id) ?? null;
   const cropped = view.props?.cropView !== false;
-  for (const item of items) {
+  for (const item of inPaintOrder(items)) {
     const head = item.points[0];
     if (!head) continue;
     if (!categoryLook(view, draftingCategoryId(categoryOf(item))).visible) continue;
@@ -3295,6 +3295,12 @@ export function planTagAnnotationFilter(model: ModelState, view: ViewElement): (
   return item => categoryLook(view, draftingCategoryId(categoryOf(item))).visible && tagVisibleInView(p, model, view, item);
 }
 
+/** Items in the order they paint. A dimension with an opaque background hides what is behind it, so it goes over every other item, whichever was added first. */
+function inPaintOrder(items: readonly DrawingItem[]): readonly DrawingItem[] {
+  const masked = items.filter((item) => item.dim?.mask);
+  return masked.length > 0 ? [...items.filter((item) => !item.dim?.mask), ...masked] : items;
+}
+
 function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null = null): void {
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims };
   // Detailing linework clips to the view's window on paper, like the model's own.
@@ -3303,9 +3309,7 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
   const window = { min: { x: Math.min(lo.x, hi.x), y: Math.min(lo.y, hi.y) }, max: { x: Math.max(lo.x, hi.x), y: Math.max(lo.y, hi.y) } };
   const showKeynote = keynoteTagFilter(model, view);
   const aboveCut = hostsDrawn ? planCutLeavesOut(model, view) : null;
-  // A dimension with an opaque background hides what is behind it, so it goes over every other item, whichever was added first.
-  const masked = items.filter((item) => item.dim?.mask);
-  for (const item of masked.length > 0 ? [...items.filter((it) => !it.dim?.mask), ...masked] : items) {
+  for (const item of inPaintOrder(items)) {
     const [a, b] = item.points;
     if (!a) continue;
     const look = categoryLook(view, draftingCategoryId(categoryOf(item)));
@@ -3350,7 +3354,7 @@ function drawViewDimension(ctx: AnnotationDrawContext, item: DrawingItem): numbe
   const startIdx = ctx.prims.length;
   drawDimension(ctx, item);
   for (let i = startIdx; i < ctx.prims.length; i++) {
-    ctx.prims[i] = { ...ctx.prims[i]!, noteId: item.id };
+    ctx.prims[i] = { ...ctx.prims[i]!, noteId: item.id, ...(item.dim?.mask ? { overNotes: true } : {}) };
   }
   return startIdx;
 }

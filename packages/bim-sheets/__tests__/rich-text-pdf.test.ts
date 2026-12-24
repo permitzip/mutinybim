@@ -18,6 +18,7 @@ import {
   pieceCharX,
   planCommit,
   sceneToSvg,
+  withUpgradePolicy,
   type ModelState,
   type NoteParagraph,
   type SheetScene,
@@ -201,4 +202,23 @@ describe("rich note PDF output", () => {
       expect(NOTE_FONT_FACES[face as keyof typeof NOTE_FONT_FACES].sha256).toBe(pkg);
     }
   });
+});
+
+test.each([[true, "after"], [false, "before"]] as const)("a dimension whose opaque background is %s prints %s an opaque note's words", async (mask, place) => {
+  const add = (head: ModelState, command: Parameters<typeof commit>[1]) => withUpgradePolicy(() => true, () => commit(head, command));
+  let m = createDemoModel();
+  m = add(m, { type: "create_view", viewId: "v", name: "Detail", viewType: "detail", props: { scale: 10 } });
+  m = add(m, { type: "add_drawing_item", itemId: "d", ownerId: "v", shape: "dimension", points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }], dim: { kind: "linear", direction: "horizontal", offsetMm: 0, textOverride: "VERIFY", ...(mask ? { mask: true } : {}) } });
+  m = add(m, { type: "create_text_note", itemId: "n", ownerId: "v", at: { x: 200, y: 100 }, width: 60, paragraphs: [{ runs: [{ text: "GROUT SOLID" }] }], mask: true });
+  m = add(m, { type: "create_sheet", sheetId: "s-1", number: "S-001", name: "Detail" });
+  m = add(m, { type: "place_viewport", viewportId: "vp", sheetId: "s-1", viewId: "v", center: { x: 300, y: 250 }, scale: 10 });
+  const { bytes } = await renderSheetPdf(buildSheetSceneFor(m, "s-1", { projectName: "P" }), { title: "S-001", snapshotSha256: "0".repeat(64), modelRevision: 0, renderer: "local" });
+  const doc = await PDFDocument.load(bytes);
+  const contents = doc.getPages()[0]!.node.normalizedEntries().Contents;
+  const page = Array.from({ length: contents.size() }, (_, i) => contents.lookup(i)).map((s) => (s instanceof PDFRawStream ? Buffer.from(decodePDFRawStream(s).decode()).toString("latin1") : "")).join("\n");
+  const number = page.indexOf(`<${Buffer.from("VERIFY").toString("hex").toUpperCase()}>`);
+  expect(number).toBeGreaterThan(0);
+  // The note is the only text in its own font, so it is the last or the next to last text on the page.
+  const last = page.lastIndexOf(" Tj");
+  expect(place === "after" ? page.indexOf(" Tj", number) === last : page.indexOf(" Tj", number) < last).toBe(true);
 });

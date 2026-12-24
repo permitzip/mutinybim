@@ -54,6 +54,8 @@ export interface PrimitiveStyle {
 interface PrimitiveOwner {
   readonly noteId?: string;
   readonly clipId?: string;
+  /** Paints after the scene's notes (`textBlocks`), so an opaque note never covers it: a dimension with its own opaque background. */
+  readonly overNotes?: true;
 }
 
 /** Paper-space clip region (mm) for a viewport's model geometry. */
@@ -122,6 +124,13 @@ export type Primitive =
       readonly href?: string;
     } & Pick<PrimitiveStyle, "color"> &
       PrimitiveOwner);
+
+/** A scene's primitives as they paint: those over the notes come last, and the notes (`textBlocks`) go before the one at `notesAt`. */
+export function paintedPrimitives(scene: Pick<SheetScene, "primitives">): { readonly primitives: readonly Primitive[]; readonly notesAt: number } {
+  const over = scene.primitives.filter((p) => p.overNotes);
+  if (over.length === 0) return { primitives: scene.primitives, notesAt: scene.primitives.length };
+  return { primitives: [...scene.primitives.filter((p) => !p.overNotes), ...over], notesAt: scene.primitives.length - over.length };
+}
 
 /** A font a scene's text uses besides the standard sheet font: its id, family, weight and the file the writers load. */
 export interface SceneFont {

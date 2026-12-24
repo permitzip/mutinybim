@@ -24,6 +24,7 @@ import {
   frameForViewport,
   isKind,
   pointInView3d,
+  sceneToSvg,
   seenBodyPoints,
   type DrawingItem,
   type ModelState,
@@ -423,4 +424,22 @@ it("moves a slanted dimension's text along its own line, and hides what is behin
   expect(after.at.x - before.at.x).toBeCloseTo(10 * Math.cos(slope), 6);
   expect(after.at.y - before.at.y).toBeCloseTo(10 * Math.sin(slope), 6);
   expect([before.mask, after.mask, after.rotate, after.text]).toEqual([undefined, true, before.rotate, before.text]);
+});
+
+it.each(["before", "after"])("prints a masked dimension over an opaque note that was added %s it", (order) => {
+  let m = lock(base());
+  const mid = onTrunk(m, { x: 0.5, y: 0.5, z: 0.5 });
+  const note = { ...NOTE({ x: mid.x - 2000, y: mid.y + 1500 }, onTrunk(m, { x: 0.25, y: 0.5, z: 1 })), mask: true };
+  const dimension = DIM(m, { mask: true });
+  for (const command of order === "before" ? [note, dimension] : [dimension, note]) m = commit(m, command);
+  m = placed(m, 100);
+  const { scene, notes } = printed(m);
+  const number = scene.primitives.findIndex((p) => p.kind === "text" && p.noteId === "d-1");
+  expect(notes).toEqual(["n-1"]);
+  expect(number).toBeGreaterThan(scene.primitives.findLastIndex((p) => "noteId" in p && p.noteId === "n-1"));
+  // The note's words and background are drawn after the linework, so the page has to put the dimension after them too.
+  const text = scene.primitives[number];
+  if (text?.kind !== "text") throw new Error("the dimension prints no text");
+  const svg = sceneToSvg(scene);
+  expect(svg.indexOf(`>${text.text.replace(/"/g, "&quot;")}<`)).toBeGreaterThan(svg.indexOf('data-note-id="n-1"'));
 });

@@ -41,6 +41,7 @@ import {
   detectSquareJunctionDot,
   fillGrey,
   lineWidthMm,
+  paintedPrimitives,
   organizationOf,
   resolveScheduleHref,
   smoothStrokeSvgPath,
@@ -400,8 +401,17 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
     openClipId = resolved;
   };
   const overlayStrokes: Array<Extract<SheetScene["primitives"][number], { kind: "stroke" }>> = [];
-  for (let i = 0; i < scene.primitives.length; i++) {
-    const p = scene.primitives[i]!;
+  const blocks = scene.textBlocks ?? [];
+  const drawNotes = async () => {
+    setPdfClip(undefined);
+    if (blocks.length === 0) return;
+    if (!noteFonts) throw new Error("This sheet has notes, and their fonts weren't provided, so it can't be printed here");
+    await drawTextBlocks(doc, page, blocks, noteFonts);
+  };
+  const { primitives, notesAt } = paintedPrimitives(scene);
+  for (let i = 0; i < primitives.length; i++) {
+    const p = primitives[i]!;
+    if (i === notesAt) await drawNotes();
     if (p.kind === "stroke" && p.markupId) {
       overlayStrokes.push(p);
       continue;
@@ -412,7 +422,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
     if (p.kind === "line") {
       if (!Number.isFinite(p.a.x) || !Number.isFinite(p.a.y) || !Number.isFinite(p.b.x) || !Number.isFinite(p.b.y)) continue;
       const sameClipSkip = (cand: unknown) => (cand as { readonly clipId?: string }).clipId !== p.clipId;
-      const dot = detectSquareJunctionDot(scene.primitives, i, sameClipSkip);
+      const dot = detectSquareJunctionDot(primitives, i, sameClipSkip);
       if (dot) {
         page.drawCircle({
           x: x(dot.center.x),
@@ -424,7 +434,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
         i += dot.count - 1;
         continue;
       }
-      const chain = collectConnectedSolidLineChain(scene.primitives, i, sameClipSkip);
+      const chain = collectConnectedSolidLineChain(primitives, i, sameClipSkip);
       if (chain && chain.count >= 2 && chain.points.length >= 2) {
         const startPt = chain.points[0]!;
         page.pushOperators(
@@ -570,11 +580,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
   }
   setPdfClip(undefined);
 
-  const blocks = scene.textBlocks ?? [];
-  if (blocks.length > 0) {
-    if (!noteFonts) throw new Error("This sheet has notes, and their fonts weren't provided, so it can't be printed here");
-    await drawTextBlocks(doc, page, blocks, noteFonts);
-  }
+  if (notesAt === primitives.length) await drawNotes();
   // Review markup strokes paint after text blocks so masked rich-text notes never obscure review ink.
   for (const s of overlayStrokes) drawStroke(s);
   for (const { markupLabel: label } of overlayStrokes) {
