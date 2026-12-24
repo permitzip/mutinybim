@@ -6,8 +6,8 @@ import { canonicalJson, KEYNOTE_FIELD, type BimElement } from "@permitzip/bim-ke
  * check of the duct's surroundings.
  *
  * This lists what is NOT read, so a field nobody thought of is checked: a slow
- * check is better than a missed clash. `clash-inputs.test.ts` runs the rules
- * over the Showcase and fails when one of them reads a field listed here.
+ * check is better than a missed clash. `clash-inputs.test.ts` in
+ * bim-script runs the rules over the Showcase and fails when one of them reads a field listed here.
  */
 export const NOT_READ_BY_CLASH_CHECKS = {
   /** On any record: which save wrote it. */

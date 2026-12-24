@@ -67,6 +67,21 @@ describe("the check after a save", () => {
     expect(verified.summary).toContain("no new findings");
   });
 
+  it("adds no clash check for a keynote on a duct, and checks only the duct that moved beside it", async () => {
+    const id = Object.values(base.elements).find((el) => el.kind === "duct_segment")?.id;
+    const keynote = { type: "set_element_values", elementIds: [id], values: { keynote: "M1" } };
+    const build = jest.spyOn(LintEngine.prototype, "buildSteps");
+    const noted = edit(keynote);
+    expect(landedNeedsClashCheck(noted.before, noted.after)).toBe(false);
+    const verified = await verifyLandedInTurns(noted);
+    expect(build).not.toHaveBeenCalled();
+    expect(verified).toMatchObject({ verdict: "verified", landed: { changed: 1 }, findings: { introduced: [] } });
+    expect(verified.findings.note).toBeUndefined();
+    const both = edit(keynote, CROSSING);
+    expect(landedNeedsClashCheck(both.before, both.after)).toBe(true);
+    expect(verifyLanded(both).findings.introduced.length).toBeGreaterThan(0);
+  });
+
   it("still finds the clash a duct introduces, the same in turns as in one go", async () => {
     const input = edit(TITLE, CROSSING);
     const once = verifyLanded(input);
@@ -102,7 +117,8 @@ describe("the check after a save", () => {
     expect(build).not.toHaveBeenCalled();
     expect(late.findings).toMatchObject({ introduced: [], already_present: 0, resolved: 0 });
     expect(late.findings.note).toContain("The clash check did not run or finish");
-    expect(late.summary).toContain("findings incomplete");
+    expect(late.findings.note).toContain("run checks.clashes on the changed elements in a read-only script");
+    expect(late.summary).toContain("findings incomplete: saved, not checked for clashes");
     expect(late.summary).not.toContain("no new findings");
     const wrong = await verifyLandedInTurns({ ...input, preview: { ...input.preview, changedIds: [] } }, { endsAt: 0 });
     expect(wrong.verdict).toBe("mismatch");
@@ -112,7 +128,7 @@ describe("the check after a save", () => {
     const cut = await verifyLandedInTurns(edit(CROSSING), { endsAt: Infinity, clashStepMs: -1 });
     expect(cut.findings.introduced).toEqual([]);
     expect(cut.findings.note).toContain("The clash check did not finish");
-    expect(cut.summary).toContain("findings incomplete");
+    expect(cut.summary).toContain("saved, not checked for clashes");
   });
 
   it("counts linked elements toward the limit", () => {
@@ -121,7 +137,7 @@ describe("the check after a save", () => {
     const big = verifyLanded({ ...input, linked: linkedOf(LANDED_FINDINGS_MAX_RECORDS) });
     expect(build).not.toHaveBeenCalled();
     expect(big.findings.note).toContain("Clashes were not checked");
-    expect(big.summary).toContain("findings incomplete");
+    expect(big.summary).toContain("saved, not checked for clashes");
     expect(verifyLanded({ ...input, linked: linkedOf(10) }).findings.note).toBeUndefined();
   });
 });
