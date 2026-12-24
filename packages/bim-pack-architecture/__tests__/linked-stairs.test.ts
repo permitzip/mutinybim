@@ -80,13 +80,20 @@ it("names at most 20 stairs of a tower where a report is printed, and still coun
   expect(found?.linked).toHaveLength(300);
 });
 
-it("leaves out a stair that came in as one of ours, in the link it came from only", () => {
-  const parts = { ifcGlobalId: "a", ifcPartGlobalIds: ["a-1", "a-2"], source: "v1" };
+it("leaves out a stair that came in as one of ours, in the link and version it came from only", () => {
+  const parts = { ifcGlobalId: "a", ifcPartGlobalIds: ["a-1", "a-2"], source: "arch-v1" };
   expect(lint(cameIn({ ...parts, ifcReferenceId: "arch" }), [link(flights("a"))])).toEqual([]);
   expect(guids(lint(cameIn({ ...parts, ifcReferenceId: "arch" }), [link([...flights("a"), ...flights("b")]), link(flights("a"), "other")])).sort()).toEqual(["a-1 a-2", "b-1 b-2"]);
+  // The link was updated since: the same ids can be a different stair, which nothing measured.
+  const ours = cameIn({ ...parts, ifcReferenceId: "arch" });
+  const updated = { ...link(flights("a")), modelId: "arch-v2" };
+  expect([lint(ours, [updated]).length, review(ours, [updated]).length]).toEqual([1, 1]);
+  // Some hosts name the link in both ids and send the version beside them. Without it, no version matches.
+  const named = { ...updated, modelId: "arch" };
+  expect([{ versionId: "arch-v1" }, { versionId: "arch-v2" }, {}].map((v) => review(ours, [{ ...named, ...v }]).length)).toEqual([0, 1, 1]);
   // An index with no link id goes by the version it came from.
   const { linkId: _none, ...unnamed } = link(flights("a"));
-  expect(review(cameIn({ ...parts, source: "arch-v1", ifcReferenceId: "arch" }), [unnamed])).toEqual([]);
+  expect(review(ours, [unnamed])).toEqual([]);
   // An older import doesn't say which link it came from, and this may be another copy of the file.
   expect(review(cameIn(parts), [link(flights("a"))])).toHaveLength(1);
   // Drawn here without an import, it says nothing about the linked one. With no link there is nothing to say.

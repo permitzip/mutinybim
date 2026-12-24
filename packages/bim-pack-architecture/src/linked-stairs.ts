@@ -25,9 +25,11 @@ export function uncheckedLinkedStairs(model: ModelState, links: readonly LinkedM
   const levels = levelsOf(model.elements);
   const levelUnder = (z: number) => levels.findLast((l) => l.elevationMm <= z + NEAR_MM) ?? levels[0];
   return held.flatMap(({ link, stairs }) => {
-    // A stair that came in from this link is checked as ours, its flights with it. An older import doesn't say which
-    // link, and another copy of the file has the same ids, so its linked stair is still reported.
-    const cameIn = new Set(imported.filter((s) => (link.linkId ? s.referenceId === link.linkId : s.referenceId === link.modelId || s.source === link.modelId))
+    // A stair that came in from this version of this link is checked as ours, its flights with it. A later version can
+    // change the stair and keep its ids, an older import doesn't say which link, and another copy of the file has the
+    // same ids, so in those the linked stair is still reported.
+    const version = link.versionId ?? link.modelId;
+    const cameIn = new Set(imported.filter((s) => s.source === version && (!link.linkId || s.referenceId === link.linkId))
       .flatMap((s) => [s.globalId, ...s.partGlobalIds]));
     const left = stairs.filter((e) => !cameIn.has(e.globalId)).sort((a, b) => a.box[2] - b.box[2]);
     const [low] = left;
