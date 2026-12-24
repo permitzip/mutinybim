@@ -67,6 +67,7 @@ const pullLayout = (body: string, reads: string) => layout(body, reads).replace(
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
 
+const gameLayout = (body: string) => layout(`    const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });\n${body}`).replace(KIT, 'import { defineScript, games, units } from "@permitzip/bim-script";');
 const workcellLayout = (body: string) => layout(body, "{ all: true }").replace("run(ctx)", "async run(ctx)").replace("branches }", "branches, workcells }");
 
 const exactCurrencyExample = layout(`    const source = { id: "approved", revision: "a1", sha256: "sha256:" + "a".repeat(64) };
@@ -1377,7 +1378,7 @@ export default defineScript({
   },
   {
     name: "PartBuilder.interaction",
-    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back onto a person that close, and mover hands its drawing to an add-on. To change a door or a placed part, use use.set. The walker's hand takes hold of the body that moves in a way that suits its shape; grip says where and how when that guess is wrong (kind lever, bar, push, knob, press, flick, hook or carry, the point at, the direction out toward the person, and optionally along, free and thickness), and parts.grip shows which one it will use. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
+    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value) climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing) or carry (they carry the part in a game: its grip says how a hand holds it, one for one hand and two for both; without it the hands go by its shape). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back onto a person that close, and mover hands its drawing to an add-on. To change a door or a placed part, use use.set. The walker's hand takes hold of the body that moves in a way that suits its shape; grip says where and how when that guess is wrong (kind lever, bar, push, knob, press, flick, hook or carry, the point at, the direction out toward the person, and optionally along, free and thickness), and parts.grip shows which one it will use. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
     signature: 'interaction(spec: PartInteractionSpec): PartBuilder',
     example: part(`${FOLDING_DOOR}\n    b.interaction({ id: "leaves", name: "Folding door", trigger: "use", seconds: 1, states: [{ name: "Shut", action: "Shut", values: { fold: 0 } }, { name: "Folded", action: "Open", values: { fold: 90 } }] });\n    ctx.parts.define("example.folding-door", b.build());`),
     topics: ["interactive parts", "interaction", "game", "play", "walk", "use key", "open a door", "switch", "breaker", "button", "trampoline", "bounce", "signal", "gate", "elevator", "climb", "ladder", "hand", "grip", "handle", "lever", "knob"],
@@ -3474,6 +3475,75 @@ export default defineScript({
     signature: "controlZone(ctx: ScriptContext, spec: { leg: string; controllers: readonly (string | PlacedPart)[]; loads: readonly (string | PlacedPart)[]; protocol?: \"line_voltage\" | \"0-10v\" | \"dali\" | \"low_voltage\" | \"wireless\"; emergencyMode?: \"none\" | \"unswitched\" | \"switched\" }): void",
     example: layout(`    const sw = equipment.place(ctx, { level: "L1", type: "builtin:switch-dimmer@1", at: { x: units.ft(2), y: units.ft(0) }, mark: "SD-1" });\n    const lt = equipment.place(ctx, { level: "L1", type: "builtin:troffer-2x4-led@1", at: { x: units.ft(8), y: units.ft(8) }, mark: "F1" });\n    equipment.controlZone(ctx, { leg: "a", controllers: [sw], loads: [lt], protocol: "0-10v", emergencyMode: "switched" });`, '{ levels: true, kinds: ["part", "part_type"] }'),
     topics: ["switching", "switch leg", "0-10v", "dimmer", "occupancy sensor", "controls", "lighting control", "controlled receptacle", "emergency lighting", "ul 924"],
+  },
+  {
+    name: "games.save",
+    summary: "Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Open the view, start walking and pick a role.",
+    signature: "save(ctx: ScriptContext, spec: GameSpec): string",
+    example: gameLayout(`    games.save(ctx, {
+      name: "Night watch", level: "L1", timeLimitSeconds: 120, pointsPerSecondLeft: 1,
+      places: { desk: at(0, 0), till: at(3, 0), vault: { ...at(12, 0), size: { x: units.m(4), y: units.m(3) } } },
+      counters: [{ id: "alarms", label: "Alarms" }],
+      roles: [
+        { id: "thief", name: "Thief", start: at(0, 6) },
+        { id: "guard", name: "Guard", start: "desk", npc: true, does: [{ kind: "patrol", places: ["till", "desk"] }, { kind: "say", text: "All quiet" }, { kind: "wait", seconds: 5 }] },
+      ],
+      objectives: [
+        { id: "till", label: "Search the till", role: "thief", kind: "stay", at: "till", seconds: 5, points: 20 },
+        { id: "out", label: "Get out", role: "thief", kind: "reach", at: at(0, 6), after: ["till"], points: 60 },
+      ],
+      rules: [
+        { when: { kind: "enter", place: "vault", role: "thief" }, do: [{ kind: "sound", sound: "alarm", place: "vault" }, { kind: "count", counter: "alarms", by: 1 }] },
+        { when: { kind: "counter", counter: "alarms", atLeast: 3 }, do: [{ kind: "say", text: "Caught" }, { kind: "end" }] },
+        { when: { kind: "timer", seconds: 60 }, if: [{ kind: "done", objective: "till", not: true }], do: { kind: "say", text: "Hurry" } },
+      ],
+    });`),
+    topics: ["game", "play", "walk", "npc", "role", "objective", "score", "timer", "training", "simulation", "race", "3d view", "rule", "trigger", "when", "lock", "key", "alarm", "patrol", "sound", "counter", "event", "escape room"],
+    searchPhrases: ["door that opens only while you carry the key", "unlock a door with a key", "lights out after 60 seconds", "alarm when someone enters a room", "gate that opens after three switches", "when a door opens", "when the thermostat is turned up", "make a game"],
+  },
+  {
+    name: "games.simulate",
+    summary: "Plays a saved game through without a viewer, on the model's real parts, so a door that can't open or a rule that never fires is found first. Reads how long it took, how far each role walked and waited, what the rules did, a log of what happened, and why an objective is stuck. NPCs play every role; `people` says what a person in a role does instead, in order. Nobody is stopped by walls or shut doors, so read times as a best case.",
+    signature: "simulate(ctx: ScriptContext, view: string, options?: { readonly maxSeconds?: number; readonly people?: Readonly<Record<string, readonly GameActivity[]>> }): WalkGameSimulation",
+    example: gameLayout(`    const id = games.save(ctx, {
+      name: "Dish run", level: "L1",
+      places: { pass: at(8, 0), table: at(0, 9), wet: { ...at(4, 4), radius: units.m(1) } },
+      roles: [{ id: "server", name: "Server", start: at(0, 0) }],
+      objectives: [
+        { id: "pass", label: "Go to the pass", role: "server", kind: "reach", at: "pass" },
+        { id: "table", label: "Go to the table", role: "server", kind: "reach", at: "table", after: ["pass"] },
+      ],
+      penalties: [{ id: "slip", label: "Walked on the wet floor", points: 5, when: { kind: "enter", place: "wet" } }],
+    });
+    const run = games.simulate(ctx, id);
+    ctx.report("Seconds", run.elapsedSeconds);
+    ctx.report("Stuck", run.objectives.flatMap((o) => o.stuck ?? []));
+    const person = games.simulate(ctx, id, { maxSeconds: 60, people: { server: [{ kind: "patrol", places: ["pass", "wet", "table"] }] } });
+    ctx.report("Cutting the corner costs", person.score);`),
+    topics: ["game", "simulation", "test a game", "walking distance", "travel distance", "npc", "how long", "workflow", "layout", "steps", "stuck", "log"],
+  },
+  {
+    name: "games.data",
+    summary: "A saved game as data: its rules by name, and one table, `bindings`, that says which level, part or place each name stands for. Hand it to `games.reuse` in another project.",
+    signature: "data(ctx: ScriptContext, view: string): WalkGame",
+    example: gameLayout(`    games.save(ctx, { name: "Lap", level: "L1", places: { end: at(5, 0) }, roles: [{ id: "runner", name: "Runner", start: at(0, 0) }], objectives: [{ id: "end", label: "Reach the end", role: "runner", kind: "reach", at: "end" }] });
+    ctx.report("Names to fill in", Object.keys(games.data(ctx, "Lap").bindings.places ?? {}));`),
+    topics: ["game", "export", "copy a game", "template", "bindings", "json"],
+  },
+  {
+    name: "games.reuse",
+    summary: "Saves a game made somewhere else, with its names filled in for this model: a level, a part or a place for each. A name left out keeps what it stood for if this model has it, and is otherwise left empty. The game still plays without it, but nothing that needs it happens; `games.list` names what is missing.",
+    signature: "reuse(ctx: ScriptContext, spec: GameReuseSpec): string",
+    example: gameLayout(`    games.save(ctx, { name: "Lap", level: "L1", places: { end: at(5, 0) }, roles: [{ id: "runner", name: "Runner", start: at(0, 0) }], objectives: [{ id: "end", label: "Reach the end", role: "runner", kind: "reach", at: "end" }] });
+    games.reuse(ctx, { name: "Long lap", game: games.data(ctx, "Lap"), places: { end: { ...at(50, 0), level: "L1" } } });`),
+    topics: ["game", "template", "another project", "bindings", "import", "copy a game", "fill in"],
+  },
+  {
+    name: "games.list",
+    summary: "The games saved in the model, with their roles, objectives, rules and any name with nothing behind it.",
+    signature: "list(ctx: ScriptContext): readonly GameInfo[]",
+    example: gameLayout(`    ctx.report("Games", games.list(ctx));`).replace("{ levels: true }", '{ kinds: ["view", "part"], levels: true }').replace(/ {4}const at = .*\n/, ""),
+    topics: ["game", "saved games", "3d view", "objective", "role", "missing"],
   },
   {
     name: "workcells.inspectSavedSlide",

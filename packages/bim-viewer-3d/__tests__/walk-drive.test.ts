@@ -382,6 +382,20 @@ describe("driving a part while walking", () => {
     expect(play.driving()).toBe("Truck");
   });
 
+  it("puts it back when a game starts over, with its driver on their feet beside it", () => {
+    const { play, walk, camera, tick, use, still } = yard();
+    use();
+    tick(2, "W");
+    play.restart(walk);
+    expect(play.driving()).toBeNull();
+    expect(walk.isRiding()).toBe(false);
+    expect(still.children.every((o) => o.visible)).toBe(true);
+    const from = camera.position.clone();
+    tick(1, "W");
+    expect(camera.position.y).toBeCloseTo(1.65);
+    expect(camera.position.distanceTo(from)).toBeGreaterThan(1);
+  });
+
   it("puts it back when the walk ends", () => {
     const { play, tick, use, still } = yard();
     use();

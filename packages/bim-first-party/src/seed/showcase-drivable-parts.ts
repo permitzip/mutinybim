@@ -5,7 +5,9 @@ import { pieces, type Piece } from "./showcase-playable-parts";
 const sheetId = "sheet-g444-drivable-parts";
 const planId = "view-g444-drivable-parts-plan";
 const walkId = "view-g444-drivable-parts-walk";
-const groupId = "group-g444-drivable-parts";
+/** Samples, so the building's own schedules leave them out. */
+export const EXCLUDE_DRIVABLE_PARTS = { path: "group_id", op: "not_equals", value: "group-g444-drivable-parts" } as const;
+const groupId = EXCLUDE_DRIVABLE_PARTS.value;
 const origin = { x: 60_000, y: 420_000 };
 const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 
