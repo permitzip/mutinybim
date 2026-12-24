@@ -122,12 +122,17 @@ describe.each(["type", "instance"] as const)("an electrical dedicated space set 
     return m;
   };
 
-  it.each([[undefined, 80], ["turned_over", 0], ["on_side", 600]] as const)("mount %s: a pipe or duct over the equipment is reported, up to 6 ft above it", (mount, top) => {
-    const hits = (z: number) => {
+  // The top and bottom of the housing as it stands, from the insertion point.
+  it.each([[undefined, 80, 0], ["turned_over", 0, -80], ["on_side", 600, -600]] as const)("mount %s: a duct anywhere over or under the equipment is reported, from the floor to 6 ft above it", (mount, top, bottom) => {
+    const hits = (z: number, x = -40) => {
       const m = panel(mount);
-      duct(m, "sa", 30, [-40, -400], [-40, 400], z);
+      duct(m, "sa", 30, [x, -400], [x, 400], z);
       return found(m, "dedicated-space-intrusion").length;
     };
-    expect([top + 400, top + 1700, top + 2000].map(hits)).toEqual([1, 1, 0]);
+    expect([top + 400, top + 1700, top + 2000].map((z) => hits(z))).toEqual([1, 1, 0]);
+    // Just under the housing, and just over the floor.
+    expect([bottom - 200, 100 - BASE].map((z) => hits(z))).toEqual([1, 1]);
+    // Outside the footprint, at the same heights.
+    expect([top + 400, bottom - 200].map((z) => hits(z, 1000))).toEqual([0, 0]);
   });
 });
