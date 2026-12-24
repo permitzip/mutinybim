@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement, ModelState } from "@permitzip/bim-kernel";
+import { asElementId, elementsOfKind, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import type { StagedUnitResult, UnitControlId } from "@permitzip/bim-pack-thermal";
 
 /** The `staged-unit-run` example with changes its two test files share. */
@@ -23,6 +23,30 @@ type Definition = { readonly scheduleKey?: string; readonly typeValues?: Readonl
 /** The unit's part type, edited. */
 export const withType = (model: ModelState, edit: (definition: Definition) => Definition): ModelState =>
   change(model, (e) => (e.kind === "part_type" && String(e.id) === "example.staged-rtu" ? ({ ...e, definition: edit(e.definition as unknown as Definition) } as unknown as BimElement) : e));
+
+/**
+ * With a wall module in the meeting room (S101) on the unit's own controller. Its type has a temperature and a
+ * humidity section, and doesn't say "thermostat". Without it the office, the larger room, runs the unit.
+ */
+export function withRoomSensor(model: ModelState): ModelState {
+  const unit = elementsOfKind(model.elements, "part").find((p) => p.mark === STAGED_UNIT);
+  if (!unit) throw new Error(`the model has no ${STAGED_UNIT}`);
+  const reads = (kind: string, order: number) => ({ id: kind, name: kind, role: "sensor", order, params: { sensor_kind: kind } });
+  const base = { version: 1, authoredRev: {} };
+  const added = [
+    {
+      ...base, id: "test.wall-module", kind: "part_type",
+      definition: { familyName: "Wall module", typeName: "Sample", category: "mechanical_equipment", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [], symbol: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "1" }, sections: [reads("temperature", 0), reads("humidity", 1)] },
+    },
+    // 10 ft and 15 ft into the building, which starts at 3,400 ft and 1,400 ft.
+    { ...base, id: "ts-1", kind: "part", typeId: "test.wall-module", levelId: unit.levelId, position: { x: 3410 * 304.8, y: 1415 * 304.8 }, offsetMm: 1500, rotationDeg: 0, mark: "TS-1", values: {} },
+    {
+      ...base, id: "wire-ts-1", kind: "service_link", trade: "mechanical", adapter: "controls", role: "branch",
+      source: { elementId: unit.id, port: "controls", positions: [] }, members: [{ elementId: asElementId("ts-1"), connector: "controls" }], description: "", design: { mechanical: { kind: "control" } },
+    },
+  ] as unknown as readonly BimElement[];
+  return { ...model, elements: { ...model.elements, ...Object.fromEntries(added.map((e) => [e.id, e])) } };
+}
 
 /** A day of a staged run, by the start of its name. */
 export function dayOf(units: readonly StagedUnitResult[], name: string): StagedUnitResult {

@@ -29,7 +29,7 @@ import { KIT_EXAMPLE_SOURCES, RUNNER_CONTRACT } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { runExample } from "../src/examples";
 import { createEnergyPlusAnalysisHandler } from "../src/scripts/analysis-runner";
-import { dayOf, STAGED_UNIT, withSettings, withType } from "./staged-unit-models";
+import { dayOf, STAGED_UNIT, withRoomSensor, withSettings, withType } from "./staged-unit-models";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 const REQUIRED = process.env.MUTINYBIM_ENERGYPLUS === "required";
@@ -244,6 +244,24 @@ describe("energyplus-staged-units", () => {
         expect(unit.outdoorAir?.hoursShort).toBe(0);
         expect(unit.hours).toHaveLength(24);
       }
+    });
+
+    it("follows a linked room sensor's room, and brings in the heating outdoor airflow while heating only", () => {
+      const ran = simulate(withRoomSensor(withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, heating_outdoor_cfm: 600 } }))), {}, watchAll);
+      const { zone } = controlRoom(ran.doc);
+      expect(zone).not.toBe(controlRoom(main.doc).zone);
+      const n = nodes(ran.doc);
+      const outdoor = (mode: string) => new Set(ran.steps("WINTER").filter((i) => ran.mode(i) === mode).map((i) => Math.round(320 * (ran.at(n.outdoor, M, i) / main.at(nodes(main.doc).outdoor, M, main.steps("WINTER")[0] ?? 0)))));
+      expect([outdoor("heating"), outdoor("fan_only")]).toEqual([new Set([600]), new Set([320])]);
+      // The humidity that starts reheat, and the readings reported, are that room's.
+      const humid = ran.steps("HUMID");
+      const starts = humid.slice(1).filter((i) => ran.mode(i - 1) === "fan_only" && ran.mode(i).startsWith("hot_gas"));
+      expect(starts.length).toBeGreaterThan(0);
+      for (const i of starts) expect(ran.at(zone, "Zone Air Relative Humidity", i - 1)).toBeGreaterThanOrEqual(50);
+      const [day, first] = [dayOf(ran.units, "HUMID"), humid.slice(0, 60)];
+      expect(day.controlRoom).toMatch(/^S101/);
+      expect(day.hours[0]?.relativeHumidityPct).toBeCloseTo(first.reduce((a, i) => a + ran.at(zone, "Zone Air Relative Humidity", i), 0) / 60, 1);
+      expect(day.hours[0]?.temperatureC).toBeCloseTo(first.reduce((a, i) => a + ran.at(zone, "Zone Mean Air Temperature", i), 0) / 60, 2);
     });
 
     it("takes out what the published table gives, at every minute, in every mode", () => {

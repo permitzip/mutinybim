@@ -17,7 +17,7 @@ import { KIT_EXAMPLE_SOURCES, RUNNER_CONTRACT } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { runExample } from "../src/examples";
 import { createEnergyPlusAnalysisHandler } from "../src/scripts/analysis-runner";
-import { change, dayOf, STAGED_UNIT, withSettings, withType } from "./staged-unit-models";
+import { change, dayOf, STAGED_UNIT, withRoomSensor, withSettings, withType } from "./staged-unit-models";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 type Doc = Record<string, Record<string, Record<string, unknown>>>;
@@ -134,6 +134,37 @@ describe("A unit run in whole stages", () => {
     expect(staged(bringing(1300)).stages).toBe(2);
     // Above the whole unit's airflow, the ordinary export already leaves the unit out.
     expect(refusal(bringing(2000))).toEqual([expect.stringMatching(/2,?000 cfm/)]);
+  });
+
+  const heatingOutdoor = (cfm: number) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, heating_outdoor_cfm: cfm } }));
+
+  it("uses the unit's own outdoor airflow for heating, which an ordinary run says it leaves out", () => {
+    const said = (options: Partial<EpJsonCompileOptions>) => compile(heatingOutdoor(600), options).warnings.filter((w) => /outdoor airflow for heating/.test(w));
+    const left = [expect.stringMatching(/^RTU-S1: its outdoor airflow for heating \(600 cfm, heating_outdoor_cfm\) isn't in the simulation/)];
+    const plain = compileModelToEpJson(heatingOutdoor(600), { hvacMode: "auto" });
+    expect(plain.warnings.filter((w) => /outdoor airflow for heating/.test(w))).toEqual(left);
+    // Named by mark or by id.
+    expect(said({})).toEqual([]);
+    expect(said({ stagedUnits: [staged().equipmentId] })).toEqual([]);
+    const control = (from: ModelState) => JSON.stringify((compile(from).epJson as unknown as Doc)["EnergyManagementSystem:Program"]?.Staged1_Control);
+    expect(control(heatingOutdoor(600))).not.toBe(control(model));
+    expect(control(heatingOutdoor(320))).toBe(control(model));
+    // More than heating's 1,900 cfm of supply.
+    expect(refusal(heatingOutdoor(2100))).toEqual(["RTU-S1: Heating, stage 1 asks for 2,100 cfm of outdoor air, more than the 1,900 cfm the unit supplies then. Check the outdoor airflow and that mode's supply airflow."]);
+  });
+
+  it("follows the room of the sensor linked to the unit, for temperature and humidity", () => {
+    expect(staged().controlRoom).toMatch(/^S102/);
+    const out = compile(withRoomSensor(model));
+    const [unit] = out.stagedUnits?.units ?? [];
+    expect(unit?.controlRoom).toMatch(/^S101/);
+    expect(out.hvacTopology?.equipment.find((e) => e.equipmentMark === STAGED_UNIT)).toMatchObject({ controlZone: unit?.controlZoneName, controlZoneDetail: "room temperature sensor TS-1 is linked to it" });
+    expect(out.watchedElementIds).toEqual(expect.arrayContaining(["ts-1", "wire-ts-1"]));
+    const zones = Object.values((out.epJson as unknown as Doc)["EnergyManagementSystem:Sensor"] ?? {})
+      .filter((s) => /^Zone /.test(String(s.output_variable_or_output_meter_name)))
+      .map((s) => [s.output_variable_or_output_meter_name, s.output_variable_or_output_meter_index_key_name]);
+    expect(zones.map(([variable]) => variable).sort()).toEqual(["Zone Air Relative Humidity", "Zone Mean Air Temperature", "Zone Thermostat Cooling Setpoint Temperature", "Zone Thermostat Heating Setpoint Temperature"]);
+    expect(new Set(zones.map(([, zone]) => zone))).toEqual(new Set([unit?.controlZoneName]));
   });
 
   it("refuses a run whose results the worker would cut short", () => {

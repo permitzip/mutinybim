@@ -1644,6 +1644,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         ...(opts.levelId !== undefined ? { levelId: opts.levelId } : {}),
         returnPlenums,
         ...(opts.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: opts.indoorRelativeHumidity } : {}),
+        // Anything else is refused by name when the stages are applied.
+        ...(Array.isArray(opts.stagedUnits) ? { stagedUnits: opts.stagedUnits } : {}),
       })
     : undefined;
   if (hvacCompiled) {

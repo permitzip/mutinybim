@@ -144,6 +144,8 @@ export interface HvacTopologyScope {
   readonly indoorRelativeHumidity?: number;
   /** Ceiling return plenums and the rooms under each. */
   readonly returnPlenums?: readonly ReturnPlenumInput[];
+  /** The units run in whole stages, by mark or id. Their own control holds the heating outdoor airflow, so nothing is said of it. */
+  readonly stagedUnits?: readonly string[];
 }
 
 export type AirLoopKind = "ahu" | "rtu" | "doas" | "vav_ahu";
@@ -1938,7 +1940,8 @@ export function compileHvacTopologyToEpJson(
       if (folded) recordUnmapped(folded, "doas", `it feeds ${rp.part.mark || rp.part.id}'s outdoor air, and that unit is not in the simulation`);
       return;
     }
-    warnings.push(...heatingOutdoorAirflowWarnings(operation.model.unitMark, productDataOf(rp).heatingOutdoorAirM3s, oaFlow));
+    const staged = scope.stagedUnits?.some((name) => name === rp.part.id || name === rp.part.mark) ?? false;
+    if (!staged) warnings.push(...heatingOutdoorAirflowWarnings(operation.model.unitMark, productDataOf(rp).heatingOutdoorAirM3s, oaFlow));
     const loopName = makeUnique(`${rp.kind === "rtu" ? "RTU" : "AHU"}_${rp.part.mark || rp.part.id}`, usedNames);
     airLoopNameByPartId.set(rp.part.id, loopName);
     const usName = `${loopName}_UnitarySystem`;
