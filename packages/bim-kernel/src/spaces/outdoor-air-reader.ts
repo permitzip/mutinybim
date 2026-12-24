@@ -113,7 +113,7 @@ export interface ZoneServingUnit {
   readonly comparison: "meets" | "short" | "unknown";
   /** What the unit's whole system needs with cool supply air, which `outdoorAir` is compared with. Null or absent: not known. */
   readonly required?: Quantity<"flow_air"> | null;
-  /** The need with warm supply air, when it differs. The model states no outdoor airflow for heating. */
+  /** The need with warm supply air, when it differs. `outdoorAir` is the cooling figure, so the two are not compared. */
   readonly requiredWarm?: Quantity<"flow_air"> | null;
   /** `required` is only the least the system can need. */
   readonly requiredAtLeast?: true;
