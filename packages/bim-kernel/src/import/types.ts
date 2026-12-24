@@ -37,6 +37,8 @@ export interface ImportExtrusion {
   readonly polygonalVoid?: true;
   /** Holes cut through the profile, each an outline in world space on the profile's plane. Set only when every hole was read. */
   readonly holes?: readonly (readonly ImportPoint[])[];
+  /** Set when the profile has a hole that couldn't be read (a curve, or a line that isn't closed), so `base` alone overstates it. */
+  readonly holesUnread?: true;
   /**
    * Set when `base` is only the profile's outer bound, not its true outline: a hollow section's outside edge, a
    * rounded rectangle with its corners squared, or a rolled shape (I, L, T, U, C, Z) as the box around it. Only suitable
@@ -216,6 +218,12 @@ export interface ImportPort {
    * unit (the reader converts). A rule keeps the ones the connector schema takes. Absent or null: the file gives none.
    */
   readonly rated?: Readonly<Record<string, number>> | null;
+  /**
+   * True when `rated.flow` at a pipe port is a volume rate the file gives (gallons per minute), not a load in the unit
+   * its system counts. A system whose flow counts in a non-volumetric unit can't take it as its flow, so a rule leaves
+   * it off rather than misread a volume rate in another unit (#1315).
+   */
+  readonly flowIsRate?: boolean;
   /** Public connector inputs mapped by the reader, keyed exactly as in the connector schema. */
   readonly values?: Readonly<Record<string, ParamValue>>;
 }

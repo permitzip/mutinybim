@@ -29,6 +29,9 @@ export const USE_SETTINGS = {
   "use.seconds": { label: "Time to move", valueType: "quantity", max: 60, description: "How long it takes to open, shut or throw in a walk." },
   "use.return_after_seconds": { label: "Goes back after", valueType: "quantity", max: 600, description: "It goes back by itself, this long after it is used." },
   "use.sends": { label: "Sends signal", valueType: "text", max: 80, description: "Using it also works everything that answers this signal." },
+  "use.rides": { label: "Goes along", valueType: "boolean", max: 0, description: "No: it stays put when what it is on moves." },
+  "use.rides_on": { label: "Goes along with", valueType: "text", max: 200, description: "The id of the element it moves with, in place of the one it is put on." },
+  "use.rides_piece": { label: "Goes with piece", valueType: "text", max: 48, description: "The moving piece all of it goes with, in place of the one it sits on." },
   "use.hears": { label: "Answers signal", valueType: "text", max: 80, description: "It moves when something that sends this signal is used." },
 } as const satisfies Readonly<Record<string, UseSetting>>;
 export type UseSettingKey = keyof typeof USE_SETTINGS;
@@ -47,6 +50,11 @@ export function useSettingValueProblem(key: string, value: ParamValue): string |
   if (valueType === "boolean") return typeof value === "boolean" ? null : `${label} (${key}) is true or false`;
   if (valueType === "quantity") return typeof value === "number" && value >= 0 && value <= max ? null : `${label} (${key}) is a number of seconds from 0 to ${max}`;
   return typeof value === "string" && value.trim() !== "" && value.length <= max ? null : `${label} (${key}) is text of 1 to ${max} characters; clear it with null`;
+}
+
+/** The settings about going along with something else that moves. They need nothing to use on the part itself. */
+export function isRideSetting(key: string): boolean {
+  return key === "use.rides" || key.startsWith("use.rides_");
 }
 
 /** The first problem with the `use.*` values among these; null when there is none. */
@@ -73,6 +81,19 @@ function settingsOn(record: BimElement | undefined, into: Map<string, ParamValue
 export function settableUse(uses: readonly Usable[]): Usable | undefined {
   const able = uses.filter((u) => (u.trigger === "use" || u.trigger === "signal") && u.id !== DRIVE_USE_ID);
   return able.length === 1 ? able[0] : undefined;
+}
+
+/** What a part's own values, and its type's, say about going along with something else (ride.ts). */
+export function rideSettings(el: BimElement, elements: Elements): { readonly rides?: boolean; readonly on?: string; readonly piece?: string } {
+  const set = new Map<string, ParamValue>();
+  settingsOn(valuesTypeOf(el, elements), set);
+  settingsOn(el, set);
+  const [rides, on, piece] = [set.get("use.rides"), set.get("use.rides_on"), set.get("use.rides_piece")];
+  return {
+    ...(typeof rides === "boolean" ? { rides } : {}),
+    ...(typeof on === "string" ? { on: on.trim() } : {}),
+    ...(typeof piece === "string" ? { piece: piece.trim() } : {}),
+  };
 }
 
 /** `uses` as the element's own values, and its type's, change them. The same list when they change nothing. */
