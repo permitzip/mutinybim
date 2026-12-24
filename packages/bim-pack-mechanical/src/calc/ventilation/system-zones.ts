@@ -198,9 +198,14 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
     }
     return [...others.values()];
   };
+  /** False only for a part whose ducts are all for other air, such as an exhaust fan that a zone names as its unit. */
+  const suppliesAir = (source: BimElement): boolean => {
+    const ducts = (source.kind === "part" ? definitionOf(elements, source) : null)?.connectors.filter((c) => c.domain === "duct") ?? [];
+    return ducts.length === 0 || ducts.some((c) => c.systemKind === "supply_air");
+  };
   /** An outdoor air unit takes none of the room's air back, so supply airflow doesn't divide what leaves between it and one that does. */
   const supplyShareOf = (space: Space): number | null => {
-    const others = othersIn(space);
+    const others = othersIn(space).filter(suppliesAir);
     if (!unit || others.length === 0) return 1;
     const all = [unit, ...others];
     if (new Set(all.map(allOutdoorAir)).size > 1) return null;

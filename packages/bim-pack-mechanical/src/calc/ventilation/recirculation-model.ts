@@ -21,6 +21,8 @@ export interface UnitRecirculationInput {
   /** The zones the outdoor air calculation used, and its supply air for each, by the zone's id. */
   readonly zoned: SystemZones;
   readonly supplyCfm: ReadonlyMap<string, number>;
+  /** The zone's supply air was added up from its diffusers, and this room's don't state all of theirs. */
+  readonly supplyUnstatedIn: (zone: Zone, space: Space) => boolean;
   readonly systemSupplyCfm: number;
   readonly unitOutdoorAirCfm: number | null;
 }
@@ -83,18 +85,20 @@ export function unitRecirculation(input: UnitRecirculationInput): RecirculationC
   const leaves = leafSpaceIndex(elements);
   const { rooms, fans } = exhaustByRoom(elements);
   // Fans drawn for one model zone alone: one shared by several zones isn't split between them, so it counts for none.
-  // A fan's air is counted once. One with grilles goes by the rooms they stand in, not by where the fan stands.
+  // A fan with grilles goes by the rooms they stand in alone, even when those can't be credited.
   const zoneFans = new Map<string, { readonly fan: PressurizationContributor; readonly cfm: number }[]>();
   for (const c of pressurizationOf(elements).contributors) {
     const zoneId = c.zoneIds.length === 1 ? c.zoneIds[0] : undefined;
-    const grilles = fans.get(c.partId);
-    if (c.role !== "exhaust" || c.value === null || zoneId === undefined || grilles === "counted" || (grilles === "uncounted" && c.zoneBasis !== "serves")) continue;
+    if (c.role !== "exhaust" || c.value === null || zoneId === undefined || fans.has(c.partId)) continue;
     zoneFans.set(zoneId, [...(zoneFans.get(zoneId) ?? []), { fan: c, cfm: to(c.value, "cfm") }]);
   }
   const fansOf = (zoneId: string): number => (zoneFans.get(zoneId) ?? []).reduce((a, f) => a + f.cfm, 0);
   const foundIn = (space: Space) => [...new Set([space.id, ...leaves(space.id)])].flatMap((id) => rooms.get(id) ?? []);
   const tracedIn = (space: Space): number => foundIn(space).reduce((a, r) => a + r.cfm, 0);
   const creditedFans = new Map<ElementId, string>();
+  const creditZoneFans = (zoneId: string): void => {
+    for (const { fan } of zoneFans.get(zoneId) ?? []) creditedFans.set(fan.partId, fan.label);
+  };
 
   /** One room worked out by itself: its own supply air, and this unit's part of the exhaust drawn for it. */
   const roomZone = (zone: SystemZone, space: Space, supplyShare: number | null): RecirculationZone => {
@@ -111,7 +115,7 @@ export function unitRecirculation(input: UnitRecirculationInput): RecirculationC
     } else {
       const by = found.flatMap((r) => r.by);
       for (const f of by) creditedFans.set(f.fanId, f.fan);
-      if (alone) for (const { fan } of zoneFans.get(zone.modelZone.id) ?? []) creditedFans.set(fan.partId, fan.label);
+      if (alone) creditZoneFans(zone.modelZone.id);
       const part = supplyShare !== null && supplyShare < 1 ? ` ${input.unitMark} brings ${Math.round(supplyShare * 1000) / 10}% of the room's supply air, so that part is credited to it.` : "";
       if (by.length > 0) notes.push(`${list(by.map((f) => `${f.fan} takes ${cfm(f.cfm)} from ${read.label} through ${list(f.grilles)}`))}.${part}`);
     }
@@ -128,7 +132,9 @@ export function unitRecirculation(input: UnitRecirculationInput): RecirculationC
     const all = served.has(modelZone.id) ? spacesOfZone(elements, modelZone.id) : own.flatMap((z) => z.rooms.map((r) => r.space));
     const counted = new Set(own.flatMap((z) => z.rooms.map((r) => r.space.id)));
     const left = all.filter((s) => !counted.has(s.id)).map(readSpace);
-    const unknown = left.filter((s) => s.limit !== null);
+    // A room worked out by itself has its supply air already.
+    const lumped = own.filter((z) => z.id === modelZone.id).flatMap((z) => z.rooms.map((r) => r.space)).filter((s) => input.supplyUnstatedIn(modelZone, s));
+    const unknown = [...left, ...lumped.map(readSpace)].filter((s) => s.limit !== null);
     if (unknown.length === 0 && own.every((z) => z.rooms.length === 1)) {
       zones.push(...own.flatMap((z) => z.rooms.map((r) => roomZone(z, r.space, r.supplyShare))));
       // Rooms with no supply air of their own bring nothing, but the unit still serves them.
@@ -137,17 +143,25 @@ export function unitRecirculation(input: UnitRecirculationInput): RecirculationC
     }
     const spaces = all.map(readSpace);
     const mixed = new Set(spaces.map((s) => s.limit?.maxSupplyFraction)).size > 1;
-    const why = unknown.length > 0 ? `the model states no supply air for ${list(unknown.map((s) => s.label))}` : "its rooms are counted as one ventilation zone";
+    const why = unknown.length > 0 ? `the model doesn't state the supply air of ${list(unknown.map((s) => s.label))}` : "its rooms are counted as one ventilation zone";
     // Of a room another unit supplies too, only this unit's part of the exhaust counts, and none when that isn't known.
     const shares = new Map(own.flatMap((z) => z.rooms.map((r) => [r.space.id as string, r.supplyShare ?? 0] as const)));
-    const traced = all.reduce((a, s) => a + tracedIn(s) * (shares.get(s.id) ?? 0), 0);
+    const zoneShare = Math.min(1, ...shares.values());
+    // Exhaust can't be set against a room whose supply air isn't known, nor against rooms counted with ones free to recirculate.
+    const credited = !mixed && unknown.length === 0;
+    const traced = credited ? all.reduce((a, s) => a + tracedIn(s) * (shares.get(s.id) ?? 0), 0) : 0;
+    if (credited) {
+      for (const s of all) if ((shares.get(s.id) ?? 0) > 0) for (const f of foundIn(s).flatMap((r) => r.by)) creditedFans.set(f.fanId, f.fan);
+      if (zoneShare > 0) creditZoneFans(modelZone.id);
+    }
     zones.push({
       zoneId: modelZone.id,
       name: modelZone.name,
       supplyCfm: own.reduce((a, z) => a + supplyOf(z), 0),
-      drawnExhaustCfm: traced + fansOf(modelZone.id) * Math.min(1, ...shares.values()),
+      drawnExhaustCfm: credited ? traced + fansOf(modelZone.id) * zoneShare : 0,
       spaces,
-      ...(mixed ? { notes: [`All the air supplied to ${modelZone.name} is counted and no exhaust is credited, because ${why}.`] } : {}),
+      ...(unknown.length > 0 ? { supplyUnstatedIn: unknown.map((s) => s.label) } : {}),
+      ...(credited ? {} : { notes: [`${mixed ? `All the air supplied to ${modelZone.name} is counted and no` : `No`} exhaust is credited${mixed ? "" : ` in ${modelZone.name}`}, because ${why}.`] }),
     });
   }
   const slower = [lowerSpeedOf(elements, input.unit, input.unitMark), ...[...creditedFans].map(([id, mark]) => lowerSpeedOf(elements, elements[id], mark))].flatMap((w) => w ?? []);

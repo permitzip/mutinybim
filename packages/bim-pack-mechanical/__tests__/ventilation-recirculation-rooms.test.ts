@@ -162,6 +162,48 @@ describe("an art room in one zone with a classroom", () => {
     expect(check({ more: [...own, part("ef-1", "t-fan", 50, { exhaust_cfm: 420 }), part("eg-1", "t-grille", 300, {}), part("eg-2", "t-grille", 300, {})] })?.groups[0]).toMatchObject({ exhaustCfm: 420, within: true });
   });
 
+  it("a fan assigned to the room's zone goes by its grilles too, credited or not", () => {
+    // EF-1 serves the art room's zone and states 420 cfm, but EG-2 states no airflow, or is on no duct, or EF-1 is too small.
+    const own = (exhaust_cfm: number, links: Links = { in1: ["eg-1", "neck"], in2: ["eg-2", "neck"] }) => [zone("z", "Class", ["class"], "rtu-1"), zone("z2", "Art", ["art"], "rtu-1"), zone("z3", "Art exhaust", ["art"], "ef-1"), part("ef-1", "t-fan", -80, { exhaust_cfm }, links)];
+    for (const c of [{ second: null, more: own(420) }, { loose: true, more: own(420, { in1: ["eg-1", "neck"] }) }, { more: own(300) }]) {
+      const r = check(c);
+      expect(r?.groups[0]).toMatchObject({ exhaustCfm: 0, returnedCfm: 575, within: false });
+      expect(words(r)).toMatch(/Not credited in 105 Art room: /);
+    }
+    expect(check({ more: own(420) })?.groups[0]).toMatchObject({ exhaustCfm: 420, within: true });
+  });
+
+  // Two art rooms in one zone, 500 cfm each when the second states its airflow, beside a classroom at 3,500 cfm.
+  const twoArtRooms = (second: Record<string, ParamValue>, fan: readonly BimElement[]) => check({ artCfm: 500, more: [
+    partType("t-unit3", "mechanical_equipment", ["sa1", "sa2", "sa3"].map((id) => port(id, "supply_air", "out"))),
+    part("rtu-1", "t-unit3", -50, { outdoor_cfm: 700 }, { sa1: ["sd-1", "neck"], sa2: ["sd-2", "neck"], sa3: ["sd-5", "neck"] }),
+    part("sd-1", "t-diffuser", 5, { airflow: 3500 }, { neck: ["rtu-1", "sa1"] }), part("sd-5", "t-diffuser", 125, second, { neck: ["rtu-1", "sa3"] }),
+    room("art-2", "107", "Art room", useOf("art_classroom"), 120, 40), zone("z", "Class", ["class"], "rtu-1"), zone("z2", "Art", ["art", "art-2"], "rtu-1"), ...fan,
+  ] });
+  const zoneFan = [part("ef-1", "t-fan", 50, { exhaust_cfm: 800, fan_speeds: 2 }), part("eg-1", "t-grille", 300, {}), part("eg-2", "t-grille", 300, {})];
+
+  it("says a lower speed isn't checked for a fan credited to rooms counted together", () => {
+    const drawn = twoArtRooms({ airflow: 500 }, [part("ef-1", "t-fan", -80, { fan_speeds: 2 }, { in1: ["eg-1", "neck"], in2: ["eg-2", "neck"] })]);
+    expect(drawn?.groups[0]).toMatchObject({ suppliedCfm: 1000, exhaustCfm: 420 });
+    expect(words(drawn)).toMatch(/EF-1 states 2 fan speeds, and that isn't checked\.$/);
+    // 1,000 − 800 = 200 of 4,500 cfm.
+    const byZone = twoArtRooms({ airflow: 500 }, zoneFan);
+    expect(byZone?.groups[0]).toMatchObject({ suppliedCfm: 1000, exhaustCfm: 800, within: true });
+    expect(words(byZone)).toMatch(/EF-1 states 2 fan speeds, and that isn't checked\.$/);
+  });
+
+  it("credits nothing, and says why, when one of the rooms counted together has no supply air stated", () => {
+    // 800 cfm set against the first room's 500 cfm alone would say nothing comes back. 500 of 4,000 cfm is over already.
+    const r = twoArtRooms({}, zoneFan);
+    expect(r?.status).toBe("over");
+    expect(r?.groups[0]).toMatchObject({ suppliedCfm: 500, exhaustCfm: 0, returnedCfm: 500, within: false });
+    expect(words(r)).toMatch(/No exhaust is credited in Art, because the model doesn't state the supply air of 107 Art room\.$/);
+    // 300 of 3,800 cfm is 7.9%, but the second room's air isn't in it, so it isn't "within" either.
+    const less = twoArtRooms({}, [...zoneFan, part("sd-2", "t-diffuser", 45, { airflow: 300 }, { neck: ["rtu-1", "sa2"] })]);
+    expect(less).toMatchObject({ status: "unknown", steps: [], groups: [{ suppliedCfm: 300, exhaustCfm: 0, within: false }] });
+    expect(words(less)).toMatch(/^RTU-1: how much of its supply air can be air from 105 Art room and 107 Art room can't be worked out, because the model doesn't state all the supply air of 107 Art room\. The limit is 10%\. What is stated comes to 7\.9%/);
+  });
+
   it("counts the whole zone, and says why, when the rooms can't be told apart", () => {
     const r = check({ artCfm: 0, more: [{ ...(zone("z", "East rooms", ["class", "art"], "rtu-1") as Extract<BimElement, { kind: "zone" }>), values: { supply_cfm: 2450 } }] });
     expect(r?.groups[0]).toMatchObject({ suppliedCfm: 2450, exhaustCfm: 0, share: 1, within: false });

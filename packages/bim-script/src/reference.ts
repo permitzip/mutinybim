@@ -6859,7 +6859,7 @@ export interface JustifiedValue { readonly value: number; readonly reason: strin
 /** Ez for cool and for warm supply air, 0.5 to 1.2. null clears one. */
 export interface AirDistributionSpec { readonly cooling?: JustifiedValue | null; readonly heating?: JustifiedValue | null }
 export interface VentilationRecirculationCheck {
-  readonly status: "not_applicable" | "within" | "over";
+  readonly status: "not_applicable" | "within" | "over" | "unknown";
   readonly groups: readonly { readonly maxSupplyFraction: number; readonly spaceIds: readonly string[]; readonly suppliedCfm: number; readonly requiredExhaustCfm: number; readonly exhaustCfm: number; readonly returnedCfm: number; readonly share: number; readonly within: boolean }[];
 }
 export type ConcentrationUnit = "ug/m3" | "ppm" | "ppb";

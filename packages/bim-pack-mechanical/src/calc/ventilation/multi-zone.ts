@@ -1584,6 +1584,12 @@ function solveSystem(
   const recirculation = unitRecirculation({
     elements, reader, standard, unit, unitMark, zones: servedZones, zoned, unitOutdoorAirCfm,
     supplyCfm: new Map(result.zones.map((z) => [z.zoneId, z.primaryAirflowVpzCfm] as const)),
+    // A zone's supply air added up from its diffusers leaves out a room whose diffusers state none.
+    supplyUnstatedIn: (zone, space) => {
+      if (statedAirflowCfm(elements, opts, zone.id) !== null || sumZoneTerminalSupplyCfm(elements, zone, unitId) === null) return false;
+      const { cfm } = roomDiffusers(elements, space.id, unitId);
+      return cfm === null || cfm <= 0;
+    },
     systemSupplyCfm: result.vpsCfm,
   });
   if (!recirculation || (recirculation.steps.length === 0 && recirculation.issues.length === 0)) return result;

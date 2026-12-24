@@ -308,8 +308,8 @@ export interface RoomExhaust {
 
 export interface DrawnExhaust {
   readonly rooms: ReadonlyMap<ElementId, RoomExhaust>;
-  /** Every fan with a grille on its ducts. `counted`: some of its air is in `rooms`, so its own airflow must not be counted again. */
-  readonly fans: ReadonlyMap<ElementId, "counted" | "uncounted">;
+  /** Every fan with a grille on its ducts. Its air goes by `rooms` alone, credited there or not, never by its own airflow too. */
+  readonly fans: ReadonlySet<ElementId>;
 }
 
 const roomExhausts = new WeakMap<ModelState["elements"], DrawnExhaust>();
@@ -330,7 +330,7 @@ export function exhaustByRoom(elements: ModelState["elements"]): DrawnExhaust {
   };
   const exhausts = (def: PartTypeDefinition, more: (c: PartConnector) => boolean) => def.connectors.some(c => c.domain === "duct" && c.systemKind === "exhaust_air" && more(c));
   const reached = new Set<ElementId>();
-  const fans = new Map<ElementId, "counted" | "uncounted">();
+  const fans = new Set<ElementId>();
   const parts = elementsOfKind(elements, "part").flatMap(part => {
     const type = isLiveElement(part) ? elements[part.typeId] : undefined;
     return type?.kind === "part_type" ? [{ part, def: type.definition }] : [];
@@ -342,7 +342,7 @@ export function exhaustByRoom(elements: ModelState["elements"]): DrawnExhaust {
     const air = partAirOf(elements, part);
     const rated = air?.role === "exhaust" ? air.cfm : null;
     const byRoom = new Map<ElementId, typeof outlets>();
-    if (outlets.length > 0) fans.set(part.id, "uncounted");
+    if (outlets.length > 0) fans.add(part.id);
     for (const o of outlets) {
       reached.add(o.id);
       if (o.spaceId !== null) byRoom.set(o.spaceId, [...(byRoom.get(o.spaceId) ?? []), o]);
@@ -356,7 +356,6 @@ export function exhaustByRoom(elements: ModelState["elements"]): DrawnExhaust {
       else {
         const taken = found.reduce((a, o) => a + (o.cfm ?? 0), 0);
         room.cfm += taken;
-        fans.set(part.id, "counted");
         room.by.push({ fanId: part.id, fan, cfm: taken, grilles: found.map(o => o.mark) });
       }
     }
