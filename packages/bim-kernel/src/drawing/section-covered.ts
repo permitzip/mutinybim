@@ -88,8 +88,8 @@ export function coveredInSection(model: ModelState, view: ViewElement, candidate
   const floor = viewFloor(model, view);
   const standing = organizationStanding(model, view);
 
-  /** An element as the section draws it, before anything hides it. Null: not drawn as a body, so neither hidden nor hiding. */
-  const bodyOf = (el: BimElement): (Body & { readonly dashed: boolean }) | null => {
+  /** An element as the section draws it, before anything hides it. Null: not drawn as a body, so neither hidden nor hiding. `hidingOnly` skips an element's lines, which hide nothing. */
+  const bodyOf = (el: BimElement, hidingOnly = false): (Body & { readonly dashed: boolean }) | null => {
     if (el.kind === "slab") return null;
     const z = ownFloor(model, el, floor);
     if (el.kind === "ceiling") {
@@ -103,7 +103,7 @@ export function coveredInSection(model: ModelState, view: ViewElement, candidate
     const solid = elementSolid(model, el, z, "display", standing, detail);
     if (!solid) return null;
     const faces = props.visualStyle !== "shaded" && drawsCentreline(solid, look, detail) ? [] : projectSolidFaces(solid, projector);
-    if (faces.length > 0) return { faces, lines: [], dashed: dashed.has(solid.category) };
+    if (faces.length > 0 || hidingOnly) return { faces, lines: [], dashed: dashed.has(solid.category) };
     const seen = projectSolid(solid, projector);
     const lines = seen.centerline.length > 0 ? seen.centerline : seen.edges;
     return seen.centerCuts.length > 0 ? null : { faces: [], lines: lines.map((e) => [e.a, e.b] as const), dashed: dashed.has(solid.category) };
@@ -177,7 +177,7 @@ export function coveredInSection(model: ModelState, view: ViewElement, candidate
     };
     const near = levelElements(model, view).filter((el) => !kindRowOf(el.kind)?.sectionGraphics && reachesPlanBox(model, el, box));
     for (const el of visibleViewLevelElements(model, view, new Set(near.map((x) => x.id)))) {
-      const body = own.get(el.id) ?? bodyOf(el);
+      const body = own.get(el.id) ?? bodyOf(el, true);
       for (const f of body?.faces ?? []) if (f.maxU > u0 && f.minU < u1) front.add(f);
     }
     return { own, front };
