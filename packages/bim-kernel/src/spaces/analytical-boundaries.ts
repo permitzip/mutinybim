@@ -1547,8 +1547,8 @@ function wallSourceProps(elements: Elements, host: BimElement | undefined, opts?
   };
 }
 
-/** The least of an opening left beside a stated part that is worth saying, as a share of the opening. */
-const LEFT_BESIDE = 0.05;
+/** The least of an opening left beside a stated part that is worth saying, as a share of the opening. An inch of clearance round a small curb leaves about a tenth. */
+const LEFT_BESIDE = 0.15;
 /** An opening's piece smaller than this is where two outlines meet, not part of the opening, mm². */
 const LEAST_PIECE_MM2 = 1000;
 

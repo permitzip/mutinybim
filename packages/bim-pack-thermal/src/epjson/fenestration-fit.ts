@@ -118,7 +118,8 @@ const EDGE_INSET_MM = 2;
  * the base does not surround it.
  */
 export function offBaseEdges(baseMm: readonly Vec3[], subMm: readonly Vec3[]): readonly Vec3[] {
-  const middle = [0, 1, 2].map((k) => subMm.reduce((sum, v) => sum + (v[k] ?? 0), 0) / subMm.length) as unknown as Vec3;
+  const mean = (k: 0 | 1 | 2): number => subMm.reduce((sum, v) => sum + v[k], 0) / subMm.length;
+  const middle: Vec3 = [mean(0), mean(1), mean(2)];
   const away = (v: Vec3, a: Vec3, b: Vec3): number => {
     const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const;
     const av = [v[0] - a[0], v[1] - a[1], v[2] - a[2]] as const;
