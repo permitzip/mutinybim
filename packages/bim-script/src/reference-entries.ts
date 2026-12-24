@@ -1611,7 +1611,7 @@ export default defineScript({
     name: "PartBuilder.coolingTableReport",
     summary: "What in the unit's published cooling tables isn't the maker's own, after `coolingCapacityTables`. `tables` counts each table's cells: `published`, `impossible` (wet bulb above dry bulb), `corrected` (the maker's dry bulb correction), and lists every `extrapolated` estimate. `notes` says it in words and names two airflows with the same capacity in every row. Report it: `ctx.report(\"Capacity tables\", unit.coolingTableReport().notes)`. `thermal.compileEpJson` warns with the same sentences.",
     signature: "coolingTableReport(): CoolingTableReport",
-    example: kitExampleSource("rtu-real-performance"),
+    example: kitExampleSource("published-cooling-tables"),
     topics: ["blank cell", "missing cell", "extrapolated", "estimate", "bypass factor", "dry bulb correction", "reheat table", "capacity table", "wet bulb above dry bulb", "catalog table"],
   },
   {

@@ -16,6 +16,7 @@ import {
   unitAirPath,
   type CoolingCapacityRow,
   type CoolingCapacityTables,
+  type CoolingCapacityTableSpec,
 } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 
@@ -66,13 +67,24 @@ function rows(stage: SyntheticStage, reheatShare: number): CoolingCapacityRow[] 
 const SOURCE = "Synthetic table SYN-RTU-5R, not a manufacturer's data";
 const airflow = (stage: number): ParamDef => ({ name: coolingStageAirflowParam(stage), label: `Supply airflow, cooling stage ${stage}`, kind: "number", unit: "cfm" });
 
-/** Made-up capacity for every stage, in cooling, subcooling and hot gas reheat: the curves, parameters and values a part type carries. */
-export function syntheticCapacity(source: string, stages: readonly SyntheticStage[]): { readonly curves: NonNullable<PartTypeDefinition["curves"]>; readonly params: readonly ParamDef[]; readonly values: Readonly<Record<string, string | number>> } {
-  const built = buildCoolingCapacityTables({
+/** The curves, parameters and values a part type carries for its capacity tables. */
+export interface CapacityOnType {
+  readonly curves: NonNullable<PartTypeDefinition["curves"]>;
+  readonly params: readonly ParamDef[];
+  readonly values: Readonly<Record<string, string | number>>;
+}
+
+/** Made-up capacity for every stage, in cooling, subcooling and hot gas reheat. */
+export const syntheticCapacity = (source: string, stages: readonly SyntheticStage[]): CapacityOnType =>
+  capacityOnType({
     basis: "gross",
     source,
     stages: stages.map((stage) => ({ airflowCfm: stage.cfm, rows: rows(stage, 0), subcooling: { rows: rows(stage, 0.25) }, hotGasReheat: { rows: rows(stage, 0.7) } })),
   });
+
+export function capacityOnType(spec: CoolingCapacityTableSpec): CapacityOnType {
+  const { source } = spec;
+  const built = buildCoolingCapacityTables(spec);
   if (built.issues.length > 0) throw new Error(`${source}: ${built.issues.join(" ")}`);
   return {
     curves: built.curves,

@@ -434,6 +434,19 @@ function completed(stored: Capacities, estimates: LookupPerformanceCurveND | und
   };
 }
 
+/** One cell of a table as it is read, on its own basis (gross or net), with where it comes from. */
+export interface CoolingTableCell extends CoolingConditions {
+  readonly totalBtuh: number;
+  readonly sensibleBtuh: number;
+  readonly origin: CellOrigin;
+}
+
+/** Every cell of a table, outdoor temperature fastest. */
+export const coolingTableCells = (table: CoolingModeTable): readonly CoolingTableCell[] =>
+  [...cellsOf(gridOf(table.total))].map((cell, i) => ({
+    ...cell, totalBtuh: known(table.total.values[i], "a total"), sensibleBtuh: known(table.sensible.values[i], "a sensible"), origin: table.cells?.origins[i] ?? "published",
+  }));
+
 /** How much of one table is the maker's own, and what the rest is. */
 export interface CoolingTableCoverage {
   readonly stage: number;
