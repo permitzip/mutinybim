@@ -276,7 +276,7 @@ import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
 import { typingInField } from './input/typing-in-field'
 import { WalkControls } from './WalkControls'
-import { WalkGameHud } from './WalkGameHud'
+import { WalkGames } from './WalkGameHud'
 import { MeetButton } from './meet/MeetButton'
 import { useMeet } from './meet/use-meet'
 import { NewVersionNotice, reloadWaitReason } from './page-build/NewVersionNotice'
@@ -528,6 +528,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         massing: next.siteLayers.massing,
         scatter: next.siteLayers.scatter,
       },
+      darkness: next.mood?.darkness ?? 0,
+      fog: next.mood?.fog ?? null,
+      flicker: next.mood?.flicker ?? 0,
+      flashlight: next.mood?.flashlight ?? null,
     })
   }, [viewer])
   const [activeScalarHeatmap, setActiveScalarHeatmap] = useState<Parameters<ModelViewer3D['setScalarHeatmap']>[0]>(null)
@@ -5552,7 +5556,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <strong className="truncate">{course.checkpoints[reached]?.label ?? 'Course complete'}</strong>
             </div>
           )}
-          {gameWalking && viewer && live3dOpen && openView?.viewType === 'three_d' && openView.props?.walkGame && <WalkGameHud viewer={viewer} game={openView.props.walkGame} units={unitSystem} />}
+          {gameWalking && viewer && live3dOpen && <WalkGames viewer={viewer} view={openView} views={index?.views ?? []} units={unitSystem} />}
           {meet.room && meetPanelOpen && <MeetPanel meet={meet} room={meet.room} link={meetLink} onClose={() => setMeetPanelOpen(false)} />}
           {gameWalking && !showDrawing && !planOpen && (
             <div

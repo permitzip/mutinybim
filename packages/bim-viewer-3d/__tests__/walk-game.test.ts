@@ -5,12 +5,12 @@
  * and the NPCs, markers and carried things are drawn from what comes back.
  */
 import * as THREE from "three";
-import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, executeCommand, setPartMeshProvider, withUpgradePolicy, type ModelState, type UseEvent, type WalkGame, type WalkPlace } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFloorDrain, exampleFoldingLeaves, executeCommand, setPartMeshProvider, withUpgradePolicy, type ModelState, type UseEvent, type ViewAtmosphere, type WalkGame, type WalkPlace } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
-import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, type Solid } from "../src/native-geometry";
-import { WalkGameRun, type WalkGameView } from "../src/walk-game";
+import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, partCarriedSolids, type Solid } from "../src/native-geometry";
+import { WalkGameRun, type WalkGameHost, type WalkGameView } from "../src/walk-game";
 import { WalkPlay, type WalkPlayHost } from "../src/walk-play";
 
 beforeAll(async () => setPartMeshProvider(new MeshCache(await nodeManifoldEngine())));
@@ -62,7 +62,7 @@ const game: WalkGame = {
 };
 
 type Spot = readonly [number, number, number];
-function walkIn(eye: Spot, lookAt: Spot, saved: WalkGame = game) {
+function walkIn(eye: Spot, lookAt: Spot, saved: WalkGame = game, together: Pick<WalkGameHost, "tell" | "others"> = {}) {
   let model = kitchen();
   const scene = new THREE.Scene();
   const still = new THREE.Group();
@@ -89,9 +89,11 @@ function walkIn(eye: Spot, lookAt: Spot, saved: WalkGame = game) {
   const walk = new GameWalkController();
   const views: (WalkGameView | null)[] = [];
   const worn: (string | null)[] = [];
+  const lights: (ViewAtmosphere | null)[] = [];
+  const steady: boolean[] = [];
   const run = new WalkGameRun({
-    scene, drawing: host, parts: play, hear: (tell) => { listeners.add(tell); return () => listeners.delete(tell); }, elements: () => model.elements, resetParts: () => play.restart(walk),
-    stand: (feet, yaw) => walk.standAt(feet, yaw), dress: (typeId) => worn.push(typeId),
+    scene, drawing: { ...host, solids: (part) => partCarriedSolids(part, DEFAULT_ELEVATIONS, model) }, parts: play, hear: (tell) => { listeners.add(tell); return () => listeners.delete(tell); }, elements: () => model.elements, resetParts: () => play.restart(walk),
+    stand: (feet, yaw) => walk.standAt(feet, yaw), dress: (typeId) => worn.push(typeId), light: (atmosphere) => lights.push(atmosphere), steady: (on) => steady.push(on), ...together,
   }, saved, (view) => views.push(view));
   const stand = (from: readonly [number, number, number], to: readonly [number, number, number]) => {
     camera.position.set(...from);
@@ -108,8 +110,24 @@ function walkIn(eye: Spot, lookAt: Spot, saved: WalkGame = game) {
   };
   const shown = (id: string) => still.children.some((o) => o.visible && o.userData.elementId === id);
   const last = () => { const view = views[views.length - 1]; if (!view) throw new Error("nothing was reported"); return view; };
-  return { scene, still, listeners, play, walk, camera, run, stand, tick, shown, views, last, worn, redrawWith: (next: (m: ModelState) => ModelState) => { model = next(model); draw(); walk.invalidateColliders(); play.redraw(walk); run.redraw(); } };
+  return { scene, still, listeners, play, walk, camera, run, stand, tick, shown, views, last, worn, lights, steady, redrawWith: (next: (m: ModelState) => ModelState) => { model = next(model); draw(); walk.invalidateColliders(); play.redraw(walk); run.redraw(); } };
 }
+
+it("lets a person carry a thing with no moving parts", () => {
+  const { run, stand, tick, shown, redrawWith, last } = walkIn([7, 1.65, 1.2], [7, 1.65, 5]);
+  redrawWith((m) => {
+    const type = m.elements[asElementId("plate-type")];
+    return type?.kind === "part_type" ? { ...m, elements: { ...m.elements, [type.id]: { ...type, definition: { ...exampleFloorDrain(), typeName: "Plate" } } } } : m;
+  });
+  run.begin("server");
+  stand([6, 1.65, 1.2], [6, 0, 0]);
+  tick(0.1);
+  expect(run.facing()).toMatchObject({ partId: "plate", action: "Pick up" });
+  run.use();
+  tick(0.1);
+  expect([shown("plate"), last().status.carrying]).toEqual([false, { server: "Plate" }]);
+  expect(run.group.children.some((c) => c.visible && c.children.some((mesh) => mesh instanceof THREE.Mesh))).toBe(true);
+});
 
 it("runs itself with NPCs: the oven opens, the plate is carried, and the model gets everything back", () => {
   const { scene, still, run, tick, shown, views, last, walk } = walkIn([0, 1.65, 12], [0, 1.65, 0]);
@@ -261,5 +279,152 @@ it("keeps a locked part shut under the walker's hand, and lets a rule open it an
   expect(play.use(walk, camera)).toBeNull();
   run.dispose();
   expect([play.allows, listeners.size]).toEqual([null, 0]);
+  walk.stop();
+});
+
+const spooky: WalkGame = {
+  version: 1, title: "Lights out",
+  bindings: { levels: { floor: "L1" }, places: { start: at(0, -8000), den: at(9000, -8000) } },
+  roles: [{ id: "me", name: "Me", start: "start" }, { id: "it", name: "It", start: "den", npc: true, away: true, does: [{ kind: "wait", seconds: 60 }] }],
+  rules: [
+    { id: "jump", when: [{ kind: "timer", seconds: 1 }], do: [{ kind: "move", role: "it", before: "me", aheadMm: 2000 }] },
+    { id: "gone", when: [{ kind: "timer", seconds: 2 }], do: [{ kind: "away", role: "it" }] },
+    { id: "dark", when: [{ kind: "begin" }], do: [{ kind: "look", atmosphere: { darkness: 0.9 } }] },
+  ],
+};
+
+it("puts someone right before the walker at once and takes them away again", () => {
+  const { run, tick, walk, camera } = walkIn([0, 1.65, 8], [0, 1.65, 0], spooky);
+  run.begin("me");
+  tick(0.5);
+  const it = () => run.group.getObjectByName("It (NPC)");
+  expect(it()?.visible).toBe(false);
+  tick(0.6);
+  const seen = it();
+  if (!seen) throw new Error("it isn't drawn");
+  expect(seen.visible).toBe(true);
+  // Two metres ahead of the eye, not on its way there from the den.
+  const ahead = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(2).add(camera.position);
+  expect(Math.hypot(seen.position.x - ahead.x, seen.position.z - ahead.z)).toBeLessThan(0.1);
+  tick(1);
+  expect(it()?.visible).toBe(false);
+  run.dispose();
+  walk.stop();
+});
+
+it("lights the walk as the game asks, steadily in a gentle play, and gives it back", () => {
+  const { run, tick, lights, steady } = walkIn([0, 1.65, 8], [0, 1.65, 0], spooky);
+  run.gentle(true);
+  run.begin("me");
+  expect(steady).toEqual([true]);
+  tick(0.1);
+  expect(lights).toEqual([{ darkness: 0.9 }]);
+  run.end();
+  expect(lights).toEqual([{ darkness: 0.9 }, null]);
+  run.gentle(false);
+  run.begin("me");
+  tick(0.1);
+  expect(steady).toEqual([true, false]);
+  run.dispose();
+  expect(lights.at(-1)).toBeNull();
+});
+
+it("is one round for two people in one walk: the same NPCs, things and score, and someone goes on when the other leaves", () => {
+  let now = 0;
+  const clock = jest.spyOn(performance, "now").mockImplementation(() => now);
+  const post: (() => void)[] = [];
+  const names = ["a", "b"] as const;
+  type Name = (typeof names)[number];
+  const pages = new Map<Name, ReturnType<typeof walkIn>>();
+  const other = (name: Name): Name => (name === "a" ? "b" : "a");
+  const roots = new Map(names.map((name) => [name, new THREE.Object3D()]));
+  const enter = (name: Name, eye: Spot, look: Spot) => {
+    const page = walkIn(eye, look, game, {
+      tell: (said, runs) => post.push(() => pages.get(other(name))?.run.heard(name, said, runs)),
+      others: () => [other(name)].flatMap((connection) => {
+        const pose = pages.get(connection)?.walk.pose();
+        const root = roots.get(connection);
+        if (!pose || !root) return [];
+        root.position.copy(pose);
+        root.rotation.y = pose.yaw;
+        return [{ connection, feet: pose, root }];
+      }),
+    });
+    pages.set(name, page);
+    return page;
+  };
+  const tick = (seconds: number) => {
+    for (let t = 0; t < seconds - 1e-9; t += 0.02) {
+      now += 20;
+      for (const deliver of post.splice(0)) deliver();
+      for (const page of pages.values()) page.tick(0.02);
+    }
+  };
+  const a = enter("a", [0, 1.65, 12], [0, 1.65, 0]);
+  tick(1);
+  a.run.begin("chef");
+  tick(0.5);
+  const b = enter("b", [9, 1.65, 3], [9, 1.65, 0]);
+  tick(1);
+  // They came in after it began, and got the free role without asking.
+  expect([a.last(), b.last()]).toMatchObject([{ role: "chef", others: 1 }, { role: "server", others: 1 }]);
+  expect([a, b].map((p) => p.run.group.children.filter((c) => c.name.endsWith("(NPC)")).length)).toEqual([0, 0]);
+  // The chef opens the oven on one page, by hand. Both score it.
+  a.stand([1.9, 1.65, 1.5], [1.9, 1.65, 0]);
+  tick(0.2);
+  expect(a.play.use(a.walk, a.camera)).not.toBeNull();
+  tick(0.5);
+  for (const page of [a, b]) expect(page.last().status).toMatchObject({ score: 10, phase: "playing" });
+  // The server takes the plate: gone from its place on both, and in their hands on the other's page.
+  b.stand([7, 1.65, 1.2], [6.9, 1.2, 0]);
+  tick(0.2);
+  expect(b.run.facing()).toMatchObject({ partId: "plate", action: "Pick up" });
+  expect(b.run.use()).toMatchObject({ local: true });
+  tick(0.4);
+  for (const page of [a, b]) expect([page.shown("plate"), page.last().status.carrying]).toEqual([false, { server: "Plate" }]);
+  const carried = a.run.group.children.find((c) => !c.name && Math.hypot(c.position.x - 7, c.position.z - 1.2) < 2 && c.position.y > 1);
+  expect(carried?.position.y).toBeCloseTo(1.05, 1);
+  // The chef, whose page plays it, leaves. The server's goes on, with an NPC as the chef and the plate still in hand.
+  pages.delete("a");
+  b.run.left("a");
+  tick(1);
+  expect(b.last()).toMatchObject({ others: 0, role: "server", status: { score: 10, carrying: { server: "Plate" } } });
+  expect(b.run.group.getObjectByName("Chef (NPC)")).toBeTruthy();
+  b.stand([9, 1.65, 4], [9, 0.7, 3]);
+  tick(0.2);
+  expect(b.run.use()).not.toBeNull();
+  tick(0.2);
+  expect(b.last().status).toMatchObject({ phase: "complete", score: 15 });
+  clock.mockRestore();
+  for (const page of [a, b]) page.walk.stop();
+});
+
+it("goes on when someone changes the game or the building: an NPC is added, a place moves, and the plate stays in hand", () => {
+  const { run, stand, tick, last, shown, redrawWith, walk } = walkIn([7, 1.65, 1.8], [7, 1.2, 0]);
+  run.begin("server");
+  stand([7, 1.65, 1.8], [7, 1.2, 0]);
+  tick(2.5);
+  stand([7, 1.65, 1.2], [6.9, 1.2, 0]);
+  tick(0.1);
+  run.use();
+  tick(0.1);
+  const { score, elapsedSeconds } = last().status;
+  expect(last().status.carrying).toEqual({ server: "Plate" });
+  run.change({ ...game, roles: [...game.roles, { id: "ghost", name: "Ghost", start: game.roles[0]?.start ?? "", npc: true }] });
+  tick(0.1);
+  expect(last()).toMatchObject({ role: "server", status: { phase: "playing", score, carrying: { server: "Plate" } } });
+  expect(last().status.elapsedSeconds).toBeGreaterThanOrEqual(elapsedSeconds);
+  expect(run.group.children.map((c) => c.name).filter(Boolean).sort()).toEqual(["Chef (NPC)", "Ghost (NPC)"]);
+  expect(shown("plate")).toBe(false);
+  // The oven is moved in the model while they play.
+  redrawWith((m) => ({ ...m, elements: Object.fromEntries(Object.entries(m.elements).map(([id, el]) => [id, id === "oven" && el.kind === "part" ? { ...el, position: { x: el.position.x + 500, y: el.position.y } } : el])) }));
+  tick(0.1);
+  expect(last().status.carrying).toEqual({ server: "Plate" });
+  expect([last().status.score, shown("plate")]).toEqual([score, false]);
+  stand([9, 1.65, 4.3], [9, 1.65, 0]);
+  tick(0.1);
+  run.use();
+  tick(0.1);
+  expect(last().status).toMatchObject({ phase: "complete", score: 15 });
   walk.stop();
 });

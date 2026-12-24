@@ -6,6 +6,8 @@ import { WalkSounds } from "../src/walk-sounds";
 /** As much of the browser's sound as a play touches. */
 class FakeAudio {
   static started: string[] = [];
+  /** What each sound's level was set to at once, and what it was let rise to. */
+  static levels: { readonly at: number[]; readonly rises: number[] } = { at: [], rises: [] };
   readonly currentTime = 0;
   readonly destination = {};
   resume = () => Promise.resolve();
@@ -14,7 +16,7 @@ class FakeAudio {
   private source(kind: string) {
     return { frequency: this.param(), type: "", buffer: null, onended: null, connect: (to: unknown) => to, start: () => { FakeAudio.started.push(kind); }, stop() {} };
   }
-  createGain = () => ({ gain: this.param(), connect: (to: unknown) => to });
+  createGain = () => ({ gain: { setValueAtTime: (v: number) => { FakeAudio.levels.at.push(v); }, linearRampToValueAtTime: (v: number) => { FakeAudio.levels.rises.push(v); } }, connect: (to: unknown) => to });
   createOscillator = () => this.source("made");
   createBufferSource = () => this.source("fetched");
   decodeAudioData = () => Promise.resolve({ duration: 1 });
@@ -30,6 +32,7 @@ describe("a walk game's sounds", () => {
   const before = { audio: Reflect.get(globalThis, "AudioContext") as unknown, fetch: globalThis.fetch };
   beforeEach(() => {
     FakeAudio.started = [];
+    FakeAudio.levels = { at: [], rises: [] };
     Reflect.set(globalThis, "AudioContext", FakeAudio);
   });
   afterEach(() => {
@@ -86,5 +89,19 @@ describe("a walk game's sounds", () => {
     expect(given).toHaveLength(2);
     expect(FakeAudio.started).toEqual(["fetched"]);
     sounds.dispose();
+  });
+
+  it("starts every sound from silence and keeps it soft in a gentle play", () => {
+    const loudest = (gentle: boolean) => {
+      FakeAudio.levels = { at: [], rises: [] };
+      const sounds = new WalkSounds(gentle);
+      sounds.play("thud", 1);
+      sounds.dispose();
+      return { first: FakeAudio.levels.at[0], most: Math.max(...FakeAudio.levels.at) };
+    };
+    const [ordinary, gentle] = [loudest(false), loudest(true)];
+    expect(ordinary.first).toBeGreaterThan(0.4);
+    expect(gentle.first).toBe(0);
+    expect(gentle.most).toBeLessThan(ordinary.most * 0.4);
   });
 });
