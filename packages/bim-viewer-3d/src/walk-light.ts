@@ -34,6 +34,11 @@ export function moodLight(cfg: ScenePresetConfig, mood: Pick<ViewMood, "darkness
   return fog ? { ...lit, fog: fogOf(fog, cfg, day) } : lit;
 }
 
+/** The same light, seen with `offset` added to the exposure: more is brighter. */
+export function exposedBy(cfg: ScenePresetConfig, offset: number): ScenePresetConfig {
+  return offset === 0 ? cfg : { ...cfg, exposure: Math.max(0, cfg.exposure + offset) };
+}
+
 function fogOf(fog: ViewFog, cfg: ScenePresetConfig, day: number): { readonly colorHex: number; readonly density: number } {
   // The fog of a dark preset is dark too, unless the view says its color.
   const color = new THREE.Color(fog.color ?? FOG_HEX);

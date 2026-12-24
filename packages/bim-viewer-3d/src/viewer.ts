@@ -14,7 +14,7 @@ import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
 import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
-import { moodLight } from "./walk-light";
+import { exposedBy, moodLight } from "./walk-light";
 import { WalkLighting, type WalkLightState } from "./walk-lighting";
 import { announceCalls, IdlePace } from "./idle-pace";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
@@ -83,12 +83,13 @@ import { matchCamera, orthoZoomFor, type Projection, type ViewCamera } from "./p
 import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls, type ZoomAnchorQuery } from "./navigation";
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
+import { WalkEffects } from "./walk-effects";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
 import { ClimbingHands } from "./walk-climbing";
-import { WalkUse, walkTargets } from "./walk-use";
+import { WalkUse, walkTargets, type WalkTarget } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
 import { SkinShapes } from "./skin-meshes";
@@ -126,6 +127,8 @@ export interface CameraModeClaim {
 const WALK_MAX_FRAME_SECONDS = 0.1;
 /** A walk moves on the ground plane: the world's up. */
 const WALK_UP = new THREE.Vector3(0, 1, 0);
+/** Links of what is this near a walker are read before the rest (m). */
+const READ_FIRST_M = 8;
 
 /** A material Fragments makes reaches a mesh within a few frames of being made. */
 const REFERENCE_MATERIAL_WATCH_FRAMES = 30;
@@ -429,6 +432,7 @@ export class ModelViewer3D {
   private readonly orthoView: THREE.OrthographicCamera;
   private sunLight: THREE.DirectionalLight | null = null;
   private lightingController: SceneLightingController | null = null;
+  private exposed = 0;
   private readonly lightEmitterRoot = new THREE.Group();
   private readonly lightFocusScratch = new THREE.Vector3();
   private shadowsEnabled = true;
@@ -491,6 +495,16 @@ export class ModelViewer3D {
   private walkUse?: WalkUse;
   /** What people can use in the model drawn now, kept across edits. */
   private readonly usables = new UsableIndex();
+  /** What the model's circuits and controls turn on and off while walking (walk-effects.ts). */
+  private readonly walkEffects = new WalkEffects({
+    changed: (ids) => {
+      this.walkPlay.linksChanged();
+      this.walkLighting.switch(ids);
+    },
+    linked: (ids) => this.relinkWalk(ids),
+    near: () => [...this.gameRun?.names() ?? [], ...this.roundWalker()],
+    nameOf: (id) => this.markOf(id) || id,
+  });
   private readonly useListeners = new Set<(event: UseEvent) => void>();
   private readonly walkDoorColliders = new THREE.Group();
   private courseRun: WalkCourseRun | null = null;
@@ -514,6 +528,8 @@ export class ModelViewer3D {
     usableIds: () => this.usablesNow().ids(),
     move: (id, values) => { this.walkUse?.move(id, values); },
     near: (id, mm, eyes) => this.walkUse?.near(id, mm, eyes),
+    without: (id) => this.walkEffects.without(id),
+    followers: () => this.usablesNow().withTrigger("run", "follow"),
     used: (event) => { for (const listener of this.useListeners) listener(event); },
     people: () => this.together?.people() ?? [],
     bounds: (id) => {
@@ -569,6 +585,7 @@ export class ModelViewer3D {
   private readonly walkLighting = new WalkLighting(this.scene, {
     mood: () => this.litBy(),
     lamps: (levels) => this.lightingController?.setLampLevels(levels),
+    switched: (ids) => this.lightWalk(ids),
     relight: (look) => {
       const before = this.litBy();
       this.walkLook = look;
@@ -1042,6 +1059,7 @@ export class ModelViewer3D {
     if (this.gameWalkOn) {
       if (this.company.step(this.gameWalk, this.together, delta)) this.renderDirty = true;
       if (this.gameWalk.step(delta)) this.renderDirty = true;
+      if (this.walkEffects.reading) this.inModel(() => this.walkEffects.step());
       if (this.walkPlay.step(delta, this.gameWalk, this.perspective)) this.renderDirty = true;
       if (this.walkUse?.step(delta)) this.renderDirty = true;
       if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
@@ -2398,6 +2416,7 @@ export class ModelViewer3D {
     if (wasRealistic !== nowRealistic && this.lastAuthored) {
       this.setAuthored(this.lastAuthored.accepted, this.lastAuthored.view);
     } else this.syncCropCaps();
+    this.syncExposure();
     this.syncRealisticPipeline();
   }
 
@@ -3670,6 +3689,16 @@ export class ModelViewer3D {
     this.renderDirty = true;
   }
 
+  /** A view's own exposure counts where the picture is meant to look real. A plain 3D view keeps its even light. */
+  private ownExposure(): number {
+    return this.gameWalkOn || this.visualStyle === "realistic" ? this.litBy().exposureOffset : 0;
+  }
+
+  /** After a change of what `ownExposure` goes by. */
+  private syncExposure(): void {
+    if (this.lightingController && this.ownExposure() !== this.exposed) this.applyCurrentAtmosphereLighting();
+  }
+
   private applyCurrentAtmosphereLighting() {
     if (!this.lightingController) return null;
     const lit = this.litBy();
@@ -3692,7 +3721,8 @@ export class ModelViewer3D {
         ).config
       : SCENE_LIGHTING_PRESETS[lit.preset];
 
-    const effectiveCfg = moodLight(applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure), lit);
+    this.exposed = this.ownExposure();
+    const effectiveCfg = exposedBy(moodLight(applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure), lit), this.exposed);
     const shadowsEnabled = lit.useSolarTime
       ? effectiveCfg.sunShadows
       : lit.preset !== "no_shadows";
@@ -3952,8 +3982,34 @@ export class ModelViewer3D {
   }
 
   private usablesNow(): UsableIndex {
-    this.inModel(({ elements }) => { this.usables.read(elements); });
+    this.inModel(({ elements }) => {
+      this.usables.read(elements);
+      this.walkEffects.follow(elements, this.usables);
+    });
     return this.usables;
+  }
+
+  private markOf(id: string): string {
+    const el = this.lastAuthored?.view.elements[id];
+    return el && "mark" in el && typeof el.mark === "string" ? el.mark : "";
+  }
+
+  /** As a walk starts, or once there is a model to walk in: what its links turn on and off joins what people use. */
+  private linkWalk(): void {
+    if (this.walkEffects.started) return;
+    const run = this.inModel(({ elements }) => {
+      this.usables.read(elements);
+      return this.walkEffects.start(elements, this.usables);
+    });
+    if (run) this.walkPlay.connect(run);
+  }
+
+  /** Light the lights as the walk has switched them, or as the model has them with no `ids`. */
+  private lightWalk(ids: ReadonlySet<string> | null): boolean {
+    if (!this.lightingController?.setEmitterStates(ids && ((id) => this.walkEffects.light(id)), ids, this.mode === "3d", this.renderQuality)) return false;
+    this.invalidateShadows();
+    this.renderDirty = true;
+    return true;
   }
 
   /** Hear what people use while walking: what it was, the state it is in now, and why. Returns an unsubscribe. */
@@ -3980,6 +4036,7 @@ export class ModelViewer3D {
       locked: (id, useId, tried) => this.gameRun?.locked(id, useId, tried) ?? false,
       holding: () => this.walkPlay.holding() ?? this.gameRun?.holding(this.gameWalk.pose()) ?? climbing.holding(this.gameWalk),
       receive: (id, interactionId, state, eye, reached, connection) => this.walkPlay.receive(id, interactionId, state, eye, reached, connection),
+      links: this.walkEffects,
     }, actorId);
     this.walkUse = use;
     use.hands.wear(this.avatars.hands());
@@ -3994,18 +4051,49 @@ export class ModelViewer3D {
   private refreshWalkTargets() {
     const view = this.lastAuthored?.view;
     if (!view || !this.walkUse) return;
-    const usables = this.usablesNow();
-    this.walkUse.setTargets(withModelPacks(view.modelId, () => walkTargets(usables.ids(), {
-      usesOf: (id) => usables.usesOf(id),
-      markOf: (id) => {
-        const el = view.elements[id];
-        return el && "mark" in el && typeof el.mark === "string" ? el.mark : "";
-      },
+    this.linkWalk();
+    this.walkUse.setTargets(this.walkTargetsOf(this.usablesNow().ids()));
+  }
+
+  /** The elements drawn near a point in plan, in metres. */
+  private drawnNear({ x, z, reach }: { readonly x: number; readonly z: number; readonly reach: number }): Set<string> {
+    const ids = new Set<string>();
+    for (const target of this.gameWalk.collidersNear(x, z, reach)) {
+      const { object, instanceId } = colliderSource(target);
+      const id: unknown = instanceId === undefined ? object.userData.elementId : isInstancedMesh(object) ? this.instanceLookup.get(object)?.[instanceId] : null;
+      if (typeof id === "string") ids.add(id);
+    }
+    return ids;
+  }
+
+  /** What a walker looks at, and then what is round them, nearest first. */
+  private roundWalker(): string[] {
+    const eye = this.perspective.position;
+    const hit = this.gameWalk.firstHit(this.perspective.getWorldDirection(new THREE.Vector3()), READ_FIRST_M);
+    const faced = hit && this.hitElementId(hit);
+    const off = new Map([...this.drawnNear({ x: eye.x, z: eye.z, reach: READ_FIRST_M })].map((id) => {
+      const at = this.solidsById.get(id)?.[0]?.center;
+      return [id, at ? eye.distanceToSquared(new THREE.Vector3(...at)) : Infinity];
+    }));
+    return [...(faced ? [faced] : []), ...[...off].sort(([, a], [, b]) => a - b).map(([id]) => id)];
+  }
+
+  /** Links were read or changed: other things can be used at these, and nothing else is different. */
+  private relinkWalk(ids: ReadonlySet<string>): void {
+    this.walkPlay.play.linked(ids);
+    this.walkPlay.linksChanged();
+    this.walkUse?.relink(ids, this.walkTargetsOf(ids));
+  }
+
+  private walkTargetsOf(ids: Iterable<string>): WalkTarget[] {
+    return this.inModel(() => walkTargets(ids, {
+      usesOf: (id) => this.usables.usesOf(id),
+      markOf: (id) => this.markOf(id),
       solids: (id) => this.solidsById.get(id),
       shown: (id) => this.nativeEntriesByElement.get(id)?.some(e => e.object.visible) ||
         this.instanceSlotsByElement.get(id)?.some(e => e.object.visible) || false,
       open: (id, use, solids, mover) => this.takeOverDrawing(id, use, solids, mover),
-    })));
+    })) ?? [];
   }
 
   /** Hide an element's still drawing and have its mover draw it, until `restore`. */
@@ -4078,11 +4166,7 @@ export class ModelViewer3D {
   private takeDrawnNear(ownId: ElementId, near: { readonly x: number; readonly z: number; readonly reach: number }, fits: (solids: readonly Solid[]) => boolean, restore: (() => void)[], byPiece: boolean): WalkRider[] {
     const elements = this.lastAuthored?.view.elements ?? {};
     const ids = new Set<string>(byPiece ? this.usablesNow().ridersOf(ownId) : []);
-    for (const target of this.gameWalk.collidersNear(near.x, near.z, near.reach)) {
-      const { object, instanceId } = colliderSource(target);
-      const id: unknown = instanceId === undefined ? object.userData.elementId : isInstancedMesh(object) ? this.instanceLookup.get(object)?.[instanceId] : null;
-      if (typeof id === "string" && id !== ownId) ids.add(id);
-    }
+    for (const id of this.drawnNear(near)) if (id !== ownId) ids.add(id);
     const riders: WalkRider[] = [];
     for (const id of ids) {
       const ride = byPiece ? this.rideOn(ownId, id) : null;
@@ -4127,6 +4211,7 @@ export class ModelViewer3D {
       parts: this.walkPlay,
       wardrobe: this.avatars.wardrobe,
       elements: () => this.lastAuthored?.view.elements ?? {},
+      readingLinks: (ids) => this.walkEffects.readingAt(ids),
       hear: (listener) => this.onWalkUse(listener),
       resetParts: () => {
         this.walkPlay.restart(this.gameWalk);
@@ -4292,9 +4377,11 @@ export class ModelViewer3D {
     this.gameRun = null;
     this.marks.clear();
     this.walkLighting?.stop();
+    this.syncExposure();
     this.endSharedWalk();
     this.releaseGameWalkMode = null;
     this.walkPlay.stop();
+    if (this.walkEffects.stop()) this.lightWalk(null);
     this.gameWalk.stop();
     // Sync orbit controls smoothly to wherever the eye ended up so exiting never snaps back.
     const eye = this.perspective.position;
@@ -4360,6 +4447,7 @@ export class ModelViewer3D {
           for (const listener of this.gameFlightListeners) listener(active);
         },
       );
+      this.syncExposure();
       this.walkLighting?.start();
       this.renderDirty = true;
       for (const listener of this.gameWalkListeners) listener(true);
@@ -5741,7 +5829,7 @@ export const READS: ReadonlySet<string> = new Set([
   "requestRedraw", "tick", "aimLights", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
-  "hitElementId", "inModel", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
+  "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "litBy", "walkLight", "onWalkLightChange", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
   "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",

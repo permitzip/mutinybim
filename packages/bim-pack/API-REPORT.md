@@ -48,6 +48,7 @@ Contract version: **1.32.0**
 | `kernel.diagram_layout` | 1 | Diagram layouts |
 | `kernel.discipline` | 1 | Disciplines |
 | `kernel.drawn_source` | 1 | Drawn-source checks |
+| `kernel.effect_source` | 1 | What follows what |
 | `kernel.element_kind` | 1 | Element kinds |
 | `kernel.existing_conditions` | 1 | Existing conditions |
 | `kernel.export_target` | 1 | Export formats |
@@ -392,7 +393,14 @@ Contract version: **1.32.0**
 - `type DrawnSourceCheck`
 - `type DrawnSourceRow`
 - `dualScaleLabel`
+- `EFFECT_SOURCE_POINT`
+- `type EffectHandle`
 - `effectiveRuleParams`
+- `type EffectNode`
+- `type EffectRead`
+- `type EffectRule`
+- `type EffectSourceRow`
+- `type EffectUse`
 - `ELECTRICAL_MANIFEST`
 - `ELEMENT_KIND_POINT`
 - `type ElementFaceMaterials`

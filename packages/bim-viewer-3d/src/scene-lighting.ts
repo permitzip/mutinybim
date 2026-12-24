@@ -27,8 +27,13 @@ export type SceneLightingPreset =
   | "night_blackout_90min"
   | "no_shadows";
 
+/** Whether a light is on, switched off, or has nothing to light it (its battery takes over if it has one). */
+export type EmitterState = "on" | "off" | "lost";
+
 export interface SceneLightEmitter {
   readonly id: string;
+  /** The element it belongs to, so switching that element switches it. */
+  readonly elementId?: string;
   /** Emitter world position in kernel mm `[x, y, z]` (exact diffuser face center). */
   readonly positionMm: readonly [number, number, number];
   /** Unit aim direction in kernel coordinates `[dx, dy, dz]` (e.g. `[0, 0, -1]` straight down). */
@@ -734,6 +739,8 @@ export class SceneLightingController {
   private emitterDimmer = 1.0;
   private emitterColorHexOverride: number | null = null;
   private emitters: readonly SceneLightEmitter[] = [];
+  /** What switches have done to the lights while someone walks. Null: every light is on. */
+  private stateOf: ((elementId: string) => EmitterState) | null = null;
   private maxSpotShadows = 0;
   private maxIesSpotMaps = 0;
   private iesProjection = false;
@@ -748,7 +755,7 @@ export class SceneLightingController {
   /** Fixed-size pre-allocated floor-to-ceiling upward bounce SpotLight pool for evening/night/blackout interior inter-reflection (zero allocations on orbit/zoom). */
   private bouncePool: THREE.SpotLight[] = [];
   private spotCandidates: PrecomputedSpotCandidate[] = [];
-  /** The fixture each pooled spot and bounce stands for now. */
+  /** The fixture each pooled spot and bounce stands for now. None for one kept dark because its lamps are off. */
   private spotShown: PrecomputedSpotCandidate[] = [];
   private bounceShown: (PrecomputedSpotCandidate | null)[] = [];
   private lenses: readonly THREE.MeshBasicMaterial[] = [];
@@ -816,6 +823,19 @@ export class SceneLightingController {
   setEmitters(emitters: readonly SceneLightEmitter[], is3d: boolean, renderQuality: "draft" | "standard" | "high"): void {
     this.emitters = emitters;
     this.rebuildEmitters(is3d, renderQuality);
+  }
+
+  /** Light each element's emitters as `stateOf` says; null puts them all back on. True when one of `changed` has a light to redraw. */
+  setEmitterStates(
+    stateOf: ((elementId: string) => EmitterState) | null,
+    changed: ReadonlySet<string> | null,
+    is3d: boolean,
+    renderQuality: "draft" | "standard" | "high",
+  ): boolean {
+    this.stateOf = stateOf;
+    if (changed && !this.emitters.some((e) => e.elementId !== undefined && changed.has(e.elementId))) return false;
+    this.rebuildEmitters(is3d, renderQuality);
+    return true;
   }
 
   apply(
@@ -1077,15 +1097,18 @@ export class SceneLightingController {
         ? this.emitters
         : this.emitters.map((e) => (e.emitterRole === "sign" ? e : { ...e, colorHex: this.emitterColorHexOverride! }));
 
-    const { active, spotCandidates } = prepareActiveEmitters(effectiveEmitters, cfg);
-    if (active.length === 0) return;
+    const all = prepareActiveEmitters(effectiveEmitters, cfg);
+    if (all.active.length === 0) return;
+    const { active, spotCandidates } = this.litEmitters(effectiveEmitters, cfg) ?? all;
 
     const group = new THREE.Group();
     group.name = "scene-light-emitters";
     this.lenses = buildDiffuserMeshes(group, active);
 
     const poolMood: "day" | "evening" | "night" = cfg.mood === "day" && cfg.emitterFactor >= 0.85 ? "evening" : cfg.mood;
-    const poolSize = Math.min(spotCandidates.length, spotPoolBudget(renderQuality, poolMood));
+    // The pool holds the same lights however many are switched off, dark ones at no intensity: a different
+    // number of lights makes three.js compile every material again, a stall at each switch.
+    const poolSize = Math.min(all.spotCandidates.length, spotPoolBudget(renderQuality, poolMood));
     this.spotCandidates = spotCandidates;
     this.scoredIndices = spotCandidates.map((_, idx) => ({ idx, score: 0 }));
 
@@ -1096,7 +1119,8 @@ export class SceneLightingController {
     );
     const byId = new Map(spotCandidates.map((c) => [c.id, c]));
     for (let i = 0; i < poolSize; i++) {
-      const cand = byId.get(initial[i]?.emitter.id ?? "") ?? spotCandidates[i]!;
+      const lit = byId.get(initial[i]?.emitter.id ?? "") ?? spotCandidates[i];
+      const cand = lit ?? all.spotCandidates[i]!;
       const spot = new THREE.SpotLight(cand.colorHex, cand.intensity, cand.distanceM, cand.halfAngleRad, cand.penumbra, 1.4);
       const enableShadow = i < this.maxSpotShadows && renderQuality !== "draft";
       spot.castShadow = enableShadow;
@@ -1111,12 +1135,18 @@ export class SceneLightingController {
       group.add(spot);
       group.add(spot.target);
       this.spotPool.push(spot);
-      this.showSpot(i, cand);
+      if (lit) this.showSpot(i, lit);
+      else {
+        // It stands for no lamp, so a flicker leaves it dark.
+        applyCandidateToSpot(spot, cand, i < this.maxIesSpotMaps);
+        spot.intensity = 0;
+        spot.shadow.needsUpdate = true;
+      }
     }
 
     // Bounded floor-to-ceiling diffuse bounce pool (evening/night/blackout interior rooms only)
     const bounceCands = spotCandidates.filter((c) => c.bouncePos !== undefined);
-    const bounceSize = Math.min(bounceCands.length, bouncePoolBudget(renderQuality, poolMood));
+    const bounceSize = Math.min(all.spotCandidates.filter((c) => c.bouncePos !== undefined).length, bouncePoolBudget(renderQuality, poolMood));
     const initialBounce: PrecomputedSpotCandidate[] = [];
     for (const c of bounceCands) {
       if (initialBounce.length >= bounceSize) break;
@@ -1147,6 +1177,22 @@ export class SceneLightingController {
 
     this.setLampLevels(this.lampLevels);
     this.emitterRoot.add(group);
+  }
+
+  /** What shines with some lights switched off or without power; null when every light is on. */
+  private litEmitters(emitters: readonly SceneLightEmitter[], cfg: ScenePresetConfig): ReturnType<typeof prepareActiveEmitters> | null {
+    const { stateOf } = this;
+    if (!stateOf) return null;
+    const on: SceneLightEmitter[] = [];
+    const lost: SceneLightEmitter[] = [];
+    for (const e of emitters) {
+      const state = e.elementId === undefined ? "on" : stateOf(e.elementId);
+      if (state === "on") on.push(e);
+      else if (state === "lost") lost.push(e);
+    }
+    const lit = prepareActiveEmitters(on, cfg);
+    const battery = prepareActiveEmitters(lost, { ...cfg, blackoutOnly: true });
+    return { active: [...lit.active, ...battery.active], spotCandidates: [...lit.spotCandidates, ...battery.spotCandidates] };
   }
 
   /**

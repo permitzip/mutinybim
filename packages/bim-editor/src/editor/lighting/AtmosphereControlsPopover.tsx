@@ -70,6 +70,9 @@ export interface AtmosphereControlsValue {
   readonly hdriPreset: AtmosphereHdriPreset
   /** Custom `.hdr` or `.exr` URL applied when `hdriPreset === 'custom'`. */
   readonly customHdriUrl: string
+  /** Preserve the saved map settings through edits to the other controls. */
+  readonly hdriIntensity?: number
+  readonly hdriRotationDeg?: number
   /** Render the active HDRI environment directly as the scene sky background. */
   readonly hdriAsBackground: boolean
   /** Additive exposure offset in `[-4, 4]` (default `0`). */

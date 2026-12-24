@@ -141,6 +141,7 @@ describe("flashes", () => {
     const lighting = new WalkLighting(new THREE.Scene(), {
       mood: () => ({ flicker: 1, flashlight: null }),
       relight: () => {},
+      switched: () => false,
       lamps: (levels) => { if (levels.some((l) => l < 1)) dips.push(Math.min(...levels)); },
     });
     lighting.start();
@@ -154,12 +155,45 @@ describe("flashes", () => {
     lighting.dispose();
   });
 
+  it("are held off when a switch is thrown on every frame too, and what isn't a lamp holds nothing up", () => {
+    const shown: string[][] = [];
+    const looks: unknown[] = [];
+    const lighting = new WalkLighting(new THREE.Scene(), {
+      mood: () => ({ flicker: 0, flashlight: null }),
+      relight: (look) => looks.push(look),
+      lamps: () => {},
+      switched: (ids) => { shown.push([...ids]); return ids.has("lamp"); },
+    });
+    lighting.start();
+    lighting.switch(new Set(["lamp"]));
+    lighting.step(1 / 60);
+    // The first shows at once, whatever else it reached shows with it.
+    expect(shown).toEqual([["lamp"]]);
+    for (let i = 0; i < 60; i++) {
+      lighting.switch(new Set(["lamp", `fan-${i}`]));
+      lighting.step(1 / 60);
+    }
+    expect(shown.length - 1).toBeLessThanOrEqual(5);
+    expect(new Set(shown.flat()).size).toBeGreaterThan(40);
+
+    // Steady light: one lamp a second. A fan that starts doesn't make a lamp or a look wait for its second.
+    lighting.setSteady(true);
+    for (let i = 0; i < 150; i++) lighting.step(1 / 60);
+    lighting.switch(new Set(["fan"]));
+    lighting.step(1 / 60);
+    lighting.setLook({ darkness: 1 });
+    for (let i = 0; i < 15; i++) lighting.step(1 / 60);
+    expect(looks).toEqual([{ darkness: 1 }]);
+    lighting.dispose();
+  });
+
   it("stop for a gentle game, where the light still changes, once a second", () => {
     const looks: unknown[] = [];
     let flickered = 0;
     const lighting = new WalkLighting(new THREE.Scene(), {
       mood: () => ({ flicker: 1, flashlight: {} }),
       relight: (look) => looks.push(look),
+      switched: () => false,
       lamps: (levels) => { if (levels.some((l) => l !== 1)) flickered++; },
     });
     lighting.setSteady(true);

@@ -14,9 +14,9 @@ import example from "../examples/site-vehicles";
 import { commandsOf, madeBy, modelMadeBy, modelOf, must, plain, record, writeRecording } from "./support/record-part";
 
 const RECORDING = join(__dirname, "../../bim-first-party/src/seed/showcase-site-vehicles.recorded.ts");
-const NAMES = ["lift", "mezzanine", "button", "dock"] as const;
+const NAMES = ["lift", "mezzanine", "button", "dock", "truck"] as const;
 type Name = (typeof NAMES)[number];
-const MOVING = ["lift", "button", "dock"] as const;
+const MOVING = ["lift", "button", "dock", "truck"] as const;
 
 const made = new Map<Name, PartTypeDefinition>();
 const madeOf = (name: Name) => must(made.get(name), name);
@@ -120,6 +120,28 @@ it.each([["site vehicles", example, 16_000], ["forklift", forklift, 26_000]] as 
   expect(await westmost({ ...there, elements: { ...there.elements, far } }) - await westmost()).toBe(wide + 5000);
 }, 60_000);
 
+it("keeps the pickup driver's hands on the rim of the wheel, each on its own side and neither so low it would turn over", () => {
+  const definition = madeOf("truck");
+  const drive = must(driveOf(definition), "drive");
+  const { left, right } = must(drive.grips, "grips");
+  const pose = must(partPoser(definition), "poser");
+  const at = (steer: number, grip: typeof left) => {
+    const { at: [x, y, z], body } = must(grip, "grip");
+    return driveSeat({ ...drive, seat: { x, y, z }, ...(body ? { seatBody: body } : {}) }, must(pose({ steer }), "pose"));
+  };
+  const [l, r] = [at(0, left), at(0, right)];
+  for (const steer of [-30, -15, 0, 15, 30]) {
+    const [a, b] = [at(steer, left), at(steer, right)];
+    // The middle of the wheel is where its column puts it.
+    for (const hand of [a, b]) expect(Math.hypot(hand.x - 2230, hand.y - 380, hand.z - 1195)).toBeCloseTo(174, 1);
+    expect([steer, a.y > 380, b.y < 380]).toEqual([steer, true, true]);
+    // A left turn takes the left hand down and the right hand up.
+    if (steer !== 0) expect([steer, Math.sign(l.z - a.z), Math.sign(b.z - r.z)]).toEqual([steer, Math.sign(steer), Math.sign(steer)]);
+    // Past 50 degrees round, the viewer's hand has to turn over to hold it from outside: 25 up at the start, 45 round, so 20 down.
+    expect(Math.min(a.z, b.z)).toBeGreaterThan(1195 - 174 * Math.sin(Math.PI / 7.2));
+  }
+}, 60_000);
+
 it("carries the driver up with the platform, standing on its deck", () => {
   const definition = madeOf("lift");
   const drive = must(driveOf(definition), "drive");
@@ -135,7 +157,7 @@ it("carries the driver up with the platform, standing on its deck", () => {
 });
 
 it("turns and steers its own wheels as it goes", () => {
-  for (const name of ["lift"] as const) {
+  for (const name of ["lift", "truck"] as const) {
     const definition = madeOf(name);
     const followers = driveFollowers(definition, must(driveOf(definition), "drive"));
     expect([name, followers?.rolled?.param, followers?.steered?.param]).toEqual([name, "rolled", "steer"]);
@@ -149,7 +171,7 @@ it("turns and steers its own wheels as it goes", () => {
   }
 });
 
-it.each(["lift", "dock"] as const)("the %s drops its bolts and treads below fine detail, and has an outline for a plan", (name) => {
+it.each(["lift", "dock", "truck"] as const)("the %s drops its bolts and treads below fine detail, and has an outline for a plan", (name) => {
   const definition = madeOf(name);
   const triangles = (detail: "medium" | "fine") => partDrawnMeshes(definition, {}, detail).reduce((sum, { mesh }) => sum + mesh.triangleCount, 0);
   expect(triangles("medium")).toBeGreaterThan(0);
