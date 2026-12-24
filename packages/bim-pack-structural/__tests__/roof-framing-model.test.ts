@@ -10,9 +10,9 @@
  * and the NDS-gated member design worked by hand.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, playCopy, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
-import { ROOF_FRAMING_BODY, ROOF_FRAMING_CLASH_RULE_ID, roofFramingOf, roofMemberId, readRoofSettings, savedRoofPartIds, WOOD_DESIGN_REVIEW_RULE_ID } from "../src";
+import { ROOF_FRAMING_BODY, ROOF_FRAMING_CLASH_RULE_ID, roofFramingOf, roofMemberId, readRoofSettings, ROOF_KEYS, savedRoofPartIds, WOOD_DESIGN_REVIEW_RULE_ID } from "../src";
 
 import { skylightCommand, withSkylights } from "./fixtures/roof-skylight-pack";
 
@@ -374,5 +374,46 @@ describe("roof member design (struct.wood_roof_member) from the framing", () => 
     expect((await list(changed))[0]?.stale).toBe(true);
     const review = await run(changed, (ctx) => ctx.report("c", checks.clashes(ctx, { onlyRules: [WOOD_DESIGN_REVIEW_RULE_ID] })));
     expect(JSON.stringify(review.output.report)).toMatch(/R5-f0/);
+  });
+});
+
+describe("roof framing in a guest's copy", () => {
+  const SECRET = "Private note";
+  const K = ROOF_KEYS;
+  const posts = (size: string) => JSON.stringify({ posts_mm: [69.9, 4572, 9074.1], post_size: size, post_base_z_mm: 0 });
+  // Drawn: whether the model itself draws framing from these settings.
+  const CASES: readonly (readonly [string, Record<string, string | number | null>, boolean])[] = [
+    ["as stated", {}, true],
+    ["overrides", { [K.rafters]: '{"3":{"double":true},"5":{"skip":true}}', [K.blockingAtSupports]: "yes", [K.layoutFrom]: "max" }, true],
+    ["posts typed by hand", { [K.ridgePosts]: posts("4x4") }, true],
+    ["a post size it can't read", { [K.ridgePosts]: posts(SECRET) }, true],
+    ["a support that isn't there", { [K.supports]: JSON.stringify(["wS-1", SECRET]) }, false],
+    ["a rafter it can't read", { [K.rafterSize]: SECRET }, false],
+    ["a ridge it can't read", { [K.ridgeSize]: SECRET }, false],
+    ["overrides it can't read", { [K.rafters]: SECRET }, false],
+    ["trusses", { [K.system]: "trusses", [K.trusses]: JSON.stringify([SECRET]) }, false],
+    ["saved as parts", { [K.saved]: SECRET }, false],
+    ["a roof that isn't there", { [K.roof]: SECRET }, false],
+  ];
+
+  it.each(CASES)("draws the same members and sends no stored text: %s", async (_, over, draws) => {
+    const m = await gable();
+    const el = m.elements.RFF!;
+    if (el.kind !== "component") throw new Error("no framing set");
+    const values = Object.fromEntries(Object.entries({ ...el.values, ...over, "struct.roof_future": SECRET }).filter(([, v]) => v !== null));
+    const own = { ...m, elements: { ...m.elements, RFF: { ...el, values } } } as ModelState;
+    const guest = playCopy(own).model;
+    const shapes = (of: ModelState) => { const r = read(of); return r.saved ? [] : r.members.map((x) => [x.outline, x.zMin, x.zMax, x.top]); };
+    expect(shapes(own).length > 0).toBe(draws);
+    expect(shapes(guest)).toEqual(shapes(own));
+    expect(JSON.stringify(guest.elements.RFF)).not.toMatch(/Private/);
+  });
+
+  it("frames a roof once when two sets name it", async () => {
+    const m = await gable();
+    const own = { ...m, elements: { ...m.elements, RFG: { ...m.elements.RFF!, id: "RFG" } } } as unknown as ModelState;
+    const guest = playCopy(own).model;
+    expect(roofFramingOf(guest.elements, guest.elements.RFG!)?.duplicateOf).toBe("RFF");
+    expect(read(guest).members.length).toBe(read(own).members.length);
   });
 });
