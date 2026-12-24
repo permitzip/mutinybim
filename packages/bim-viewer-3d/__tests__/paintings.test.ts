@@ -192,6 +192,9 @@ describe("paintings as textures", () => {
   bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 9, 0, 0, 0, 9]);
   const photo = (contentHash: string): MaterialDef => ({ ...flag, textures: { paint: { color: { ...square, marks: [...square.marks, { kind: "picture", picture: { fileId: "f", contentHash }, x: 0, y: 0, width: 9, height: 9 }] } } } });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const later = setTimeout;
+  /** Wait for it to happen, in real time even while a test's clock stands still. The check after says what is wrong if it never does. */
+  const until = async (happened: () => boolean) => { for (let i = 0; i < 500 && !happened(); i++) await new Promise((resolve) => { later(resolve, 10); }); };
 
   it("lets a material go once, however often it is disposed, so the others keep what they share", () => {
     const paintings = new PaintTextures(undefined, jest.fn(), jest.fn());
@@ -219,8 +222,9 @@ describe("paintings as textures", () => {
     const def = photo(`sha384:${"0".repeat(96)}`);
     build(paintings, def);
     build(paintings, { ...def, color: "#123456" });
-    await settle();
+    await until(() => problem.mock.calls.length > 0);
     build(paintings, { ...def, color: "#654321" });
+    await until(() => read.mock.calls.length > 1);
     await settle();
     // The two that waited together share one try. The one made later asks again, once, and nobody is told twice.
     expect(read).toHaveBeenCalledTimes(2);
@@ -256,12 +260,11 @@ describe("paintings as textures", () => {
     const def = photo(sha384Digest(bytes));
     build(paintings, def).dispose();
     build(paintings, def);
-    await settle();
-    await settle();
+    await until(() => problem.mock.calls.length > 0);
     await settle();
     expect(drewPicture()).toBe(0);
     build(paintings, { ...def, color: "#123456" });
-    for (let i = 0; i < 4; i++) await settle();
+    await until(() => drewPicture() > 0);
     expect(drewPicture()).toBe(1);
     expect(read).toHaveBeenCalledTimes(2);
     expect(problem).toHaveBeenCalledTimes(1);
@@ -282,7 +285,7 @@ describe("paintings as textures", () => {
       const mark = (n: number, side: number) => ({ kind: "picture" as const, picture: { fileId: String(n), contentHash: sha384Digest(files[n] ?? bytes) }, x: 0, y: 0, width: side, height: side });
       build(paintings, { ...flag, textures: { paint: { color: { ...square, marks: [mark(i * 2, 40), mark(i * 2 + 1, 8000)] } } } });
     }
-    for (let i = 0; i < 30 && now.closed < 24; i++) await settle();
+    await until(() => now.closed >= 24);
     expect(now).toEqual({ open: 0, most: 4, closed: 24 });
     expect(reading.most).toBeLessThanOrEqual(4);
     expect(sizes.filter((s) => s?.[0] === 40 && s[1] === 40)).toHaveLength(12);
@@ -300,12 +303,12 @@ describe("paintings as textures", () => {
       const showing = (fileId: string) => ({ ...flag, textures: { paint: { color: { ...square, marks: [{ kind: "picture" as const, picture: { fileId, contentHash: sha384Digest(bytes) }, x: 0, y: 0, width: 40, height: 40 }] } } } });
       for (let i = 0; i < 4; i++) build(paintings, showing(`stuck ${i}`));
       build(paintings, showing("good"));
-      const turns = async () => { for (let i = 0; i < 8; i++) await new Promise((done) => setImmediate(done)); };
       await jest.advanceTimersByTimeAsync(29_000);
-      await turns();
+      await new Promise((resolve) => { later(resolve, 50); });
       expect(drewPicture()).toBe(0);
       await jest.advanceTimersByTimeAsync(1_000);
-      for (let i = 0; i < 6; i++) { await turns(); await jest.advanceTimersByTimeAsync(25); }
+      // The clock moves only for the stand-in decoder, which takes 20 ms of it. The file's digest takes real time.
+      for (let i = 0; i < 500 && drewPicture() === 0; i++) { await jest.advanceTimersByTimeAsync(20); await new Promise((resolve) => { later(resolve, 10); }); }
       expect(drewPicture()).toBe(1);
       expect(stopped).toHaveLength(4);
       expect(problem.mock.calls.map((call) => call[1])).toEqual(Array(4).fill("it took longer than 30 seconds to come"));
@@ -329,13 +332,13 @@ describe("paintings as textures", () => {
     const changed = jest.fn();
     const paintings = new PaintTextures(async () => bytes, changed, problem);
     build(paintings, photo(`sha384:${"0".repeat(96)}`));
-    await settle();
+    await until(() => problem.mock.calls.length > 0);
     expect(problem.mock.calls[0]?.[1]).toMatch(/digest differs/);
     const read = jest.fn(async () => bytes);
     const good = new PaintTextures(read, changed, problem);
     build(good, photo(sha384Digest(bytes)));
     build(good, { ...photo(sha384Digest(bytes)), color: "#123456" });
-    for (let i = 0; i < 4; i++) await settle();
+    await until(() => drewPicture() >= 2 && now.closed >= 2);
     expect(problem).toHaveBeenCalledTimes(1);
     expect(drewPicture()).toBe(2);
     expect(read).toHaveBeenCalledTimes(1);
