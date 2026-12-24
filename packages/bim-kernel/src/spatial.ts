@@ -543,7 +543,10 @@ export function resolveMovedWallFacePart(
   }
   if (opts.wallFaceAllowed && prev.host === undefined) {
     const typeEl = model.elements[prev.typeId];
-    if (typeEl?.kind !== "part_type" || !isWallFaceMountable(typeEl.definition)) {
+    // An ordinary move must not reinterpret a mounting saved by a newer version.
+    if (typeEl?.kind !== "part_type" ||
+        (typeEl.definition.hosting !== undefined && !knownHostingMode(typeEl.definition.hosting)) ||
+        !isWallFaceMountable(typeEl.definition)) {
       return { position: candidatePos, rotationDeg: prev.rotationDeg, host: prev.host, changed: false };
     }
     const snap = nearestWallFace(model, prev.levelId, candidatePos, search);

@@ -24,7 +24,9 @@ function libraryHosting(typeId: string, definition: PartTypeDefinition): PartHos
 function facesSideways({ connectors: [only, ...others] }: PartTypeDefinition, mount: PartMount | undefined): boolean {
   if (!only || others.length > 0) return false;
   const [x, y, z] = mountPoint(mount, only.direction);
-  return Math.abs(z) <= Math.hypot(x, y, z) / 2;
+  const length = Math.hypot(x, y, z);
+  // A directionless connector cannot establish a sidewall installation.
+  return length > 1e-9 && Math.abs(z) <= length / 2;
 }
 
 /**

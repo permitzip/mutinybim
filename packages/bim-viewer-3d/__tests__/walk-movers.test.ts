@@ -5,11 +5,13 @@
  */
 import * as THREE from "three";
 import { asElementId, DEFAULT_SETTINGS, executeCommand, UsableIndex, withUpgradePolicy, type ModelState, type Usable, type UseEvent } from "@permitzip/bim-kernel";
+import { bindModelPacks, unbindModelPacks } from "@permitzip/bim-kernel/packs";
 import { PackSet, runPackConformance, withPackSet } from "@permitzip/bim-pack";
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { contribute, declaredPoint, definePack, PACK_CONTRACT_VERSION, USABLE_SOURCE_POINT } from "@permitzip/bim-pack/runtime";
 import { WALK_MOVER_POINT, walkMoverRowProblems, type WalkMover } from "@permitzip/bim-viewer-3d/walk-mover-point";
 import { DEFAULT_ELEVATIONS, elementSolids, type Solid } from "../src/native-geometry";
+import { ModelViewer3D } from "../src/viewer";
 import { WalkPlay } from "../src/walk-play";
 import { walkMover } from "../src/walk-movers";
 import { WalkUse, walkTargets } from "../src/walk-use";
@@ -167,4 +169,53 @@ it("clamps a level someone else sends to this thing's own limits, and ignores a 
       a.use.dispose();
     }
   });
+});
+
+/** The parts of the real viewer a walk's targets come from, with nothing drawn on a screen. */
+function viewerOf(state: ModelState) {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1.6, 0.01, 100);
+  camera.position.y = 1.4;
+  camera.updateMatrixWorld();
+  const hints: string[] = [];
+  const use = new WalkUse(scene, camera, document.createElement("canvas"), () => true, (hint) => hints.push(hint));
+  const el = state.elements[asElementId("w")];
+  if (!el) throw new Error("no wall");
+  const noop = () => undefined;
+  const viewer = Object.assign(Object.create(ModelViewer3D.prototype) as { refreshWalkTargets(): void; usablesNow(): UsableIndex }, {
+    pace: { changed: noop }, lastAuthored: { accepted: state, view: state }, usables: new UsableIndex(), walkUse: use, scene, walkDoorColliders: new THREE.Group(),
+    solidsById: new Map([["w", elementSolids(el, DEFAULT_ELEVATIONS, state)]]), nativeEntriesByElement: new Map([["w", [{ object: new THREE.Object3D() }]]]), instanceSlotsByElement: new Map(),
+    hidePartForPreview: () => [noop], material: () => new THREE.MeshBasicMaterial(), invalidateShadows: noop,
+    gameWalk: { colliderBuild: () => 0, setDoorMovers: noop, invalidateColliders: noop },
+  });
+  viewer.refreshWalkTargets();
+  return { viewer, use, hints, tick: (seconds: number) => { for (let left = seconds; left > 0; left -= 0.05) use.step(0.05); } };
+}
+
+it("uses the add-ons of the model being walked, and no others", () => {
+  bindModelPacks("movers", PackSet.create([ARCHITECTURE_PACK, outside()]));
+  try {
+    const here = viewerOf(model);
+    here.tick(0.1);
+    expect(here.hints.at(-1)).toBe("Raise · Wall");
+    press();
+    here.tick(1);
+    expect(heights.at(-1)).toBeCloseTo(3);
+    here.use.dispose();
+    heights.length = 0;
+
+    const elsewhere = viewerOf({ ...model, modelId: "movers-without" });
+    elsewhere.tick(0.1);
+    press();
+    elsewhere.tick(1);
+    expect([elsewhere.hints, heights]).toEqual([[], []]);
+    elsewhere.use.dispose();
+
+    // Switched off for this model, with nothing in it edited.
+    expect(here.viewer.usablesNow().usesOf("w")).toHaveLength(1);
+    bindModelPacks("movers", PackSet.create([ARCHITECTURE_PACK]));
+    expect(here.viewer.usablesNow().usesOf("w")).toEqual([]);
+  } finally {
+    unbindModelPacks("movers");
+  }
 });

@@ -88,6 +88,14 @@ describe("what a part mounts on", () => {
     expect(partHosting(TROFFER.id, from(old(TROFFER.definition), EARLIER))).toEqual({ mode: "ceiling", from: "library" });
   });
 
+  it("keeps the air terminal default when the connector has no direction", () => {
+    const connector = TERMINAL.definition.connectors[0]!;
+    const withDirection = (direction: [number, number, number]): PartTypeDefinition =>
+      ({ ...TERMINAL.definition, connectors: [{ ...connector, direction }] });
+    expect(partHosting(TERMINAL.id, withDirection([0, 0, 0]))).toEqual({ mode: "ceiling", from: "category" });
+    expect(partHosting(TERMINAL.id, withDirection([1, 0, 0]))).toBeUndefined();
+  });
+
   it("reads a mounting this version doesn't know as blank", () => {
     expect(partHosting("firm:pendant", newer(TROFFER.definition))).toBeUndefined();
     expect(partHosting(TROFFER.id, newer(TROFFER.definition))).toEqual({ mode: "ceiling", from: "library" });
@@ -187,6 +195,23 @@ describe("an old copy of a type the library now puts on a wall", () => {
 });
 
 describe("a mounting only a newer version knows, saved in a model", () => {
+  it("does not attach a future mounting to a wall during an ordinary move", () => {
+    const s = new Site();
+    const box = builtinPartType("builtin:duplex-receptacle@1")!;
+    const id = box.id;
+    s.ok({ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    s.ok({ type: "add_architecture", levelId: "L1", walls: [{ wallId: "w", start: { x: 0, y: 0 }, end: { x: 8000, y: 0 }, thicknessMm: 150, heightMm: 3000 }], rooms: [], openings: [], casework: [] });
+    s.ok({ type: "place_part", partId: "p", typeId: id, partType: old(box.definition), levelId: "L1", position: { x: 2000, y: 1500 }, offsetMm: 1200 });
+    const saved = s.head.elements[id];
+    if (saved?.kind !== "part_type") throw new Error("no type");
+    const definition = newer(box.definition);
+    s.head = { ...s.head, elements: { ...s.head.elements, [id]: { ...saved, definition } } };
+    s.ok({ type: "move_elements", ids: ["p"], delta: { x: 100, y: -1200 } });
+    expect(s.part("p").host).toBeUndefined();
+    expect(s.part("p").position).toEqual({ x: 2100, y: 300 });
+    expect(s.head.elements[id]).toMatchObject({ definition: { hosting: "suspended" } });
+  });
+
   it("is kept through a save, a move, a copy and undo, and reads as blank", () => {
     const type = newer(TROFFER.definition);
     const s = new Site();
