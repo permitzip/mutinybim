@@ -34,7 +34,7 @@ import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
 import { PARTS_INTERACTION_GRIPS_FEATURE } from "./part-model/grips";
 import { partBehaviorIssues, partBehaviorsSchema } from "./part-model/behavior-point";
 import { PARTS_BEHAVIORS_FEATURE, type PartBehaviorSubject } from "./part-model/behaviors";
-import { interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
+import { CARRY_TRIGGER, interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
 import { PARTS_SECTIONS_FEATURE, partSectionCurveRefSchema, partSectionIssues, partSectionLinkSchema, partSectionLinksIssues, partSectionSchema } from "./part-model/sections";
 import { PARTS_SCHEMATIC_FEATURE, partSchematicIssues, partSchematicSchema } from "./part-model/schematic";
 
@@ -910,7 +910,7 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
     if (seen.has(i.id)) issues.push({ field: at, message: `Interaction ${i.id} is defined twice` });
     seen.add(i.id);
     if (i.body !== undefined && !bodies.has(i.body)) issues.push({ field: `${at}.body`, message: `${i.name} names the body ${i.body}, which the part doesn't have${bodies.size > 0 ? ` (it has ${[...bodies].join(", ")})` : "; give the part bodies and joints"}` });
-    if (!i.states && !i.level && i.bounceMm === undefined && i.signal === undefined && i.trigger !== "climb") issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a level to turn, a bounce or a signal` });
+    if (!i.states && !i.level && i.bounceMm === undefined && i.signal === undefined && i.trigger !== "climb" && i.trigger !== CARRY_TRIGGER) issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a level to turn, a bounce or a signal` });
     if (i.states && i.level) issues.push({ field: `${at}.level`, message: `${i.name} has both states and a level; give it one of them` });
     if (i.level && modelShapeParams(def).has(i.level.param)) issues.push({ field: `${at}.level`, message: `${i.name}: ${i.level.param} changes a body's drawn shape rather than only moving its joints; a level sets a joint parameter, or a name of its own` });
     if (i.how !== undefined && i.mover === undefined) issues.push({ field: `${at}.how`, message: `${i.name} says how to move but not what moves it; name a mover` });
@@ -921,7 +921,8 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
       const link = [...def.instanceParams, ...def.typeParams].find((p) => p.name === i.signal);
       if (!link || (link.kind !== "text" && link.kind !== "choice")) issues.push({ field: `${at}.signal`, message: `${i.name}'s signal is ${i.signal}, which ${link ? "isn't a text parameter" : "isn't a parameter of the part"}; name a text parameter, whose value is shared by the parts that work together` });
     }
-    if (i.grip && i.trigger !== "use") issues.push({ field: `${at}.grip`, message: `${i.name} isn't used by hand, so it takes no grip; its trigger would be use` });
+    if (i.grip && i.trigger !== "use" && i.trigger !== CARRY_TRIGGER) issues.push({ field: `${at}.grip`, message: `${i.name} isn't used by hand, so it takes no grip; its trigger would be use, or carry` });
+    if (i.trigger === CARRY_TRIGGER && !i.grip) issues.push({ field: `${at}.grip`, message: `${i.name} is about carrying the part, so it says where a hand holds it; give it a grip` });
     if (i.grip?.kind === "hook" && !i.grip.free) issues.push({ field: `${at}.grip`, message: `${i.name} is held by an edge; say which way its free side is, such as free: [1, 0, 0]` });
     // Another add-on's mover draws it, so its values are that mover's and not the part's joints.
     if (i.mover !== undefined) continue;

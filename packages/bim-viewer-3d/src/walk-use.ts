@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Solid } from "./native-geometry";
-import { asElementId, PartPlay, useFraction, usePrompt, useStep, type ElementId, type ParamValue, type Usable, type UseState, WALK_LETTERS } from "@permitzip/bim-kernel";
+import { asElementId, PartPlay, useFraction, usePrompt, useStep, type ElementId, type ParamValue, type Usable, type UseState, WALK_LETTERS, WALK_LOCKED } from "@permitzip/bim-kernel";
 import { walkUseMessage, type WalkState } from "@permitzip/bim-sync";
 import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
@@ -37,16 +37,18 @@ type Motion = NonNullable<ReturnType<NonNullable<WalkTarget["open"]>>>;
 
 /** Things a person aims at body by body (walk-play.ts). What the walker looks straight at comes first. */
 export interface WalkParts {
-  /** Where everything people used stands. Absent: this keeps its own. */
+  /** Where everything people used stands, asked each time: it is a new one when they start over. Absent: this keeps its own. */
   readonly play?: PartPlay;
   facing(): WalkPrompt | null;
   /** Use what the walker faces; `delta` turns a level that many steps. */
   use(delta?: number): WalkPartUse | null;
   /** What they are at the wheel of. A click there is a look round, not a way off. */
   driving?(): string | null;
-  /** They drove it off, so it is not where the model has it. */
-  driven?(id: string): boolean;
-  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[]): boolean;
+  /** They drove or carried it off, so it is not where the model has it. */
+  moved?(id: string): boolean;
+  /** Whether a game keeps this from their hand now. `tried`: they pressed the key, so say why. */
+  locked?(id: string, useId: string, tried: boolean): boolean;
+  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[], connection?: string): boolean;
   /** What each hand holds on to for now: a wheel, two rungs. */
   holding?(): Held | null;
 }
@@ -171,6 +173,13 @@ export class WalkUse {
     if (targets.length > 0) for (const id of this.play.usedIds()) if (!this.play.atHome(id)) this.move(id, this.play.valuesOf(id));
   }
 
+  /** Everything stands where the model has it again, because its play started over: give the drawings back. */
+  startOver() {
+    for (const motion of this.motions.values()) motion.restore();
+    this.motions.clear();
+    this.changed = true;
+  }
+
   private focus() {
     const part = this.parts?.facing();
     const before = this.target;
@@ -182,6 +191,7 @@ export class WalkUse {
     const problem = this.targets.get(this.ready ?? "")?.problem;
     const message = problem ? problem
       : part ? part.text ?? `${part.action} · ${part.name}`
+      : t && use && this.parts?.locked?.(t.id, use.id, false) ? `${WALK_LOCKED} · ${t.mark.trim() || use.name}`
       : t && use ? usePrompt(use, this.play.valueOf(t.id, use), t.mark) : "";
     if (message !== this.hint) this.report(this.hint = message, !problem && !part?.idle);
   }
@@ -217,7 +227,7 @@ export class WalkUse {
     this.focus();
     const t = this.target;
     const use = t && useOf(t);
-    if (!t || !use || t.problem || this.cooldown > 0 || (delta && !use.level)) return false;
+    if (!t || !use || t.problem || this.cooldown > 0 || (delta && !use.level) || this.parts?.locked?.(t.id, use.id, true)) return false;
     const readout = this.readout(t);
     if (readout) this.showReadout(t, readout);
     const step = delta || readout?.aim(this.camera) || 1;
@@ -236,7 +246,7 @@ export class WalkUse {
     return (use && motion?.door.hold?.(this.camera.position, holdSeconds(use, HAND_LEAD_SECONDS))) ?? null;
   }
 
-  receive(action: WalkInteraction, pose: WalkPose) {
+  receive(action: WalkInteraction, pose: WalkPose, connection?: string) {
     const eye = new THREE.Vector3(pose.x, pose.y + pose.eyeHeight, pose.z);
     const t = this.targets.get(action.id);
     const use = t && useOf(t);
@@ -244,7 +254,7 @@ export class WalkUse {
     const id = action.use ?? action.kind;
     const reached = action.reached?.map(({ id: element, use: reachedUse, value }) => ({ element, use: reachedUse, value }));
     if (!t || !use?.aim || t.kind === OWN_JOINTS) {
-      if (action.use !== undefined) this.parts?.receive(action.id, action.use, action.value, eye, reached);
+      if (action.use !== undefined) this.parts?.receive(action.id, action.use, action.value, eye, reached, connection);
       return;
     }
     if (use.id !== id || !byHand(t) || t.problem || !t.visible()) return;
@@ -308,12 +318,11 @@ export class WalkUse {
     return true;
   }
 
-  /** Whether the walker is within this many millimetres; undefined for a thing that isn't aimed at from here. */
-  near(id: string, mm: number): boolean | undefined {
+  /** Whether any of these eyes is within this many millimetres; undefined for a thing that isn't aimed at from here. */
+  near(id: string, mm: number, eyes: readonly THREE.Vector3[] = [this.camera.position]): boolean | undefined {
     const t = this.targets.get(id);
     if (!t || !useOf(t)?.aim) return undefined;
-    const eye = this.camera.position;
-    return nearestWalkPoint(t, eye, this.nearest).distanceTo(eye) < mm / 1000;
+    return eyes.some((eye) => nearestWalkPoint(t, eye, this.nearest).distanceTo(eye) < mm / 1000);
   }
 
   /** Advance one frame. True when something drawn changed. */
@@ -326,7 +335,7 @@ export class WalkUse {
       this.elapsed = 0;
       this.focus();
       const eye = this.camera.position;
-      this.markers.notice(this.targets.within(eye, NOTICE_M).filter(t => byHand(t) && t.visible() && !this.parts?.driven?.(t.id)), eye);
+      this.markers.notice(this.targets.within(eye, NOTICE_M).filter(t => byHand(t) && t.visible() && !this.parts?.moved?.(t.id)), eye);
     }
     if (this.markers.step(this.camera.position, this.ready, this.target?.span ? this.readyAt : undefined)) this.changed = true;
     if (this.own) for (const id of this.own.step(dt, (at, mm) => this.near(at, mm) ?? false).moved) this.move(id, this.own.valuesOf(id));

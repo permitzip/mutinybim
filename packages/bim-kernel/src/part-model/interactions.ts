@@ -29,10 +29,12 @@ export const PARTS_INTERACTIONS_2_FEATURE = "parts:interactions_2";
  * What sets an interaction off. `use`: a person faces it within reach and
  * presses the use key. `stand`: a person's feet come down on it. `signal`:
  * another part's interaction with the same signal value. `climb`: a person
- * walking into it climbs it. Open: a reader keeps
- * a trigger it doesn't know and never fires it.
+ * walking into it climbs it. `carry`: a person carries the part, and its
+ * `grip` says how a hand holds it; two of them are for two hands. Open: a
+ * reader keeps a trigger it doesn't know and never fires it.
  */
-export const INTERACTION_TRIGGERS = ["use", "stand", "signal", "climb"] as const;
+export const INTERACTION_TRIGGERS = ["use", "stand", "signal", "climb", "carry"] as const;
+export const CARRY_TRIGGER = "carry";
 export type InteractionTrigger = (typeof INTERACTION_TRIGGERS)[number] | (string & {});
 
 export const DEFAULT_INTERACTION_SECONDS = 0.4;
