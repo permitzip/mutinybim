@@ -322,8 +322,9 @@ these rules.
   benchmarks under `benchmarks/` may use public-tender buildings under an open
   data license, with the public source linked, no copied tender sheets, and a
   "not for construction / not an as-built record" notice.
-- **No secrets.** Never commit keys, tokens or passwords. Secret scanning runs
-  on every push.
+- **No secrets.** Never commit keys, tokens or passwords. Secret scanning reads
+  the commits in each pull request that is ready for review and each merge queue
+  entry, and every branch after each merge to `main`.
 
 ## One look: the shared theme and components
 
