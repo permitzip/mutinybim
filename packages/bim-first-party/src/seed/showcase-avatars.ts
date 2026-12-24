@@ -46,7 +46,7 @@ export function showcaseAvatarsSheet(): readonly Command[] {
       type: "create_view", viewId: planId, name: "Avatars, plan", viewType: "floor_plan",
       crop: { min: at(-2800, -3300), max: at(8800, 6800) }, props: { ...show, level: "Level 1", scale: 128 },
     },
-    { type: "create_sheet", sheetId, number: "G-442", name: "AVATARS TO WEAR WHILE WALKING", discipline: "general", group: "Coordination", sortOrder: 8442, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "G-442", name: "AVATARS TO WEAR IN A WALK", discipline: "general", group: "Coordination", sortOrder: 8442, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-g442-avatars", ownerId: sheetId, at: { x: 22, y: 20 }, width: 330, textSize: 3.2,
       paragraphs: [

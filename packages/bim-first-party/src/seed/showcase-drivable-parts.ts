@@ -163,7 +163,7 @@ export function showcaseDrivablePartsSheet(): readonly Command[] {
       type: "create_view", viewId: planId, name: "Parts to drive while walking, plan", viewType: "floor_plan",
       crop: { min: at(-400, -400), max: at(20_400, 15_200) }, props: { ...show, level: "Level 1", scale: 128 },
     },
-    { type: "create_sheet", sheetId, number: "G-444", name: "PARTS TO DRIVE WHILE WALKING", discipline: "general", group: "Coordination", sortOrder: 8444, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "G-444", name: "PARTS TO DRIVE IN A WALK", discipline: "general", group: "Coordination", sortOrder: 8444, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-g444-drivable-parts", ownerId: sheetId, at: { x: 22, y: 20 }, width: 330, textSize: 3.2,
       paragraphs: [

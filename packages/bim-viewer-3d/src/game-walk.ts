@@ -100,8 +100,18 @@ function edgeRate(offset: number, size: number): number {
 
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(82);
 const MAX_STEP_DELTA_SEC = 0.1;
+/** A resolver that asks for closer looks at the floor gets at most this many more in a frame. */
 const MAX_SUPPORT_STEPS = 8;
-const TREAD_SAMPLE_M = 0.2;
+/** A longer frame is walked in slices no longer than this, so a walk goes the same way at any frame rate. */
+const SLICE_SEC = 1 / 60;
+/**
+ * The floor under a walker is looked up at least this often along their way, at any speed, so no gap wider than this is
+ * crossed unseen. A narrower one is a seam both soles span (SOLE_RADIUS_M). The gap between a landing and its ladder,
+ * about 0.17 m, is neither.
+ */
+const TREAD_SAMPLE_M = 0.1;
+/** No slice goes further: 48 m/s, above the fastest sprint. It bounds the lookups a frame can take. */
+const MAX_SLICE_M = 0.8;
 const SOLE_RADIUS_M = 0.12;
 const MAX_GROUND_DROP_M = 24;
 const RAY_EPS = 1e-3;
@@ -462,6 +472,8 @@ export class GameWalkController {
   private riding = false;
   private sinceHoldLook = Infinity;
   private climbRest = 0;
+  /** Met something overhead or underneath in flight during this frame. */
+  private levelled = false;
   /** The key that carried a walker over an edge onto a ladder goes on taking them down until it comes up. */
   private climbDown = false;
   private climbable: Climbable | undefined;
@@ -485,6 +497,7 @@ export class GameWalkController {
   private supportY = 0;
   private hasSupport = false;
   private readonly supportProbe = new THREE.Vector3();
+  private readonly edgeProbe = new THREE.Vector3();
   private currentEyeHeight: number;
   private eyeSpeed = 0;
   private readonly velocity = new THREE.Vector3();
@@ -755,6 +768,20 @@ export class GameWalkController {
     this.groundSettled = true;
   }
 
+  /** Just past the edge of the floor on the way to `to`, so a gap is as wide however far past it the last look fell. */
+  private edgeBetween(fromX: number, fromZ: number, to: THREE.Vector3, colliders: readonly THREE.Object3D[]): THREE.Vector3 {
+    const { maxStepUpM } = this.config;
+    const out = this.edgeProbe.copy(to);
+    const back = new THREE.Vector3(fromX, to.y, fromZ);
+    for (let i = 0; i < 4; i++) {
+      const half = back.clone().lerp(out, 0.5);
+      const support = resolveGroundHeight(half, this.supportY, colliders, maxStepUpM, this.spatialIndex);
+      if (support === null || support < this.supportY - maxStepUpM - RAY_EPS) out.copy(half);
+      else back.copy(half);
+    }
+    return out;
+  }
+
   /** Only probe the footprint when the centre sees a void or a distant floor.
    * A narrow seam can have a tread on one side and a landing on the other.
    * Require both sides so one lip alone cannot carry us out over a shaft. */
@@ -842,7 +869,10 @@ export class GameWalkController {
     if (hit) {
       this.footY = hit.point.y - offset;
       // Finish this frame level after contact. Input is sampled again on the next frame.
-      if (this.flying) this.velocity.y = 0;
+      if (this.flying) {
+        this.velocity.y = 0;
+        this.levelled = true;
+      }
       this.verticalSpeed = 0;
       if (!rising && !this.flying) {
         this.airborne = false;
@@ -942,11 +972,7 @@ export class GameWalkController {
     if (!Number.isFinite(deltaSec) || deltaSec <= 0) return false;
 
     const dt = Math.min(deltaSec, MAX_STEP_DELTA_SEC);
-    const camera = this.camera;
-    const prevX = camera.position.x;
-    const prevY = camera.position.y;
-    const prevZ = camera.position.z;
-
+    const { camera } = this;
     let moved = false;
 
     this.applyLookDelta(this.edge.x * dt, this.edge.y * dt);
@@ -957,10 +983,26 @@ export class GameWalkController {
       moved = true;
     }
 
-    if (this.riding) {
-      if (moved) camera.updateMatrixWorld();
-      return moved;
+    if (!this.riding) {
+      const slices = Math.ceil(dt / SLICE_SEC - 1e-6);
+      this.levelled = false;
+      let closer = MAX_SUPPORT_STEPS;
+      for (let left = slices; left > 0; left--) {
+        const share = Math.ceil(closer / left);
+        closer -= share;
+        moved = this.advance(camera, dt / slices, share) || moved;
+      }
     }
+    if (moved) camera.updateMatrixWorld();
+    return moved;
+  }
+
+  /** One slice of a step, `dt` seconds, with up to `closer` looks at the floor for a resolver that wants them close together. True if the camera moved. */
+  private advance(camera: THREE.PerspectiveCamera, dt: number, closer: number): boolean {
+    const prevX = camera.position.x;
+    const prevY = camera.position.y;
+    const prevZ = camera.position.z;
+    let moved = false;
 
     // In flight, forward follows the camera. Strafing stays level, and the
     // vertical keys can override pitch for precise adjustments beside equipment.
@@ -993,6 +1035,7 @@ export class GameWalkController {
     this.velocity.lerp(this.scratchDesiredVel, moveAlpha);
     // Hover immediately on release, including blur and the transition back to walking.
     if (lift || !this.scratchDesiredVel.y) this.velocity.y = this.scratchDesiredVel.y;
+    if (this.levelled) this.velocity.y = 0;
     if (this.heldKeys.size === 0 && this.velocity.lengthSq() < 1e-5) {
       this.velocity.set(0, 0, 0);
     }
@@ -1010,12 +1053,11 @@ export class GameWalkController {
     let atEdge = false;
     const horizontal = this.velocity.x !== 0 || this.velocity.z !== 0;
     if (horizontal) {
-      this.scratchStepDelta.copy(this.velocity).multiplyScalar(dt);
+      this.scratchStepDelta.copy(this.velocity).multiplyScalar(dt).clampLength(0, MAX_SLICE_M);
       const resolveHorizontal = this.config.resolveHorizontal ?? resolveHorizontalSlide;
-      const interval = this.flying ? TREAD_SAMPLE_M : this.config.resolveHorizontal?.supportIntervalM ?? TREAD_SAMPLE_M;
-      const steps = interval > 0
-        ? Math.min(MAX_SUPPORT_STEPS, Math.max(1, Math.ceil(this.scratchStepDelta.length() / interval)))
-        : 1;
+      const interval = this.flying ? undefined : this.config.resolveHorizontal?.supportIntervalM;
+      const distance = this.scratchStepDelta.length();
+      const steps = Math.max(1, Math.ceil(distance / TREAD_SAMPLE_M), interval ? Math.min(closer, Math.ceil(distance / interval)) : 1);
       if (steps > 1) this.scratchStepDelta.divideScalar(steps);
       for (let i = 0; i < steps; i++) {
         const safeDelta = this.airborne ? slideAtHeights(
@@ -1045,7 +1087,7 @@ export class GameWalkController {
         if (this.airborne) continue;
         let support = resolveGroundHeight(camera.position, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);
         if (this.hasSupport && (support === null || support < this.supportY - this.config.maxStepUpM - RAY_EPS)) {
-          if (!this.spansSeam(camera.position, colliders)) {
+          if (!this.spansSeam(this.edgeBetween(oldX, oldZ, camera.position, colliders), colliders)) {
             camera.position.x = oldX;
             camera.position.z = oldZ;
             atEdge = true;
@@ -1122,11 +1164,6 @@ export class GameWalkController {
       this.widenView(camera, Math.abs(running - view) < 1e-3 ? running : view);
       moved = true;
     }
-
-    if (moved) {
-      camera.updateMatrixWorld();
-    }
-
     return moved;
   }
 

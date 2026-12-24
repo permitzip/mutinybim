@@ -141,8 +141,47 @@ describe("ladders", () => {
     } finally { walk.stop(); }
   });
 
-  it("goes over the edge above one and down it, holding one key", () => {
-    const { walk, run, foot } = rig(tower(), 3.6, -3, true);
+  it("goes up and down one the same way at any frame rate", () => {
+    const trip = (fps: number) => {
+      const { camera, walk, run, foot } = rig([...tower()]);
+      const at = () => [camera.position.x, foot(), camera.position.z];
+      try {
+        press("KeyW");
+        run(6, fps);
+        const up = at();
+        walk.stop();
+        release("KeyW");
+        const down = rig(tower(), 3.6, -3, true);
+        press("KeyW");
+        down.run(6, fps);
+        const end = [down.camera.position.x, down.foot(), down.camera.position.z];
+        down.walk.stop();
+        return [...up, ...end];
+      } finally { walk.stop(); release("KeyW"); }
+    };
+    const [at10, at30, at60] = [10, 30, 60].map(trip);
+    at60?.forEach((n, i) => {
+      expect(at30?.[i]).toBeCloseTo(n, 6);
+      expect(at10?.[i]).toBeCloseTo(n, 6);
+    });
+    expect(at60?.[1]).toBeCloseTo(3.6, 3);
+    expect(at60?.[4]).toBeCloseTo(0, 3);
+  });
+
+  it("finds the gap before one at a fast sprint too", () => {
+    const { walk, run, foot } = rig(tower(), 3.6, -4.5, true);
+    try {
+      walk.setSpeedScale(10);
+      press("ShiftLeft");
+      press("KeyW");
+      run(4, 10);
+      expect(foot()).toBeCloseTo(0, 3);
+    } finally { walk.stop(); release("KeyW"); release("ShiftLeft"); }
+  });
+
+  it.each([[60, -3], [10, -3], [10, -3.03], [10, -3.06], [10, -3.09]])("goes over the edge above one and down it, holding one key, at %i fps from %f m", (fps, z) => {
+    const { walk, run: runAt, foot } = rig(tower(), 3.6, z, true);
+    const run = (seconds: number) => runAt(seconds, fps);
     try {
       expect(foot()).toBeCloseTo(3.6);
       press("KeyW");
