@@ -164,18 +164,19 @@ export function schoolWarmSupplyStudy(asDrawn: ModelState, run: SeedRunner, heat
 const duct = (id: string, label: string, systemKind: string, flowDirection: "in" | "out", more: Partial<PartConnector> = {}): PartConnector => ({ id, label, domain: "duct", systemKind, position: [0, 0, 0], direction: [0, 0, 1], shape: "round", diameter: 12 * 25.4, flowDirection, ...more });
 const [unit2Id, link2Id] = ["m306-rtu-s2", "m306-rtu-s2-air"] as const;
 const ducted = {
-  unit: statedAirflowType("Rooftop unit · supply port", [2400, 1500, 1200], [airflow("supply_cfm", "Supply airflow"), airflow("outdoor_cfm", "Outdoor airflow")], "mechanical_equipment", [duct("supply", "Supply", "supply_air", "out"), duct("return", "Return", "return_air", "in")]),
+  unit: statedAirflowType("Rooftop unit · supply port", [2400, 1500, 1200], [airflow("supply_cfm", "Supply airflow"), airflow("outdoor_cfm", "Outdoor airflow"), airflow("heating_outdoor_cfm", "Outdoor airflow, heating")], "mechanical_equipment", [duct("supply", "Supply", "supply_air", "out"), duct("return", "Return", "return_air", "in")]),
   diffuser: statedAirflowType("Supply diffuser · neck", [600, 600, 200], [airflow("airflow", "Airflow")], "air_terminal", [duct("neck", "Neck", "supply_air", "in", { flow: { param: "airflow" } })]),
   grille: statedAirflowType("Return grille · open to the ceiling", [600, 600, 200], [], "air_terminal", [duct("face", "Open to the ceiling", "return_air", "out", { openAsDesigned: true })]),
 };
 
-/** The study with a second unit in the gym. One link from its supply port holds its diffuser there and its ceiling return grille. */
-export function schoolSharedGymStudy(asDrawn: ModelState, run: SeedRunner): ModelState {
+/** The study with a second unit in the gym. One link from its supply port holds its diffuser there and its ceiling return grille. `heating`: the outdoor airflow each unit states for heating. */
+export function schoolSharedGymStudy(asDrawn: ModelState, run: SeedRunner, heating?: { readonly first: number; readonly second: number }): ModelState {
   return run(asDrawn, [
     { type: "place_part", partId: unit2Id, typeId: "showcase:school-ventilation-ducted-unit@1", partType: ducted.unit, levelId, position: pt(200, 25), mark: "RTU-S2", values: { supply_cfm: 1250, outdoor_cfm: 400 } },
     { type: "place_part", partId: "m306-sd-s2", typeId: "showcase:school-ventilation-ducted-diffuser@1", partType: ducted.diffuser, levelId, position: pt(180, 20), offsetMm: 2743, mark: "SD-S2", values: { airflow: 1250 } },
     { type: "place_part", partId: "m306-rg-s2", typeId: "showcase:school-ventilation-return-grille@1", partType: ducted.grille, levelId, position: pt(180, 35), offsetMm: 2743, mark: "RG-S2" },
     { type: "create_service_link", linkId: link2Id, adapter: "mechanical", sourceId: unit2Id, sourcePort: "supply", members: [{ elementId: "m306-sd-s2", connector: "neck" }, { elementId: "m306-rg-s2", connector: "face" }], description: "RTU-S2 air to and from the gym" },
+    ...(heating ? ([[unitId, heating.first], [unit2Id, heating.second]] as const).map(([id, heating_outdoor_cfm]): Command => ({ type: "set_parameters", id, scope: "instance", values: { heating_outdoor_cfm } })) : []),
   ]);
 }
 
@@ -248,6 +249,7 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
   };
   const before = multiZone(asDrawn);
   const sharedGym = multiZone(schoolSharedGymStudy(asDrawn, run));
+  const gymAlone = multiZone(schoolSharedGymStudy(asDrawn, run, { first: 2400, second: 0 }));
   const after = multiZone(fanRaised);
   const note = (key: string, y: number, title: string, lines: readonly string[]): Command => ({
     type: "create_text_note",
@@ -305,6 +307,7 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
       "RTU-S2 is added with one 1,250 cfm diffuser in the gym. Its ceiling return grille is on the same supply link and supplies nothing, so it doesn't count.",
       ...(sharedGym.zoningNotes ?? []),
       `RTU-S1 outdoor air: ${cfm(sharedGym.unitOutdoorAirCfm)} against a required intake of ${cfm(sharedGym.votCfm)} (${sharedGym.unitComparison}).`,
+      `With 2,400 cfm stated for heating on RTU-S1 and 0 on RTU-S2: ${(gymAlone.zoningNotes ?? []).filter((line) => line.startsWith("While heating")).join(" ")} It needs ${cfm(gymAlone.unitCheck?.heating?.votCfm ?? null)} while heating (${gymAlone.unitCheck?.heating?.comparison ?? "unknown"}).`,
     ]),
   ];
 }
