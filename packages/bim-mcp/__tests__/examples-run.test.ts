@@ -2099,6 +2099,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true } }]);
   }, 120_000);
 
+  it("skylight-energy reads a skylight, a hatch, a duct and an empty opening in the energy model", async () => {
+    const { report } = await run("skylight-energy");
+    const value = report?.find((r) => r.label === "Roof openings in the energy model")?.value as { roofGrossM2: number; roofNetM2: number; openings: Record<string, unknown>[]; countedAsRoof: Record<string, unknown>[]; envelope: Record<string, unknown>[] };
+    expect(value.openings.map((o) => [o.in, o.as, o.u, o.shgc])).toEqual([["SK-1", "skylight", 2.8, 0.35], ["RH-1", "door", 1.1, null], ["nothing", "opening", null, null]]);
+    expect(value.countedAsRoof).toEqual([expect.objectContaining({ why: "unstated" })]);
+    // Three 4 x 4 ft openings come out of the roof; the duct's stays in it.
+    expect(value.roofGrossM2 - value.roofNetM2).toBeCloseTo(3 * 16 * 0.3048 ** 2, 2);
+    expect(value.envelope.map((r) => r.category)).toEqual(["Roof", "Skylight", "Skylight", "Exterior Door"]);
+  }, 120_000);
+
   it("roof-drains saves a roof whose four slope zones fall to the drain", async () => {
     const { model, report } = await run("roof-drains");
     expect(report).toEqual([{ label: "Roof underside (mm)", value: { drain: 4000, south: 4100, east: 4100, north: 4100, west: 4100 } }]);
