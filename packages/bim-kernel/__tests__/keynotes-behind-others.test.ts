@@ -192,3 +192,39 @@ describe("a keyed ceiling", () => {
   it("is on the list of a section through its room", () =>
     expect(listed(room({ start: { x: -1000, y: 2000 }, end: { x: 9000, y: 2000 } }, "section"))).toEqual(["C"]));
 });
+
+describe("a keynote tag on a hidden box, and the list", () => {
+  /** Whether the box's key prints on its tag, and whether it is on the list. The tag is the only place the sheet prints it. */
+  function printedAndListed(at: Vec, props: Raw, scale?: number): { tag: boolean; list: boolean } {
+    const m = boxBehindWall();
+    view(m, "south", props);
+    if (scale) m.ok({ type: "set_viewport_scale", viewportId: "vp-south", scale });
+    m.ok({ type: "add_drawing_item", itemId: "t", ownerId: "south", shape: "tag", points: [at], tag: { elementId: "box", template: "fields", fields: ["keynote"], leader: false } });
+    const texts = buildSheetSceneFor(m.head, "s1", { projectName: "Test" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+    return { tag: texts.includes("B"), list: listed(m).includes("B") };
+  }
+  const shown = { tag: true, list: true };
+  const gone = { tag: false, list: false };
+  /** The crop ends 5 m up; at 1:50, 10 mm of paper is 0.5 m. */
+  const cropped = (offsetMm: number, more: Raw = {}) => ({ cropView: true, annotationCrop: true, annotationCropOffsetMm: offsetMm, ...more });
+  /** The crop with its top right corner, past x 3 m and over 4 m up, cut away. */
+  const NOTCHED = [{ x: -1000, y: -500 }, { x: 11_000, y: -500 }, { x: 11_000, y: 4000 }, { x: 3000, y: 4000 }, { x: 3000, y: 5000 }, { x: -1000, y: 5000 }];
+
+  it.each([
+    ["above the crop", { x: 4000, y: 6000 }, cropped(0), gone],
+    ["inside the crop", { x: 4000, y: 3500 }, cropped(0), shown],
+    ["above the crop, with no annotation crop", { x: 4000, y: 6000 }, { cropView: true }, shown],
+    ["within the offset past the crop", { x: 4000, y: 5400 }, cropped(10), shown],
+    ["beyond the offset past the crop", { x: 4000, y: 5600 }, cropped(10), gone],
+    ["in the corner a crop polygon cuts away", { x: 8000, y: 4600 }, cropped(0, { cropPolygon: NOTCHED }), gone],
+    ["inside the crop polygon", { x: 8000, y: 3500 }, cropped(0, { cropPolygon: NOTCHED }), shown],
+    ["within the offset past the crop polygon", { x: 8000, y: 4400 }, cropped(10, { cropPolygon: NOTCHED }), shown],
+    ["with placed tags switched off", { x: 4000, y: 3500 }, { hiddenCategories: ["explicit_tags"] }, gone],
+  ] as const)("agree when the tag is %s", (_what, at, props, expected) => {
+    expect(printedAndListed(at, props)).toEqual(expected);
+  });
+
+  it("measures the offset at the viewport's own scale", () => {
+    expect(printedAndListed({ x: 4000, y: 5600 }, cropped(10), 100)).toEqual(shown);
+  });
+});
