@@ -161,6 +161,26 @@ test.each([[0, 32], [0, 24], [0.06, 32], [-0.1, 32]])("a round pole %s m off to 
   } finally { walk.stop(); }
 });
 
+test.each([[0.34, false], [0.46, true]])("a wall %s m to the side of someone, and a pole off to that side", (wallX, climbs) => {
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 6, 24), new THREE.MeshBasicMaterial());
+  pole.position.set(0.12, 3, -0.8);
+  const wall = block(0.1, 3, 4, wallX + 0.05, 0, 0);
+  const { walk, run, camera } = climbing([pole, wall], (hit) => (hit.object === pole ? {} : null));
+  try {
+    key("keydown", "KeyW");
+    for (let i = 0; i < 60; i++) {
+      run(1 / 60);
+      // The body never goes nearer the wall than it is wide.
+      expect(wallX - camera.position.x).toBeGreaterThan(0.319);
+    }
+    expect(walk.isClimbing()).toBe(climbs);
+    if (climbs) expect(camera.position.x).toBeGreaterThan(0.09);
+  } finally {
+    key("keyup", "KeyW");
+    walk.stop();
+  }
+});
+
 test("both hands go on a ledge while the body comes up over it", () => {
   const { walk, run } = climbing([block(4, 1.2, 3, 0, 0, -2.6)]);
   try {

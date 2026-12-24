@@ -223,18 +223,28 @@ export interface Hold {
 const MIDDLE_M = 0.003;
 /** To each side of there, the nearest first: close enough together to meet a pole, and as far as both hands reach round one. */
 const BESIDE_M = [0, -0.04, 0.04, -0.08, 0.08, -0.12, 0.12] as const;
+/** How far in front of the climber's middle what they hold is. */
+export const HOLD_DISTANCE_M = 0.36;
 
-/** Rungs straight ahead, or a climbable face there or within a hand's breadth of it, or null. At most 27 rays. */
-export function findHold(index: ColliderSpatialIndex, body: Climber, climbable?: Climbable): Hold | null {
-  const { x, z, dir, footY, radiusM } = body;
-  const far = radiusM + 0.2;
-  const near = index.query(x, z, far);
+/** Whether nothing beside the body is in the way of its going this far to the right, here and as far forward as it then goes. Six rays at most. */
+function roomBeside(near: THREE.Object3D[], body: Climber, aside: number, forward: number): boolean {
+  const side = Math.sign(aside);
+  return [0, forward].every((ahead) => [0.5, 1, 1.5].every((up) => {
+    const from = beside(body, 0, ahead, body.footY + up);
+    return clear(near, from.x, from.y, from.z, FACING.set(-body.dir.z * side, 0, body.dir.x * side), Math.abs(aside) + body.radiusM);
+  }));
+}
+
+/** Rungs straight ahead, or a climbable face there or within a hand's breadth of it with room to get in front of it, or null. At most 63 rays, and 27 where nothing is off to one side. */
+export function findHold(index: ColliderSpatialIndex, body: Climber, climbable?: Climbable, far = body.radiusM + 0.2): Hold | null {
+  const { x, z, dir, footY } = body;
+  const near = index.query(x, z, Math.max(far, body.radiusM + 0.2));
   if (near.length === 0) return null;
   if (climbable) for (const aside of BESIDE_M) {
     const from = beside(body, aside + MIDDLE_M, 0, 0);
     const face = cast(near, from.x, footY + 1, from.z, FACING.set(dir.x, 0, dir.z), far)[0];
     const part = face && climbable(face, RAY);
-    if (part) return { distance: face.distance, aside, rungs: false, ...(part === true ? {} : { part }) };
+    if (part && (aside === 0 || roomBeside(near, body, aside, Math.max(0, face.distance - HOLD_DISTANCE_M)))) return { distance: face.distance, aside, rungs: false, ...(part === true ? {} : { part }) };
   }
   // One pitch of the run, scanned finely enough that no rung falls between two rays.
   let distance = Infinity;

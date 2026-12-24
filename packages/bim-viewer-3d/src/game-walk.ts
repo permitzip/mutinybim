@@ -4,7 +4,7 @@ import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { firstKeptHit } from "./crop-box";
 import { isInstancedMesh } from "./scene-objects";
 import type { HandHold } from "./walk-grip";
-import { clearAhead, findHold, findLedge, GUARD_M, handhold, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Standing } from "./walk-climb";
+import { clearAhead, findHold, findLedge, GUARD_M, handhold, HOLD_DISTANCE_M, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Standing } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
@@ -135,7 +135,6 @@ const HEAD_CLEARANCE_M = 0.12;
 const LEDGE_JUMP_M = 0.65;
 /** Ladders are looked for this often, and only while pushing forward. */
 const HOLD_LOOK_SECONDS = 0.1;
-const HOLD_DISTANCE_M = 0.36;
 /** After letting go, nothing is grabbed again for this long. */
 const LET_GO_SECONDS = 0.5;
 const ease = (t: number) => THREE.MathUtils.smoothstep(t, 0, 1);
@@ -1394,7 +1393,7 @@ export class GameWalkController {
     if (!clearAhead(this.spatialIndex, position, this.footY, out, beyond)) return;
     const at = new THREE.Vector3(position.x + out.x * beyond, 0, position.z + out.z * beyond);
     const dir = { x: -out.x, z: -out.z };
-    const hold = findHold(this.spatialIndex, { ...this.climber(at, dir, this.footY - 1.3), radiusM: 0.6 }, this.climbable);
+    const hold = findHold(this.spatialIndex, this.climber(at, dir, this.footY - 1.3), this.climbable, 0.8);
     if (!hold) return;
     const nearer = Math.max(0, hold.distance - HOLD_DISTANCE_M);
     at.set(at.x + dir.x * nearer - dir.z * hold.aside, this.footY - 0.9, at.z + dir.z * nearer + dir.x * hold.aside);
