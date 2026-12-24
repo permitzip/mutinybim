@@ -55,6 +55,9 @@ function differences(full: ReadonlyMap<string, string>, own: ReadonlyMap<string,
   return [...new Set([...full.keys(), ...own.keys()])].filter((id) => full.get(id) !== own.get(id)).map((id) => `${of.elements[id]?.kind} ${id}: ${full.get(id)?.slice(0, 160)} | ${own.get(id)?.slice(0, 160)}`);
 }
 
+/** The Civil add-on says what a walk needs of its kinds in a change of its own. Until then guests don't see them. */
+const civil = (of: ModelState): string[] => elementValues(of.elements).filter((el) => (el.kind as string).startsWith("civil.")).map((el) => el.id);
+
 test("a guest's copy draws exactly what the model does, but for files they can't fetch", () => {
   const full = drawn(modelSolids(model));
   const own = drawn(modelSolids(copy.model));
@@ -62,7 +65,7 @@ test("a guest's copy draws exactly what the model does, but for files they can't
     const type = el.kind === "part" ? model.elements[el.typeId] : undefined;
     return type?.kind === "part_type" && ((type.definition.visualAsset && !type.definition.visualAsset.uri.startsWith("data:")) || type.definition.model?.features.some((f) => f.kind === "imported"));
   }).map((el) => el.id));
-  for (const id of fromFile) for (const map of [full, own]) map.delete(id);
+  for (const id of [...fromFile, ...civil(model)]) for (const map of [full, own]) map.delete(id);
   expect(differences(full, own, model)).toEqual([]);
   expect(full.size).toBeGreaterThan(500);
 });
@@ -82,7 +85,9 @@ test("the view a guest starts in shows the same levels", () => {
   const own = copy.model.elements[copy.startViewId ?? ""];
   if (view?.kind !== "view" || own?.kind !== "view") throw new Error("no starting view");
   const shown = (of: ModelState, v: typeof view) => new Set(modelSolids(of, undefined, liveView(of, v).levels ?? undefined).map((s) => s.elementId));
-  expect(shown(copy.model, own)).toEqual(shown(model, view));
+  const everyone = shown(model, view);
+  for (const id of civil(model)) everyone.delete(id);
+  expect(shown(copy.model, own)).toEqual(everyone);
   expect(own.name).toBe("Walk");
   // Nothing asked for and nothing saved for them: what everyone sees who opens the 3D model.
   expect(playCopy({ ...model, elements: { [view.id]: view } } as ModelState).startViewId).toBeNull();

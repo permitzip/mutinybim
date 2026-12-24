@@ -205,7 +205,7 @@ test("what a link leaves out is said as the building is now, not as it was when 
     expect(await status()).toMatchObject({ fileParts });
   };
   const partType = {
-    familyName: "Statue", typeName: "Statue", category: "generic" as const, typeParams: [], typeValues: {}, instanceParams: [], connectors: [], symbol: [], tagFields: [],
+    familyName: "Statue", typeName: "Statue", category: "generic" as const, typeParams: [], typeValues: {}, instanceParams: [], connectors: [], symbol: [{ kind: "circle" as const, center: [0, 0] as [number, number], radius: 250 }], tagFields: [],
     geometry: [{ kind: "box" as const, center: [0, 0, 500] as [number, number, number], size: [500, 500, 1000] as [number, number, number] }],
     visualAsset: { format: "glb" as const, uri: "/api/files/statue.glb" }, source: { kind: "builtin" as const, libraryVersion: "test" },
   };

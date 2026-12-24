@@ -100,6 +100,20 @@ export class DrivenPart {
     return part.fit(bodies) ? part : null;
   }
 
+  /** Whether it is still driven by these settings, with the same wheels turning. */
+  drivenBy(drive: PartDrive, definition: PartTypeDefinition): boolean {
+    return JSON.stringify([drive, driveFollowers(definition, drive)]) === JSON.stringify([this.drive, this.followers]);
+  }
+
+  /** Go on from where this part had got to, now that it drives another way. */
+  goOnFrom({ state, floor, drawn }: DrivenPart): this {
+    this.state = state;
+    Object.assign(this.floor, floor);
+    Object.assign(this.drawn, drawn);
+    this.place(state);
+    return this;
+  }
+
   /** Read its place and bodies again: the model was redrawn, or a control moved a body. */
   fit(bodies: DrivenBodies): boolean {
     const { partToScene } = bodies;
@@ -147,8 +161,13 @@ export class DrivenPart {
 
   /** Take stock of what is around it before the first move. */
   start(near: (radius: number) => THREE.Object3D[]): void {
-    const around = near(this.reach());
     this.state = { ...this.state, speedMmPerSec: 0 };
+    this.lookRound(near);
+  }
+
+  /** What is around it changed while it was driven. It keeps its speed. */
+  lookRound(near: (radius: number) => THREE.Object3D[]): void {
+    const around = near(this.reach());
     this.floating = !this.floorUnder(this.state, around);
     this.wedged = !this.clearAt(this.state, around);
     this.settleFloor(this.state, around);

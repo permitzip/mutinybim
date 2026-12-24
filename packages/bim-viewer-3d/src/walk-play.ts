@@ -110,6 +110,8 @@ interface Ride {
   /** Where the driver's eyes were last put. */
   readonly eye: THREE.Vector3;
   rolling: boolean;
+  /** The model was drawn again since the last frame. */
+  redrawn: boolean;
   readonly stop: () => void;
 }
 
@@ -770,7 +772,7 @@ export class WalkPlay implements SharedDriving {
       this.peers.delete(id);
     }
     this.ride = {
-      driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), eye: new THREE.Vector3(Infinity, Infinity, Infinity), rolling: false,
+      driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), eye: new THREE.Vector3(Infinity, Infinity, Infinity), rolling: false, redrawn: false,
       stop: () => {
         page?.removeEventListener("keydown", press);
         page?.removeEventListener("keyup", release);
@@ -854,6 +856,8 @@ export class WalkPlay implements SharedDriving {
     const near = (radius: number) => this.around(driven, walker, radius);
     driven.people = (this.host.people?.() ?? []).map(({ feet }) => feet);
     const straight = this.straight(driven);
+    if (ride.redrawn) driven.lookRound(near);
+    ride.redrawn = false;
     let worked = false;
     for (const control of controls) {
       const direction = Number(keys.has(`Key${control.keys[0]}`)) - Number(keys.has(`Key${control.keys[1]}`));
@@ -959,16 +963,20 @@ export class WalkPlay implements SharedDriving {
     this.play.modelChanged();
     this.approached.clear();
     this.drivable = null;
-    for (const [id, driven] of this.driven) {
-      const rig = this.driveOf(id) === driven.drive ? this.rig(id) : null;
-      if (rig && this.fit(driven, rig) && rig.show(this.root) && this.fit(driven, rig)) {
+    for (const [id, was] of this.driven) {
+      const drive = this.driveOf(id);
+      const rig = drive && this.rig(id);
+      const driven = drive && rig && (was.drivenBy(drive, rig.definition) ? was : DrivenPart.of(id, drive, rig)?.goOnFrom(was));
+      if (rig && driven && this.fit(driven, rig) && rig.show(this.root) && this.fit(driven, rig)) {
         rig.carry(driven.carry);
+        this.driven.set(id, driven);
+        if (this.ride?.driven === was) this.ride = { ...this.ride, driven, controls: driveControls(drive), rolling: false, redrawn: true };
         continue;
       }
       this.driven.delete(id);
       this.peers.delete(id);
-      if (this.ride?.driven !== driven) continue;
-      walker.stepOff(driven.middle(this.middle));
+      if (this.ride?.driven !== was) continue;
+      walker.stepOff(was.middle(this.middle));
       this.endRide(walker);
     }
     for (const id of this.play.usedIds()) this.draw(id);

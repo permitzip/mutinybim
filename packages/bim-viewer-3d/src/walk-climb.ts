@@ -44,6 +44,9 @@ const RUNGS_NEEDED = 3;
 /** Hands reach this far above the feet on a ladder. */
 const HAND_M = 1.7;
 
+/** What is looked at round someone who may have to move aside. */
+const NEAR_M = 3;
+
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const RAY = new THREE.Raycaster();
@@ -112,6 +115,86 @@ export function findRoom(near: THREE.Object3D[], spot: THREE.Vector3, from: THRE
   const far = FACING.length();
   FACING.normalize();
   return [0.5, ...GUARD_M, 1.3].every((up) => clear(near, from.x, from.y + up, from.z, FACING, far + body.radiusM)) ? room : null;
+}
+
+/** Further than this and they have lost their place. */
+const ASIDE_M = [0.35, 0.65, 1, 1.4, 1.9, 2.4] as const;
+/** Rather than go further than this, stand on what has come up under them. */
+const ASIDE_FIRST_M = 1;
+const ACROSS = [[1, 0], [0, 1], [Math.SQRT1_2, Math.SQRT1_2], [Math.SQRT1_2, -Math.SQRT1_2]] as const;
+const TOWARD = new THREE.Vector3();
+/** Less than this is the same room. */
+const SAME_ROOM_M = 0.002;
+
+/**
+ * How much room a body has round it here, up to its own radius. 0 when
+ * something solid stands where it does. Only the outsides of things are hit,
+ * so a body in the middle of a thick wall touches nothing: there, more is
+ * entered on the way in to them than on the way out.
+ */
+function roomRound(near: THREE.Object3D[], { x, y, z }: THREE.Vector3, { eyeHeightM, stepM, radiusM }: Standing): number {
+  const low = Math.min(stepM + 0.1, eyeHeightM);
+  const met = (px: number, up: number, pz: number, dx: number, dz: number, far: number) => new Set(cast(near, px, y + up, pz, TOWARD.set(dx, 0, dz), far).map((hit) => Math.round(hit.distance * 1000))).size;
+  const inside = (up: number, dx: number, dz: number) => met(x + dx * NEAR_M, up, z + dz * NEAR_M, -dx, -dz, NEAR_M) > met(x, up, z, dx, dz, NEAR_M);
+  let room = radiusM;
+  for (const up of [low, (low + eyeHeightM) / 2, eyeHeightM]) {
+    for (const [dx, dz] of ACROSS) {
+      if (inside(up, dx, dz) && inside(up, -dx, -dz)) return 0;
+      for (const way of [1, -1]) room = Math.min(room, cast(near, x, y + up, z, TOWARD.set(dx * way, 0, dz * way), radiusM)[0]?.distance ?? room);
+    }
+  }
+  return room;
+}
+
+/** Someone on their feet, and how high they step. */
+export interface Standing extends Pick<Climber, "eyeHeightM" | "radiusM"> {
+  readonly foot: THREE.Vector3;
+  readonly stepM: number;
+}
+
+/** The top of whatever now comes up through this body, too high to step onto. */
+function risen(near: THREE.Object3D[], { foot, eyeHeightM, stepM }: Standing): number | null {
+  const top = cast(near, foot.x, foot.y + eyeHeightM, foot.z, DOWN, eyeHeightM - stepM)[0];
+  return top && facesUp(top) ? top.point.y : null;
+}
+
+/** How much room they have where they stand, up to their own radius. 0 when something is in their place. */
+export function roomOf(index: ColliderSpatialIndex, body: Standing): number {
+  const near = index.query(body.foot.x, body.foot.z, NEAR_M);
+  return risen(near, body) === null ? roomRound(near, body.foot, body) : 0;
+}
+
+/**
+ * The building changed round someone standing: the nearest place to stand if
+ * something is now where they are, or the floor if that came up. Null when
+ * they are fine where they are, or there is nowhere better. `had` is the room
+ * they had before (`roomOf`): walking along a wall takes people closer to it
+ * than their radius, and that is no reason to move them.
+ */
+export function roomNear(index: ColliderSpatialIndex, body: Standing, had: number): THREE.Vector3 | null {
+  if (roomOf(index, body) >= had - SAME_ROOM_M) return null;
+  const { foot, stepM, eyeHeightM, radiusM } = body;
+  const near = index.query(foot.x, foot.z, NEAR_M);
+  const free = (at: THREE.Vector3 | null) => (at && roomRound(near, at, body) >= radiusM ? at : null);
+  const aside = (reach: number) => {
+    for (let n = 0; n < 12; n++) {
+      const turn = (n * Math.PI) / 6;
+      const spot = new THREE.Vector3(foot.x + reach * Math.cos(turn), foot.y, foot.z + reach * Math.sin(turn));
+      const at = free(findRoom(near, spot, foot, body));
+      if (at && Math.abs(at.y - foot.y) <= stepM) return at;
+    }
+    return null;
+  };
+  const up = risen(near, body);
+  for (const reach of ASIDE_M) {
+    if (up !== null && reach > ASIDE_FIRST_M && standsAt(near, foot.x, up, foot.z, eyeHeightM, radiusM)) {
+      const at = free(new THREE.Vector3(foot.x, up, foot.z));
+      if (at) return at;
+    }
+    const at = aside(reach);
+    if (at) return at;
+  }
+  return null;
 }
 
 /** Whether what a ray hit is made for climbing. Reads the ray at once: the next look moves it. */
