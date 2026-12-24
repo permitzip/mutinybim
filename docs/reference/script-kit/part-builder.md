@@ -1002,13 +1002,13 @@ export default defineScript({
 
 ## PartBuilder.instanceParam
 
-Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank.
+Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank. A placed part stores only the values its type declares: to add one (an asset number), declare it here, save the type again (`preserveInstanceParams` keeps placed values), then set it on one part with `ctx.edit({ type: "set_parameters", id: part.id, scope: "instance", values: { asset_id: "AHU-7" } })`.
 
 ```ts
 instanceParam(name: string, spec: { label: string; unit?: string; min?: number; max?: number; choices?: readonly string[]; required?: boolean; maxLength?: number; kind: "length" | "angle" | "number" | "material" | "text" | "choice" | "boolean"; default?: Measure | string | number | boolean; formula?: string; showDefaultAsBlank?: boolean }): PartBuilder
 ```
 
-Topics: instance parameter, per copy, panel name, property
+Topics: instance parameter, per copy, panel name, property, add instance value, add a parameter to a placed part, value the type does not declare, set_parameters, asset id
 
 <details><summary>Example script</summary>
 
