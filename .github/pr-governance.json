@@ -23,7 +23,6 @@
         "herinreynold",
         "keneek",
         "Pnbpz",
-        "ReverseZoom2151",
         "sc-frederick",
         "vibhanshu-mishra",
         "VonHoltenCodes",
@@ -32,6 +31,12 @@
       "maxReadyOpenPrs": 12,
       "maxDraftOpenPrs": 12,
       "maxTotalOpenPrs": 20
+    },
+    "mutinymaxx": {
+      "logins": ["ReverseZoom2151"],
+      "maxReadyOpenPrs": 50,
+      "maxDraftOpenPrs": 50,
+      "maxTotalOpenPrs": 50
     },
     "closeNewOverLimit": true,
     "grandfatherDraftsBefore": "2026-12-07T00:00:00Z"
