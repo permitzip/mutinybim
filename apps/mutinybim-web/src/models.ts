@@ -316,6 +316,8 @@ export class ModelStore {
     private readonly onSaved: (modelId: string) => void = () => {},
     private readonly writeFileSafely?: ModelFileWriter,
     private readonly db?: Db,
+    /** False turns voice off in every project's meetings. */
+    private readonly meetingVoice = true,
   ) {}
 
   private file(modelId: string): string {
@@ -430,7 +432,7 @@ export class ModelStore {
       return writing;
     }, records => { opened.records = records; }) : null;
     // An edit is durable, and its author answered, once the write that holds it has landed (#519).
-    const host = await InMemoryBranchHost.start(saved.head, {}, merges?.bind ?? null, {
+    const host = await InMemoryBranchHost.start(saved.head, { meetingVoice: this.meetingVoice }, merges?.bind ?? null, {
       pullRules: () => opened.records.protection,
     }, saved.host ?? undefined, { save: () => saver.save() });
     const stopSaving = host.onChange((what) => {

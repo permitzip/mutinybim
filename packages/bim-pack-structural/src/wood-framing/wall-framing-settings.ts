@@ -112,6 +112,8 @@ export interface ReadFramingSettings {
   readonly settings: FramingSettings;
   /** Stored values that could not be read, in words (a bad JSON, an out-of-range count). */
   readonly problems: readonly string[];
+  /** Keep lint identity separate from the messages in the saved framing signature. */
+  readonly problemDetails: readonly { readonly subject: string; readonly message: string }[];
   readonly saved: SavedFraming | null;
   /** A saved record is stored and can't be read: read as saved and out of date. */
   readonly savedDamaged: boolean;
@@ -140,22 +142,31 @@ function readOverride(id: string, raw: unknown): OpeningOverride | string {
 
 /** Opening overrides from their stored JSON; the problems in words. A damaged value reads as no overrides and a problem, never as an empty value written back. */
 export function readOpeningOverrides(raw: unknown): { readonly overrides: Readonly<Record<string, OpeningOverride>>; readonly problems: readonly string[] } {
-  if (raw === undefined || raw === null || raw === "") return { overrides: {}, problems: [] };
+  const problems: string[] = [];
+  const overrides = parseOpeningOverrides(raw, (message) => problems.push(message));
+  return { overrides, problems };
+}
+
+function parseOpeningOverrides(raw: unknown, report: (message: string, id?: string) => void): Record<string, OpeningOverride> {
+  if (raw === undefined || raw === null || raw === "") return {};
   let parsed: unknown;
   try {
     parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
   } catch {
-    return { overrides: {}, problems: ["the opening overrides are not valid JSON"] };
+    report("the opening overrides are not valid JSON");
+    return {};
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { overrides: {}, problems: ["the opening overrides must be an object keyed by opening id"] };
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    report("the opening overrides must be an object keyed by opening id");
+    return {};
+  }
   const overrides: Record<string, OpeningOverride> = {};
-  const problems: string[] = [];
   for (const [id, v] of Object.entries(parsed as Record<string, unknown>)) {
     const r = readOverride(id, v);
-    if (typeof r === "string") problems.push(r);
+    if (typeof r === "string") report(r, id);
     else overrides[id] = r;
   }
-  return { overrides, problems };
+  return overrides;
 }
 
 function overrideRow(o: OpeningOverride): Record<string, unknown> {
@@ -230,35 +241,37 @@ export function encodeSaved(saved: SavedFraming): string {
 /** A framing set's settings as the framing reads them. Required values that are absent stay null; the framing then says what to state. */
 export function readFramingSettings(el: BimElement): ReadFramingSettings {
   const v = valuesOf(el);
-  const problems: string[] = [];
+  const problemDetails: { subject: string; message: string }[] = [];
+  const problem = (subject: string, message: string) => problemDetails.push({ subject, message });
   const studLabel = str(v[FRAMING_KEYS.studSize]);
   const studSize = studLabel ? lumberOf(studLabel) : null;
-  if (studLabel && !studSize) problems.push(`the stud size "${studLabel}" is not a sawn size this framing reads (2x3 to 2x12)`);
+  if (studLabel && !studSize) problem(FRAMING_KEYS.studSize, `the stud size "${studLabel}" is not a sawn size this framing reads (2x3 to 2x12)`);
   const spacing = num(v[FRAMING_KEYS.studSpacing]);
-  if (spacing !== null && !(spacing > 0)) problems.push("the stud spacing must be more than 0");
+  if (spacing !== null && !(spacing > 0)) problem(FRAMING_KEYS.studSpacing, "the stud spacing must be more than 0");
   const topRaw = v[FRAMING_KEYS.topPlates];
   const top = whole(topRaw, 1, 2);
-  if (topRaw !== undefined && top === null) problems.push("the number of top plates must be 1 or 2");
+  if (topRaw !== undefined && top === null) problem(FRAMING_KEYS.topPlates, "the number of top plates must be 1 or 2");
   const bearingRaw = str(v[FRAMING_KEYS.bearing]);
   const bearing = bearingRaw === "bearing" || bearingRaw === "non_bearing" ? bearingRaw : null;
-  if (bearingRaw && !bearing) problems.push(`the bearing classification "${bearingRaw}" must be bearing or non_bearing`);
+  if (bearingRaw && !bearing) problem(FRAMING_KEYS.bearing, `the bearing classification "${bearingRaw}" must be bearing or non_bearing`);
   const jacksRaw = v[FRAMING_KEYS.jacksPerSide];
   const jacks = whole(jacksRaw, 0, 4);
-  if (jacksRaw !== undefined && jacks === null) problems.push("jack studs per side must be a whole number from 0 to 4");
+  if (jacksRaw !== undefined && jacks === null) problem(FRAMING_KEYS.jacksPerSide, "jack studs per side must be a whole number from 0 to 4");
   const kingsRaw = v[FRAMING_KEYS.kingsPerSide];
   const kings = whole(kingsRaw, 1, 4);
-  if (kingsRaw !== undefined && kings === null) problems.push("king studs per side must be a whole number from 1 to 4");
+  if (kingsRaw !== undefined && kings === null) problem(FRAMING_KEYS.kingsPerSide, "king studs per side must be a whole number from 1 to 4");
   const sillRaw = v[FRAMING_KEYS.sillPlies];
   const sill = whole(sillRaw, 1, 3);
-  if (sillRaw !== undefined && sill === null) problems.push("sill plates must be a whole number from 1 to 3");
+  if (sillRaw !== undefined && sill === null) problem(FRAMING_KEYS.sillPlies, "sill plates must be a whole number from 1 to 3");
   const layout = str(v[FRAMING_KEYS.layoutFrom]);
-  if (layout && layout !== "start" && layout !== "end") problems.push(`layout from "${layout}" must be start or end`);
+  if (layout && layout !== "start" && layout !== "end") problem(FRAMING_KEYS.layoutFrom, `layout from "${layout}" must be start or end`);
   const merged: Record<string, OpeningOverride> = {};
   for (const key of FRAMING_OPENINGS_KEYS) {
-    const part = readOpeningOverrides(v[key]);
-    problems.push(...part.problems);
-    for (const [id, o] of Object.entries(part.overrides)) {
-      if (id in merged) problems.push(`opening ${id} has two overrides`);
+    // A malformed field has no opening id. The same id can also occur in several stored fields.
+    const report = (message: string, id?: string) => problem(id === undefined ? key : `${key}/override:${JSON.stringify(id)}`, message);
+    const overrides = parseOpeningOverrides(v[key], report);
+    for (const [id, o] of Object.entries(overrides)) {
+      if (id in merged) report(`opening ${id} has two overrides`, id);
       else merged[id] = o;
     }
   }
@@ -284,7 +297,8 @@ export function readFramingSettings(el: BimElement): ReadFramingSettings {
       layoutFrom: layout === "end" ? "end" : "start",
       openings: ov.overrides,
     },
-    problems,
+    problems: problemDetails.map((p) => p.message),
+    problemDetails,
     saved,
     savedDamaged: saved !== null && saved.signature === "",
   };

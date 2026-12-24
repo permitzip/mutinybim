@@ -1,12 +1,15 @@
 import * as THREE from "three";
 import type { Solid } from "./native-geometry";
-import { asElementId, PartPlay, useFraction, usePrompt, type ElementId, type ParamValue, type Usable, type UseState, WALK_LETTERS } from "@permitzip/bim-kernel";
+import { asElementId, PartPlay, useFraction, usePrompt, useStep, type ElementId, type ParamValue, type Usable, type UseState, WALK_LETTERS } from "@permitzip/bim-kernel";
 import { walkUseMessage, type WalkState } from "@permitzip/bim-sync";
 import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
-import type { WalkMoverMotion, WalkReadout } from "./walk-mover-point";
-import { moverProblem, OWN_JOINTS, plainUse, walkMover } from "./walk-movers";
+import { HAND_LEAD_SECONDS, holdSeconds, touch } from "./walk-hold";
+import { isTyping } from "./walk-keys";
+import type { WalkMover, WalkMoverMotion, WalkReadout } from "./walk-mover-point";
+import { builtinMover, moverFor, OWN_JOINTS, plainUse } from "./walk-movers";
 import type { WalkPartUse, WalkPrompt } from "./walk-play";
+import type { HandHold, Held } from "./walk-grip";
 import { nearestWalkPoint, NOTICE_M, WalkMarkers, WalkNear, type WalkUsable } from "./walk-near";
 
 const USE_CODE = `Key${WALK_LETTERS.up}`;
@@ -15,6 +18,8 @@ export interface WalkTarget extends WalkUsable {
   id: ElementId;
   /** What draws it moving, a mover's id. A "part" is drawn by its own joints and aimed at body by body (`WalkParts`); here it only gets its marker. */
   kind: string;
+  /** That mover, found with the model's add-ons in force. Absent: one of the viewer's own. */
+  mover?: WalkMover;
   mark: string;
   /** What a person does with it. Absent: whatever its mover is plainly for. */
   use?: Usable;
@@ -24,6 +29,9 @@ export interface WalkTarget extends WalkUsable {
   owns?: (solids: readonly Solid[]) => boolean;
   open?: () => { door: Omit<WalkMoverMotion, "dispose">; restore: () => void } | null;
 }
+
+/** How long a finger stays on a key or a plain spot. */
+const PRESS_SECONDS = 0.38;
 
 type Motion = NonNullable<ReturnType<NonNullable<WalkTarget["open"]>>>;
 
@@ -39,10 +47,14 @@ export interface WalkParts {
   /** They drove it off, so it is not where the model has it. */
   driven?(id: string): boolean;
   receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[]): boolean;
+  /** What each hand holds on to for now: a wheel, two rungs. */
+  holding?(): Held | null;
 }
 
 const REACH = 2.4;
+const NOTHING: Held = [null, null];
 
+const moverOf = (t: WalkTarget): WalkMover | undefined => t.mover ?? builtinMover(t.kind);
 const useOf = (t: WalkTarget): Usable | undefined => t.use ?? plainUse(t.kind);
 /** A thing only a signal works has no key and no marker. */
 const byHand = (t: WalkTarget) => t.use === undefined || t.use.trigger === "use";
@@ -96,7 +108,7 @@ export function findWalkTarget(targets: Iterable<WalkTarget>, camera: THREE.Pers
 /** Walk-only simulation. No command or model changes. */
 export class WalkUse {
   readonly hands: WalkHands;
-  private readonly readouts = new Map<string, WalkReadout>();
+  private readonly readouts = new Map<WalkMover, WalkReadout>();
   /** The drawings taken over while they are away from where the model has them. */
   private readonly motions = new Map<string, Motion>();
   private targets = new WalkNear<WalkTarget>();
@@ -121,7 +133,8 @@ export class WalkUse {
     private camera: THREE.PerspectiveCamera,
     private canvas: HTMLCanvasElement,
     private clear: SightLine,
-    private report: (message: string) => void,
+    /** What to show the walker, and whether the use key does anything about it. */
+    private report: (message: string, usable: boolean) => void,
     private parts?: WalkParts,
     actorId?: string,
   ) {
@@ -170,12 +183,12 @@ export class WalkUse {
     const message = problem ? problem
       : part ? part.text ?? `${part.action} · ${part.name}`
       : t && use ? usePrompt(use, this.play.valueOf(t.id, use), t.mark) : "";
-    if (message !== this.hint) this.report(this.hint = message);
+    if (message !== this.hint) this.report(this.hint = message, !problem && !part?.idle);
   }
 
   private key = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input,select,textarea,button,[role=textbox]"))) return;
+    if (isTyping(event.target)) return;
     const code = event.code;
     const delta = code === "Minus" || code === "NumpadSubtract" ? -1 : code === "Equal" || code === "NumpadAdd" ? 1 : 0;
     if ((code === USE_CODE || delta) && this.activate(delta)) event.preventDefault();
@@ -194,9 +207,10 @@ export class WalkUse {
     if (faced && this.targets.get(faced.partId)?.problem) return false;
     const used = delta ? this.parts?.use(delta) : this.parts?.use();
     if (used) {
-      const { prompt, state, local } = used;
+      const { prompt, state, hold, local } = used;
       if (local) return true;
-      this.hands.reach("press", prompt.at);
+      const mover = this.targets.get(prompt.partId);
+      this.hands.take(hold ?? (mover && this.holdOf(mover)) ?? touch(prompt.at, this.camera.position, PRESS_SECONDS), this.camera);
       this.pending = walkUseMessage({ id: prompt.partId, use: prompt.interactionId, value: state, seq: ++this.sent }, !prompt.contributed, this.reached(prompt.partId, prompt.interactionId));
       return true;
     }
@@ -207,16 +221,19 @@ export class WalkUse {
     const readout = this.readout(t);
     if (readout) this.showReadout(t, readout);
     const step = delta || readout?.aim(this.camera) || 1;
-    const now = this.play.valueOf(t.id, use);
-    const value = use.level ? now + step * use.level.step : (now + 1) % (use.states?.length ?? 1);
-    if (!this.apply(t, use, value, "used")) return false;
-    const motion = this.motions.get(t.id);
-    if (readout) this.hands.reach("press", readout.button(step));
-    else this.hands.reach(walkMover(t.kind)?.reach ?? "press", motion?.door.handle?.(this.camera.position) ?? t.point);
+    if (!this.apply(t, use, useStep(use, this.play.valueOf(t.id, use), step), "used")) return false;
+    this.hands.take(readout?.press(step, PRESS_SECONDS) ?? this.holdOf(t) ?? touch(t.point, this.camera.position, PRESS_SECONDS), this.camera);
     // The same thing again only once it has arrived.
     this.cooldown = use.level ? .65 : Math.min(.98, (use.delaySeconds ?? 0) + (use.seconds ?? 0) + .04);
     this.pending = walkUseMessage({ id: t.id, use: use.id, value: this.play.valueOf(t.id, use), seq: ++this.sent }, false, this.reached(t.id, use.id));
     return true;
+  }
+
+  /** What a mover says a hand holds while it is used. */
+  private holdOf(t: WalkTarget): HandHold | null {
+    const use = useOf(t);
+    const motion = this.motions.get(t.id) ?? (t.problem || this.play.atHome(t.id) ? null : this.start(t));
+    return (use && motion?.door.hold?.(this.camera.position, holdSeconds(use, HAND_LEAD_SECONDS))) ?? null;
   }
 
   receive(action: WalkInteraction, pose: WalkPose) {
@@ -255,7 +272,7 @@ export class WalkUse {
       if (!this.start(t)) return false;
     }
     this.changed = true;
-    return this.play.use(t.id, use.id, value, by, reached);
+    return this.play.use(t.id, use.id, value, by, reached, by === "used" ? HAND_LEAD_SECONDS : 0);
   }
 
   private start(t: WalkTarget): Motion | null {
@@ -279,7 +296,7 @@ export class WalkUse {
     this.changed = true;
     let home = this.play.atHome(id);
     try {
-      if (!home) motion.door.step(useFraction(use, values), values);
+      if (!home) motion.door.step(useFraction(use, values), values, this.play.leadOf(id));
     } catch {
       t.problem = `${t.mark || use.name} can't move here: drawing it failed`;
       home = true;
@@ -303,7 +320,6 @@ export class WalkUse {
   step(dt: number): boolean {
     const moving = this.camera.position.distanceToSquared(this.previous) > 1e-7;
     this.previous.copy(this.camera.position);
-    if (this.hands.step(this.camera, dt, moving)) this.changed = true;
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.elapsed += dt;
     if (this.elapsed >= .09) {
@@ -314,22 +330,30 @@ export class WalkUse {
     }
     if (this.markers.step(this.camera.position, this.ready, this.target?.span ? this.readyAt : undefined)) this.changed = true;
     if (this.own) for (const id of this.own.step(dt, (at, mm) => this.near(at, mm) ?? false).moved) this.move(id, this.own.valuesOf(id));
+    for (const readout of this.readouts.values()) readout.step?.(dt);
+    // Last, so a hand is on what it holds where that is in this frame.
+    this.hands.keep(this.parts?.holding?.() ?? NOTHING, this.camera);
+    if (this.hands.step(this.camera, dt, moving)) this.changed = true;
     const { changed } = this;
     this.changed = false;
     return changed;
   }
 
   private readout(t: WalkTarget): WalkReadout | undefined {
-    const known = this.readouts.get(t.kind);
-    if (known) return known;
-    const made = walkMover(t.kind)?.readout?.(this.scene);
-    if (made) this.readouts.set(t.kind, made);
+    const mover = moverOf(t);
+    const known = mover && this.readouts.get(mover);
+    if (!mover || known) return known;
+    const made = mover.readout?.(this.scene);
+    if (made) this.readouts.set(mover, made);
     return made;
   }
 
   private showReadout(t: WalkTarget, readout: WalkReadout) {
     const use = useOf(t);
-    if (use) readout.show(this.camera, t.point, t.mark, this.play.valueOf(t.id, use));
+    if (!use) return;
+    if (readout.show(this.camera, t.point, t.mark, this.play.valueOf(t.id, use)) === true) this.changed = true;
+    const clear = readout.key?.();
+    if (clear) this.markers.clearOf(clear);
   }
 
   show(visible: boolean) {
@@ -348,7 +372,7 @@ export class WalkUse {
     this.readouts.clear();
     this.markers.dispose();
     this.hands.dispose();
-    this.report("");
+    this.report("", false);
   }
 }
 
@@ -360,10 +384,10 @@ export interface WalkTargetHost {
   solids(id: string): readonly Solid[] | undefined;
   shown(id: ElementId): boolean;
   /** Take the element's drawing over and have its mover draw it. */
-  open(id: ElementId, use: Usable, solids: readonly Solid[]): Motion | null;
+  open(id: ElementId, use: Usable, solids: readonly Solid[], mover: WalkMover): Motion | null;
 }
 
-/** Everything drawn that people can use. Hidden or unmodelled things get no controls. */
+/** Everything drawn that people can use. Hidden or unmodelled things get no controls. Call it with the model's add-ons in force. */
 export function walkTargets(ids: Iterable<string>, host: WalkTargetHost): WalkTarget[] {
   const result: WalkTarget[] = [];
   for (const each of ids) {
@@ -374,10 +398,9 @@ export function walkTargets(ids: Iterable<string>, host: WalkTargetHost): WalkTa
     // What it draws while it moves: one mover to an element, the first that is named.
     const use = uses.find(u => u.mover !== undefined);
     if (!use && !uses.some(u => u.trigger === "use")) continue;
-    const mover = use?.mover === undefined ? undefined : walkMover(use.mover);
-    const why = use ? moverProblem(use) : null;
-    const body = !why && mover?.body?.(solids, use?.how) || solids;
-    if (!why && mover?.body && body.length === 0) continue;
+    const { mover, why } = use ? moverFor(use) : { why: null };
+    const body = mover?.body?.(solids, use?.how) || solids;
+    if (mover?.body && body.length === 0) continue;
     const mark = host.markOf(each);
     const { at, span, standoffMm } = use?.aim ?? {};
     const box = new THREE.Box3();
@@ -390,15 +413,15 @@ export function walkTargets(ids: Iterable<string>, host: WalkTargetHost): WalkTa
     if (at) point.set(at.x / 1000, point.y, -at.y / 1000);
     let active = false;
     result.push({
-      id, kind: use?.mover ?? OWN_JOINTS, mark: mark || (use?.level ? use.name : ""), point, ...(use ? { use } : {}),
+      id, kind: use?.mover ?? OWN_JOINTS, mark: mark || (use?.level ? use.name : ""), point, ...(use ? { use } : {}), ...(mover ? { mover } : {}),
       standoff: standoffMm === undefined ? (box.max.x - box.min.x) / 2 + .05 : standoffMm / 1000,
       span: span && { along: new THREE.Vector3(span.along.x, 0, -span.along.y).normalize(), half: span.halfMm / 1000 },
       visible: () => active || host.shown(id),
       ...(why ? { problem: `${mark || use?.name || "This"} can't move here: ${why}` } : {}),
-      ...(use && mover?.owns && !why ? { owns: mover.owns(use.how, body) } : {}),
-      ...(use && mover?.start && !why ? {
+      ...(use && mover?.owns ? { owns: mover.owns(use.how, body) } : {}),
+      ...(use && mover?.start ? {
         open() {
-          const moving = host.open(id, use, solids);
+          const moving = host.open(id, use, solids, mover);
           if (!moving) return null;
           active = true;
           return { door: moving.door, restore() { active = false; moving.restore(); } };
