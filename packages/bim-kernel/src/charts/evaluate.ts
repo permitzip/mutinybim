@@ -4,7 +4,7 @@ import { displayProfileOf, unitSystemOf } from "../display-units";
 import { missingAddOnWords } from "../organization/setup";
 import { activePackSet, withDefaultModelStatePacks } from "../packs/scope";
 import type { ModelState, Vec2 } from "../types";
-import { categoryAxis, linearAxis, logAxis, timeAxis, type ChartAxisScale } from "./axis";
+import { categoryAxis, type ChartAxisScale, isCount, linearAxis, logAxis, timeAxis } from "./axis";
 import type { ChartChannel, ChartColumn, ChartFrame, ChartGridLine, ChartReads, ChartRows, ChartSource, ChartSourceResult, ChartSpace, ChartSpaceAxis, ChartStatus } from "./contract";
 import { CHART_MARKS, CHART_SIZE_MM, type ChartAggregate, type ChartAxisDefinition, type ChartDefinition, type ChartLayer, type ChartMark, type ChartReference, type ChartStyle } from "./definition";
 import { chartSource, chartSpace } from "./registry";
@@ -213,14 +213,14 @@ function axisSubject(name: string, columns: readonly ChartColumn[], def: ChartAx
 
 function axisUnit(name: string, kind: Kind, unit: string): UnitCode {
   if (!isUnitCode(unit)) refuse(`The ${name} axis is set to "${unit}", which isn't a unit this app knows`);
-  if (!unitAllowed(kind, unit)) refuse(`The ${name} axis is a ${KINDS[kind].label.toLowerCase()}, so it can't be shown in ${UNITS[unit].label.toLowerCase()}`);
+  if (!unitAllowed(kind, unit)) refuse(`The ${name} axis shows ${KINDS[kind].label.toLowerCase()}, so it can't be shown in ${UNITS[unit].label.toLowerCase()}`);
   return unit;
 }
 
 /** A number a person set, in SI. A step is a difference, so an offset unit (°F) leaves its offset out. */
 function setValue(name: string, kind: Kind, value: number, unit: string | undefined, difference = false): number {
   if (unit === undefined) {
-    if (kind !== "dimensionless" && kind !== "count") refuse(`The ${name} axis is a ${KINDS[kind].label.toLowerCase()}, so ${value} needs a unit`);
+    if (kind !== "dimensionless" && !isCount(kind)) refuse(`The ${name} axis shows ${KINDS[kind].label.toLowerCase()}, so ${value} needs a unit`);
     return value;
   }
   const code = axisUnit(name, kind, unit);

@@ -1985,7 +1985,7 @@ const PROFILE = [[0, 30], [3, 28], [6, 34], [9, 72], [12, 110], [15, 138], [18, 
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["view", "sheet", "viewport", "space"] },
+  reads: { levels: true, kinds: ["view", "sheet", "viewport", "space", "room"] },
   notes: { publicNote: "Added two charts: room area by level from the room schedule, and a typed cooling profile." },
   parameters: {},
   run(ctx) {

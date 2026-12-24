@@ -65,12 +65,13 @@ export interface NumberAxisOptions {
   readonly target: number;
 }
 
+/** People, seats, doors: a number of things, which reads the same in every unit system. */
+export const isCount = (kind: Kind): boolean => Object.entries(KINDS[kind].dimension).every(([base, power]) => (base === "C" ? power === 1 : !power));
+
 /** "Area (sq ft)". A count's name is already what it counts, and a name that ends in its unit needs it only once. */
 function withUnit(label: string, kind: Kind, unit: string): string {
-  const { dimension } = KINDS[kind];
-  const counts = Object.entries(dimension).every(([base, power]) => (base === "C" ? power === 1 : !power));
   const words = label.toLowerCase().split(/[\s()]+/).filter(Boolean);
-  return !unit || counts || words[words.length - 1] === unit.toLowerCase() ? label : `${label} (${unit})`;
+  return !unit || isCount(kind) || words[words.length - 1] === unit.toLowerCase() ? label : `${label} (${unit})`;
 }
 
 /** The size of a step given in SI, in the display unit. A step is a difference, so an offset unit (°F) must not add its offset. */
