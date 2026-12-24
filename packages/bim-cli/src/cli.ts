@@ -49,6 +49,10 @@ export interface MutinyIo {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Asks the person at the terminal (`mutiny agent --approve ask`); "unavailable" when there is no terminal. */
   ask?(question: string): Promise<"yes" | "no" | "unavailable">;
+  /** Loads a listed opt-in add-on for `mutiny doctor --probe-opt-in-addons`; absent: an ordinary import. */
+  importModule?(name: string): Promise<unknown>;
+  /** Whether the folder holding a file takes new files, asked without writing one; absent: `mutiny doctor` doesn't ask. */
+  folderAccess?(file: string): Promise<"permitted" | "denied" | "read_only" | "unknown">;
 }
 
 export const USAGE = `usage: mutiny <command> [options]   (add --json to any command for one JSON answer on stdout)
@@ -72,6 +76,7 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
 
   new <file> [--example <name>] [--force]       make a model file: one empty level, or what an example script builds
   info <file>                                   what the model holds: levels, sheets, element counts, open issues
+  doctor [<file>] [--probe-opt-in-addons]       why the CLI or a model file won't open; read only, changes nothing
   query <file> [--kind a,b] [--level <name>] [--ids a,b] [--limit n]
                                                 elements with the facts an agent plans an edit from
   federation prepare <plan.json> [--previous <milestone.json>]
