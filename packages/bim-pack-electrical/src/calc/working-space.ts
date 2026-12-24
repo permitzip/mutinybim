@@ -1,4 +1,4 @@
-import { DEFAULT_UNIT_SYSTEM, drawnFace, lengthText, type ClearanceFace, type ClearanceOverride, type ClearanceZone, type PartMount, type UnitSystem } from "@permitzip/bim-kernel";
+import { DEFAULT_UNIT_SYSTEM, lengthText, type ClearanceFace, type ClearanceOverride, type ClearanceZone, type UnitSystem } from "@permitzip/bim-kernel";
 import { NEC_DEDICATED_SPACE, necCite, type NecEdition, type Citation } from "@permitzip/bim-calc";
 
 /**
@@ -104,13 +104,9 @@ export function dedicatedSpaceZone(nec: NecEdition | null, opts: { readonly id?:
   };
 }
 
-/**
- * Keep instance authoring in the editor and MCP on the same policy as the type.
- * The space is over the equipment as it stands, so on a part with a `mount` it goes on the face that now looks up.
- */
-export function dedicatedSpaceInstance(zone: DedicatedSpaceZone, heights: Pick<ClearanceOverride, "structureMm" | "suspendedCeilingMm"> = {}, mount?: PartMount): ClearanceOverride {
-  const face = drawnFace(mount, "top");
-  const { name, purpose, depth, fromFloor, depthFromFace, excludes, toStructure, endsAtSuspendedCeiling, cite } = zone;
+/** Keep instance authoring in the editor and MCP on the same policy as the type. */
+export function dedicatedSpaceInstance(zone: DedicatedSpaceZone, heights: Pick<ClearanceOverride, "structureMm" | "suspendedCeilingMm"> = {}): ClearanceOverride {
+  const { name, purpose, face, depth, fromFloor, depthFromFace, excludes, toStructure, endsAtSuspendedCeiling, cite } = zone;
   return { name, purpose, face, depth, fromFloor, depthFromFace, excludes, toStructure, endsAtSuspendedCeiling, cite, ...heights };
 }
 

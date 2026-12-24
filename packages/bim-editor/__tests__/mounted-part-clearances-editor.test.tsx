@@ -4,8 +4,6 @@ import { partClearances, partDefinition, withUpgradePolicy, type ClearanceZone, 
 import { Model } from '../../bim-lint/__tests__/fixtures'
 import { DedicatedSpaceForm } from '../src/editor/electrical/DedicatedSpaceForm'
 import { PartSpaceProperties } from '../src/editor/PartSpaceProperties'
-import { CodeZonesList } from '../src/editor/spaces/CodeZonesList'
-import { zoneRows } from '../src/editor/spaces/space-rows'
 import { TooltipProvider } from '../src/ui/tooltip'
 
 const TOP: ClearanceZone = { id: 'wiring', name: 'Wiring space', purpose: 'service_access', face: 'top', depth: 304.8 }
@@ -34,7 +32,7 @@ it.each([['turned_over', 'bottom'], ['on_side', 'back']] as const)('%s: shows th
   fireEvent.change(screen.getByLabelText('Depth (ft)'), { target: { value: '2' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save for this part' }))
   // The override names the face as the type is drawn, so the zone stays on the side it was shown on.
-  expect(p.part().clearances?.wiring).toEqual({ depth: 609.6, offset: 0, face: 'top' })
+  expect(p.part().clearances?.wiring).toEqual({ depth: 609.6, face: 'top' })
   expect(p.zone()?.face).toBe(side)
 })
 
@@ -78,14 +76,61 @@ it.each([['turned_over', 0], ['on_side', 600]] as const)('%s: adding the dedicat
   expect(p.zone()).toMatchObject({ face: 'top', bottomMm: 0, topMm: 3000 + top + 1828.8, toStructure: true })
 })
 
-it('a dedicated space that turned with its part says where it is now', () => {
+it('a dedicated space keeps its side, its heights and its words on a part turned over', () => {
   const p = placed('turned_over', { ...TOP, id: 'over', purpose: 'dedicated_space', excludes: 'foreign_systems', toStructure: true, fromFloor: true, depthFromFace: true })
-  const { unmount } = render(dedicated(p))
-  expect(screen.getByTestId('dedicated-space')).toHaveTextContent('Check 1 ft below P-1')
-  expect(screen.queryByTestId('dedicated-space-structure')).toBeNull()
-  unmount()
-  withUpgradePolicy(() => true, () => p.m.ok({ type: 'accept_derived_zone', zoneId: 'z', hostId: 'p', rule: 'dedicated' } as Parameters<Model['ok']>[0]))
-  expect(zoneRows(p.m.head)[0]?.boundsLine).toContain('up to 1 ft below it')
-  render(<CodeZonesList model={p.m.head} levelId={p.part().levelId} editReason={null} send={() => false} />)
-  expect(screen.getByTestId('spaces-code-zone')).toHaveTextContent('1 ft below it')
+  const form = render(dedicated(p))
+  expect(screen.getByTestId('dedicated-space')).toHaveTextContent('Check the footprint of P-1 from the floor to 1 ft above the enclosure')
+  form.unmount()
+  render(properties(p))
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+  fireEvent.keyDown(screen.getByLabelText('Side'), { key: 'Enter' })
+  // The bottom is where the drawn top went; a dedicated zone stored there would be read as overhead.
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['front', 'back', 'left', 'right', 'top'])
+  fireEvent.keyDown(screen.getByRole('option', { name: 'top' }), { key: 'Enter' })
+  fireEvent.click(screen.getByRole('button', { name: 'Save for this part' }))
+  expect(p.part().clearances?.over?.face).toBe('top')
+  expect(p.zone()).toMatchObject({ face: 'top', bottomMm: 0, topMm: 3304.8 })
+})
+
+describe('a zone that slid clear of a wall', () => {
+  /** A wall 150 thick, its near face 20 past the housing on its left: the 900 wide zone slides from -450..450 to -580..320. */
+  const beside = () => {
+    const p = placed('on_side', { ...TOP, width: 900 })
+    const a = Math.PI / 6
+    const at = (x: number, y: number) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) })
+    withUpgradePolicy(() => true, () => p.m.ok({ type: 'create_element', elementId: 'w', kind: 'wall', levelId: 'lvl-1', placement: { kind: 'line', start: at(-3000, 395), end: at(3000, 395) }, size: { heightMm: 6000, thicknessMm: 150 } }))
+    const span = () => [p.zone()?.min[1], p.zone()?.max[1]].map((v) => Math.round(v ?? NaN))
+    return { p, span }
+  }
+  const change = (label: string, value: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save for this part' }))
+  }
+
+  it('stays there when only its depth is changed', () => {
+    const { p, span } = beside()
+    expect(span()).toEqual([-580, 320])
+    const view = render(properties(p))
+    change('Depth (ft)', '2')
+    expect(span()).toEqual([-580, 320])
+    expect(p.part().clearances?.wiring).toEqual({ depth: 609.6, face: 'top' })
+    // Opened again from what was saved.
+    view.unmount()
+    render(properties(p))
+    change('Depth (ft)', '1')
+    expect(span()).toEqual([-580, 320])
+  })
+
+  it('is centred once a slide of 0 is typed in', () => {
+    const { p, span } = beside()
+    const view = render(properties(p))
+    change('Slide (ft)', '0.5')
+    expect(p.part().clearances?.wiring?.offset).toBe(152.4)
+    view.unmount()
+    render(properties(p))
+    change('Slide (ft)', '0')
+    expect(p.part().clearances?.wiring?.offset).toBe(0)
+    expect(span()).toEqual([-450, 450])
+  })
 })

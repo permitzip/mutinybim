@@ -7,6 +7,7 @@
  * passed, and one in the empty space where the type was drawn was reported.
  */
 import { CLEARANCE_FACES, partClearances, PART_MOUNTS, withUpgradePolicy, type ClearanceZone, type PartInstance, type PartMount, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { dedicatedSpaceInstance, dedicatedSpaceZone } from "@permitzip/bim-pack-electrical";
 import { lintEdit } from "../src";
 import { clearanceReach } from "../src/clearance-reach";
 import { config, engineFor, FT, Model, rulesFired, SUPPLY } from "./fixtures";
@@ -103,27 +104,30 @@ describe("the reach index", () => {
   });
 });
 
-describe("a dedicated space", () => {
-  const SPACE: ClearanceZone = { id: "over", name: "Space above", purpose: "dedicated_space", face: "top", depth: 1000, fromFloor: true, depthFromFace: true, excludes: "foreign_systems", toStructure: true };
-  /** A slab whose underside is inside the space below the part: read as the structure above, it would cut off all of the space over it. */
-  const slab = (m: Model) => withUpgradePolicy(() => true, () => m.ok({
-    type: "create_element", elementId: "floor", kind: "slab", levelId: "lvl-1", size: { thicknessMm: 150 },
-    placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 12000, y: 0 }, { x: 12000, y: 12000 }, { x: 0, y: 12000 }] }, baseOffsetMm: BASE - 700,
-  }));
+it("a duct beside the housing is found in a side zone whose height now runs sideways, with a wall behind the housing or not", () => {
+  // The housing is x -80 to 0 and the zone x -1000 to 0. The wall, x -200 to -100, must not push the zone off the housing.
+  for (const wall of [false, true]) {
+    const m = placed("on_side", 0, { ...TOP, face: "left", height: 1000 });
+    if (wall) withUpgradePolicy(() => true, () => m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "lvl-1", placement: { kind: "line", start: { x: AT.x - 150, y: AT.y - 3000 }, end: { x: AT.x - 150, y: AT.y + 3000 } }, size: { heightMm: 6000, thicknessMm: 100 } }));
+    duct(m, "sa", 0, [-40, 345], [-40, 900], 0);
+    expect(found(m, "clearance-intrusion").filter((message) => /duct/i.test(message))).toHaveLength(1);
+  }
+});
 
-  it("turned over is the space below the part, and says so", () => {
-    const m = placed("turned_over", 30, SPACE);
-    slab(m);
-    duct(m, "sa", 30, [-300, 0], [300, 0], -400);
-    expect(found(m, "dedicated-space-intrusion")).toEqual([expect.stringMatching(/in the dedicated space below P-1 \(within /)]);
-    const above = placed("turned_over", 30, SPACE);
-    duct(above, "sa", 30, [-300, 0], [300, 0], 400);
-    expect(found(above, "dedicated-space-intrusion")).toEqual([]);
-  });
+describe.each(["type", "instance"] as const)("an electrical dedicated space set on the %s", (scope) => {
+  const zone = dedicatedSpaceZone(null);
+  const panel = (mount: PartMount | undefined) => {
+    const m = scope === "type" ? placed(mount, 30, zone) : placed(mount, 30);
+    if (scope === "instance") m.ok({ type: "set_part_clearances", id: "p-1", scope, overrides: { [zone.id]: dedicatedSpaceInstance(zone) } });
+    return m;
+  };
 
-  it("on its side is the space beside it", () => {
-    const m = placed("on_side", 30, SPACE);
-    duct(m, "sa", 30, [-600, -200], [-600, 200], 0);
-    expect(found(m, "dedicated-space-intrusion")).toEqual([expect.stringMatching(/in the dedicated space beside P-1/)]);
+  it.each([[undefined, 80], ["turned_over", 0], ["on_side", 600]] as const)("mount %s: a pipe or duct over the equipment is reported, up to 6 ft above it", (mount, top) => {
+    const hits = (z: number) => {
+      const m = panel(mount);
+      duct(m, "sa", 30, [-40, -400], [-40, 400], z);
+      return found(m, "dedicated-space-intrusion").length;
+    };
+    expect([top + 400, top + 1700, top + 2000].map(hits)).toEqual([1, 1, 0]);
   });
 });

@@ -260,7 +260,10 @@ function ClearanceList({
 
 function ZoneEditor({ part, zone, fromType, send, onDone }: { part: PartInstance; zone: ReturnType<typeof partClearances>[number] | null; fromType: boolean; send: (command: Command) => void; onDone: () => void }) {
   const [depthFt, setDepthFt] = useState(zone ? String(round(clearanceDepth(zone) / MM_PER_FT, 3)) : '')
-  const [offsetFt, setOffsetFt] = useState(String(round((part.clearances?.[zone?.id ?? '']?.offset ?? 0) / MM_PER_FT, 3)))
+  // Null until it is typed in: a saved slide of 0 turns off the automatic shift away from walls.
+  const [slideFt, setSlideFt] = useState<string | null>(null)
+  const savedOffset = part.clearances?.[zone?.id ?? '']?.offset
+  const offsetFt = slideFt ?? String(round((savedOffset ?? 0) / MM_PER_FT, 3))
   // The side as the part is placed; the override stores the face as the type is drawn.
   const [face, setFace] = useState<ClearanceFace>(zone?.face ?? 'front')
   if (!zone) return null
@@ -269,7 +272,9 @@ function ZoneEditor({ part, zone, fromType, send, onDone }: { part: PartInstance
     const d = Number(depthFt)
     const o = Number(offsetFt)
     if (!Number.isFinite(d) || d <= 0 || !Number.isFinite(o)) return
-    const override: ClearanceOverride = { ...(part.clearances?.[zone.id] ?? {}), depth: round(d * MM_PER_FT, 1), offset: round(o * MM_PER_FT, 1), face: drawnFace(part.mount, face) }
+    const stored = drawnFace(part.mount, face, zone.excludes)
+    if (!stored) return
+    const override: ClearanceOverride = { ...(part.clearances?.[zone.id] ?? {}), depth: round(d * MM_PER_FT, 1), ...(slideFt !== null ? { offset: round(o * MM_PER_FT, 1) } : {}), face: stored }
     send({ type: 'set_part_clearances', id: part.id, scope: 'instance', overrides: { [zone.id]: override } })
     onDone()
   }
@@ -282,7 +287,7 @@ function ZoneEditor({ part, zone, fromType, send, onDone }: { part: PartInstance
         </Field>
         <Field>
           <FieldLabel htmlFor="bm-zone-offset">Slide (ft)</FieldLabel>
-          <Input id="bm-zone-offset" inputMode="decimal" value={offsetFt} onChange={(e) => setOffsetFt(e.target.value)} />
+          <Input id="bm-zone-offset" inputMode="decimal" value={offsetFt} onChange={(e) => setSlideFt(e.target.value)} />
         </Field>
         <Field>
           <FieldLabel htmlFor="bm-zone-face">Side</FieldLabel>
@@ -292,7 +297,7 @@ function ZoneEditor({ part, zone, fromType, send, onDone }: { part: PartInstance
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                {CLEARANCE_FACES.map((f) => (
+                {CLEARANCE_FACES.filter((f) => drawnFace(part.mount, f, zone.excludes) !== null).map((f) => (
                   <SelectItem key={f} value={f}>
                     {f}
                   </SelectItem>

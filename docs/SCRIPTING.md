@@ -437,7 +437,9 @@ ctx.parts.define("cabinet", b.build());
 
 A zone names a face of the part as drawn. When a placed part is turned over or
 stood on its side (`mount`), its zones turn with it, so a zone off the top face
-is then below or beside the part. See the `turned-part-clearance` example.
+is then below or beside the part. See the `turned-part-clearance` example. A top
+zone that keeps out only foreign systems, such as electrical dedicated space,
+stays over the part whichever way up it is.
 
 Imported bodies store a content reference. A local OBJ, GLB or glTF supplies
 geometry for the current tab. Keep the original file for reopening on a

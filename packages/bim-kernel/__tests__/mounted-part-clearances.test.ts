@@ -7,7 +7,7 @@
  * the type was drawn, so plans drew the space over a housing that had moved out from under it.
  */
 import {
-  buildViewScene, CLEARANCE_FACES, clearanceDepth, clearanceWhere, derivedZonesOfHost, derivedZoneTop, drawnFace, isKind, localBounds, mountClearance, mountedGeometry, mountFace, partClearances, PART_MOUNTS,
+  buildViewScene, CLEARANCE_FACES, clearanceDepth, derivedZonesOfHost, derivedZoneTop, drawnFace, isKind, localBounds, mountClearance, mountedGeometry, mountFace, partClearances, PART_MOUNTS,
   resolveClearances, resolveGeometry, technicalRoomFitSchedule, type ClearanceFace, type ClearanceOverride, type ClearanceZone, type PartMount, type PartTypeDefinition, type Primitive, type Vec2,
 } from "../src";
 import { element, twoLevels, type Log } from "./a13a-fixtures";
@@ -97,7 +97,6 @@ describe("where a zone goes", () => {
     for (const face of CLEARANCE_FACES) {
       expect(mountFace(undefined, face)).toBe(face);
       expect(drawnFace(undefined, face)).toBe(face);
-      expect(clearanceWhere({ face }, undefined)).toBe("above");
     }
   });
 
@@ -123,26 +122,47 @@ describe("zones measured from the floor, and to what is above", () => {
     expect(zoneOf(housing({ ...WORKING, face: "left" }), "on_side")).toMatchObject({ face: "left", fromFloor: false, bottomMm: BASE - 600, topMm: BASE + 600 });
   });
 
-  it("a floor-to-above zone that now looks down is the space below the part, and no structure or ceiling cuts it", () => {
-    const m = placed(housing(OVERHEAD), "turned_over", 30, { over: { structureMm: 1500, suspendedCeilingMm: 1400 } });
-    const [region] = derivedZonesOfHost(m.head, partOf(m), "clearance:dedicated_space");
+  /** A zone off the top face that also runs down to the floor and stops at what is above, but keeps out anything: it belongs to the face. */
+  const COLUMN: ClearanceZone = { ...OVERHEAD, purpose: "service_access", excludes: "solid" };
+
+  it("a floor-to-above zone off a face that now looks down is the space below the part, and no structure or ceiling cuts it", () => {
+    const m = placed(housing(COLUMN), "turned_over", 30, { over: { structureMm: 1500, suspendedCeilingMm: 1400 } });
+    const [region] = derivedZonesOfHost(m.head, partOf(m), "clearance:service_access");
     if (!region?.clearance) throw new Error("no region");
     expect(region).toMatchObject({ bottomMm: BASE - 1080, topMm: BASE - 80 });
     // What the engineer said is over the part is still on the zone, for the form that edits it.
     expect(region.clearance).toMatchObject({ face: "bottom", fromFloor: false, toStructure: false, endsAtSuspendedCeiling: false, structureMm: 1500, suspendedCeilingMm: 1400 });
     expect(derivedZoneTop(region, { structureMm: 1500, suspendedCeilingMm: 1400 })).toEqual({ topMm: BASE - 80, endsAt: "depth", structureAssumed: false });
-    expect(clearanceWhere(region.clearance, "turned_over")).toBe("below");
-    expect(clearanceWhere(zoneOf(housing(OVERHEAD), "on_side"), "on_side")).toBe("beside");
   });
 
   it("the drawn face that now looks up keeps the floor and stops at the structure", () => {
-    for (const [mount, top] of [["turned_over", BASE], ["on_side", BASE + 600]] as const) {
-      const m = placed(housing({ ...OVERHEAD, face: drawnFace(mount, "top") }), mount, 30);
-      const [region] = derivedZonesOfHost(m.head, partOf(m), "clearance:dedicated_space");
+    for (const [mount, face, top] of [["turned_over", "bottom", BASE], ["on_side", "front", BASE + 600]] as const) {
+      const m = placed(housing({ ...COLUMN, face }), mount, 30);
+      const [region] = derivedZonesOfHost(m.head, partOf(m), "clearance:service_access");
       if (!region) throw new Error("no region");
       expect(region).toMatchObject({ bottomMm: 0, topMm: top + 1000 });
       expect(derivedZoneTop(region, { structureMm: top + 400, suspendedCeilingMm: null })).toMatchObject({ topMm: top + 400, endsAt: "structure" });
     }
+  });
+
+  it("a dedicated zone on top stays over the part as it stands, from the type or set on the part", () => {
+    for (const [mount, x0, x1, top] of [["turned_over", -600, 600, BASE], ["on_side", -80, 0, BASE + 600]] as const) {
+      const { id, ...whole } = OVERHEAD;
+      for (const m of [placed(housing(OVERHEAD), mount, 30), placed(housing(), mount, 30, { [id]: whole as ClearanceOverride })]) {
+        const [region] = derivedZonesOfHost(m.head, partOf(m), "clearance:dedicated_space");
+        if (!region?.clearance) throw new Error("no region");
+        // The footprint of the turned housing, from the floor to 1000 over its top.
+        expect(region).toMatchObject({ bottomMm: 0, topMm: top + 1000 });
+        expect(region.clearance).toMatchObject({ face: "top", fromFloor: true, toStructure: true, min: [x0, -300, top - BASE], max: [x1, 300, top - BASE + 1000] });
+        expect(derivedZoneTop(region, { structureMm: top + 400, suspendedCeilingMm: null })).toMatchObject({ topMm: top + 400, endsAt: "structure" });
+      }
+    }
+  });
+
+  it("a stored face puts a dedicated zone on every side but the one the drawn top turned to", () => {
+    expect(PART_MOUNTS.map((mount) => CLEARANCE_FACES.filter((side) => drawnFace(mount, side, "foreign_systems") === null))).toEqual(PART_MOUNTS.map((mount) => [mountFace(mount, "top")]));
+    for (const mount of PART_MOUNTS) expect(drawnFace(mount, "top", "foreign_systems")).toBe("top");
+    expect(CLEARANCE_FACES.map((side) => drawnFace(undefined, side, "foreign_systems"))).toEqual([...CLEARANCE_FACES]);
   });
 });
 
@@ -170,6 +190,21 @@ describe("a wall beside the part", () => {
     expect(withWall(housing(front), undefined)).toEqual([-580, 320]);
     expect(withWall(housing(front), "turned_over")).toEqual([-580, 320]);
     expect(withWall(housing(front), "on_side")).toEqual([-450, 450]);
+  });
+
+  it("a zone whose height now runs sideways slides only as far as it still covers the housing", () => {
+    // On its side the housing is x -80 to 0 and the 1000 high zone x -1000 to 0: all of its spare is on the far side.
+    const spanBeside = (wallX: number) => {
+      const m = placed(housing({ ...TOP, face: "left", height: 1000 }), "on_side");
+      m.ok({ type: "create_element", elementId: "wall", kind: "wall", levelId: "L1", placement: { kind: "line", start: world(wallX, -3000, 0), end: world(wallX, 3000, 0) }, size: { heightMm: 3500, thicknessMm: 100 } });
+      const [zone] = zonesOf(m);
+      if (!zone) throw new Error("no zone");
+      return [zone.min[0], zone.max[0]];
+    };
+    // A wall near the housing can't push the zone off it; one at the far end pushes it clear, past half the spare.
+    expect(spanBeside(-150)).toEqual([-1000, 0]);
+    expect(spanBeside(-950)).toEqual([-900, 100]);
+    expect(spanBeside(-510)).toEqual([-460, 540]);
   });
 });
 

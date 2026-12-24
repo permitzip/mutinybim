@@ -7,7 +7,7 @@ import { planGapsOf } from "./hosting/voids";
 import { viewFloorMm } from "./levels";
 import { footprintOverOpening, inSlabOpening, slabTop, type FootprintOverOpening } from "./placement/slab-top";
 import { localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type LocalBox, type PartTypeDefinition } from "./parts";
-import { mountClearance, placeClearance, resolveClearances, resolvePositionEnvelopes, type ClearanceFace, type PlacedClearance, type ResolvedClearance, type ResolvedEnvelope } from "./part-model/clearance";
+import { mountClearance, placeClearance, resolveClearances, resolvePositionEnvelopes, staysOverhead, type ClearanceFace, type PlacedClearance, type ResolvedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
 import { mountBox } from "./part-mount";
 import { pathLength, profileElevationAt } from "./placement/geometric-math";
@@ -812,6 +812,8 @@ export function partFloorMm(model: ModelState, part: PartInstance): number {
  * on a 500 mm wide unit) away from an adjacent perpendicular wall, clamped to
  * the box's own depth/width so the footprint still covers the equipment's full
  * width (per working-space width rules). Skipped whenever the engineer set a manual `offset`.
+ * Under a mount a zone's height can lie along the span, all of its spare on one
+ * side of the housing, so each way is limited by the spare on its own side.
  */
 function autoShiftClearanceForWalls(
   model: ModelState,
@@ -827,8 +829,11 @@ function autoShiftClearanceForWalls(
   const depthIdx: 0 | 1 = alongX ? 1 : 0;
   const equipSpan = box.max[spanIdx] - box.min[spanIdx];
   const zoneSpan = z.max[spanIdx] - z.min[spanIdx];
-  const maxShift = (zoneSpan - equipSpan) / 2;
-  if (maxShift <= 1) return z;
+  const spare = zoneSpan - equipSpan;
+  const onSide = (gap: number) => (part.mount ? Math.min(Math.max(gap, 0), spare) : spare / 2);
+  const maxRight = onSide(box.min[spanIdx] - z.min[spanIdx]);
+  const maxLeft = onSide(z.max[spanIdx] - box.max[spanIdx]);
+  if (Math.max(maxRight, maxLeft) <= 1) return z;
 
   const hostWallId = part.host?.kind === "wall_face" ? part.host.elementId : null;
   const rad = (-part.rotationDeg * Math.PI) / 180;
@@ -876,8 +881,8 @@ function autoShiftClearanceForWalls(
   }
 
   let shift = 0;
-  if (pushRight > 0 && pushLeft === 0) shift = Math.min(maxShift, pushRight);
-  else if (pushLeft > 0 && pushRight === 0) shift = -Math.min(maxShift, pushLeft);
+  if (pushRight > 0 && pushLeft === 0) shift = Math.min(maxRight, pushRight);
+  else if (pushLeft > 0 && pushRight === 0) shift = -Math.min(maxLeft, pushLeft);
   if (Math.abs(shift) <= 0.5) return z;
 
   const nextMin: [number, number, number] = [z.min[0], z.min[1], z.min[2]];
@@ -931,12 +936,17 @@ function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: L
  * any wall shift: its clearances, and the envelopes drawn for its current and
  * travel positions. `drawnBox` is the part's box as its type is drawn. The
  * zones and the clash check's reach index both start here, so the index can't
- * miss a zone that turned with its part. Swept space is apart (`sweptEnvelopes`).
+ * miss a zone that turned with its part. A dedicated zone on top is measured
+ * from the part as it stands instead of turning (`staysOverhead`). Swept space
+ * is apart (`sweptEnvelopes`).
  */
 export function mountedClearances(def: PartTypeDefinition, part: PartInstance, drawnBox: LocalBox): { readonly clearances: ResolvedClearance[]; readonly envelopes: ResolvedEnvelope[] } {
   const dim = (d: Dim) => resolveDim(def, part.values, d);
+  const from = (box: LocalBox) => resolveClearances(def.clearances, part.clearances, box, dim);
+  const drawn = from(drawnBox);
+  const overhead = part.mount && drawn.some(staysOverhead) ? new Map(from(mountBox(part.mount, drawnBox)).filter(staysOverhead).map((z) => [z.id, z])) : null;
   return {
-    clearances: resolveClearances(def.clearances, part.clearances, drawnBox, dim).map((z) => mountClearance(z, part.mount)),
+    clearances: drawn.map((z) => overhead?.get(z.id) ?? mountClearance(z, part.mount)),
     envelopes: resolvePositionEnvelopes(def.positions, part.positionId, drawnBox, dim, (name) => paramValue(def, part.values, name)).map((z) => mountClearance(z, part.mount)),
   };
 }

@@ -21,7 +21,8 @@ import { mountBox, type PartMount } from "../part-mount";
  * front/back, toward its front for left/right and top/bottom).
  *
  * All of that is the part as its type is drawn. A placed part turned over or
- * stood on its side (`mount`) takes its zones with it: `mountClearance`.
+ * stood on its side (`mount`) takes its zones with it: `mountClearance`. Only a
+ * dedicated zone on top stays over the part as it stands: `staysOverhead`.
  *
  * Most zones keep out anything solid. A dedicated zone (`excludes:
  * "foreign_systems"`) keeps out only systems foreign to the part's own
@@ -606,15 +607,26 @@ export function mountFace(mount: PartMount | undefined, drawn: ClearanceFace): C
   return mount ? MOUNTED_FACES[mount][drawn] : drawn;
 }
 
-/** Where a dedicated zone lies from its part, in words. One on a part as drawn always reads "above". */
-export function clearanceWhere(zone: Pick<ResolvedClearance, "face">, mount: PartMount | undefined): "above" | "below" | "beside" {
-  if (!mount || zone.face === "top") return "above";
-  return zone.face === "bottom" ? "below" : "beside";
+/**
+ * Whether a zone is the space over the equipment rather than off one of its
+ * faces: a dedicated zone on top runs from the floor or the
+ * enclosure up toward the structure, whichever way up the part stands. It
+ * keeps its face under a mount.
+ */
+export function staysOverhead(zone: Pick<ResolvedClearance, "face" | "excludes">): boolean {
+  return zone.excludes === "foreign_systems" && zone.face === "top";
 }
 
-/** The face of the type that looks to `side` on a placed part: what an override stores, since stored zones name the face as drawn. */
-export function drawnFace(mount: PartMount | undefined, side: ClearanceFace): ClearanceFace {
-  return CLEARANCE_FACES.find((face) => mountFace(mount, face) === side) ?? side;
+/**
+ * The face to store on a placed part for a zone on its `side`: stored zones
+ * name the face as drawn, but one that stays overhead is stored as on top.
+ * Null when no stored face puts it there: a dedicated zone can't take the side
+ * its part's drawn top turned to.
+ */
+export function drawnFace(mount: PartMount | undefined, side: ClearanceFace, excludes?: ClearanceExcludes): ClearanceFace | null {
+  if (staysOverhead({ face: side, excludes })) return side;
+  const face = CLEARANCE_FACES.find((f) => mountFace(mount, f) === side) ?? side;
+  return staysOverhead({ face, excludes }) ? null : face;
 }
 
 /**
