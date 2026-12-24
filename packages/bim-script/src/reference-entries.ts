@@ -6530,6 +6530,22 @@ function defineRecipes<const Name extends string>(rows: readonly (KitRecipe & { 
 
 const authoredRecipes = defineRecipes([
   {
+    name: "Make something people can play with",
+    task: "games and characters",
+    summary: "Turn what a person says while walking in the model (a character here, a trampoline there, a door that opens by itself) into one script. The building, what people can use, who walks around in it and the sheets that show it are edits of the same model, so they go in the same script and are kept or dropped together.",
+    steps: [
+      "Place it where they mean: a request from a meeting carries where they stand and the ids of what they look at. Read those ids and that level, and nothing else.",
+      "Something to use: PartBuilder.interaction on a part of your own, or use.set on a door or part already there. trigger \"use\" is a key press; a trampoline throws whoever steps on it. Joints (PartBuilder.mechanism) make it move.",
+      "A character: any part can be one. Give it a value that moves it and PartBuilder.avatar with a still and a walk motion. People wear it, and a role in a game can look like it. The built-in ones work without making any.",
+      "What everyone does: games.save with a role that has npc: true and does (patrol, follow, say, use, pick). Rules make parts react: when someone enters a place, set a part, make a sound, say something. No objectives are needed. It is data on a 3D view, so no script runs while people play.",
+      "Drawings: a plan and its sheet are views of the model and show the change by themselves. Add documents.planView, documents.sheet and documents.place only for something that isn't on a sheet yet.",
+      "Try it before they do: games.simulate plays it through and its log says what happened. Nobody is stopped by walls there, so give characters aisles that go through the doors.",
+    ],
+    uses: ["PartBuilder.interaction", "PartBuilder.mechanism", "PartBuilder.avatar", "use.set", "games.save", "games.simulate", "equipment.place", "documents.planView", "documents.sheet"],
+    topics: ["game", "play", "character", "npc", "avatar", "chase", "tag", "trampoline", "toy", "fun", "guard", "robot", "pet", "monster", "react", "gaming room", "meeting", "bring to life", "interactive"],
+    example: kitExampleSource("play-in-a-room"),
+  },
+  {
     name: "Verify a saved edit",
     task: "verification",
     summary: "Check what bim_apply_output saved using an independent read of the same model and revision.",
