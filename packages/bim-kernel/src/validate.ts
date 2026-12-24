@@ -154,10 +154,11 @@ function buildingIssues(el: BimElement, issues: ValidationIssue[], get: ElementL
         missing(issues, el, el.levelId, "is hosted on level");
         return;
       }
-      const first = type?.kind === "part_type" ? instanceValueIssues(type.definition, el.values)[0] : undefined;
-      if (first) issues.push({ code: "invalid_value", message: `${el.mark || type.definition.typeName}: ${first.message}`, elementIds: [el.id] });
+      const definition = type?.kind === "part_type" ? type.definition : undefined;
+      const name = el.mark || definition?.typeName || el.id;
+      const first = definition && instanceValueIssues(definition, el.values)[0];
+      if (first) issues.push({ code: "invalid_value", message: `${name}: ${first.message}`, elementIds: [el.id] });
       if (el.planned !== undefined) {
-        const name = el.mark || type.definition.typeName;
         if (el.planned.levelHint !== undefined && get(el.planned.levelHint)?.kind !== "level") missing(issues, el, el.planned.levelHint, "is planned for level");
         if (el.planned.spaceHint !== undefined && get(el.planned.spaceHint)?.kind !== "space") missing(issues, el, el.planned.spaceHint, "is planned for space");
         // A run end sits on a connector in the drawing; a part that isn't drawn has nowhere for it to sit.

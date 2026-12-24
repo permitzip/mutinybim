@@ -55,3 +55,15 @@ it("still catches bad visible records, repeated assignments and missing global l
   delete elements.branch;
   expect(validationIssues({ ...slice, elements }, 50, "visible-slice").issues.map(i => i.code)).toEqual(["disconnected", "disconnected"]);
 });
+
+it("checks placement on a planned import whose type is outside the loaded area", () => {
+  const slice = sliceModel(twoStoreys(), { areas: [{ level: "Level 1" }] });
+  const local = slice.elements.local;
+  if (local?.kind !== "part") throw new Error("missing local load");
+  const imported = { ...local, mark: "", provenance: { source: "import" }, typeId: asElementId("unloaded"), planned: {}, planeId: asElementId("plane") };
+  const partial = { ...slice, elements: { ...slice.elements, local: imported } };
+  expect(validationIssues(partial, 50, "visible-slice").issues).toEqual([
+    expect.objectContaining({ code: "unsupported_geometry", message: expect.stringContaining("local isn't placed") }),
+  ]);
+  expect(validateModel(partial)).toContainEqual(expect.objectContaining({ code: "element_not_found", elementIds: ["local"] }));
+});
