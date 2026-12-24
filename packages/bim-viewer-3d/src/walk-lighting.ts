@@ -14,6 +14,8 @@ export interface WalkLightingHost {
   relight(look: ViewAtmosphere | null): void;
   /** How far each group of lamps is lit. */
   lamps(levels: Float32Array): void;
+  /** Light the lamps of these elements as they are switched now. True when they have any. */
+  switched(ids: ReadonlySet<string>): boolean;
 }
 
 /** With steady light asked for, a play's changes come no closer together than this. */
@@ -21,7 +23,7 @@ const STEADY_GAP_S = 1;
 
 /**
  * Everything that changes the light during a walk: a play's look, flickering
- * lamps and the light a person carries. All of it goes through one `LightBeat`,
+ * lamps, lamps switched on and off, and the light a person carries. All of it goes through one `LightBeat`,
  * so together they can't flash more often than it allows. A frame costs the
  * same however large the model is.
  */
@@ -34,6 +36,7 @@ export class WalkLighting {
   /** Asked for and not shown yet. */
   private wantsLook: { readonly look: ViewAtmosphere | null } | null = null;
   private wantsLight: boolean | null = null;
+  private wantsSwitched = new Set<string>();
   private sinceLook = Infinity;
   private gentle = false;
   private readonly lessMotion = typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -59,6 +62,7 @@ export class WalkLighting {
 
   /** The walk is over: the view is lit its own way again. */
   stop(): void {
+    this.wantsSwitched.clear();
     if (!this.on) return;
     this.on = false;
     if (typeof window !== "undefined") window.removeEventListener("keydown", this.key);
@@ -73,6 +77,11 @@ export class WalkLighting {
   /** What a play asks for, over the view's own atmosphere. Shown on the next beat; the last one asked for wins. */
   setLook(look: ViewAtmosphere | null): void {
     if (this.on) this.wantsLook = { look };
+  }
+
+  /** These elements were switched, or lost or got back what they work from. Their lamps show it on the next beat, as they are then. */
+  switch(ids: ReadonlySet<string>): void {
+    for (const id of ids) this.wantsSwitched.add(id);
   }
 
   /** Hold lamps steady and let changes come no faster than one a second, as someone who asks for less motion gets anyway. */
@@ -110,8 +119,10 @@ export class WalkLighting {
   step(dt: number): boolean {
     if (!this.on) return false;
     this.sinceLook += dt;
-    const look = this.wantsLook && (!this.steady || this.sinceLook >= STEADY_GAP_S) ? this.wantsLook : null;
-    const { change, moved } = this.beat.step(dt, this.steady ? 0 : this.host.mood().flicker, look !== null || this.wantsLight !== null);
+    const may = !this.steady || this.sinceLook >= STEADY_GAP_S;
+    const look = may ? this.wantsLook : null;
+    const switched = may && this.wantsSwitched.size > 0;
+    const { change, moved } = this.beat.step(dt, this.steady ? 0 : this.host.mood().flicker, look !== null || switched || this.wantsLight !== null);
     if (moved) this.host.lamps(this.beat.levels);
     if (!change) return moved;
     if (look) {
@@ -119,6 +130,11 @@ export class WalkLighting {
       this.sinceLook = 0;
       this.host.relight(look.look);
       this.flashlight.allow(this.host.mood().flashlight);
+    }
+    if (switched) {
+      const ids = this.wantsSwitched;
+      this.wantsSwitched = new Set();
+      if (this.host.switched(ids)) this.sinceLook = 0;
     }
     if (this.wantsLight !== null) {
       this.flashlight.switch(this.wantsLight);

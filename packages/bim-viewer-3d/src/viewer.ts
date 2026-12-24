@@ -497,7 +497,7 @@ export class ModelViewer3D {
   private readonly walkEffects = new WalkEffects({
     changed: (ids) => {
       this.walkPlay.linksChanged();
-      this.lightWalk(ids);
+      this.walkLighting.switch(ids);
     },
     linked: (ids) => this.relinkWalk(ids),
     near: () => [...this.gameRun?.names() ?? [], ...this.roundWalker()],
@@ -577,6 +577,7 @@ export class ModelViewer3D {
   private readonly walkLighting = new WalkLighting(this.scene, {
     mood: () => this.litBy(),
     lamps: (levels) => this.lightingController?.setLampLevels(levels),
+    switched: (ids) => this.lightWalk(ids),
     relight: (look) => {
       const before = this.litBy();
       this.walkLook = look;
@@ -3983,10 +3984,11 @@ export class ModelViewer3D {
   }
 
   /** Light the lights as the walk has switched them, or as the model has them with no `ids`. */
-  private lightWalk(ids: ReadonlySet<string> | null): void {
-    if (!this.lightingController?.setEmitterStates(ids && ((id) => this.walkEffects.light(id)), ids, this.mode === "3d", this.renderQuality)) return;
+  private lightWalk(ids: ReadonlySet<string> | null): boolean {
+    if (!this.lightingController?.setEmitterStates(ids && ((id) => this.walkEffects.light(id)), ids, this.mode === "3d", this.renderQuality)) return false;
     this.invalidateShadows();
     this.renderDirty = true;
+    return true;
   }
 
   /** Hear what people use while walking: what it was, the state it is in now, and why. Returns an unsubscribe. */
