@@ -414,9 +414,12 @@ export function recordFeature(kind: string, version: number): string {
   return `schema:${kind}@${version}`;
 }
 
+/** Most features a peer may list. A server refuses a longer hello, so raise this and update every model server before any client lists more. */
+export const MAX_PROTOCOL_FEATURES = 1000;
+
 export const protocolSchema = z.object({
   version: z.number().int().min(1).max(1000),
-  features: z.array(z.string().min(1).max(100)).max(200),
+  features: z.array(z.string().min(1).max(100)).max(MAX_PROTOCOL_FEATURES),
 });
 export type Protocol = z.infer<typeof protocolSchema>;
 
