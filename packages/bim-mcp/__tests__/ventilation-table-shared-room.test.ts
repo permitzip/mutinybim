@@ -7,8 +7,9 @@
  */
 import { resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { asElementId, elementsOfKind, registeredVentilationReader, zonesServedBy, type BimElement, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
+import { asElementId, elementsOfKind, fieldProviderRegistry, registeredVentilationReader, zonesServedBy, type BimElement, type ModelState, type PartInstance, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { evaluateMultiZoneSystemFromModel, renderVentilationTable } from "@permitzip/bim-pack-mechanical";
 import { KIT_EXAMPLE_SOURCES, RUNNER_CONTRACT } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
@@ -81,5 +82,61 @@ describe("a room two ducted units supply", () => {
   it("a diffuser both units blow through is neither one's, so no share is made up", () => {
     const after = read(withSecondUnit(550, true));
     expect(after.zone?.systemNote).toMatch(/Its whole need is counted for RTU-G1/);
+  });
+
+  describe("an open schedule of zones", () => {
+    const COLUMNS = ["ventilation.basis", "ventilation.unit_oa_cfm"] as const;
+    const ZONES: ScheduleDefinitionV2 = {
+      name: "Zones", source: { kind: "classes", classes: ["gen.zone"], includeSubclasses: true },
+      columns: COLUMNS.map((path) => ({ kind: "field", id: path, path })), filters: [], sort: [], groups: [], grandTotals: false, itemize: true,
+      presentation: { kind: "list" }, display: { textSizeMm: 2.4, emptyText: "NONE" },
+    };
+    /** The schedule stays open while the model changes, as it does on screen. Only the ids named are said to have changed. */
+    const openZones = (first: ModelState) =>
+      withModelStatePacks(first, () => {
+        const session = openSchedule(first, ZONES, { viewId: "zones", revision: 1, registry: fieldProviderRegistry() });
+        let revision = 1;
+        const shown = (from: typeof session) => {
+          const rows = from.rows();
+          const row = rows.elementIds.indexOf("t-zone");
+          return COLUMNS.map((id) => rows.values.get(id)?.values[row]);
+        };
+        return {
+          shown: () => shown(session),
+          apply: (next: ModelState, change: { readonly changedIds: readonly string[]; readonly removedIds?: readonly string[] }) =>
+            withModelStatePacks(next, () => {
+              session.apply({ model: next, revision: ++revision, ...change });
+              // What a schedule opened afresh says.
+              expect(shown(session)).toEqual(shown(openSchedule(next, ZONES, { viewId: "fresh", revision, registry: fieldProviderRegistry() })));
+              return shown(session);
+            }),
+        };
+      });
+
+    it("follows a supply link that is added and then removed", () => {
+      const linked = withSecondUnit(550);
+      const { "t-link": _link, ...rest } = linked.elements;
+      const unlinked: ModelState = { ...linked, elements: rest };
+      const zones = openZones(unlinked);
+      const [alone] = zones.shown();
+      expect(alone).not.toMatch(/shared with/);
+      // Only the link is new: neither unit, diffuser, room nor zone is touched.
+      expect(zones.apply(linked, { changedIds: ["t-link"] })[0]).toMatch(/is shared with RTU-G2\. RTU-G1 brings 75% of the supply air there/);
+      expect(zones.apply(unlinked, { changedIds: [], removedIds: ["t-link"] })[0]).toBe(alone);
+    });
+
+    it("follows an older equipment record that serves the zone", () => {
+      const [unitId, zoneId] = [asElementId("t-ahu"), asElementId("t-zone")];
+      const servedAt = (outdoor: number): ModelState => {
+        const zone = model.elements[zoneId];
+        if (zone?.kind !== "zone") throw new Error("no zone");
+        const ahu: BimElement = { id: unitId, kind: "equipment", version: 1, authoredRev: {}, systemClass: "supply", mark: "AHU-9", typeName: "Air handler", position: { x: 0, y: 0 }, size: { x: 2000, y: 1000 }, portOffset: { x: 1000, y: 0 }, totalCfm: 2000, values: { outdoor_cfm: outdoor } };
+        return { ...model, elements: { ...model.elements, [unitId]: ahu, [zoneId]: { ...zone, servedBy: unitId } } };
+      };
+      const zones = openZones(servedAt(400));
+      const before = zones.shown()[1];
+      const after = zones.apply(servedAt(800), { changedIds: [unitId] })[1];
+      expect(Number(after)).toBeCloseTo(2 * Number(before), 9);
+    });
   });
 });

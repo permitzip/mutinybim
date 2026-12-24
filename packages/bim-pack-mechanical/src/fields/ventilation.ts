@@ -91,7 +91,8 @@ export function zoneVentilationBasis(r: ZoneVentilation): string {
 }
 
 const DEPS: DependencySignature = { elementKinds: ["space", "room", "zone"] };
-const ZONE_DEPS: DependencySignature = { elementKinds: ["space", "room", "zone", "part", "part_type", "run_segment", "run_fitting", "mep_system"] };
+/** A zone's unit is a part or an older `equipment` record, and the air it brings a room is read along its ducts and supply links. */
+const ZONE_DEPS: DependencySignature = { elementKinds: ["space", "room", "zone", "part", "part_type", "equipment", "run_segment", "run_fitting", "mep_system", "service_link"] };
 
 const flow = (path: string, label: string, classes: readonly string[], read: FieldReader, reason: string, deps: DependencySignature): ProviderField => ({
   path,
