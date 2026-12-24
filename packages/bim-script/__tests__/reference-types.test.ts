@@ -2,7 +2,7 @@
  * An answer that names a shared type carries that type's fields, so an agent
  * with only the reference can fill them in.
  */
-import { discoveryTopic, hitTypes, KIT_ENTRIES, kitDeclarations, kitTypes, SEARCH_TYPES_LIMIT, searchHits, TOPIC_TYPES_LIMIT } from "../src/index";
+import { discoveryTopic, hitTypes, KIT_ENTRIES, kitDeclarations, kitTopic, kitTypes, SEARCH_TYPES_LIMIT, searchHits, TOPIC_TYPES_LIMIT } from "../src/index";
 
 const declarations = kitDeclarations();
 /** Room for the line that says how to ask for the rest. */
@@ -47,6 +47,16 @@ it("goes one level deep, and deeper only when a type is asked for", () => {
   expect(spec).toMatchObject({ kind: "type", name: "PartAvatarSpec", types: { Length: expect.stringContaining("Measure") } });
   // Itself once, not again among what it names.
   expect(spec && "types" in spec && spec.types).not.toHaveProperty("PartAvatarSpec");
+});
+
+it("resolves canonical type links without taking over lowercase topic tags", () => {
+  for (const name of ["Length", "Measure", "Painting", "CameraPath"]) {
+    expect(discoveryTopic(name)).toMatchObject({ kind: "type", name });
+  }
+  const tag = kitTopic("length");
+  expect(tag).not.toBeNull();
+  expect(discoveryTopic("length")).toMatchObject({ kind: tag?.kind, name: tag?.name });
+  expect(discoveryTopic("partavatarspec")).toMatchObject({ kind: "type", name: "PartAvatarSpec" });
 });
 
 it("brings what a type extends with it, since those fields are its own", () => {

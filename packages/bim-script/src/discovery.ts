@@ -1,5 +1,5 @@
 import type { CarriedTypes } from "./kit-types";
-import { kitTypes, referenceTopic, scriptAddOnReadTopic, searchReference, type ReferenceHit } from "./reference";
+import { commandNamed, kitTypes, referenceTopic, scriptAddOnReadTopic, searchReference, type ReferenceHit } from "./reference";
 
 export const DISCOVERY_LIMIT = 6000;
 export const KEPT_SCRIPT_HOURS = 36;
@@ -80,10 +80,17 @@ export function hitTypes(hits: readonly object[]): CarriedTypes {
 export function discoveryTopic(name: string) {
   const key = name.trim().toLowerCase();
   const topic = kitTopic(key);
-  const kit = topic?.kind === "function" ? { ...topic, ...kitTypes().carried([topic.signature], TOPIC_TYPES_LIMIT) } : topic;
   const read = scriptAddOnReadTopic(key);
+  // Follow a type link such as "Length" even when "length" is a topic tag.
+  // Exact kit names, recipe tasks, reads and commands keep their meaning.
+  const exact = topic?.name.toLowerCase() === key || (topic?.kind === "recipe" && topic.task.toLowerCase() === key);
+  if (!exact && !read) {
+    const type = kitTypes().topic(key, TOPIC_TYPES_LIMIT);
+    if (type && (!topic || type.name === name.trim())) return commandNamed(key) === null ? type : null;
+  }
+  const kit = topic?.kind === "function" ? { ...topic, ...kitTypes().carried([topic.signature], TOPIC_TYPES_LIMIT) } : topic;
   if (kit && read) return { ...kit, addon_read: read, note: `The ${read.addOn} add-on also has a read named "${read.name}". This topic is the kit's ${kit.name}; call the read with ${read.signature}.` };
-  return kit ?? read ?? kitTypes().topic(key, TOPIC_TYPES_LIMIT);
+  return kit ?? read ?? null;
 }
 
 // Extract the call itself, including multiline arguments and nested calls.
