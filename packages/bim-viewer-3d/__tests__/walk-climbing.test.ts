@@ -1,7 +1,7 @@
 /** @mutinybim-bare-kernel Local viewer input and collision geometry. */
 import * as THREE from "three";
 import { GameWalkController } from "../src/game-walk";
-import type { Climbable } from "../src/walk-climb";
+import { placeOf, type Climbable } from "../src/walk-climb";
 import type { Held } from "../src/walk-grip";
 import { handGrip } from "../src/walk-hold";
 import { ClimbingHands } from "../src/walk-climbing";
@@ -181,6 +181,81 @@ test.each([[0.34, false], [0.46, true]])("a wall %s m to the side of someone, an
   }
 });
 
+/** Someone hanging still partway up, and the ladder as an edit leaves it. */
+function edited(change: (rung: THREE.Mesh, i: number) => void) {
+  const rungs = ladder();
+  const things = [...rungs];
+  const rig = climbing(things);
+  const looks = jest.spyOn(rig.walk, "handhold");
+  key("keydown", "KeyW");
+  rig.run(1);
+  key("keyup", "KeyW");
+  rig.run(0.3);
+  const before = rig.hands.holding(rig.walk);
+  looks.mockClear();
+  rig.walk.modelChanging();
+  things.splice(0, things.length, ...ladder().map((rung, i) => (change(rung, i), rung)));
+  rig.run(1);
+  return { ...rig, before, after: rig.hands.holding(rig.walk), looks: looks.mock.calls.length };
+}
+
+test("after an edit, a hand looks once and stays on a rung that is still there", () => {
+  const { walk, before, after, looks } = edited(() => undefined);
+  try {
+    expect(before?.every(Boolean)).toBe(true);
+    expect(after).toBe(before);
+    expect(looks).toBe(2);
+  } finally { walk.stop(); }
+});
+
+test.each([["raised", 0, 0.12], ["moved aside", 0.15, 0]])("hands go to the rungs of a ladder %s while they hang on it", (_, dx, dy) => {
+  const { walk, after } = edited((rung) => { rung.position.x += dx; rung.position.y += dy; });
+  try {
+    expect(walk.isClimbing()).toBe(true);
+    for (const hold of after ?? []) {
+      const { x, y } = hold?.grip.at ?? { x: NaN, y: NaN };
+      const nth = (y - dy) / PITCH;
+      expect(Math.abs(nth - Math.round(nth)) * PITCH).toBeLessThan(0.014);
+      expect(Math.abs(x - dx)).toBeLessThan(0.22);
+    }
+    const [left = NaN, right = NaN] = heights(after ?? undefined);
+    expect(Math.abs(left - right)).toBeGreaterThan(0.2);
+  } finally { walk.stop(); }
+});
+
+test.each([-0.5, 0.4])("someone pulling up onto a deck that moves at %s m/s goes with it, hands and feet", (speed) => {
+  const deck = block(1.4, 0.15, 1.4, 0, 2.45, -1.55);
+  const { walk, hands } = climbing([...ladder().slice(0, 8), deck]);
+  const top = () => deck.position.y + 0.075;
+  const foot = () => walk.pose()?.y ?? NaN;
+  try {
+    key("keydown", "KeyW");
+    let steps = 0, up = 0;
+    for (let i = 0; i < 600 && !(up && !walk.isClimbing()); i++) {
+      if (walk.pullingUp()) {
+        deck.position.y += speed / 60;
+        deck.updateMatrixWorld(true);
+        walk.setMovers([deck]);
+        up++;
+      }
+      walk.step(1 / 60);
+      const held = hands.holding(walk);
+      if (!walk.pullingUp()) continue;
+      for (const hold of held ?? []) {
+        if (!hold) continue;
+        steps++;
+        expect(Math.abs(placeOf(hold).y - top())).toBeLessThan(0.01);
+      }
+    }
+    expect(steps).toBeGreaterThan(20);
+    expect(walk.isClimbing()).toBe(false);
+    expect(Math.abs(foot() - top())).toBeLessThan(0.02);
+  } finally {
+    key("keyup", "KeyW");
+    walk.stop();
+  }
+});
+
 test("both hands go on a ledge while the body comes up over it", () => {
   const { walk, run } = climbing([block(4, 1.2, 3, 0, 0, -2.6)]);
   try {
@@ -192,10 +267,11 @@ test("both hands go on a ledge while the body comes up over it", () => {
     key("keyup", "KeyW");
     for (const hand of held ?? []) {
       expect(hand?.grip).toMatchObject({ kind: "push" });
-      expect(hand?.grip.at.y).toBeCloseTo(1.2);
       expect(hand?.grip.out.y).toBeCloseTo(1);
       // On it, just past its edge.
-      expect(hand?.grip.at.z).toBeCloseTo(-1.165, 2);
+      const { y, z } = hand ? placeOf(hand) : { y: NaN, z: NaN };
+      expect(y).toBeCloseTo(1.2);
+      expect(z).toBeCloseTo(-1.165, 2);
     }
     expect(held).toHaveLength(2);
   } finally { walk.stop(); }

@@ -1,0 +1,165 @@
+/** @jest-environment node */
+import * as THREE from "three";
+import { presenceSchema, type WalkClimb } from "@permitzip/bim-sync";
+import { GameWalkController } from "../src/game-walk";
+import type { HandHold, Held } from "../src/walk-grip";
+import { WalkTogether, type SharedDriving, type WalkPose } from "../src/walk-together";
+
+/** Someone else holding on, to a ladder or to a wheel: what they send, and where their hands and feet are drawn. */
+
+const camera = new THREE.PerspectiveCamera();
+const still = new GameWalkController();
+const RUNG_M = 0.3;
+const AHEAD_M = 0.42;
+const spot = (x: number, y: number) => ({ x, y, z: -AHEAD_M });
+const base: WalkPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, eyeHeight: 1.65 };
+const person = (pose: Partial<WalkPose>) => ({ id: "avery", name: "Avery", pose: { ...base, ...pose } });
+const middle = (body: THREE.Object3D, name: string) => new THREE.Box3().setFromObject(body.getObjectByName(name)!).getCenter(new THREE.Vector3());
+
+function watcher(driving?: SharedDriving) {
+  const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, undefined, undefined, undefined, undefined, driving);
+  let now = 0;
+  const run = (seconds: number, each?: () => void) => {
+    for (let t = 0; t < seconds - 1e-6; t += 1 / 60) {
+      now += 1000 / 60;
+      share.step(still, camera, 1 / 60, now);
+      share.group.updateMatrixWorld(true);
+      each?.();
+    }
+  };
+  const say = (pose: Partial<WalkPose>) => share.receive("peer", person(pose), now);
+  say({});
+  const [body] = share.group.children;
+  if (!body) throw new Error("Nobody is drawn");
+  return { say, run, body };
+}
+
+it("puts both hands of someone climbing on what they hold, and leaves them there as the body goes up", () => {
+  const { say, run, body } = watcher();
+  const left = spot(-0.13, 1.8), right = spot(0.13, 1.5);
+  say({ climb: { hands: [left, right] } });
+  run(0.5);
+  for (const [name, at] of [["Left glove", left], ["Right glove", right]] as const) expect(middle(body, name).distanceTo(new THREE.Vector3(at.x, at.y, at.z))).toBeLessThan(0.05);
+  for (let y = 0.02; y <= 0.2; y += 0.02) {
+    say({ y });
+    run(1 / 12, () => {
+      expect(middle(body, "Left glove").distanceTo(new THREE.Vector3(left.x, left.y, left.z))).toBeLessThan(0.05);
+      expect(middle(body, "Right glove").distanceTo(new THREE.Vector3(right.x, right.y, right.z))).toBeLessThan(0.05);
+    });
+  }
+});
+
+it("goes hand over hand up a ladder with the feet on its rungs, and no limb comes off its joint", () => {
+  const { say, run, body } = watcher();
+  let hands: WalkClimb["hands"] = [spot(-0.13, 1.8), spot(0.13, 1.5)];
+  say({ climb: { hands } });
+  run(0.4);
+  let holding = 0;
+  const heights = new Set<string>();
+  for (let n = 1; n <= 24; n++) {
+    const y = n * 0.075;
+    if (n % 4 === 0) {
+      hands = n % 8 ? [hands[0], spot(0.13, (hands[0]?.y ?? 0) + RUNG_M)] : [spot(-0.13, (hands[1]?.y ?? 0) + RUNG_M), hands[1]];
+      say({ y, climb: { hands } });
+    } else say({ y });
+    run(1 / 8);
+    for (const [i, name] of ["Left glove", "Right glove"].entries()) {
+      const hold = hands[i]!;
+      const off = middle(body, name).distanceTo(new THREE.Vector3(hold.x, hold.y, hold.z));
+      if (off < 0.05) holding++;
+      expect(off).toBeLessThan(0.25);
+    }
+    for (const name of ["Left boot", "Right boot"]) {
+      const box = new THREE.Box3().setFromObject(body.getObjectByName(name)!);
+      expect(box.min.y - body.position.y).toBeGreaterThan(-0.12);
+      heights.add(((((box.min.y % RUNG_M) + RUNG_M) % RUNG_M) / RUNG_M).toFixed(1));
+    }
+  }
+  // Most of the time each hand is on its rung: the rest it is on its way.
+  expect(holding).toBeGreaterThan(36);
+});
+
+it("stands with free arms again once they are off, or after going quiet about it", () => {
+  const free = watcher();
+  free.run(1);
+  const at = middle(free.body, "Left glove");
+  for (const end of [(w: ReturnType<typeof watcher>) => { w.say({ climb: null }); w.run(1); }, (w: ReturnType<typeof watcher>) => { w.run(1.5); w.say({}); w.run(2); w.say({}); w.run(1); }]) {
+    const w = watcher();
+    w.say({ climb: { hands: [spot(-0.13, 1.8), null] } });
+    w.run(0.5);
+    expect(middle(w.body, "Left glove").distanceTo(at)).toBeGreaterThan(0.5);
+    end(w);
+    expect(middle(w.body, "Left glove").distanceTo(at)).toBeLessThan(0.03);
+  }
+});
+
+it("keeps a driver's hands on the wheel as it turns and rolls on, and gives them back when they get off", () => {
+  const wheel = new THREE.Object3D();
+  const grip = (x: number): HandHold => ({ grip: { kind: "bar", at: new THREE.Vector3(x, 0, 0), out: new THREE.Vector3(0, 0, 1), along: new THREE.Vector3(0, 1, 0), radius: 0.015 }, frame: wheel, seconds: Infinity });
+  const hands: Held = [grip(-0.17), grip(0.17)];
+  const eyes = new THREE.Vector3(0, 1.75, 0);
+  let aboard = false;
+  const { say, run, body } = watcher({ said: () => undefined, left: () => {}, seatOf: () => (aboard ? { eyes, topM: 2.1, standing: false, hands } : null) });
+  run(1);
+  const at = middle(body, "Left glove");
+  aboard = true;
+  const place = (z: number, turned: number) => {
+    eyes.z = z;
+    wheel.position.set(0, 1.2, z - 0.42);
+    wheel.rotation.set(-0.5, 0, turned, "XYZ");
+  };
+  place(0, 0);
+  run(1);
+  // As they drive off at 5 m/s, to one lock and then the other.
+  let z = 0, seconds = 0;
+  run(2, () => {
+    for (const [name, x] of [["Left glove", -0.17], ["Right glove", 0.17]] as const) expect(middle(body, name).distanceTo(wheel.localToWorld(new THREE.Vector3(x, 0, 0)))).toBeLessThan(0.05);
+    seconds += 1 / 60;
+    place(z -= 5 / 60, 1.2 * Math.sin(seconds * Math.PI));
+  });
+  aboard = false;
+  say({});
+  run(2);
+  expect(middle(body, "Left glove").distanceTo(at)).toBeLessThan(0.03);
+});
+
+it("sends a climber's holds as a hand moves on and once a second, never with every pose", () => {
+  const walk = new GameWalkController();
+  const eyes = new THREE.PerspectiveCamera();
+  eyes.position.set(0, 1.65, 0);
+  walk.start(eyes, null, () => []);
+  const hold = (x: number, y: number): HandHold => {
+    const frame = new THREE.Object3D();
+    frame.position.set(x, y, -AHEAD_M);
+    return { grip: { kind: "bar", at: new THREE.Vector3(), out: new THREE.Vector3(0, 0, 1), along: new THREE.Vector3(1, 0, 0), radius: 0.012 }, frame, seconds: Infinity };
+  };
+  let held: Held | null = null;
+  const sent: WalkPose[] = [];
+  const share = new WalkTogether(new THREE.Scene(), (p) => { if (p) sent.push(p); }, jest.fn(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => held);
+  let now = 0;
+  const run = (ms: number) => { for (const end = now + ms; now < end; now += 16) { eyes.position.x += 0.004; share.step(walk, camera, 0.016, now); } };
+  run(500);
+  expect(sent.some((p) => p.climb !== undefined)).toBe(false);
+  held = [hold(-0.13, 1.8), null];
+  run(900);
+  expect(sent.filter((p) => p.climb !== undefined).map((p) => p.climb)).toEqual([{ hands: [spot(-0.13, 1.8), null] }]);
+  held = [held[0], hold(0.13, 2.1)];
+  run(400);
+  expect(sent.at(-1)?.climb).toBeUndefined();
+  expect(sent.filter((p) => p.climb)).toHaveLength(2);
+  run(2000);
+  expect(sent.filter((p) => p.climb).length).toBeLessThanOrEqual(4);
+  expect(sent.length).toBeGreaterThan(30);
+  held = null;
+  run(1500);
+  expect(sent.filter((p) => p.climb === null)).toHaveLength(1);
+  walk.stop();
+});
+
+it("reads holds from the wire, and drops ones it can't read without losing the pose", () => {
+  const read = (climb: unknown) => presenceSchema.parse({ actor: { id: "a", kind: "human", name: "Avery" }, activity: { kind: "idle", walk: { ...base, climb } } }).activity;
+  const hands = [spot(0, 1), null];
+  expect(read({ hands })).toMatchObject({ walk: { climb: { hands } } });
+  expect(read(null)).toMatchObject({ walk: { climb: null } });
+  expect(read({ hands: [{ x: "far" }, null] })).toMatchObject({ walk: { x: 0, climb: undefined } });
+});
