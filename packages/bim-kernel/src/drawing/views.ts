@@ -125,7 +125,7 @@ import { drawViewGraphics } from "../layout/view-graphics-point";
 import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, drawViewTitleBubble, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewportTitleLayout } from "../annotation/callouts";
 import { clipPolygonToPieces, clipSegmentToPolygon, decomposePolygonConvex, pointInPolygon, type ConvexClipPiece } from "./polygon-clip";
-import { proofViewports, type ProofViewports, type ProofViewport } from "./proof-viewports";
+import { proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
 import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
@@ -265,6 +265,8 @@ interface Painter {
   dash: readonly number[] | undefined;
   /** Primitives intentionally drawn into the annotation margin past the model crop box (e.g. grid bubbles). */
   readonly unclipped?: Set<Primitive>;
+  /** Leave out every line that would have to be tested for what hides it (`withoutHiddenLines`). */
+  readonly noHiddenLines?: boolean;
 }
 
 function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], frame: ViewFrame, view: ViewElement, crop: Rect, blocks: TextBlock[], unclipped?: Set<Primitive>): Painter {
@@ -1135,6 +1137,7 @@ function drawPlan(
         const showHidden = display.dashed(elementViewCategory(model.elements, dp.el));
         const ignoreSelf = (f: Face) => f.owner === dp.el.id;
         partLine = (a, b, pen, dash) => {
+          if (p.noHiddenLines) return;
           const split = splitHidden({ u: a.x, v: a.y, near }, { u: b.x, v: b.y, near }, occlude.index, () => near, ignoreSelf);
           for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, dp.projectionPen(pen), dp.tone, dash ?? dp.elementDash);
           if (showHidden) {
@@ -1169,6 +1172,7 @@ function drawPlan(
           scale: frame.scale,
           symbolScale: symScale,
           resolvedPlan: dp.resolved,
+          noHiddenLines: p.noHiddenLines,
           showMark: showPartMark,
           markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
           fill: (pts, grey) => {
@@ -1592,6 +1596,8 @@ function drawPlan(
     emitRunLabels();
     return idx;
   }
+  // Only what the lines hide behind each other is worked out below: an inline label is still kept or dropped by what covers it.
+  if (p.noHiddenLines) pending.length = 0;
   // Check double-line overhead runs up front: when a hidden-line plan has no shaded fills,
   // no pending edges/inline labels to occlude, and no double-line runs to mask against,
   // projecting 3D occlusion faces for every body produces nothing and can be skipped cleanly.
@@ -2734,7 +2740,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
     if (display.dashed(category)) for (const [q0, q1] of split.hidden) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, "thin", tone, HIDDEN_DASH);
   };
 
-  if (drawsEdges(style)) {
+  if (drawsEdges(style) && !p.noHiddenLines) {
     for (const x of projected) {
       const s = x.solid;
       const tone = toneOf(s.owner);
@@ -2749,7 +2755,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
     }
   }
 
-  if (contextIndex && drawsEdges(style)) {
+  if (contextIndex && drawsEdges(style) && !p.noHiddenLines) {
     const ci = contextIndex;
     p.dash = undefined;
     for (const x of context) {
@@ -3040,6 +3046,7 @@ function drawCustomSectionGraphics(p: Painter, el: BimElement, items: readonly S
     return;
   }
   const emitOccluded = (a: Vec2, b: Vec2, near: number, pen: Pen, lineTone: Tone, dash?: readonly number[]) => {
+    if (p.noHiddenLines) return;
     const split = splitHidden({ u: a.x, v: a.y, near }, { u: b.x, v: b.y, near }, occluderIndex);
     for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, pen, lineTone, dash);
   };
@@ -3562,10 +3569,11 @@ export function drawView(
   clipRegions?: Record<string, SheetClipRegion>,
   linked3d: readonly LinkedSurfaceSource[] = [],
   images?: SheetImage[],
+  noHiddenLines = false,
 ): void {
   const view = resolveViewElement(model.elements, rawView);
   // A print carries the linked elements its dimensions name: they resolve from those, not only the page's loaded links.
-  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images));
+  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images, noHiddenLines));
 }
 
 /** Paper mm the site imagery credit line sits in from the crop's lower-left corner. */
@@ -3645,12 +3653,13 @@ function drawViewBody(
   clipRegions?: Record<string, SheetClipRegion>,
   linked3d: readonly LinkedSurfaceSource[] = [],
   images?: SheetImage[],
+  noHiddenLines = false,
 ): void {
   const body: Primitive[] = [];
   const fills: Primitive[] = [];
   const planJunctions: Vec2[] = [];
   const unclipped = new Set<Primitive>();
-  const p = painter(body, fills, tags, frame, view, viewCropAndWindow(model, view).crop, blocks, unclipped);
+  const p: Painter = { ...painter(body, fills, tags, frame, view, viewCropAndWindow(model, view).crop, blocks, unclipped), noHiddenLines };
   const display = displayOf(model, view);
   const shouldClipModel =
     clipRegions !== undefined &&
@@ -4112,7 +4121,15 @@ function linked3dKey(sources: readonly LinkedSurfaceSource[] | undefined): symbo
   return key;
 }
 
+/** What only Print Proof asks of a sheet's drawing. */
+interface ProofDrawOptions {
+  readonly [proofViewports]?: ProofViewports;
+  readonly [withoutHiddenLines]?: boolean;
+}
+
 interface SheetBaseCacheEntry {
+  /** Drawn `withoutHiddenLines`: only for a caller that asked for that. */
+  readonly noHiddenLines: boolean;
   readonly linked3dKey: symbol | undefined;
   readonly sheetId: string;
   readonly modelId: string;
@@ -4297,7 +4314,7 @@ export function sheetMarkupPrimitives(
   return out;
 }
 
-function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, opts: SheetDrawOptions & { readonly [proofViewports]?: ProofViewports }): SheetScene {
+function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, opts: SheetDrawOptions & ProofDrawOptions): SheetScene {
   const stored = model.elements[sheetId];
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
   // The title block prints the project's facts where the sheet states none (`project-parameters.ts`).
@@ -4323,7 +4340,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
     const firstTag = tags.length;
     const firstBlock = blocks.length;
     const firstImage = images.length;
-    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images);
+    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images, opts[withoutHiddenLines]);
     // Capture just this view, before titles and structured table expansion.
     // Clipping linework doesn't change labels. Leave clipped text and views
     // with imagery to proof's standalone draw, which has neither output.
@@ -4419,7 +4436,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
 export function buildSheetBaseScene(
   model: ModelState,
   sheetId: string,
-  opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups">,
+  opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups"> & ProofDrawOptions,
 ): SheetScene {
   // Resolve model-specific fields before choosing the sheet cache key.
   return withModelStatePacks(model, () => buildSheetBaseSceneInScope(model, sheetId, opts));
@@ -4428,7 +4445,7 @@ export function buildSheetBaseScene(
 function buildSheetBaseSceneInScope(
   model: ModelState,
   sheetId: string,
-  opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups">,
+  opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups"> & ProofDrawOptions,
 ): SheetScene {
   const stored = model.elements[sheetId];
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
@@ -4441,6 +4458,7 @@ function buildSheetBaseSceneInScope(
     for (let i = 0; i < existing.length; i++) {
       const e = existing[i]!;
       if (
+        (!e.noHiddenLines || opts[withoutHiddenLines]) &&
         e.modelId === model.modelId &&
         e.projectName === opts.projectName &&
         e.projectNumber === opts.projectNumber &&
@@ -4467,6 +4485,7 @@ function buildSheetBaseSceneInScope(
   const printable = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
   const scene = { ...printable, primitives: inkGreyTextOnFills(printable.primitives) };
   const entry: SheetBaseCacheEntry = {
+    noHiddenLines: opts[withoutHiddenLines] === true,
     linked3dKey: sourceKey,
     sheetId,
     modelId: model.modelId,
@@ -4486,7 +4505,8 @@ function buildSheetBaseSceneInScope(
     perSheet = new Map();
     sheetBaseCache.set(model.elements, perSheet);
   }
-  const bucket = perSheet.get(sheetId) ?? [];
+  // One drawn without hidden lines gives way to the next: it never takes a finished drawing's place.
+  const bucket = (perSheet.get(sheetId) ?? []).filter((e) => !e.noHiddenLines);
   const nextBucket =
     bucket.length >= MAX_SHEET_BASE_VARIANTS
       ? [...bucket.slice(-(MAX_SHEET_BASE_VARIANTS - 1)), entry]
@@ -4502,7 +4522,7 @@ function buildSheetBaseSceneInScope(
 }
 
 /** The sheet as drawn and printed: border, viewports at scale with titles, sheet notes and linework, title block, plus optional review markups. */
-export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: SheetDrawOptions): SheetScene {
+export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: SheetDrawOptions & ProofDrawOptions): SheetScene {
   const base = buildSheetBaseScene(model, sheetId, opts);
   if (!opts.includeMarkups) {
     return base.revision === model.revision ? base : { ...base, revision: model.revision };
