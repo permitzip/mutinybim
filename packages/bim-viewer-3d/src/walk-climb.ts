@@ -33,6 +33,12 @@ const SOLE_M = 0.12;
 const LEDGE_REACH_M = [0.12, 0.36, 0.6] as const;
 const RUNG_PITCH_MIN_M = 0.18;
 const RUNG_PITCH_MAX_M = 0.42;
+/**
+ * Heights above the foot where a guard's top rail is, metres: 34 to 45 in. A
+ * rail is too thin for the body's two probes to meet, so these are closer
+ * together than one is thick, straight ahead only: a rail runs across.
+ */
+export const GUARD_M: readonly number[] = Array.from({ length: 9 }, (_, i) => 0.87 + i * 0.034);
 /** Rays this far apart find any rung at least this thick. */
 const RUNG_SCAN_M = 0.024;
 /** A rung is no deeper than this: shelves and treads go on. */
@@ -40,6 +46,9 @@ const RUNG_DEPTH_M = 0.09;
 const RUNGS_NEEDED = 3;
 /** Hands reach this far above the feet on a ladder. */
 const HAND_M = 1.7;
+
+/** What is looked at round someone who may have to move aside. */
+const NEAR_M = 3;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -93,14 +102,22 @@ export function findLedge(index: ColliderSpatialIndex, body: Climber, { minY, ma
   return null;
 }
 
-/** Floor at about `spot`'s height with room to stand on it, and nothing between there and `from`. */
-export function findRoom(near: THREE.Object3D[], spot: THREE.Vector3, from: THREE.Vector3, { eyeHeightM, radiusM }: Pick<Climber, "eyeHeightM" | "radiusM">): THREE.Vector3 | null {
+type Body = Pick<Climber, "eyeHeightM" | "radiusM">;
+
+/** Floor at about `spot`'s height with room to stand on it. */
+export function roomAt(near: THREE.Object3D[], spot: THREE.Vector3, { eyeHeightM, radiusM }: Body): THREE.Vector3 | null {
   const floor = cast(near, spot.x, spot.y + 0.5, spot.z, DOWN, 1.1)[0];
-  if (!floor || !facesUp(floor) || !standsAt(near, spot.x, floor.point.y, spot.z, eyeHeightM, radiusM)) return null;
+  return floor && facesUp(floor) && standsAt(near, spot.x, floor.point.y, spot.z, eyeHeightM, radiusM) ? floor.point.clone() : null;
+}
+
+/** Room at about `spot`'s height, and nothing between there and `from`: no wall, and no guard rail. */
+export function findRoom(near: THREE.Object3D[], spot: THREE.Vector3, from: THREE.Vector3, body: Body): THREE.Vector3 | null {
+  const room = roomAt(near, spot, body);
+  if (!room) return null;
   FACING.set(spot.x - from.x, 0, spot.z - from.z);
   const far = FACING.length();
   FACING.normalize();
-  return [0.5, 1.3].every((up) => clear(near, from.x, from.y + up, from.z, FACING, far + radiusM)) ? floor.point.clone() : null;
+  return [0.5, ...GUARD_M, 1.3].every((up) => clear(near, from.x, from.y + up, from.z, FACING, far + body.radiusM)) ? room : null;
 }
 
 /** How hands hold something made for climbing. */
@@ -108,6 +125,77 @@ export interface ClimbedPart {
   /** What a hand near this point holds, when the part says. Absent: whatever is in reach there, by its shape. */
   hold?(near: THREE.Vector3): HandHold | null;
 }
+
+/** Further than this and they have lost their place. */
+const ASIDE_M = [0.35, 0.65, 1, 1.4, 1.9, 2.4] as const;
+/** Rather than go further than this, stand on what has come up under them. */
+const ASIDE_FIRST_M = 1;
+const ACROSS = [[1, 0], [0, 1], [Math.SQRT1_2, Math.SQRT1_2], [Math.SQRT1_2, -Math.SQRT1_2]] as const;
+const TOWARD = new THREE.Vector3();
+
+/**
+ * Whether something solid stands where this body does. Only the outsides of
+ * things are hit, so a body in the middle of a thick wall touches nothing:
+ * there, more is entered on the way in to them than on the way out.
+ */
+function crowded(near: THREE.Object3D[], { x, y, z }: THREE.Vector3, { eyeHeightM, stepM }: Pick<Standing, "eyeHeightM" | "stepM">, reachM = 0.2): boolean {
+  const low = Math.min(stepM + 0.1, eyeHeightM);
+  const met = (px: number, up: number, pz: number, dx: number, dz: number, far: number) => new Set(cast(near, px, y + up, pz, TOWARD.set(dx, 0, dz), far).map((hit) => Math.round(hit.distance * 1000))).size;
+  const inside = (up: number, dx: number, dz: number) => met(x + dx * NEAR_M, up, z + dz * NEAR_M, -dx, -dz, NEAR_M) > met(x, up, z, dx, dz, NEAR_M);
+  return [low, (low + eyeHeightM) / 2, eyeHeightM].some((up) => ACROSS.some(([dx, dz]) => !clear(near, x, y + up, z, TOWARD.set(dx, 0, dz), reachM) || !clear(near, x, y + up, z, TOWARD.set(-dx, 0, -dz), reachM)
+    || (inside(up, dx, dz) && inside(up, -dx, -dz))));
+}
+
+/** Someone on their feet, and how high they step. */
+export interface Standing extends Pick<Climber, "eyeHeightM" | "radiusM"> {
+  readonly foot: THREE.Vector3;
+  readonly stepM: number;
+}
+
+/** The top of whatever now comes up through this body, too high to step onto. */
+function risen(near: THREE.Object3D[], { foot, eyeHeightM, stepM }: Standing): number | null {
+  const top = cast(near, foot.x, foot.y + eyeHeightM, foot.z, DOWN, eyeHeightM - stepM)[0];
+  return top && facesUp(top) ? top.point.y : null;
+}
+
+/** Whether they stand clear of everything. */
+export function standsFree(index: ColliderSpatialIndex, body: Standing): boolean {
+  const { foot } = body;
+  const near = index.query(foot.x, foot.z, NEAR_M);
+  return !crowded(near, foot, body) && risen(near, body) === null;
+}
+
+/**
+ * The building changed round someone standing: the nearest place to stand if
+ * something is now where they are, or the floor if that came up. Null when
+ * they are fine where they are, or there is nowhere better.
+ */
+export function roomNear(index: ColliderSpatialIndex, body: Standing): THREE.Vector3 | null {
+  if (standsFree(index, body)) return null;
+  const { foot, stepM, eyeHeightM, radiusM } = body;
+  const near = index.query(foot.x, foot.z, NEAR_M);
+  const free = (at: THREE.Vector3 | null) => (at && !crowded(near, at, body, radiusM) ? at : null);
+  const aside = (reach: number) => {
+    for (let n = 0; n < 12; n++) {
+      const turn = (n * Math.PI) / 6;
+      const spot = new THREE.Vector3(foot.x + reach * Math.cos(turn), foot.y, foot.z + reach * Math.sin(turn));
+      const at = free(findRoom(near, spot, foot, body));
+      if (at && Math.abs(at.y - foot.y) <= stepM) return at;
+    }
+    return null;
+  };
+  const up = risen(near, body);
+  for (const reach of ASIDE_M) {
+    if (up !== null && reach > ASIDE_FIRST_M && standsAt(near, foot.x, up, foot.z, eyeHeightM, radiusM)) {
+      const at = free(new THREE.Vector3(foot.x, up, foot.z));
+      if (at) return at;
+    }
+    const at = aside(reach);
+    if (at) return at;
+  }
+  return null;
+}
+
 /** Whether what a ray hit is made for climbing. Reads the ray at once: the next look moves it. */
 export type Climbable = (hit: THREE.Intersection, ray: THREE.Raycaster) => ClimbedPart | boolean | null;
 

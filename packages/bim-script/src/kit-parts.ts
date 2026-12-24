@@ -1112,7 +1112,7 @@ export interface PartInteractionSpec {
   readonly returnAfterSeconds?: number;
   /** It starts to move this long after it is used. */
   readonly delaySeconds?: number;
-  /** It waits to go back to its first state while a person is this close. */
+  /** It waits to go back to its first state while a person is this close. Without it, it still stops short of touching anyone. */
   readonly clear?: Length;
   /** What moves its drawing, by an add-on's id. Absent: the part's own bodies and joints. */
   readonly mover?: string;

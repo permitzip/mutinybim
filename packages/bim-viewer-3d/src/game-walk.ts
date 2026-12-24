@@ -4,7 +4,7 @@ import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { firstKeptHit } from "./crop-box";
 import { isInstancedMesh } from "./scene-objects";
 import type { HandHold } from "./walk-grip";
-import { clearAhead, findHold, findLedge, handhold, holds, ledgeHold, type Climbable, type Climber, type HandRange, type Hold } from "./walk-climb";
+import { clearAhead, findHold, findLedge, GUARD_M, handhold, holds, ledgeHold, roomNear, standsFree, type Climbable, type Climber, type HandRange, type Hold, type Standing } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
@@ -216,13 +216,6 @@ export function resolveGroundHeight(
   }
   return null;
 }
-
-/**
- * Heights above the foot where a guard's top rail is, metres: 34 to 45 in. A
- * rail is too thin for the body's two probes to meet, so these are closer
- * together than one is thick, straight ahead only: a rail runs across.
- */
-const GUARD_M: readonly number[] = Array.from({ length: 9 }, (_, i) => 0.87 + i * 0.034);
 
 interface HorizontalSweepHit {
   readonly distance: number;
@@ -528,6 +521,8 @@ export class GameWalkController {
   private readonly spatialIndex = new ColliderSpatialIndex();
   private collidersDirty = true;
   private groundSettled = false;
+  private modelChanged = false;
+  private stoodFree = true;
 
   private cleanupListeners: Array<() => void> = [];
 
@@ -660,6 +655,33 @@ export class GameWalkController {
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */
   invalidateColliders(): void {
     this.collidersDirty = true;
+    this.groundSettled = false;
+  }
+
+  /** The model is about to be drawn again. Whoever stands clear now is kept clear of what it brings (`keepClear`). */
+  modelChanging(): void {
+    if (this.active && this.camera && !this.collidersDirty) this.stoodFree = this.riding || this.flying || this.climb !== null || standsFree(this.spatialIndex, this.standing(this.camera.position));
+    this.modelChanged = true;
+    this.invalidateColliders();
+  }
+
+  private standing(at: THREE.Vector3): Standing {
+    const { eyeHeightM, collisionRadiusM: radiusM, maxStepUpM: stepM } = this.config;
+    return { foot: new THREE.Vector3(at.x, this.airborne ? this.footY : this.supportY, at.z), eyeHeightM, radiusM, stepM };
+  }
+
+  /** After the model changed: let go of a ladder that went, and step out of what is now where they stand. */
+  private keepClear(position: THREE.Vector3): void {
+    if (this.climb && "hold" in this.climb && !holds(this.spatialIndex, this.climber(position, this.climb.dir), this.climb.hold, this.climbable)) this.letGo();
+    if (this.climb || this.flying) return;
+    this.modelChanged = false;
+    const to = this.stoodFree ? roomNear(this.spatialIndex, this.standing(position)) : null;
+    if (!to) return;
+    this.resetAir();
+    this.velocity.set(0, 0, 0);
+    this.footY = this.supportY = to.y;
+    position.set(to.x, to.y + this.currentEyeHeight, to.z);
+    this.hasSupport = true;
     this.groundSettled = false;
   }
 
@@ -1188,6 +1210,8 @@ export class GameWalkController {
       this.spatialIndex.rebuild(colliders);
       this.collidersDirty = false;
     }
+
+    if (this.modelChanged) this.keepClear(camera.position);
 
     // Measure each step from the actual support. The smoothed eye can lag
     // several risers behind while sprinting or on a slow frame.

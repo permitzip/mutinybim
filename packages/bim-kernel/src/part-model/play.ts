@@ -61,6 +61,7 @@ export interface UseEvent {
 export type UseState = Pick<UseEvent, "element" | "use" | "value">;
 
 interface Tween {
+  readonly use: Usable;
   readonly from: ParamValue | undefined;
   readonly to: ParamValue;
   readonly seconds: number;
@@ -70,8 +71,8 @@ interface Tween {
   readonly delay: number;
   wait: number;
   elapsed: number;
-  /** What a mover draws is drawn through its wait too: a lever turns before its door goes. */
-  readonly drawnWaiting: boolean;
+  /** Someone else's word on where it stands, so nothing is in its way. */
+  readonly atOnce: boolean;
 }
 
 interface Played {
@@ -83,6 +84,13 @@ interface Played {
   readonly returning: Map<string, number>;
   /** Used since the last step, so the host hears of it even when nothing has to move. */
   touched: boolean;
+}
+
+/** A value on its way, and how many seconds of this step it moves for. */
+interface Going {
+  readonly name: string;
+  readonly tween: Tween;
+  readonly by: number;
 }
 
 /** Interactions waiting on each signal value. */
@@ -98,6 +106,17 @@ function stands(def: PartTypeDefinition, values: Readonly<Record<string, ParamVa
 }
 
 const ease = (t: number) => t * t * (3 - 2 * t);
+
+/** How far along its move it is, 0 to 1. One that takes no time takes this step. */
+const along = ({ seconds }: Tween, elapsed: number, by: number) => Math.min(1, elapsed / (seconds > 0 ? seconds : by));
+
+/** What a value is this much of the step on. */
+function valueAt({ tween, by }: Going, share: number): ParamValue | undefined {
+  const { from, to } = tween;
+  const t = along(tween, tween.elapsed + by * share, by);
+  // Anything that isn't a number has nothing between, so it changes halfway.
+  return typeof from === "number" && typeof to === "number" ? from + (to - from) * ease(t) : t >= 0.5 ? to : from;
+}
 
 const usesOf = (part: PlayablePart): readonly Usable[] => part.uses ?? (part.definition ? playInteractions(part.definition) : NONE);
 
@@ -363,7 +382,7 @@ export class PartPlay {
     if (!use) return false;
     // Each use by itself: one thing can have a door and a row of switches.
     if (namesOf(use).some((name) => this.worked(element, name))) return false;
-    if (use.level) this.turn(element, part, use, use.level, levelValue(use.level, value));
+    if (use.level) this.turn(element, part, use, use.level, levelValue(use.level, value), 0, true);
     else if (use.states?.[value]) this.move(element, part, use, value, 0, true);
     else return false;
     return true;
@@ -384,8 +403,13 @@ export class PartPlay {
    * Advance by `seconds`: the parts that moved, and whether one of them has now
    * come to rest. `near` says whether a person is within so many millimetres of
    * something; it is asked only about what is on its way back to its first state.
+   *
+   * `clear` says how much of this step, 0 to 1, a part's own bodies can make
+   * before one meets a person: `at` gives the part's values that far along it.
+   * What is held up goes on once they step away. A thing with a mover of its
+   * own is drawn by that mover, so it isn't asked about.
    */
-  step(seconds: number, near?: (id: string, mm: number) => boolean): { readonly moved: readonly string[]; readonly settled: boolean } {
+  step(seconds: number, near?: (id: string, mm: number) => boolean, clear?: (id: string, use: Usable, at: (share: number) => Readonly<Record<string, ParamValue>>) => number): { readonly moved: readonly string[]; readonly settled: boolean } {
     const moved: string[] = [];
     let settled = false;
     if (!(seconds > 0)) return { moved, settled };
@@ -397,25 +421,42 @@ export class PartPlay {
       }
       const moving = played.tweens.size > 0;
       let went = false;
+      const going = new Map<Usable, Going[]>();
       for (const [name, tween] of played.tweens) {
         // What is left of a step after its wait is over already moves it.
-        const going = Math.min(seconds, seconds - tween.wait);
+        const by = Math.min(seconds, seconds - tween.wait);
         if (tween.wait > 0) tween.wait -= seconds;
-        if (going <= 0) {
-          if (tween.drawnWaiting) went = true;
+        if (by <= 0) {
+          // What a mover draws is drawn through its wait too: a lever turns before its door goes.
+          if (tween.use.mover !== undefined) went = true;
           continue;
         }
         if (tween.clearMm !== undefined && near?.(id, tween.clearMm)) continue;
+        const move = { name, tween, by };
+        const together = going.get(tween.use);
+        if (together) together.push(move);
+        else going.set(tween.use, [move]);
+      }
+      for (const [use, moves] of going) {
+        const { changed, part } = played;
+        const share = !clear || use.mover !== undefined || moves.some(({ tween }) => tween.atOnce) ? 1
+          : clear(id, use, (of) => {
+            const values: Record<string, ParamValue> = { ...part.values, ...changed };
+            for (const move of moves) values[move.name] = valueAt(move, of) ?? move.tween.to;
+            return values;
+          });
+        if (!(share > 0)) continue;
         went = true;
-        tween.elapsed += going;
-        const t = tween.seconds > 0 ? Math.min(1, tween.elapsed / tween.seconds) : 1;
-        const { from, to } = tween;
-        // Anything that isn't a number has nothing between, so it changes halfway.
-        if (typeof from === "number" && typeof to === "number") played.changed[name] = from + (to - from) * ease(t);
-        else if (t >= 0.5) played.changed[name] = to;
-        if (t < 1) continue;
-        played.changed[name] = to;
-        played.tweens.delete(name);
+        for (const move of moves) {
+          const { name, tween, by } = move;
+          const at = valueAt(move, share);
+          if (at !== undefined) played.changed[name] = at;
+          const arrived = along(tween, tween.elapsed + by * share, by) === 1;
+          tween.elapsed += by * share;
+          if (!arrived) continue;
+          played.changed[name] = tween.to;
+          played.tweens.delete(name);
+        }
       }
       if (went || (!moving && played.touched)) moved.push(id);
       played.touched = false;
@@ -460,21 +501,21 @@ export class PartPlay {
     return played;
   }
 
-  private turn(id: string, part: PlayablePart, use: Usable, level: InteractionLevel, to: number, lead = 0): void {
+  private turn(id: string, part: PlayablePart, use: Usable, level: InteractionLevel, to: number, lead = 0, atOnce = false): void {
     const played = this.playedOf(id, part);
     // A hand already on it turns it on from there, so quick presses keep it moving.
     const left = played.tweens.get(level.param)?.wait ?? lead;
-    this.set(played, use, level.param, to, use.seconds ?? 0, Math.min(lead, Math.max(0, left)), undefined);
+    this.set(played, use, level.param, to, use.seconds ?? 0, Math.min(lead, Math.max(0, left)), undefined, atOnce);
     this.touch(id);
   }
 
-  private set(played: Played, use: Usable, name: string, to: ParamValue, seconds: number, wait: number, clearMm: number | undefined): void {
+  private set(played: Played, use: Usable, name: string, to: ParamValue, seconds: number, wait: number, clearMm: number | undefined, atOnce = false): void {
     const from = played.changed[name] ?? authored(played.part, use, name);
     if (from === to) {
       played.tweens.delete(name);
       // It was told to be here, so an older account of where it stands doesn't move it.
       played.changed[name] = to;
-    } else played.tweens.set(name, { from, to, seconds, clearMm, delay: wait, wait, elapsed: 0, drawnWaiting: use.mover !== undefined });
+    } else played.tweens.set(name, { use, from, to, seconds, clearMm, delay: wait, wait, elapsed: 0, atOnce });
   }
 
   private move(id: string, part: PlayablePart, interaction: Usable, index: number, lead = 0, atOnce = false): void {
@@ -483,7 +524,7 @@ export class PartPlay {
     const played = this.playedOf(id, part);
     const seconds = atOnce ? 0 : (interaction.seconds ?? DEFAULT_INTERACTION_SECONDS);
     const wait = atOnce ? 0 : Math.max(interaction.delaySeconds ?? 0, lead);
-    for (const [name, to] of Object.entries(state.values)) this.set(played, interaction, name, to, seconds, wait, index === 0 ? interaction.clearMm : undefined);
+    for (const [name, to] of Object.entries(state.values)) this.set(played, interaction, name, to, seconds, wait, index === 0 ? interaction.clearMm : undefined, atOnce);
     if (interaction.returnAfterSeconds !== undefined && index !== 0) played.returning.set(interaction.id, wait + seconds + interaction.returnAfterSeconds);
     else played.returning.delete(interaction.id);
     this.touch(id);
