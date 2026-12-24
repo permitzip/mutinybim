@@ -510,6 +510,12 @@ describe("bim-script linked-IFC clash detection", () => {
     }
   });
 
+  it("finds the seam review from matching wall segments", () => {
+    for (const query of ["matching wall segments", "coplanar roofs", "shared seam"]) {
+      expect(searchReference(query, 3).map(hit => hit.name)).toContain("seam-review");
+    }
+  });
+
   it("warns about a partial host read only when a named rule needs the complete model", () => {
     const model = baseModel();
     const warning = expect.stringContaining("limited to a level or zone");
