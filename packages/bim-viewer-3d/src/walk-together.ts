@@ -26,7 +26,7 @@ export type WalkPose = Omit<NonNullable<ReturnType<GameWalkController["pose"]>>,
   readonly avatar?: string | undefined;
 };
 /** `picture` is a profile picture the host already holds, for the face of a person who wears no avatar. */
-export type Walker = { id: string; name: string; pose: WalkPose; picture?: CanvasImageSource | undefined };
+export type Walker = { id: string; name: string; pose: WalkPose; picture?: CanvasImageSource | undefined; /** They came in by a guest link. */ guest?: boolean | undefined };
 
 /** A name on a dark plate, in its person's color. */
 export function nameTag(name: string, accent: THREE.Color) {
@@ -234,6 +234,7 @@ export class WalkTogether {
   private lastDrive: string | undefined;
   private lastClimb: WalkClimb | null = null;
   private toldHeld = -Infinity;
+  private readonly guests = new Set<string>();
 
   /** Said of a round before this walker had a place. */
   private readonly unsaid: WalkRoundMessage[] = [];
@@ -267,6 +268,7 @@ export class WalkTogether {
       this.peers.delete(connection);
       this.driving?.left(connection);
       this.rounds?.left(connection);
+      this.guests.delete(connection);
       this.lastReceivedSeq.delete(connection);
       this.lastPointed.delete(connection);
       this.count(this.peers.size);
@@ -281,6 +283,7 @@ export class WalkTogether {
       const next = avatar({ ...person, pose }, now, this.wardrobe);
       this.group.add(next.root);
       this.peers.set(connection, next);
+      if (person.guest) this.guests.add(connection);
       this.count(this.peers.size);
       this.greet = true;
     }
@@ -308,6 +311,10 @@ export class WalkTogether {
   /** Everyone else in the walk. */
   *others(): Generator<OtherWalker> {
     for (const [connection, { target, root }] of this.peers) yield { connection, feet: target, root };
+  }
+
+  isGuest(connection: string): boolean {
+    return this.guests.has(connection);
   }
 
   /** Show the others this spot. Goes with the next pose. */

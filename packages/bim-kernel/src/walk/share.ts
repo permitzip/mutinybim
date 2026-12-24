@@ -17,6 +17,8 @@ const LAST_TURN_MS = 1500;
 /** Said again when nothing shows that it was heard. */
 const ASK_AGAIN_MS = 1000;
 const WHOLE_AGAIN_MS = 500;
+/** A guest's page begins on its own when no member's does for this long. */
+const MEMBER_BEGINS_MS = 4000;
 /** Several who come in at once get one whole state together. */
 const WHOLE_AT_MOST_MS = 250;
 /** What one update holds of the state, in characters. More goes in the next, so no message is long however big the game. */
@@ -93,10 +95,10 @@ export interface WalkRoundHost {
   reset(): void;
   /** Tell everyone in the walk. `runs`: as the one who runs the round. A server passes that on for one person at a time. */
   send(said: string, runs: boolean): void;
+  /** Whether that person came in by a guest link; "" for this page. A guest runs a round only while no member is in the walk. */
+  guest?(connection: string): boolean;
   /** Whether this page can carry out what the game's rules do. Until it can, it neither begins a round nor goes on with one. */
   ready?(): boolean;
-  /** Whether this page goes on with a round that person runs: a guest gives way to a member. */
-  outranks?(connection: string): boolean;
 }
 
 function read<T>(schema: z.ZodType<T>, said: string): T | null {
@@ -107,6 +109,12 @@ function read<T>(schema: z.ZodType<T>, said: string): T | null {
     return null;
   }
 }
+
+/** Whether someone asks to play, and doesn't only ask how things stand. */
+export function asksToPlay(said: string): boolean {
+  return begins(read(askSchema, said));
+}
+const begins = (ask: Ask | null) => ask?.did?.some(([, what]) => what === "in" || what === "out") ?? false;
 
 const whole = ({ x, y, z }: RunPoint): [number, number, number] => [Math.round(x), Math.round(y), Math.round(z)];
 
@@ -178,6 +186,10 @@ export class WalkRound {
   private asksForOne = false;
   private hidden = false;
   private heard: WalkGameEffect[] = [];
+  /** Where everyone in the walk stood last, by connection. */
+  private here: ReadonlyMap<string, RunPoint> = new Map();
+  /** Since when a guest waits for a member's page to begin the round. */
+  private waitsSince: number | null = null;
 
   /** `me` names this page in the round, and nothing else. `newId` makes a short name nobody else has. */
   constructor(game: WalkGame, private readonly host: WalkRoundHost, private readonly me: string, private readonly newId: () => string) {
@@ -231,10 +243,10 @@ export class WalkRound {
     this.wants = role ?? "";
     const over = this.play !== null && !this.play.playing();
     // Alone, it is always from the beginning.
-    if (!this.play || (this.runs && (over || this.others() === 0))) {
-      this.asksForOne = true;
-      this.beginWhenReady(now);
-    }
+    if (!this.play && this.memberIsHere()) {
+      this.waitsSince = now;
+      this.did([++this.asked, role === null ? "out" : "in", this.wants], now);
+    } else if (!this.play || (this.runs && (over || this.others() === 0))) this.open(now);
     else if (this.runs) this.come(this.me, role);
     else {
       this.did([++this.asked, role === null ? "out" : "in", role ?? ""], now);
@@ -319,7 +331,14 @@ export class WalkRound {
         this.asksForOne = opening;
       }
       else this.lost(now);
-    } else if (this.runs) this.answer(from, ask);
+      return;
+    }
+    if (!this.runs && !this.play && !this.hidden && this.isGuest(from) && !this.isGuest("") && begins(ask)) {
+      // A guest wants to play. A member's page plays it for everyone, and this person watches until they take a role.
+      this.watching = true;
+      this.open(now);
+    }
+    if (this.runs) this.answer(from, ask);
   }
 
   /** Someone left the walk, or their page went quiet. */
@@ -335,15 +354,20 @@ export class WalkRound {
 
   /** Time passes. `feet`: where everyone in the walk stands, by connection, and this person by "". */
   step(seconds: number, feet: ReadonlyMap<string, RunPoint>, now: number): readonly WalkGameEffect[] {
+    this.here = feet;
     this.beginWhenReady(now);
     if (!this.runs) {
+      if (this.waitsSince !== null && now - this.waitsSince >= MEMBER_BEGINS_MS) {
+        this.waitsSince = null;
+        this.open(now);
+      }
       if (this.asks.length > 0 && now - this.askedAt >= ASK_AGAIN_MS) this.askAgain(now);
       // Once on coming in. After that only of someone who runs one.
       if ((this.missed || this.refresh) && now - this.missedAt >= WHOLE_AGAIN_MS && (this.runner !== null || this.missedAt === -Infinity)) {
         this.missedAt = now;
         this.ask({ me: this.me, all: 1 });
       }
-      const over = this.runner !== null && now - this.wholeAt >= this.turn() && this.host.outranks?.(this.runner);
+      const over = this.runner !== null && now - this.wholeAt >= this.turn() && this.isGuest(this.runner) && !this.isGuest("");
       if (this.play && !this.hidden && !this.missed && this.ready() && (over || now - this.heardAt >= WALK_ROUND_LOST_MS + this.turn())) this.goOn(now);
     }
     const heard = this.heard.splice(0);
@@ -362,6 +386,20 @@ export class WalkRound {
     return [...heard, ...effects];
   }
 
+  private isGuest(connection: string): boolean {
+    return this.host.guest?.(connection) ?? false;
+  }
+
+  /** Whether this page is a guest's and someone in the walk isn't one. */
+  private memberIsHere(): boolean {
+    return this.isGuest("") && [...this.here.keys()].some((connection) => connection !== "" && !this.isGuest(connection));
+  }
+
+  private open(now: number): void {
+    this.asksForOne = true;
+    this.beginWhenReady(now);
+  }
+
   private ready(): boolean {
     return this.host.ready?.() ?? true;
   }
@@ -376,6 +414,7 @@ export class WalkRound {
   private start(now: number): void {
     this.asksForOne = false;
     this.id = this.newId();
+    this.waitsSince = null;
     this.runs = true;
     this.runner = null;
     this.missed = false;
@@ -401,6 +440,7 @@ export class WalkRound {
   private close(): void {
     this.asksForOne = false;
     this.play = null;
+    this.waitsSince = null;
     this.id = "";
     this.runs = false;
     this.runner = null;
@@ -458,7 +498,11 @@ export class WalkRound {
   private answer(from: string, { me: page, all, did = [] }: Ask): void {
     if (page === this.me) return;
     let person = this.people.get(page);
+    // Pages say who they are themselves. A guest's can't speak for one that is still here.
+    if (person && person.conn !== from && this.isGuest(from) && this.here.has(person.conn)) return;
     if (!person) {
+      // One person each, however many pages a connection names.
+      for (const [before, one] of this.people) if (one.conn === from) this.drop(before, one);
       if (this.people.size >= MAX_PEOPLE) return;
       this.people.set(page, (person = { conn: from, seat: "", heard: 0, out: true, wants: "" }));
     }
@@ -602,6 +646,7 @@ export class WalkRound {
     this.parts = null;
     this.missed = false;
     this.refresh = false;
+    this.waitsSince = null;
     this.wholeAt = now;
     if (!this.play) {
       if (this.began) this.host.reset();
@@ -634,12 +679,15 @@ export class WalkRound {
 
   /** How long this page waits for the ones before it to go on. */
   private turn(): number {
+    const guest = this.isGuest("");
     let before = 0;
+    let passed = false;
     for (const [page, { conn }] of this.people) {
-      if (page === this.me) return Math.min(LAST_TURN_MS, before * TURN_MS);
-      if (conn !== this.runner && !this.left.has(page)) before++;
+      if (page === this.me) passed = true;
+      // Members go first, wherever they are in the list.
+      else if (conn !== this.runner && !this.left.has(page) && (this.isGuest(conn) === guest ? !passed : guest)) before++;
     }
-    return LAST_TURN_MS;
+    return passed ? Math.min(LAST_TURN_MS, before * TURN_MS) : LAST_TURN_MS;
   }
 
   /** Nobody runs it now, so there is nobody to wait for. */
