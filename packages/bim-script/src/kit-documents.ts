@@ -3,7 +3,17 @@ import { componentFootprintsOf } from "@permitzip/bim-pack-architecture";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
-import { componentCatalogDigest, reviewComponentRatings, type ComponentRatingQuery, type PinnedComponentCatalog } from "@permitzip/bim-kernel";
+import {
+  censusSpecReferences,
+  componentCatalogDigest,
+  reviewComponentRatings,
+  type ComponentRatingQuery,
+  type PinnedComponentCatalog,
+  type SpecReferenceCensusReport,
+  type SpecSheetTableSpec,
+  type SpecSourceMeta,
+  type SpecTableOfContents,
+} from "@permitzip/bim-kernel";
 import {
   FULL_PDF_PAGE, pdfAspect, sheetPdfSchema,
   reviewTitleBlockFields,
@@ -1633,7 +1643,7 @@ export interface ViewChanges {
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). */
   readonly symbolScale?: number;
   readonly hide?: ViewProps["hiddenCategories"];
-  /** Replaces the individual element ids hidden in this view (`[]` shows all). */
+  /** Replaces the individual element ids hidden in this view (`[]` shows all). A level's id hides its line and head in a section or elevation. */
   readonly hideElements?: readonly string[];
   /** Plans: draw text labels inside clearance zones (dashed outlines always draw). */
   readonly showClearanceLabels?: boolean;
@@ -2893,7 +2903,24 @@ function publicationReview(ctx: ScriptContext, input: PublicationMetadataInput) 
   return onWorking(ctx, "documents.previewPublicationMetadata", (model) => preparePublicationReview(model, input));
 }
 
-export type { ComponentCatalog, ComponentRatingQuery, ComponentRatingReview, PinnedComponentCatalog } from "@permitzip/bim-kernel";
+export type {
+  ComponentCatalog,
+  ComponentRatingQuery,
+  ComponentRatingReview,
+  PinnedComponentCatalog,
+  SpecCensusOverallStatus,
+  SpecCensusRow,
+  SpecCitationOccurrence,
+  SpecReferenceCensusReport,
+  SpecReferenceCoverage,
+  SpecReferenceStatus,
+  SpecSheetSection,
+  SpecSheetTableSpec,
+  SpecSourceMeta,
+  SpecTableOfContents,
+  SpecTocEntry,
+  SpecTocOccurrence,
+} from "@permitzip/bim-kernel";
 
 /** How a plan prints its grid heads, as `documents.gridHeads` takes it. */
 export interface GridHeadsSpec {
@@ -3079,6 +3106,18 @@ export const documents = {
   /** Report exact measured points and their declared tested extent without interpolation. */
   reviewComponentRatings(catalog: PinnedComponentCatalog, request: ComponentRatingQuery) {
     return reviewComponentRatings(structuredClone(catalog), structuredClone(request));
+  },
+  /** Census section references in a `spec_sheet` against a TOC with explicit coverage and freshness. */
+  censusSpecReferences(spec: SpecSheetTableSpec, toc: SpecTableOfContents, specSource?: SpecSourceMeta): SpecReferenceCensusReport {
+    try {
+      return censusSpecReferences(
+        structuredClone(spec),
+        structuredClone(toc),
+        specSource === undefined ? undefined : structuredClone(specSource),
+      );
+    } catch (err) {
+      throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+    }
   },
   /** Creates the standard takeoff schedule, with the editor's quantity-only handoff. */
   takeoffSchedule(ctx: ScriptContext, input: { readonly name?: string; readonly id?: string } = {}): string {
