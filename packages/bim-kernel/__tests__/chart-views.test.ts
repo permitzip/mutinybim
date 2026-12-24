@@ -362,6 +362,39 @@ describe("telling lines apart", () => {
     expect(why(chart({ sources: [source], layers: [{ mark: "bar", fields: { x: "x", y: "a" }, named: "end" }] }))).toMatch(/the legend names its bars/);
   });
 
+  /** Whether the white under a name covers any of a path given in paper millimetres. */
+  const covers = (list: readonly Primitive[], text: string, path: readonly { x: number; y: number }[]) => {
+    const ground = list[list.findIndex((p) => p.kind === "text" && p.text === text) - 1];
+    if (ground?.kind !== "fill") throw new Error(`No ground under ${text}`);
+    const [xs, ys] = [ground.points.map((p) => p.x), ground.points.map((p) => p.y)];
+    return path.slice(1).some((b, i) => {
+      const a = path[i] ?? b;
+      return Array.from({ length: 201 }, (_, n) => ({ x: a.x + ((b.x - a.x) * n) / 200, y: a.y + ((b.y - a.y) * n) / 200 })).some((p) => p.x > Math.min(...xs) && p.x < Math.max(...xs) && p.y > Math.min(...ys) && p.y < Math.max(...ys));
+    });
+  };
+
+  it("keeps a line's name off a shaded range's edges and off the line itself, but not off the shading", () => {
+    // A curve just under the top edge of a range, carried on by an unlisted extension.
+    const range = { ...table([{ id: "x", label: "X" }, { id: "lo", label: "Lo" }, { id: "hi", label: "Hi" }], [[62, 50, 115], [72, 240, 305]]), id: "range" };
+    const curve = { ...table([{ id: "x", label: "X" }, { id: "y", label: "Y" }], [[62.5, 118], [65.3, 167]]), id: "curve" };
+    const on = { ...table([{ id: "x", label: "X" }, { id: "y", label: "Y" }], [[65.3, 167], [68, 208]]), id: "on" };
+    const def = chart({ sources: [range, curve, on], layers: [
+      { mark: "band", source: "range", fields: { x: "x", y: "lo", yTo: "hi" }, label: "Range" },
+      { mark: "line", source: "curve", fields: { x: "x", y: "y" }, label: "Curve, printed", named: "end" },
+      { mark: "line", source: "on", fields: { x: "x", y: "y" }, label: "Curve, extended", named: "none", style: { dash: "dashed" } },
+    ] });
+    const list = drawChart(evaluateChart(emptyModel(), def), at, size);
+    const outline = list.flatMap((p) => (p.kind === "fill" && p.grey === 0.86 ? [p.points] : [])).at(-1) ?? []; // The first is the legend's.
+    expect(outline).toHaveLength(4);
+    expect(covers(list, "Curve, printed", [...outline, ...outline.slice(0, 1)])).toBe(false);
+    const lines = list.flatMap((p) => (p.kind === "line" && p.tone !== "halftone" ? [[p.a, p.b]] : []));
+    expect(lines.filter((l) => covers(list, "Curve, printed", l))).toEqual([]);
+    // Beside its far end, inside the shading.
+    const word = list.find((p) => p.kind === "text" && p.text === "Curve, printed");
+    const xs = outline.map((p) => p.x);
+    expect(word?.kind === "text" && word.at.x).toBeGreaterThan(Math.min(...xs) + (Math.max(...xs) - Math.min(...xs)) * 0.25);
+  });
+
   it("prints a reference line's name where no line runs, over everything", () => {
     const list = prims(chart({ sources: [source], layers: [line("a"), line("b"), line("c")], references: [{ id: "r", axis: "y", at: { value: 60 }, label: "LIMIT 60" }] }));
     const index = list.findIndex((p) => p.kind === "text" && p.text === "LIMIT 60");
@@ -599,6 +632,12 @@ describe("sources and axes from an add-on, with no kernel edit", () => {
       expect(d.references[0]).toMatchObject({ axis: "system", unit: "in_wc" });
       expect(d.references[0]?.path?.map((p) => Math.round(p.y))).toEqual([0, 93, 374]);
       expect(texts(drawChart(evaluateChart(emptyModel(), along("system", 1.5)), { x: 0, y: 0 }, { x: 200, y: 130 }))).toContain("SYSTEM AT 1.5 IN");
+      // The grid's own name goes when a named reference runs on the same curve.
+      const names = (value: number, unit: string, label?: string) => texts(drawChart(evaluateChart(emptyModel(), chart({ ...def, references: [{ id: "r", axis: "system", at: { value, unit }, ...(label ? { label } : {}) }] })), { x: 0, y: 0 }, { x: 200, y: 130 }));
+      expect(names(400, "Pa", "LIMIT")).toEqual(expect.arrayContaining(["System", "LIMIT"]));
+      expect(names(500, "Pa", "LIMIT")).toContain("LIMIT");
+      expect(names(500, "Pa", "LIMIT")).not.toContain("System");
+      expect(names(500, "Pa")).toContain("System");
       expect(why(along("efficiency", 1.5))).toMatch(/follows "efficiency". This chart has x, y, system/);
       expect(why(along("system", -1))).toMatch(/no system curve line at that value/);
       const plain = { sources: [table([{ id: "a", label: "A" }], [[1], [2]])], layers: [{ mark: "line", fields: { x: "a", y: "a" } }] };

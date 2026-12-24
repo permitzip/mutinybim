@@ -248,9 +248,11 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
     clipped(path, { ...lineInk({ dash, pen }), ...(pen === "thin" ? { tone: "halftone" } : {}) });
     inGrid.path(path);
   }
+  const namedCurves = c.references.flatMap((r) => (r.path && r.label ? [r.path.map(place)] : []));
   for (const line of curves) {
-    if (!line.label) continue;
     const { path } = line;
+    // A reference on this very curve says its own name.
+    if (!line.label || namedCurves.some((r) => runsAlong(path.filter((p) => inside(p, lo, hi)), r))) continue;
     const seen = path.filter((p) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1);
     const end = seen[seen.length - 1];
     if (end) label(out, taken, inGrid, line.label, end, lo, hi);
@@ -556,6 +558,8 @@ function label(out: Primitive[], taken: Box[], busy: Busy, text: string, at: Vec
 /** A line's own name, from its far end back to the first place no other line or text is. It always prints. */
 function labelAlong(out: Primitive[], taken: Box[], busy: Busy, text: string, path: readonly Vec2[], lo: Vec2, hi: Vec2): void {
   const every = 3;
+  const own = new Busy(lo);
+  own.path(path);
   let fallback: Box | undefined;
   for (const at of backAlong(path, every)) {
     if (!inside(at, lo, hi)) continue;
@@ -563,11 +567,25 @@ function labelAlong(out: Primitive[], taken: Box[], busy: Busy, text: string, pa
     const open = spots.filter(free(taken));
     const clear = open.find((b) => !busy.under(b));
     if (clear) return print(out, taken, text, clear, true);
-    fallback ??= open[0];
+    // With other lines everywhere, over one of those, never over the line it names.
+    fallback ??= open.find((b) => !own.under(b));
   }
   const end = path.findLast((p) => inside(p, lo, hi));
   const box = fallback ?? (end && besides(text, end, lo, hi, true)[0]);
   if (box) print(out, taken, text, box, true);
+}
+
+/** Whether every one of these points is on the path, within what a pen covers. */
+function runsAlong(points: readonly Vec2[], path: readonly Vec2[]): boolean {
+  const on = (p: Vec2) =>
+    path.some((b, i) => {
+      const a = path[i - 1];
+      if (!a) return false;
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) < 0.2;
+    });
+  return points.length > 0 && points.every(on);
 }
 
 /** Points along a path from its last, `every` mm apart. */
