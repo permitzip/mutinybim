@@ -59,7 +59,8 @@ export function useMeet({ session, branch, online, denied, walking, goWalk, rela
   const target = useRef<Target | null>(null)
   const stopFollow = useRef<(() => void) | null>(null)
   const sharing = useRef(false)
-  const attempt = useRef(0)
+  /** The join that is loading. A newer one, or leaving the model, replaces it. */
+  const loading = useRef<symbol | null>(null)
   const latest = useRef({ session, goWalk, relay, voiceWorker, walking, people })
   useEffect(() => { latest.current = { session, goWalk, relay, voiceWorker, walking, people } })
 
@@ -107,11 +108,12 @@ export function useMeet({ session, branch, online, denied, walking, goWalk, rela
   const join = useCallback(() => {
     const { session: at } = latest.current
     if (!at || roomRef.current || !at.servesMeetings()) return
-    const mine = ++attempt.current
+    const mine = Symbol('join')
+    loading.current = mine
     setJoining(true)
     // Straight into the model. Everything else catches up while they walk.
     if (!latest.current.walking) latest.current.goWalk(latest.current.people)
-    const stillWanted = () => mine === attempt.current && latest.current.session === at
+    const stillWanted = () => loading.current === mine && latest.current.session === at
     import('./room').then(({ MeetRoom: Room }) => {
       if (!stillWanted()) return
       const next = new Room({
@@ -149,7 +151,7 @@ export function useMeet({ session, branch, online, denied, walking, goWalk, rela
     })
     return () => {
       stop()
-      attempt.current++
+      loading.current = null
       roomRef.current?.leave()
       setPeople(0)
       setJoining(false)
