@@ -2,7 +2,7 @@
 /**
  * @jest-environment node
  *
- * Showcase M-317: ceiling panels that model their own hanger wires. The 6 in.
+ * Showcase M-318: ceiling panels that model their own hanger wires. The 6 in.
  * above each starts at its housing, so the purlins at the wire tops are clear
  * and the duct 2 in. above one housing is reported.
  */
@@ -13,10 +13,10 @@ import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { HUNG_PANELS_GROUP, HUNG_PANELS_IDS, HUNG_PANELS_SHEET } from "../src/seed/showcase-hung-panels";
 import { isShowcaseStudyGroup } from "../src/seed/showcase-takeoff";
 
-const model = createShowcaseDemoModel("showcase-m317");
+const model = createShowcaseDemoModel("showcase-m318");
 const strip = new Set<string>([...HUNG_PANELS_IDS.panels, ...HUNG_PANELS_IDS.purlins, HUNG_PANELS_IDS.duct]);
 
-describe("Showcase M-317: panels hung on wires", () => {
+describe("Showcase M-318: panels hung on wires", () => {
   it("reports the duct over the housing, and not the purlins at the wire tops", () => {
     const found = withModelStatePacks(model, () => {
       const engine = new LintEngine();

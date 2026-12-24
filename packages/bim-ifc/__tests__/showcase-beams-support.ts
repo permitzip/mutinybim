@@ -15,8 +15,8 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(statedBay.map((b) => b.id)).toEqual(["s533-beam-1"]);
   const tubes = level.filter(b => b.groupId === "group-s510-hss-tubes");
   expect(tubes.map(b => b.id).sort()).toEqual(["s510-bar", "s510-tube-beam"]);
-  const purlins = level.filter((b) => b.groupId === "group-m317-panels");
-  expect(purlins.map((b) => b.id).sort()).toEqual(["m317-purlin-1a", "m317-purlin-1b", "m317-purlin-2a", "m317-purlin-2b"]);
+  const purlins = level.filter((b) => b.groupId === "group-m318-panels");
+  expect(purlins.map((b) => b.id).sort()).toEqual(["m318-purlin-1a", "m318-purlin-1b", "m318-purlin-2a", "m318-purlin-2b"]);
   const studyBeams = [...secondaryBay, ...annotationBay, ...statedBay, ...tubes, ...purlins];
   for (const beam of studyBeams) expect(beam.classId).toBe("struct.beam_steel");
   // S-602 uses material-tagged rectangular beams without catalogue sections.

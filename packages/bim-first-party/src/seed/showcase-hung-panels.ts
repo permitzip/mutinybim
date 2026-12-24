@@ -2,7 +2,7 @@
 import type { Command, PartTypeDefinition } from "@permitzip/bim-kernel";
 
 /**
- * M-317: ceiling panels hung on their own wires, and the 6 in. of wiring space
+ * M-318: ceiling panels hung on their own wires, and the 6 in. of wiring space
  * each keeps clear above it (`clearance-intrusion`). The wires are marked
  * `support: true`, so the space starts at the housing and not at the wire tops
  * 10 ft over it, where the purlins are:
@@ -26,16 +26,16 @@ const WIRE_FT = 10;
 const PURLIN_IN = { width: 3.94, depth: 7.89 };
 const DUCT_IN = { width: 12, height: 10, gap: 2 };
 
-export const HUNG_PANELS_SHEET = "sheet-m317-panels";
-export const HUNG_PANELS_GROUP = "group-m317-panels";
+export const HUNG_PANELS_SHEET = "sheet-m318-panels";
+export const HUNG_PANELS_GROUP = "group-m318-panels";
 /** A run with no equipment, kept off the building's air schematics. */
-export const HUNG_PANELS_SYSTEM = "sys-m317-sa";
-export const HUNG_PANELS_SECTION = "view-m317-section";
-export const HUNG_PANELS_PLAN = "view-m317-plan";
+export const HUNG_PANELS_SYSTEM = "sys-m318-sa";
+export const HUNG_PANELS_SECTION = "view-m318-section";
+export const HUNG_PANELS_PLAN = "view-m318-plan";
 const TYPE = "example.hung-panel.24x48";
-const PANELS = ["m317-panel-1", "m317-panel-2"] as const;
-const PURLINS = ["m317-purlin-1a", "m317-purlin-1b", "m317-purlin-2a", "m317-purlin-2b"] as const;
-const DUCT = "m317-duct-s1";
+const PANELS = ["m318-panel-1", "m318-panel-2"] as const;
+const PURLINS = ["m318-purlin-1a", "m318-purlin-1b", "m318-purlin-2a", "m318-purlin-2b"] as const;
+const DUCT = "m318-duct-s1";
 export const HUNG_PANELS_IDS: { readonly panels: readonly string[]; readonly purlins: readonly string[]; readonly duct: string } = { panels: PANELS, purlins: PURLINS, duct: DUCT };
 
 const mm = (inches: number) => Math.round(inches * IN * 100) / 100;
@@ -82,11 +82,11 @@ export function showcaseHungPanels(): readonly Command[] {
       };
     }),
     {
-      type: "route_run", idPrefix: "m317-duct", levelId: "L1", domain: "duct", size: { shape: "rect", width: Math.round(DUCT_IN.width * IN), height: Math.round(DUCT_IN.height * IN) },
-      elevationMm: Math.round((housingTopFt + (DUCT_IN.gap + DUCT_IN.height / 2) / 12) * FT), system: { id: HUNG_PANELS_SYSTEM, kind: "supply_air", name: "M-317 supply" },
+      type: "route_run", idPrefix: "m318-duct", levelId: "L1", domain: "duct", size: { shape: "rect", width: Math.round(DUCT_IN.width * IN), height: Math.round(DUCT_IN.height * IN) },
+      elevationMm: Math.round((housingTopFt + (DUCT_IN.gap + DUCT_IN.height / 2) / 12) * FT), system: { id: HUNG_PANELS_SYSTEM, kind: "supply_air", name: "M-318 supply" },
       points: [at(PITCH_FT - 4), at(PITCH_FT + 4)],
     },
-    { type: "create_group", groupId, name: "M-317 Hung Panels", description: "Ceiling panels on their own hanger wires, with the space above them measured from the housing; shown only on M-317.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "M-318 Hung Panels", description: "Ceiling panels on their own hanger wires, with the space above them measured from the housing; shown only on M-318.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId, ids: [...PANELS, ...PURLINS, DUCT] },
     // Along both panels, in front of their near wires, looking north.
     {
@@ -99,13 +99,13 @@ export function showcaseHungPanels(): readonly Command[] {
       props: { level: "Level 1", scale: 16, cutHeightMm: Math.round(12 * FT), discipline: "mechanical", groupDisplay: { [groupId]: "show" } },
     },
     ...PANELS.map((_, i): Command => ({
-      type: "add_drawing_item", itemId: `tag-m317-section-${i + 1}`, ownerId: HUNG_PANELS_SECTION, shape: "text", points: [{ x: (i * PITCH_FT + 5) * FT, y: 8.4 * FT }], text: `CP-${i + 1}`, textSize: 2.6,
+      type: "add_drawing_item", itemId: `tag-m318-section-${i + 1}`, ownerId: HUNG_PANELS_SECTION, shape: "text", points: [{ x: (i * PITCH_FT + 5) * FT, y: 8.4 * FT }], text: `CP-${i + 1}`, textSize: 2.6,
     })),
-    { type: "create_sheet", sheetId, number: "M-317", name: "PANELS HUNG ON WIRES", discipline: "mechanical", group: "Mechanical", sortOrder: 317 },
-    { type: "place_viewport", viewportId: "vp-m317-section", sheetId, viewId: HUNG_PANELS_SECTION, center: { x: 240, y: 170 } },
-    { type: "place_viewport", viewportId: "vp-m317-plan", sheetId, viewId: HUNG_PANELS_PLAN, center: { x: 230, y: 420 } },
+    { type: "create_sheet", sheetId, number: "M-318", name: "PANELS HUNG ON WIRES", discipline: "mechanical", group: "Mechanical", sortOrder: 318 },
+    { type: "place_viewport", viewportId: "vp-m318-section", sheetId, viewId: HUNG_PANELS_SECTION, center: { x: 240, y: 170 } },
+    { type: "place_viewport", viewportId: "vp-m318-plan", sheetId, viewId: HUNG_PANELS_PLAN, center: { x: 230, y: 420 } },
     {
-      type: "create_text_note", itemId: "note-m317-panels", ownerId: sheetId, at: { x: 480, y: 60 }, width: 280, textSize: 3,
+      type: "create_text_note", itemId: "note-m318-panels", ownerId: sheetId, at: { x: 480, y: 60 }, width: 280, textSize: 3,
       paragraphs: [
         { runs: [{ text: "PANELS HUNG ON WIRES", bold: true, size: 4.5 }] },
         line("CP-1   CLEAR   THE PURLINS ARE 10 FT ABOVE ITS HOUSING, AT THE WIRE TOPS."),
