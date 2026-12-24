@@ -68,7 +68,8 @@ export const SCRIPT_CHILD_BUNDLE = {
   keepNames: true,
   loader: { ".wasm": "binary" },
   define: { "import.meta.url": JSON.stringify("file:///script-child.cjs") },
-  supported: { "dynamic-import": false },
+  // Template text becomes ordinary strings, which esbuild escapes (`asciiProgram`).
+  supported: { "dynamic-import": false, "template-literal": false },
 } as const;
 
 /**
@@ -77,14 +78,15 @@ export const SCRIPT_CHILD_BUNDLE = {
  * one is outside Latin-1. One `″` doubled a 23 MB bundle, and lookups ran
  * within a few megabytes of their cap before they were asked anything.
  *
- * esbuild already escapes strings. With comments stripped, what is left are
- * regular expressions and names, where `\uXXXX` means the same character. In
- * `String.raw` it doesn't, so a program with one there stays as it is: right,
- * only bigger.
+ * esbuild escapes strings, and `SCRIPT_CHILD_BUNDLE` has it write template
+ * text as strings, so a tag still reads the raw text its author wrote. With
+ * comments stripped, what is left are regular expressions and names, where
+ * `\uXXXX` means the same character. A backslash before one in a regular
+ * expression says nothing, and goes: kept, it would escape the escape.
  */
 export function asciiProgram(source: string): string {
-  if (/String\.raw`[^`]*[\u0080-\uffff]/.test(source)) return source;
-  return source.replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return source.replace(/(\\*)([\u0080-\uffff])/g, (_, slashes: string, c: string) =>
+    `${slashes.slice(slashes.length % 2)}\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 /**

@@ -4,9 +4,10 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
+import { transform } from "esbuild";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { DISCOVERY_CAPS, KIT_ENTRIES, SLICE_FORMAT } from "@permitzip/bim-script";
-import { asciiProgram, buildScriptRunner } from "../src/build";
+import { SCRIPT_CHILD_BUNDLE, asciiProgram, buildScriptRunner } from "../src/build";
 import { OPT_IN_INVENTORY_FILE } from "../src/opt-in";
 import { childEnv, childNodeArgs, SCRIPT_CHILD_FILE, SCRIPT_RUNNER_CAPS, SCRIPT_RUNNER_FILE } from "../src/protocol";
 
@@ -79,14 +80,22 @@ it("leaves a lookup room to grow under its memory cap", async () => {
   }
 }, 120_000);
 
-it("writes special characters as escapes that mean the same", () => {
-  const program = "[/^\\d+\\s*[″²]$/u.test('5 ″'), 'π'.length]";
-  const ascii = asciiProgram(program);
-  expect(ascii).toMatch(/^[ -~]+$/);
-  expect(runInNewContext(ascii)).toEqual([true, 1]);
-  // Raw text keeps a backslash as a backslash, so it is left alone.
-  const raw = "String.raw`5″`";
-  expect(asciiProgram(raw)).toBe(raw);
+it("writes special characters as escapes that mean the same, whatever a template's tag reads", async () => {
+  const source = String.raw`
+    const raw = String.raw, own = (strings) => [strings[0], strings.raw[0]];
+    const breve = "é", π = 3;
+    result = [/^\d+\s*[″²]$/u.test("5 ″"), /^\″\\″$/.test("″\\″"), /^[\u{1F600}😀]$/u.test("😀"), raw${"`5″\\n`"}, own${"`6″\\t`"}, ${"`${breve}″${π}`"}];
+  `;
+  const { code } = await transform(source, { ...SCRIPT_CHILD_BUNDLE, loader: "js", target: "node22", minifyWhitespace: true });
+  const ascii = asciiProgram(code);
+  expect(ascii).toMatch(/^[\t\n -~]+$/);
+  const run = (program: string) => {
+    const context: { result?: unknown } = {};
+    runInNewContext(program, context);
+    return JSON.stringify(context.result);
+  };
+  expect(run(ascii)).toBe(run(source));
+  expect(run(ascii)).toBe(JSON.stringify([true, true, true, "5″\\n", ["6″\t", "6″\\t"], "é″3"]));
 });
 
 it("canonicalizes a symlinked outDir so Node --permission allows reading the child", async () => {
