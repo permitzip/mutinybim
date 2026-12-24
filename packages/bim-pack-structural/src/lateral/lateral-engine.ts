@@ -354,8 +354,8 @@ export function diaphragmMoment(input: StoryCaseInput, lineForces: ReadonlyMap<s
   const [lo] = perpRange(input.shape, dir);
   const first = sup[0]?.position ?? 0;
   const last = sup[sup.length - 1]?.position ?? 0;
-  // Only the points the solve takes: one beyond an outer line's slack is refused, and reaches no line.
-  const pts = input.points.filter((p) => p.dir === dir && p.position >= first - OUTER_SLACK_MM && p.position <= last + OUTER_SLACK_MM);
+  // The rigid solve takes every point. Only the flexible solve refuses loads beyond the outer lines' slack.
+  const pts = input.points.filter((p) => p.dir === dir && (input.distribution === "rigid" || (p.position >= first - OUTER_SLACK_MM && p.position <= last + OUTER_SLACK_MM)));
   const reactions = sup.map((x) => ({ at: x.position, f: x.lines.reduce((t, l) => t + (lineForces.get(l.id) ?? 0), 0) }));
   return (s: number) => {
     const below = uniform !== 0 ? bandArea(input.shape, dir, lo - 1, s) : { area: 0, at: s };

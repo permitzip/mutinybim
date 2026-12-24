@@ -193,6 +193,15 @@ describe("cases without an overhang do not move", () => {
     expect(r.findings.filter((f) => f.code === "diaphragm-cantilever")).toHaveLength(0);
   });
 
+  it("includes a point outside the outer lines only in the rigid moment", () => {
+    const lines = [xLine("A", 1000), xLine("B", 9000), yLine("C", 1000), yLine("D", 9000)];
+    const load: Partial<StoryCaseInput> = { stated: null, points: [{ dir: "x", position: 0, force: KN, from: "beam" }] };
+    const rigid = flexible(0, 10_000, lines, { ...load, distribution: "rigid" });
+    // A cut 0.5 m from the edge sees only the applied 1 kN. No reaction acts before 1 m.
+    expect(rigid.M(500) / KNM).toBeCloseTo(0.5, 9);
+    expect(flexible(0, 10_000, lines, load).M(500)).toBe(0);
+  });
+
   it("rigid: a centred load splits by stiffness, and accidental torsion by k·r/J", () => {
     const Lr = 8_000, Br = 6_000, F = 10 * KN, Mt = 4 * KNM;
     const lines = [xLine("S", 0), xLine("N", Lr), yLine("W", 0), yLine("E", Br)];
