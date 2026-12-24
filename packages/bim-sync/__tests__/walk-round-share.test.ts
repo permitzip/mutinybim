@@ -4,7 +4,7 @@
  * Several pages in one round of a game, over the hub's own lease and a line
  * that is slow, drops, repeats or reorders what is sent.
  */
-import { bindWalkGame, WalkGamePlay, walkGameSchema, WalkRound, type BimElement, type RunPoint, type WalkGame, type WalkGameEffect } from "@permitzip/bim-kernel";
+import { bindWalkGame, WalkGamePlay, walkGameSchema, WalkRound, type BimElement, type RunPoint, type WalkGame, type WalkGameEffect, WALK_SAY_MAX_CHARS } from "@permitzip/bim-kernel";
 import { MAX_WALK_ROUND_ASK_CHARS, MAX_WALK_ROUND_CHARS, WALK_ROUND_QUIET_MS } from "../src";
 import { WalkLeases } from "../src/walk-leases";
 
@@ -398,4 +398,43 @@ it("goes on when someone changes the game: the score and clock stand, and who is
   w.run(2);
   same(a, b);
   expect([a.round.seat(), b.round.seat()].map((seat) => seat?.startsWith("keeper"))).toEqual([true, true]);
+});
+
+it("shows the words that were said, also while one page has a newer copy of the game than the other", () => {
+  const talk = (...lines: string[]) => make({ rules: lines.map((text, i) => ({ id: `line-${i}`, when: [{ kind: "timer" as const, seconds: 1, every: true }], do: [{ kind: "say" as const, text }] })) });
+  const w = walk(talk("Run", "Hide"));
+  const [a, b] = [w.enter("a"), w.enter("b")];
+  a.round.begin("player", 0);
+  w.run(2.5);
+  const lines = (page: Page) => page.seen.splice(0).flatMap((e) => (e.type === "say" ? [e.text] : []));
+  expect(new Set([...lines(a), ...lines(b)])).toEqual(new Set(["Run", "Hide"]));
+  const next = talk("Somebody new", "Hide", "Run");
+  for (const first of ["a", "b"]) {
+    w.change(next, first);
+    w.run(3);
+    expect(lines(b)).toEqual(lines(a));
+  }
+  w.run(2);
+  expect(new Set(lines(b))).toEqual(new Set(["Somebody new", "Hide", "Run"]));
+});
+
+it("sends no sound's address, and makes none that its own copy of the game doesn't", () => {
+  const theirs = "https://sounds.example.com/boo.mp3";
+  const w = walk(make({ rules: [{ id: "boo", when: [{ kind: "timer", seconds: 1, every: true }], do: [{ kind: "sound", sound: theirs }] }] }));
+  const [a, b] = [w.enter("a"), w.enter("b")];
+  let told = "";
+  w.trouble((_to, said) => { told += said; return null; });
+  a.round.begin("player", 0);
+  w.run(2.5);
+  expect(told).toContain('"say"');
+  expect(told).not.toContain("example.com");
+  const sounds = () => b.seen.splice(0).flatMap((e) => (e.type === "sound" ? [e.sound] : []));
+  expect(new Set(sounds())).toEqual(new Set([theirs]));
+  const tell = (...say: unknown[]) => { b.round.hear("a", JSON.stringify({ r: a.round.round(), n: 1000, t: 3, all: 1, set: {}, who: [], say }), true, w.clock()); };
+  tell(["https://elsewhere.example.com/track", 0, ""], ["#0123456789abcdef", 0, ""], ["<b>".repeat(600), 5, ""]);
+  w.run(0.02);
+  const heard = b.seen.splice(0);
+  expect(heard.filter((e) => e.type === "sound")).toEqual([]);
+  // Longer than any line may be: cut. It stays plain text.
+  expect(heard.flatMap((e) => (e.type === "say" ? [e.text] : []))).toEqual(["<b>".repeat(600).slice(0, WALK_SAY_MAX_CHARS)]);
 });

@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { sha384Digest } from "../authorship/sha384";
+import { isRegistryIdShape } from "../ids";
 import type { WalkGame } from "./game";
 import { WALK_RULES_MAX_WAITING } from "./rules";
-import { WALK_GAME_MAX_SECONDS, WALK_SCORE, walkSeatName, type WalkDo } from "./words";
+import { WALK_GAME_MAX_SECONDS, WALK_SCORE, walkSeatName } from "./words";
 
 /**
  * Where a play of a walk game stands, as plain data in small entries, so
@@ -124,10 +126,19 @@ export class WalkStateSent {
   }
 }
 
-/** Every text a game says and every sound it makes, in one order on every screen: an update names one by its number. */
-export function walkPhrases(game: WalkGame): readonly string[] {
-  const said = (word: WalkDo) => ("text" in word && typeof word.text === "string" ? [word.text] : "sound" in word && typeof word.sound === "string" ? [word.sound] : []);
-  return [...new Set([...(game.rules ?? []).flatMap((r) => r.do.flatMap(said)), ...game.roles.flatMap((r) => (r.does ?? []).flatMap((does) => said(does as WalkDo)))])];
+/**
+ * What a sound goes by between pages: its own name, or a short fingerprint of its address. So nobody is told an address
+ * their copy of the game leaves out, and no page fetches one because someone else says so.
+ */
+export function walkSoundMark(sound: string): string {
+  return isRegistryIdShape(sound) ? sound : `#${sha384Digest(new TextEncoder().encode(sound)).split(":").at(-1)?.slice(0, 16) ?? ""}`;
+}
+
+/** The sounds a game makes from an address, by what each goes by. */
+export function walkSoundsOf(game: WalkGame): ReadonlyMap<string, string> {
+  const heard = (word: object) => ("sound" in word && typeof word.sound === "string" && !isRegistryIdShape(word.sound) ? [word.sound] : []);
+  const all = [...(game.rules ?? []).flatMap((r) => r.do.flatMap(heard)), ...game.roles.flatMap((r) => (r.does ?? []).flatMap(heard))];
+  return new Map([...new Set(all)].map((sound) => [walkSoundMark(sound), sound]));
 }
 
 /** How big a play of this game can get as a state, and what takes the most of it. */

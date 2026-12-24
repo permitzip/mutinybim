@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { isRegistryIdShape } from "../ids";
 import type { RunPoint } from "../routing/types";
 import { WALK_ROLE_MAX_PEOPLE, type WalkGame } from "./game";
 import type { WalkGameEffect, WalkGamePlay } from "./game-play";
-import { readWalkState, walkPhrases, WalkStateSent, WALK_STATE_MAX_ENTRIES, type WalkGameState, type WalkStateValue } from "./round";
+import { readWalkState, walkSoundMark, walkSoundsOf, WalkStateSent, WALK_STATE_MAX_ENTRIES, type WalkGameState, type WalkStateValue } from "./round";
 import { walkRoleOf, WALK_GAME_MAX_SECONDS, WALK_SAY_MAX_CHARS } from "./words";
 
 /** Whoever runs a round tells what changed at most this often, and that they are still there at least this often. */
@@ -21,18 +22,23 @@ const WHOLE_AT_MOST_MS = 250;
 /** What one update holds of the state, in characters. More goes in the next, so no message is long however big the game. */
 const PIECE_CHARS = 20_000;
 const MAX_ASKS = 16;
+/** Things said in one update, and how long they may be together: room for ten of the longest lines. */
 const MAX_SAID = 32;
+const MAX_SAID_CHARS = 2000;
 /** People who play or watch one round. */
 const MAX_PEOPLE = 4 * WALK_ROLE_MAX_PEOPLE;
 
 const spot = z.number().int().min(-1e9).max(1e9);
 const count = z.number().int().min(0).max(1e9);
 const token = z.string().min(1).max(16);
-const phrase = z.union([z.number().int().min(0).max(100_000), z.string().max(WALK_SAY_MAX_CHARS)]);
 const forSeconds = z.number().min(0).max(600);
 const seat = z.string().max(48);
-/** Something said, by an NPC or at a place or to everyone; with no seconds, a sound. */
-const saidSchema = z.union([z.tuple([phrase, forSeconds, seat]), z.tuple([phrase, forSeconds, seat, spot, spot, spot])]);
+/**
+ * Something said, by an NPC or at a place or to everyone; with no seconds, a sound. The words themselves, since pages
+ * can hold different versions of a game for a moment while someone changes it. A sound goes by its `walkSoundMark`.
+ */
+const words = z.string().min(1).max(MAX_SAID_CHARS);
+const saidSchema = z.union([z.tuple([words, forSeconds, seat]), z.tuple([words, forSeconds, seat, spot, spot, spot])]);
 type Said = z.infer<typeof saidSchema>;
 /** Someone in the round: their page, their connection ("" for the sender), who they are in the play, the last thing they asked that was done, and whether they only want to watch. */
 const personSchema = z.tuple([token, z.string().max(200), seat, count, z.union([z.literal(0), z.literal(1)])]);
@@ -134,7 +140,8 @@ function pieces(state: WalkGameState): WalkGameState[] {
 export class WalkRound {
   private play: WalkGamePlay | null = null;
   private id = "";
-  private phrases: readonly string[];
+  /** The addresses this page's copy of the game has sounds from, by what each goes by. */
+  private sounds: ReadonlyMap<string, string>;
   /** Everyone in the round, by their page. */
   private readonly people = new Map<string, Person>();
   /** Pages whose person left while someone else ran the round. */
@@ -168,7 +175,7 @@ export class WalkRound {
 
   /** `me` names this page in the round, and nothing else. `newId` makes a short name nobody else has. */
   constructor(game: WalkGame, private readonly host: WalkRoundHost, private readonly me: string, private readonly newId: () => string) {
-    this.phrases = walkPhrases(game);
+    this.sounds = walkSoundsOf(game);
   }
 
   /** The play as it stands here; null while there is no round. */
@@ -235,7 +242,7 @@ export class WalkRound {
 
   /** The game was changed, or the building where it is played. The round goes on in the new one. */
   change(game: WalkGame, now: number): void {
-    this.phrases = walkPhrases(game);
+    this.sounds = walkSoundsOf(game);
     const was = this.play;
     if (!was) return;
     const play = (this.play = this.host.fresh());
@@ -446,9 +453,9 @@ export class WalkRound {
   private pass(effects: readonly WalkGameEffect[]): void {
     for (const effect of effects) {
       if (this.said.length >= MAX_SAID || (effect.type !== "say" && effect.type !== "sound")) continue;
-      const text = effect.type === "say" ? effect.text : effect.sound;
-      const known = this.phrases.indexOf(text);
-      const head: [string | number, number, string] = [known < 0 ? text.slice(0, WALK_SAY_MAX_CHARS) : known, effect.type === "say" ? effect.seconds : 0, (effect.type === "say" && effect.role) || ""];
+      const text = effect.type === "say" ? effect.text.slice(0, WALK_SAY_MAX_CHARS) : this.markOf(effect.sound);
+      if (text.length + this.said.reduce((n, [said]) => n + said.length, 0) > MAX_SAID_CHARS) continue;
+      const head: [string, number, string] = [text, effect.type === "say" ? effect.seconds : 0, (effect.type === "say" && effect.role) || ""];
       this.said.push(effect.at ? [...head, ...whole(effect.at)] : head);
     }
   }
@@ -567,11 +574,16 @@ export class WalkRound {
     for (const [page, conn, is, heard, out] of rows) this.people.set(page, { conn: page === this.me ? "" : conn || from, seat: is, heard, out: out === 1, wants: is && walkRoleOf(is) });
   }
 
-  private effectOf([what, seconds, role, x, y, z]: Said): WalkGameEffect[] {
-    const text = typeof what === "string" ? what : this.phrases[what];
-    if (text === undefined) return [];
+  private effectOf([text, seconds, role, x, y, z]: Said): WalkGameEffect[] {
     const at = x !== undefined && y !== undefined && z !== undefined ? { at: { x, y, z } } : {};
-    return [seconds > 0 ? { type: "say", text, seconds, ...(role ? { role } : {}), ...at } : { type: "sound", sound: text, ...at }];
+    if (seconds > 0) return [{ type: "say", text: text.slice(0, WALK_SAY_MAX_CHARS), seconds, ...(role ? { role } : {}), ...at }];
+    const sound = isRegistryIdShape(text) ? text : this.sounds.get(text);
+    return sound === undefined ? [] : [{ type: "sound", sound, ...at }];
+  }
+
+  private markOf(sound: string): string {
+    for (const [mark, one] of this.sounds) if (one === sound) return mark;
+    return walkSoundMark(sound);
   }
 
   /** How long this page waits for the ones before it to go on. */

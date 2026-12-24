@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { bindWalkGame, readWalkState, WalkGamePlay, walkDistanceMm, walkGameSchema, walkPhrases, walkStateSize, WalkStateSent, type BimElement, type RunPoint, type WalkGame, type WalkGameState } from "../src";
+import { bindWalkGame, readWalkState, WalkGamePlay, walkDistanceMm, walkGameSchema, walkSoundMark, walkSoundsOf, walkStateSize, WalkStateSent, type BimElement, type RunPoint, type WalkGame, type WalkGameState } from "../src";
 
 const part = (id: string, x: number, y: number) => ({ kind: "part", id, typeId: "t", levelId: "floor", position: { x, y }, rotationDeg: 0, values: {} });
 const elements = { floor: { kind: "level", id: "floor", name: "Floor", elevationMm: 0 }, pot: part("pot", 4000, 0), key: part("key", 0, 2000) } as unknown as Record<string, BimElement>;
@@ -188,8 +188,12 @@ describe("what someone else sends", () => {
     expect(play.itemAt("pot")).toEqual({ x: 4000, y: 0, z: 0 });
   });
 
-  it("names a text by its number, the same on every screen", () => {
-    expect(walkPhrases(game)).toEqual(["Who is there?", "alarm", "Round we go"]);
+  it("names a sound it knows, and only fingerprints an address", () => {
+    const theirs = "https://sounds.example.com/boo.mp3";
+    expect([walkSoundMark("alarm"), walkSoundMark(theirs)]).toEqual(["alarm", expect.stringMatching(/^#[0-9a-f]{16}$/)]);
+    expect([...walkSoundsOf(game)]).toEqual([]);
+    const loud = walkGameSchema.parse({ ...game, rules: [{ id: "boo", when: [{ kind: "timer", seconds: 1 }], do: [{ kind: "sound", sound: theirs }] }] });
+    expect(walkSoundsOf(loud).get(walkSoundMark(theirs))).toBe(theirs);
   });
 });
 
