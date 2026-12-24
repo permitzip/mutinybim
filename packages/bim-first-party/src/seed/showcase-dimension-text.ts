@@ -35,7 +35,7 @@ export function showcaseDimensionText(): readonly Command[] {
     dim("s534-face-to-grid", DIMENSION_TEXT_DETAIL, [at(-1.5, 2.5), at(56, 0)], { kind: "linear", direction: "vertical", refs: [{ elementId: "x-f1", anchor: "edge_maxy" }, { elementId: "x-gA", anchor: "end" }], offsetMm: -92 }),
     { type: "create_sheet", sheetId: DIMENSION_TEXT_SHEET, number: "S-534", name: "DIMENSION TEXT AND CROPPED DETAILS", discipline: "structure", group: "Structural", sortOrder: 534 },
     { type: "place_viewport", viewportId: "vp-s534-plan", sheetId: DIMENSION_TEXT_SHEET, viewId: DIMENSION_TEXT_PLAN, center: { x: 285, y: 215 }, titleOffsetMm: { x: 0, y: 26 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-s534-detail", sheetId: DIMENSION_TEXT_SHEET, viewId: DIMENSION_TEXT_DETAIL, center: { x: 660, y: 215 }, titleOffsetMm: { x: 0, y: 26 }, scale: 12 },
+    { type: "place_viewport", viewportId: "vp-s534-detail", sheetId: DIMENSION_TEXT_SHEET, viewId: DIMENSION_TEXT_DETAIL, center: { x: 660, y: 215 }, titleOffsetMm: { x: 0, y: 40 }, scale: 12 },
     {
       type: "create_text_note", itemId: "note-s534", ownerId: DIMENSION_TEXT_SHEET, at: { x: 40, y: 450 }, width: 480, textSize: 2.3,
       paragraphs: [

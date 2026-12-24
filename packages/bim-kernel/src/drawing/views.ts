@@ -3300,7 +3300,9 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
   const window = { min: { x: Math.min(lo.x, hi.x), y: Math.min(lo.y, hi.y) }, max: { x: Math.max(lo.x, hi.x), y: Math.max(lo.y, hi.y) } };
   const showKeynote = keynoteTagFilter(model, view);
   const aboveCut = hostsDrawn ? planCutLeavesOut(model, view) : null;
-  for (const item of items) {
+  // A dimension with an opaque background hides what is behind it, so it goes over every other item, whichever was added first.
+  const masked = items.filter((item) => item.dim?.mask);
+  for (const item of masked.length > 0 ? [...items.filter((it) => !it.dim?.mask), ...masked] : items) {
     const [a, b] = item.points;
     if (!a) continue;
     const look = categoryLook(view, draftingCategoryId(categoryOf(item)));

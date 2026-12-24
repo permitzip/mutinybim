@@ -4,7 +4,7 @@
  * lines that stay inside a cropped view. All of it is drawn by `drawDimension`, so a plan, a section, a detail and a
  * 3D view, on screen and in print, agree.
  */
-import { buildViewScene, DIMENSION_TEXT_FEATURE, dimensionParts, drawDimension, modelToPaper, type DimSpec, type DrawingItem, type Primitive, type Vec2 } from "../src";
+import { buildSheetSceneFor, buildViewScene, DIMENSION_TEXT_FEATURE, dimensionParts, drawDimension, modelToPaper, sceneToSvg, sheetProof, type DimSpec, type DrawingItem, type Primitive, type Vec2 } from "../src";
 import { twoLevels } from "./a13a-fixtures";
 
 type TextPrim = Extract<Primitive, { kind: "text" }>;
@@ -174,5 +174,58 @@ describe("storing dimension text", () => {
     const m = grids();
     expect(m.refused(bays, older)).toContain("older version");
     m.ok({ ...bays, dim: { kind: "linear", direction: "horizontal", refs: bays.dim.refs, offsetMm: 8 } }, older);
+  });
+});
+
+describe("a masked number and what it covers", () => {
+  const PATCH = { type: "add_drawing_item", itemId: "patch", ownerId: "v", shape: "region", points: [{ x: 1500, y: 5700 }, { x: 4500, y: 5700 }, { x: 4500, y: 6300 }, { x: 1500, y: 6300 }], fill: { pattern: "solid", masking: true } } as const;
+  const LINE = { type: "add_drawing_item", itemId: "line", ownerId: "v", shape: "line", points: [{ x: 3000, y: 5000 }, { x: 3000, y: 7000 }] } as const;
+  const dim = (mask: boolean) => ({ type: "add_drawing_item", itemId: "d", ownerId: "v", shape: "dimension", points: [{ x: 0, y: 6000 }, { x: 6000, y: 6000 }], dim: { kind: "linear", direction: "horizontal", offsetMm: 0, ...(mask ? { mask: true } : {}) } }) as const;
+  /** The dimension and another item in either order, on a printed sheet. */
+  function sheet(first: Parameters<ReturnType<typeof grids>["ok"]>[0], second: typeof first) {
+    const m = grids({ min: { x: -1000, y: 4000 }, max: { x: 7000, y: 8000 } });
+    m.ok(first);
+    m.ok(second);
+    m.ok({ type: "create_sheet", sheetId: "s", number: "S-1", name: "Plan" });
+    m.ok({ type: "place_viewport", viewportId: "vp", sheetId: "s", viewId: "v", center: { x: 420, y: 300 }, scale: 25 });
+    const prims = buildSheetSceneFor(m.head, "s", { projectName: "" }).primitives;
+    return { m, prims, number: prims.findIndex((p) => p.kind === "text" && p.noteId === "d"), covered: sheetProof(m.head, "s", { labelsOnly: true }).findings.filter((f) => f.ids.includes("d")) };
+  }
+
+  it.each([["before", dim(true), LINE], ["after", LINE, dim(true)]] as const)("hides a line drawn through it when the dimension was added %s the line", (_order, first, second) => {
+    const { prims, number } = sheet(first, second);
+    const x = (prims[number] as TextPrim).at.x;
+    const line = prims.findIndex((p) => p.kind === "line" && p.noteId !== "d" && Math.abs(p.a.x - x) < 0.01 && Math.abs(p.b.x - x) < 0.01);
+    expect(line).toBeGreaterThanOrEqual(0);
+    expect(number).toBeGreaterThan(line);
+  });
+
+  it.each([["before", dim(true), PATCH], ["after", PATCH, dim(true)]] as const)("prints its number when a loose white patch was added and the dimension came %s it", (_order, first, second) => {
+    const { m, prims, number, covered } = sheet(first, second);
+    const { at } = prims[number] as TextPrim;
+    const over = (p: Primitive) => p.kind === "fill" && Math.min(...p.points.map((q) => q.x)) < at.x && Math.max(...p.points.map((q) => q.x)) > at.x && Math.min(...p.points.map((q) => q.y)) < at.y && Math.max(...p.points.map((q) => q.y)) > at.y;
+    expect(prims.slice(0, number).filter(over)).toHaveLength(1);
+    expect(prims.slice(number).filter(over)).toEqual([]);
+    expect(covered).toEqual([]);
+    // On the page its own background comes right before it.
+    const svg = sceneToSvg(buildSheetSceneFor(m.head, "s", { projectName: "" }));
+    const before = svg.slice(0, svg.indexOf(">19'-8 1/4&quot;<"));
+    expect(before.length).toBeLessThan(svg.length - 1);
+    expect(before.lastIndexOf('fill="#fff"')).toBeGreaterThan(before.lastIndexOf("<line"));
+  });
+
+  it("is reported by Print Proof when the patch covers a dimension that has no background of its own", () => {
+    const { covered } = sheet(dim(false), PATCH);
+    expect(covered.map((f) => [f.kind, f.ids])).toEqual([["collision", ["d"]]]);
+    expect(covered[0]!.message).toContain("prints as a line with no number");
+    expect(sheet(PATCH, dim(false)).covered).toEqual([]);
+  });
+
+  it("is not reported for a patch that covers only one end of the number", () => {
+    const { m, prims, number } = sheet(dim(false), LINE);
+    const half = (prims[number] as TextPrim).at.x;
+    expect(half).toBeGreaterThan(0);
+    m.ok({ ...PATCH, points: [{ x: 3060, y: 5700 }, { x: 4500, y: 5700 }, { x: 4500, y: 6300 }, { x: 3060, y: 6300 }] });
+    expect(sheetProof(m.head, "s", { labelsOnly: true }).findings.filter((f) => f.ids.includes("d"))).toEqual([]);
   });
 });
