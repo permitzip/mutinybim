@@ -32,7 +32,7 @@ import type { ElementCoverage } from "../responsibility/types";
 import { danglingReferenceConflicts, mergeElementName, resolvedJointConflicts } from "./merge-refs";
 export { mergeElementName } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
-import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
+import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeBase, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
 
 const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
 
@@ -691,7 +691,7 @@ function duplicateViewportWords(
  * also catch collisions with pre-fork Main schedules.
  */
 export function threeWayMerge(
-  base: ElementAt,
+  base: MergeBase,
   main: ElementAt,
   branch: ElementAt,
   changedOnBranch: readonly ElementId[],
@@ -739,6 +739,16 @@ export function threeWayMerge(
     seen.add(id);
     const theirs = branch(id);
     const baseEl = base(id);
+    if (base.uncertainLandings?.has(id)) {
+      const ours = main(id);
+      if (sameMergeContent(ours, theirs)) alreadyOnMain.push(id);
+      else conflicts.push({
+        elementId: id,
+        kind: !theirs ? "deleted_on_branch" : !ours ? "deleted_on_main" : "both_modified",
+        words: `${mergeElementName(theirs ?? ours, id)} changed at the same time as an older merge. Choose which version to keep before merging again.`,
+      });
+      continue;
+    }
     if (content(baseEl) === content(theirs)) {
       // Branch edited and later reverted this element back to its base state:
       // net no-op on the branch, so keep Main's state without conflict.
@@ -889,7 +899,7 @@ export function threeWayMerge(
  * Any conflict not covered by `resolutions` remains in `conflicts`.
  */
 export function resolveThreeWayMerge(
-  base: ElementAt,
+  base: MergeBase,
   main: ElementAt,
   branch: ElementAt,
   changedOnBranch: readonly ElementId[],

@@ -152,6 +152,48 @@ describe("where a branch and Main last agreed after a landing (#963)", () => {
     expect(since(base, main, branch).base(id("x"))).toMatchObject({ mark: "2" });
   });
 
+  it.each([11, undefined])("keeps a deletion after a same-millisecond creation landed, source %s", (source) => {
+    const fresh = el("fresh", { mark: "A" });
+    const committedAt = "2026-11-01T06:00:11.010Z";
+    const main = [landing(11, source, { committedAt, elements: [fresh] })];
+    const branch = [cs(11, { committedAt, elements: [fresh] }), cs(12, { committedAt, removedIds: [fresh.id] })];
+    expect(merged("fresh", {}, main, branch)).toMatchObject({ conflicts: [], writes: [{ elementId: "fresh", record: null }] });
+    expect(since({}, main, branch).landedAt(fresh.id)).toBe(11);
+  });
+
+  it("keeps a restoration after a legacy removal landed in the same millisecond", () => {
+    const original = el("old");
+    const main = [landing(11, undefined, { removedIds: [original.id] })];
+    const branch = [cs(11, { removedIds: [original.id] }), cs(12, { committedAt: main[0]!.committedAt, elements: [original] })];
+    expect(merged("old", { old: original }, main, branch)).toMatchObject({ conflicts: [], writes: [{ elementId: "old", record: original }] });
+  });
+
+  it("includes a creation tied with the landing and keeps a later deletion and connection cut", () => {
+    const fresh = el("fresh");
+    const link: Connection = { id: "c" as Connection["id"], a: { elementId: fresh.id, end: "end" }, b: { elementId: id("other"), end: "start" } };
+    const main = [landing(12, undefined, { elements: [fresh], addedConnections: [link] })];
+    const branch = [cs(11, { elements: [fresh], addedConnections: [link] }), cs(12, { removedIds: [fresh.id], removedConnections: [link] })];
+    const out = since({}, main, branch);
+    expect(out.connections).toEqual({ branch: { added: [], removed: [link] }, main: none });
+    expect(merged("fresh", {}, main, branch)).toMatchObject({ conflicts: [], writes: [{ elementId: "fresh", record: null }] });
+  });
+
+  it("asks before dropping a deletion if a legacy landing recomputed the only candidate", () => {
+    const fresh = el("fresh", { length: 5 });
+    const main = [landing(12, undefined, { elements: [el("fresh", { length: 6 })], before: { fresh: null } })];
+    const branch = [cs(11, { elements: [fresh] }), cs(12, { removedIds: [fresh.id] })];
+    expect(merged("fresh", {}, main, branch)).toMatchObject({ writes: [], conflicts: [{ elementId: "fresh", kind: "deleted_on_branch" }] });
+  });
+
+  it("honors an explicit revision even when a later edit in that millisecond matches the target", () => {
+    const waiting = el("x", { mark: "waiting" });
+    const recomputed = el("x", { mark: "recomputed" });
+    const branch = [cs(11, { elements: [waiting] }), cs(12, { elements: [recomputed] })];
+    const base = { x: el("x", { mark: "base" }) };
+    const main = [landing(12, 11, { elements: [recomputed] })];
+    expect(since(base, main, branch).base(id("x"))).toBe(base.x);
+  });
+
   it("a landing undone on the target moves no base, but an approval from before it stays spent", () => {
     const base = { x: el("x", { mark: "1" }) };
     const branch = [cs(11, { elements: [el("x", { mark: "2" })] })];

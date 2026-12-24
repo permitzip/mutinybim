@@ -22,7 +22,7 @@ import { connectionChangesSinceFork, netConnectionChanges } from "../lineages/ac
 import { undoneRevisions } from "../part-commands";
 import type { BimElement, Connection, ElementId, ModelSettings } from "../types";
 import { agreedRecord, agreedSettings, changedSettingsKeys, sameMergeContent } from "./merge";
-import type { ConnectionChanges, ElementAt } from "./merge-types";
+import type { ConnectionChanges, ElementAt, MergeBase } from "./merge-types";
 
 export interface SinceLandingsInput {
   /** The branch as the landings name it. */
@@ -39,8 +39,8 @@ export interface SinceLandingsInput {
 }
 
 export interface SinceLandings {
-  /** Records where the two sides last agreed. */
-  readonly base: ElementAt;
+  /** Records where the two sides last agreed, including any uncertain older landings. */
+  readonly base: MergeBase;
   readonly settings: ModelSettings;
   /** What each side made and cut since they last agreed. */
   readonly connections: { readonly branch: ConnectionChanges; readonly main: ConnectionChanges };
@@ -56,11 +56,48 @@ function landingsOf(input: SinceLandingsInput): Changeset[] {
     .sort((a, b) => a.revision - b.revision);
 }
 
-/** The branch revision a landing was computed from. Landings saved before they recorded it use the branch's newest revision at the time. */
-function sourceRevisionOf(landing: Changeset, branchChanges: readonly Changeset[], baseRevision: number): number {
-  if (landing.command.type === "merge_branch_part" && landing.command.sourceRevision !== undefined) return landing.command.sourceRevision;
+/** A landing carries one branch revision for records, settings and connections.
+ * Old histories only have a timestamp. An edit in that millisecond can fall
+ * on either side of the landing, so replay just those edits. Keep the latest
+ * revision where the records touched on both sides match what landed. */
+function sourceOfLanding(landing: Changeset, changes: readonly Changeset[], base: number, recordAt: (id: ElementId, revision: number) => BimElement | null): {
+  revision: number; uncertain?: ReadonlySet<ElementId>;
+} {
+  if (landing.command.type === "merge_branch_part" && landing.command.sourceRevision !== undefined) return { revision: landing.command.sourceRevision };
   const at = Date.parse(landing.committedAt);
-  return branchChanges.reduce((newest, cs) => (Date.parse(cs.committedAt) <= at ? Math.max(newest, cs.revision) : newest), baseRevision);
+  let before = base;
+  const tied: Changeset[] = [];
+  for (const cs of changes) {
+    const time = Date.parse(cs.committedAt);
+    if (time < at) before = cs.revision;
+    if (time === at) tied.push(cs);
+  }
+  if (!tied.length) return { revision: before };
+
+  const landed = new Map<ElementId, BimElement | null>((landing.removedIds ?? []).map((id) => [id, null]));
+  for (const el of landing.elements) landed.set(el.id, el);
+  const touched = new Set<ElementId>();
+  for (const cs of tied) {
+    for (const id of cs.removedIds ?? []) if (landed.has(id)) touched.add(id);
+    for (const el of cs.elements) if (landed.has(el.id)) touched.add(el.id);
+  }
+  const different = new Set<ElementId>();
+  const compare = (id: ElementId, record: BimElement | null) => {
+    if (!touched.has(id)) return;
+    if (sameMergeContent(record, landed.get(id) ?? null)) different.delete(id);
+    else different.add(id);
+  };
+  for (const id of touched) compare(id, recordAt(id, before));
+  let match = different.size === 0 ? before : undefined;
+  for (const cs of tied) {
+    if (cs.revision <= before) continue;
+    for (const id of cs.removedIds ?? []) compare(id, null);
+    for (const el of cs.elements) compare(el.id, el);
+    if (different.size === 0) match = cs.revision;
+  }
+  // A recomputation or a mixed edit can leave no matching snapshot. Don't
+  // silently treat a later removal as already on Main in that case.
+  return match === undefined ? { revision: before, uncertain: touched } : { revision: match };
 }
 
 /** The branch's record at a revision, for the ids its landings touched. */
@@ -126,10 +163,10 @@ export function sinceLandings(input: SinceLandingsInput): SinceLandings {
   const landings = landingsOf(input);
   if (landings.length === 0) return { base: input.base, settings: input.baseSettings, connections: input.connections, landedAt: () => undefined };
   const branchChanges = [...input.branchChanges].sort((a, b) => a.revision - b.revision);
-  const sources = new Map(landings.map((cs) => [cs, sourceRevisionOf(cs, branchChanges, input.baseRevision)]));
-  const sourceOf = (cs: Changeset) => sources.get(cs) ?? input.baseRevision;
   const branch = branchRecords(input, landings, branchChanges);
-
+  const sources = new Map(landings.map((cs) => [cs, sourceOfLanding(cs, branchChanges, input.baseRevision, branch.at)]));
+  const sourceOf = (cs: Changeset) => sources.get(cs)?.revision ?? input.baseRevision;
+  const uncertainLandings = new Set<ElementId>();
   const undone = undoneRevisions(input.targetChanges);
   const agreed = new Map<ElementId, BimElement | null>();
   const landedAt = new Map<ElementId, number>();
@@ -140,12 +177,20 @@ export function sinceLandings(input: SinceLandingsInput): SinceLandings {
     for (const el of cs.elements) after.set(el.id, el);
     for (const [id, onTarget] of after) {
       if (!branch.changed.has(id)) continue;
+      if (sources.get(cs)?.uncertain?.has(id)) {
+        landedAt.set(id, cs.revision);
+        if (!undone.has(cs.revision)) uncertainLandings.add(id);
+        continue;
+      }
       const prior = agreed.has(id) ? agreed.get(id) ?? null : input.base(id);
       const created = cs.before !== undefined && Object.hasOwn(cs.before, id) && cs.before[id] === null;
       const now = agreedRecord(prior, onTarget, branch.at(id, sourceOf(cs)), created);
       if (sameMergeContent(prior, now)) continue;
       landedAt.set(id, cs.revision);
-      if (!undone.has(cs.revision)) agreed.set(id, now);
+      if (!undone.has(cs.revision)) {
+        uncertainLandings.delete(id);
+        agreed.set(id, now);
+      }
     }
     if (cs.settings === undefined) continue;
     const onBranch = branchChanges.findLast((c) => c.revision <= sourceOf(cs) && c.settings !== undefined)?.settings ?? input.baseSettings;
@@ -156,7 +201,7 @@ export function sinceLandings(input: SinceLandingsInput): SinceLandings {
   }
   const shared = sharedConnections(input, landings.filter((cs) => !undone.has(cs.revision)), sourceOf);
   return {
-    base: (id) => (agreed.has(id) ? agreed.get(id) ?? null : input.base(id)),
+    base: Object.assign((id: ElementId) => agreed.has(id) ? agreed.get(id) ?? null : input.base(id), { uncertainLandings }),
     settings,
     connections: shared
       ? { branch: connectionChangesSinceFork(input.connections.branch, shared), main: connectionChangesSinceFork(input.connections.main, shared) }

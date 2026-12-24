@@ -316,7 +316,7 @@ describe("editing a branch after some of its parts merged (#963)", () => {
     expect((await w.apply()).landed).toEqual([]);
   });
 
-  it("reads landings saved before they recorded the branch revision", async () => {
+  it.each([0, 60_000])("reads a legacy landing with follow-up edits %d ms later", async (delay) => {
     const w = await world();
     await w.onBranch(thickness("w0", 200), wall("w-new", 6000), airflow(420));
     await w.landArchitecture();
@@ -328,18 +328,18 @@ describe("editing a branch after some of its parts merged (#963)", () => {
         if (cs.command.type !== "merge_branch_part") return cs;
         const { sourceRevision, ...command } = cs.command;
         expect(sourceRevision).toBeDefined();
-        return { ...cs, command };
+        return { ...cs, command, committedAt: new Date(0).toISOString() };
       }),
     });
-    // These go by when each side saved. A test can save the later edits in the landing's own millisecond, so space them out.
-    const spaced = (history: HistoryReader): HistoryReader => ({
+    // Put every branch edit up to the landing in the same millisecond, then vary the follow-up edits.
+    const timed = (history: HistoryReader): HistoryReader => ({
       ...history,
       changesBetween: async (from, to) => (await history.changesBetween(from, to)).map((cs): Changeset =>
-        cs.revision > landedFrom ? { ...cs, committedAt: new Date(Date.parse(cs.committedAt) + 60_000).toISOString() } : cs),
+        ({ ...cs, committedAt: new Date(cs.revision > landedFrom ? delay : 0).toISOString() })),
     });
     const computed = await computeMerge({
       branch: w.branch, branchHead: await w.ours(),
-      mainHistory: older(storeHistory(w.host.main.store)), branchHistory: spaced(storeHistory(w.served.store)),
+      mainHistory: older(storeHistory(w.host.main.store)), branchHistory: timed(storeHistory(w.served.store)),
     }, w.snapshot());
     expect(computed.preview.conflicts).toEqual([]);
     expect([...computed.writes.keys()]).toEqual(expect.arrayContaining(["w0", "w-new"]));
