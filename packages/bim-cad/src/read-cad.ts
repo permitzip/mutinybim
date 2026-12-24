@@ -181,8 +181,8 @@ function mtextStart(ent: MText): { x: number; y: number; z: number } {
   const at = xyzOf(ent.insertPoint);
   const height = Math.abs(Number(ent.height ?? 100));
   const place = (ent.attachmentPoint ?? AttachmentPointType.TopLeft) - 1;
-  const back = paperTextWidth(cleanMText(ent.value ?? ""), height) * [0, 0.5, 1][place % 3]!;
-  const down = [height, baselineDropMm({ size: height, vAlign: "middle" }), 0][Math.floor(place / 3)]!;
+  const back = paperTextWidth(cleanMText(ent.value ?? ""), height) * (place % 3) / 2;
+  const down = place < 3 ? height : place < 6 ? baselineDropMm({ size: height, vAlign: "middle" }) : 0;
   const turn = Number(ent.rotation ?? 0);
   return { x: at.x - Math.cos(turn) * back + Math.sin(turn) * down, y: at.y - Math.sin(turn) * back - Math.cos(turn) * down, z: at.z };
 }

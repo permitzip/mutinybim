@@ -560,7 +560,7 @@ function attribute(
 
 /** Dimensions whose number prints under a filled area drawn after it (a loose white patch, a hatch's backing). */
 function coveredDimensions(model: ModelState, primitives: readonly Primitive[], findings: SheetProofFinding[]): void {
-  const numbers: Array<{ readonly id: string; readonly text: string; readonly at: Vec2; readonly spots: readonly Vec2[]; readonly box: PrintedText["box"] }> = [];
+  const numbers: Array<{ readonly id: string; readonly text: string; readonly at: Vec2; readonly spots: readonly Vec2[]; readonly box: PrintedText["box"]; covered: boolean }> = [];
   for (const p of primitives) {
     if (p.kind === "text") {
       if (!p.noteId || !p.text.trim()) continue;
@@ -568,21 +568,20 @@ function coveredDimensions(model: ModelState, primitives: readonly Primitive[], 
       if (item?.kind !== "drawing_item" || item.shape !== "dimension") continue;
       const poly = estimatedTextBox(p);
       const at = centerOf(poly);
-      numbers.push({ id: p.noteId, text: p.text, at, spots: [at, ...poly.map((c) => ({ x: (c.x + at.x) / 2, y: (c.y + at.y) / 2 }))], box: bboxOf(poly) });
+      numbers.push({ id: p.noteId, text: p.text, at, spots: [at, ...poly.map((c) => ({ x: (c.x + at.x) / 2, y: (c.y + at.y) / 2 }))], box: bboxOf(poly), covered: false });
       continue;
     }
     if (p.kind !== "fill" || numbers.length === 0) continue;
     const box = bboxOf(p.points);
-    for (let i = numbers.length - 1; i >= 0; i--) {
-      const n = numbers[i]!;
-      if (n.box.minX > box.maxX || n.box.maxX < box.minX || n.box.minY > box.maxY || n.box.maxY < box.minY) continue;
+    for (const n of numbers) {
+      if (n.covered || n.box.minX > box.maxX || n.box.maxX < box.minX || n.box.minY > box.maxY || n.box.maxY < box.minY) continue;
       // The middle and most of the points round it: a patch over one end leaves a number that can still be read.
       if (!pointInPolygon(n.at, p.points) || n.spots.filter((s) => pointInPolygon(s, p.points)).length < 4) continue;
       findings.push({
         kind: "collision", ids: [n.id], at: round(n.at),
         message: `A filled area drawn after dimension ${n.id} covers its number "${n.text}", so it prints as a line with no number. Delete the filled area and give the dimension its own opaque background, which always sits under its number.`,
       });
-      numbers.splice(i, 1);
+      n.covered = true;
     }
   }
 }
