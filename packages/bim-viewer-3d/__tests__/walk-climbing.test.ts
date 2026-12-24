@@ -2,7 +2,9 @@
 import * as THREE from "three";
 import { GameWalkController } from "../src/game-walk";
 import { placeOf, type Climbable } from "../src/walk-climb";
-import type { Held } from "../src/walk-grip";
+import { graspFor, type Held } from "../src/walk-grip";
+import { BONES, PALM } from "../src/walk-hand-shape";
+import { WalkHands } from "../src/walk-hands";
 import { handGrip } from "../src/walk-hold";
 import { ClimbingHands } from "../src/walk-climbing";
 
@@ -51,6 +53,7 @@ test("a climber's hands go up and down the rungs, one at a time", () => {
     const foot = walk.pose()?.y ?? NaN;
     for (const [i, held] of up.entries()) {
       const [left, right] = heights(held);
+      expect(held.map((h) => h?.hanging)).toEqual([true, true]);
       // Each on the middle of a rung, and never both on one.
       for (const y of [left, right]) expect(Math.abs((y ?? NaN) / PITCH - Math.round((y ?? NaN) / PITCH))).toBeLessThan(0.01);
       expect(left).not.toBeCloseTo(right ?? NaN, 2);
@@ -67,6 +70,45 @@ test("a climber's hands go up and down the rungs, one at a time", () => {
     key("keyup", "KeyS");
     expect(Math.min(...heights(down.at(-1)))).toBeLessThan(Math.min(...heights(up.at(-1))));
   } finally { walk.stop(); }
+});
+
+test("a hand takes a rung that is out of view when it sets out, and lies along it from the frame it holds", () => {
+  const { walk, hands, camera } = climbing();
+  const drawn = new WalkHands(new THREE.Scene(), undefined, () => false);
+  const [mesh] = drawn.group.children;
+  if (!(mesh instanceof THREE.SkinnedMesh)) throw new Error("both hands should be one skinned mesh");
+  const palm = new THREE.Matrix4(), at = new THREE.Vector3(), rung = new THREE.Vector3(1, 0, 0);
+  const above = new Set<unknown>(), taken = new Set<unknown>();
+  let last: Held | null = null;
+  try {
+    key("keydown", "KeyW");
+    for (let i = 0; i < 240; i++) {
+      walk.step(1 / 120);
+      camera.updateMatrixWorld();
+      const held = hands.holding(walk);
+      drawn.keep(held ?? [null, null], camera);
+      drawn.step(camera, 1 / 120, true);
+      for (const side of [0, 1] as const) {
+        const hold = held?.[side];
+        const bone = mesh.skeleton.bones[PALM + side * BONES];
+        if (!hold || !bone) continue;
+        if (hold !== last?.[side] && at.copy(placeOf(hold)).project(camera).y > 1) above.add(hold);
+        palm.multiplyMatrices(camera.matrixWorld, bone.matrixWorld);
+        at.copy(graspFor(hold.grip.kind, hold.grip.radius).centre);
+        at.x *= side ? 1 : -1;
+        const off = at.applyMatrix4(palm).distanceTo(placeOf(hold));
+        if (off > 0.001) continue;
+        taken.add(hold);
+        expect(Math.abs(at.setFromMatrixColumn(palm, 0).normalize().dot(rung))).toBeGreaterThan(0.9999);
+      }
+      last = held;
+    }
+    expect(above.size).toBeGreaterThan(3);
+    for (const hold of above) expect(taken).toContain(hold);
+  } finally {
+    key("keyup", "KeyW");
+    walk.stop();
+  }
 });
 
 test("off the ladder there is nothing to hold", () => {
