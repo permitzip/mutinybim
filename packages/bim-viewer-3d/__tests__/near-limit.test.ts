@@ -5,11 +5,9 @@
  * a roof's thin layers stay apart in the depth buffer from far away. It may never cut anything off.
  */
 import * as THREE from "three";
-import { IdlePace } from "../src/idle-pace";
 import { CLOSEST_NEAR_M, drawWithNearLimit, nearLimit } from "../src/near-limit";
 import { ModelViewer3D } from "../src/viewer";
 
-const noop = () => undefined;
 const plain = new THREE.MeshBasicMaterial();
 
 function cameraAt(eye: THREE.Vector3Tuple, target: THREE.Vector3Tuple = [0, 0, 0], aspect = 1.5): THREE.PerspectiveCamera {
@@ -33,31 +31,21 @@ function sceneOf(...objects: THREE.Object3D[]): THREE.Scene {
   return scene;
 }
 
-describe("the viewer's own frame", () => {
-  /** One frame of the viewer: the near limit each pass was drawn with. */
-  function frame(camera: THREE.Camera, scene: THREE.Scene, more: object = {}): number[] {
-    const drawnWith: number[] = [];
-    const render = (_: THREE.Scene, cam: THREE.PerspectiveCamera) => { drawnWith.push(cam.near); };
-    let now = 0;
-    const view = Object.assign(Object.create(ModelViewer3D.prototype) as object, {
-      mode: "3d", visualStyle: "shaded", activeBackend: null, realisticStyle: null, pace: new IdlePace(undefined, () => (now += 1000)), renderDirty: true, referenceMaterialFrames: 0,
-      controls: { update: noop, getTarget: noop }, stepWalk: noop, camera: () => camera, perspective: camera, size: () => ({ width: 800, height: 600 }), scene,
-      origin: { visible: false, position: new THREE.Vector3() }, originAxes: {}, cropOutline: { object: { visible: true } }, planarReflectionController: { activePlaneCount: () => 0 },
-      lastRenderedCamPos: new THREE.Vector3(), lastRenderedCamQuat: new THREE.Quaternion(), lastRenderedZoom: 1,
-      toneNewReferenceMaterials: noop, fpsWindow: [], frameCount: 0, options: {}, renderer: { render, info: { reset: noop }, clippingPlanes: [] }, ...more,
-    });
-    (view as unknown as { tick(): void }).tick();
-    return drawnWith;
+describe("the viewer's own draw", () => {
+  /** Draws once through the call that live frames, stills and flythroughs share: the near limit it was drawn with. */
+  function drawnWith(camera: THREE.Camera, scene: THREE.Scene, more: { gameWalkOn?: boolean; seen?: (near: number) => void } = {}): number {
+    let near = NaN;
+    const render = (_: THREE.Scene, cam: THREE.PerspectiveCamera) => { near = cam.near; more.seen?.(near); };
+    const view = Object.assign(Object.create(ModelViewer3D.prototype) as object, { scene, activeBackend: null, gameWalkOn: more.gameWalkOn ?? false, renderer: { render } });
+    (view as unknown as { renderScene(camera: THREE.Camera, realistic: null): void }).renderScene(camera, null);
+    return near;
   }
   const roof = () => sceneOf(box([24, 0.2, 16]));
 
   it("draws a roof seen from 60 m with the limit well out, and everything after it as before", () => {
     const camera = cameraAt([0, 40, 45]);
-    const [model, cropOutline] = frame(camera, roof());
-    expect(model).toBeGreaterThan(3);
-    // The crop box outline is drawn over the model, and may be nearer than any of it.
-    expect(cropOutline).toBe(CLOSEST_NEAR_M);
-    // Picking and linked models read the camera between frames.
+    expect(drawnWith(camera, roof())).toBeGreaterThan(3);
+    // The crop box outline is drawn next, and may be nearer than any of the model. Picking and linked models read the camera between frames.
     expect(camera.near).toBe(CLOSEST_NEAR_M);
     expect(camera.projectionMatrix.equals(cameraAt([0, 40, 45]).projectionMatrix)).toBe(true);
   });
@@ -67,26 +55,22 @@ describe("the viewer's own frame", () => {
     const camera = cameraAt([0, 40, 45]);
     const scene = sceneOf(new THREE.Group().add(part));
     const drawn: object[] = [];
-    const render = (what: THREE.Scene, { near }: THREE.PerspectiveCamera) => {
-      if (what === scene) drawn.push({ x: part.matrixWorld.elements[12], again: scene.matrixWorldAutoUpdate, atTheClosest: near === CLOSEST_NEAR_M });
-    };
-    const more = { overlayScene: new THREE.Scene(), renderer: { render, info: { reset: noop }, clippingPlanes: [] } };
-    frame(camera, scene, more);
+    const seen = (near: number) => { drawn.push({ x: part.matrixWorld.elements[12], again: scene.matrixWorldAutoUpdate, atTheClosest: near === CLOSEST_NEAR_M }); };
+    drawnWith(camera, scene, { seen });
     part.position.set(7, 39.5, 44);
     camera.position.x = 7;
-    frame(camera, scene, more);
+    drawnWith(camera, scene, { seen });
     expect(drawn).toEqual([{ x: 0, again: false, atTheClosest: false }, { x: 7, again: false, atTheClosest: true }]);
     expect(scene.matrixWorldAutoUpdate).toBe(true);
   });
 
   it("keeps the closest limit in first person, where the hands are", () => {
-    const walk = { gameWalkOn: true, gameWalk: { step: noop }, walkPlay: { step: noop }, avatars: { step: noop, group: {} } };
-    expect(frame(cameraAt([0, 40, 45]), roof(), walk)[0]).toBe(CLOSEST_NEAR_M);
+    expect(drawnWith(cameraAt([0, 40, 45]), roof(), { gameWalkOn: true })).toBe(CLOSEST_NEAR_M);
   });
 
   it("leaves a parallel view alone", () => {
     const camera = new THREE.OrthographicCamera(-50, 50, 50, -50, -5000, 5000);
-    expect(frame(camera, roof())).toEqual([-5000, -5000]);
+    expect(drawnWith(camera, roof())).toBe(-5000);
   });
 });
 
