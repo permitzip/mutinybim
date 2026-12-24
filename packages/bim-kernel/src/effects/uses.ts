@@ -155,6 +155,11 @@ export class EffectIndex implements Reading {
     return this.first !== null || this.edit !== null;
   }
 
+  /** Whether what people can turn on and off at an element is read, as the model is now. */
+  knows(id: string): boolean {
+    return !this.edit && (!this.first || this.first.opened.has(id) || !this.elements[asElementId(id)]);
+  }
+
   /** While the model is read the first time: what to read before the rest, nearest first. */
   near(ids: Iterable<string>): void {
     this.first?.near(ids);

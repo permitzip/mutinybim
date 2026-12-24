@@ -1,8 +1,10 @@
 import {
+  derivedId,
   linkAdapterId,
   playInteractions,
   roomOf,
   serviceLinkName,
+  WALK_USE_MAX_CHARS,
   type BimElement,
   type EffectHandle,
   type EffectNode,
@@ -34,7 +36,8 @@ const typeOf = (elements: Elements, part: PartInstance): PartTypeElement | null 
 };
 const inputOf = (partId: string) => `electrical:in:${partId}`;
 const outputOf = (partId: string) => `electrical:out:${partId}`;
-const wayOf = (linkId: string) => `electrical:way:${linkId}`;
+/** Short enough to say to other people, whatever the link's own id. */
+const wayOf = (linkId: string) => derivedId(`electrical:way:${linkId}`, WALK_USE_MAX_CHARS);
 const switchOf = (partId: string) => `electrical:switch:${partId}`;
 
 interface Wiring {

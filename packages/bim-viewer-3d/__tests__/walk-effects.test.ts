@@ -4,9 +4,11 @@
  * follow, and leaving puts everything back.
  */
 import * as THREE from "three";
-import { asElementId, PartPlay, STILL_MOVER, UsableIndex, type PartTypeDefinition, type UseEvent } from "@permitzip/bim-kernel";
+import { asElementId, bindWalkGame, PartPlay, readWalkStateKey, STILL_MOVER, UsableIndex, walkGameSchema, WalkGamePlay, WalkRound, type PartTypeDefinition, type UseEvent } from "@permitzip/bim-kernel";
 import { ELECTRICAL_PACK } from "@permitzip/bim-pack-electrical";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { presenceSchema, WALK_ROUND_QUIET_MS } from "@permitzip/bim-sync";
+import { WalkLeases } from "../../bim-sync/src/walk-leases";
 import { Building, loadType } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import { SceneLightingController, type SceneLightEmitter } from "../src/scene-lighting";
 import { WalkEffects } from "../src/walk-effects";
@@ -173,6 +175,98 @@ describe("what a walker can throw", () => {
     expect([at.effects.light("lt1"), at.play.states()]).toEqual(["lost", [{ element: "lp1", use: "electrical:way:c1", value: 1 }]]);
     expect(at.effects.stop()).toBe(true);
     expect(at.effects.light("lt1")).toBe("on");
+  });
+});
+
+describe("a breaker in a round two people play", () => {
+  const KEY = "part:panel:electrical:way:c1";
+  const game = walkGameSchema.parse({
+    version: 1, title: "Lights out", roles: [{ id: "player", name: "Player", start: "start", many: 2 }],
+    bindings: { levels: { floor: "lvl-1" }, parts: { panel: "lp1" }, places: { start: { level: "floor", x: 0, y: 0 } } },
+    rules: [{ id: "out", when: [{ kind: "timer", seconds: 1 }], do: [{ kind: "set", part: "panel", interaction: "electrical:way:c1", state: "Off" }] }],
+  });
+
+  /** People in one walk, each on a page of their own, over what the hub reads and who it lets run the round. */
+  function walk() {
+    const leases = new WalkLeases(WALK_ROUND_QUIET_MS);
+    const line: (() => void)[] = [];
+    const pages: { readonly name: string; readonly at: ReturnType<typeof office>; readonly round: WalkRound }[] = [];
+    const said: string[] = [];
+    let now = 0;
+    const enter = (name: string) => {
+      const at = office();
+      at.enter();
+      const round = new WalkRound(game, {
+        fresh: () => new WalkGamePlay(game, bindWalkGame(game, at.b.head.elements), { parts: at.play }),
+        reset: () => undefined,
+        ready: () => !at.effects.readingAt(["lp1"]),
+        send: (text, runs) => line.push(() => {
+          const heard = presenceSchema.parse({
+            actor: { id: name, name, kind: "human" },
+            activity: { kind: "idle", walk: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, eyeHeight: 1.65, round: { id: "game", said: text, ...(runs ? { runs } : {}) } } },
+          });
+          const news = heard.activity.kind === "idle" ? heard.activity.walk?.round : undefined;
+          if (!news) throw new Error("the hub dropped it");
+          if (!news.runs) leases.free(news.id, name, now);
+          else if (!leases.hold(news.id, name, now)) return;
+          said.push(news.said);
+          for (const to of pages) if (to.name !== name) to.round.hear(name, news.said, news.runs === true, now);
+        }),
+      }, `page-${name}`, () => `round-${name}`);
+      const page = { name, at, round };
+      pages.push(page);
+      return page;
+    };
+    const run = (seconds: number) => {
+      for (const end = now + seconds * 1000; now < end;) {
+        now += 50;
+        for (const say of line.splice(0)) say();
+        for (const { round } of pages) round.step(0.05, new Map(), now);
+      }
+    };
+    const leave = (name: string) => {
+      leases.leave(name);
+      pages.splice(pages.findIndex((page) => page.name === name), 1);
+      for (const { round } of pages) round.gone(name, now);
+    };
+    return { enter, run, leave, said, begin: (of: { readonly round: WalkRound }) => of.round.begin("player", now) };
+  }
+  const lights = ({ at }: { readonly at: ReturnType<typeof office> }) => ["lt1", "lt2", "lt3"].filter((id) => at.effects.light(id) !== "on");
+
+  it("stands the same for someone who comes late and is still reading, after an edit to its circuit, and when they go on alone", () => {
+    expect(readWalkStateKey(KEY)).toEqual({ kind: "part", name: "panel", more: "electrical:way:c1" });
+    const w = walk();
+    const a = w.enter("a");
+    w.begin(a);
+    w.run(1);
+    // It began nothing before it had read the panel.
+    expect([a.round.now(), lights(a)]).toEqual([null, []]);
+    a.at.step();
+    w.run(2);
+    expect(lights(a)).toEqual(["lt1"]);
+
+    const b = w.enter("b");
+    w.run(1);
+    expect([b.round.round(), lights(b)]).toEqual([a.round.round(), []]);
+    b.at.step();
+    w.run(0.2);
+    expect(lights(b)).toEqual(["lt1"]);
+    expect(w.said.some((text) => text.includes(KEY))).toBe(true);
+
+    for (const { at } of [a, b]) {
+      at.b.place("lt3", "light", { voltage: 277, load_va: 40 }, "lt3", { x: 5000, y: 0 });
+      at.b.ok({ type: "add_link_members", linkId: "c1", members: [{ elementId: "lt3" }] });
+      at.change();
+      at.play.modelChanged();
+    }
+    w.run(0.5);
+    for (const { at } of [a, b]) at.step();
+    w.run(0.5);
+    expect([lights(a), lights(b)]).toEqual([["lt1", "lt3"], ["lt1", "lt3"]]);
+
+    w.leave("a");
+    w.run(4);
+    expect([b.round.running(), lights(b), b.round.now()?.save()[KEY]]).toEqual([true, ["lt1", "lt3"], "Off"]);
   });
 });
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { partDefinition, type Command, type PartGrip, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { partDefinition, type Command, type DrivenGrip, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { pieces, type Piece } from "./showcase-playable-parts";
 
 const sheetId = "sheet-g444-drivable-parts";
@@ -74,7 +74,7 @@ const WHEELS = [
 const WHOLE_TURNS_MM = 2 * Math.PI * 10 * 31 * 23;
 
 /** A hand over the far side of the wheel, left or right of its middle, closed round its rim. */
-const wheelGrip = (side: -1 | 1): PartGrip => ({ kind: "bar", at: [side * WHEEL.grip, WHEEL.y + WHEEL.grip, 1180], out: [0, -0.45, 0.89], along: [0.71, side * -0.71, 0], thicknessMm: 28 });
+const wheelGrip = (side: -1 | 1): DrivenGrip => ({ kind: "bar", body: "steering", at: [side * WHEEL.grip, WHEEL.y + WHEEL.grip, 1180], out: [0, -0.45, 0.89], along: [0.71, side * -0.71, 0], thicknessMm: 28 });
 
 /** Its front is toward +y. The mast tilts, the inner rails rise half as far as the carriage, and the forks go with the carriage. */
 function forklift(): PartTypeDefinition {
@@ -109,6 +109,7 @@ function forklift(): PartTypeDefinition {
     ],
     moves: {
       bodies: [
+        { id: "steering", name: "Steering wheel", features: ["steering_wheel_solid", "spoke_solid"] },
         { id: "mast", name: "Mast", features: ["outer_left_solid", "outer_right_solid"] },
         { id: "inner", name: "Inner rails", features: ["inner_left_solid", "inner_right_solid"] },
         { id: "carriage", name: "Carriage", features: ["carriage_solid"] },
@@ -119,6 +120,8 @@ function forklift(): PartTypeDefinition {
         ]),
       ],
       joints: [
+        // The wheel goes round further than the tires it steers.
+        { kind: "revolute", id: "steering", name: "Steering column", parent: "ground", child: "steering", axis: { at: { x: 0, y: WHEEL.y, z: 0 }, along: "z" }, value: { formula: "1.5 * steer" } },
         { kind: "revolute", id: "tilt", name: "Tilt cylinders", parent: "ground", child: "mast", axis: { at: { x: 0, y: 700, z: 300 }, along: "x" }, value: { param: "tilt" } },
         { kind: "prismatic", id: "inner_lift", name: "Inner lift", parent: "mast", child: "inner", axis: rail, value: { formula: "lift / 2" } },
         { kind: "prismatic", id: "carriage_lift", name: "Carriage lift", parent: "mast", child: "carriage", axis: rail, value: { param: "lift" } },
@@ -218,7 +221,7 @@ export function showcaseDrivablePartsSheet(): readonly Command[] {
       type: "create_text_note", itemId: "note-g444-drivable-parts", ownerId: sheetId, at: { x: 22, y: 20 }, width: 330, textSize: 3.2,
       paragraphs: [
         { runs: [{ text: "SYNTHETIC WAREHOUSE", bold: true }] },
-        { runs: [{ text: "Open the 3D view, start a walk, face TRUCK-1 and press E. W A S D drives it, Space brakes, R and F raise and lower the forks, T and G tilt the mast, and E gets off beside it. Its wheels turn as it goes, and the rear ones steer. Your hands hold its wheel, and the rungs of the ladder. It stops at the racks, the loads and the edge of the floor. One person drives it at a time, and others in the walk see it move with them in the seat. Driving never edits the model. Leaving the walk puts it back. Walk into LADDER-1 to climb to the deck, and off the open edge above it to climb down. Script your own with PartBuilder.drive." }] },
+        { runs: [{ text: "Open the 3D view, start a walk, face TRUCK-1 and press E. W A S D drives it, Space brakes, R and F raise and lower the forks, T and G tilt the mast, and E gets off beside it. Its wheels turn as it goes, and the rear ones steer. Your hands turn its wheel, and hold the rungs of the ladder. It stops at the racks, the loads and the edge of the floor. One person drives it at a time, and others in the walk see it move with them in the seat. Driving never edits the model. Leaving the walk puts it back. Walk into LADDER-1 to climb to the deck, and off the open edge above it to climb down. Script your own with PartBuilder.drive." }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g444-walk", sheetId, viewId: walkId, center: { x: 98, y: 145 }, scale: 192 },

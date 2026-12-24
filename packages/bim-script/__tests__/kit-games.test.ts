@@ -219,3 +219,23 @@ it.each([
 ])('a search for "%s" leads with games.save', (query) => {
   expect(searchReference(query)[0]?.name).toBe("games.save");
 });
+
+it("saves a game for a crowd: several people in a role, a score and a counter each, and a key one carries for all", async () => {
+  const base = kitchen();
+  const crowd: GameSpec = {
+    id: "crowd", name: "Crowd", level: "Upstairs", scoreEach: true, counters: [{ id: "coins", label: "Coins", each: true }],
+    roles: [{ id: "runner", name: "Runner", start: at(0, 0), many: 8 }], items: [{ part: "pan", team: true }],
+    rules: [{ when: { kind: "enter", place: at(3, 0), role: "runner" }, do: [{ kind: "count", counter: "coins", by: 1 }, { kind: "count", counter: "score", by: 5 }] }],
+  };
+  const saved = applied(base, await run(base, (ctx) => { games.save(ctx, crowd); }));
+  let game: WalkGame | null = null;
+  let played: WalkGameSimulation | null = null;
+  await run(saved, (ctx) => {
+    game = games.data(ctx, "crowd");
+    played = games.simulate(ctx, "crowd", { maxSeconds: 5, people: { runner: [{ kind: "patrol", places: ["enter"] }] } });
+    ctx.report("Played", true);
+  });
+  expect(game).toMatchObject({ scoreEach: true, counters: [{ id: "coins", each: true }], roles: [{ id: "runner", many: 8 }], items: [{ part: "pan", team: true }] });
+  expect(played).toMatchObject({ score: 5, each: { "runner~1": { score: 5, coins: 1 } }, counters: [{ id: "coins", value: 1 }] });
+  await expect(run(base, (ctx) => { games.save(ctx, { ...crowd, roles: [{ id: "runner", name: "Runner", start: at(0, 0), many: 8, npc: true }] }); })).rejects.toThrow("nobody can play it");
+});

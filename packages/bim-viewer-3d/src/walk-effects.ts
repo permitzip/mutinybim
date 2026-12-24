@@ -83,6 +83,11 @@ export class WalkEffects {
     return this.run !== null && this.index.reading;
   }
 
+  /** Whether what people can use at any of these is still to be read. The rest of a large model may take much longer. */
+  readingAt(ids: Iterable<string>): boolean {
+    return this.reading && [...ids].some((id) => !this.index.knows(id));
+  }
+
   /** Read on, for as long as `more` says there is time. Call it with the model's add-ons in force. */
   step(more: () => boolean = within(FRAME_MS)): void {
     if (!this.run || !this.index.reading) return;

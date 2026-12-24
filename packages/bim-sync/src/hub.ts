@@ -48,6 +48,7 @@ import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { HISTORY_EDIT_PENDING, stateAtReadsThisCopy, type BranchService } from "./branches/service";
 import { commandPartDefinitions } from "./part-command-definitions";
 import { WalkDrivers } from "./walk-drivers";
+import { WALK_ROUND_QUIET_MS, WalkLeases } from "./walk-leases";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
 
@@ -90,6 +91,10 @@ export interface JoinTiming {
 export const WELCOME_PART_CHARS = 256 * 1024;
 /** Past this much unsent data, a connection is skipped for meeting notes the browser can send again. */
 const MEETING_BEHIND_BYTES = 1024 * 1024;
+/** What one person may say of a round, in characters: a whole one in several updates, and room for more around it. Each message costs something, however short. */
+const ROUND_TALK_AT_ONCE = 128 * 1024;
+const ROUND_TALK_PER_SECOND = 32 * 1024;
+const ROUND_TALK_EACH = 200;
 const JOIN_HISTORY = 50;
 const MAX_WELCOME_READS = 4;
 /** After a fresh copy runs out of reads (or a read fails), it is tried again after this delay, doubling up to the cap. */
@@ -209,6 +214,10 @@ export class SyncHub {
   /** How often each walking person may still point at a spot. */
   private readonly pointing = new Map<string, Budget>();
   private readonly drivers = new WalkDrivers();
+  /** Who runs which round of a game. */
+  private readonly rounds = new WalkLeases(WALK_ROUND_QUIET_MS);
+  /** How much each walking person may still say about a round, in characters. */
+  private readonly roundTalk = new Map<string, Budget>();
   private readonly presence = new Map<string, Presence>();
   /** Loaded areas per connection; absent means the whole model. */
   private readonly interests = new Map<string, Interest>();
@@ -409,6 +418,8 @@ export class SyncHub {
     this.walkers.delete(conn.id);
     this.pointing.delete(conn.id);
     this.drivers.leave(conn.id);
+    this.rounds.leave(conn.id);
+    this.roundTalk.delete(conn.id);
     this.presence.delete(conn.id);
     this.interests.delete(conn.id);
     this.peers.delete(conn.id);
@@ -433,6 +444,21 @@ export class SyncHub {
     if (!left) this.pointing.set(id, left = new Budget(3, 1, now));
     if (left.take(now)) return presence;
     const { point: _, ...walk } = activity.walk;
+    return { ...presence, activity: { ...activity, walk } };
+  }
+
+  /** The same presence, without what it says of a round someone else runs, or once this person said too much. Their walk goes on. */
+  private roundWithin(id: string, presence: Presence): Presence {
+    const { activity } = presence;
+    if (activity.kind !== "idle" || !activity.walk?.round) return presence;
+    const { round, ...walk } = activity.walk;
+    const now = Date.now();
+    let left = this.roundTalk.get(id);
+    if (!left) this.roundTalk.set(id, left = new Budget(ROUND_TALK_AT_ONCE, ROUND_TALK_PER_SECOND, now));
+    if (left.take(now, round.said.length + ROUND_TALK_EACH)) {
+      if (!round.runs) this.rounds.free(round.id, id, now);
+      if (!round.runs || this.rounds.hold(round.id, id, now)) return presence;
+    }
     return { ...presence, activity: { ...activity, walk } };
   }
 
@@ -765,11 +791,12 @@ export class SyncHub {
           const { states, ...walk } = presence.activity.walk;
           const told = states && this.drivers.admit(conn.id, states);
           const passed: Presence = told ? { actor: presence.actor, activity: { kind: "idle", walk: told.length > 0 ? { ...walk, states: told } : walk } } : presence;
-          this.broadcast({ type: "presence", presence: this.pointsWithin(conn.id, passed), connectionId: conn.id }, conn.id, this.walkers);
+          this.broadcast({ type: "presence", presence: this.pointsWithin(conn.id, this.roundWithin(conn.id, passed)), connectionId: conn.id }, conn.id, this.walkers);
           return;
         }
         this.walkers.delete(conn.id);
         this.drivers.leave(conn.id);
+        this.rounds.leave(conn.id);
         this.presence.set(conn.id, presence);
         this.broadcast({ type: "presence", presence, connectionId: conn.id }, conn.id);
         return;
