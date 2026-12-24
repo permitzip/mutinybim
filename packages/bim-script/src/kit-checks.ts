@@ -259,7 +259,7 @@ export interface ClashCheckSpec {
    * one with no ceiling, slab or roof at its height, or one above the ceiling. Ceilings are read at the part's centre.
    * Lights and electrical devices whose type has no hosting are counted in `not_checked`.
    * A named rule that can't run on this model (no ceilings, for this one) is listed with why: in the report's `not_run`,
-   * or for `checks.clashes` in the run's report as "Rules that could not run". Other rules that can't run aren't listed.
+   * or for `checks.clashes` in the run's report as "Rules that did not run". Other rules that can't run aren't listed.
    */
   readonly onlyRules?: readonly string[];
   /**
@@ -423,7 +423,7 @@ export interface ClashReport {
   readonly ids?: { readonly match: "near" | "involving"; readonly given: number; readonly notFound?: readonly string[] };
   /** Rules this check skipped because the firm's or the project's stored settings turned them off, with who and why. Absent: none. */
   readonly turned_off?: readonly RuleTurnedOff[];
-  /** Rules named in `onlyRules` that could not run on this model, with why, so a 0 is not a pass. Absent: every named rule ran. */
+  /** Rules named in `onlyRules` that did not run, with why (nothing for them in this model, or `types` leaves them out), so a 0 is not a pass. Absent: every named rule ran. */
   readonly not_run?: readonly RuleNotRun[];
   /** Check types that could not run on part of the scope (e.g. walls with no named junction), so a 0 is not a pass. Absent: none. */
   readonly not_checked?: readonly ClashNotChecked[];
@@ -743,7 +743,9 @@ function* scopedClashSteps(
   });
   // Ask the engine that just ran, so the linked models, settings and words are the ones the editor's coverage panel shows.
   for (const { rule, title, reason } of unavailable ? engine.availability(config) : []) {
-    if (reason !== null && (!rules || rules.has(rule))) unavailable?.push({ rule, title, reason: slice && !slice.complete ? `${reason} (in what this script read)` : reason });
+    if (rules && !rules.has(rule)) {
+      if (only?.includes(rule)) unavailable?.push({ rule, title, reason: `The types asked for (${options.types?.join(", ")}) leave it out` });
+    } else if (reason !== null) unavailable?.push({ rule, title, reason: slice && !slice.complete ? `${reason} (in what this script read)` : reason });
   }
 
   const { idPrefix } = options;
@@ -806,7 +808,7 @@ function openEndFinding(model: ModelState, e: OpenEnd): Finding {
   };
 }
 
-/** A rule that couldn't run on this model, and why. It found nothing because it looked at nothing. */
+/** A rule that didn't run, and why: the model has nothing for it, or the types asked for leave it out. It found nothing because it looked at nothing. */
 export interface RuleNotRun {
   readonly rule: string;
   readonly title: string;
@@ -1444,7 +1446,7 @@ export const checks = {
           for (const entry of added) seen.add(JSON.stringify(entry));
         };
         reportNew("Rules the stored settings turned off", clashRulesTurnedOff(model, raw));
-        reportNew("Rules that could not run", namedNotRun(raw, unavailable));
+        reportNew("Rules that did not run", namedNotRun(raw, unavailable));
       }
       return spec.maxFindings !== undefined ? all.slice(0, clashFindingCap(spec.maxFindings)) : all;
     });

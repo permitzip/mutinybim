@@ -4773,7 +4773,7 @@ export interface ClashReport {
   /** With ids: "near" (default) or "involving", how many were given, and ids the model doesn't have. */
   readonly ids?: { readonly match: "near" | "involving"; readonly given: number; readonly notFound?: readonly string[] };
   readonly turned_off?: readonly { readonly rule: string; readonly title: string; readonly setBy: "firm" | "project"; readonly note?: string }[];
-  /** Rules named in onlyRules that could not run on this model, with why, so a 0 there is not a pass. */
+  /** Rules named in onlyRules that did not run, with why (nothing for them in this model, or types leaves them out), so a 0 there is not a pass. */
   readonly not_run?: readonly { readonly rule: string; readonly title: string; readonly reason: string }[];
   /** Check types that could not run on part of the scope (walls with no named junction), so a 0 there is not a pass. */
   readonly not_checked?: readonly { readonly type: string; readonly count: number; readonly message: string; readonly elementIds: readonly string[] }[];

@@ -85,6 +85,18 @@ describe("a rule asked for by name that can't run", () => {
     expect(output.report?.find((r) => r.label === "report")?.value).toMatchObject({ not_run: [{ rule: "no-host", reason: `${WHY} (in what this script read)` }] });
   });
 
+  it("says when the types asked for leave the rule out, and lists no other rule they leave out", () => {
+    const { head } = bare();
+    const leftOut = [{ rule: "no-host", title: expect.stringContaining("made for a ceiling"), reason: "The types asked for (hard) leave it out" }];
+    expect(evaluateClashReport(head, { ...NAMED, types: ["hard"] })).toMatchObject({ total: 0, not_run: leftOut });
+    // The same answer with a ceiling to check against: there it is the types, and only the types, that stop it.
+    expect(evaluateClashReport(head, { ...NAMED, types: ["hard"] }, [], undefined, LINKED).not_run).toEqual(leftOut);
+    // Asked for by both, it is the missing ceiling.
+    expect(evaluateClashReport(head, { ...NAMED, types: ["placement"] }).not_run).toEqual(NOT_RUN);
+    expect(evaluateClashReport(head, { types: ["hard"] }).not_run).toBeUndefined();
+    expect(evaluateClashReport(head, { types: ["hard"], onlyRules: ["clash-hard"] }).not_run).toBeUndefined();
+  });
+
   it("is reported by checks.clashes too, once", async () => {
     const script = defineScript({
       kind: "report", reads: { all: true }, parameters: {},
@@ -93,6 +105,6 @@ describe("a rule asked for by name that can't run", () => {
       },
     });
     const output = await runScript(script, { slice: sliceModel(bare().head, script.manifest.reads), values: {}, scriptHash: "sha256:not-run" });
-    expect(output.report?.filter((r) => r.label === "Rules that could not run").map((r) => r.value)).toEqual([NOT_RUN]);
+    expect(output.report?.filter((r) => r.label === "Rules that did not run").map((r) => r.value)).toEqual([NOT_RUN]);
   });
 });
