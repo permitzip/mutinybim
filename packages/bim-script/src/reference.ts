@@ -8612,6 +8612,18 @@ export interface TakeoffTotal {
   readonly value: number;
   readonly elementCount: number;
 }
+export interface HandoffAreaBasis {
+  /** The net face-area takeoff line this pair is keyed by (pass it in rows). */
+  readonly modelKey: string; readonly grossKey: string; readonly label: string;
+  readonly size: string | null; readonly stageId: string | null; readonly typeId: string | null;
+  readonly gross: Measure; readonly net: Measure; readonly openingsDeduction: Measure;
+  readonly contributors: readonly { readonly elementId: string; readonly grossM2: number; readonly netM2: number }[];
+}
+export interface AreaAllowance {
+  readonly basis: HandoffAreaBasis;
+  readonly waste: Measure; readonly wasteArea: Measure; readonly requiredArea: Measure;
+  readonly packaging?: { readonly areaPerPackage: Measure; readonly packageCount: number; readonly orderArea: Measure; readonly packRounding: Measure };
+}
 export interface PriceTakeoffOptions { readonly sources?: ReaderCostSources; }
 export interface PricedBreakdownTotals {
   readonly material: Money; readonly labor: Money; readonly laborHours: number; readonly crews?: readonly string[];

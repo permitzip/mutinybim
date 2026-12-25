@@ -240,6 +240,7 @@ import { showcaseSightlines } from "./showcase-sightlines";
 import { showcaseThermalShell, showcaseThermalShellSheet } from "./showcase-thermal-shell";
 import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-ifc-data";
 import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
+import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcaseIfcRooms, showcaseIfcRoomsSheet } from "./showcase-ifc-rooms";
 import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elements";
@@ -9605,6 +9606,8 @@ function buildShowcase(modelId: string): ModelState {
   for (const stage of SEQUENCE_STAGES) m = runCmds(m, stage(m));
   // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
   m = runCmds(m, showcaseHvacZonesSheet(m));
+  // G-931: waste and full boards on the acoustic partitions' net face area. Late, so every partition is in it.
+  m = runCmds(m, showcaseQuantityAllowanceSheet(m));
   // M-315: RTU-1 and RTU-81 on their own CO2 controls, charted from a recorded EnergyPlus run.
   m = runCmds(m, showcaseCo2ControlSheet());
   // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.

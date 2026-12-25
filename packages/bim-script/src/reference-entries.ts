@@ -417,6 +417,13 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.areaAllowance",
+    summary: "Waste and full packages on native face areas. Needs reads: { all: true } so every opening is deducted. One row per gross/net pair from the same walls (or only the net-area keys in `rows`): the basis with each contributing element and the opening deduction, the waste area, the area required after waste, and with `packageArea` the full package count, the area in full packages and the rounding that adds. Waste is a ratio (0 to 1000 %). Never changes model quantities or writes money. The editor's quantity handoff has the same preview.",
+    signature: "areaAllowance(ctx: ScriptContext, spec: { waste: Measure; packageArea?: Measure; rows?: readonly string[] }): readonly AreaAllowance[]",
+    topics: ["waste", "waste factor", "allowance", "packages", "boxes", "order quantity", "wall area", "net area", "gross area", "openings deducted", "takeoff", "quantity handoff", "quantity-allowance"],
+    example: kitExampleSource("quantity-allowance"),
+  },
+  {
     name: "schedule.playback",
     summary: "Read a planned 4D playback frame for YYYY-MM-DD. Returns start and finish dates, assigned element IDs by planned state, undated stages, and the optional linked phase (latest started phase or earliest link before work begins). A partial read returns only the selected stages and members with completeRead false. Use reads.all for full membership. The live view keeps its phase until Follow linked phases is selected. Other visibility filters still apply. Leaves recorded progress unchanged.",
     signature: "playback(ctx: ScriptContext, on: string): SchedulePlayback",

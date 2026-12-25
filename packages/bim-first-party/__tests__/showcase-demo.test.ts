@@ -1294,6 +1294,7 @@ describe("createShowcaseDemoModel", () => {
       "G-921",
       "G-922",
       "G-923",
+      "G-931",
       "M-101",
       "M-152",
       "M-201",
@@ -1717,6 +1718,10 @@ describe("createShowcaseDemoModel", () => {
         // Three small imported meshes in a plan and a section, their table and the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MESH FILE");
+      } else if (sh.number === "G-931") {
+        // One table of the partitions' face area, waste and boards, plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Required after waste");
       } else if (sh.number === "G-922") {
         // One table of every object of a linked file as a script on the local demo reads it, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
