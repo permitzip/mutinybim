@@ -24,6 +24,7 @@ import { evaluateSiteStatistics } from "./site-zoning";
 import { evaluateEscPlan } from "./esc";
 import { evaluateLandscaping } from "./landscaping";
 import { CIVIL_SITE_CONSTRAINTS_READ, CIVIL_SITE_EVIDENCE_PINS_READ } from "./site-constraints";
+import { CIVIL_SITE_YIELD_READ } from "./site-yield";
 import { readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND } from "./terrain-wall-intent";
 import { evaluateTerrainWallContact, terrainWallReadIssue } from "./wall-terrain-checks";
 
@@ -554,6 +555,7 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_SITE_DIAGNOSTICS_READ,
   CIVIL_SITE_CONSTRAINTS_READ,
   CIVIL_SITE_EVIDENCE_PINS_READ,
+  CIVIL_SITE_YIELD_READ,
   CIVIL_STORM_HYDRAULICS_READ,
   CIVIL_GRADING_DIAGNOSTICS_READ,
   CIVIL_SITE_UTILITIES_READ,

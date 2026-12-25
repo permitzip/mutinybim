@@ -119,6 +119,7 @@ describe("civil pack contract", () => {
       "civil.site_diagnostics",
       "civil.site_constraints",
       "civil.site_evidence_pins",
+      "civil.site_yield_study",
       "civil.storm_hydraulics",
       "civil.grading_diagnostics",
       "civil.site_utilities",

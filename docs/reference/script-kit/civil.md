@@ -42,6 +42,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.setZoningRequirements`](#civilsetzoningrequirements): Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, setbacks, parking ratio, ITE code) on a parcel zone.
 - [`civil.siteEvidencePins`](#civilsiteevidencepins): Capture SHA-256 pins of the precise native records in the script's model slice.
 - [`civil.siteConstraints`](#civilsiteconstraints): Compare exact site evidence to authored criteria.
+- [`civil.yieldStudy`](#civilyieldstudy): Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source.
 - [`civil.setSitePlanGraphics`](#civilsetsiteplangraphics): Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off).
 - [`civil.siteCompliance`](#civilsitecompliance): Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.
 
@@ -1066,6 +1067,76 @@ export default defineScript({
       return;
     }
     ctx.report("Pinned elevation", civil.siteConstraints(ctx, { site, datum: "NAVD88", rules: [{ id: "pad", basis: "Reviewed site criteria rev 1", kind: "elevation", surface, at: { x: units.ft(40), y: units.ft(50) }, minimum: units.ft(99), maximum: units.ft(102) }] }));
+  },
+});
+```
+
+</details>
+
+## civil.yieldStudy
+
+Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint is the setback zone drawn inside the parcel; storeys fit under the height cap, each the footprint or the coverage cap if smaller, then FAR caps the total and the binding control is named. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it, with no figures, and a control not marked verified gives not_checked with the figures. Imperial or metric. Writes nothing.
+
+```ts
+yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy
+```
+
+Topics: civil, site yield, yield study, zoning envelope, buildable area, development capacity, far, floor-area ratio, lot coverage, height cap, storeys, net to gross, efficiency, unit count, dwelling units, parking ratio, binding control, not checked
+
+Search phrases: site yield, how much can I build, maximum floor area, how many units fit, zoning envelope yield, far height coverage binding, development yield study
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Site yield study on the Showcase's Parcel B-1: the most floor area and
+ * homes its zoning envelope allows, with every step and where it came from.
+ * The controls are made up for this example and say so. The FAR is the one
+ * stored on the parcel and is not marked verified, so the study reports
+ * not_checked with its figures, the way the C-118 sheet does. A second run
+ * leaves the coverage limit out to show that a missing input stops the
+ * study instead of falling back to a default. Reads only; writes nothing.
+ *
+ * Run: npm run example -- site-yield-study --showcase
+ */
+import { defineScript, civil, units } from "@permitzip/bim-script";
+
+const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["zone"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Work the site yield of Parcel B-1");
+    const study = civil.yieldStudy(ctx, "civil-parcel-1", {
+      display: "imperial",
+      controls: {
+        maxHeight: { value: units.ft(65), source: table + ", maximum height", verified: true },
+        maxFar: { fromParcel: true },
+        maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+      },
+      floorToFloor: { ground: units.ft(15), typical: units.ft(10.5) },
+      efficiency: 0.82,
+      unitSize: units.of("area", 850, "ft2"),
+      parkingPerUnit: 1,
+      basis: "Showcase test-fit assumptions (made up)",
+    });
+    ctx.report("Parcel B-1 yield", study);
+    // Without the Showcase's parcel and setback zone there is nothing to work: the study says so.
+    if (study.state === "blocked") return;
+
+    const incomplete = civil.yieldStudy(ctx, "civil-parcel-1", {
+      display: "metric",
+      controls: {
+        maxHeight: { value: units.m(19.8), source: table + ", maximum height", verified: true },
+        maxFar: { fromParcel: true },
+      },
+      floorToFloor: { ground: units.m(4.5), typical: units.m(3.2) },
+      efficiency: 0.82,
+      unitSize: units.of("area", 79, "m2"),
+    });
+    ctx.report("Without a coverage limit", { state: incomplete.state, missing: incomplete.missing, grossArea: incomplete.grossArea });
   },
 });
 ```

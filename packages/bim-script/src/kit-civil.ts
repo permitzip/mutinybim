@@ -662,6 +662,90 @@ export interface CivilSiteConstraintsReport {
   readonly sha256: string;
 }
 
+/** Where a stated control comes from. Only `verified: true` counts as checked against the code; anything else leaves the study `not_checked`. */
+export interface CivilYieldSource {
+  readonly source: string;
+  readonly verified?: boolean;
+}
+
+/** A stated control: its value, or `none: true` when the code has no such control. Both carry their source. */
+export type CivilYieldControl<T> = (CivilYieldSource & { readonly value: T }) | (CivilYieldSource & { readonly none: true });
+
+export interface CivilYieldStudySpec {
+  /** "imperial" (sf, ft) or "metric" (m², m) for the worked steps. Figures come back as measures either way. */
+  readonly display: "imperial" | "metric";
+  /** The zoning controls, each with its source. Each one is needed: a missing one gives `not_checked` naming it. */
+  readonly controls?: {
+    readonly maxHeight?: CivilYieldSource & { readonly value: Measure };
+    /** A FAR value, `{ none: true }`, or `{ fromParcel: true }` to use the FAR stored on the parcel by `civil.setZoningRequirements`. */
+    readonly maxFar?: CivilYieldControl<number> | (Partial<CivilYieldSource> & { readonly fromParcel: true });
+    /** Lot coverage limit in percent of the parcel area. */
+    readonly maxCoveragePct?: CivilYieldControl<number>;
+  };
+  /** Floor-to-floor heights: the ground storey and the typical storeys above it. */
+  readonly floorToFloor?: { readonly ground?: Measure; readonly typical?: Measure };
+  /** Net-to-gross efficiency, more than 0 and at most 1. */
+  readonly efficiency?: number;
+  /** Average unit size (an area measure). */
+  readonly unitSize?: Measure;
+  /** Parking stalls per unit. Optional: without it stalls are not worked (null), never zero. */
+  readonly parkingPerUnit?: number;
+  /** The setback zone to use as the buildable footprint, when the parcel holds more than one or the script doesn't read every zone. */
+  readonly buildableZone?: string;
+  /** Where the floor-to-floor, efficiency, unit size and parking assumptions come from, shown on each step. */
+  readonly basis?: string;
+}
+
+export type CivilYieldBindingControl = "far" | "height" | "coverage" | "setbacks";
+
+export interface CivilYieldStudy {
+  readonly schema: "civil-site-yield/1";
+  readonly parcelId: string;
+  readonly parcelName: string | null;
+  readonly buildableZoneId: string | null;
+  /** `computed`: all inputs given and every control verified. `not_checked`: an input is missing (no figures) or a control is unverified (figures shown). `blocked`: no parcel or buildable footprint in the model. */
+  readonly state: "computed" | "not_checked" | "blocked";
+  readonly reasons: readonly string[];
+  readonly missing: readonly string[];
+  readonly unverified: readonly string[];
+  readonly display: "imperial" | "metric";
+  readonly storeys: number | null;
+  readonly parcelArea: Measure | null;
+  readonly buildableFootprint: Measure | null;
+  readonly footprintPerStorey: Measure | null;
+  readonly envelopeGross: Measure | null;
+  readonly farCap: Measure | null;
+  readonly grossArea: Measure | null;
+  readonly netArea: Measure | null;
+  readonly units: number | null;
+  readonly stalls: number | null;
+  readonly binding: readonly CivilYieldBindingControl[] | null;
+  readonly bindingMessage: string | null;
+  readonly controls: readonly { readonly control: "height" | "far" | "coverage"; readonly label: string; readonly value: string; readonly source: string; readonly verified: boolean }[];
+  readonly steps: readonly { readonly label: string; readonly value: string; readonly source: string }[];
+}
+
+interface SiteYieldReadResult extends Omit<CivilYieldStudy, "parcelArea" | "buildableFootprint" | "footprintPerStorey" | "envelopeGross" | "farCap" | "grossArea" | "netArea"> {
+  readonly parcelAreaMm2: number | null;
+  readonly buildableFootprintMm2: number | null;
+  readonly footprintPerStoreyMm2: number | null;
+  readonly envelopeGrossMm2: number | null;
+  readonly farCapMm2: number | null;
+  readonly grossAreaMm2: number | null;
+  readonly netAreaMm2: number | null;
+}
+
+const YIELD_OPTIONS = knownOptionKeys<CivilYieldStudySpec>({ display: true, controls: true, floorToFloor: true, efficiency: true, unitSize: true, parkingPerUnit: true, buildableZone: true, basis: true });
+
+function yieldLength(value: Measure, what: string): number {
+  if (value?.kind !== "length") throw new ScriptRunError(`civil.yieldStudy: ${what} must be a length measure such as units.ft(10.5).`);
+  return measureIn(value, "mm");
+}
+
+function yieldArea(mm2: number | null): Measure | null {
+  return mm2 === null ? null : measure("area", mm2, "mm2");
+}
+
 function evidenceLength(value: Measure, what: string): number {
   if (value?.kind !== "length") throw new ScriptRunError(what + " must be a length measure.");
   return measureIn(value, "mm");
@@ -945,6 +1029,48 @@ export const civil = {
   /** Compare native evidence to exact supplied site criteria. A match is not engineering sign-off. */
   siteConstraints(ctx: ScriptContext, spec: CivilSiteConstraintsSpec): CivilSiteConstraintsReport {
     return ctx.read("civil.site_constraints", { ...spec, rules: spec.rules.map(siteConstraintIn) });
+  },
+
+  /**
+   * Site yield study: the most gross floor area, net area, units and stalls the parcel's zoning envelope allows,
+   * with every step and its source. The buildable footprint is the setback zone drawn inside the parcel. Storeys fit
+   * under the height cap, each as large as the footprint or the coverage cap, whichever is smaller, then FAR caps the
+   * total. Every control is stated with its source; nothing is assumed. A missing input gives `not_checked` naming it,
+   * with no figures; a control not marked `verified: true` gives `not_checked` with the figures. Writes nothing.
+   */
+  yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy {
+    assertKnownOptions(spec, YIELD_OPTIONS, "civil.yieldStudy");
+    const c = spec.controls;
+    const height = c?.maxHeight;
+    const out = ctx.read<SiteYieldReadResult>("civil.site_yield_study", {
+      parcelId,
+      display: spec.display,
+      ...(spec.buildableZone !== undefined ? { buildableZoneId: spec.buildableZone } : {}),
+      ...(spec.basis !== undefined ? { basis: spec.basis } : {}),
+      controls: {
+        ...(height !== undefined ? { maxHeightMm: { ...height, value: yieldLength(height.value, "controls.maxHeight.value") } } : {}),
+        ...(c?.maxFar !== undefined ? { maxFar: c.maxFar } : {}),
+        ...(c?.maxCoveragePct !== undefined ? { maxCoveragePct: c.maxCoveragePct } : {}),
+      },
+      floorToFloor: {
+        ...(spec.floorToFloor?.ground !== undefined ? { groundMm: yieldLength(spec.floorToFloor.ground, "floorToFloor.ground") } : {}),
+        ...(spec.floorToFloor?.typical !== undefined ? { typicalMm: yieldLength(spec.floorToFloor.typical, "floorToFloor.typical") } : {}),
+      },
+      ...(spec.efficiency !== undefined ? { efficiency: spec.efficiency } : {}),
+      ...(spec.unitSize !== undefined ? {
+        unitSizeMm2: (() => {
+          if (spec.unitSize?.kind !== "area") throw new ScriptRunError('civil.yieldStudy: unitSize must be an area measure such as units.of("area", 850, "ft2").');
+          return measureIn(spec.unitSize, "mm2");
+        })(),
+      } : {}),
+      ...(spec.parkingPerUnit !== undefined ? { parkingPerUnit: spec.parkingPerUnit } : {}),
+    });
+    const { parcelAreaMm2, buildableFootprintMm2, footprintPerStoreyMm2, envelopeGrossMm2, farCapMm2, grossAreaMm2, netAreaMm2, ...rest } = out;
+    return {
+      ...rest,
+      parcelArea: yieldArea(parcelAreaMm2), buildableFootprint: yieldArea(buildableFootprintMm2), footprintPerStorey: yieldArea(footprintPerStoreyMm2),
+      envelopeGross: yieldArea(envelopeGrossMm2), farCap: yieldArea(farCapMm2), grossArea: yieldArea(grossAreaMm2), netArea: yieldArea(netAreaMm2),
+    };
   },
 
   /** Places the live HEC-22 Inlet Capacity Curve sheet chart (`civil.inlet_capacity_curve`) onto `sheet`. */

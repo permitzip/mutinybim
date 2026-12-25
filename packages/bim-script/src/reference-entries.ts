@@ -5950,6 +5950,14 @@ export default defineScript({
     topics: ["civil", "site constraints", "elevation", "parcel footprint", "check access grade", "cross slope", "drainage grade", "utility cover"],
   },
   {
+    name: "civil.yieldStudy",
+    summary: "Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint is the setback zone drawn inside the parcel; storeys fit under the height cap, each the footprint or the coverage cap if smaller, then FAR caps the total and the binding control is named. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it, with no figures, and a control not marked verified gives not_checked with the figures. Imperial or metric. Writes nothing.",
+    signature: "yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy",
+    example: kitExampleSource("site-yield-study"),
+    topics: ["civil", "site yield", "yield study", "zoning envelope", "buildable area", "development capacity", "far", "floor-area ratio", "lot coverage", "height cap", "storeys", "net to gross", "efficiency", "unit count", "dwelling units", "parking ratio", "binding control", "not checked"],
+    searchPhrases: ["site yield", "how much can I build", "maximum floor area", "how many units fit", "zoning envelope yield", "far height coverage binding", "development yield study"],
+  },
+  {
     name: "civil.setSitePlanGraphics",
     summary: "Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). On grading plans, showSweptPath displays terrain results on configured routes. Grading and site plans use project elevations by default. Choose `elevations: \"datum\"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Merges current view settings and returns the view id.",
     signature: "setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string",

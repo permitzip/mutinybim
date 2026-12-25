@@ -8402,6 +8402,48 @@ export interface CivilSiteConstraintsReport {
   /** Canonical checksum of the report without this field, not a signature or approval. */
   readonly sha256: string;
 }
+/** Where a stated control comes from. Only \`verified: true\` counts as checked against the code. */
+export interface CivilYieldSource { readonly source: string; readonly verified?: boolean }
+/** A stated control: its value, or \`none: true\` when the code has no such control. */
+export type CivilYieldControl<T> = (CivilYieldSource & { readonly value: T }) | (CivilYieldSource & { readonly none: true });
+export interface CivilYieldStudySpec {
+  readonly display: "imperial" | "metric";
+  /** Each control is needed; a missing one gives not_checked naming it. */
+  readonly controls?: {
+    readonly maxHeight?: CivilYieldSource & { readonly value: Measure };
+    /** A FAR value, \`{ none: true }\`, or \`{ fromParcel: true }\` for the FAR stored by civil.setZoningRequirements. */
+    readonly maxFar?: CivilYieldControl<number> | (Partial<CivilYieldSource> & { readonly fromParcel: true });
+    /** Lot coverage limit, percent of the parcel area. */
+    readonly maxCoveragePct?: CivilYieldControl<number>;
+  };
+  readonly floorToFloor?: { readonly ground?: Measure; readonly typical?: Measure };
+  /** Net-to-gross, more than 0 and at most 1. */
+  readonly efficiency?: number;
+  /** Average unit size, an area measure. */
+  readonly unitSize?: Measure;
+  /** Optional: without it stalls are null, not zero. */
+  readonly parkingPerUnit?: number;
+  /** The setback zone to use when the parcel holds more than one, or the script doesn't read every zone. */
+  readonly buildableZone?: string;
+  /** Where the floor-to-floor, efficiency, unit size and parking assumptions come from. */
+  readonly basis?: string;
+}
+export type CivilYieldBindingControl = "far" | "height" | "coverage" | "setbacks";
+export interface CivilYieldStudy {
+  readonly schema: "civil-site-yield/1";
+  readonly parcelId: string; readonly parcelName: string | null; readonly buildableZoneId: string | null;
+  /** computed: all inputs given, every control verified. not_checked: an input missing (no figures) or a control unverified (figures shown). blocked: no parcel or buildable footprint. */
+  readonly state: "computed" | "not_checked" | "blocked";
+  readonly reasons: readonly string[]; readonly missing: readonly string[]; readonly unverified: readonly string[];
+  readonly display: "imperial" | "metric";
+  readonly storeys: number | null;
+  readonly parcelArea: Measure | null; readonly buildableFootprint: Measure | null; readonly footprintPerStorey: Measure | null;
+  readonly envelopeGross: Measure | null; readonly farCap: Measure | null; readonly grossArea: Measure | null; readonly netArea: Measure | null;
+  readonly units: number | null; readonly stalls: number | null;
+  readonly binding: readonly CivilYieldBindingControl[] | null; readonly bindingMessage: string | null;
+  readonly controls: readonly { readonly control: "height" | "far" | "coverage"; readonly label: string; readonly value: string; readonly source: string; readonly verified: boolean }[];
+  readonly steps: readonly { readonly label: string; readonly value: string; readonly source: string }[];
+}
 export interface CivilSiteZoneSpec {
   readonly id?: string; readonly name: string; readonly purpose: CivilSiteZonePurpose;
   readonly level?: string; readonly outline: readonly { readonly x: Measure | number; readonly y: Measure | number }[];
