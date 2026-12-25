@@ -24,7 +24,7 @@
  *    structural.saveRoofFraming), then read both back.
  *
  * The design values are SAMPLE numbers, not a real species and grade, and the
- * loads are synthetic. A licensed engineer must review every result.
+ * loads are synthetic. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-roof-framing`.
  */
@@ -44,7 +44,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; needs licensed review." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
     const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
@@ -90,6 +90,8 @@ export default defineScript({
     // 12 psf dead and 20 psf roof live on plan, 16 in. apart. SAMPLE design values.
     const design = structural.designRoofMember(ctx, {
       framing, member: "R5-f0",
+      // R5 hangs on the ridge beam: the framing gives its plate seat, and this is a SAMPLE hanger's.
+      bearing_seat_in: 2,
       load_basis: "horizontal", dead_plf: 16, live_plf: 26.67,
       load_source: "SAMPLE: 12 psf dead and 20 psf roof live on plan, 16 in. spacing",
       material: "sawn_lumber", fb_psi: 900, fv_psi: 180, fc_perp_psi: 625, e_psi: 1_600_000, emin_psi: 580_000,
@@ -111,6 +113,6 @@ export default defineScript({
       parts: saved.parts.length, saved: after.saved, stale: after.stale,
       designs: structural.woodDesigns(ctx, framing).map((d) => ({ member: d.memberKey, status: d.status, codeOfRecord: d.codeOfRecord, stale: d.stale })),
     });
-    ctx.label(`Roof framed: ${info.members.length} members saved as parts; R5-f0 ${design.status}. Sample values, needs licensed review.`);
+    ctx.label(`Roof framed: ${info.members.length} members saved as parts; R5-f0 ${design.status}. Sample values, not for construction.`);
   },
 });

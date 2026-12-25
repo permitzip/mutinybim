@@ -25,7 +25,7 @@
  *    engineer adds. The script changes nothing to fix them.
  * 4. Record a SAMPLE review, then change a load: the review goes stale.
  *
- * The loads are SAMPLE numbers. Bearing is geometric until a licensed
+ * The loads are SAMPLE numbers. Bearing is geometric until an
  * engineer's current review verifies it; nothing is sized.
  *
  * Run it: `npm run example -- residential-gravity-transfer`.
@@ -48,7 +48,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part"] },
   parameters: {},
-  notes: { publicNote: "Build a two-story 24 ft x 24 ft wood house with its floor and roof framed, carry its gravity loads to the footings under SAMPLE stated loads, read the reactions and findings, and record a SAMPLE review. Needs licensed review." },
+  notes: { publicNote: "Build a two-story 24 ft x 24 ft wood house with its floor and roof framed, carry its gravity loads to the footings under SAMPLE stated loads, read the reactions and findings, and record a SAMPLE review." },
   run(ctx) {
     const l1 = building.level(ctx, { name: "GT Level 1", elevation: ft(0) });
     const l2 = building.level(ctx, { name: "GT Level 2", elevation: ft(12) });
@@ -126,6 +126,6 @@ export default defineScript({
       const changed = structural.gravityTransferOf(ctx, transfer);
       ctx.report("4. Review", { reviewed: reviewed.review.state, verified: reviewed.bearings.filter((b) => b.basis === "verified").length, afterTheLoadChanged: changed.review.state, changed: changed.review.changed });
     }
-    ctx.label(`Gravity load path: ${path.foundations.length} foundations reached, ${path.missing.length} loads reaching no support. SAMPLE loads, needs licensed review.`);
+    ctx.label(`Gravity load path: ${path.foundations.length} foundations reached, ${path.missing.length} loads reaching no support. SAMPLE loads, not for construction.`);
   },
 });

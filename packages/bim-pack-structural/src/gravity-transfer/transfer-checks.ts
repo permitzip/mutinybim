@@ -25,6 +25,12 @@ export const GRAVITY_TRANSFER_PATH_RULE_ID = "struct.gravity_transfer_path";
 export const GRAVITY_TRANSFER_REVIEW_RULE_ID = "struct.gravity_transfer_review";
 export const GRAVITY_TRANSFER_CLASH_RULE_ID = "struct.gravity_transfer_coordination";
 
+/**
+ * The kinds the path finds by place, with no id to list until it has found them: a wall, a steel or concrete beam or
+ * column, and a post, footing or other component. A sheet and the live checks both read the path again when one changes.
+ */
+export const TRANSFER_SUPPORT_KINDS: readonly BimElement["kind"][] = ["wall", "beam", "column", "component"];
+
 const FT = 304.8;
 const atOf = (el: BimElement, p: Vec2, z = 0) => ({ level: el.kind === "component" && el.placement?.kind === "point" ? el.placement.levelId : "", x_ft: p.x / FT, y_ft: p.y / FT, z_ft: z / FT });
 const positionOf = (el: BimElement): Vec2 => (el.kind === "component" && el.placement?.kind === "point" ? el.placement.position : { x: 0, y: 0 });
@@ -54,7 +60,7 @@ const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => 
 export const gravityTransferPathRule = (pack: string): RuleDef => ({
   id: GRAVITY_TRANSFER_PATH_RULE_ID, version: 1, pack, severity: "error",
   title: "Gravity load that reaches no support: a member end or bearing wall over nothing, a loop in the supports, a framing set counted twice, or no stated load",
-  scope: "element", kinds: ["component"], dependencyIds,
+  scope: "element", kinds: ["component"], reads: [...TRANSFER_SUPPORT_KINDS], dependencyIds,
   limits: "Geometric bearing and the engineer's stated loads only. It sizes nothing and checks no capacity, connection or code requirement.",
   run: runFor("error", GRAVITY_TRANSFER_PATH_RULE_ID),
 });
@@ -62,7 +68,7 @@ export const gravityTransferPathRule = (pack: string): RuleDef => ({
 export const gravityTransferReviewRule = (pack: string): RuleDef => ({
   id: GRAVITY_TRANSFER_REVIEW_RULE_ID, version: 1, pack, severity: "warning",
   title: "Gravity load path to review: a concentrated load on a wall or over an opening, a wall or post on floor framing, a reaction left to another analysis, or a stale review",
-  scope: "element", kinds: ["component"], dependencyIds,
+  scope: "element", kinds: ["component"], reads: [...TRANSFER_SUPPORT_KINDS], dependencyIds,
   limits: "Geometric bearing and the engineer's stated loads only; it states nothing about strength.",
   run: runFor("warning", GRAVITY_TRANSFER_REVIEW_RULE_ID),
 });

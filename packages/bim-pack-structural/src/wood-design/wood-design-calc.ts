@@ -12,7 +12,7 @@ import type { SawnValueSet } from "./wood-materials";
 type Citation = CalcValue["cite"][number];
 
 export const WOOD_DESIGN_REVIEW =
-  "Needs licensed review: this calculation and its rules are new and have not been reviewed by a licensed engineer. It checks only what it lists, to the 2018 NDS, and is not a finding of NDS compliance. It runs only when the input names NDS 2018 as the project's Code of Record, with its source; any other edition is refused.";
+  "A design aid, not a finding of NDS compliance. It checks only what it lists, to the 2018 NDS: compare the loads, the design values and every result with the project's own calculations before relying on it. It runs only when the input names NDS 2018 as the project's Code of Record, with its source; any other edition is refused.";
 
 export const WOOD_HEADER_NOT_CHECKED =
   "Not checked: load combinations beyond dead plus one live load and dead alone, wind or seismic load on the header, uplift, the jack and king studs (use struct.wood_stud with the reaction), fastening between plies, connections, notches and holes, continuous or cantilevered headers, glulam.";
@@ -174,9 +174,9 @@ export const WOOD_HEADER_DESIGN_CALC = defineCalc({
   id: WOOD_HEADER_DESIGN_CALC_ID,
   version: WOOD_HEADER_DESIGN_VERSION,
   domain: "struct",
-  title: "Wood header design and size selection (NDS 2018, needs licensed review)",
+  title: "Wood header design and size selection (NDS 2018)",
   summary:
-    "Selects a header size for one opening: every size the stated design value sets are made in, within the depth, breadth and ply limits, is checked with struct.wood_beam (bending, shear, bearing, deflection; NDS 2018 ASD) under stated loads, from the shallowest. Returns the selected size, its governing check, and every rejected size with why. Selects nothing when no size passes or an input is missing. Needs licensed review.",
+    "Selects a header size for one opening: every size the stated design value sets are made in, within the depth, breadth and ply limits, is checked with struct.wood_beam (bending, shear, bearing, deflection; NDS 2018 ASD) under stated loads, from the shallowest. Returns the selected size, its governing check, and every rejected size with why. Selects nothing when no size passes or an input is missing.",
   codeFamily: null,
   needsModel: false,
   input: headerDesignInputSchema,
@@ -188,9 +188,9 @@ export const WOOD_STUD_CALC = defineCalc({
   id: WOOD_STUD_CALC_ID,
   version: WOOD_STUD_VERSION,
   domain: "struct",
-  title: "Wood stud in axial compression (NDS 2018, needs licensed review)",
+  title: "Wood stud in axial compression (NDS 2018)",
   summary:
-    "A wood stud or group of studs in concentric axial compression to the 2018 NDS: compression with the column stability factor CP, le/d ≤ 50, and bearing on the plates. Loads, Ke, weak-axis bracing and design values are stated. Bending with axial load (NDS 3.9) is refused as not designed here. Needs licensed review.",
+    "A wood stud or group of studs in concentric axial compression to the 2018 NDS: compression with the column stability factor CP, le/d ≤ 50, and bearing on the plates. Loads, Ke, weak-axis bracing and design values are stated. Bending with axial load (NDS 3.9) is refused as not designed here.",
   codeFamily: null,
   needsModel: false,
   input: woodStudInputSchema,

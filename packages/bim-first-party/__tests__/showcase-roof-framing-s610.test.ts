@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * Showcase S-610: wood roof framing derived from a gable on two eave walls and a ridge beam on posts, with a rafter and
- * a ridge beam ply checked under the NDS 2018 Code of Record.
+ * a ridge beam piece checked under the NDS 2018 Code of Record.
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
@@ -34,7 +34,7 @@ describe("Showcase S-610: wood roof framing", () => {
     expect(r?.findings.filter((f) => f.severity !== "info")).toEqual([]);
     expect(r?.complete).toBe(true);
     const rows = roofSchedule(r?.members ?? []).map((x) => `${x.role} ${x.size} x${x.count}`);
-    expect(rows).toEqual(expect.arrayContaining(["rafter 2x8 x48", "ridge_beam 2x12 x6", "post 6x6 x3"]));
+    expect(rows).toEqual(expect.arrayContaining(["rafter 2x8 x48", "ridge_beam 2x12 x9", "post 6x6 x4"]));
     const r5 = r?.members.find((m) => m.key === S610_RAFTER);
     expect(r5?.heelMm).toBeCloseTo(2 * IN, 0);
     expect(r5?.bearingMm?.[0]).toBeCloseTo(4 * IN, 0);
@@ -88,6 +88,9 @@ describe("Showcase S-610: wood roof framing", () => {
       expect(r.codeOfRecord.edition).toBe("2018");
       expect(withModelStatePacks(model, () => woodDesignState(model.elements, r)).stale).toBe(false);
     }
+    // The ridge design is of all three plies, so it carries the whole 12 ft of roof: 12 and 20 psf.
+    expect(records.find((r) => r.memberKey === S610_RIDGE)?.input).toMatchObject({ plies: 3, dead_plf: 12 * 12, live_plf: 12 * 20 });
+    expect(records.find((r) => r.memberKey === S610_RAFTER)?.input).toMatchObject({ bearing_seat_in: 2, stated_bearing_at: "the end, hung from RB1" });
     const f = el(model, ids.framing);
     if (f.kind !== "component") throw new Error("S-610 framing changed kind");
     const rafter = records.find((r) => r.memberKey === S610_RAFTER);
@@ -107,7 +110,7 @@ describe("Showcase S-610: wood roof framing", () => {
         const d = woodDesignSheetSpec(model, { subjectId: ids.framing as never, options: { member } });
         if ("refused" in d) throw new Error(d.refused);
         expect(d.title).not.toMatch(/STALE/);
-        expect(d.citations.map((c) => c.section)).toContain("Needs licensed review");
+        expect(d.citations.map((c) => c.section)).toContain("Not for construction");
       }
     });
   });

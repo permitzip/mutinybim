@@ -23,7 +23,7 @@
  *    structural.saveFloorFraming), then read both back.
  *
  * The design values are SAMPLE numbers, not a real species and grade, and the
- * loads are synthetic. A licensed engineer must review every result.
+ * loads are synthetic. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-floor-framing`.
  */
@@ -35,7 +35,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; needs licensed review." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -105,6 +105,6 @@ export default defineScript({
       parts: saved.parts.length, saved: after.saved, stale: after.stale,
       designs: structural.woodDesigns(ctx, framing).map((d) => ({ member: d.memberKey, status: d.status, codeOfRecord: d.codeOfRecord, stale: d.stale })),
     });
-    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, needs licensed review.`);
+    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, not for construction.`);
   },
 });

@@ -6,7 +6,7 @@ import {
 } from "@permitzip/bim-pack-structural";
 
 /**
- * S-608: residential header and stud design from wall framing (2018 NDS ASD, needs licensed review). A 16 ft 2x6
+ * S-608: residential header and stud design from wall framing (2018 NDS ASD). A 16 ft 2x6
  * bearing wall with a 5 ft window, framed as on S-607. The window header was designed from the framing
  * (struct.wood_header_design: span, bearing and room from the framing; loads, CD, own weight, bracing, deflection limits
  * and design values from the engineer), the design saved beside the framing and its selected size applied as the
@@ -107,11 +107,11 @@ export function showcaseWoodDesignSheet(model: ModelState): readonly Command[] {
     { type: "place_viewport", viewportId: "vp-s608-elevation", sheetId: WOOD_DESIGN_SHEET, viewId: ids.elevation, center: { x: 170, y: 230 } },
     {
       type: "add_field_block", itemId: "calc-s608-header", sheetId: WOOD_DESIGN_SHEET, at: { x: 340, y: 24 }, textSize: 1.6,
-      block: { template: "Header design (NDS 2018 ASD)", subjectId: ids.framing, title: "W1 HEADER DESIGN, NEEDS LICENSED REVIEW", calc: { template: WOOD_DESIGN_SHEET_ID, options: { opening: ids.window } } },
+      block: { template: "Header design (NDS 2018 ASD)", subjectId: ids.framing, title: "W1 HEADER DESIGN", calc: { template: WOOD_DESIGN_SHEET_ID, options: { opening: ids.window } } },
     },
     {
       type: "add_field_block", itemId: "calc-s608-studs", sheetId: WOOD_DESIGN_SHEET, at: { x: 340, y: 330 }, textSize: 1.6,
-      block: { template: "Stud check (NDS 2018 ASD)", subjectId: ids.framing, title: "2x6 STUD CHECK, NEEDS LICENSED REVIEW", calc: { template: WOOD_DESIGN_SHEET_ID, options: {} } },
+      block: { template: "Stud check (NDS 2018 ASD)", subjectId: ids.framing, title: "2x6 STUD CHECK", calc: { template: WOOD_DESIGN_SHEET_ID, options: {} } },
     },
     {
       type: "create_text_note", itemId: "note-s608-basis", ownerId: WOOD_DESIGN_SHEET, at: { x: 30, y: 330 }, width: 290, textSize: 2.3,
@@ -121,7 +121,7 @@ export function showcaseWoodDesignSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "2. HEADER: EVERY TWO-PLY SIZE IS CHECKED FOR BENDING, SHEAR, BEARING AND DEFLECTION (NDS 2018 3.3 TO 3.5, 3.10), SHALLOWEST FIRST. 2-2x10 IS SELECTED; 2-2x6 AND 2-2x8 FAIL BENDING. THE SIZE WAS APPLIED TO THE FRAMING BY AN EXPLICIT ACTION (structural.applyHeaderDesign)." }] },
         { runs: [{ text: "3. STUDS: AXIAL COMPRESSION WITH COLUMN STABILITY, le/d AND PLATE BEARING (NDS 2018 3.6, 3.7, 3.10). BENDING WITH AXIAL LOAD (3.9) IS NOT CHECKED AND IS REFUSED, NOT IGNORED." }] },
         { runs: [{ text: "4. THE DESIGNS ARE STORED BESIDE THE FRAMING AND RE-RUN ON EVERY READ; CHANGE THE WALL OR THE WINDOW AND THEY ARE REPORTED STALE." }] },
-        { runs: [{ text: "SAMPLE DESIGN VALUES, NOT A REAL SPECIES OR GRADE. SYNTHETIC LOADS. NEEDS LICENSED REVIEW; NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "SAMPLE DESIGN VALUES, NOT A REAL SPECIES OR GRADE. SYNTHETIC LOADS. NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];

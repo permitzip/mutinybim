@@ -14,6 +14,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { buildSheetBaseScene, DEFAULT_SETTINGS, levelOf, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
+import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import house from "../../bim-script/examples/residential-gravity-transfer";
 import { forceSum, GRAVITY_TRANSFER_PLAN_GRAPHICS, GRAVITY_TRANSFER_SHEET_ID, gravityTransferOf, gravityTransferSets, gravityTransferSheetSpec, TRANSFER_KEYS, type GravityTransferRead } from "../src";
 
@@ -208,6 +209,79 @@ describe("gravity load transfer from the model", () => {
     });
     expect(readOf(model).complete).toBe(true);
     expect(text(model)).not.toBe(drawn);
+  });
+
+  // The girder's middle post stands at (8 ft, 6 ft), its base 1 in. below the top of a 119 in. column.
+  const COLUMN_AT = { x: ft(8), y: ft(6) };
+  /** A post over nothing on a printed sheet and in the live checks, then a native column put under it, moved off, and moved back. */
+  const postOverNothing = async () => (await run(empty(), (ctx) => {
+    building.level(ctx, { id: "L0", name: "Level 0", elevation: ft(-10) });
+    building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(10) });
+    building.wall(ctx, { id: "wW", level: "L1", from: { x: inch(2.75), y: ft(0) }, to: { x: inch(2.75), y: ft(12) }, thickness: inch(5.5), height: inch(110) });
+    building.wall(ctx, { id: "wE", level: "L1", from: { x: inch(192 - 2.75), y: ft(0) }, to: { x: inch(192 - 2.75), y: ft(12) }, thickness: inch(5.5), height: inch(110) });
+    building.floor(ctx, { id: "FL2", level: "L2", points: [{ x: ft(0), y: ft(0) }, { x: ft(16), y: ft(0) }, { x: ft(16), y: ft(12) }, { x: ft(0), y: ft(12) }], thickness: inch(0.75) });
+    structural.frameFloor(ctx, { floor: "FL2", joistSize: "2x10", spacing: inch(16), direction: 0, supports: ["wW-1", "wE-1"], id: "FF1",
+      girders: [{ id: "G1", through: { x: ft(8), y: ft(6) }, size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }] });
+    structural.gravityTransfer(ctx, { id: "GT", framing: ["FF1"], floorLoads: { dead: { psf: 10, source: "test" }, live: { psf: 40, source: "test" } } });
+  })).model;
+  const withColumn = async (m: ModelState) => (await run(m, (ctx) => { building.column(ctx, { id: "C1", level: "L0", at: COLUMN_AT, width: inch(8), depth: inch(8), height: ft(10) } as never); })).model;
+  const moved = (m: ModelState, dxMm: number) => edit(m, { type: "move_elements", ids: ["C1"], delta: { x: dxMm, y: 0 } } as Command);
+  const handedTo = (m: ModelState) => readOf(m).result.handoffs.map((h) => h.id);
+
+  it("a sheet holding only the path's calculation follows a native column put under a post, moved off it and moved back", async () => {
+    const block = { template: "Gravity load path schedule", subjectId: "GT", calc: { template: GRAVITY_TRANSFER_SHEET_ID, options: {} } };
+    const bare = apply(await postOverNothing(), [
+      { type: "create_sheet", sheetId: "S1", number: "S-1", name: "LOADS", discipline: "structure" },
+      { type: "add_field_block", itemId: "calc-1", sheetId: "S1", at: { x: 40, y: 24 }, textSize: 1.6, block } as unknown as Command,
+    ]);
+    const drawn = (m: ModelState) => JSON.stringify(buildSheetBaseScene(m, "S1", { projectName: "P" }).primitives);
+    // A copy shares no element with the drawn models, so nothing kept from them can be used for it.
+    const fresh = (m: ModelState) => drawn({ ...m, elements: Object.fromEntries(Object.entries(m.elements).map(([id, e]) => [id, { ...e }])) } as ModelState);
+    const missing = drawn(bare);
+    expect(handedTo(bare)).toEqual([]);
+    const under = await withColumn(bare);
+    expect(handedTo(under)).toEqual(["C1"]);
+    expect(drawn(under)).not.toBe(missing);
+    expect(drawn(under)).toBe(fresh(under));
+    // 3 ft away: past the bearing tolerance, so the post stands on nothing again.
+    const off = moved(under, 914);
+    expect(handedTo(off)).toEqual([]);
+    expect(drawn(off)).toBe(fresh(off));
+    // Back again: the path found nothing there, so it lists no column to watch.
+    const back = moved(off, -914);
+    expect(handedTo(back)).toEqual(["C1"]);
+    expect(drawn(back)).toBe(fresh(back));
+  });
+
+  it("the live path checks follow a native column the same way a full check does", async () => {
+    const bare = await postOverNothing();
+    const rules = ["struct.gravity_transfer_path", "struct.gravity_transfer_review"];
+    const config = { ...DEFAULT_LINT_CONFIG, scope_radius_ft: 1 };
+    const pathFindings = (fs: readonly { readonly rule: string; readonly text: string }[]) => fs.filter((f) => rules.includes(f.rule)).map((f) => `${f.rule}: ${f.text}`).sort();
+    const full = (m: ModelState) => { const e = new LintEngine(); e.build(m, []); return pathFindings(e.check({ config }).map((f) => ({ rule: f.rule, text: f.message }))); };
+    const under = await withColumn(bare);
+    const off = moved(under, 914);
+    for (const [before, after] of [[bare, under], [under, off], [off, moved(off, -914)]] as const) {
+      const engine = new LintEngine();
+      engine.build(before, []);
+      const block = lintEdit(engine, { before, after, changedIds: ["C1"], options: { config }, budgetMs: 60_000 });
+      const [was, now] = [full(before), full(after)];
+      expect(now).not.toEqual(was);
+      expect(pathFindings(block.new.map((f) => ({ rule: f.rule, text: f.msg })))).toEqual(now.filter((x) => !was.includes(x)));
+      expect(block.resolved.filter((id) => rules.some((r) => id.includes(r)))).toHaveLength(was.filter((x) => !now.includes(x)).length);
+    }
+  });
+
+  it("a girder's end on a wall bears on it, though the framing gives no seat length", async () => {
+    const m = (await run(await postOverNothing(), (ctx) => {
+      building.wall(ctx, { id: "S", level: "L1", from: { x: ft(1), y: inch(2.75) }, to: { x: ft(15), y: inch(2.75) }, thickness: inch(5.5), height: inch(110) });
+      structural.frameFloor(ctx, { floor: "FL2", joistSize: "2x10", spacing: inch(16), direction: 0, supports: ["wW-1", "wE-1", "S-1"], id: "FF1",
+        girders: [{ id: "G1", through: { x: ft(8), y: ft(6) }, size: "3-2x10", posts: [ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }] });
+    })).model;
+    const onWall = readOf(m).edges.filter((e) => e.to === "S-1");
+    expect(onWall.length).toBeGreaterThan(0);
+    expect(onWall.map((e) => e.via)).toEqual(onWall.map(() => "bearing"));
   });
 
   it("a lower bearing wall with no footing under it is a discontinuous wall", () => {

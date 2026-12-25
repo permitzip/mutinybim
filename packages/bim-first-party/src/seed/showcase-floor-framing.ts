@@ -58,7 +58,7 @@ export const S609_JOIST_LOADS = {
 /** The header carries the tail joists: half their 2.1 ft span on each side of the hole, at 50 psf. Hung in hangers. */
 export const S609_HEADER_LOADS = {
   ...S609_JOIST_LOADS,
-  load_source: "Synthetic: tail joists either side, 10 psf dead and 40 psf live over 2.1 ft, one ply of two",
+  load_source: "Synthetic: tail joists either side, 10 psf dead and 40 psf live over half of 2.1 ft, on the two-ply header",
   dead_plf: 10.5,
   live_plf: 42,
   repetitive_member: false,
@@ -107,8 +107,9 @@ export function showcaseFloorFramingSheet(model: ModelState): readonly Command[]
   if (!code.ok) throw new Error(`S-609: ${code.reason}`);
   const nds = ndsBasisOf(code.record);
   const design = (memberKey: string, loads: Record<string, unknown>): Command => {
-    const g = floorMemberGeometryOf(model.elements, framing, memberKey);
+    const g = floorMemberGeometryOf(model.elements, framing, memberKey, loads.bearing_length_in);
     if (isRefused(g)) throw new Error(`S-609: ${g.refused}`);
+    if (g.bearingNeeded) throw new Error(`S-609: ${g.bearingNeeded}`);
     return commandSchema.parse(saveWoodDesignCommand({ framingId: ids.framing, openingId: null, memberKey, input: { ...loads, ...g.geometry, nds }, savedAt: "2026-12-23", revision: "A" }));
   };
   const show = { groupDisplay: { [FLOOR_FRAMING_GROUP]: "show" as const } };
@@ -135,11 +136,11 @@ export function showcaseFloorFramingSheet(model: ModelState): readonly Command[]
     },
     {
       type: "add_field_block", itemId: "calc-s609-joist", sheetId: FLOOR_FRAMING_SHEET, at: { x: 560, y: 24 }, textSize: 1.6,
-      block: { template: "Floor joist check (NDS 2018 ASD)", subjectId: ids.framing, title: "J1 2x10 JOIST CHECK, NEEDS LICENSED REVIEW", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S609_JOIST } } },
+      block: { template: "Floor joist check (NDS 2018 ASD)", subjectId: ids.framing, title: "J1 2x10 JOIST CHECK", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S609_JOIST } } },
     },
     {
       type: "add_field_block", itemId: "calc-s609-header", sheetId: FLOOR_FRAMING_SHEET, at: { x: 560, y: 260 }, textSize: 1.6,
-      block: { template: "Stair hole header check (NDS 2018 ASD)", subjectId: ids.framing, title: "STAIR HOLE HEADER PLY CHECK, NEEDS LICENSED REVIEW", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S609_HEADER } } },
+      block: { template: "Stair hole header check (NDS 2018 ASD)", subjectId: ids.framing, title: "STAIR HOLE HEADER PLY CHECK", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S609_HEADER } } },
     },
     {
       type: "create_text_note", itemId: "note-s609-basis", ownerId: FLOOR_FRAMING_SHEET, at: { x: 30, y: 450 }, width: 290, textSize: 2.3,
@@ -149,7 +150,7 @@ export function showcaseFloorFramingSheet(model: ModelState): readonly Command[]
         { runs: [{ text: "2. RIMS, BANDS, JOISTS, HEADERS, TRIMMERS, TAIL JOISTS, GIRDER PLIES, POSTS AND BLOCKING ARE DERIVED ON EVERY READ: MOVE THE HOLE AND ITS FRAMING MOVES, EVERY OTHER MEMBER KEEPS ITS ID. A JOIST END OVER NO SUPPORT, A HOLE NOT SQUARE TO THE JOISTS OR AN ANGLED EDGE IS REPORTED, NEVER GUESSED." }] },
         { runs: [{ text: "3. THE FRAMING IS CHECKED FOR CLASHES WITH STRUCTURE, WALLS AND SERVICES, NOT WITH ITS OWN DECK, SUPPORTS OR PARTS. CLASHES ARE REPORTED; NOTHING IS CUT OR MOVED." }] },
         { runs: [{ text: "4. J1 AND ONE PLY OF THE HOLE'S HEADER ARE CHECKED WITH struct.wood_floor_member UNDER THE PROJECT'S NDS 2018 CODE OF RECORD: SPAN AND BEARING FROM THE FRAMING, LOADS AND VALUES AS STATED. THE HEADER HANGS IN HANGERS: ITS 1.5 IN. SEAT IS STATED, AND THE HANGERS ARE NOT DESIGNED. ENGINEERED JOISTS ARE DRAWN BUT NEVER DESIGNED HERE." }] },
-        { runs: [{ text: "SAMPLE DESIGN VALUES, NOT A REAL SPECIES OR GRADE. SYNTHETIC LOADS. NEEDS LICENSED REVIEW; NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "SAMPLE DESIGN VALUES, NOT A REAL SPECIES OR GRADE. SYNTHETIC LOADS. NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];
