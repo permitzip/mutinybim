@@ -123,6 +123,7 @@
       "@permitzip/bim-viewer-3d": ["./bim-viewer-3d/src/index.ts"],
       "@permitzip/bim-ui": ["./bim-ui/src/index.ts"],
       "@permitzip/bim-editor-host": ["./bim-editor-host/src/index.ts"],
+      "@permitzip/bim-editor-contracts/*": ["./bim-editor-contracts/src/*"],
       "@permitzip/bim-editor": ["./bim-editor/src/index.ts"],
       "@permitzip/bim-editor/*": ["./bim-editor/src/*"]
     }

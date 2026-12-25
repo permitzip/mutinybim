@@ -226,11 +226,6 @@
       "count": 5
     }
   },
-  "packages/bim-editor/src/contracts/bim/cost-source/cost-source.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/bim-editor/src/contracts/bim/firm-part-versions.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
