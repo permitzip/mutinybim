@@ -18262,6 +18262,7 @@ export default defineScript({
     plant: { type: "boolean", default: true, label: "Place the plants (off: preview only)" },
   },
   run(ctx, p) {
+    ctx.note({ publicNote: "Lay out ornamental grass in an entry bed around a tree and a path." });
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     // An L-shaped bed with a hole for a utility box.
     const bed = civil.groundcover(ctx, {
