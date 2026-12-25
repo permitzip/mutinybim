@@ -62,6 +62,6 @@ export const woodDesignReviewRule = (pack: string): RuleDef => ({
   scope: "element",
   kinds: ["component"],
   dependencyIds,
-  limits: "Reads the stored designs and the framing only. It runs no check of its own and never marks a design as passing; the designs themselves need licensed review.",
+  limits: "Reads the stored designs and the framing only. It runs no check of its own and never marks a design as passing.",
   run,
 });

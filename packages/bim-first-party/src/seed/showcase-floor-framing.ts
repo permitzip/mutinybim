@@ -135,11 +135,11 @@ export function showcaseFloorFramingSheet(model: ModelState): readonly Command[]
     },
     {
       type: "add_field_block", itemId: "calc-s609-joist", sheetId: FLOOR_FRAMING_SHEET, at: { x: 560, y: 24 }, textSize: 1.6,
-      block: { template: "Floor joist check (NDS 2018 ASD)", subjectId: ids.framing, title: "J1 2x10 JOIST CHECK, NEEDS LICENSED REVIEW", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S609_JOIST } } },
+      block: { template: "Floor joist check (NDS 2018 ASD)", subjectId: ids.framing, title: "J1 2x10 JOIST CHECK", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S609_JOIST } } },
     },
     {
       type: "add_field_block", itemId: "calc-s609-header", sheetId: FLOOR_FRAMING_SHEET, at: { x: 560, y: 260 }, textSize: 1.6,
-      block: { template: "Stair hole header check (NDS 2018 ASD)", subjectId: ids.framing, title: "STAIR HOLE HEADER PLY CHECK, NEEDS LICENSED REVIEW", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S609_HEADER } } },
+      block: { template: "Stair hole header check (NDS 2018 ASD)", subjectId: ids.framing, title: "STAIR HOLE HEADER PLY CHECK", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S609_HEADER } } },
     },
     {
       type: "create_text_note", itemId: "note-s609-basis", ownerId: FLOOR_FRAMING_SHEET, at: { x: 30, y: 450 }, width: 290, textSize: 2.3,
@@ -149,7 +149,7 @@ export function showcaseFloorFramingSheet(model: ModelState): readonly Command[]
         { runs: [{ text: "2. RIMS, BANDS, JOISTS, HEADERS, TRIMMERS, TAIL JOISTS, GIRDER PLIES, POSTS AND BLOCKING ARE DERIVED ON EVERY READ: MOVE THE HOLE AND ITS FRAMING MOVES, EVERY OTHER MEMBER KEEPS ITS ID. A JOIST END OVER NO SUPPORT, A HOLE NOT SQUARE TO THE JOISTS OR AN ANGLED EDGE IS REPORTED, NEVER GUESSED." }] },
         { runs: [{ text: "3. THE FRAMING IS CHECKED FOR CLASHES WITH STRUCTURE, WALLS AND SERVICES, NOT WITH ITS OWN DECK, SUPPORTS OR PARTS. CLASHES ARE REPORTED; NOTHING IS CUT OR MOVED." }] },
         { runs: [{ text: "4. J1 AND ONE PLY OF THE HOLE'S HEADER ARE CHECKED WITH struct.wood_floor_member UNDER THE PROJECT'S NDS 2018 CODE OF RECORD: SPAN AND BEARING FROM THE FRAMING, LOADS AND VALUES AS STATED. THE HEADER HANGS IN HANGERS: ITS 1.5 IN. SEAT IS STATED, AND THE HANGERS ARE NOT DESIGNED. ENGINEERED JOISTS ARE DRAWN BUT NEVER DESIGNED HERE." }] },
-        { runs: [{ text: "SAMPLE DESIGN VALUES, NOT A REAL SPECIES OR GRADE. SYNTHETIC LOADS. NEEDS LICENSED REVIEW; NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "SAMPLE DESIGN VALUES, NOT A REAL SPECIES OR GRADE. SYNTHETIC LOADS. NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];

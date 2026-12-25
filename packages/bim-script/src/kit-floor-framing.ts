@@ -20,7 +20,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  * trimmers, tail joists, girders and posts are worked out from the floor on every read, and the
  * floor's holes are its openings. Nothing is sized here. designFloorMember checks one member with
  * struct.wood_floor_member under the project's NDS Code of Record (2018 only), from loads and design
- * values the engineer states; it needs licensed review.
+ * values the engineer states.
  */
 
 export interface FloorGirderSpec {
@@ -272,7 +272,7 @@ export const floorFraming = {
    * span, plies, size and bearing come from the framing; give the loads in plf with load_source, the design values
    * with design_value_source, size_factor, repetitive_member, compression_edge and the deflection limits. A member hung
    * at both ends takes the engineer's bearing_length_in (the hanger seat). The NDS edition is the project's confirmed
-   * Code of Record (2018 only). Changes nothing in the model. Needs licensed review.
+   * Code of Record (2018 only). Changes nothing in the model.
    */
   designFloorMember(ctx: ScriptContext, spec: FloorMemberDesignSpec): FloorMemberDesignInfo {
     const call = "structural.designFloorMember";

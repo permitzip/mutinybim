@@ -250,7 +250,7 @@ describe("wood design from the framing", () => {
     if ("refused" in spec) throw new Error(spec.refused);
     expect(spec.title).toBe("Header design N1 header: 2-2x6");
     expect(spec.sections?.[1]?.rows.map((r) => [r[0], r[1]])).toEqual([["2-2x6", "PASSES"], ["2-2x8", "PASSES"], ["2-2x10", "PASSES"], ["2-2x12", "PASSES"]]);
-    expect(spec.citations.some((c) => c.section === "Needs licensed review")).toBe(true);
+    expect(spec.citations.some((c) => c.section === "Not for construction")).toBe(true);
     const moved = (await run(model, (ctx) => { structural.frameWall(ctx, { wall: W, topPlates: 1 }); })).model;
     const stale = withModelStatePacks(moved, () => woodDesignSheetSpec(moved, { subjectId: "F1" as never, options: { opening: "N1" } }));
     if ("refused" in stale) throw new Error(stale.refused);

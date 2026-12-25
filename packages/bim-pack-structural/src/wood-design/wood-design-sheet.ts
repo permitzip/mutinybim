@@ -52,7 +52,7 @@ export function woodDesignSheetSpec(model: ModelState, request: CalcSheetBuildRe
   ];
   const citations = [
     { section: "NDS 3.3, 3.4, 3.5, 3.6, 3.7, 3.10 and Chapter 4 or 8", edition: r.codeOfRecord.edition, note: "allowable stress design, the project's NDS Code of Record" },
-    { section: "Needs licensed review", note: WOOD_DESIGN_REVIEW },
+    { section: "Not for construction", note: WOOD_DESIGN_REVIEW },
     { section: "Engineer's review", note: WOOD_BEAM_NOTICE },
   ];
 
@@ -82,7 +82,7 @@ export function woodDesignSheetSpec(model: ModelState, request: CalcSheetBuildRe
         ...(sel ? [{ title: `Checks of ${sel.size.label}`, headers: ["Check", "Demand vs limit", "D/C", "NDS"], rows: sel.checks.map((c) => [c.label, printableCalcText(c.words), fmt(c.utilisation, 3), c.clauses]) }] : []),
       ],
       result: sel?.governing
-        ? { key: "max_utilisation", label: "Largest demand / limit of the selected size (within the limits listed; licensed review needed)" }
+        ? { key: "max_utilisation", label: "Largest demand / limit of the selected size (within the limits listed)" }
         : { key: "rejected", label: "Sizes rejected (NO SIZE PASSES: the header is not designed)" },
     };
   }
@@ -108,7 +108,7 @@ export function woodDesignSheetSpec(model: ModelState, request: CalcSheetBuildRe
       { title: `Design status: ${r.status}${stale}`, headers: ["Item", "Value"], rows: statusRows },
       { title: "NDS 2018 checks", headers: ["Check", "Demand vs limit", "D/C", "", "NDS"], rows: st.checks.map((c) => [c.label, printableCalcText(c.words), fmt(c.utilisation, 3), c.utilisation <= 1 + 1e-9 ? "WITHIN" : "OVER", c.cite.map((x) => x.clause).join(", ")]) },
     ],
-    result: { key: "max_utilisation", label: worst.utilisation <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed; licensed review needed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
+    result: { key: "max_utilisation", label: worst.utilisation <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
   };
 }
 
@@ -144,7 +144,7 @@ function floorSheet(model: ModelState, framing: BimElement, request: CalcSheetBu
     lookups: [], steps: [], checks: [],
     citations: [
       { section: "NDS 3.3, 3.4, 3.5, 3.10 and Chapter 4 or 8", edition: r.codeOfRecord.edition, note: "allowable stress design, the project's NDS Code of Record" },
-      { section: "Needs licensed review", note: WOOD_FLOOR_MEMBER_REVIEW },
+      { section: "Not for construction", note: WOOD_FLOOR_MEMBER_REVIEW },
       { section: "Engineer's review", note: WOOD_BEAM_NOTICE },
       { section: "Design values", note: printableCalcText(String(r.input.design_value_source ?? "not stated")) },
       { section: "Not checked", note: WOOD_FLOOR_MEMBER_NOT_CHECKED.replace(/^Not checked: /, "") },
@@ -156,13 +156,13 @@ function floorSheet(model: ModelState, framing: BimElement, request: CalcSheetBu
       },
       { title: "Steps", headers: ["Step", "Working"], rows: d.output.steps.slice(0, 40).map((x) => [printableCalcText(x.label), printableCalcText(inUnitSystem(x.detail, unitSystemOf(model)))]) },
     ],
-    result: { key: "max_utilisation", label: util <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed; licensed review needed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
+    result: { key: "max_utilisation", label: util <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
   };
 }
 
 export const WOOD_DESIGN_SHEET: CalcSheetTemplateRow = {
   id: WOOD_DESIGN_SHEET_ID,
-  label: "Wood header, stud or floor member design (NDS 2018, needs licensed review)",
+  label: "Wood header, stud or floor member design (NDS 2018)",
   discipline: "structure",
   subjectKinds: ["component"],
   build: (model, request) => woodDesignSheetSpec(model, request),

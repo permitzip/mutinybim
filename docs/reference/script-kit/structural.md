@@ -22,10 +22,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.floorFraming`](#structuralfloorframing): Read a floor's framing as it is now, by framing set id or floor id: members with stable ids, keys, roles, sizes, lengths, what each end bears on and its span; the schedule by role and size; the cut list (one piece per ply); the floor's holes with their header and trimmer plies; findings; whether it is complete, saved and stale.
 - [`structural.saveFloorFraming`](#structuralsavefloorframing): Save a floor's derived framing as parts, one per member under its stable id, classed struct.framing_part and tagged with its set and member key.
 - [`structural.unsaveFloorFraming`](#structuralunsavefloorframing): Turn saved floor framing back into derived framing: deletes only the parts saved from this framing set and clears its saved record.
-- [`structural.designFloorMember`](#structuraldesignfloormember): Check one sawn floor member (joist, tail joist, trimmer, header ply or girder ply) as a simply supported beam with struct.wood_floor_member (struct.wood_beam: bending with beam stability, shear, bearing and deflection; 2018 NDS ASD; needs licensed review).
+- [`structural.designFloorMember`](#structuraldesignfloormember): Check one sawn floor member (joist, tail joist, trimmer, header ply or girder ply) as a simply supported beam with struct.wood_floor_member (struct.wood_beam: bending with beam stability, shear, bearing and deflection; 2018 NDS ASD).
 - [`structural.ndsCodeOfRecord`](#structuralndscodeofrecord): The project's NDS Code of Record as the wood designs read it: the one confirmed code_of_record.structural.nds record, its edition and its source. designed says whether the header and stud designs run for that edition (NDS 2018 only; NDS 2024 is recorded but refused, never run with 2018 provisions), and reason says why not.
-- [`structural.designWallHeader`](#structuraldesignwallheader): Design one opening's header from the wall framing (struct.wood_header_design, 2018 NDS ASD, needs licensed review).
-- [`structural.designWallStud`](#structuraldesignwallstud): Check the wall framing's common studs in axial compression (struct.wood_stud, 2018 NDS ASD 3.6 to 3.7 and 3.10, needs licensed review): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: "none", plate_values, bearing_clear_of_plate_end and the design value set with its source.
+- [`structural.designWallHeader`](#structuraldesignwallheader): Design one opening's header from the wall framing (struct.wood_header_design, 2018 NDS ASD).
+- [`structural.designWallStud`](#structuraldesignwallstud): Check the wall framing's common studs in axial compression (struct.wood_stud, 2018 NDS ASD 3.6 to 3.7 and 3.10): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: "none", plate_values, bearing_clear_of_plate_end and the design value set with its source.
 - [`structural.saveWoodDesign`](#structuralsavewooddesign): Save a header, stud or floor member design as a struct.wood_design_record beside the framing.
 - [`structural.applyHeaderDesign`](#structuralapplyheaderdesign): Write a saved header design's selected size into the framing as that opening's header override, keeping every other override and the header's member ids.
 - [`structural.woodDesigns`](#structuralwooddesigns): List the saved wood designs, for one framing set (its id or its wall's) or all, each with its status, selected size, governing check, whether the framing or the NDS Code of Record changed since it was saved (stale, with reasons), the NDS edition it ran under, and, for a header, whether the framing uses the selected size.
@@ -1078,7 +1078,7 @@ Topics: structural, wood, floor framing, joist, joists, rim joist, band joist, h
  *    structural.saveFloorFraming), then read both back.
  *
  * The design values are SAMPLE numbers, not a real species and grade, and the
- * loads are synthetic. A licensed engineer must review every result.
+ * loads are synthetic. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-floor-framing`.
  */
@@ -1090,7 +1090,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; needs licensed review." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1160,7 +1160,7 @@ export default defineScript({
       parts: saved.parts.length, saved: after.saved, stale: after.stale,
       designs: structural.woodDesigns(ctx, framing).map((d) => ({ member: d.memberKey, status: d.status, codeOfRecord: d.codeOfRecord, stale: d.stale })),
     });
-    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, needs licensed review.`);
+    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -1205,7 +1205,7 @@ Topics: structural, wood, floor framing, schedule, cut list, quantities, members
  *    structural.saveFloorFraming), then read both back.
  *
  * The design values are SAMPLE numbers, not a real species and grade, and the
- * loads are synthetic. A licensed engineer must review every result.
+ * loads are synthetic. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-floor-framing`.
  */
@@ -1217,7 +1217,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; needs licensed review." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1287,7 +1287,7 @@ export default defineScript({
       parts: saved.parts.length, saved: after.saved, stale: after.stale,
       designs: structural.woodDesigns(ctx, framing).map((d) => ({ member: d.memberKey, status: d.status, codeOfRecord: d.codeOfRecord, stale: d.stale })),
     });
-    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, needs licensed review.`);
+    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -1332,7 +1332,7 @@ Topics: structural, wood, floor framing, save, parts, idempotent, stale
  *    structural.saveFloorFraming), then read both back.
  *
  * The design values are SAMPLE numbers, not a real species and grade, and the
- * loads are synthetic. A licensed engineer must review every result.
+ * loads are synthetic. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-floor-framing`.
  */
@@ -1344,7 +1344,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; needs licensed review." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1414,7 +1414,7 @@ export default defineScript({
       parts: saved.parts.length, saved: after.saved, stale: after.stale,
       designs: structural.woodDesigns(ctx, framing).map((d) => ({ member: d.memberKey, status: d.status, codeOfRecord: d.codeOfRecord, stale: d.stale })),
     });
-    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, needs licensed review.`);
+    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -1459,7 +1459,7 @@ Topics: structural, wood, floor framing, unsave, derived, parts
  *    structural.saveFloorFraming), then read both back.
  *
  * The design values are SAMPLE numbers, not a real species and grade, and the
- * loads are synthetic. A licensed engineer must review every result.
+ * loads are synthetic. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-floor-framing`.
  */
@@ -1471,7 +1471,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; needs licensed review." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1541,7 +1541,7 @@ export default defineScript({
       parts: saved.parts.length, saved: after.saved, stale: after.stale,
       designs: structural.woodDesigns(ctx, framing).map((d) => ({ member: d.memberKey, status: d.status, codeOfRecord: d.codeOfRecord, stale: d.stale })),
     });
-    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, needs licensed review.`);
+    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -1550,13 +1550,13 @@ export default defineScript({
 
 ## structural.designFloorMember
 
-Check one sawn floor member (joist, tail joist, trimmer, header ply or girder ply) as a simply supported beam with struct.wood_floor_member (struct.wood_beam: bending with beam stability, shear, bearing and deflection; 2018 NDS ASD; needs licensed review). The framing gives the span between bearing centres, plies, size and bearing length (leave them out); give the loads in plf with load_source, the design values with design_value_source, size_factor, repetitive_member, compression_edge and the deflection limits. A member hung in hangers takes the stated bearing_length_in of the seat; hangers are not designed. Engineered joists are refused: their capacities come from the maker's report. The NDS edition is the project's confirmed Code of Record, 2018 only; 2024, a draft or none leaves it incomplete and says why. Changes nothing; save it with structural.saveWoodDesign.
+Check one sawn floor member (joist, tail joist, trimmer, header ply or girder ply) as a simply supported beam with struct.wood_floor_member (struct.wood_beam: bending with beam stability, shear, bearing and deflection; 2018 NDS ASD). The framing gives the span between bearing centres, plies, size and bearing length (leave them out); give the loads in plf with load_source, the design values with design_value_source, size_factor, repetitive_member, compression_edge and the deflection limits. A member hung in hangers takes the stated bearing_length_in of the seat; hangers are not designed. Engineered joists are refused: their capacities come from the maker's report. The NDS edition is the project's confirmed Code of Record, 2018 only; 2024, a draft or none leaves it incomplete and says why. Changes nothing; save it with structural.saveWoodDesign.
 
 ```ts
 designFloorMember(ctx: ScriptContext, spec: FloorMemberDesignSpec): FloorMemberDesignInfo
 ```
 
-Topics: structural, wood, floor framing, joist, header, trimmer, girder, design, check, NDS, bending, shear, bearing, deflection, struct.wood_floor_member, needs licensed review
+Topics: structural, wood, floor framing, joist, header, trimmer, girder, design, check, NDS, bending, shear, bearing, deflection, struct.wood_floor_member
 
 <details><summary>Example script</summary>
 
@@ -1586,7 +1586,7 @@ Topics: structural, wood, floor framing, joist, header, trimmer, girder, design,
  *    structural.saveFloorFraming), then read both back.
  *
  * The design values are SAMPLE numbers, not a real species and grade, and the
- * loads are synthetic. A licensed engineer must review every result.
+ * loads are synthetic. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-floor-framing`.
  */
@@ -1598,7 +1598,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; needs licensed review." },
+  notes: { publicNote: "Frame a 16 ft x 12 ft upper floor in wood round a stair hole, on two walls and a girder on posts; design one joist under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number, y: number) => ({ x: ft(1000 + x), y: ft(-380 + y) });
@@ -1668,7 +1668,7 @@ export default defineScript({
       parts: saved.parts.length, saved: after.saved, stale: after.stale,
       designs: structural.woodDesigns(ctx, framing).map((d) => ({ member: d.memberKey, status: d.status, codeOfRecord: d.codeOfRecord, stale: d.stale })),
     });
-    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, needs licensed review.`);
+    ctx.label(`Floor framed: ${info.members.length} members saved as parts; J1 ${design.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -1690,8 +1690,7 @@ Topics: structural, wood, NDS, code of record, edition, 2018, 2024, confirmed, d
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Residential header and stud design from wall framing (2018 NDS ASD,
- * needs licensed review).
+ * Residential header and stud design from wall framing (2018 NDS ASD).
  *
  * A 2x6 bearing wall, 9 ft tall, with a 5 ft window. The framing comes from
  * structural.frameWall. The window header is then designed from it: the
@@ -1723,7 +1722,7 @@ Topics: structural, wood, NDS, code of record, edition, 2018, 2024, confirmed, d
  * The design values below are SAMPLE numbers, not a real species and grade,
  * and the loads are the engineer's to state. Replace them with values from the
  * NDS Supplement (or a manufacturer's report for LVL or PSL), with their
- * source. A licensed engineer must review every result.
+ * source. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-header-stud-design`.
  */
@@ -1746,7 +1745,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; needs licensed review." },
+  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; not for construction." },
   run(ctx) {
     // 0. The NDS edition. Only a model with no NDS record gets the SAMPLE one; a draft, 2024 or doubled record is left as it is.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -1828,7 +1827,7 @@ export default defineScript({
 
     // 5. The saved designs, and whether the framing still matches them.
     ctx.report("5. Saved designs", structural.woodDesigns(ctx, framing).map((d) => ({ id: d.id, member: d.member, status: d.status, selected: d.selected, codeOfRecord: d.codeOfRecord, stale: d.stale, applied: d.applied })));
-    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, needs licensed review.`);
+    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -1837,21 +1836,20 @@ export default defineScript({
 
 ## structural.designWallHeader
 
-Design one opening's header from the wall framing (struct.wood_header_design, 2018 NDS ASD, needs licensed review). The framing gives the clear span, bearing on the jacks, room under the top plates and wall depth; give the loads (dead_plf, live_plf, point_loads), load_duration_factor, self_weight, compression_edge bracing, deflection limits, ply counts and design value sets, each with its source (no design values are bundled). Every size the sets are made in is checked with struct.wood_beam for bending, shear, bearing and deflection, shallowest first: returns the selected size, its governing check, each rejected size and why, or none_passes, or incomplete with what is missing. The NDS edition comes from the project's confirmed NDS Code of Record (leave out nds): with none, a draft, or an edition other than 2018, the design is incomplete and says why. Changes nothing in the model.
+Design one opening's header from the wall framing (struct.wood_header_design, 2018 NDS ASD). The framing gives the clear span, bearing on the jacks, room under the top plates and wall depth; give the loads (dead_plf, live_plf, point_loads), load_duration_factor, self_weight, compression_edge bracing, deflection limits, ply counts and design value sets, each with its source (no design values are bundled). Every size the sets are made in is checked with struct.wood_beam for bending, shear, bearing and deflection, shallowest first: returns the selected size, its governing check, each rejected size and why, or none_passes, or incomplete with what is missing. The NDS edition comes from the project's confirmed NDS Code of Record (leave out nds): with none, a draft, or an edition other than 2018, the design is incomplete and says why. Changes nothing in the model.
 
 ```ts
 designWallHeader(ctx: ScriptContext, spec: WallHeaderDesignSpec): WallHeaderDesignInfo
 ```
 
-Topics: structural, wood, header, design, size, select, member selection, NDS, bending, shear, bearing, deflection, LVL, PSL, sawn lumber, wall framing, struct.wood_header_design, needs licensed review
+Topics: structural, wood, header, design, size, select, member selection, NDS, bending, shear, bearing, deflection, LVL, PSL, sawn lumber, wall framing, struct.wood_header_design
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Residential header and stud design from wall framing (2018 NDS ASD,
- * needs licensed review).
+ * Residential header and stud design from wall framing (2018 NDS ASD).
  *
  * A 2x6 bearing wall, 9 ft tall, with a 5 ft window. The framing comes from
  * structural.frameWall. The window header is then designed from it: the
@@ -1883,7 +1881,7 @@ Topics: structural, wood, header, design, size, select, member selection, NDS, b
  * The design values below are SAMPLE numbers, not a real species and grade,
  * and the loads are the engineer's to state. Replace them with values from the
  * NDS Supplement (or a manufacturer's report for LVL or PSL), with their
- * source. A licensed engineer must review every result.
+ * source. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-header-stud-design`.
  */
@@ -1906,7 +1904,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; needs licensed review." },
+  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; not for construction." },
   run(ctx) {
     // 0. The NDS edition. Only a model with no NDS record gets the SAMPLE one; a draft, 2024 or doubled record is left as it is.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -1988,7 +1986,7 @@ export default defineScript({
 
     // 5. The saved designs, and whether the framing still matches them.
     ctx.report("5. Saved designs", structural.woodDesigns(ctx, framing).map((d) => ({ id: d.id, member: d.member, status: d.status, selected: d.selected, codeOfRecord: d.codeOfRecord, stale: d.stale, applied: d.applied })));
-    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, needs licensed review.`);
+    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -1997,21 +1995,20 @@ export default defineScript({
 
 ## structural.designWallStud
 
-Check the wall framing's common studs in axial compression (struct.wood_stud, 2018 NDS ASD 3.6 to 3.7 and 3.10, needs licensed review): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: "none", plate_values, bearing_clear_of_plate_end and the design value set with its source. Reports compression with CP, le/d against 50 and plate bearing with Cb. Bending with axial load (NDS 3.9) and unbraced built-up studs (NDS 15.3) are refused, not ignored. The NDS edition comes from the project's confirmed NDS Code of Record, 2018 only, as for designWallHeader. Changes nothing in the model.
+Check the wall framing's common studs in axial compression (struct.wood_stud, 2018 NDS ASD 3.6 to 3.7 and 3.10): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: "none", plate_values, bearing_clear_of_plate_end and the design value set with its source. Reports compression with CP, le/d against 50 and plate bearing with Cb. Bending with axial load (NDS 3.9) and unbraced built-up studs (NDS 15.3) are refused, not ignored. The NDS edition comes from the project's confirmed NDS Code of Record, 2018 only, as for designWallHeader. Changes nothing in the model.
 
 ```ts
 designWallStud(ctx: ScriptContext, spec: WallStudDesignSpec): WallStudDesignInfo
 ```
 
-Topics: structural, wood, stud, column, compression, column stability, CP, slenderness, bearing, plate, NDS, wall framing, struct.wood_stud, needs licensed review
+Topics: structural, wood, stud, column, compression, column stability, CP, slenderness, bearing, plate, NDS, wall framing, struct.wood_stud
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Residential header and stud design from wall framing (2018 NDS ASD,
- * needs licensed review).
+ * Residential header and stud design from wall framing (2018 NDS ASD).
  *
  * A 2x6 bearing wall, 9 ft tall, with a 5 ft window. The framing comes from
  * structural.frameWall. The window header is then designed from it: the
@@ -2043,7 +2040,7 @@ Topics: structural, wood, stud, column, compression, column stability, CP, slend
  * The design values below are SAMPLE numbers, not a real species and grade,
  * and the loads are the engineer's to state. Replace them with values from the
  * NDS Supplement (or a manufacturer's report for LVL or PSL), with their
- * source. A licensed engineer must review every result.
+ * source. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-header-stud-design`.
  */
@@ -2066,7 +2063,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; needs licensed review." },
+  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; not for construction." },
   run(ctx) {
     // 0. The NDS edition. Only a model with no NDS record gets the SAMPLE one; a draft, 2024 or doubled record is left as it is.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -2148,7 +2145,7 @@ export default defineScript({
 
     // 5. The saved designs, and whether the framing still matches them.
     ctx.report("5. Saved designs", structural.woodDesigns(ctx, framing).map((d) => ({ id: d.id, member: d.member, status: d.status, selected: d.selected, codeOfRecord: d.codeOfRecord, stale: d.stale, applied: d.applied })));
-    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, needs licensed review.`);
+    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -2170,8 +2167,7 @@ Topics: structural, wood, header, stud, design, save, record, stale, revision
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Residential header and stud design from wall framing (2018 NDS ASD,
- * needs licensed review).
+ * Residential header and stud design from wall framing (2018 NDS ASD).
  *
  * A 2x6 bearing wall, 9 ft tall, with a 5 ft window. The framing comes from
  * structural.frameWall. The window header is then designed from it: the
@@ -2203,7 +2199,7 @@ Topics: structural, wood, header, stud, design, save, record, stale, revision
  * The design values below are SAMPLE numbers, not a real species and grade,
  * and the loads are the engineer's to state. Replace them with values from the
  * NDS Supplement (or a manufacturer's report for LVL or PSL), with their
- * source. A licensed engineer must review every result.
+ * source. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-header-stud-design`.
  */
@@ -2226,7 +2222,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; needs licensed review." },
+  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; not for construction." },
   run(ctx) {
     // 0. The NDS edition. Only a model with no NDS record gets the SAMPLE one; a draft, 2024 or doubled record is left as it is.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -2308,7 +2304,7 @@ export default defineScript({
 
     // 5. The saved designs, and whether the framing still matches them.
     ctx.report("5. Saved designs", structural.woodDesigns(ctx, framing).map((d) => ({ id: d.id, member: d.member, status: d.status, selected: d.selected, codeOfRecord: d.codeOfRecord, stale: d.stale, applied: d.applied })));
-    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, needs licensed review.`);
+    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -2330,8 +2326,7 @@ Topics: structural, wood, header, apply, framing, override, member ids
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Residential header and stud design from wall framing (2018 NDS ASD,
- * needs licensed review).
+ * Residential header and stud design from wall framing (2018 NDS ASD).
  *
  * A 2x6 bearing wall, 9 ft tall, with a 5 ft window. The framing comes from
  * structural.frameWall. The window header is then designed from it: the
@@ -2363,7 +2358,7 @@ Topics: structural, wood, header, apply, framing, override, member ids
  * The design values below are SAMPLE numbers, not a real species and grade,
  * and the loads are the engineer's to state. Replace them with values from the
  * NDS Supplement (or a manufacturer's report for LVL or PSL), with their
- * source. A licensed engineer must review every result.
+ * source. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-header-stud-design`.
  */
@@ -2386,7 +2381,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; needs licensed review." },
+  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; not for construction." },
   run(ctx) {
     // 0. The NDS edition. Only a model with no NDS record gets the SAMPLE one; a draft, 2024 or doubled record is left as it is.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -2468,7 +2463,7 @@ export default defineScript({
 
     // 5. The saved designs, and whether the framing still matches them.
     ctx.report("5. Saved designs", structural.woodDesigns(ctx, framing).map((d) => ({ id: d.id, member: d.member, status: d.status, selected: d.selected, codeOfRecord: d.codeOfRecord, stale: d.stale, applied: d.applied })));
-    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, needs licensed review.`);
+    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, not for construction.`);
   },
 });
 ```
@@ -2490,8 +2485,7 @@ Topics: structural, wood, header, stud, design, stale, applied, records
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Residential header and stud design from wall framing (2018 NDS ASD,
- * needs licensed review).
+ * Residential header and stud design from wall framing (2018 NDS ASD).
  *
  * A 2x6 bearing wall, 9 ft tall, with a 5 ft window. The framing comes from
  * structural.frameWall. The window header is then designed from it: the
@@ -2523,7 +2517,7 @@ Topics: structural, wood, header, stud, design, stale, applied, records
  * The design values below are SAMPLE numbers, not a real species and grade,
  * and the loads are the engineer's to state. Replace them with values from the
  * NDS Supplement (or a manufacturer's report for LVL or PSL), with their
- * source. A licensed engineer must review every result.
+ * source. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-header-stud-design`.
  */
@@ -2546,7 +2540,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; needs licensed review." },
+  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; not for construction." },
   run(ctx) {
     // 0. The NDS edition. Only a model with no NDS record gets the SAMPLE one; a draft, 2024 or doubled record is left as it is.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -2628,7 +2622,7 @@ export default defineScript({
 
     // 5. The saved designs, and whether the framing still matches them.
     ctx.report("5. Saved designs", structural.woodDesigns(ctx, framing).map((d) => ({ id: d.id, member: d.member, status: d.status, selected: d.selected, codeOfRecord: d.codeOfRecord, stale: d.stale, applied: d.applied })));
-    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, needs licensed review.`);
+    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, not for construction.`);
   },
 });
 ```

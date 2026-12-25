@@ -91,7 +91,7 @@ const ndsCite = (n: { readonly edition: string; readonly source: string }): Cita
 const stated = (code: string, detail: string): Citation => ({ source: "design_criteria", code, edition: null, clause: "stated", detail, text: `${code}: ${detail}` });
 
 export const WOOD_FLOOR_MEMBER_REVIEW =
-  "Needs licensed review: this calculation is new and has not been reviewed by a licensed engineer. It checks one floor member as a simply supported beam to the 2018 NDS, only what it lists, and is not a finding of NDS compliance. It runs only when the input names NDS 2018 as the project's Code of Record, with its source.";
+  "A design aid, not a finding of NDS compliance. It checks one floor member as a simply supported beam to the 2018 NDS, and only what it lists: compare the loads, the design values and every result with the project's own calculations before relying on it. It runs only when the input names NDS 2018 as the project's Code of Record, with its source.";
 
 export function runFloorMember(raw: unknown): CalcOutput<WoodBeamResult | null> {
   const d = designFloorMember(raw);
@@ -149,9 +149,9 @@ export const WOOD_FLOOR_MEMBER_CALC = defineCalc({
   id: WOOD_FLOOR_MEMBER_CALC_ID,
   version: WOOD_FLOOR_MEMBER_VERSION,
   domain: "struct",
-  title: "Wood floor member (NDS 2018 ASD, needs licensed review)",
+  title: "Wood floor member (NDS 2018 ASD)",
   summary:
-    "One member of a wood floor (joist, tail joist, trimmer, header or girder piece) as a simply supported rectangular beam with struct.wood_beam: bending with beam stability, shear, bearing and deflection. The floor framing gives the geometry; the engineer states the loads and their source, the design values and their source, and the limits. Runs only under a confirmed NDS 2018 Code of Record. I-joists and other proprietary products are not designed here. A design aid that needs a licensed engineer's review.",
+    "One member of a wood floor (joist, tail joist, trimmer, header or girder piece) as a simply supported rectangular beam with struct.wood_beam: bending with beam stability, shear, bearing and deflection. The floor framing gives the geometry; the engineer states the loads and their source, the design values and their source, and the limits. Runs only under a confirmed NDS 2018 Code of Record. I-joists and other proprietary products are not designed here. A design aid, not a finding of NDS compliance.",
   codeFamily: null,
   needsModel: false,
   input: floorMemberInputSchema,
