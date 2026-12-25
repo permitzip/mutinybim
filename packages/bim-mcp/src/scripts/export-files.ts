@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { asElementId, projectModelForAudience, type ModelState, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import {
+  describeExport,
   exportTargets,
   exportTo,
   type ExportScopeKind,
@@ -9,8 +10,9 @@ import {
   type ExportScope,
 } from "@permitzip/bim-kernel/formats";
 import { withModelStatePacks, type ModelPackState } from "@permitzip/bim-kernel/packs";
-import { pdfExportIssue, type ScriptExportRequest } from "@permitzip/bim-script";
+import { MAX_SCRIPT_PDF_SHEETS, pdfExportIssue, type ScriptExportRequest } from "@permitzip/bim-script";
 import type { ScriptExportedFile } from "../host";
+import { storedZip, type ZipEntry } from "../render/encode";
 import { preflightRenders, renderPresentation, type PresentationRenderArtifact, type PresentationRenderOptions, type PresentationRenderer } from "../render/job";
 import { reportLongCallProgress } from "./apply-ledger";
 import { printPdfsHere, requireActivePrint, type PdfPrintJob, type PdfPrinter } from "./print-pdf";
@@ -180,6 +182,7 @@ function loadedScopeIssue(model: ModelPackState, requests: readonly ScriptExport
   return withModelStatePacks(model, () => {
     const targets = exportTargets();
     for (const req of requests) {
+      if (req.zip && ((req.target !== "dwg" && req.target !== "dxf") || (req.scope.kind !== "sheet" && req.scope.kind !== "view") || req.render)) return "Use zip with a DWG or DXF sheet or view.";
       if (req.render || req.scope.kind === "sheets") continue; // `pdfExportIssue` checks a sheet set.
       const def = req.target === "pdf" ? { label: "PDF", scopes: ["sheet"] as const } : targets.find((d) => d.id === req.target);
       const asked: ExportScopeKind = req.scope.kind;
@@ -237,6 +240,18 @@ export async function exportScriptRequests(
       ...(req.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: req.indoorRelativeHumidity } : {}),
     },
   });
+  // Count companion pages against the same run-wide limit as ordinary sheet PDFs.
+  let pagesLeft = MAX_SCRIPT_PDF_SHEETS;
+  const printJobs = async (jobs: readonly PdfPrintJob[]) => {
+    const sheets = jobs.reduce((n, job) => n + (job.sheetIds?.length ?? 1), 0);
+    pagesLeft -= sheets;
+    if (pagesLeft < 0) throw new Error(`Print at most ${MAX_SCRIPT_PDF_SHEETS} PDF pages per run including CAD references. Nothing was written.`);
+    reportLongCallProgress({ done: rendered / Math.max(1, renders), message: `Printing ${sheets} sheet${sheets === 1 ? "" : "s"} to PDF on the server.` });
+    return [...await (opts.pdfPrinter ?? printPdfsHere)(shared, jobs, {
+      ...(opts.loadBackgrounds ? { loadBackgrounds: opts.loadBackgrounds } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    })];
+  };
   /** The batch's PDFs, drawn together at the first one so a renderer is sent the model once. */
   let printed: ExportedArtifact[] | undefined;
   const print = async (): Promise<ExportedArtifact[]> => {
@@ -244,13 +259,7 @@ export async function exportScriptRequests(
       const { model: _model, ...input } = inputOf(req);
       return { input, ...(req.scope.kind === "sheets" ? { sheetIds: req.scope.sheetIds } : {}) };
     });
-    const sheets = jobs.reduce((n, job) => n + (job.sheetIds?.length ?? 1), 0);
-    // A long set answers a tool call as a long render does: pending, then read back.
-    reportLongCallProgress({ done: rendered / Math.max(1, renders), message: `Printing ${sheets} sheet${sheets === 1 ? "" : "s"} to PDF on the server.` });
-    return [...await (opts.pdfPrinter ?? printPdfsHere)(shared, jobs, {
-      ...(opts.loadBackgrounds ? { loadBackgrounds: opts.loadBackgrounds } : {}),
-      ...(opts.signal ? { signal: opts.signal } : {}),
-    })];
+    return printJobs(jobs);
   };
   for (const req of requests) {
     if (req.render) {
@@ -274,17 +283,20 @@ export async function exportScriptRequests(
       continue;
     }
     await ensureTargetLoaded(req.target);
-    built.push({ req, artifact: exportTo(req.target, inputOf(req)) });
+    const input = inputOf(req);
+    if (req.zip) requireActivePrint(opts.signal);
+    const artifact = req.zip ? await cadZip(req.target, input, printJobs) : exportTo(req.target, input);
+    built.push({ req, artifact });
   }
   // A printer may finish after cancellation, or another export in the batch
   // may take time. Check once before the first write, never between files.
-  if (printed) requireActivePrint(opts.signal);
+  if (printed || requests.some(r => r.zip)) requireActivePrint(opts.signal);
   for (const { req, artifact, render } of built) {
     const bytes = artifact.bytes;
     const mime = artifact.row.mediaType;
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const fallbackStem = defaultFileStem(model, req);
-    const fileName = sanitizeFileName(req.fileName ?? artifact.row.fileName ?? fallbackStem, fallbackStem, mime);
+    const fileName = sanitizeFileName(req.zip ? artifact.row.fileName : req.fileName ?? artifact.row.fileName ?? fallbackStem, fallbackStem, mime);
     const persisted = opts.persist
       ? await opts.persist({
           request: req,
@@ -323,6 +335,36 @@ export async function exportScriptRequests(
     });
   }
   return out;
+}
+
+/** Build all companions before persistence so a failed page cannot leave a broken drawing. */
+async function cadZip(format: string, input: ExportTargetInput, printJobs: (jobs: readonly PdfPrintJob[]) => Promise<readonly ExportedArtifact[]>): Promise<ExportedArtifact> {
+  if (format !== "dwg" && format !== "dxf") throw new Error("Choose DWG or DXF for a CAD ZIP.");
+  const { exportCadWithReferences } = await import("@permitzip/bim-cad");
+  const drawing = exportCadWithReferences(format, input);
+  const raw = drawing.fileName.replace(/\.(dwg|dxf)$/i, "").replace(/\.(zip|dwg|dxf)$/i, "");
+  const stem = sanitizeFileName(raw, "drawing", "").replace(/\.+$/g, "") || "drawing";
+  const name = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(stem) ? "drawing-" + stem : stem;
+  const entries: ZipEntry[] = [{ name: name + "." + format, data: drawing.bytes }];
+  const jobs: PdfPrintJob[] = [];
+  const { model: _model, ...settings } = input;
+  for (const ref of drawing.references) {
+    if ("data" in ref) entries.push(ref);
+    else jobs.push({ input: { ...settings, fileName: ref.name }, cadPage: ref.page });
+  }
+  if (jobs.length) {
+    const pages = await printJobs(jobs);
+    for (const [i, job] of jobs.entries()) {
+      const page = pages[i];
+      if (!page || page.row.fileName !== job.input.fileName) throw new Error("A CAD reference page is missing. Nothing was written.");
+      entries.push({ name: page.row.fileName, data: page.bytes });
+    }
+  }
+  return describeExport({ id: format, label: format.toUpperCase() + " ZIP", mediaType: "application/zip" }, input, {
+    fileName: name + ".zip", bytes: storedZip(entries),
+    summary: drawing.summary + ". Extract all files together before opening the drawing.",
+    warnings: drawing.warnings, counts: { ...drawing.counts, references: drawing.references.length },
+  });
 }
 
 /** A render described as an export row, so it is hashed, named, persisted and listed like every other export. */

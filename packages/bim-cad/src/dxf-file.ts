@@ -1,4 +1,4 @@
-import { ACadVersion, DwgWriter, DxfWriter, Dimension, DimensionArc, MText, TextEntity, type XYZ, type CadDocument } from "@node-projects/acad-ts";
+import { ACadVersion, DwgWriter, DxfWriter, ImageDefinition, ImageDefinitionReactor, Dimension, DimensionArc, MText, TextEntity, type XYZ, type CadDocument } from "@node-projects/acad-ts";
 
 /** One group of an ASCII DXF: its code and its value, each on a line. */
 type Group = readonly [code: string, value: string];
@@ -32,6 +32,21 @@ const REPAIRS: Readonly<Record<string, Repair>> = {
       ["100", "AcDbArcDimension"], ...point(13, arc.firstPoint), ...point(14, arc.secondPoint), ...point(15, arc.center),
       ["70", "0"], ["40", String(arc.startAngle)], ["41", String(arc.endAngle)], ["71", "0"], ...point(16, arc.firstPoint), ...point(17, arc.secondPoint),
     ];
+  },
+  // IMAGE points at a reactor, but the DXF writer leaves its handle dangling.
+  IMAGEDEF: (groups, doc) => {
+    const handle = groups.find(([code]) => code === "5")?.[1];
+    const def = handle && doc?.getCadObject(parseInt(handle, 16));
+    if (!(def instanceof ImageDefinition)) return [...groups];
+    const result = groups.flatMap((g): Group[] => g[0] === "280" && !groups.some(([code]) => code === "11")
+      ? [["11", String(def.defaultSize.x)], ["21", String(def.defaultSize.y)], g] : [g]);
+    for (const reactor of def.reactors) {
+      if (!(reactor instanceof ImageDefinitionReactor) || !reactor.image) continue;
+      const image = reactor.image.handle.toString(16).toUpperCase();
+      result.push(["0", "IMAGEDEF_REACTOR"], ["5", reactor.handle.toString(16).toUpperCase()], ["330", image],
+        ["100", "AcDbRasterImageDefReactor"], ["90", "2"], ["330", image]);
+    }
+    return result;
   },
   WIPEOUT: (groups) => groups.map((g) => (g[0] === "100" && g[1] === "AcDbRasterImage" ? ["100", "AcDbWipeout"] : g)),
   DIMENSION: (groups) => {

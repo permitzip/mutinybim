@@ -1,3 +1,4 @@
+import type { CadReferences } from "./cad-references";
 import {
   Layout,
   PlotFlags,
@@ -171,7 +172,7 @@ function viewport(center: Vec2, size: Vec2): Viewport {
  * at full size in model space behind a viewport at the view's scale. Measuring in a viewport gives building distances.
  * Without `viewports` the views are drawn on the sheet too, at their printed size.
  */
-export function writeSheet(model: ModelState, sheet: Sheet, scene: SheetScene, unit: ExportUnit, drawing: CadDrawing, opts: { readonly viewports: boolean } = { viewports: true }): { readonly counts: CadCounts & { viewports: number }; readonly warnings: readonly string[] } {
+export function writeSheet(model: ModelState, sheet: Sheet, scene: SheetScene, unit: ExportUnit, drawing: CadDrawing, opts: { readonly viewports: boolean; readonly references?: CadReferences | undefined } = { viewports: true }): { readonly counts: CadCounts & { viewports: number }; readonly warnings: readonly string[] } {
   const inches = unit === "in" || unit === "ft";
   const paperUnit = UNIT_SCALE_FROM_MM[inches ? "in" : "mm"];
   const modelUnit = UNIT_SCALE_FROM_MM[unit];
@@ -181,6 +182,7 @@ export function writeSheet(model: ModelState, sheet: Sheet, scene: SheetScene, u
   if (!opts.viewports) warnings.push("The AC1015 DWG writer can't save this sheet's viewports, so its views are drawn on the sheet at their printed size. Export version AC1018 or later to get them full size in model space.");
   const onPaper = (p: Vec2): Vec2 => ({ x: p.x * paperUnit, y: (scene.paper.y - p.y) * paperUnit });
 
+  opts.references?.place(scene.images ?? [], { space, mapPt: onPaper });
   const primitives = groupBy(scene.primitives, (p) => p.source?.viewportId);
   const notes = groupBy(scene.textBlocks ?? [], (b) => b.viewportId);
   const counts = { ...noCounts(), viewports: 0 };

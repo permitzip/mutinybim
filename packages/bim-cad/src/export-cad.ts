@@ -1,5 +1,5 @@
 import { ACadVersion } from "@node-projects/acad-ts";
-import { buildSheetSceneFor, buildViewScene, paperToModel, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, paperToModel, projectModelForAudience, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import {
   registerBuiltinExportTarget,
   type ExportDetail,
@@ -9,6 +9,8 @@ import {
   type ExportTargetOutput,
   type ExportUnit,
 } from "@permitzip/bim-kernel/formats";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { CadReferences, type CadReference } from "./cad-references";
 import { CadDrawing, UNIT_SCALE_FROM_MM } from "./cad-drawing";
 import { writeModel } from "./cad-model";
 import { noCounts, SceneWriter, type CadCounts } from "./cad-scene";
@@ -57,7 +59,7 @@ function parseCadOptions(raw: Readonly<Record<string, unknown>> | undefined): Re
 }
 
 /** A view on its own as model space at full size, with text, dashes and dimensions sized to print at the view's scale. */
-function writeView(model: ModelState, viewId: string, unit: ExportUnit, drawing: CadDrawing): { readonly counts: CadCounts; readonly images: number } {
+function writeView(model: ModelState, viewId: string, unit: ExportUnit, drawing: CadDrawing, references?: CadReferences): { readonly counts: CadCounts; readonly images: number } {
   const { scene, frame } = buildViewScene(model, viewId, [], { traceSources: true });
   const unitsPerMm = UNIT_SCALE_FROM_MM[unit];
   const mapPt = (p: Vec2): Vec2 => {
@@ -65,6 +67,7 @@ function writeView(model: ModelState, viewId: string, unit: ExportUnit, drawing:
     return { x: q.x * unitsPerMm, y: q.y * unitsPerMm };
   };
   const counts = noCounts();
+  references?.place(scene.images ?? [], { space: drawing.doc.modelSpace, mapPt });
   new SceneWriter(model, drawing, scene.clipRegions ?? {}, counts, scene.fonts).write(scene.primitives, scene.textBlocks ?? [], {
     space: drawing.doc.modelSpace,
     mapPt,
@@ -117,31 +120,32 @@ function defaultCadFileName(input: ExportTargetInput, ext: ".dwg" | ".dxf"): str
   return `${base}${ext}`;
 }
 
-function writeCadTarget(format: "dwg" | "dxf", input: ExportTargetInput): CadTargetOutput {
+function writeCadTarget(format: "dwg" | "dxf", input: ExportTargetInput, files?: CadReference[]): CadTargetOutput {
   const opts = parseCadOptions(input.options);
   const ext = format === "dwg" ? ".dwg" : ".dxf";
   const label = format === "dwg" ? `DWG (${opts.version})` : `DXF (${opts.version})`;
   const seed = `${input.model.modelId}:${input.model.revision}:${format}:${JSON.stringify(input.scope)}:${input.timeStamp}`;
   const drawing = new CadDrawing({ format, version: VERSION_MAP[opts.version], unit: opts.unit, timeStamp: input.timeStamp, seed, trueColor: opts.version !== "AC1015" });
   const { doc } = drawing;
+  const references = files ? new CadReferences(drawing, opts.version === "AC1024" || opts.version === "AC1032") : undefined;
 
   let summary = "";
   let warnings: readonly string[] = [];
   let counts: Readonly<Record<string, number>> = {};
 
   if (input.scope.kind === "view") {
-    const view = writeView(input.model, input.scope.viewId, opts.unit, drawing);
+    const view = writeView(input.model, input.scope.viewId, opts.unit, drawing, references);
     counts = { ...view.counts };
-    warnings = imageWarnings(view.images);
+    warnings = references?.warnings ?? imageWarnings(view.images);
     summary = `${label} view export (${opts.unit}): ${drawnSummary(view.counts)}`;
   } else if (input.scope.kind === "sheet") {
     const scene = buildSheetSceneFor(input.model, input.scope.sheetId, { projectName: input.project.name, traceSources: true });
     const sheet = input.model.elements[input.scope.sheetId];
     if (sheet?.kind !== "sheet") throw new Error(`Sheet ${input.scope.sheetId} does not exist`);
     // An AC1015 DWG keeps its viewports in a table acad-ts doesn't write, so they open switched off and blank.
-    const written = writeSheet(input.model, sheet, scene, opts.unit, drawing, { viewports: format !== "dwg" || opts.version !== "AC1015" });
+    const written = writeSheet(input.model, sheet, scene, opts.unit, drawing, { viewports: format !== "dwg" || opts.version !== "AC1015", references });
     counts = { ...written.counts };
-    warnings = [...written.warnings, ...imageWarnings(scene.images?.length ?? 0)];
+    warnings = [...written.warnings, ...(references?.warnings ?? imageWarnings(scene.images?.length ?? 0))];
     summary = `${label} sheet export (${opts.unit}): ${drawnSummary(written.counts)}${written.counts.viewports === 0 ? "" : ` in ${plural(written.counts.viewports, "viewport")}`}`;
   } else {
     const stats = writeModel(input.model, input.scope, opts, drawing);
@@ -150,6 +154,7 @@ function writeCadTarget(format: "dwg" | "dxf", input: ExportTargetInput): CadTar
     summary = `${label} ${opts.mode.toUpperCase()} export (${opts.unit}): ${plural(stats.objects, "object")}, ${(stats.faces + stats.edges).toLocaleString("en-US")} entities`;
   }
 
+  if (files && references) files.push(...references.files);
   const bytes = format === "dwg" ? writeDwgBytes(doc) : writeDxfBytes(doc);
   const { layerNames } = drawing;
 
@@ -163,6 +168,15 @@ function writeCadTarget(format: "dwg" | "dxf", input: ExportTargetInput): CadTar
     unit: opts.unit,
     layerNames,
   };
+}
+
+/** Write one projected drawing and the companions a host must store beside it. */
+export function exportCadWithReferences(format: "dwg" | "dxf", input: ExportTargetInput): CadTargetOutput & { readonly references: readonly CadReference[] } {
+  if (input.scope.kind !== "sheet" && input.scope.kind !== "view") throw new Error("Choose one CAD sheet or view to package.");
+  const references: CadReference[] = [];
+  const options = { version: "AC1032", ...input.options };
+  const model = projectModelForAudience(input.model);
+  return withModelStatePacks(model, () => ({ ...writeCadTarget(format, { ...input, model, options }, references), references }));
 }
 
 export const DWG_EXPORT_TARGET: ExportTargetDef<CadTargetOutput> = {

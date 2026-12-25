@@ -23071,7 +23071,7 @@ export default defineScript({
 
 ## Export a sheet to DWG
 
-Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF.
+Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF. Turn on zip to try G-075 with its logo, title block picture and cropped PDF page. Extract the files together.
 
 Run it: `npm run example -- export-sheet-dwg`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-sheet-dwg.ts`](../../packages/bim-script/examples/export-sheet-dwg.ts).
 
@@ -23083,15 +23083,15 @@ import { defineScript, documents } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: {},
-  run(ctx) {
+  parameters: { zip: { type: "boolean", label: "Include pictures and PDF pages in a ZIP", default: false } },
+  run(ctx, { zip }) {
     const saved = ctx.model.ofKind("sheet");
-    const sheet = saved.find(s => s.number === "P-501") ?? saved[0];
+    const sheet = saved.find(s => s.number === (zip ? "G-075" : "P-501")) ?? saved[0];
     if (!sheet) {
       ctx.report("DWG sheet", "Save a sheet to try this example.");
       return;
     }
-    documents.exportModel(ctx, { format: "dwg", scope: { sheet: sheet.id }, unit: "in", fileName: `${sheet.number}.dwg` });
+    documents.exportModel(ctx, { format: "dwg", scope: { sheet: sheet.id }, unit: "in", zip, fileName: sheet.number });
   },
 });
 ```
