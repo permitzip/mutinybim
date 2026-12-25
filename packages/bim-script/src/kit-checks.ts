@@ -5,7 +5,7 @@ import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 export type { ExitMeasurement, ExitWidthSpec, ExitWidthRow, ExitWidthReport } from "@permitzip/bim-pack-architecture";
 import { evaluateExitWidth, type ExitWidthReport, type ExitWidthSpec } from "@permitzip/bim-pack-architecture";
 import {
-  asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE,
+  asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE, sweepWallRule,
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
   type InsulationPenetrationResult, type InsulationPenetrationSpec,
 } from "@permitzip/bim-pack-architecture";
@@ -189,7 +189,7 @@ const WALL_ATTACHMENT_RULES = ["wall-junction-target", "wall-junction-coverage",
 
 // These proximity reviews run only when requested by clash type or by the
 // rule ID returned in a finding. Keep them out of ordinary coordination runs.
-const PROXIMITY_REVIEWS = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE];
+const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, sweepWallRule];
 
 const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   duplicates: ["duplicate-footprint", DUPLICATE_PIPE_RULE.id],
@@ -468,8 +468,9 @@ export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckR
   const sources = ruleSettingSources(model, session);
   const only = spec.ids && spec.ids.length > 0 ? new Set(spec.ids) : null;
   const out: CheckRuleInfo[] = [];
-  for (const e of inspectLintRules(activeLintRules(), effectiveLintConfig(model, session), builtin, sources)) {
+  for (const e of inspectLintRules([...activeLintRules(), sweepWallRule], effectiveLintConfig(model, session), builtin, sources)) {
     const rulesets = sets.get(e.id) ?? [];
+    const onRequest = e.id === sweepWallRule.id;
     if (spec.ruleset && !rulesets.includes(spec.ruleset)) continue;
     if (only && !only.has(e.id)) continue;
     if (spec.pack && e.pack !== spec.pack) continue;
@@ -486,8 +487,8 @@ export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckR
       source: e.source,
       scope: e.scope,
       rulesets,
-      inRuleset: e.inRuleset,
-      enabled: e.enabled,
+      inRuleset: onRequest ? false : e.inRuleset,
+      enabled: onRequest ? false : e.enabled,
       setBy: e.setBy ?? [],
       parameters: e.parameters,
       ...(e.limits ? { limits: e.limits } : {}),
@@ -520,7 +521,7 @@ function sessionRuleParams(params: RawClashReportOptions["ruleParams"]): Record<
 function namedRules(model: ModelState, only: readonly string[] | undefined, ruleset: Ruleset, disabled: readonly string[]): readonly string[] | null {
   if (only === undefined) return null;
   if (only.length === 0) throw new ScriptBuildError("onlyRules is empty: name at least one rule (checks.rules(ctx) lists them), or leave onlyRules out to run the whole rule set.");
-  const all = [...activeLintRules(), ...PROXIMITY_REVIEWS];
+  const all = [...activeLintRules(), ...REVIEWS_ON_REQUEST];
   const known = new Set(all.map((r) => r.id));
   const unknown = only.filter((id) => !known.has(id));
   if (unknown.length > 0) {
@@ -591,7 +592,7 @@ export function clashChecksRead(model: ModelState, options: RawClashReportOption
   const types = allowedRules(options.types);
   const only = options.onlyRules ? new Set(options.onlyRules) : null;
   const config = readLintConfig({ ruleset: options.ruleset ?? (only ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
-  return rulesFor([...activeLintRules(), ...PROXIMITY_REVIEWS], effectiveLintConfig(model, config))
+  return rulesFor([...activeLintRules(), ...REVIEWS_ON_REQUEST], effectiveLintConfig(model, config))
     .filter((rule) => (!types || types.has(rule.id)) && (!only || only.has(rule.id)))
     .some((rule) => !rule.kinds || [...rule.kinds, ...(rule.reads ?? [])].some((kind) => asked.includes(kind)));
 }
@@ -699,7 +700,7 @@ function* scopedClashSteps(
   const partial = slice && !slice.complete && !slice.reads.all
     ? { holdsAll: (kind: string) => sliceHoldsAll(slice, kind) } : null;
   if (partial || (selected && !involving)) {
-    for (const rule of rulesFor(activeLintRules(), effectiveLintConfig(model, config))) {
+    for (const rule of rulesFor([...activeLintRules(), ...REVIEWS_ON_REQUEST.filter(r => only?.includes(r.id))], effectiveLintConfig(model, config))) {
       if ((rules && !rules.has(rule.id)) || (only && !only.includes(rule.id))) continue;
       if (partial && only) {
         const issue = rule.partialModelReadIssue?.(model, partial);
@@ -728,7 +729,7 @@ function* scopedClashSteps(
       }
     }
   }
-  const reviews = PROXIMITY_REVIEWS.filter((rule) => rules ? rules.has(rule.id) : only?.includes(rule.id));
+  const reviews = REVIEWS_ON_REQUEST.filter((rule) => rules ? rules.has(rule.id) : only?.includes(rule.id));
   const fixed = reviews.length ? [...activeLintRules().filter((rule) => !rules || rules.has(rule.id)), ...reviews] : null;
   const engine = new LintEngine(fixed);
   // Findings of other types are dropped below, so their rules don't run: one of them draws every sheet.
@@ -853,7 +854,7 @@ function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touc
   const allowed = allowedRules(options.types);
   const asked = askedElements(model, options, touchedIds);
   const config = readLintConfig({ ruleset: options.ruleset ?? (options.onlyRules ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
-  return rulesFor(activeLintRules(), effectiveLintConfig(model, config)).flatMap((rule) => {
+  return rulesFor([...activeLintRules(), ...REVIEWS_ON_REQUEST.filter(r => options.onlyRules?.includes(r.id))], effectiveLintConfig(model, config)).flatMap((rule) => {
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
     if (unavailable.some((r) => r.rule === rule.id)) return [];
     const skipped = ruleNotChecked(rule, model, asked);

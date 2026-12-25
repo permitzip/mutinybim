@@ -62,3 +62,6 @@ export { roomResponse, previewImpulse, type ResponsePreview } from "./room-respo
 export { MAX_WAVE_BYTES, readMonoWave, earlyTrace, octaveDecay, type MonoWave } from "./response-import";
 export { listeningMap, compareListeningMaps, samePositions, type ListeningMap, type ListeningStudy, type ListeningChange } from "./listening-map";
 export { readFieldSummary, checkReadingFile, reviewReading, compareDecay, type FieldReading } from "./field-review";
+
+export { SWEEP_WALL_BINDING_KEY, encodeSweepWallBinding, sweepWallBindingOf, sweepWallFrame, type SweepWallBinding, type SweepWallFrame } from "./sweep-wall";
+export { SWEEP_WALL_RULE, sweepWallRule } from "./sweep-wall-rule";
