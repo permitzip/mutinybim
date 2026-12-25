@@ -72,6 +72,12 @@ export interface CivilPlantingLayout {
 const SPEC_OPTIONS = knownOptionKeys<CivilPlantingLayoutSpec>({
   bed: true, plant: true, spacing: true, edgeSetback: true, pattern: true, rowAngleDeg: true, exclusions: true, maxPlants: true, name: true, height: true, schedule: true, create: true,
 });
+const PLANT_OPTIONS = knownOptionKeys<CivilPlantingLayoutSpec["plant"]>({
+  species: true, rotationDeg: true, mark: true, trunkHeight: true, frondLength: true, plantHeight: true, length: true, width: true,
+});
+const SCHEDULE_OPTIONS = knownOptionKeys<NonNullable<CivilPlantingLayoutSpec["schedule"]>>({
+  botanicalName: true, commonName: true, category: true, container: true,
+});
 const DEFAULT_MAX = 250;
 const HARD_MAX = 2000;
 const PLANT_CLASS = "civil.plant";
@@ -143,6 +149,8 @@ export function plantingLayout(
   kit: { readonly typeId: (plant: CivilPlantingLayoutSpec["plant"]) => string; readonly plantTypes: ReadonlySet<string>; readonly plant: (spec: CivilPlantSpec, height: Measure | undefined) => PlacedPart },
 ): CivilPlantingLayout {
   assertKnownOptions(spec, SPEC_OPTIONS, HELPER);
+  assertKnownOptions(spec.plant, PLANT_OPTIONS, `${HELPER}.plant`);
+  if (spec.schedule) assertKnownOptions(spec.schedule, SCHEDULE_OPTIONS, `${HELPER}.schedule`);
   if (spec.pattern !== "square" && spec.pattern !== "triangular") throw new ScriptRunError(`${HELPER}: pattern is "square" or "triangular", not "${String(spec.pattern)}".`);
   const typeId = kit.typeId(spec.plant);
   if (spec.plant.species === "clipped_hedge") throw new ScriptRunError(`${HELPER}: a clipped hedge is one continuous run, not spaced plants. Place it with civil.plant.`);

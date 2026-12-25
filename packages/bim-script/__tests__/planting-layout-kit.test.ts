@@ -108,6 +108,27 @@ describe("civil.plantingLayout", () => {
     });
   });
 
+  it("rejects placement and misspelled schedule options passed through variables before preview or creation", async () => {
+    const model = await apply(null, (ctx) => {
+      zoneBed(ctx);
+      civil.groundcover(ctx, { level: "L1", id: "other", points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)] });
+      const plant = { ...spec.plant, onSlab: "other" };
+      const schedule = { container: "#3 Cont.", botancialName: "test" };
+      for (const create of [false, true]) {
+        expect(() => civil.plantingLayout(ctx, { ...spec, plant, create })).toThrow(/plantingLayout\.plant option "onSlab"/);
+        for (const extra of [{ at: at(1, 1) }, { level: "L1" }, { id: "chosen" }]) {
+          const supplied = { ...spec.plant, ...extra };
+          expect(() => civil.plantingLayout(ctx, { ...spec, plant: supplied, create })).toThrow(/plantingLayout\.plant option/);
+        }
+        expect(() => civil.plantingLayout(ctx, { ...spec, schedule, create })).toThrow(/plantingLayout\.schedule option "botancialName".*botanicalName/);
+      }
+      expect(civil.plantingLayout(ctx, spec).open).toBe(12);
+      civil.plant(ctx, { ...plant, level: "L1", at: at(2, 2), id: "single" });
+    });
+    expect(grass(model)).toHaveLength(0);
+    expect(model.elements.single).toMatchObject({ kind: "part", host: { kind: "slab", elementId: "other" } });
+  });
+
   it("leaves out a slab's holes and stands the plants on the slab", async () => {
     const model = await apply(null, (ctx) => {
       building.level(ctx, { name: "Level 1", elevation: ft(0), id: "L1" });
