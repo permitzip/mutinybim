@@ -698,6 +698,7 @@ export default defineScript({
   run(ctx, params) {
     let spaceIds = ["sp-219", "sp-219a", "sp-219b"];
     if (!params.showcase) {
+      ctx.note({ publicNote: "Build two rooms that share a wall to measure the finish each one sees." });
       const at = (x: number, y: number) => ({ x: m(x), y: m(y) });
       const level = building.level(ctx, { name: "Finish level", elevation: m(100) });
       const paint = rendering.defineMaterial(ctx, { id: "project.eggshell_paint", name: "Interior paint, eggshell", category: "finish", color: "#efe9dc" });
