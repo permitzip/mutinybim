@@ -185,6 +185,14 @@ export type MemberSupport =
 export const BEARING_SLACK_MM = 50;
 /** Heights this close are the same bearing elevation (a beam's depth below its top, a base plate). */
 const BEARING_HEIGHT_MM = 600;
+/**
+ * A column carries a beam end only when its base is at least this far below the end's reference height, mm: 100 itself
+ * counts. A modelling guard that tells a column under the beam from a post standing on or beside it. No code sets it,
+ * and it says nothing of the connection.
+ */
+const COLUMN_BASE_BELOW_MM = 100;
+/** Adding a level's height and an offset leaves an error far below this, mm. */
+const HEIGHT_ROUNDOFF_MM = 1e-6;
 
 const sub = (a: Vec2, b: Vec2) => ({ x: a.x - b.x, y: a.y - b.y });
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -274,16 +282,19 @@ function planDistanceMm(c: FrameSupportColumn, at: Vec2): number | null {
   return distance <= c.radiusMm + BEARING_SLACK_MM ? distance : null;
 }
 
+/** Whether a column starts too high to carry a beam end at `z`, however close its top is. */
+const startsTooHigh = (c: FrameSupportColumn, z: number): boolean => z - c.baseZMm < COLUMN_BASE_BELOW_MM - HEIGHT_ROUNDOFF_MM;
+
 /**
  * The physical bearing test the gravity analysis transfers a reaction by: the
- * column's resolved top (offsets included) reaches up to the beam end, or the
- * column runs on past it. A shared level alone is not contact. A column may stop
- * a bearing height below the beam's reference line, or the beam's own depth
- * where that is more, so a deep girder can sit on its cap.
+ * column's base is low enough (`COLUMN_BASE_BELOW_MM`), and its resolved top
+ * (offsets included) reaches up to the beam end or runs on past it. A shared
+ * level alone is not contact. A column may stop a bearing height below the
+ * beam's reference line, or the beam's own depth where that is more, so a deep
+ * girder can sit on its cap.
  */
 function columnBearingDistanceMm(c: FrameSupportColumn, beamDepthMm: number | null, at: Vec2, z: number): number | null {
-  // A post starting at or above this end cannot carry it, even if its top is within the bearing tolerance.
-  if (c.baseZMm >= z - 100) return null;
+  if (startsTooHigh(c, z)) return null;
   const below = Math.max(BEARING_HEIGHT_MM, (beamDepthMm ?? 0) + BEARING_SLACK_MM);
   const reaches = c.topZMm >= z - below;
   return reaches ? planDistanceMm(c, at) : null;
@@ -309,12 +320,21 @@ const supportBucketCache = new WeakMap<FrameSupports, Buckets<FrameSupportColumn
 /**
  * The column a check measures the physical gap to at a beam end: the closest one
  * that bears it, else the closest one whose top is tied to the beam's level. The
- * second kind may stop short, and the gravity analysis gives it no load. When
- * several columns bear, the analysis flags the ambiguity and withholds the
- * transfer until the support is resolved. Null for an end with no such column, or
+ * second kind may stop below the end or start too high, and the gravity analysis
+ * gives it no load: `beamEndColumnFit` says which. When several columns bear, the
+ * analysis flags the ambiguity and withholds the transfer until the support is
+ * resolved. Null for an end with no such column, or
  * an element that is not a placed beam.
  */
 export function beamEndColumn(model: Pick<ModelState, "elements">, beamId: string, end: "start" | "end"): FrameSupportColumn | null {
+  return beamEndColumnFit(model, beamId, end)?.column ?? null;
+}
+
+/** How a column meets a beam end: it bears it, its top is too far below it, or its base is too high to be under it. */
+export type ColumnFit = "bears" | "too_low" | "too_high";
+
+/** `beamEndColumn`'s column, and how it meets the end. */
+export function beamEndColumnFit(model: Pick<ModelState, "elements">, beamId: string, end: "start" | "end"): { readonly column: FrameSupportColumn; readonly fit: ColumnFit } | null {
   const el = model.elements[beamId];
   if (el?.kind !== "beam") return null;
   const view = elementPlacementOf(model.elements, el);
@@ -330,8 +350,10 @@ export function beamEndColumn(model: Pick<ModelState, "elements">, beamId: strin
   const at = end === "start" ? el.start : el.end;
   const z = level.elevationMm + (end === "start" ? p.startOffsetMm : p.endOffsetMm);
   const depthMm = beamDepthMm(model.elements, el);
-  return nearestColumn(buckets, at, (c) => columnBearingDistanceMm(c, depthMm, at, z))
-    ?? nearestColumn(buckets, at, (c) => (c.topLevelId === p.levelId ? planDistanceMm(c, at) : null));
+  const bearing = nearestColumn(buckets, at, (c) => columnBearingDistanceMm(c, depthMm, at, z));
+  if (bearing) return { column: bearing, fit: "bears" };
+  const tied = nearestColumn(buckets, at, (c) => (c.topLevelId === p.levelId ? planDistanceMm(c, at) : null));
+  return tied && { column: tied, fit: startsTooHigh(tied, z) ? "too_high" : "too_low" };
 }
 
 const columnBucketCache = new WeakMap<Frame, Buckets<FrameColumn>>();

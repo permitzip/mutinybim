@@ -111,6 +111,51 @@ describe("a beam bears on a column only where the column reaches it", () => {
   });
 });
 
+/** `C2A` from `baseMm` to `topMm` measured from the roof level, B2's reference height, its top still tied to that level. */
+function columnSpan(m: ModelState, baseMm: number, topMm: number, roofMm = ROOF_MM): ModelState {
+  return patch(m, "C2A", (el) => {
+    if (el.kind !== "column" || el.placement?.kind !== "line") throw new Error("missing C2A");
+    return { ...el, placement: { ...el.placement, startOffsetMm: roofMm + baseMm, endOffsetMm: roofMm + topMm, topOffsetMm: topMm } };
+  });
+}
+
+describe("how far below the beam end a column's base has to be", () => {
+  it.each([[99, false], [100, true], [101, true]])("a base %i mm below: carries the end %s", (below, carries) => {
+    // The top runs on past the beam, so only the base decides.
+    const m = columnSpan(twoBayFrame(), -below, 3000);
+    const result = structuralLoadPath(m);
+    expect(beam(m, "B2").startColumnId).toBe(carries ? "C2A" : null);
+    expect(result.unsupportedBeamEnds.some((u) => u.beamId === "B2" && u.end === "start")).toBe(!carries);
+    expect((result.columns.find((c) => c.id === "C2A")?.load.live ?? 0) > 0).toBe(carries);
+  });
+
+  it.each([[99, false], [100, true], [101, true]])("a base %i mm below, with the top inside the bearing allowance: %s", (below, carries) => {
+    expect(beam(columnSpan(twoBayFrame(), -below, 500), "B2").startColumnId).toBe(carries ? "C2A" : null);
+  });
+
+  it("counts exactly 100 mm at every roof height, where adding a level and an offset leaves a rounding error", () => {
+    const lost: number[] = [];
+    for (let ft = 8; ft < 60; ft += 0.5) for (const ground of [0, 1, 3.5, 10, 12]) {
+      const source = twoBayFrame();
+      const elements = Object.fromEntries(Object.entries(source.elements).map(([id, el]) => [id, el.kind !== "level" ? el : { ...el, elevationMm: (id === ROOF ? ft : ground) * FT }]));
+      if (ft <= ground) continue;
+      const m = columnSpan({ ...source, elements }, -100, 3000, ft * FT - ground * FT);
+      if (beamEndColumn(m, "B2", "start")?.id !== "C2A" || beam(m, "B2").startColumnId !== "C2A") lost.push(ft);
+    }
+    expect(lost).toEqual([]);
+  });
+
+  it("never passes a reaction to a post on the beam, wherever on its depth the beam is placed from", () => {
+    for (const [vertical, topOfBeamMm] of [["top", 0], ["center", 200], ["bottom", 400]] as const) {
+      const m = patch(columnSpan(twoBayFrame(), topOfBeamMm, topOfBeamMm + 3000), "B2", (el) => {
+        if (el.kind !== "beam" || el.placement?.kind !== "line") throw new Error("missing B2");
+        return { ...el, placement: { ...el.placement, vertical } };
+      });
+      expect(beam(m, "B2").startSupport).toBeNull();
+    }
+  });
+});
+
 describe("deflection input status", () => {
   const withE = () => beamValues(twoBayFrame(), { "struct.elastic_modulus": 29_000 });
   const statusField = (m: ModelState, id: string) => {

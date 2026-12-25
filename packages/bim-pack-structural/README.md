@@ -136,8 +136,8 @@ beam end.
 
 | Rule | Applies to | Reports |
 | --- | --- | --- |
-| `struct.bearing_length` | precast beams; beams that state no material; steel ends said to be seated | error: a seat shorter than max(3 in., clear span/180), or (non-steel) a gap to the column under it |
-| `struct.steel_connectivity` | other steel ends | error: the end misses a support it was meant for, including a column the load path counts under it however far short it stops; warning: rival supports, conflicting material, or a top overlap that stops short of the support axis |
+| `struct.bearing_length` | precast beams; beams that state no material; steel ends said to be seated | error: a seat shorter than max(3 in., clear span/180), or (non-steel) a gap to the column at it, saying whether that column is beside the end, too low or too high |
+| `struct.steel_connectivity` | other steel ends | error: the end misses a support it was meant for, including a column tied to its level that doesn't carry it; warning: rival supports, conflicting material, or a top overlap that stops short of the support axis |
 | `struct.beam_end_unsupported` | all beams | warning: nothing at this end at all |
 
 **Material** is read from the class (`struct.beam_steel`, `struct.beam_precast`),
@@ -374,9 +374,12 @@ and criteria records.
   self-weight is never counted.
 - A beam end bears on a column whose top, with its offsets, is within 600 mm of
   the beam end's height (or the beam's depth below it, where that is more), or a
-  column that runs on past it. The column has to start below the beam end: a post
-  standing on the beam doesn't carry it. A shared level alone is not a bearing: the
-  end is reported in `unsupportedBeamEnds` and no load passes down.
+  column that runs on past it. The column's base also has to be at least 100 mm
+  below the beam end's height (exactly 100 mm counts), so a post standing on the
+  beam doesn't carry it. The 100 mm is a modelling guard, not a code requirement,
+  and passing it says nothing of the connection's capacity. A shared level alone
+  is not a bearing: the end is reported in `unsupportedBeamEnds` and no load
+  passes down.
 - One-way rectangular decks; beams square to the span; simple spans only.
 - Footing and deck self-weight are not counted.
 - A post standing on a beam: the load path carries none of its load into the
