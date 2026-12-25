@@ -14,7 +14,8 @@ import { detailsLinkedToElement, formatSeeDetailRef, linkedDetailRefForView, typ
 import { sectionProjector } from "../drawing/projection";
 import { modelToShared, siteOf, formatSharedFt } from "../site";
 import type { DrawingItem } from "../documents";
-import type { Primitive } from "../drawing/sheet";
+import { addSource } from "../drawing/primitive-source";
+import type { DimensionSpan, Primitive } from "../drawing/sheet";
 import type { BimElement, ElementId, ModelSettings, ModelState, Vec2, ViewElement } from "../types";
 import { DEFAULT_UNIT_SYSTEM, elevationText, paperLengthText, quantityText, roundedMark, unitSystemOf, type UnitSystem } from "../display-units";
 import { querySurfaceElevation } from "../placement/terrain-query";
@@ -759,8 +760,9 @@ function dimText(spec: DimSpec, value: string): string {
   return `${spec.prefix ?? ""}${spec.textOverride ?? value}${spec.suffix ?? ""}`;
 }
 
-/** One linear or aligned dimension line between two paper points; returns its text box. */
-function linearSegment(ctx: AnnotationDrawContext, itemId: string, pa: Vec2, pb: Vec2, axis: Vec2, offset: number, base: Vec2, label: string, style: DimensionStyle, textAlong = false): AnnotationBox {
+/** One linear or aligned dimension line between two paper points, drawn along `axis`; returns its text box. `traced` says how its value runs on paper and what stands around it, where paper shows its true length. */
+function linearSegment(ctx: AnnotationDrawContext, itemId: string, pa: Vec2, pb: Vec2, axis: Vec2, offset: number, base: Vec2, label: string, style: DimensionStyle, textAlong = false, traced?: Pick<DimensionSpan, "axis" | "around">): AnnotationBox {
+  const first = ctx.prims.length;
   const n = { x: -axis.y, y: axis.x };
   // The dimension line runs along `axis` through base + n * offset.
   const lineAt = (p: Vec2) => add(base, add(mul(axis, (p.x - base.x) * axis.x + (p.y - base.y) * axis.y), mul(n, offset)));
@@ -800,6 +802,8 @@ function linearSegment(ctx: AnnotationDrawContext, itemId: string, pa: Vec2, pb:
   const textAt = vertical ? { x: mid.x + side * 1.5, y: mid.y + style.textSizeMm / 2 } : { x: mid.x, y: mid.y - 1.2 };
   const anchor: "start" | "middle" | "end" = vertical ? (side > 0 ? "start" : "end") : "middle";
   ctx.prims.push({ kind: "text", at: textAt, text: label, size: style.textSizeMm, anchor });
+  // On a scene that traces its sources, say which measurement these lines and words are.
+  if (traced && ctx.prims[first]?.source) addSource(ctx.prims, first, { dimension: { a: pa, b: pb, lineAt: b2, ...traced, label, textAt, style } });
   return textBox(itemId, textAt, label, style.textSizeMm, anchor);
 }
 
@@ -951,12 +955,17 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
     ctx.prims.push({ kind: "text", at, text: words, size: style.textSizeMm * 0.8, anchor: "start", bold: true });
     boxes.push(textBox(item.id, at, words, style.textSizeMm * 0.8, "start"));
   }
+  const first = ctx.prims.length;
+  const around = spec.textOverride === undefined ? { around: { before: spec.prefix ?? "", after: spec.suffix ?? "" } } : {};
   switch (spec.kind) {
     case "linear":
     case "aligned": {
       const axis = linearAxis(spec, p0, p1);
+      // Values are taken along the view's own axis, which a turned plan prints at an angle. A 3D picture shows no true lengths.
+      const [m0, m1] = points;
+      const traced = m0 && m1 && !spec.anchors3d ? { axis: unit(sub(ctx.toPaper(add(m0, linearAxis(spec, m0, m1))), p0)), ...around } : undefined;
       if (!spec.chain) {
-        boxes.push(linearSegment(ctx, item.id, p0, p1, axis, spec.offsetMm, p0, labels[0] ?? "", style, !!spec.anchors3d));
+        boxes.push(linearSegment(ctx, item.id, p0, p1, axis, spec.offsetMm, p0, labels[0] ?? "", style, !!spec.anchors3d, traced));
         // Measured along one model axis: a thin line ties the second point to the end it was measured to.
         const witness = spec.anchors3d ? dimension3d(ctx.model as ModelState, ctx.view, item)?.witness : undefined;
         if (witness) ctx.prims.push({ kind: "line", a: ctx.toPaper(witness[0]), b: ctx.toPaper(witness[1]), pen: "thin", dash: [1.5, 1] });
@@ -967,7 +976,7 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
         const b = paper[to];
         if (!a || !b) return;
         const offset = spec.chain === "baseline" ? spec.offsetMm + Math.sign(spec.offsetMm || 1) * i * (style.textSizeMm + 4) : spec.offsetMm;
-        boxes.push(linearSegment(ctx, item.id, a, b, axis, offset, p0, labels[i] ?? "", style));
+        boxes.push(linearSegment(ctx, item.id, a, b, axis, offset, p0, labels[i] ?? "", style, false, traced));
       });
       break;
     }
@@ -992,6 +1001,11 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
       const label = labels[0] ?? "";
       ctx.prims.push({ kind: "text", at, text: label, size: style.textSizeMm, anchor: "middle" });
       boxes.push(textBox(item.id, at, label, style.textSizeMm, "middle"));
+      if (!spec.anchors3d && ctx.prims[first]?.source && r > 0 && len(sub(p1, p0)) > 0 && len(sub(p2, p0)) > 0 && Math.abs(Math.sin(a1 - a0)) > 1e-9) {
+        // Only the first ray sets the radius of an arc. Its other endpoint can be anywhere on the second ray.
+        const end = spec.kind === "arc_length" ? add(p0, mul(unit(sub(p2, p0)), len(sub(p1, p0)))) : p2;
+        addSource(ctx.prims, first, { dimension: { kind: spec.kind, center: p0, rim: p1, end, lineAt: mid, textAt: at, label, style, ...around } });
+      }
       break;
     }
     case "radial":
@@ -1004,6 +1018,9 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
       const at = add(p1, { x: 1.5, y: -1 });
       ctx.prims.push({ kind: "text", at, text: label, size: style.textSizeMm, anchor: "start" });
       boxes.push(textBox(item.id, at, label, style.textSizeMm, "start"));
+      if (!spec.anchors3d && ctx.prims[first]?.source && len(sub(p1, p0)) > 0) {
+        addSource(ctx.prims, first, { dimension: { kind: spec.kind, center: p0, rim: p1, textAt: at, label, style, ...around } });
+      }
       break;
     }
     case "spot_elevation":
