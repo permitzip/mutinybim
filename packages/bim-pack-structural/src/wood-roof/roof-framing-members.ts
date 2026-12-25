@@ -543,11 +543,16 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
     ridge.postsAt.forEach((at, n) => {
       if (at < -1 || at > L + 1) { findings.push(finding("post-off-ridge", "error", `Ridge beam ${id}: the post at ${say(at)} is past its ${say(L)} length.`, { incomplete: true })); return; }
       if (!post || ridge.postBaseZ === null) { findings.push(finding("bad-ridge", "error", `Ridge beam ${id}: state the post size and where the posts stand (post_base_z_mm).`, { incomplete: true })); return; }
+      const height = r1(bottom - ridge.postBaseZ);
+      if (!(height > 0)) {
+        findings.push(finding("bad-ridge", "error", `Ridge beam ${id}: set the base of the post at ${say(at)} below the underside of the beam.`, { incomplete: true }));
+        return;
+      }
       const c = pt(add(r.a, mul(dir, Math.min(L - post.widthMm / 2, Math.max(post.widthMm / 2, at)))));
       const postId = `${id}-post-${n + 1}`;
       members.push({
         key: postId, role: "post", size: post.label, a: c, b: c, widthMm: post.widthMm * post.plies, depthMm: post.depthMm,
-        top: { at: c, z: bottom, rise: { x: 0, y: 0 } }, dropMm: r1(bottom - ridge.postBaseZ), lengthMm: r1(bottom - ridge.postBaseZ), slope: 0, zBottom: ridge.postBaseZ, zTop: bottom,
+        top: { at: c, z: bottom, rise: { x: 0, y: 0 } }, dropMm: height, lengthMm: height, slope: 0, zBottom: ridge.postBaseZ, zTop: bottom,
       });
       const pc = dot(sub(c, r.a), dir);
       sups.push({ id: postId, s0: pc - (post.widthMm * post.plies) / 2, s1: pc + (post.widthMm * post.plies) / 2 });
