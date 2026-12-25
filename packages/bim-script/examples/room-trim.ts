@@ -13,6 +13,7 @@ export default defineScript({
   run(ctx, params) {
     let spaceIds = ["sp-219", "sp-219a", "sp-219b"];
     if (!params.showcase) {
+      ctx.note({ publicNote: "Build a sample office to measure how doors, windows and openings change the trim lengths." });
       const level = building.level(ctx, { name: "Trim level", elevation: units.m(100) });
       const walls = building.walls(ctx, {
         level, height: units.mm(3000), thickness: units.mm(200), closed: true,

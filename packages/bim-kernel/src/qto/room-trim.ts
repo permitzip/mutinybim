@@ -2,7 +2,7 @@
 import { hostLineOf } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
 import { levelOf } from "../fields/providers/level-room";
-import { areaConvexPieces } from "../placement/area-pieces";
+import { areaConvexPieces, isConvexRing } from "../placement/area-pieces";
 import { sampleWallProfileMm, wallProfileStretch } from "../placement/wall-span";
 import { boundaryFactsIn } from "../spaces/boundary-facts";
 import type { BoundaryRef, Space } from "../spaces/types";
@@ -131,7 +131,9 @@ const TOUCH_MM = 0.01;
 
 /** The stretches along the wall where an opening's own outline reaches into heights `low` to `high`, so a round one takes out only its width there. */
 function cutSpans(profile: readonly Vec2[], low: number, high: number): Span[] {
-  return areaConvexPieces(profile, []).flatMap((piece): Span[] => {
+  // A convex opening has one span. Splitting it introduces internal seams that can look like tangencies.
+  const pieces = isConvexRing(profile) ? [profile] : areaConvexPieces(profile, []);
+  return pieces.flatMap((piece): Span[] => {
     const ys = piece.map((p) => p.y);
     // One that only touches the band takes nothing out of it.
     if (high - Math.min(...ys) <= TOUCH_MM || Math.max(...ys) - low <= TOUCH_MM) return [];

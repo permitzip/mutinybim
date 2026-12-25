@@ -75,6 +75,10 @@ describe("room trim lengths", () => {
     // Across the middle, a crown drawn as a line loses the full width.
     const line = measure(room(box6x4, [hole(2000)]), { baseboardHeightMm: 100, crown: { topMm: 2500 } });
     expect(Math.abs(line.crown.deductedMm - 1000)).toBeLessThan(5);
+    // At an internal seam the circle still spans over 998 mm. Its outside tangent takes nothing.
+    const crown = (topMm: number) => measure(room(box6x4, [hole(2000)]), { baseboardHeightMm: 100, crown: { topMm } }).crown;
+    expect(Math.abs(crown(2524.56).deductedMm - 1000)).toBeLessThan(5);
+    expect(crown(2000)).toMatchObject({ deductedMm: 0, openings: [] });
   });
 
   it("clips an opening at the corner, and gives each room only its part of a shared wall", () => {
