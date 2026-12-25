@@ -32,16 +32,18 @@ export const FLOOR_DESIGN_ROLES = ["joist", "tail_joist", "trimmer", "header", "
 export const WOOD_FLOOR_MEMBER_NOT_CHECKED =
   "Not checked: I-joists and other proprietary products (their capacities come from the maker's evaluation report), rims, bands and blocking, posts, continuous or cantilevered members, joist hangers and other connections, notches and holes, floor vibration, concentrated loads from walls above unless stated, load combinations beyond dead plus one live load and dead alone.";
 
-const FLOOR_ONLY = ["nds", "member_key", "role", "load_source"] as const;
+const FLOOR_ONLY = ["nds", "member_key", "role", "load_source", "stated_bearing_at"] as const;
 
 /** The geometry fields the floor framing gives: a design must carry the framing's own values. */
-export const FLOOR_GEOMETRY_KEYS = ["span_ft", "plies", "thickness_in", "depth_in", "bearing_length_in"] as const;
+export const FLOOR_GEOMETRY_KEYS = ["span_ft", "plies", "thickness_in", "depth_in", "bearing_length_in", "stated_bearing_at"] as const;
 
 const head = z.object({
   nds: ndsBasisSchema,
   member_key: z.string({ error: "State member_key: the floor framing member this design is for" }).trim().min(1).max(120),
   role: z.enum(FLOOR_DESIGN_ROLES, { error: `State role: one of ${FLOOR_DESIGN_ROLES.join(", ")}` }),
   load_source: z.string({ error: "State load_source: where the dead and live loads come from (the load, tributary width and the document)" }).trim().min(3).max(300),
+  /** The ends whose bearing length the framing doesn't give, so the engineer's stated length is used there. */
+  stated_bearing_at: z.string().trim().min(1).max(300).optional(),
 });
 
 function splitInput(v: Record<string, unknown>): { readonly head: Record<string, unknown>; readonly beam: Record<string, unknown> } {
@@ -64,7 +66,7 @@ export const floorMemberInputSchema = z.record(z.string(), z.unknown()).superRef
 export type FloorMemberInput = z.input<typeof floorMemberInputSchema>;
 
 export type FloorMemberDesign =
-  | { readonly ok: true; readonly role: (typeof FLOOR_DESIGN_ROLES)[number]; readonly memberKey: string; readonly loadSource: string; readonly nds: { readonly edition: string; readonly source: string }; readonly beam: WoodBeamParsed; readonly output: CalcOutput<WoodBeamResult> }
+  | { readonly ok: true; readonly role: (typeof FLOOR_DESIGN_ROLES)[number]; readonly memberKey: string; readonly loadSource: string; readonly statedBearingAt: string | null; readonly nds: { readonly edition: string; readonly source: string }; readonly beam: WoodBeamParsed; readonly output: CalcOutput<WoodBeamResult> }
   | { readonly ok: false; readonly missing: readonly string[] };
 
 /** Run a floor member design on its input; refused in words when anything is missing or the NDS edition is not implemented. */
@@ -77,7 +79,7 @@ export function designFloorMember(raw: unknown): FloorMemberDesign {
   if (!a.success || !b.success) return { ok: false, missing };
   const rule = ndsRuleFor(a.data.nds, WOOD_FLOOR_MEMBER_CALC_ID);
   if (!rule.ok) return { ok: false, missing: [`nds: ${rule.reason}`] };
-  return { ok: true, role: a.data.role, memberKey: a.data.member_key, loadSource: a.data.load_source, nds: { edition: rule.edition, source: rule.source }, beam: b.data, output: runWoodBeam(b.data) };
+  return { ok: true, role: a.data.role, memberKey: a.data.member_key, loadSource: a.data.load_source, statedBearingAt: a.data.stated_bearing_at ?? null, nds: { edition: rule.edition, source: rule.source }, beam: b.data, output: runWoodBeam(b.data) };
 }
 
 /** Whether every check the design lists is within its limit. */
@@ -110,6 +112,7 @@ export function runFloorMember(raw: unknown): CalcOutput<WoodBeamResult | null> 
     { key: "nds_edition", label: "NDS edition (the project's Code of Record)", value: d.nds.edition, unit: null, cite: [ndsCite(d.nds)] },
     { key: "member", label: "Floor framing member", value: `${d.memberKey} (${d.role.replace("_", " ")})`, unit: null, cite: [stated("Floor framing", "geometry from the derived floor framing")] },
     { key: "load_source", label: "Load source", value: d.loadSource, unit: null, cite: [stated("Stated loads", d.loadSource)] },
+    ...(d.statedBearingAt ? [{ key: "stated_bearing_at", label: "Bearing length stated by the engineer at", value: d.statedBearingAt, unit: null, cite: [stated("Stated bearing", d.statedBearingAt)] }] : []),
   ];
   return {
     values: [...extra, ...o.values.filter((x) => x.key !== "status")],

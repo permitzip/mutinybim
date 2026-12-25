@@ -10,7 +10,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, playCopy, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ClashReport, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
-import { FLOOR_FRAMING_BODY, FLOOR_FRAMING_PLAN_GRAPHICS, FLOOR_KEYS, floorFramingOf, floorMemberId, readFloorSettings, savedFloorPartIds, SAMPLE_SAWN_VALUES } from "../src";
+import { FLOOR_FRAMING_BODY, FLOOR_FRAMING_PLAN_GRAPHICS, FLOOR_KEYS, floorFramingOf, floorMemberId, readFloorSettings, savedFloorPartIds, runFloorMember, SAMPLE_SAWN_VALUES, saveWoodDesignCommand } from "../src";
 
 installFirstPartyAddOns();
 
@@ -113,6 +113,11 @@ describe("floor framing from the model", () => {
     const joists = read(level).members.filter((x) => x.role === "joist");
     expect(joists.length).toBeGreaterThan(0);
     expect(joists.every((j) => j.bearsOn?.[1] === "B1")).toBe(true);
+    expect(joists.every((j) => j.ends?.[1] === "seat" && (j.bearingMm?.[1] ?? 0) > 0)).toBe(true);
+    // A flush beam, its top at the joists' top: they hang off its side, so it gives them no seat to design with.
+    const flush = recordNds(await onBeam({ startOffset: inch(119.25), endOffset: inch(119.25) }), "2018");
+    expect(read(flush).members.filter((x) => x.role === "joist").every((j) => j.bearsOn?.[1] === "B1" && j.ends?.[1] === "hung" && j.bearingMm?.[1] === 0)).toBe(true);
+    expect((await design(flush, "J1:wW-1>B1")).missing).toEqual(["bearing_length_in: state the bearing length at the end, hung from B1. The framing gives none there."]);
     const all = (m: ModelState) => read(m).findings.map((f) => `${f.severity}: ${f.message}`);
     // 2 in. too high, sloped 2 in. end to end, rolled 10°: each refused with its reason, leaving the joists' east ends on nothing.
     const b1 = level.elements.B1!;
@@ -322,6 +327,83 @@ describe("floor member design under the NDS Code of Record", () => {
     expect(header.missing.join(" ")).toMatch(/bearing_length_in/);
     const hb = await design(m, "hole1-header-a1", { dead_plf: 40, live_plf: 160, bearing_length_in: 1.5 });
     expect(hb.status).not.toBe("incomplete");
+  });
+
+  it("designs a doubled joist as the same two-ply member from either ply, on both sides of the girder", async () => {
+    const m = recordNds(await framed({ joists: { 1: { double: true } } }), "2018");
+    const plies = read(m).members.filter((x) => x.key.startsWith("J1"));
+    expect(plies.map((x) => [x.key, x.assembly, x.ply])).toEqual([["J1:wW-1>G1", "2-2x10", 1], ["J1:G1>wE-1", "2-2x10", 1], ["J1b:wW-1>G1", "2-2x10", 2], ["J1b:G1>wE-1", "2-2x10", 2]]);
+    expect(read(m).members.find((x) => x.key === "J2:wW-1>G1")).not.toHaveProperty("assembly");
+    for (const piece of ["wW-1>G1", "G1>wE-1"]) {
+      const [a, b] = [await design(m, `J1:${piece}`), await design(m, `J1b:${piece}`)];
+      expect(a.input).toMatchObject({ plies: 2, thickness_in: 1.5, depth_in: 9.25 });
+      expect({ ...a.input, member_key: "" }).toEqual({ ...b.input, member_key: "" });
+      expect([a.status, a.maxUtilisation]).toEqual([b.status, b.maxUtilisation]);
+    }
+    // One 2x10 under the same load is worked harder than the pair.
+    const single = await design(recordNds(await framed(), "2018"), "J1:wW-1>G1");
+    expect(Number(single.maxUtilisation)).toBeGreaterThan(1.9 * Number((await design(m, "J1:wW-1>G1")).maxUtilisation));
+  });
+
+  it("refuses a member with an end on nothing, whatever bearing is stated", async () => {
+    const joists = recordNds(await framed({ supports: ["wW-1"] }), "2018");
+    await expect(design(joists, "J1:G1>none")).rejects.toThrow(/J1:G1>none has nothing under its end, so it is not designed/);
+    const girder = recordNds(await framed({ girders: [{ ...FRAME.girders[0], posts: [ft(6), ft(12)] }] }), "2018");
+    for (const extra of [{}, { bearing_length_in: 3.5 }]) await expect(design(girder, "G1-p1-1", extra)).rejects.toThrow(/G1-p1-1 has nothing under its start/);
+    // Its other piece stands on two posts, and is designed on the shorter seat: half a 3.5 in. post where the girder is cut.
+    expect((await design(girder, "G1-p1-2")).input).toMatchObject({ bearing_length_in: expect.closeTo(1.75, 2) });
+  });
+
+  it("needs a stated bearing where a girder ends on a wall or a beam, and never lengthens the post's own seat with it", async () => {
+    const south = {
+      wall: (ctx: ScriptContext) => building.wall(ctx, { id: "S", level: "L1", from: { x: ft(1), y: inch(2.75) }, to: { x: ft(15), y: inch(2.75) }, thickness: inch(5.5), height: inch(110) }),
+      beam: (ctx: ScriptContext) => building.beam(ctx, { id: "S", level: "L1", from: { x: ft(1), y: inch(1.75) }, to: { x: ft(15), y: inch(1.75) }, width: inch(3.5), depth: inch(11.25), startOffset: inch(110), endOffset: inch(110) }),
+    };
+    for (const [kind, put] of Object.entries(south)) {
+      const id = kind === "wall" ? "S-1" : "S";
+      const m = recordNds((await run(await framed(), (ctx) => {
+        put(ctx);
+        structural.frameFloor(ctx, { ...FRAME, supports: [...FRAME.supports, id], girders: [{ ...FRAME.girders[0], posts: [ft(6), ft(12)] }] });
+      })).model, "2018");
+      expect(read(m).members.find((x) => x.key === "G1-p1-1")).toMatchObject({ bearsOn: [id, "post"], ends: ["unstated", "seat"] });
+      const open = await design(m, "G1-p1-1");
+      expect([open.status, open.missing]).toEqual(["incomplete", [`bearing_length_in: state the bearing length at the start, on ${id}. The framing gives none there.`]]);
+      // 3 in. on the wall: the 1.75 in. post seat still governs. 1 in. on the wall: that governs.
+      expect((await design(m, "G1-p1-1", { bearing_length_in: 3 })).input).toMatchObject({ bearing_length_in: expect.closeTo(1.75, 2), stated_bearing_at: `the start, on ${id}` });
+      const short = await design(m, "G1-p1-1", { bearing_length_in: 1 });
+      expect(short.status).not.toBe("incomplete");
+      expect(short.input.bearing_length_in).toBe(1);
+      expect(runFloorMember(short.input).values.find((v) => v.key === "stated_bearing_at")?.value).toBe(`the start, on ${id}`);
+      await expect(design(m, "G1-p1-1", { bearing_length_in: 1, stated_bearing_at: "nowhere" })).rejects.toThrow(/leave out stated_bearing_at/);
+    }
+  });
+
+  it("tells a hanger from a seat: a tail joist needs its hanger's seat, and its wall end's own seat stays a limit", async () => {
+    const m = recordNds(await framed(), "2018");
+    expect(read(m).members.find((x) => x.key === "J4:G1>H-hole1")).toMatchObject({ ends: ["seat", "hung"] });
+    expect((await design(m, "J4:G1>H-hole1")).missing).toEqual(["bearing_length_in: state the bearing length at the end, hung from H-hole1. The framing gives none there."]);
+    expect((await design(m, "J4:G1>H-hole1", { bearing_length_in: 1.5 })).input.bearing_length_in).toBe(1.5);
+    expect((await design(m, "J4:G1>H-hole1", { bearing_length_in: 6 })).input.bearing_length_in).toBeCloseTo(2.25, 2);
+  });
+
+  it("does not save a design that hides an end with no bearing, and marks one stale when a post becomes a wall", async () => {
+    const m = recordNds(await framed(), "2018");
+    const d = await design(m, "J4:G1>H-hole1", { bearing_length_in: 1.5 });
+    const save = (input: Record<string, unknown>) => apply(m, [saveWoodDesignCommand({ framingId: "FF1", openingId: null, memberKey: "J4:G1>H-hole1", input, savedAt: "2026-12-25", revision: "A" }) as unknown as Command]);
+    expect(() => save(d.input)).not.toThrow();
+    const { stated_bearing_at: _at, ...silent } = d.input;
+    expect(() => save(silent)).toThrow(/stated_bearing_at differ from the framing/);
+    const { bearing_length_in: _b, ...none } = d.input;
+    expect(() => save(none)).toThrow(/state the bearing length at the end, hung from H-hole1/);
+    expect(() => save({ ...d.input, bearing_length_in: 6 })).toThrow(/bearing_length_in differ from the framing/);
+    // G1's first piece on two posts, designed; then its first post is replaced by a wall.
+    const girder = (await run(m, (ctx) => { structural.saveWoodDesign(ctx, structural.designFloorMember(ctx, { framing: "FF1", member: "G1-p1-1", ...JOIST_LOADS }), { revision: "A" }); })).model;
+    const walled = (await run(girder, (ctx) => {
+      building.wall(ctx, { id: "S", level: "L1", from: { x: ft(1), y: inch(2.75) }, to: { x: ft(15), y: inch(2.75) }, thickness: inch(5.5), height: inch(110) });
+      structural.frameFloor(ctx, { ...FRAME, supports: [...FRAME.supports, "S-1"], girders: [{ ...FRAME.girders[0], posts: [ft(6), ft(12)] }] });
+    })).model;
+    const reasons = report<{ staleReasons: string[] }[]>((await run(walled, (ctx) => { ctx.report("l", structural.woodDesigns(ctx, "FF1")); })).output, "l")[0]?.staleReasons.join(" ");
+    expect(reasons).toMatch(/stated_bearing_at was not stated, now "the start, on S-1"/);
   });
 
   it("saves a design, and it goes stale when the Code of Record or the member's span changes", async () => {

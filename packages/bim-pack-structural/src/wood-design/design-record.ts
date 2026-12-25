@@ -211,8 +211,43 @@ export function studGeometryOf(elements: Elements, framing: BimElement, units?: 
   };
 }
 
-/** What the floor framing says about one member for its design: role, span between bearing centres, plies, dressed size, bearing. */
-export function floorMemberGeometryOf(elements: Elements, framing: BimElement, memberKey: string): { readonly geometry: Record<string, string | number>; readonly hungEnds: number } | Refused {
+type MemberEnd = "seat" | "unstated" | "hung" | "none";
+/** What a framed member's two ends give its design. */
+interface EndBearings {
+  /** The bearing to design with, in inches: the shortest of the framing's seats and the stated length. Null while an end still needs one. */
+  readonly bearingIn: number | null;
+  /** The ends the framing gives no length for, in words: "the start, hung from H-hole1; the end, on wE-1". Null when it gives both. */
+  readonly statedAt: string | null;
+}
+
+/**
+ * A member is designed only with both ends carried and a bearing length known at each. A seat comes from the framing. In
+ * a hanger, or on a wall or beam the framing gives no length for, the engineer states it, and it never lengthens a seat
+ * the framing does give. An end on nothing is refused.
+ */
+function endBearingsOf(m: { readonly key: string; readonly bearsOn?: readonly [string, string]; readonly bearingMm?: readonly [number, number]; readonly ends?: readonly [MemberEnd, MemberEnd] }, statedIn: unknown): EndBearings | Refused {
+  const { ends, bearsOn, bearingMm } = m;
+  if (!ends || !bearsOn || !bearingMm) return { refused: `${m.key} does not say what its ends bear on.` };
+  const open = (["start", "end"] as const).filter((_e, i) => ends[i] === "none");
+  if (open.length) return { refused: `${m.key} has nothing under its ${open.join(" or its ")}, so it is not designed. Put a post there, or list the wall or beam it bears on.` };
+  const seats = bearingMm.filter((_b, i) => ends[i] === "seat").map((b) => b / MM_PER_IN);
+  const unknown = (["start", "end"] as const).flatMap((e, i) => (ends[i] === "seat" ? [] : [`the ${e}, ${ends[i] === "hung" ? "hung from" : "on"} ${bearsOn[i]}`]));
+  if (unknown.length === 0) return { bearingIn: r3(Math.min(...seats)), statedAt: null };
+  const stated = typeof statedIn === "number" && Number.isFinite(statedIn) && statedIn > 0 ? statedIn : null;
+  return { bearingIn: stated === null ? null : r3(Math.min(stated, ...seats)), statedAt: unknown.join("; ") };
+}
+
+export interface FramedMemberGeometry {
+  readonly geometry: Record<string, string | number>;
+  /** What the engineer must still state before the member can be designed, or null. */
+  readonly bearingNeeded: string | null;
+}
+
+/**
+ * What the floor framing says about one member for its design: role, span between bearing centres, plies, dressed size,
+ * bearing. `statedBearingIn` is the engineer's bearing length at the ends the framing gives none for.
+ */
+export function floorMemberGeometryOf(elements: Elements, framing: BimElement, memberKey: string, statedBearingIn?: unknown): FramedMemberGeometry | Refused {
   const read = floorFramingOf(elements, framing);
   if (!read) return { refused: `${framing.id} is not a floor framing set.` };
   if (read.duplicateOf) return { refused: `${framing.id} duplicates floor framing set ${read.duplicateOf}: design with that one.` };
@@ -223,7 +258,8 @@ export function floorMemberGeometryOf(elements: Elements, framing: BimElement, m
   if (m.role !== "girder" && joist && joist.kind !== "sawn") return { refused: `${memberKey} is ${joist.label}, an engineered ${joist.kind.replace("_", "-")} by ${joist.manufacturer ?? "its maker"}: its capacities come from the maker's evaluation report, and it is not designed here.` };
   if (m.spanMm === undefined || !(m.spanMm > 0)) return { refused: `${memberKey} has no span between bearings.` };
   const plies = m.assembly ? Number(/^(\d+)-/.exec(m.assembly)?.[1] ?? 1) : 1;
-  const bearings = (m.bearingMm ?? [0, 0]).filter((b) => b > 0);
+  const ends = endBearingsOf(m, statedBearingIn);
+  if (isRefused(ends)) return ends;
   const geometry: Record<string, string | number> = {
     member_key: memberKey,
     role: m.role,
@@ -232,18 +268,20 @@ export function floorMemberGeometryOf(elements: Elements, framing: BimElement, m
     // Girders and headers run across the joists: one ply's thickness is along the joists. Plies are drawn one member each.
     thickness_in: r3((m.role === "girder" || m.role === "header" ? m.u1 - m.u0 : m.v1 - m.v0) / MM_PER_IN),
     depth_in: r3((m.z1 - m.z0) / MM_PER_IN),
-    ...(bearings.length ? { bearing_length_in: r3(Math.min(...bearings) / MM_PER_IN) } : {}),
+    ...(ends.bearingIn === null ? {} : { bearing_length_in: ends.bearingIn }),
+    ...(ends.statedAt === null ? {} : { stated_bearing_at: ends.statedAt }),
   };
-  return { geometry, hungEnds: (m.bearingMm ?? [0, 0]).filter((b) => b === 0).length };
+  return { geometry, bearingNeeded: ends.bearingIn === null ? `bearing_length_in: state the bearing length at ${ends.statedAt}. The framing gives none there.` : null };
 }
 
 const digest = (v: unknown): string => sha384Digest(canonicalBytes(v));
 
-function geometryNow(elements: Elements, framing: BimElement, member: "header" | "stud" | "floor_member", openingId: string | null, units?: UnitSystem, memberKey?: string): Record<string, unknown> | Refused {
+function geometryNow(elements: Elements, framing: BimElement, member: "header" | "stud" | "floor_member", openingId: string | null, units?: UnitSystem, memberKey?: string, input: Readonly<Record<string, unknown>> = {}): Record<string, unknown> | Refused {
   if (member === "floor_member") {
     if (!memberKey) return { refused: "A floor member design names its member." };
-    const g = floorMemberGeometryOf(elements, framing, memberKey);
-    return isRefused(g) ? g : { ...g.geometry };
+    const g = floorMemberGeometryOf(elements, framing, memberKey, input.bearing_length_in);
+    if (isRefused(g)) return g;
+    return g.bearingNeeded ? { refused: g.bearingNeeded } : { ...g.geometry };
   }
   if (member === "header") {
     if (!openingId) return { refused: "A header design names its opening." };
@@ -257,7 +295,7 @@ function geometryNow(elements: Elements, framing: BimElement, member: "header" |
 }
 
 /** The geometry fields a design input must carry, from the framing: a header's span, bearing, depth and breadth limits; a stud's size and length. */
-export const GEOMETRY_KEYS = { header: ["clear_span_in", "bearing_length_in", "max_depth_in", "max_breadth_in"], stud: ["nominal", "length_in"], floor_member: ["member_key", "role", "span_ft", "plies", "thickness_in", "depth_in", "bearing_length_in"] } as const;
+export const GEOMETRY_KEYS = { header: ["clear_span_in", "bearing_length_in", "max_depth_in", "max_breadth_in"], stud: ["nominal", "length_in"], floor_member: ["member_key", "role", "span_ft", "plies", "thickness_in", "depth_in", "bearing_length_in", "stated_bearing_at"] } as const;
 
 export interface WoodDesignState {
   /** The framing's geometry differs from the design's, the framing set is gone, or the calc has a newer version. */
@@ -281,6 +319,8 @@ export function codeOfRecordChange(elements: Elements, ranUnder: WoodDesignRecor
   return `The NDS Code of Record was replaced since the design: ${ranUnder.determinationId} v${ranUnder.version}, now ${n.determinationId} v${n.version}.`;
 }
 
+const said = (v: unknown): string => JSON.stringify(v) ?? "not stated";
+
 /** Whether a stored design still describes the framing and the project's NDS Code of Record. */
 export function woodDesignState(elements: Elements, r: WoodDesignRecord, units?: UnitSystem): WoodDesignState {
   const framing = elements[r.framingId];
@@ -291,11 +331,11 @@ export function woodDesignState(elements: Elements, r: WoodDesignRecord, units?:
   if (code) reasons.push(code);
   const version = r.member === "header" ? WOOD_HEADER_DESIGN_VERSION : r.member === "floor_member" ? WOOD_FLOOR_MEMBER_VERSION : WOOD_STUD_VERSION;
   if (r.calcVersion !== version) reasons.push(`The design was run with ${r.calcId} ${r.calcVersion}; this release is ${version}.`);
-  const now = geometryNow(elements, framing, r.member, r.openingId, units, r.memberKey);
+  const now = geometryNow(elements, framing, r.member, r.openingId, units, r.memberKey, r.input);
   if (isRefused(now)) reasons.push(now.refused);
   else if (digest(now) !== r.geometryFingerprint) {
     const changed = Object.keys({ ...now, ...r.geometry }).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(r.geometry[k]));
-    reasons.push(`The framing changed since the design: ${changed.map((k) => `${k} was ${JSON.stringify(r.geometry[k])}, now ${JSON.stringify(now[k])}`).join("; ")}.`);
+    reasons.push(`The framing changed since the design: ${changed.map((k) => `${k} was ${said(r.geometry[k])}, now ${said(now[k])}`).join("; ")}.`);
   }
   let applied: boolean | null = null;
   let currentSize: string | null = null;
@@ -372,11 +412,10 @@ export const SAVE_WOOD_DESIGN_COMMAND: PackCommandDef = {
       if (c.member === "floor_member") {
         if (!isLiveElement(framing) || !isFloorFraming(framing)) refuse("element_not_found", "Choose an existing floor framing set.", [asElementId(c.framingId)]);
       } else if (!isLiveElement(framing) || !isWallFraming(framing)) refuse("element_not_found", "Choose an existing wall framing set.", [asElementId(c.framingId)]);
-      const now = geometryNow(model.elements, framing, c.member, c.openingId, undefined, c.memberKey);
+      const now = geometryNow(model.elements, framing, c.member, c.openingId, undefined, c.memberKey, c.input);
       if (isRefused(now)) return refuse("invalid_value", now.refused);
       const geometry: Record<string, unknown> = { ...now };
-      // A floor member hung in a hanger at both ends has no framing bearing: its bearing length is the engineer's.
-      const differs = GEOMETRY_KEYS[c.member].filter((k) => (c.member !== "floor_member" || k in geometry) && JSON.stringify(c.input[k]) !== JSON.stringify(geometry[k]));
+      const differs = GEOMETRY_KEYS[c.member].filter((k) => JSON.stringify(c.input[k]) !== JSON.stringify(geometry[k]));
       if (differs.length > 0) refuse("invalid_value", `The design's ${differs.join(", ")} differ from the framing (${differs.map((k) => `${k} ${JSON.stringify(geometry[k])}`).join(", ")}). Design again from the framing as it is.`);
       const code = ndsCodeOfRecord(model.elements);
       if (!code.ok) return refuse("invalid_value", code.reason);

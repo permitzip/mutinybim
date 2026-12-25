@@ -3,7 +3,7 @@ import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
 import {
   designFloorMember, FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, FLOOR_GEOMETRY_KEYS, floorCutList, floorFramingOf, floorMemberGeometryOf, floorMemberPasses, floorSchedule, floorSetsByFloor,
   floorSettingValues, isFloorFraming, isRefused, lumberOf, ndsBasisOf, ndsCodeOfRecord, planFloorFramingSave, planFloorFramingUnsave, readFloorSettings, sawnStock, savedFloorPartIds,
-  type FloorGirderSetting, type FloorRole,
+  type FloorGirderSetting, type FloorMemberEnd, type FloorRole,
 } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -71,12 +71,16 @@ export interface FloorMemberInfo {
   readonly key: string;
   readonly role: FloorRole;
   readonly size: string;
+  /** A built-up member's whole ("2-2x10") and which ply of it this is. Designing any ply designs the whole. */
   readonly assembly?: string;
+  readonly ply?: number;
   readonly length: Measure;
   readonly openingId?: string;
   readonly girderId?: string;
   /** What each end bears on (a support id, a girder, post, or H-hole1 for a header). */
   readonly bearsOn?: readonly [string, string];
+  /** How each end is carried: a seat the framing gives a length for, a support with no length given ("unstated"), a hanger ("hung"), or nothing ("none"). */
+  readonly ends?: readonly [FloorMemberEnd, FloorMemberEnd];
   /** Between bearing centres. */
   readonly span?: Measure;
 }
@@ -155,7 +159,7 @@ function info(call: string, elements: Readonly<Record<string, BimElement>>, el: 
     id: el.id, floor: read.floorId, complete: read.complete, saved: read.saved, stale: read.stale, duplicateOf: read.duplicateOf,
     members: read.members.map((m) => ({
       id: m.id, key: m.key, role: m.role, size: m.size, length: len(m.lengthMm),
-      ...(m.assembly ? { assembly: m.assembly } : {}), ...(m.openingId ? { openingId: m.openingId } : {}), ...(m.girderId ? { girderId: m.girderId } : {}),
+      ...(m.assembly ? { assembly: m.assembly } : {}), ...(m.ply ? { ply: m.ply } : {}), ...(m.ends ? { ends: m.ends } : {}), ...(m.openingId ? { openingId: m.openingId } : {}), ...(m.girderId ? { girderId: m.girderId } : {}),
       ...(m.bearsOn ? { bearsOn: m.bearsOn } : {}), ...(m.spanMm !== undefined ? { span: len(m.spanMm) } : {}),
     })),
     schedule: floorSchedule(read.members).map((r) => ({ role: r.role, size: r.size, count: r.count, totalLength: len(r.totalLengthMm) })),
@@ -270,8 +274,10 @@ export const floorFraming = {
   /**
    * Check one floor member (joist, tail joist, trimmer, header or girder piece) with struct.wood_floor_member: the
    * span, plies, size and bearing come from the framing; give the loads in plf with load_source, the design values
-   * with design_value_source, size_factor, repetitive_member, compression_edge and the deflection limits. A member hung
-   * at both ends takes the engineer's bearing_length_in (the hanger seat). The NDS edition is the project's confirmed
+   * with design_value_source, size_factor, repetitive_member, compression_edge and the deflection limits. A built-up
+   * member is designed whole from any of its plies, so its loads are the whole member's. Where the framing gives an end no
+   * bearing length (hung in a hanger, or a girder on a wall or beam), state bearing_length_in: the shorter of it and the
+   * framing's own seat governs. A member with an end on nothing is refused. The NDS edition is the project's confirmed
    * Code of Record (2018 only). Changes nothing in the model.
    */
   designFloorMember(ctx: ScriptContext, spec: FloorMemberDesignSpec): FloorMemberDesignInfo {
@@ -279,17 +285,18 @@ export const floorFraming = {
     if (typeof spec.member !== "string") return fail(call, "name the member to design (its key from structural.floorFraming).");
     const framing = floorFramingElement(ctx, call, spec.framing);
     const elements = elementsOf(ctx);
-    const g = floorMemberGeometryOf(elements, framing, spec.member);
-    if (isRefused(g)) return fail(call, g.refused);
     const { framing: _f, member: _m, ...mine } = spec;
-    const given = FLOOR_GEOMETRY_KEYS.filter((k) => mine[k] !== undefined && (k !== "bearing_length_in" || "bearing_length_in" in g.geometry));
+    const g = floorMemberGeometryOf(elements, framing, spec.member, mine.bearing_length_in);
+    if (isRefused(g)) return fail(call, g.refused);
+    const given = FLOOR_GEOMETRY_KEYS.filter((k) => mine[k] !== undefined && (k !== "bearing_length_in" || !("stated_bearing_at" in g.geometry)));
     if (given.length) fail(call, `leave out ${given.join(", ")}: the framing gives ${given.length > 1 ? "them" : "it"}.`);
     if (mine.nds !== undefined) fail(call, "leave out nds: the project's confirmed NDS Code of Record gives the edition and its source.");
     if (mine.member_key !== undefined || mine.role !== undefined) fail(call, "leave out member_key and role: the framing gives them.");
     const code = ndsCodeOfRecord(elements);
     const input: Record<string, unknown> = { ...mine, ...g.geometry, ...(code.ok ? { nds: { ...ndsBasisOf(code.record) } } : {}) };
     const empty = { framing: framing.id, memberKey: spec.member, governing: null, maxUtilisation: null, values: {}, input };
-    if (!code.ok) return { ...empty, status: "incomplete", missing: [`nds: ${code.reason}`] };
+    if (!code.ok) return { ...empty, status: "incomplete", missing: [`nds: ${code.reason}`, ...(g.bearingNeeded ? [g.bearingNeeded] : [])] };
+    if (g.bearingNeeded) return { ...empty, status: "incomplete", missing: [g.bearingNeeded] };
     const d = designFloorMember(input);
     if (!d.ok) return { ...empty, status: "incomplete", missing: d.missing };
     const values: Record<string, string | number | boolean | null> = {};

@@ -136,7 +136,7 @@ function floorSheet(model: ModelState, framing: BimElement, request: CalcSheetBu
     title: `Floor ${role} ${key}: ${inUnitSystem(`${d.beam.plies} x ${d.beam.thickness_in} x ${d.beam.depth_in} in.`, unitSystemOf(model))}${stale}`,
     inputs: [
       typed("span", "Span, bearing centre to centre", "ft", num("span_ft"), `from the framing of ${floor}`),
-      typed("bearing", "Bearing length", "in", num("bearing_length_in"), r.input.bearing_length_in === undefined ? "not stated" : "from the framing, or stated where hung"),
+      typed("bearing", "Bearing length", "in", num("bearing_length_in"), typeof r.input.stated_bearing_at === "string" ? `the shortest; the engineer states it at ${r.input.stated_bearing_at}` : "the shorter seat, from the framing"),
       typed("dead", "Dead load", "plf", num("dead_plf"), printableCalcText(`stated: ${String(r.input.load_source ?? "")}`)),
       typed("live", "Live load", "plf", num("live_plf"), "stated"),
       typed("max_utilisation", "Largest demand / limit", "1", util, `governs: ${governing}`),

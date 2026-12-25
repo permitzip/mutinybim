@@ -58,7 +58,7 @@ export const S609_JOIST_LOADS = {
 /** The header carries the tail joists: half their 2.1 ft span on each side of the hole, at 50 psf. Hung in hangers. */
 export const S609_HEADER_LOADS = {
   ...S609_JOIST_LOADS,
-  load_source: "Synthetic: tail joists either side, 10 psf dead and 40 psf live over 2.1 ft, one ply of two",
+  load_source: "Synthetic: tail joists either side, 10 psf dead and 40 psf live over half of 2.1 ft, on the two-ply header",
   dead_plf: 10.5,
   live_plf: 42,
   repetitive_member: false,
@@ -107,8 +107,9 @@ export function showcaseFloorFramingSheet(model: ModelState): readonly Command[]
   if (!code.ok) throw new Error(`S-609: ${code.reason}`);
   const nds = ndsBasisOf(code.record);
   const design = (memberKey: string, loads: Record<string, unknown>): Command => {
-    const g = floorMemberGeometryOf(model.elements, framing, memberKey);
+    const g = floorMemberGeometryOf(model.elements, framing, memberKey, loads.bearing_length_in);
     if (isRefused(g)) throw new Error(`S-609: ${g.refused}`);
+    if (g.bearingNeeded) throw new Error(`S-609: ${g.bearingNeeded}`);
     return commandSchema.parse(saveWoodDesignCommand({ framingId: ids.framing, openingId: null, memberKey, input: { ...loads, ...g.geometry, nds }, savedAt: "2026-12-23", revision: "A" }));
   };
   const show = { groupDisplay: { [FLOOR_FRAMING_GROUP]: "show" as const } };
