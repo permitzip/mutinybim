@@ -62,7 +62,7 @@ import { spacesOnLevel } from "../spaces/space-index";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { pointInPolygon } from "./polygon-clip";
 import { proofViewports, ProofViewports, type ProofViewport } from "./proof-viewports";
-import { sheetPaintOrder, type Primitive } from "./sheet";
+import { sheetPaintOrder, type Primitive, type SheetScene } from "./sheet";
 import { estimatedTextBox } from "./printed-text";
 export { estimatedTextBox } from "./printed-text";
 import { buildSheetSceneFor, drawView, sheetViewportOverhangs, sheetViewportOverlaps, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchorInView, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
@@ -402,7 +402,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
       message: "A review label covers printed text. Move the markup before printing the check set.",
     });
   }
-  coveredDimensions(model, sheetPaintOrder(scene).primitives, findings);
+  coveredDimensions(model, scene, findings);
   for (const p of scene.primitives) {
     if (p.kind !== "text" || viewTextKeys.has(key(p.text, p.at))) continue;
     allTexts.push(printed(p, null, "view", null, -1));
@@ -559,9 +559,9 @@ function attribute(
 }
 
 /** Dimensions whose number prints under a filled area drawn after it (a loose white patch, a hatch's backing). */
-function coveredDimensions(model: ModelState, primitives: readonly Primitive[], findings: SheetProofFinding[]): void {
+function coveredDimensions(model: ModelState, scene: SheetScene, findings: SheetProofFinding[]): void {
   const numbers: Array<{ readonly id: string; readonly text: string; readonly at: Vec2; readonly spots: readonly Vec2[]; readonly box: PrintedText["box"]; covered: boolean }> = [];
-  for (const p of primitives) {
+  for (const p of sheetPaintOrder(scene).primitives) {
     if (p.kind === "text") {
       if (!p.noteId || !p.text.trim()) continue;
       const item = elementOf(model, p.noteId);
@@ -573,10 +573,18 @@ function coveredDimensions(model: ModelState, primitives: readonly Primitive[], 
     }
     if (p.kind !== "fill" || numbers.length === 0) continue;
     const box = bboxOf(p.points);
+    const clip = p.clipId ? scene.clipRegions?.[p.clipId] : undefined;
+    // A detail can crop the patch while leaving the dimension in the margin.
+    const covers = (s: Vec2) => {
+      if (!pointInPolygon(s, p.points)) return false;
+      if (!clip) return true;
+      if (clip.polygon && clip.polygon.length >= 3) return pointInPolygon(s, clip.polygon);
+      return s.x >= clip.min.x && s.x <= clip.max.x && s.y >= clip.min.y && s.y <= clip.max.y;
+    };
     for (const n of numbers) {
       if (n.covered || n.box.minX > box.maxX || n.box.maxX < box.minX || n.box.minY > box.maxY || n.box.maxY < box.minY) continue;
       // The middle and most of the points round it: a patch over one end leaves a number that can still be read.
-      if (!pointInPolygon(n.at, p.points) || n.spots.filter((s) => pointInPolygon(s, p.points)).length < 4) continue;
+      if (!covers(n.at) || n.spots.filter(covers).length < 4) continue;
       findings.push({
         kind: "collision", ids: [n.id], at: round(n.at),
         message: `A filled area drawn after dimension ${n.id} covers its number "${n.text}", so it prints as a line with no number. Delete the filled area and give the dimension its own opaque background, which always sits under its number.`,

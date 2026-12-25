@@ -540,12 +540,21 @@ function checkGridHeadsPatch(gridHeads: unknown, viewId: string): void {
 
 const LIST_FILTERS_UNREAD = "Schedule filters with several values can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
+const DIMENSION_TEXT_UNREAD = "This dimension's moved or opaque text can't be saved yet: the model server or another open page is an older version. Update it and try again.";
+
 /** What a 3D view holds for a walk, and the peers that can store it. */
 const WALK_SETTINGS = [["walkCourse", VIEW_WALK_COURSE_FEATURE, "walk course"], ["walkGame", VIEW_WALK_GAME_FEATURE, "walk game"]] as const;
 
 /** Shared by writes, document restore and collaborative undo. Preserve settings
  * when only an unrelated field changes, even with an older peer connected. */
 export function documentRestoreRefusal(restored: BimElement, current: BimElement | undefined): string | null {
+  // Copies and undo can write a dimension without an explicit dimension edit.
+  if (restored.kind === "drawing_item" && !restored.deleted && restored.dim && dimSpecNeedsTextPeers(restored.dim) && !peersReadStoredFeature(DIMENSION_TEXT_FEATURE)) {
+    const prior = current?.kind === "drawing_item" && !current.deleted ? current.dim : undefined;
+    const { mask, textMoves } = restored.dim;
+    if (mask !== undefined && mask !== prior?.mask) return DIMENSION_TEXT_UNREAD;
+    if (textMoves !== undefined && canonicalJson(textMoves) !== canonicalJson(prior?.textMoves ?? null)) return DIMENSION_TEXT_UNREAD;
+  }
   if (restored.kind === "sheet" && !restored.deleted && restored.props) {
     return titleBlockSettingsRefusal(restored.props, current?.kind === "sheet" && !current.deleted ? current.props : undefined);
   }
@@ -1878,7 +1887,7 @@ function checkTagStored(itemId: string, tag: TagSpec | undefined): void {
 /** Moved or opaque dimension text, and a dimension to the middle of a side of an element's plan box, are stored only by peers that read them. */
 function checkDimStored(itemId: string, dim: DimSpec | undefined): void {
   if (dim && dimSpecNeedsTextPeers(dim) && !peerReads(DIMENSION_TEXT_FEATURE)) {
-    fail("This dimension's moved or opaque text can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [itemId]);
+    fail(DIMENSION_TEXT_UNREAD, [itemId]);
   }
   const edges: readonly string[] = BOX_EDGE_ANCHORS;
   if (dim?.refs?.some((r) => r !== null && edges.includes(r.anchor)) && !peerReads(PLACEMENT_ANCHORS_FEATURE)) {

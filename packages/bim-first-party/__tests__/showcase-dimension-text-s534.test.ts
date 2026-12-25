@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Showcase S-534: an overall dimension's text on a grid line, moved off it, and masking it; and a footing detail whose extension lines stay inside its crop. */
 import { buildSheetSceneFor, buildViewScene, modelToPaper, sceneToSvg, sheetProof, type Primitive } from "@permitzip/bim-kernel";
-import { createShowcaseDemoModel } from "../src/seed";
+import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { DIMENSION_TEXT_DETAIL, DIMENSION_TEXT_PLAN, DIMENSION_TEXT_SHEET } from "../src/seed/showcase-dimension-text";
 
 const model = createShowcaseDemoModel("showcase-s534");
@@ -47,4 +47,12 @@ it("keeps the footing detail's extension lines from running on to the grids' end
 it("prints S-534 with its labels clear of each other", () => {
   expect(sceneToSvg(buildSheetSceneFor(model, DIMENSION_TEXT_SHEET, { projectName: "Showcase" }))).toContain("DIMENSION TEXT AND CROPPED DETAILS");
   expect(sheetProof(model, DIMENSION_TEXT_SHEET, { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
+});
+
+it("describes the same grids without an imperial label on the metric sheet", () => {
+  const scene = buildSheetSceneFor(showcaseInUnits(model, "metric"), DIMENSION_TEXT_SHEET, { projectName: "" });
+  const note = scene.textBlocks?.find((b) => b.itemId === "note-s534");
+  const words = note?.layout.lines.flatMap((l) => l.pieces.map((p) => p.text)).join(" ").replace(/\s+/g, " ");
+  expect(words).toContain("THE THREE OVERALL DIMENSIONS");
+  expect(words).not.toContain("48'");
 });

@@ -4,8 +4,8 @@
  * lines that stay inside a cropped view. All of it is drawn by `drawDimension`, so a plan, a section, a detail and a
  * 3D view, on screen and in print, agree.
  */
-import { buildSheetSceneFor, buildViewScene, DIMENSION_TEXT_FEATURE, dimensionParts, drawDimension, modelToPaper, sceneToSvg, sheetProof, type DimSpec, type DrawingItem, type Primitive, type Vec2 } from "../src";
-import { twoLevels } from "./a13a-fixtures";
+import { buildSheetSceneFor, buildViewScene, DIMENSION_TEXT_FEATURE, dimensionParts, drawDimension, modelToPaper, sceneToSvg, sheetProof, toDocumentRecord, type DimSpec, type DrawingItem, type Primitive, type Vec2 } from "../src";
+import { element, twoLevels } from "./a13a-fixtures";
 
 type TextPrim = Extract<Primitive, { kind: "text" }>;
 type LinePrim = Extract<Primitive, { kind: "line" }>;
@@ -181,8 +181,44 @@ describe("storing dimension text", () => {
     expect(m.refused({ ...bays, dim: { kind: "spot_elevation", offsetMm: 0, textMoves: [{ along: 3 }] } })).toContain("second point");
   });
 
+  const older = (f: string) => f !== DIMENSION_TEXT_FEATURE;
+
+  it.each([{ mask: false }, { textMoves: [{ off: 3 }] }])("checks peer support before copying a dimension with %j", (fields) => {
+    const m = grids();
+    m.ok({ ...bays, dim: { kind: "linear", direction: "horizontal", offsetMm: 8, ...fields } });
+    const copy = { type: "copy_drawing_items", itemIds: ["d"], toOwnerId: "v", idPrefix: "copy" };
+    const duplicate = { type: "duplicate_view", viewId: "v", newViewId: "second" };
+    for (const command of [copy, duplicate]) expect(m.refused(command, older)).toContain("moved or opaque text");
+    m.ok(duplicate);
+    m.ok(copy);
+    for (const id of ["second~d", "copy-d"]) expect(element(m.head, id)).toMatchObject({ dim: fields });
+  });
+
+  it("checks changes to stored text on restore, but allows unrelated edits and clearing it", () => {
+    const m = grids();
+    m.ok(bays);
+    const before = toDocumentRecord(element(m.head, "d"));
+    const pin = m.ok({ type: "update_drawing_item", itemId: "d", pinned: true }, older);
+    m.ok({ type: "undo", revision: pin.revision }, older);
+    m.ok({ type: "update_drawing_item", itemId: "d", dim: { ...bays.dim, textMoves: [{ along: 4 }] } });
+    const restore = { type: "restore_document_elements", items: [{ elementId: "d", expectedVersion: element(m.head, "d").version, before }] };
+    expect(m.refused(restore, older)).toContain("moved or opaque text");
+    m.ok(restore);
+    expect(element(m.head, "d")).toMatchObject({ dim: bays.dim });
+    m.ok({ type: "update_drawing_item", itemId: "d", dim: { kind: "linear", direction: "horizontal", offsetMm: 8 } }, older);
+  });
+
+  it("checks peer support when collaborative undo brings back a deleted dimension", () => {
+    const m = grids();
+    m.ok(bays);
+    const removed = m.ok({ type: "delete_drawing_item", itemId: "d" }, older);
+    const undo = { type: "undo", revision: removed.revision };
+    expect(m.refused(undo, older)).toContain("moved or opaque text");
+    m.ok(undo);
+    expect(element(m.head, "d")).toMatchObject({ dim: bays.dim });
+  });
+
   it("says an older server can't store it, and still stores a plain dimension there", () => {
-    const older = (f: string) => f !== DIMENSION_TEXT_FEATURE;
     const m = grids();
     expect(m.refused(bays, older)).toContain("older version");
     m.ok({ ...bays, dim: { kind: "linear", direction: "horizontal", refs: bays.dim.refs, offsetMm: 8 } }, older);
@@ -231,6 +267,31 @@ describe("a masked number and what it covers", () => {
     expect(covered.map((f) => [f.kind, f.ids])).toEqual([["collision", ["d"]]]);
     expect(covered[0]!.message).toContain("prints as a line with no number");
     expect(sheet(PATCH, dim(false)).covered).toEqual([]);
+  });
+
+  it.each([1000, 3010])("counts only the printed part of a white patch in a detail cropped at x = %i", (edge) => {
+    const m = twoLevels("cropped-patch");
+    // The notch hides the entire patch or leaves the centre of the number and only its left half covered.
+    const cropPolygon = [flat(-1000, 4000), flat(7000, 4000), flat(7000, 5500), flat(edge, 5500), flat(edge, 8000), flat(-1000, 8000)];
+    m.ok({ type: "create_view", viewId: "v", name: "Detail", viewType: "detail", props: { scale: 25, cropPolygon } });
+    m.ok(dim(false));
+    m.ok(PATCH);
+    m.ok({ type: "create_sheet", sheetId: "s", number: "S-1", name: "Detail" });
+    m.ok({ type: "place_viewport", viewportId: "vp", sheetId: "s", viewId: "v", center: { x: 420, y: 300 }, scale: 25 });
+    const scene = buildSheetSceneFor(m.head, "s", { projectName: "" });
+    const number = scene.primitives.findIndex((p) => p.kind === "text" && p.noteId === "d");
+    expect(number).toBeGreaterThanOrEqual(0);
+    const patch = scene.primitives.slice(number + 1).find((p) => p.kind === "fill" && p.clipId);
+    expect(patch?.clipId && scene.clipRegions?.[patch.clipId]?.polygon).toHaveLength(6);
+    const covered = () => sheetProof(m.head, "s").findings.filter((f) => f.kind === "collision" && f.ids.includes("d"));
+    expect(covered()).toEqual([]);
+
+    // Move the same pair below the notch. The whole patch now prints over the number.
+    for (const { itemId, points } of [dim(false), PATCH]) {
+      m.ok({ type: "update_drawing_item", itemId, points: points.map(({ x, y }) => flat(x, y - 1000)) });
+    }
+    expect(covered()).toHaveLength(1);
+    expect(covered()[0]?.message).toContain("prints as a line with no number");
   });
 
   it("is not reported for a patch that covers only one end of the number", () => {
