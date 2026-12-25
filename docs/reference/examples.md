@@ -26010,6 +26010,7 @@ export default defineScript({
   run(ctx, params) {
     let roofIds = ["a1109-roof"];
     if (!params.showcase) {
+      ctx.note({ publicNote: "Build a gable, a hip and a shed roof to measure their edges." });
       const level = building.level(ctx, { name: "Roof edge level", elevation: units.m(100) });
       const rect = (x: number, y: number, width: number, depth: number) =>
         [[x, y], [x + width, y], [x + width, y + depth], [x, y + depth]].map(([px = 0, py = 0]) => ({ x: units.m(px), y: units.m(py) }));
