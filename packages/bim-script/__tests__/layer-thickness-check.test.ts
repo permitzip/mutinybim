@@ -45,6 +45,22 @@ it.each([
   expect(flagged(m)).toEqual(past.map((mm) => `w${mm}`).sort());
 });
 
+it.each([
+  { body: 200, layers: [11.3, 128.3, 70.4], difference: 10, outside: [11.3, 128.3, 70.40001] },
+  { body: 504, layers: [514.08], difference: 10.08, outside: [514.081] },
+  { body: 504, layers: [493.92], difference: -10.08, outside: [493.919] },
+])("keeps a signed difference of $difference mm on the limit for a $body mm wall", ({ body, layers, difference, outside }) => {
+  const m = withSet("project.limit", layers, withSet("project.outside", outside));
+  wall(m, "at-limit", body, "project.limit");
+  wall(m, "past-limit", body, "project.outside");
+  const subject = m.head.elements["at-limit"];
+  if (!subject) throw new Error("missing boundary wall");
+  expect(layerFitOf(m.head.elements, subject)).toMatchObject({
+    differenceMm: difference, toleranceMm: Math.abs(difference), fits: true,
+  });
+  expect(flagged(m)).toEqual(["past-limit"]);
+});
+
 it("flags a wall, a slab and a roof, and leaves matching ones alone", () => {
   const m = withSet("project.two_hundred", [150, 50]);
   for (const [suffix, thicknessMm] of [["good", 200], ["bad", 260]] as const) {
@@ -87,6 +103,22 @@ it("asks for the type a partial read left out, instead of passing the wall", () 
   };
   expect(read(["wall"])).toThrow(/element_type/);
   expect(read(["wall", "element_type"])()).toHaveLength(1);
+});
+
+it("requires only the types from which selected walls inherit their layers", () => {
+  const m = withSet("project.two_hundred", [200], withSet("project.override", [250]));
+  m.ok({ type: "create_element_type", typeId: "T", name: "Typed", forKinds: ["wall"], values: { "material.layer_set": "project.two_hundred" } });
+  wall(m, "direct", 300, "project.two_hundred");
+  wall(m, "override", 300, "project.override", { typeId: "T" });
+  wall(m, "inherited", 300, undefined, { typeId: "T" });
+  const selected = (id: string, ids: string[] = []) => {
+    const slice = sliceModel(m.head, { levels: true, kinds: ["wall"], ids });
+    return evaluateClashes(sliceAsModel(slice), { onlyRules: [RULE], ids: [id], involving: true }, [], slice);
+  };
+  expect(selected("direct")).toMatchObject([{ elementIds: ["direct"] }]);
+  expect(selected("override")).toMatchObject([{ elementIds: ["override"] }]);
+  expect(() => selected("inherited")).toThrow(/wall type "T".*reads.ids/);
+  expect(selected("inherited", ["T"])).toMatchObject([{ elementIds: ["inherited"] }]);
 });
 
 it("ignores elements that name no set, and counts one whose set is missing as not checked", () => {

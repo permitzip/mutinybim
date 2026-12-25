@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementTypeValue, layerFitOf, layerSetOf, lengthText, MATERIAL_LAYER_SET_KEY, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { elementTypeValue, hasElementTypeFields, layerFitOf, layerSetOf, lengthText, MATERIAL_LAYER_SET_KEY, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { elementTypeReadIssue, feet, type RuleDef } from "@permitzip/bim-lint";
 import { ROOF_KIND } from "./kinds";
 
@@ -23,15 +23,11 @@ export const layerThicknessRule: RuleDef = {
   severity: "info", pack: "architecture",
   scope: "element", kinds: KINDS, reads: ["element_type", "service_catalog"],
   limits: "10 mm, or 2 % of the element's thickness when that is more. IFC import and export use the same tolerance.",
-  partialModelReadIssue(model, scope) {
-    const issues = KINDS.map((kind) => ({ kind, issue: elementTypeReadIssue(LAYER_THICKNESS_RULE, kind) }));
-    for (const el of recordsOfKinds(model.elements, KINDS)) {
-      const found = issues.find((i) => i.kind === el.kind)?.issue(model, el, scope);
-      if (found) return found;
-    }
-    return null;
+  partialReadIssue(model, el, scope) {
+    if (hasElementTypeFields(el) && el.values?.[MATERIAL_LAYER_SET_KEY] !== undefined) return null;
+    return elementTypeReadIssue(LAYER_THICKNESS_RULE, el.kind)(model, el, scope);
   },
-  dependencyIds: (_, el) => ("typeId" in el && typeof el.typeId === "string" && el.typeId ? [el.typeId] : []),
+  dependencyIds: (_, el) => hasElementTypeFields(el) && el.typeId && el.values?.[MATERIAL_LAYER_SET_KEY] === undefined ? [el.typeId] : [],
   notChecked: {
     skips: unreadable,
     words: (count) => `${count === 1 ? "1 element names" : `${count} elements name`} a material layer set that can't be compared: the model has no such set, or the element has no thickness. Assign a saved set with rendering.setLayerSet.`,

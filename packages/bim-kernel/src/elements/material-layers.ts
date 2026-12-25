@@ -102,14 +102,29 @@ export interface LayerFit {
   readonly fits: boolean | null;
 }
 
+/** Sum and subtract in whole micrometres only when every input round-trips.
+ * This keeps decimal layers exactly on either limit without rounding a finer measurement into range. */
+function layerFitOnGrid(set: MaterialLayerSet, bodyMm: number) {
+  const body = Math.round(bodyMm * 1000);
+  if (!Number.isSafeInteger(body) || body / 1000 !== bodyMm) return null;
+  let total = 0;
+  for (const { thicknessMm } of set.layers) {
+    const width = Math.round(thicknessMm * 1000);
+    if (width / 1000 !== thicknessMm || !Number.isSafeInteger(total + width)) return null;
+    total += width;
+  }
+  return { layersMm: total / 1000, differenceMm: (total - body) / 1000 };
+}
+
 /** Whether an element's layers add up to its body within `layerToleranceMm`. Null when it names no layer set, or one the model doesn't have. */
 export function layerFitOf(elements: Readonly<Record<string, BimElement>>, el: BimElement): LayerFit | null {
   const set = layerSetOf(elements, el);
   if (!set) return null;
-  const layersMm = layerSetThicknessMm(set);
   const own: unknown = "thickness" in el ? el.thickness : "thicknessMm" in el ? el.thicknessMm : null;
-  if (typeof own !== "number" || !Number.isFinite(own) || own <= 0) return { layerSet: set.id, layersMm, bodyMm: null, differenceMm: null, toleranceMm: null, fits: null };
-  const differenceMm = layersMm - own;
+  if (typeof own !== "number" || !Number.isFinite(own) || own <= 0) return { layerSet: set.id, layersMm: layerSetThicknessMm(set), bodyMm: null, differenceMm: null, toleranceMm: null, fits: null };
+  const grid = layerFitOnGrid(set, own);
+  const layersMm = grid?.layersMm ?? layerSetThicknessMm(set);
+  const differenceMm = grid?.differenceMm ?? layersMm - own;
   const toleranceMm = layerToleranceMm(own);
   return { layerSet: set.id, layersMm, bodyMm: own, differenceMm, toleranceMm, fits: Math.abs(differenceMm) <= toleranceMm };
 }
