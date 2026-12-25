@@ -5957,6 +5957,13 @@ export default defineScript({
     topics: ["civil", "site plan", "grading plan", "plan graphics", "view overlay", "civilSite", "esc plan", "landscape plan", "utility plan", "metes and bounds", "parking striping", "swept path", "contours", "ffe", "finished floor elevation", "vertical datum", "navd88", "datum elevations", "project elevations", "spot grades", "view settings"],
   },
   {
+    name: "civil.clearVision",
+    summary: "What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear. You give the corner, the two leg ends, the band, the ground (a grading surface or one elevation) and the basis they come from: it knows no ordinance and works out no stopping sight distance. Modeled bodies that reach into the band intrude; a plant's stored height and mature spread may intrude. Unknown heights and spreads are listed as unassessed, and the status is clear only when nothing is in the way and nothing is undecided. Heights in mm. Changes nothing (civil.clear_vision).",
+    signature: "clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview",
+    example: kitExampleSource("clear-vision-triangle"),
+    topics: ["civil", "clear vision", "sight triangle", "vision clearance", "corner visibility", "visibility triangle", "intersection", "driveway", "fence height at corner", "landscape", "obstruction"],
+  },
+  {
     name: "civil.siteCompliance",
     summary: "Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.",
     signature: "siteCompliance(ctx: ScriptContext, options?: CivilSiteComplianceSpec): unknown",
