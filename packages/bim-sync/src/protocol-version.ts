@@ -722,6 +722,22 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.placementAnchors,
 ];
 
+/** A feature an earlier release's model server advertised and this release no longer does. */
+export interface RetiredFeature {
+  readonly feature: string;
+  /** Why it was withdrawn, for the person reading the release notes. */
+  readonly reason: string;
+  /** The feature that took its place, if one did. */
+  readonly replacedBy?: string;
+}
+
+/**
+ * Features withdrawn from `serverProtocol()` or `PROTOCOL_FEATURES`, oldest
+ * first. A served feature leaves only by being listed here in the same change:
+ * `__tests__/protocol-shape.test.ts` fails otherwise. See docs/COMPATIBILITY.md.
+ */
+export const RETIRED_SERVER_FEATURES: readonly RetiredFeature[] = [];
+
 /** This client's protocol: the release's features plus every gated record shape its kernel registered (it reads them). */
 export function clientProtocol(extra: readonly string[] = []): Protocol {
   return { version: PROTOCOL_VERSION, features: [...new Set([...CLIENT_FEATURES, PROTOCOL_FEATURES.spacesReferenceMeasurements, PROTOCOL_FEATURES.exactBatchRevision, PROTOCOL_FEATURES.partsSections, PROTOCOL_FEATURES.partsSchematic, PROTOCOL_FEATURES.diagramsSchematicHints, PROTOCOL_FEATURES.modelPerformanceData, ...gatedRecordFeatures(), ...extra])] };
