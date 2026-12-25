@@ -30,11 +30,11 @@ const el = (globalId: string, name: string, z: number, ifcClass = "IFCSTAIRFLIGH
 const flights = (id: string, z = 0) => [el(`${id}-1`, "Stair:Concrete Pan:1", z), el(`${id}-2`, "Stair:Concrete Pan:2", z + 2109)];
 const link = (elements: readonly LinkedElement[], id = "arch", label = "Arch.ifc"): LinkedModelIndex => ({ modelId: `${id}-v1`, linkId: id, label, discipline: "architecture", storeys: [], elements });
 
-function lint(model: ModelState, linked: readonly LinkedModelIndex[], { level, ids, ...config }: { level?: string; ids?: string[]; include_linked?: boolean; rule_overrides?: RuleOverrideMap } = {}) {
+function lint(model: ModelState, linked: readonly LinkedModelIndex[], { level, ids, accepted, ...config }: { level?: string; ids?: string[]; accepted?: ReadonlySet<string>; include_linked?: boolean; rule_overrides?: RuleOverrideMap } = {}) {
   const found = withPackSet(packs, () => {
     const engine = new LintEngine();
     engine.build(model, linked);
-    return engine.check({ config: readLintConfig({ ruleset: "issue", ...config }), ...(level ? { level } : {}), ...(ids ? { ids } : {}) });
+    return engine.check({ config: readLintConfig({ ruleset: "issue", ...config }), ...(level ? { level } : {}), ...(ids ? { ids } : {}), ...(accepted ? { accepted } : {}) });
   });
   return found.filter((f) => f.linked?.length);
 }
@@ -99,6 +99,17 @@ it("leaves out a stair that came in as one of ours, in the link and version it c
   // Drawn here without an import, it says nothing about the linked one. With no link there is nothing to say.
   expect(lint(native, [link(flights("a"))])).toHaveLength(1);
   expect(lint(native, [])).toEqual([]);
+});
+
+it("keeps an acceptance for that version of the link only", () => {
+  const first = link(flights("a"));
+  const accepted = new Set(lint(two, [first]).map((f) => f.id));
+  expect(lint(two, [first], { accepted })).toEqual([]);
+  // The same ids in the next version can be a different stair. Some hosts name the link in both ids.
+  expect(lint(two, [{ ...first, modelId: "arch-v2" }], { accepted })).toHaveLength(1);
+  const named = (versionId: string) => ({ ...first, modelId: "arch", versionId });
+  expect(lint(two, [named("arch-v1")], { accepted: new Set(lint(two, [named("arch-v1")]).map((f) => f.id)) })).toEqual([]);
+  expect(lint(two, [named("arch-v2")], { accepted: new Set(lint(two, [named("arch-v1")]).map((f) => f.id)) })).toHaveLength(1);
 });
 
 it("follows the stair checks' switches, the linked-model setting and what was asked for", () => {

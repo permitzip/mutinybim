@@ -3863,14 +3863,14 @@ export default defineScript({
   reads: { all: true, linked: true },
   parameters: {},
   run(ctx) {
-    const { items } = checks.buildingCode(ctx, { rules: STAIR_RULES });
-    const ours = items.filter((item) => !item.linked);
-    const count = (status: string) => ours.filter((item) => item.status === status).length;
-    ctx.report("Our stairs", { pass: count("pass"), fail: count("fail"), unverified: count("unverified") });
-    ctx.report("Our stairs that fail", ours.filter((item) => item.status === "fail").map((item) => `${item.section} ${item.subject}: ${item.message}`));
-
+    // The report lists 200 items unless asked for more, so passes are only counted. A linked stair never passes or fails.
+    const { items, summary } = checks.buildingCode(ctx, { rules: STAIR_RULES, status: ["fail", "unverified"], maxItems: 1000 });
+    const cut = items.length < summary.fail + summary.unverified;
     const linked = items.flatMap((item) => (item.linked ? [{ status: item.status, message: item.message, at: item.at, globalIds: item.linked.map((stair) => stair.globalId) }] : []));
-    ctx.report("Linked stairs not checked", linked.length > 0 ? linked : "None in the linked models this run read. linked_note says if any could not be read.");
+    ctx.report("Our stairs", { pass: summary.pass, fail: summary.fail, unverified: summary.unverified - linked.length });
+    ctx.report("Linked stairs not checked", linked.length > 0 ? linked : cut ? "Unknown: more results than one run can list." : "None in the linked models this run read. linked_note says if any could not be read.");
+    // Last, because a long list can fill the report and push out what comes after it.
+    ctx.report("Our stairs that fail", items.filter((item) => item.status === "fail").map((item) => `${item.section} ${item.subject}: ${item.message}`));
   },
 });
 ```

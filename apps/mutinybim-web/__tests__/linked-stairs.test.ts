@@ -73,3 +73,13 @@ it.each([
     expect(showcaseLinkedStairRows(model)[stage]).toMatchObject({ ours: expect.stringMatching(/^PASS: Stair landing 1/), linked: said.length ? `UNVERIFIED: ${SAID}` : expect.stringMatching(/^Nothing/) });
   }
 }, 60000);
+
+it("the script still lists the linked stairs of a model with hundreds of failing stairs", async () => {
+  const host = hostModel(LEVELS);
+  const narrow = Array.from({ length: 250 }, (_, i) => ({ ...IMPORTED_STAIR, id: `narrow-${i}`, provenance: {}, widthMm: 500 }));
+  const model = { ...host, elements: { ...host.elements, ...Object.fromEntries(narrow.map((stair) => [stair.id, stair])) } } as unknown as typeof host;
+  const { report: rows } = await runScript(linkedStairCheck, { slice: sliceModel(model, linkedStairCheck.manifest.reads, [], [], {}, { linkedSources: [linkedStairSource("stair-1")] }), values: {}, scriptHash: "sha256:stairs" });
+  const report = Object.fromEntries((rows ?? []).map((r) => [r.label, r.value]));
+  expect(report["Our stairs"]).toMatchObject({ pass: expect.any(Number), fail: 250, unverified: 500 });
+  expect(report["Linked stairs not checked"]).toEqual([expect.objectContaining({ status: "unverified", message: SAID })]);
+});

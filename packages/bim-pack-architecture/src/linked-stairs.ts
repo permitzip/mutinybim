@@ -44,8 +44,9 @@ export function uncheckedLinkedStairs(model: ModelState, links: readonly LinkedM
     const more = one ? "" : mixed ? " and others" : ` and ${left.length - 1} more`;
     const end = `. Code checks can't measure linked stairs. Check ${one ? "it" : "them"} by hand.`;
     return [{
-      // Stable across the link's versions, and different for each placement of one file.
-      subject: `linked stairs ${link.linkId ?? link.modelId}`,
+      // Different for each placement of one file. An acceptance covers this version only: a later one can change the
+      // stair and keep its ids.
+      subject: `linked stairs ${link.linkId ?? link.modelId} ${version}`,
       message: `${start}${name ? ` ("${clip(name, 155 - start.length - more.length - end.length)}"${more})` : ""}${end}`,
       linked: left.map((e) => ({ modelId: link.modelId, globalId: e.globalId, name: e.name, ifcClass: e.ifcClass })),
       at: { level: levelUnder(low.box[2])?.name ?? "", x_ft: feet((low.box[0] + low.box[3]) / 2, 2), y_ft: feet((low.box[1] + low.box[4]) / 2, 2), z_ft: feet(low.box[2], 2) },
