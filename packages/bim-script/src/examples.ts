@@ -1216,6 +1216,42 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["water", "water material", "pool", "swimming pool", "pool basin", "fountain", "pond", "retention basin", "water line", "amenity deck", "refraction", "ior", "transmission", "water hatch", "rendering.materials", "rendering.setMaterial"],
   },
   {
+    name: "annotation-conflict-audit",
+    title: "Annotation conflict audit",
+    builds: "Three small details in different trades, each with an annotation fault on purpose (crossing leaders, overlapping notes, a clean layout), audited with drafting.annotationConflicts. It reports where annotations collide and moves nothing.",
+    topics: ["annotation conflict", "crossing leaders", "text overlap", "collision detection", "drafting quality", "audit", "drafting.annotationConflicts"],
+  },
+  {
+    name: "leader-follows-target",
+    title: "Note leaders that follow what they point at",
+    builds: "Three small details in different trades, each with a note whose leader follows a line's named point (drafting.follow) rather than a coordinate: one split in two so the leader moves onto the piece that holds that end, one moved, and one detached on purpose. drafting.anchorState and drafting.check report whether each reference still resolves.",
+    topics: ["leader follows element", "associative leader", "geometry associated annotation", "orphaned leader", "detach reference", "drafting.follow", "drafting.anchorState", "drafting.detachReferences", "drafting quality"],
+  },
+  {
+    name: "leader-routing",
+    title: "Note leaders routed automatically",
+    builds: "Three small details in different trades, each note's leader following a line's named point with route \"auto\": an architectural sill whose leader bends around another note, a mechanical duct raised after its note was drawn so the leader follows and is routed again, and a structural footing whose note sits beyond a dimension, so the route is reported unresolved and still prints. drafting.leaderRoutes reads each status; drafting.leaderRouting turns one back into a leader placed by hand.",
+    topics: ["leader routing", "auto route leader", "avoid crossing leaders", "elbow leader", "leader collision", "drafting.leaderRouting", "drafting.leaderRoutes", "drafting quality"],
+  },
+  {
+    name: "compose-notes",
+    title: "Notes composed across a view",
+    builds: "A window jamb whose routed notes were dropped in a heap beside the work, plus one note placed by hand. drafting.composeNotes proposes where the routed notes should sit and changes nothing; its report gives each note's outcome and move and the view's conflicts before and after, read from the drawing. drafting.applyComposition then makes the moves as ordinary note moves; the note placed by hand, every tip and what each leader follows stay as they were.",
+    topics: ["compose annotations", "arrange notes", "note placement", "declutter", "annotation layout", "drafting.composeNotes", "drafting.applyComposition", "drafting quality"],
+  },
+  {
+    name: "structural-reinforcement-details",
+    title: "Reinforced structural details",
+    builds: "A pad footing with pedestal and L-bar dowels, a wall on a strip footing, a slab on grade and a tied column section composed from general drafting primitives (drafting.path, drafting.distribute, drafting.regionBelow, drafting.elevationMarker, drafting.chain, drafting.breakLine, drafting.calloutStack) under graphic styles. Each detail is drawn from its own dimensions, so the same helpers draw any size at any scale. Every engineering input is stated and none is assumed; the values are illustrations, not a design.",
+    topics: ["reinforcement", "rebar", "reinforcing bar", "dowel", "stirrup", "tie", "hook", "bend", "bar section", "grade line", "earth", "datum", "elevation marker", "top of concrete", "break line", "bar callout", "footing", "slab on grade", "structural details", "drafting.path", "drafting.distribute", "drafting.regionBelow", "drafting.elevationMarker"],
+  },
+  {
+    name: "structural-detail-styles",
+    title: "Structural details under graphic styles",
+    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
+    topics: ["graphic style", "drafting.graphicStyle", "style", "structural details", "cast-in-place concrete", "opaque white", "cut outline", "poche", "footing detail", "wall footing", "slab on grade", "hatch", "stem wall"],
+  },
+  {
     name: "precast-connection-details",
     title: "Precast connection details",
     builds: "A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.",

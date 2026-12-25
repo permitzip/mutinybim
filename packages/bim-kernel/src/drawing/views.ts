@@ -58,6 +58,7 @@ import type { PhaseStanding } from "../organization/standing";
 import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
 import { elementsOfKind } from "../store";
+import { resolveGraphicStyle, sectionStyleLookup, sheetGraphicStyleUse, type ResolvedGraphicStyle } from "./graphic-style";
 import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
 import { joinConvexPieces } from "../placement/join-pieces";
 import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
@@ -96,7 +97,11 @@ import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { drawScheduleView } from "../schedules/view";
 import { defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
-import { PATTERN_DASH, categoryOf, drawDetailItem } from "../annotation/detailing";
+import { leadersOf, noteIn2dView, noteReferenceProblems } from "../annotation/anchor-resolution";
+import { obstaclesFromScene, reportLeaderRoute, routeLeader } from "../annotation/leader-routing";
+import { sheetAnnotationReferenceProblems } from "./annotation-ref-check";
+import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments } from "../annotation/detailing";
+import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphic-style-items";
 import type { SheetRevision } from "../documents";
 import type { RunFitting } from "../routing/types";
 import { resolvePartPlan } from "./part-outline";
@@ -2519,7 +2524,11 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     const pr = projector.project(pt);
     return { x: pr.u, y: pr.v };
   };
+  const styleOf = sectionStyleLookup(model, view);
+  const underlayStart = p.prims.length;
   drawVectorUnderlays(model, p, "background", matchesSectionUnderlay, sectionPt);
+  const underlayEnd = p.prims.length;
+  const fillsStart = p.fills.length;
 
   const projected: ProjectedSolid[] = [];
   const tones = new Map<string, Tone>();
@@ -2527,9 +2536,9 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   // Ceilings draw first, so a wall or beam a board runs into keeps its own cut on top.
   const ceilings: ProjectedSolid[] = [];
   const finishCuts: Array<{ el: Ceiling; a: Vec2; b: Vec2; tone: Tone; dashed: boolean }> = [];
-  const slabCuts: Array<{ poly: Vec2[]; tone: Tone }> = [];
+  const slabCuts: Array<{ poly: Vec2[]; tone: Tone; owner?: string }> = [];
   // Water bodies (a slab of water at its water line) cut as water: no poché, a water line and its symbol.
-  const waterCuts: Array<{ poly: Vec2[]; tone: Tone }> = [];
+  const waterCuts: Array<{ poly: Vec2[]; tone: Tone; owner?: string }> = [];
   const insulationCuts: Array<{ poly: Vec2[]; tone: Tone }> = [];
   const customSections: Array<{ el: BimElement; items: readonly SectionGraphic[]; tone: Tone }> = [];
   /** Where the cut crosses each wall's layer joints, as distances along the cut. */
@@ -2554,7 +2563,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     if (el.kind === "slab") {
       const into = resolveElementMaterial(model, el)?.pattern === "water" ? waterCuts : slabCuts;
       for (const poly of slabSectionCuts(el, cut, ownFloor(model, el, floor))) {
-        into.push({ poly, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
+        into.push({ poly, tone: shown.halftone ? "halftone" : toneFor(model, view, el), owner: el.id });
       }
       continue;
     }
@@ -2595,9 +2604,19 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     if (shown.dashed) dashed.add(el.id);
     if (!runInsulationHidden(view)) for (const poly of insulationSectionCuts(model, el, projector)) insulationCuts.push({ poly, tone: tones.get(el.id) ?? "ink" });
   }
-  drawProjected(p, [...ceilings, ...projected], tones, display, projector, slabCuts, dashed, true, (pa, occluderIndex) => {
+  const styledDrawn = drawProjected(p, [...ceilings, ...projected], tones, display, projector, slabCuts, dashed, true, (pa, occluderIndex) => {
     for (const cs of customSections) drawCustomSectionGraphics(pa, cs.el, cs.items, cs.tone, display, occluderIndex);
-  });
+  }, [], styleOf);
+  // Styled fills are opaque, so a background underlay's lines go beneath them (ahead of the styled fills in the fills
+  // layer). A section that drew no styled cut keeps its underlay exactly where it always drew.
+  if (styledDrawn > 0 && underlayEnd > underlayStart) {
+    const lines = p.prims.slice(underlayStart, underlayEnd).filter((q) => q.kind === "line");
+    if (lines.length > 0) {
+      const moved = new Set<Primitive>(lines);
+      p.prims.splice(underlayStart, underlayEnd - underlayStart, ...p.prims.slice(underlayStart, underlayEnd).filter((q) => !moved.has(q)));
+      p.fills.splice(fillsStart, 0, ...lines);
+    }
+  }
   drawLayerCuts(p, projected, layerCuts, tones, dashed);
   for (const w of waterCuts) drawWaterSectionCut(p, w.poly, w.tone);
   // After the water, so a finish's wide cut line is never crossed by water linework.
@@ -2650,11 +2669,46 @@ function drawLayerCuts(p: Painter, projected: readonly ProjectedSolid[], layerCu
 }
 
 /**
+ * What a section binds to a style but draws another way, in words: a ceiling finish, water, or an element whose kind
+ * draws its own section graphics. The style would be ignored for it, so printing the sheet is refused until it isn't bound.
+ */
+export function sectionStyleGaps(model: ModelState, view: ViewElement): string[] {
+  const styleOf = sectionStyleLookup(model, view);
+  const cut = view.props?.section;
+  if (!styleOf || !cut) return [];
+  const floor = viewFloor(model, view);
+  const axis = unit(sub(cut.end, cut.start));
+  const look = scale(perp(axis), cut.direction);
+  const shownAs = organizationDisplay(model, view);
+  const gaps: string[] = [];
+  for (const el of levelElements(model, view)) {
+    if (hidden(model, view, el) || !shownAs(el).visible) continue;
+    const resolved = styleOf(el.id);
+    if (!resolved) continue;
+    let reason: string | null = null;
+    if (el.kind === "ceiling") reason = "a ceiling finish";
+    else if (el.kind === "slab" && resolveElementMaterial(model, el)?.pattern === "water") reason = "water";
+    else {
+      const row = kindRowOf(el.kind);
+      if (row?.sectionGraphics) {
+        const items = row.sectionGraphics(el, { elements: model.elements, scale: 1, detail: "medium", floorMm: ownFloor(model, el, floor), cutStart: cut.start, axis, look, depthMm: cut.depthMm });
+        if (items !== null) reason = "its own section graphics";
+      }
+    }
+    if (reason) gaps.push(`${el.id} is bound to style ${resolved.styleId} but this section draws it as ${reason}, which doesn't read styles yet.`);
+  }
+  return gaps;
+}
+
+/** The grey a cut shape is filled with when its style names none: the shared cut grey (a hair darker than the base ROLE_GREY tone). */
+const CUT_FILL_GREY = ROLE_GREY.architecture - 0.1;
+
+/**
  * Draw projected solids with the view's display settings: fills (shaded),
  * edges with hidden-line removal, cut shapes with poche, and single-line duct
  * and pipe at coarse detail.
  */
-function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: ReadonlyMap<string, Tone>, display: Display, projector: Projector, extraCuts: ReadonlyArray<{ poly: Vec2[]; tone: Tone }> = [], dashed: ReadonlySet<string> = NONE_DASHED, schematic2d = false, afterElevation?: (p: Painter, occluderIndex: FaceIndex | null) => void, context: readonly ProjectedSolid[] = []): void {
+function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: ReadonlyMap<string, Tone>, display: Display, projector: Projector, extraCuts: ReadonlyArray<{ poly: Vec2[]; tone: Tone; owner?: string }> = [], dashed: ReadonlySet<string> = NONE_DASHED, schematic2d = false, afterElevation?: (p: Painter, occluderIndex: FaceIndex | null) => void, context: readonly ProjectedSolid[] = [], styleOf?: (owner: string) => ResolvedGraphicStyle | null): number {
   const style = display.style;
   const toneOf = (owner: string) => tones.get(owner) ?? "ink";
   const solidOf = new Map<string, ElementSolid>(projected.map((x) => [x.solid.owner, x.solid]));
@@ -2723,7 +2777,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
         for (const e of x.centerline) drawEdge(e.a, e.b, pen, tone, s.category);
         continue;
       }
-      const pen = display.pen(s.category, "projection", s.role === "architecture" ? "thin" : "medium", s.owner);
+      const pen = display.pen(s.category, "projection", stylePenOf(styleOf?.(s.owner)?.style.projectionPen) ?? (s.role === "architecture" ? "thin" : "medium"), s.owner);
       for (const e of x.edges) drawEdge(e.a, e.b, pen, tone, s.category, e);
     }
   }
@@ -2756,6 +2810,8 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
   // Two-pass Revit merged cut poché: stroke every building cut silhouette (walls, roofs, floor slabs) first,
   // then fill all building cut interiors with unified solid poché grey so wall↔slab and wall↔roof internal seams vanish seamlessly.
   const archCutFills: Array<{ poly: Vec2[]; tone: Tone }> = [];
+  // Cuts whose style sets a fill: drawn after the shared poche (under the linework, so no outline is covered).
+  const styledCuts: StyledCut[] = [];
   for (const x of projected) {
     const s = x.solid;
     const tone = toneOf(s.owner);
@@ -2773,8 +2829,14 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       }
       continue;
     }
+    const gs = styleOf?.(s.owner)?.style;
+    if (gs?.fill !== undefined) {
+      const resolved = styleOf?.(s.owner);
+      if (resolved) styledCuts.push(styledCutOf(resolved, display.pen(s.category, "cut", stylePenOf(gs.cutPen) ?? "heavy", s.owner), tone, x.cuts, x.cutFills, x.cutOutlines));
+      continue;
+    }
     if (s.role === "architecture") {
-      const cutPen = display.pen(s.category, "cut", "heavy", s.owner);
+      const cutPen = display.pen(s.category, "cut", stylePenOf(gs?.cutPen) ?? "heavy", s.owner);
       for (const poly of x.cuts) {
         const ring = hull2(poly.map((q) => ({ x: q.u, y: q.v })));
         if (ring.length < 3) continue;
@@ -2788,7 +2850,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       for (const loop of x.cutOutlines) polygonIn(p, loop.map((q) => ({ x: q.u, y: q.v })), cutPen, tone);
       continue;
     }
-    for (const poly of x.cuts) drawCutShape(p, poly.map((q) => ({ x: q.u, y: q.v })), s, tone, display);
+    for (const poly of x.cuts) drawCutShape(p, poly.map((q) => ({ x: q.u, y: q.v })), s, tone, display, true, stylePenOf(gs?.cutPen));
     // A mesh cut: poche the strips on one shared hatch grid (or one cross over the whole cut), then stroke only the true outlines.
     if (x.cutFills.length > 0 && display.cutPattern === "cross") {
       const pts = x.cutOutlines.flat();
@@ -2802,21 +2864,123 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
         }
       }
     } else {
-      for (const poly of x.cutFills) drawCutShape(p, poly.map((q) => ({ x: q.u, y: q.v })), s, tone, display, false);
+      for (const poly of x.cutFills) drawCutShape(p, poly.map((q) => ({ x: q.u, y: q.v })), s, tone, display, false, stylePenOf(gs?.cutPen));
     }
-    for (const loop of x.cutOutlines) polygonIn(p, loop.map((q) => ({ x: q.u, y: q.v })), display.pen(s.category, "cut", "wide", s.owner), tone);
+    for (const loop of x.cutOutlines) polygonIn(p, loop.map((q) => ({ x: q.u, y: q.v })), display.pen(s.category, "cut", stylePenOf(gs?.cutPen) ?? "wide", s.owner), tone);
   }
   p.dash = undefined;
   for (const c of extraCuts) {
-    polygonIn(p, c.poly, display.pen("structure", "cut", "heavy"), c.tone);
+    const resolved = c.owner !== undefined ? styleOf?.(c.owner) : null;
+    if (resolved?.style.fill !== undefined) {
+      styledCuts.push(styledCutOf(resolved, display.pen("structure", "cut", stylePenOf(resolved.style.cutPen) ?? "heavy", c.owner), c.tone, [c.poly.map((q) => ({ u: q.x, v: q.y, near: 0 }))], [], []));
+      continue;
+    }
+    polygonIn(p, c.poly, stylePenOf(resolved?.style.cutPen) ? display.pen("structure", "cut", stylePenOf(resolved?.style.cutPen) ?? "heavy", c.owner) : display.pen("structure", "cut", "heavy"), c.tone);
     archCutFills.push({ poly: c.poly, tone: c.tone });
   }
   // Pass 2: unified building cut poché fill over internal seam lines (preserves crisp outer heavy contours).
   for (const f of archCutFills) {
     for (const piece of clipFillToPainter(p, f.poly)) {
-      p.prims.push({ kind: "fill", points: piece.map((q) => p.toPaper(q)), grey: ROLE_GREY.architecture - 0.1, ...(f.tone !== "ink" ? { tone: f.tone } : {}) });
+      p.prims.push({ kind: "fill", points: piece.map((q) => p.toPaper(q)), grey: CUT_FILL_GREY, ...(f.tone !== "ink" ? { tone: f.tone } : {}) });
     }
   }
+  drawStyledCuts(p, styledCuts);
+  return styledCuts.length;
+}
+
+/** One element's cut as the section draws it under a graphic style that sets a fill. */
+interface StyledCut {
+  readonly styleId: string;
+  readonly fill: NonNullable<ResolvedGraphicStyle["style"]["fill"]>;
+  readonly hatch?: NonNullable<ResolvedGraphicStyle["style"]["hatch"]>;
+  readonly hatchSpacingMm?: number;
+  readonly grey?: number;
+  readonly pen: Pen;
+  readonly tone: Tone;
+  /** Convex pieces filled, in the view's drawing frame. */
+  readonly pieces: readonly (readonly Vec2[])[];
+  /** Cut polygons whose edges are the element's outline. */
+  readonly rings: readonly (readonly Vec2[])[];
+  /** True outlines of a mesh cut. */
+  readonly loops: readonly (readonly Vec2[])[];
+}
+
+type CutPoint = { readonly u: number; readonly v: number };
+
+function styledCutOf(resolved: ResolvedGraphicStyle, pen: Pen, tone: Tone, cuts: readonly (readonly CutPoint[])[], cutFills: readonly (readonly CutPoint[])[], cutOutlines: readonly (readonly CutPoint[])[]): StyledCut {
+  const hull = (poly: readonly CutPoint[]) => hull2(poly.map((q) => ({ x: q.u, y: q.v })));
+  const rings = cuts.map(hull).filter((r) => r.length >= 3);
+  const pieces = [...rings, ...cutFills.map(hull).filter((r) => r.length >= 3)];
+  const st = resolved.style;
+  return {
+    styleId: resolved.styleId,
+    fill: st.fill as StyledCut["fill"],
+    ...(st.hatch ? { hatch: st.hatch } : {}),
+    ...(st.hatchSpacingMm !== undefined ? { hatchSpacingMm: st.hatchSpacingMm } : {}),
+    ...(st.grey !== undefined ? { grey: st.grey } : {}),
+    pen,
+    tone,
+    pieces,
+    rings,
+    loops: cutOutlines.map((l) => l.map((q) => ({ x: q.u, y: q.v }))),
+  };
+}
+
+const PENS: ReadonlySet<string> = new Set(['thin', 'medium', 'wide', 'heavy']);
+/** A style's pen name as a pen; a name the section can't draw never reaches here (printing refuses it), so it reads as unset. */
+const stylePenOf = (name: string | undefined): Pen | undefined => (name !== undefined && PENS.has(name) ? (name as Pen) : undefined);
+
+const EDGE_EPS_MM = 0.05;
+
+/**
+ * Every element's own cut edges. Two elements that share an edge each keep it: a style says how a cut is drawn, not that
+ * the pieces are one construction, so the wall/footing interface stays. The same stretch drawn twice in one pen and tone
+ * (two coincident outlines) is printed once.
+ */
+function styledOutlineSegments(cuts: readonly StyledCut[]): Array<{ a: Vec2; b: Vec2; pen: Pen; tone: Tone }> {
+  const out: Array<{ a: Vec2; b: Vec2; pen: Pen; tone: Tone }> = [];
+  const q = (v: number) => Math.round(v / EDGE_EPS_MM);
+  const seen = new Set<string>();
+  for (const c of cuts) {
+    for (const ring of c.rings) {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i] as Vec2;
+        const b = ring[(i + 1) % ring.length] as Vec2;
+        if (length(sub(b, a)) < EDGE_EPS_MM) continue;
+        const ka = `${q(a.x)},${q(a.y)}`;
+        const kb = `${q(b.x)},${q(b.y)}`;
+        const key = `${ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`}|${c.pen}|${c.tone}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ a, b, pen: c.pen, tone: c.tone });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Fills first, under all linework (so no outline, styled or not, is ever covered), then the hatch, then each outline.
+ * `transparent` draws no fill; `opaque` white; `hatch` white with the pattern's lines; `solid` grey.
+ */
+function drawStyledCuts(p: Painter, cuts: readonly StyledCut[]): void {
+  if (cuts.length === 0) return;
+  for (const c of cuts) {
+    if (c.fill === "transparent") continue;
+    for (const piece of c.pieces) {
+      for (const clipped of clipFillToPainter(p, piece)) {
+        const paper = clipped.map((q) => p.toPaper(q));
+        const tone = c.tone !== "ink" ? { tone: c.tone } : {};
+        if (c.fill === "solid") p.fills.push({ kind: "fill", points: paper, grey: c.grey ?? CUT_FILL_GREY, ...tone });
+        else p.fills.push({ kind: "fill", points: paper, grey: 1 });
+        if (c.fill === "hatch" && c.hatch) {
+          for (const [a, b, d] of hatchSegments(paper, c.hatch as Parameters<typeof hatchSegments>[1], c.hatchSpacingMm)) p.prims.push({ kind: "line", a, b, pen: "thin", ...(d ? { dash: d } : {}), ...tone });
+        }
+      }
+    }
+  }
+  for (const sg of styledOutlineSegments(cuts)) lineIn(p, sg.a, sg.b, sg.pen, sg.tone);
+  for (const c of cuts) for (const loop of c.loops) polygonIn(p, loop, c.pen, c.tone);
 }
 
 const NONE_DASHED: ReadonlySet<string> = new Set();
@@ -2865,7 +3029,7 @@ function clipToConvex(a: Vec2, b: Vec2, poly: readonly Vec2[]): [Vec2, Vec2] | n
 }
 
 /** A cut shape: heavy outline, then poche — duct and pipe by the view's cut pattern, walls and structure solid grey. */
-function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone: Tone, display: Display, outline = true): void {
+function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone: Tone, display: Display, outline = true, cutPen?: Pen): void {
   const poly = hull2(polyIn);
   if (poly.length < 3) return;
   const xs = poly.map((q) => q.x);
@@ -2873,7 +3037,7 @@ function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone
   const lo = { x: Math.min(...xs), y: Math.min(...ys) };
   const hi = { x: Math.max(...xs), y: Math.max(...ys) };
   if (s.role === "architecture") {
-    fillIn(p, poly, ROLE_GREY.architecture - 0.1, tone);
+    fillIn(p, poly, CUT_FILL_GREY, tone);
   } else if (display.cutPattern === "solid") {
     fillIn(p, poly, 0.15, tone);
   } else if (display.cutPattern === "cross") {
@@ -2890,7 +3054,7 @@ function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone
       if (c) lineIn(p, c[0], c[1], "thin", tone);
     }
   }
-  if (outline) polygonIn(p, poly, display.pen(s.category, "cut", s.role === "architecture" ? "heavy" : "wide", s.owner), tone);
+  if (outline) polygonIn(p, poly, display.pen(s.category, "cut", cutPen ?? (s.role === "architecture" ? "heavy" : "wide"), s.owner), tone);
 }
 
 /** Level datum lines across a section with Revit circular target heads in the right margin (supports per-view drag extensions). A level the view hides draws nothing. */
@@ -3256,6 +3420,18 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
   }
 }
 
+/** The mark a working view draws at a note leader whose reference no longer resolves: a red ring with a cross, at the last place it pointed. */
+export const UNRESOLVED_LEADER_COLOR = "#d32f2f";
+function unresolvedLeaderMark(at: Vec2, noteId: string): Primitive[] {
+  const r = 2.2;
+  const style = { pen: "medium" as const, color: UNRESOLVED_LEADER_COLOR, noteId };
+  return [
+    { kind: "circle", at, r, ...style },
+    { kind: "line", a: { x: at.x - r * 0.7, y: at.y - r * 0.7 }, b: { x: at.x + r * 0.7, y: at.y + r * 0.7 }, ...style },
+    { kind: "line", a: { x: at.x - r * 0.7, y: at.y + r * 0.7 }, b: { x: at.x + r * 0.7, y: at.y - r * 0.7 }, ...style },
+  ];
+}
+
 // ── Detail views (drawing-only) ──────────────────────────────────────────────
 
 /**
@@ -3272,7 +3448,85 @@ export function planTagAnnotationFilter(model: ModelState, view: ViewElement): (
   return placedTagFilter(model, view, planProbePainter(model, view));
 }
 
+type StyledPass = "fill" | "body" | "outline" | "annotation";
+
+/** The styled items of a detail, by item id, or null when none names a style that resolves (the detail then draws as it always did). */
+function styledItemPlans(model: ModelState, view: ViewElement, items: readonly DrawingItem[]): Map<string, StyledItemPlan> | null {
+  let plans: Map<string, StyledItemPlan> | null = null;
+  for (const item of items) {
+    if (item.styleRef === undefined) continue;
+    const resolved = resolveGraphicStyle(model, view, item.id, { styleRef: item.styleRef });
+    const plan = resolved ? styledItemPlan(item, resolved.style) : null;
+    if (plan) (plans ??= new Map()).set(item.id, plan);
+  }
+  return plans;
+}
+
+/** Notes with automatically routed leaders drawn so far in the current `drawItemsInModel` pass. */
+interface PendingRoute {
+  readonly item: DrawingItem;
+  readonly block: TextBlock;
+  /** Where the note's leader primitives sit in the painter, and how many. */
+  readonly start: number;
+  readonly count: number;
+  halftone: boolean;
+}
+let pendingRoutes: PendingRoute[] | null = null;
+
 function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null = null): void {
+  const outerRoutes = pendingRoutes;
+  const routes: PendingRoute[] = [];
+  pendingRoutes = routes;
+  try {
+    drawItemsInModelBody(p, items, model, view, hostsDrawn);
+  } finally {
+    pendingRoutes = outerRoutes;
+  }
+  if (routes.length > 0) routeViewLeaders(p, model, view, routes);
+}
+
+/**
+ * Phase 5B-3: route the view's automatic leaders once everything else in it is drawn, so each sees the notes, leaders,
+ * dimensions and linework around it. Notes go in id order and each routed leader becomes an obstacle for the next, so the
+ * result does not depend on drawing order. Only the leader primitives of those notes are replaced; nothing else moves.
+ */
+function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, routes: PendingRoute[]): void {
+  const skip = new Set<number>();
+  for (const r of routes) for (let i = r.start; i < r.start + r.count; i++) skip.add(i);
+  const shapes = new Map<string, string>();
+  const ownerShape = (id: string): string | null => {
+    if (!shapes.has(id)) {
+      const el = model.elements[id];
+      shapes.set(id, el?.kind === "drawing_item" ? el.shape : "");
+    }
+    return shapes.get(id) || null;
+  };
+  const obstacles = obstaclesFromScene(p.prims, p.blocks, ownerShape, (i) => skip.has(i));
+  const replaced = new Map<PendingRoute, Primitive[]>();
+  for (const r of [...routes].sort((a, b) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0))) {
+    const paths = new Map<number, readonly Vec2[]>();
+    for (const [i, l] of leadersOf(r.item.note).entries()) {
+      const tip = p.toPaper(l.to);
+      if (l.route !== "auto") continue;
+      const route = routeLeader(r.block, tip, obstacles);
+      paths.set(i, route.path);
+      for (let k = 1; k < route.path.length; k++) obstacles.addSegment({ seg: { a: route.path[k - 1] as Vec2, b: route.path[k] as Vec2 }, kind: "leader", owner: r.item.id });
+      reportLeaderRoute({ ...route, viewId: view.id, itemId: r.item.id, leader: i, tip: { x: Math.round(tip.x * 1000) / 1000, y: Math.round(tip.y * 1000) / 1000 } });
+    }
+    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths);
+    if (!drawn) continue;
+    replaced.set(r, drawn.primitives.map((prim) => (r.halftone && !(prim.kind === "fill" && prim.grey >= 0.99) ? halftoned(prim) : prim)));
+  }
+  for (const r of [...routes].sort((a, b) => b.start - a.start)) {
+    const next = replaced.get(r);
+    if (!next) continue;
+    const wasUnclipped = r.count > 0 && p.unclipped?.has(p.prims[r.start] as Primitive) === true;
+    p.prims.splice(r.start, r.count, ...next);
+    if (wasUnclipped) for (const prim of next) p.unclipped?.add(prim);
+  }
+}
+
+function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null): void {
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims };
   // Detailing linework clips to the view's window on paper, like the model's own.
   const lo = p.toPaper({ x: p.min.x, y: p.max.y });
@@ -3280,9 +3534,22 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
   const window = { min: { x: Math.min(lo.x, hi.x), y: Math.min(lo.y, hi.y) }, max: { x: Math.max(lo.x, hi.x), y: Math.max(lo.y, hi.y) } };
   const tagPrints = placedTagFilter(model, view, p);
   const aboveCut = hostsDrawn ? planCutLeavesOut(model, view) : null;
-  for (const item of items) {
+  // Scripted details only: items that name a graphic style draw through the same item painter with the style's pens,
+  // fill and pattern laid under the item's own choices. A detail with none draws in authored order, as always.
+  const plans = view.viewType === "detail" ? styledItemPlans(model, view, items) : null;
+  const passes: ReadonlyArray<StyledPass | null> = plans ? ["fill", "body", "outline", "annotation"] : [null];
+  for (const pass of passes) for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
+    const plan = plans?.get(item.id);
+    let drawn = item;
+    if (pass !== null) {
+      if (plan) {
+        const part = pass === "fill" ? plan.fill : pass === "body" ? plan.line : pass === "outline" ? plan.outline : undefined;
+        if (!part) continue;
+        drawn = part;
+      } else if (pass === "fill" || pass === "outline" || isAnnotationShape(item.shape) !== (pass === "annotation")) continue;
+    }
     const look = categoryLook(view, draftingCategoryId(categoryOf(item)));
     if (!look.visible) continue;
     // A tag on a beam, column or component that this plan doesn't draw, or on a roof above its cut, stays off it. Other hosts (rooms, spaces, runs) and tags with no element keep their old drawing.
@@ -3292,7 +3559,7 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
     }
     if (item.shape === "tag" && !tagPrints(item)) continue;
     const from = p.prims.length;
-    drawItemInModel(p, item, a, b, ctx, window, model);
+    drawItemInModel(p, drawn, a, b, ctx, window, model);
     let makeHalftone = look.halftone === true;
     // Preserve host-category / discipline halftone when a room/space or underlay element is tagged (so moving a halftoned room label stays halftoned).
     if (!makeHalftone && item.shape === "tag" && item.tag) {
@@ -3305,6 +3572,10 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
           makeHalftone = true;
         }
       }
+    }
+    if (makeHalftone && item.shape === "text") {
+      const pending = pendingRoutes?.[pendingRoutes.length - 1];
+      if (pending && pending.item.id === item.id) pending.halftone = true;
     }
     if (!makeHalftone) continue;
     for (let i = from; i < p.prims.length; i++) {
@@ -3386,6 +3657,8 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
       const lo = p.toPaper({ x: p.noteMin.x, y: p.noteMax.y });
       const hi = p.toPaper({ x: p.noteMax.x, y: p.noteMin.y });
       const inBox = (pt: Vec2) => pt.x >= lo.x - 1e-6 && pt.x <= hi.x + 1e-6 && pt.y >= lo.y - 1e-6 && pt.y <= hi.y + 1e-6;
+      // A leader that follows something ends where it resolves now; one that can't says so in the working view.
+      const followed = noteIn2dView(model, ctx.view ?? null, item);
       const fits =
         !cropEnabled || annotCrop === false
           ? () => true
@@ -3402,15 +3675,18 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
                   if (c.y > maxY) maxY = c.y;
                 }
                 if (maxX >= lo.x - 1e-6 && minX <= hi.x + 1e-6 && maxY >= lo.y - 1e-6 && minY <= hi.y + 1e-6) return true;
-                const leaders = [...(item.note?.leader ? [item.note.leader] : []), ...(item.note?.leaders ?? [])];
+                const leaders = [...(followed.note?.leader ? [followed.note.leader] : []), ...(followed.note?.leaders ?? [])];
                 return leaders.some((l) => inBox(p.toPaper(l.to)) || (l.elbow !== undefined && inBox(p.toPaper(l.elbow))));
               }
             : (corners: readonly Vec2[]) => corners.every(inBox);
       const startIdx = p.prims.length;
-      const drawn = noteDrawing(item, p.toPaper, fits, unitSystemOf(model));
+      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model));
       if (!drawn) break;
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
+      // Leaders routed when drawn are drawn straight for now and replaced once the whole view is drawn (`routeViewLeaders`).
+      if (pendingRoutes && leadersOf(followed.note).some((l) => l.route === "auto")) pendingRoutes.push({ item: followed, block: drawn.block, start: startIdx, count: drawn.primitives.length, halftone: false });
+      if (followed !== item) for (const problem of noteReferenceProblems(model, ctx.view ?? null, item)) p.prims.push(...unresolvedLeaderMark(p.toPaper(problem.fallback), item.id));
       markAnnotationUnclipped(p, startIdx);
       break;
     }
@@ -4389,7 +4665,12 @@ export function buildSheetBaseScene(
   opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups">,
 ): SheetScene {
   // Resolve model-specific fields before choosing the sheet cache key.
-  return withModelStatePacks(model, () => buildSheetBaseSceneInScope(model, sheetId, opts));
+  const scene = withModelStatePacks(model, () => buildSheetBaseSceneInScope(model, sheetId, opts));
+  // Only when something on the sheet names a style, so every other scene (and its hash) is untouched.
+  const graphicStyleUse = sheetGraphicStyleUse(model, sheetId, (view) => sectionStyleGaps(model, view));
+  const annotationRefProblems = sheetAnnotationReferenceProblems(model, sheetId);
+  const withStyle = graphicStyleUse ? { ...scene, graphicStyleUse } : scene;
+  return annotationRefProblems ? { ...withStyle, annotationRefProblems } : withStyle;
 }
 
 function buildSheetBaseSceneInScope(

@@ -5610,7 +5610,18 @@ export type HatchPattern = "solid" | "diagonal" | "diagonal_reverse" | "crosshat
 export type RegionTone = "ink" | "halftone" | "screened";
 export type NoteLeaderArrow = "arrow" | "filled_arrow" | "dot" | "filled_dot" | "tick" | "none";
 export type NoteAlign = "left" | "center" | "right";
-export interface DraftStyleSpec { lineStyle?: DetailLineStyleId; weight?: LineWeight2D; pattern?: LinePattern2D; tone?: RegionTone; category?: DraftingCategory; group?: string }
+export interface DraftStyleSpec { lineStyle?: DetailLineStyleId; weight?: LineWeight2D; pattern?: LinePattern2D; tone?: RegionTone; category?: DraftingCategory; group?: string; style?: string }
+export interface DraftGraphicStyleSpec { name: string; fill?: "opaque" | "transparent" | "hatch" | "solid"; hatch?: HatchPattern; spacing?: Measure; grey?: number; tone?: RegionTone; cutPen?: LineWeight2D; projectionPen?: LineWeight2D; linePattern?: LinePattern2D; id?: string }
+type DraftAppearance = Omit<DraftStyleSpec, "group">;
+export interface DraftTurnSpec { angleDeg: number; bendRadius: Measure; extension: Measure; side: "left" | "right" }
+export interface DraftRepeatSpec { count: number; spacing: Measure; directionDeg: number }
+export interface DraftPathSpec extends DraftAppearance { view: string; points: readonly PlanPoint[]; closed?: boolean; bendRadius?: Measure | readonly Measure[]; width?: Measure; startTurn?: DraftTurnSpec; endTurn?: DraftTurnSpec; cornerTails?: { vertex: number; angleDeg: number; extension: Measure; separation?: Measure }; repeat?: DraftRepeatSpec; group?: string; id?: string }
+export interface DraftDistributeSpec extends DraftAppearance { view: string; path: readonly PlanPoint[]; diameter: Measure; count?: number; spacing?: Measure; align?: "start" | "center" | "end"; sides?: number; group?: string; id?: string }
+export interface DraftRegionBelowSpec extends DraftAppearance { view: string; path: readonly PlanPoint[]; depth: Measure; hatch?: HatchPattern; boundary?: boolean; group?: string; id?: string }
+export interface DraftElevationMarkerSpec extends DraftAppearance { view: string; at: PlanPoint; elevation?: Measure; level?: string; label?: string; glyph: "triangle" | "target"; side?: "left" | "right"; lineLength?: Measure; size: Measure; textHeight: Measure; group?: string; id?: string }
+export interface DraftPlaced { readonly group: string; readonly items: readonly string[] }
+export interface DraftGroupInfo { readonly group: string; readonly items: number; readonly kinds: Readonly<Record<string, number>>; readonly min: { readonly x: Measure; readonly y: Measure }; readonly max: { readonly x: Measure; readonly y: Measure } }
+export interface RebarLabelSpec { count?: number; bar: string; spacing?: Measure; note?: string; at?: string; onCenter?: string }
 export interface StructuralSymbolSpec {
   view: string; at: PlanPoint; kind: "bare_deck" | "composite_deck" | "negative_moment";
   note?: string; slab?: string; rotationDeg?: number; id?: string;
@@ -5628,7 +5639,19 @@ export interface StructuralSymbolLink {
 }
 export type DraftRectGeometry = { corner: PlanPoint; opposite: PlanPoint } | { at: PlanPoint; width: Measure; height: Measure };
 export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; id?: string }
-export interface DraftLeaderSpec { to: PlanPoint | Model3dTarget; elbow?: "auto" | PlanPoint | null; arrow?: NoteLeaderArrow }
+/** A target for a note leader to follow on a plan, section, elevation or detail; made by drafting.follow. */
+export interface DraftFollow { follows: string; anchor?: string; index?: number }
+/** Where a reference stands in a view: ok carries the point in view mm; the others say why not. */
+export type ReferenceResolution =
+  | { state: "ok"; at: PlanPoint }
+  | { state: "orphaned"; elementId: string }
+  | { state: "unresolved_in_view"; elementId: string; reason: string }
+  | { state: "invalid"; elementId: string; reason: string };
+export interface DraftLeaderSpec {
+  to: PlanPoint | Model3dTarget | DraftFollow; elbow?: "auto" | PlanPoint | null; arrow?: NoteLeaderArrow;
+  /** "auto": the path is chosen when the view draws (straight, or one or two bends, around other notes, leaders and dimensions). Plans, sections, elevations and details only; leave out elbow. */
+  route?: "auto";
+}
 export interface DraftNoteSpec {
   view: string; at: PlanPoint; text?: string;
   paragraphs?: readonly { align?: NoteAlign; list?: "bullet" | "number"; runs: readonly { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number }[] }[];
@@ -5653,7 +5676,7 @@ export interface DraftCalloutStackSpec {
 }
 export type DraftModifyOp =
   | { op: "move"; dx: Measure; dy: Measure; disjoin?: boolean }
-  | { op: "copy"; dx: Measure; dy: Measure }
+  | { op: "copy"; dx: Measure; dy: Measure; detachReferences?: boolean }
   | { op: "rotate"; center: PlanPoint; angleDeg: number; copy?: boolean }
   | { op: "scale"; center: PlanPoint; factor: number }
   | { op: "mirror"; axisFrom: PlanPoint; axisTo: PlanPoint; copy?: boolean }
@@ -5681,7 +5704,90 @@ export interface DetailAudit {
   readonly lineCrossings: readonly { readonly itemId: string; readonly text: string; readonly crossingCount: number }[];
   readonly clippedItems: readonly string[];
   readonly orphanedDimensions: readonly string[];
+  /** Notes whose leader follows something that is gone or that the view can't place; the sheet cannot be printed or issued until each is repaired, detached or deleted. */
+  readonly unresolvedNoteLeaders?: readonly string[];
+  /** Notes with a routed leader that no path keeps off other text, leaders or dimensions. Keeps ok false; never blocks printing or issuing. */
+  readonly unresolvedLeaderRoutes?: readonly string[];
+  /** Notes with a routed leader that is clear of collisions but closer than 1 mm to something, or crosses linework next to its tip. */
+  readonly compromisedLeaderRoutes?: readonly string[];
   readonly issues: readonly string[];
+  /** Present only when drafting.check was called with { annotations: true }. */
+  readonly annotationConflicts?: AnnotationConflictReport;
+}
+/** One automatically routed leader, from drafting.leaderRoutes. Paper mm. */
+export interface LeaderRouteInView {
+  readonly viewId: string; readonly itemId: string; readonly leader: number;
+  /** Note to tip, 2 to 4 points. */
+  readonly path: readonly { readonly x: number; readonly y: number }[];
+  readonly tip: { readonly x: number; readonly y: number };
+  readonly bends: number; readonly lengthMm: number;
+  /** valid; compromised (clear, but closer than 1 mm to something or crossing linework next to its tip); unresolved (every path collides; the least bad is drawn). */
+  readonly status: "valid" | "compromised" | "unresolved";
+  readonly issues: readonly { readonly kind: "crosses_leader" | "crosses_text" | "crosses_dimension" | "too_close" | "misleading_crossing"; readonly with: string | null; readonly at: { readonly x: number; readonly y: number } }[];
+  readonly lineworkCrossings: number; readonly candidates: number;
+  /** none (a fixed tip), or the state of what it follows: ok, orphaned, unresolved_in_view, invalid. */
+  readonly target: "none" | "ok" | "orphaned" | "unresolved_in_view" | "invalid";
+}
+/** A note's position as drafting.composeNotes counts it (paper mm). */
+export interface NotePlacementState { readonly prohibited: number; readonly unresolvedRoutes: number; readonly tooClose: number; readonly compromisedRoutes: number; readonly lineworkUnderText: number }
+/** One note in a drafting.composeNotes proposal. */
+export interface NoteComposition {
+  readonly itemId: string;
+  /** kept (already clear), moved, compromise (clear but tight), unresolved (still collides; reason says with what), fixed (placed by hand, no leader, locked or not selected), unsupported (not drawn in this view). */
+  readonly outcome: "kept" | "moved" | "compromise" | "unresolved" | "fixed" | "unsupported";
+  readonly reason?: string;
+  /** The note's point now and as proposed (view model coordinates, mm). */
+  readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number };
+  readonly movePaperMm: { readonly x: number; readonly y: number };
+  readonly before?: NotePlacementState; readonly after?: NotePlacementState;
+  /** What the drawing shows with the proposal applied: route statuses and definite conflicts in words. */
+  readonly drawn?: { readonly routes: readonly ("valid" | "compromised" | "unresolved")[]; readonly definiteConflicts: readonly string[] };
+}
+/** drafting.composeNotes: a proposal; nothing is changed until drafting.applyComposition. */
+export interface ViewComposition {
+  readonly viewId: string; readonly revision: number;
+  readonly status: "composed" | "compromised" | "unresolved" | "nothing_to_compose";
+  readonly notes: readonly NoteComposition[];
+  /** What applying writes: one move_text_note per entry. */
+  readonly moves: readonly { readonly itemId: string; readonly at: { readonly x: number; readonly y: number } }[];
+  /** Tags, dimensions, symbols: never moved, counted as obstacles. */
+  readonly unsupported: readonly { readonly itemId: string; readonly shape: string }[];
+  readonly before: { readonly routes: { readonly valid: number; readonly compromised: number; readonly unresolved: number }; readonly definiteConflicts: number };
+  readonly after: { readonly routes: { readonly valid: number; readonly compromised: number; readonly unresolved: number }; readonly definiteConflicts: number };
+  readonly candidatesTried: number;
+  readonly options: { readonly lock?: readonly string[]; readonly only?: readonly string[]; readonly maxMoveMm?: number };
+}
+export type AnnotationConflictType = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension" | "leader_geometry" | "annotation_symbol" | "annotation_region" | "dimension_dimension";
+/** definite: a graphical conflict. potential: may hurt legibility. uncertain: the scene cannot say. permitted / intentional: returned only with includePermitted. */
+export type ConflictClassification = "definite" | "potential" | "uncertain" | "permitted" | "intentional";
+export type ClearanceClass = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension" | "annotation_symbol" | "dimension_dimension";
+/** Minimum separations in paper millimetres, so a rule means the same at every drawing scale. */
+export interface AnnotationClearanceRules { readonly defaultMm?: number; readonly rules?: Readonly<Partial<Record<ClearanceClass, number>>> }
+export type AnnotationPartRole = "leader" | "arrowhead" | "note_text" | "dimension_line" | "dimension_text" | "free_text" | "linework" | "hatch" | "symbol" | "tag" | "fill";
+export interface AnnotationConflictPart { readonly itemId: string | null; readonly role: AnnotationPartRole; readonly text?: string; readonly attribution: "item" | "matched" | "inferred" | "ambiguous" | "none"; readonly candidates?: readonly string[]; readonly pen?: string }
+export interface AnnotationConflict {
+  readonly id: string; readonly type: AnnotationConflictType; readonly kind: string; readonly viewId: string; readonly sheetId?: string;
+  readonly a: AnnotationConflictPart; readonly b: AnnotationConflictPart; readonly itemIds: readonly string[];
+  readonly location: { readonly kind: "point" | "segment" | "polygon"; readonly paperMm: readonly { readonly x: number; readonly y: number }[]; readonly modelMm?: readonly { readonly x: number; readonly y: number }[] };
+  readonly areaMm2?: number; readonly lengthMm?: number; readonly count: number;
+  readonly severity: "error" | "warning" | "info"; readonly exactness: "exact" | "approximate"; readonly basis?: string; readonly masked?: boolean;
+  readonly classification: ConflictClassification; readonly clearanceMm?: number; readonly rule?: { readonly name: string; readonly minMm: number };
+}
+export interface AnnotationConflictOptions {
+  readonly includeHatch?: boolean; readonly textClearanceMm?: number; readonly endToleranceMm?: number; readonly minOverlapAreaMm2?: number;
+  readonly minSeverity?: "error" | "warning" | "info"; readonly includeInventory?: boolean; readonly sheetId?: string;
+  /** Add leader/geometry, annotation/symbol and tag, annotation/fill and dimension/dimension, with measured text bounds. */
+  readonly extended?: boolean; readonly clearance?: AnnotationClearanceRules; readonly includePermitted?: boolean;
+}
+export interface AnnotationConflictReport {
+  readonly viewId: string; readonly sheetId?: string; readonly scale: number; readonly turned: boolean; readonly clean: boolean;
+  readonly coverage: "standard" | "extended"; readonly clearanceRules?: Readonly<Partial<Record<ClearanceClass, number>>>;
+  readonly counts: { readonly leader_leader: number; readonly leader_text: number; readonly text_text: number; readonly text_linework: number; readonly annotation_dimension: number; readonly leader_geometry: number; readonly annotation_symbol: number; readonly annotation_region: number; readonly dimension_dimension: number; readonly total: number; readonly error: number; readonly warning: number; readonly info: number };
+  readonly conflicts: readonly AnnotationConflict[];
+  readonly analyzed: { readonly notes: number; readonly leaderSegments: number; readonly dimensions: number; readonly textBoxes: number; readonly lineworkSegments: number; readonly attributedLinework: number; readonly ambiguousLinework: number; readonly tagBoxes: number; readonly fills: number; readonly leaderTips: number };
+  readonly excluded: { readonly ownNoteLeaders: number; readonly sharedLeaderEnds: number; readonly jointsAndArrowheads: number; readonly lineworkUnderMask: number; readonly hatchUnderText: number; readonly leaderTerminations: number; readonly leaderThroughHatch: number; readonly textOverReadableFill: number; readonly leaderInFill: number };
+  readonly unsupported: readonly { readonly class: string; readonly reason: string }[];
+  readonly inventory?: readonly { readonly itemId: string | null; readonly role: AnnotationPartRole; readonly text?: string; readonly paperMm: readonly { readonly x: number; readonly y: number }[]; readonly masked?: boolean }[];
 }
 export type MarkupTool = "marker" | "highlighter";
 export type MarkupStatus = "open" | "addressed" | "resolved";

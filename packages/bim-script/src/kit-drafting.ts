@@ -1,3 +1,4 @@
+import { distribute, drawPath, elevationMarker, groupsOf, regionBelow, type DraftDistributeSpec, type DraftElevationMarkerSpec, type DraftGroupInfo, type DraftPathSpec, type DraftPlaced, type DraftRegionBelowSpec } from "./kit-drafting-paths";
 import {
   isReadonlyArray,
   DEFAULT_NOTE_SIZE_MM,
@@ -10,6 +11,14 @@ import {
   REGION_TONES,
   arcStartEndRadius,
   chainLines,
+  analyzeAnnotationConflicts,
+  canonicalJson,
+  composeViewAnnotations,
+  leaderRoutes,
+  leadersOf,
+  type ViewComposition,
+  resolveReference,
+  type LeaderRouteInView,
   checkDetailView,
   componentFormOf,
   componentOptionProblems,
@@ -26,6 +35,8 @@ import {
   polygonLines,
   rectangleLines,
   tangentEndArc,
+  type AnnotationConflictOptions,
+  type AnnotationConflictReport,
   type Command,
   type ComponentOptionDef,
   type ComponentOptionValue,
@@ -97,6 +108,31 @@ export interface DraftStyleSpec {
   readonly tone?: RegionTone;
   readonly category?: DraftingCategory;
   readonly group?: string;
+  /**
+   * A graphic style (`drafting.graphicStyle`) this item draws with. Its own `weight`, `pattern`, `tone` and fill
+   * still win. Lines, rectangles, circles, arcs, polylines, splines and regions take a style.
+   */
+  readonly style?: string;
+}
+
+/** A reusable appearance for detail items. Every field is optional; one you leave out is not styled. */
+export interface DraftGraphicStyleSpec {
+  readonly name: string;
+  /** `opaque` white, `transparent` (outline only), `hatch` (white under `hatch`), or `solid` (`grey`). Regions only. */
+  readonly fill?: "opaque" | "transparent" | "hatch" | "solid";
+  /** A CAD hatch pattern, with `fill: "hatch"`. */
+  readonly hatch?: HatchPattern;
+  /** Hatch line spacing on paper. */
+  readonly spacing?: Measure;
+  /** Shade for `fill: "solid"`, 0 black to 1 white. */
+  readonly grey?: number;
+  readonly tone?: RegionTone;
+  /** Pen of a region's outline (the cut). */
+  readonly cutPen?: LineWeight2D;
+  /** Pen of lines, rectangles, circles, arcs, polylines and splines (projection). */
+  readonly projectionPen?: LineWeight2D;
+  readonly linePattern?: LinePattern;
+  readonly id?: string;
 }
 
 export interface DetailViewSpec {
@@ -357,17 +393,41 @@ export interface DraftBreakLineSpec extends DraftStyleSpec {
   readonly id?: string;
 }
 
+/**
+ * A leader's target on a plan, section, elevation or detail: an element or a drawn item the arrow follows, at one of
+ * its named points (`start`, `end`, `mid`, `center`, `insertion`, `edge_left`, `edge_right`, and for a footing or
+ * column the middle of a box side `edge_minx`, `edge_maxx`, `edge_miny`, `edge_maxy`). Made by `drafting.follow`.
+ */
+export interface DraftFollow {
+  readonly follows: string;
+  readonly anchor?: string;
+  /** For a drawn item with several points: which one. */
+  readonly index?: number;
+}
+
 export interface DraftLeaderSpec {
   /**
    * Where the arrow points, in the owner's coordinates. On a locked saved 3D view it can instead be a
    * place in the model, which the arrow then follows: a model point `{ x, y, z }`, or a point on an
-   * element `{ element, at?: "center" | "top" | "bottom" | { x, y, z } }`.
+   * element `{ element, at?: "center" | "top" | "bottom" | { x, y, z } }`. On a plan, section, elevation or detail it can
+   * be `drafting.follow(target, anchor)`: the arrow then follows that element or item, and is only drawn where it last
+   * pointed if the target is gone.
    */
-  readonly to: DraftPoint | Model3dTarget;
+  readonly to: DraftPoint | Model3dTarget | DraftFollow;
   /** `"auto"` (default) computes a crisp horizontal landing shoulder off the note box; pass a point for an explicit elbow or `null` for a straight leader. */
   readonly elbow?: "auto" | DraftPoint | null;
   /** Arrowhead terminator (`"filled_arrow"` default when CAD standards are active, `"arrow"` otherwise). */
   readonly arrow?: NoteLeaderArrow;
+  /**
+   * `"auto"`: the path is chosen when the view is drawn (straight, or with one or two bends, around the view's other
+   * notes, leaders and dimensions), and chosen again whenever something moves. The tip is still `to`. Leave `elbow` out.
+   * On a plan, section, elevation or detail only. Check the result with `drafting.leaderRoutes`.
+   */
+  readonly route?: "auto";
+}
+
+function isDraftFollow(target: unknown): target is DraftFollow {
+  return typeof target === "object" && target !== null && "follows" in target && typeof target.follows === "string";
 }
 
 export interface DraftNoteSpec {
@@ -495,7 +555,7 @@ export interface DraftDimensionSpec {
 
 export type DraftModifyOp =
   | { readonly op: "move"; readonly dx: Measure; readonly dy: Measure; readonly disjoin?: boolean }
-  | { readonly op: "copy"; readonly dx: Measure; readonly dy: Measure }
+  | { readonly op: "copy"; readonly dx: Measure; readonly dy: Measure; /** A dimension or note that follows something not copied with it refuses the copy; true copies it as fixed positions instead. */ readonly detachReferences?: boolean }
   | { readonly op: "rotate"; readonly center: DraftPoint; readonly angleDeg: number; readonly copy?: boolean }
   | { readonly op: "scale"; readonly center: DraftPoint; readonly factor: number }
   | { readonly op: "mirror"; readonly axisFrom: DraftPoint; readonly axisTo: DraftPoint; readonly copy?: boolean }
@@ -585,6 +645,16 @@ function resolveOwner(ctx: ScriptContext, model: ModelState, ref: string, caller
   return owner.kind === "view" ? ownerView(owner, caller) : { id: owner.id, scale: 1, isSheet: true };
 }
 
+// A report on part of a drawing reads as a clean or empty one, so these helpers refuse a partial read.
+// A detail created in this run owns only the items the script just drew. Plans and sections
+// can project existing model geometry even when their view record is new.
+function requireWholeDrawing(ctx: ScriptContext, view: ViewElement, helper: string): void {
+  const slice = sliceOf(ctx);
+  if (slice && view.viewType === "detail" && !Object.hasOwn(slice.elements, view.id)) return;
+  if (slice?.areaOnly) throw new ScriptReadError(`${helper} needs the whole drawing. Run again without a level or zone.`);
+  if (!slice?.complete) throw new ScriptReadError(`${helper} needs the whole drawing. Set reads: { all: true } and run again.`);
+}
+
 function ownerOf(ctx: ScriptContext, ref: string, caller: string): OwnerInfo {
   return onWorking(ctx, caller, (m) => resolveOwner(ctx, m, ref, caller));
 }
@@ -593,6 +663,7 @@ function styleProps(spec: DraftStyleSpec): {
   readonly lineStyle?: LineStyle;
   readonly category?: DraftingCategory;
   readonly detailGroup?: string;
+  readonly styleRef?: string;
 } {
   const named: LineStyle = spec.lineStyle ? lineStyleFor(spec.lineStyle) : {};
   const lineStyle: LineStyle = {
@@ -605,6 +676,7 @@ function styleProps(spec: DraftStyleSpec): {
     ...(Object.keys(lineStyle).length > 0 ? { lineStyle } : {}),
     ...(spec.category ? { category: spec.category } : {}),
     ...(spec.group ? { detailGroup: spec.group } : {}),
+    ...(spec.style ? { styleRef: spec.style } : {}),
   };
 }
 
@@ -662,7 +734,7 @@ function convertModifyOp(op: DraftModifyOp): ModifyOp {
     case "move":
       return { op: "move", delta: { x: mm(op.dx, "move.dx"), y: mm(op.dy, "move.dy") }, ...(op.disjoin ? { disjoin: true } : {}) };
     case "copy":
-      return { op: "copy", delta: { x: mm(op.dx, "copy.dx"), y: mm(op.dy, "copy.dy") } };
+      return { op: "copy", delta: { x: mm(op.dx, "copy.dx"), y: mm(op.dy, "copy.dy") }, ...(op.detachReferences ? { detachReferences: true } : {}) };
     case "rotate":
       return { op: "rotate", center: ptMm(op.center, "rotate.center"), angleDeg: op.angleDeg, ...(op.copy ? { copy: true } : {}) };
     case "scale":
@@ -725,6 +797,29 @@ function convertModifyOp(op: DraftModifyOp): ModifyOp {
 }
 
 export const drafting = {
+  /**
+   * Stores a graphic style (an organization entry) that detail items and structural section sets can name, and
+   * returns its id. A style never changes once stored: for a different look, store another. Pass the id as `style`
+   * on `drafting.region`, `line`, `rect`, `polyline`, `spline`, `circle` or `arc`.
+   */
+  graphicStyle(ctx: ScriptContext, spec: DraftGraphicStyleSpec): string {
+    const styleId = spec.id ?? ctx.id("gs");
+    ctx.edit({
+      type: "create_graphic_style",
+      styleId,
+      name: spec.name,
+      ...(spec.fill ? { fill: spec.fill } : {}),
+      ...(spec.hatch ? { hatch: spec.hatch } : {}),
+      ...(spec.spacing ? { hatchSpacingMm: mm(spec.spacing, "graphicStyle.spacing") } : {}),
+      ...(spec.grey !== undefined ? { grey: spec.grey } : {}),
+      ...(spec.tone ? { tone: spec.tone } : {}),
+      ...(spec.cutPen ? { cutPen: spec.cutPen } : {}),
+      ...(spec.projectionPen ? { projectionPen: spec.projectionPen } : {}),
+      ...(spec.linePattern ? { linePattern: spec.linePattern } : {}),
+    });
+    return styleId;
+  },
+
   /** Creates a 2D drafting detail view (default scale 16 = 3/4" = 1'-0"). */
   view(ctx: ScriptContext, spec: DetailViewSpec): string {
     const viewId = spec.id ?? ctx.id("detail");
@@ -948,14 +1043,22 @@ export const drafting = {
       ownerId: owner.id,
       shape: "region",
       points: pts,
-      fill: {
-        pattern: spec.masking ? "solid" : (spec.hatch ?? "diagonal"),
-        ...(spec.masking ? { masking: true } : {}),
-        ...(spec.tone ? { tone: spec.tone } : {}),
-        ...(spec.grey !== undefined ? { grey: spec.grey } : {}),
-        ...(spec.boundary !== undefined ? { boundary: spec.boundary } : {}),
-        ...(spacingMm !== undefined ? { spacingMm } : {}),
-      },
+      // A styled region that states no fill of its own takes the style's: writing the default diagonal hatch here
+      // would be the item's own choice, and the item's own choice wins over the style.
+      ...(spec.style && !spec.masking && !spec.hatch && !spec.tone && spec.grey === undefined && spec.boundary === undefined && spacingMm === undefined
+        ? {}
+        : {
+            fill: {
+              pattern: spec.masking ? "solid" : (spec.hatch ?? "diagonal"),
+              // A styled region that sets only its boundary, tone or spacing still takes the style's fill and pattern.
+              ...(spec.style && !spec.masking && !spec.hatch ? { fromStyle: true as const } : {}),
+              ...(spec.masking ? { masking: true } : {}),
+              ...(spec.tone ? { tone: spec.tone } : {}),
+              ...(spec.grey !== undefined ? { grey: spec.grey } : {}),
+              ...(spec.boundary !== undefined ? { boundary: spec.boundary } : {}),
+              ...(spacingMm !== undefined ? { spacingMm } : {}),
+            },
+          }),
       ...styleProps({ ...spec, tone: undefined }),
     });
     return itemId;
@@ -1217,12 +1320,21 @@ export const drafting = {
     const in3d = owner.view?.viewType === "three_d" ? owner.view : null;
     const leaders = spec.leaders?.map((l, i) => {
       // On a 3D view a leader can follow a place in the model; its picture point is only where it draws now.
-      const tied = isModel3dTarget(l.to) ? l.to : null;
+      const follow = isDraftFollow(l.to) ? l.to : null;
+      if (follow && in3d) throw new ScriptRunError(`drafting.note: leaders[${i}].to uses drafting.follow, which a plan, section, elevation or detail takes. On a 3D view, name a place in the model ({ x, y, z } or { element }).`);
+      if (follow && !owner.view) throw new ScriptRunError(`drafting.note: leaders[${i}].to uses drafting.follow, which a view takes, not a sheet. Give a point on the sheet ({ x, y }).`);
+      const ref = follow ? { elementId: follow.follows, anchor: follow.anchor ?? "mid", ...(follow.index !== undefined ? { index: follow.index } : {}) } : null;
+      const resolved = ref ? onWorking(ctx, "drafting.note", (m) => resolveReference(m, owner.view ?? null, ref)) : null;
+      if (ref && resolved && resolved.state !== "ok") throw new ScriptRunError(`drafting.note: leaders[${i}] can't follow ${ref.elementId} (${ref.anchor}): ${resolved.state === "orphaned" ? "it doesn't exist (or was deleted)." : resolved.reason}`);
+      const tied = !follow && isModel3dTarget(l.to) ? l.to : null;
       if (tied && !in3d) throw new ScriptRunError(`drafting.note: leaders[${i}].to names a place in the model ({ x, y, z } or { element }), which only a note on a locked saved 3D view can follow. Here give a point on the drawing ({ x, y }).`);
       const followed = tied && in3d ? onWorking(ctx, "drafting.note", (m) => resolveModel3dTarget(m, in3d, tied, `note.leaders[${i}].to`)) : null;
-      const to = followed ? followed.at : ptMm(l.to as DraftPoint, `note.leaders[${i}].to`);
+      const to = resolved?.state === "ok" ? resolved.at : followed ? followed.at : ptMm(l.to as DraftPoint, `note.leaders[${i}].to`);
+      if (l.route !== undefined && l.route !== "auto") throw new ScriptRunError(`drafting.note: leaders[${i}].route takes "auto" or nothing.`);
+      if (l.route && (in3d || !owner.view)) throw new ScriptRunError(`drafting.note: leaders[${i}].route "auto" works on a plan, section, elevation or detail, not ${in3d ? "a 3D view" : "a sheet"}. Place the leader by hand there.`);
+      if (l.route && l.elbow !== undefined) throw new ScriptRunError(`drafting.note: leaders[${i}] has route "auto", which chooses the path; leave out elbow.`);
       const elbow =
-        l.elbow === null
+        l.route === "auto" || l.elbow === null
           ? undefined
           : l.elbow === undefined || l.elbow === "auto"
             ? autoElbow(at, widthMm, firstMidPaperMm, owner.scale, to)
@@ -1232,6 +1344,8 @@ export const drafting = {
         ...(elbow ? { elbow } : {}),
         arrow: l.arrow ?? defaultArrow,
         ...(followed ? { anchor: followed.anchor } : {}),
+        ...(ref ? { ref } : {}),
+        ...(l.route ? { route: l.route } : {}),
       };
     });
     const itemId = spec.id ?? ctx.id("note");
@@ -1468,6 +1582,31 @@ export const drafting = {
   },
 
   /** Assigns drafted items to a detail group so they select, move, and copy together. */
+  /** A path as native lines and arcs: through `points`, bent at a stated `bendRadius`, optionally turned at its ends, drawn at a `width`, closed, repeated. Trade-neutral; no radius, width or turn is assumed. Returns `{ group, items }`. */
+  path(ctx: ScriptContext, spec: DraftPathSpec): DraftPlaced {
+    return drawPath(drafting, ctx, spec);
+  },
+
+  /** Round dots along a path by `count` or `spacing`, as filled regions that take the style's fill. */
+  distribute(ctx: ScriptContext, spec: DraftDistributeSpec): DraftPlaced {
+    return distribute(drafting, ctx, spec);
+  },
+
+  /** A region from a line down `depth` below its lowest point: the earth under a grade, the fill under a slab. */
+  regionBelow(ctx: ScriptContext, spec: DraftRegionBelowSpec): DraftPlaced {
+    return regionBelow(drafting, ctx, spec);
+  },
+
+  /** An elevation marker: a glyph, an optional reference line and a note with the elevation (stated, or a named model level's). */
+  elevationMarker(ctx: ScriptContext, spec: DraftElevationMarkerSpec): DraftPlaced {
+    return elevationMarker(drafting, ctx, spec);
+  },
+
+  /** The detail groups in a view: item count, shapes and extent of each. Reads only. */
+  groups(ctx: ScriptContext, view: string): readonly DraftGroupInfo[] {
+    return groupsOf(ctx, view);
+  },
+
   group(ctx: ScriptContext, spec: DraftGroupSpec): void {
     const owner = ownerOf(ctx, spec.view, "drafting.group");
     const name = spec.group.trim();
@@ -1523,18 +1662,143 @@ export const drafting = {
   check(
     ctx: ScriptContext,
     viewRef: string,
-  ): DetailCheckReport & { readonly ok: boolean; readonly dimCount: number; readonly issues: readonly string[] } {
+    options?: { readonly annotations?: boolean | AnnotationConflictOptions },
+  ): DetailCheckReport & { readonly ok: boolean; readonly dimCount: number; readonly issues: readonly string[]; readonly annotationConflicts?: AnnotationConflictReport } {
     return onWorking(ctx, "drafting.check", (m) => {
       const owner = resolveOwner(ctx, m, viewRef, "drafting.check");
       if (!owner.view) throw new ScriptRunError("drafting.check operates on a view, not a sheet.");
       const report = checkDetailView(m, owner.id);
+      const requested = options?.annotations;
+      if (requested) requireWholeDrawing(ctx, owner.view, "drafting.check with annotations");
+      const annotationConflicts = requested ? analyzeAnnotationConflicts(m, owner.id, requested === true ? {} : requested) : undefined;
       const issues: string[] = [
         ...report.textOverlaps.map((o) => `Text overlap (${o.overlapAreaMm2} mm²): "${o.aText}" (${o.aId}) ↔ "${o.bText}" (${o.bId})`),
         ...report.lineCrossings.map((c) => `Unmasked text crosses ${c.crossingCount} line(s): "${c.text}" (${c.itemId})`),
         ...report.clippedItems.map((id) => `Item clipped outside crop box: ${id}`),
         ...report.orphanedDimensions.map((id) => `Dimension has orphaned element ref: ${id}`),
+        ...(report.unresolvedNoteLeaders ?? []).map((id) => `Note leader follows something that is gone or that this view can't place: ${id} (the sheet can't be printed or issued until it is repaired, detached or deleted)`),
+        ...(report.unresolvedLeaderRoutes ?? []).map((id) => `Routed leader can't get past other text, leaders or dimensions: ${id} (move the note or what is in the way; drafting.leaderRoutes says what it crosses)`),
       ];
-      return { ...report, ok: report.clean, dimCount: report.dimensionCount, issues };
+      return { ...report, ok: report.clean, dimCount: report.dimensionCount, issues, ...(annotationConflicts ? { annotationConflicts } : {}) };
+    });
+  },
+
+  /** A target for a note leader to follow on a plan, section, elevation or detail: `drafting.follow("wall-3", "mid")`, `drafting.follow(lineId, "end")`. */
+  follow(_ctx: ScriptContext, target: string, anchor?: string, index?: number): DraftFollow {
+    return { follows: target, ...(anchor ? { anchor } : {}), ...(index !== undefined ? { index } : {}) };
+  },
+
+  /**
+   * Read-only: whether a reference resolves in a view, and if not why. `ok` carries where (view coordinates, mm);
+   * `orphaned` means the target was deleted; `unresolved_in_view` that the view can't place it; `invalid` that the reference means nothing.
+   */
+  anchorState(ctx: ScriptContext, viewRef: string, target: string, anchor = "mid", index?: number): ReturnType<typeof resolveReference> {
+    return onWorking(ctx, "drafting.anchorState", (m) => {
+      const owner = resolveOwner(ctx, m, viewRef, "drafting.anchorState");
+      if (!owner.view) throw new ScriptRunError("drafting.anchorState operates on a view, not a sheet.");
+      return resolveReference(m, owner.view, { elementId: target, anchor, ...(index !== undefined ? { index } : {}) });
+    });
+  },
+
+  /**
+   * Lets dimensions and notes go of what they follow, on purpose. Each keeps where it points now, or where it last
+   * pointed when its target is gone. This is how a note leader or dimension that `drafting.check` reports is repaired
+   * without a target, and how a copy that must not follow the original is made fixed.
+   */
+  detachReferences(ctx: ScriptContext, spec: { readonly view: string; readonly items: readonly string[] }): void {
+    ownerOf(ctx, spec.view, "drafting.detachReferences");
+    ctx.edit({ type: "detach_drawing_item_references", itemIds: [...spec.items] });
+  },
+
+  /**
+   * Turns automatic routing on or off for a note's leaders (all of them, or the ones at `leaders` positions). On: each
+   * path is chosen when the view is drawn. Off: the leader goes back to a placed one, drawn straight from its note to its
+   * tip (or through `elbow` if you give one). The tip, and what the leader follows, are kept either way.
+   */
+  leaderRouting(ctx: ScriptContext, spec: { readonly view: string; readonly note: string; readonly route: "auto" | "manual"; readonly leaders?: readonly number[]; readonly elbow?: DraftPoint }): void {
+    const leaders = onWorking(ctx, "drafting.leaderRouting", (m) => {
+      const owner = resolveOwner(ctx, m, spec.view, "drafting.leaderRouting");
+      if (!owner.view || owner.view.viewType === "three_d") throw new ScriptRunError("drafting.leaderRouting works on a plan, section, elevation or detail.");
+      const el = m.elements[spec.note];
+      if (el?.kind !== "drawing_item" || el.deleted || !el.note || el.ownerId !== owner.id) throw new ScriptRunError(`drafting.leaderRouting: ${spec.note} is not a note in ${spec.view}.`);
+      return leadersOf(el.note);
+    });
+    if (spec.route !== "auto" && spec.route !== "manual") throw new ScriptRunError('drafting.leaderRouting: route takes "auto" or "manual".');
+    if (spec.route === "auto" && spec.elbow) throw new ScriptRunError('drafting.leaderRouting: route "auto" chooses the path; leave out elbow.');
+    const picked = new Set(spec.leaders ?? leaders.map((_, i) => i));
+    for (const i of picked) if (!Number.isInteger(i) || i < 0 || i >= leaders.length) throw new ScriptRunError(`drafting.leaderRouting: the note has ${leaders.length} leader(s); there is no leaders[${i}].`);
+    const next = leaders.map((l, i) => {
+      if (!picked.has(i)) return l;
+      const { route: _route, elbow: _elbow, ...rest } = l;
+      if (spec.route === "auto") return { ...rest, route: "auto" as const };
+      return { ...rest, ...(spec.elbow ? { elbow: ptMm(spec.elbow, "leaderRouting.elbow") } : {}) };
+    });
+    ctx.edit({ type: "move_text_note", itemId: spec.note, leaders: next });
+  },
+
+  /**
+   * Read-only: every automatically routed leader in a view, as it draws now. Each has its `path` (paper mm), `bends`,
+   * `lengthMm`, `status` (`valid`; `compromised`: clear of collisions but closer than 1 mm to something, or crossing
+   * linework next to its tip; `unresolved`: every path crosses text, another leader or a dimension, and the least bad one
+   * is drawn), the `issues` behind that status, and `target` (the 5B-2 state of what it follows, or `none`). Needs the
+   * whole drawing (`reads: { all: true }`) unless the script creates the detail in this run.
+   */
+  leaderRoutes(ctx: ScriptContext, viewRef: string): readonly LeaderRouteInView[] {
+    return onWorking(ctx, "drafting.leaderRoutes", (m) => {
+      const owner = resolveOwner(ctx, m, viewRef, "drafting.leaderRoutes");
+      if (!owner.view) throw new ScriptRunError("drafting.leaderRoutes operates on a view, not a sheet.");
+      requireWholeDrawing(ctx, owner.view, "drafting.leaderRoutes");
+      return leaderRoutes(m, owner.id);
+    });
+  },
+
+  /**
+   * Read-only: a proposal for where a view's notes should sit so their words and routed leaders stay clear of each
+   * other and of the view's other annotation. Changes nothing; pass the result to `drafting.applyComposition` to make
+   * the moves. Only notes whose leaders all route automatically (`route: "auto"`) may move, never a note whose leader
+   * was placed by hand, a note with no leader, one in `lock`, or one left out of `only`; tags, dimensions and symbols
+   * never move. A note clear at the start stays where it is and stays clear; nothing else that stays put gains a definite conflict. Each note's tips and what it follows stay as they are. `status`: `composed`, `compromised` (clear but
+   * tight), `unresolved` (something still collides: each such note says what) or `nothing_to_compose`. `before` and
+   * `after` count the view's routes and definite annotation conflicts as the drawing shows them.
+   */
+  composeNotes(ctx: ScriptContext, spec: { readonly view: string; readonly lock?: readonly string[]; readonly only?: readonly string[]; readonly maxMoveMm?: number }): ViewComposition {
+    return onWorking(ctx, "drafting.composeNotes", (m) => {
+      const owner = resolveOwner(ctx, m, spec.view, "drafting.composeNotes");
+      if (!owner.view || owner.view.viewType === "three_d") throw new ScriptRunError("drafting.composeNotes works on a plan, section, elevation or detail.");
+      if (spec.maxMoveMm !== undefined && !(spec.maxMoveMm > 0)) throw new ScriptRunError("drafting.composeNotes: maxMoveMm must be more than 0.");
+      requireWholeDrawing(ctx, owner.view, "drafting.composeNotes");
+      return composeViewAnnotations(m, owner.id, { ...(spec.lock ? { lock: spec.lock } : {}), ...(spec.only ? { only: spec.only } : {}), ...(spec.maxMoveMm !== undefined ? { maxMoveMm: spec.maxMoveMm } : {}) });
+    });
+  },
+
+  /**
+   * Makes the moves a `drafting.composeNotes` proposal lists, as ordinary note moves (each one undoes on its own). The
+   * view is composed again first; if that no longer gives the same moves (something changed since the preview), nothing
+   * is moved and the call says so. Returns how many notes moved.
+   */
+  applyComposition(ctx: ScriptContext, proposal: ViewComposition): number {
+    const again = onWorking(ctx, "drafting.applyComposition", (m) => {
+      const view = m.elements[proposal.viewId];
+      if (view?.kind !== "view" || view.deleted) throw new ScriptRunError(`drafting.applyComposition: view ${proposal.viewId} is gone.`);
+      requireWholeDrawing(ctx, view, "drafting.applyComposition");
+      return composeViewAnnotations(m, proposal.viewId, proposal.options);
+    });
+    if (canonicalJson(again.moves) !== canonicalJson(proposal.moves)) throw new ScriptRunError("drafting.applyComposition: the view changed since this proposal was made, so it would move notes differently. Call drafting.composeNotes again and check the new proposal.");
+    for (const mv of proposal.moves) ctx.edit({ type: "move_text_note", itemId: mv.itemId, at: mv.at });
+    return proposal.moves.length;
+  },
+
+  /**
+   * Read-only: where a view's annotations collide (leader against leader, leader against text, text against text,
+   * text against linework, annotation against a dimension). Changes nothing; see `AnnotationConflictReport`. Needs the
+   * whole drawing (`reads: { all: true }`) unless the script creates the detail in this run.
+   */
+  annotationConflicts(ctx: ScriptContext, viewRef: string, options: AnnotationConflictOptions = {}): AnnotationConflictReport {
+    return onWorking(ctx, "drafting.annotationConflicts", (m) => {
+      const owner = resolveOwner(ctx, m, viewRef, "drafting.annotationConflicts");
+      if (!owner.view) throw new ScriptRunError("drafting.annotationConflicts operates on a view, not a sheet.");
+      requireWholeDrawing(ctx, owner.view, "drafting.annotationConflicts");
+      return analyzeAnnotationConflicts(m, owner.id, options);
     });
   },
 };
