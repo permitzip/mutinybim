@@ -798,6 +798,10 @@ export class LintEngine {
       joined: (a, b) => {
         const na = near(a);
         if (na.has(b) || near(b).has(a)) return true;
+        // A part mounted on another part (a reader on a bollard) meets it by design.
+        const ea = elements[a];
+        const eb = elements[b];
+        if ((ea?.kind === "part" && (ea.host?.kind === "part" || ea.host?.kind === "point_component") && ea.host.elementId === b) || (eb?.kind === "part" && (eb.host?.kind === "part" || eb.host?.kind === "point_component") && eb.host.elementId === a)) return true;
         // Both joined to the same run segment or fitting, or across a fitting-to-fitting pair
         // (e.g. an elbow immediately followed by a reducer/transition between two resized legs):
         // they meet by design.

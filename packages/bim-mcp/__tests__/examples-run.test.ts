@@ -1193,6 +1193,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("bollard-reader moves the device with its post", async () => {
+    const { model } = await run("bollard-reader");
+    expect(model.elements["demo-reader"]).toMatchObject({
+      position: { x: -19500, y: 2095 }, offsetMm: 900,
+      host: { kind: "part", elementId: "demo-post", at: { x: 0, y: 95 }, heightMm: 900 },
+    });
+  });
+
+  it("point-component-reader moves the device with its point component", async () => {
+    const { model } = await run("point-component-reader");
+    expect(model.elements["point-reader"]).toMatchObject({
+      position: { x: -19500, y: 4095 }, offsetMm: 1000,
+      host: { kind: "point_component", elementId: "point-post", at: { x: 0, y: 95 }, heightMm: 900 },
+    });
+  });
+
   it("typed-detail-lengths keeps both zeroes in the saved endpoints", async () => {
     const { model } = await run("typed-detail-lengths");
     expect(model.elements["length-150"]).toMatchObject({ shape: "line", points: [{ x: 0, y: 0 }, { x: 150, y: 0 }] });
