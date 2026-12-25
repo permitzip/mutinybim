@@ -224,9 +224,9 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Block dependencies | 2 |
 | Bodies by class | 10 |
 | Calculation sheets | 4 |
-| Calculations | 8 |
+| Calculations | 11 |
 | Catalog record types | 1 |
-| Commands | 3 |
+| Commands | 4 |
 | Derived-zone rules | 1 |
 | Element classes | 21 |
 | Element kinds | 2 |

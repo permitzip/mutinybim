@@ -4752,6 +4752,389 @@ export default defineScript({
 });
 ```
 
+## W-shape beam strength example
+
+Creates or verifies a synthetic W-SYNTH beam, then runs struct.w_beam_strength_model through ctx.calc. The calc resolves the model's assigned struct.section against an explicit property-verified W catalogue row and uses stated LRFD demands, restraints and Cb. All section values and evidence are fabricated; this is an API example, not engineering data or for design.
+
+Run it: `npm run example -- w-beam-strength-example`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/w-beam-strength-example.ts`](../../packages/bim-script/examples/w-beam-strength-example.ts).
+
+```ts
+// A fabricated W row showing the model-linked AISC strength calculation's
+// explicit-catalogue script path. It is not AISC data or for engineering use.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const source = { publication: "Synthetic beam example", release: "example-only", consistentWith: "fabricated section data" };
+const properties = {
+  bf_2tf: 7,
+  h_tw: 44,
+  Zx: 100,
+  Sx: 90,
+  d: 24,
+  tw: 0.5,
+  bf: 14,
+  tf: 1,
+  kdes: 1,
+  ry: 2.5,
+  rts: 3,
+  J: 2,
+  ho: 23,
+} as const;
+const propertyInfo = {
+  bf_2tf: { header: "bf/2tf", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1 },
+  h_tw: { header: "h/tw", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1 },
+  Zx: { header: "Zx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3 },
+  Sx: { header: "Sx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3 },
+  d: { header: "d", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  tw: { header: "tw", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  bf: { header: "bf", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  tf: { header: "tf", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  kdes: { header: "kdes", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  ry: { header: "ry", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  rts: { header: "rts", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  J: { header: "J", unit: "in4", kind: "second_moment_of_area", metricUnit: "mm4", metricScale: 1e3 },
+  ho: { header: "ho", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+} as const;
+const designation = "W-SYNTH";
+function metricValue(key: keyof typeof properties, value: number): string {
+  const property = propertyInfo[key];
+  const customaryToMetric: Record<string, number> = { "1": 1, in: 25.4, in3: 16387.064, in4: 416231.4256 };
+  const factor = customaryToMetric[property.unit];
+  if (factor === undefined) throw new Error(`No synthetic conversion is defined for ${key} (${property.unit}).`);
+  return Number((value * factor / property.metricScale).toPrecision(3)).toString();
+}
+const propertyColumns = Object.entries(properties).flatMap(([key]) => {
+  const property = propertyInfo[key as keyof typeof propertyInfo];
+  if (!property) throw new Error(`Unknown synthetic steel property ${key}`);
+  return [
+    { key: `customary:${key}`, label: `${property.header} (customary)`, unit: property.unit },
+    { key: `metric:${key}`, label: `${property.header} (metric)`, unit: property.metricUnit },
+    { key: `verification:${key}`, label: `${property.header} verification evidence` },
+  ];
+});
+const columns = [
+  { key: "record", label: "Record" },
+  { key: "family", label: "Shape family" },
+  { key: "manual", label: "Manual designation" },
+  { key: "edi", label: "EDI designation" },
+  { key: "metric_manual", label: "Metric designation" },
+  { key: "metric_edi", label: "Metric EDI designation" },
+  { key: "special_note", label: "Special note" },
+  { key: "source_publication", label: "Source publication" },
+  { key: "source_release", label: "Source release" },
+  { key: "source_consistent_with", label: "Consistent with" },
+  { key: "source_release_date", label: "Release date" },
+  { key: "source_notice", label: "Source notice" },
+  { key: "verification_state", label: "Verification model" },
+  { key: "verification_note", label: "Legacy verification note" },
+  ...propertyColumns,
+];
+const metadata: Record<string, string | null> = {
+  record: "catalogue",
+  source_publication: source.publication,
+  source_release: source.release,
+  source_consistent_with: source.consistentWith,
+  source_release_date: null,
+  source_notice: "Fabricated synthetic values; not AISC data.",
+  verification_state: "property-level",
+  verification_note: null,
+};
+const row = columns.map((column) => {
+  if (column.key === "record") return "shape";
+  if (["source_publication", "source_release", "source_consistent_with", "source_release_date", "source_notice", "verification_state", "verification_note"].includes(column.key)) return null;
+  if (column.key === "family") return "W";
+  if (column.key === "manual" || column.key === "edi") return designation;
+  if (column.key === "metric_manual" || column.key === "metric_edi") return `${designation}-METRIC`;
+  if (column.key === "special_note") return "F";
+  if (column.key.startsWith("customary:")) return String(properties[column.key.slice("customary:".length) as keyof typeof properties]);
+  if (column.key.startsWith("metric:")) {
+    const key = column.key.slice("metric:".length) as keyof typeof properties;
+    return metricValue(key, properties[key]);
+  }
+  if (column.key.startsWith("verification:")) {
+    const key = column.key.slice("verification:".length);
+    const property = propertyInfo[key as keyof typeof propertyInfo];
+    if (!property) throw new Error(`Unknown synthetic steel property ${key}`);
+    return JSON.stringify({
+      state: "verified",
+      designation,
+      family: "W",
+      propertyKey: key,
+      unit: property.unit,
+      kind: property.kind,
+      metricUnit: property.metricUnit,
+      metricScale: property.metricScale,
+      sourcePublication: source.publication,
+      sourceRelease: source.release,
+      sourceValue: String(properties[key as keyof typeof properties]),
+      metricValue: metricValue(key as keyof typeof properties, properties[key as keyof typeof properties]),
+      evidence: {
+        method: "independent_calculation",
+        reference: "Synthetic example fixture",
+        location: `${designation} ${key}`,
+        checkedBy: "Example fixture only",
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        note: "Invented success-path data; not engineering evidence or AISC data.",
+      },
+    });
+  }
+  return null;
+});
+const catalogue = {
+  id: "struct.steel_sections.w-beam-example",
+  slot: "struct.steel_sections",
+  name: "Synthetic W-shape strength example",
+  columns,
+  rows: [columns.map((column) => metadata[column.key] ?? null), row],
+  citation: { source: source.publication, section: source.consistentWith, edition: source.release },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam"], calc: ["struct.w_beam_strength_model"] },
+  parameters: {},
+  run(ctx) {
+    const beamId = "EXAMPLE-W-BEAM-STRENGTH";
+    const existing = ctx.model.find(beamId);
+    if (existing) {
+      if (existing.kind !== "beam" || existing.classId !== "struct.beam_steel" || existing.values?.["struct.section"] !== designation) {
+        throw new Error(`${beamId} exists but is not the expected synthetic W-SYNTH beam.`);
+      }
+    } else {
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Synthetic W strength level", elevation: units.ft(0) });
+      building.beam(ctx, {
+        id: beamId,
+        level,
+        from: { x: units.ft(0), y: units.ft(0) },
+        to: { x: units.ft(30), y: units.ft(0) },
+        classId: "struct.beam_steel",
+        values: { "struct.section": designation },
+        mark: "SYN-STRENGTH-1",
+      });
+    }
+    const answer = ctx.calc({
+      calc: "struct.w_beam_strength_model",
+      inputs: {
+        beam_id: beamId,
+        catalogue,
+        design_basis: "LRFD",
+        fy_ksi: 50,
+        e_ksi: 29000,
+        member_length_ft: 30,
+        unbraced_length_ft: 12,
+        c_b: 1,
+        mu_kip_ft: 300,
+        vu_kip: 160,
+        restraints: {
+          support_rotation: "restrained",
+          segment_ends: "both_ends_lateral_or_twist_braced",
+          load_height: "shear_center",
+          bending_axis: "major",
+          support_condition: "simple_span",
+          composite_action: "none",
+          other_actions: "none",
+          section_condition: "intact",
+          web_transverse_stiffeners: "none",
+        },
+      },
+    });
+    if (!answer.ok) throw new Error(answer.reason);
+    const get = (key: string) => answer.run.values.find((value) => value.key === key)?.value ?? null;
+    ctx.report("Synthetic W-beam strength example", {
+      warning: "Invented section properties and evidence; not AISC data, a design, or for engineering use.",
+      beam: beamId,
+      section: designation,
+      designBasis: "LRFD",
+      outcome: get("strength_outcome"),
+      flexuralAvailableKipFt: get("flexural_available"),
+      flexuralUtilization: get("flexural_utilization"),
+      shearAvailableKip: get("shear_available"),
+      shearUtilization: get("shear_utilization"),
+      governingLimitState: get("governing_limit_state"),
+      catalogueSource: source,
+      propertyVerification: "Synthetic fixture only; not licensed engineering review.",
+    });
+    ctx.label("Model-linked AISC 360-22 W-beam strength example; synthetic data only");
+  },
+});
+```
+
+## W-beam sizing proposal
+
+Creates one synthetic 20 ft beam, evaluates an explicit property-verified synthetic catalogue with struct.w_beam_design, and stages the selected section through the Structural add-on command for normal host approval. The command rechecks the selected result against the same explicit inputs. Values and evidence are fabricated and are not engineering data.
+
+Run it: `npm run example -- w-beam-design-workflow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/w-beam-design-workflow.ts`](../../packages/bim-script/examples/w-beam-design-workflow.ts).
+
+```ts
+// A runnable, synthetic beam-sizing proposal using the model-linked calc and
+// the Structural pack's approval-staged section assignment command.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const BEAM_ID = "EXAMPLE-W-BEAM-SIZING";
+const DESIGN_CALC = "struct.w_beam_design";
+const SET_SECTION_COMMAND = "struct.set_w_beam_section";
+
+// W16X26 is a drawable model designation. The calculation inputs and evidence
+// below are synthetic software fixtures. Never use them for engineering design.
+const SOURCE = { publication: "Synthetic W design example", release: "example-only" };
+const PROPERTIES = [
+  { key: "W", unit: "plf", kind: "line_load", metricUnit: "kg/m", metricScale: 1, customary: "26", metric: "38.7" },
+  { key: "Ix", unit: "in4", kind: "second_moment_of_area", metricUnit: "mm4", metricScale: 1e6, customary: "301", metric: "125" },
+  { key: "bf_2tf", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1, customary: "7", metric: "7" },
+  { key: "h_tw", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1, customary: "44", metric: "44" },
+  { key: "Zx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3, customary: "40", metric: "655" },
+  { key: "Sx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3, customary: "38.4", metric: "629" },
+  { key: "d", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "15.7", metric: "399" },
+  { key: "tw", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "0.25", metric: "6.35" },
+  { key: "ry", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "2.5", metric: "63.5" },
+] as const;
+const CATALOGUE = {
+  id: "struct.steel_sections.synthetic-design-example",
+  slot: "struct.steel_sections",
+  name: "Synthetic W design example",
+  columns: [
+    { key: "record", label: "Record" },
+    { key: "family", label: "Shape family" },
+    { key: "manual", label: "Manual designation" },
+    { key: "edi", label: "EDI designation" },
+    { key: "metric_manual", label: "Metric manual designation" },
+    { key: "metric_edi", label: "Metric EDI designation" },
+    { key: "special_note", label: "Special note" },
+    { key: "source_publication", label: "Source publication" },
+    { key: "source_release", label: "Source release" },
+    { key: "source_consistent_with", label: "Consistent with" },
+    { key: "source_release_date", label: "Source release date" },
+    { key: "source_notice", label: "Source notice" },
+    { key: "verification_state", label: "Verification model" },
+    { key: "verification_note", label: "Legacy verification note" },
+    ...PROPERTIES.flatMap((property) => [
+      { key: `customary:${property.key}`, label: `${property.key} (customary)`, unit: property.unit },
+      { key: `metric:${property.key}`, label: `${property.key} (metric)`, unit: property.metricUnit },
+      { key: `verification:${property.key}`, label: `${property.key} property verification evidence` },
+    ]),
+  ],
+  rows: [
+    ["catalogue", null, null, null, null, null, null, SOURCE.publication, SOURCE.release, "fabricated example values", null, "Not AISC data or engineering verification.", "property-level", null, ...PROPERTIES.flatMap(() => [null, null, null])],
+    ["shape", "W", "W16X26", "W16X26", "W16X26-METRIC", "W16X26-METRIC", "F", null, null, null, null, null, null, null,
+      ...PROPERTIES.flatMap((property) => [property.customary, property.metric, JSON.stringify({
+        state: "verified",
+        designation: "W16X26",
+        family: "W",
+        propertyKey: property.key,
+        unit: property.unit,
+        kind: property.kind,
+        metricUnit: property.metricUnit,
+        metricScale: property.metricScale,
+        sourcePublication: SOURCE.publication,
+        sourceRelease: SOURCE.release,
+        sourceValue: property.customary,
+        metricValue: property.metric,
+        evidence: {
+          method: "other",
+          reference: "Synthetic example fixture",
+          location: `W16X26 ${property.key}`,
+          checkedBy: "Example fixture only",
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          note: "Fabricated software fixture; not AISC data or engineering evidence.",
+        },
+      })]),
+    ],
+  ],
+  citation: { source: SOURCE.publication, section: "fabricated example values", edition: SOURCE.release },
+} as const;
+
+const DESIGN_INPUT = {
+  beam_id: BEAM_ID,
+  catalogue: CATALOGUE,
+  candidate_designations: ["W16X26"],
+  design_basis: "LRFD",
+  fy_ksi: 50,
+  e_ksi: 29000,
+  unbraced_length_ft: 8,
+  mu_excluding_self_weight_kip_ft: 80,
+  vu_excluding_self_weight_kip: 20,
+  strength_self_weight_factor: 1.2,
+  restraints: {
+    support_rotation: "restrained",
+    segment_ends: "both_ends_lateral_or_twist_braced",
+    load_height: "shear_center",
+    bending_axis: "major",
+    support_condition: "simple_span",
+    composite_action: "none",
+    other_actions: "none",
+    section_condition: "intact",
+    web_transverse_stiffeners: "none",
+  },
+  service_loads_complete: true,
+  service_dead: { uniform_plf: 100, point_loads: [] },
+  service_live: { uniform_plf: 500, point_loads: [] },
+  service_equipment: { uniform_plf: 0, point_loads: [] },
+  live_limit_denominator: 360,
+  total_limit_denominator: 240,
+} as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam"], calc: ["struct.w_beam_design"] },
+  parameters: {},
+  run(ctx) {
+    const prior = ctx.model.find(BEAM_ID);
+    if (prior) {
+      if (prior.kind !== "beam") throw new Error("The example beam id is already used by a non-beam element.");
+      const section = typeof prior.values?.["struct.section"] === "string" ? prior.values["struct.section"] : null;
+      ctx.report("Synthetic W-beam sizing example", { beam: BEAM_ID, alreadyApplied: section !== null, currentSection: section });
+      ctx.label("W-beam sizing example already exists; inspect it before re-running");
+      return;
+    }
+
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Synthetic W-beam level", elevation: units.ft(0) });
+    building.beam(ctx, {
+      id: BEAM_ID,
+      level,
+      from: { x: units.ft(0), y: units.ft(0) },
+      to: { x: units.ft(20), y: units.ft(0) },
+      classId: "struct.beam_steel",
+      mark: "SYN-B1",
+    });
+
+    const designInput = { ...DESIGN_INPUT, beam_id: BEAM_ID };
+    const preview = ctx.calc({ calc: DESIGN_CALC, inputs: designInput });
+    if (!preview.ok) throw new Error(preview.reason);
+    const result = preview.run.detail as {
+      status: string;
+      selected_designation: string | null;
+      selected_weight_plf: number | null;
+      catalogue: { publication: string; release: string };
+      diagnostics: readonly string[];
+      candidates: readonly { designation: string; status: string; diagnostics: readonly string[] }[];
+    };
+    if (result.status !== "selected" || !result.selected_designation) {
+      throw new Error("The synthetic design did not establish a passing W-section: " + result.candidates.map((candidate) => `${candidate.designation} (${candidate.status}): ${candidate.diagnostics.join(" ")}`).join(" "));
+    }
+
+    ctx.edit({
+      type: SET_SECTION_COMMAND,
+      beam_id: BEAM_ID,
+      designation: result.selected_designation,
+      mode: "initial",
+      run_key: preview.run.runKey,
+      catalogue_publication: result.catalogue.publication,
+      catalogue_release: result.catalogue.release,
+      reason: "Initial calculation-selected synthetic section; inspect the calc report and approve the edit.",
+      design_input: designInput,
+    });
+    ctx.report("Synthetic W-beam sizing proposal", {
+      warning: "The catalogue values and verification evidence are fabricated software fixtures, not AISC data or an engineering design.",
+      beam: BEAM_ID,
+      selectedSection: result.selected_designation,
+      selectedWeightPlf: result.selected_weight_plf,
+      calcRunKey: preview.run.runKey,
+      proposal: "Section assignment is staged in this script output. It changes the model only after the host's normal approval.",
+    });
+    ctx.label("Review the synthetic W-beam sizing proposal");
+  },
+});
+```
+
 ## Beam concrete volume
 
 Draws 18 x 30 in. and 14 x 24 in. cast-in-place beams, an IT42/24 inverted tee drawn as a plain beam that names its section, and a sketched beam with no size, then puts a beam concrete schedule (qto.volume on struct.beam, in cubic yards, with a total and a MEASURED FROM column) in the model and reads it back. The tee is measured by its catalogue section, not its box; the unsized beam's volume is blank, not zero.

@@ -239,6 +239,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("persists the W-beam section through the core preview and approved apply transaction", async () => {
+    // runExample uses the normal check → preview → bim_apply_output path with
+    // the local example runner's explicit approval adapter. This verifies
+    // committed model state, not just command construction; it is not a live
+    // human-approval/UI test.
+    const result = await run("w-beam-design-workflow");
+    const beam = Object.values(result.model.elements).find((element) => element.id === "EXAMPLE-W-BEAM-SIZING");
+    if (beam?.kind !== "beam") throw new Error("The applied example did not retain its W-beam.");
+    // W16X26 is 5.50 in wide and 15.70 in deep. The same approved edit must redraw it.
+    expect(beam).toMatchObject({ sectionName: "W16X26", widthMm: 139.7, depthMm: 398.8 });
+    expect(beam.values).toMatchObject({
+      "struct.section": "W16X26",
+      "struct.w_beam.sizing_state": "calculation_selected",
+      "struct.w_beam.sizing_section": "W16X26",
+    });
+    expect(result.steps).toBeGreaterThan(0);
+    expect(result.model.revision).toBeGreaterThan(0);
+  }, 120_000);
+
   it("pocket-and-casing creates a leafless passage and a pocket door on one wall", async () => {
     const result = await run("pocket-and-casing");
     expect(ofKind(result.model, "wall")).toHaveLength(1);
