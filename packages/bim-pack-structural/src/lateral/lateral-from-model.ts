@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementsOfKind, hostedIds, lengthText, levelOf, planHostHoles, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { resolveStructuralEdition } from "@permitzip/bim-pack/runtime";
-import { frameSupportsOf } from "../frame";
+import { frameSupportsOf, type FrameFooting } from "../frame";
 import { structuralLoadingStandardOfRecord, type StructuralLoadingStandardRead } from "../governing-loading-standard";
 import { gravityTransferOf } from "../gravity-transfer/transfer-from-model";
 import type { WallLeaving } from "../gravity-transfer/transfer-engine";
@@ -285,13 +285,22 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 export function lateralReviewSignatures(
   { settings, diaphragms, lines, segments, chords }: Pick<LateralSystemRead, "settings" | "diaphragms" | "lines" | "segments" | "chords">,
   standard: Pick<StructuralLoadingStandardRead, "status" | "edition" | "sourceReference" | "adoptedAs">,
+  supports?: { readonly byBase: ReadonlyMap<SegmentBase, readonly FrameFooting[]>; readonly pads: ReadonlyMap<string, FrameFooting> },
 ): LateralSystemRead["signatures"] {
+  // A footing can move without losing the reaction. Record only receiving pads, independent of labels and model order.
+  const point = (p: Vec2) => [r1(p.x), r1(p.y)];
+  const pads = supports ? [...supports.pads.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([id, pad]) => {
+    // Match the same receiver order regardless of the order elements were loaded.
+    const angle = ((pad.rotationDeg % 360) + 360) % 360;
+    return [id, point(pad.position), r1(pad.topZMm), angle, pad.outline?.map(point) ?? point(pad.size)];
+  }) : [];
   const geometry = digest(JSON.stringify([
     diaphragms.map((d) => [d.id, d.distribution, d.shape.outline.map((p) => [r1(p.x), r1(p.y)]), d.shape.holes.map((hole) => hole.map((p) => [r1(p.x), r1(p.y)])), r1(d.z)]),
-    lines.map((l) => [l.id, l.dir, l.diaphragmId, r1(l.position), l.standsOn.kind, l.standsOn.kind === "diaphragm" ? l.standsOn.id : null, l.segments.map((s) => [s.id, r1(s.t0), r1(s.t1), r1(s.baseZ), r1(s.topZ), s.counted, s.base.map((b) => [b.on.kind, b.on.kind === "diaphragm" ? b.on.id : null, Math.round(b.share * 1000)])])]),
+    lines.map((l) => [l.id, l.dir, l.diaphragmId, r1(l.position), l.standsOn.kind, l.standsOn.kind === "diaphragm" ? l.standsOn.id : null, l.segments.map((s) => [s.id, r1(s.t0), r1(s.t1), r1(s.baseZ), r1(s.topZ), s.counted, s.base.map((b) => [b.on.kind, b.on.kind === "diaphragm" ? b.on.id : supports?.byBase.get(b)?.map((p) => p.id).sort() ?? null, Math.round(b.share * 1000)])])]),
     // A reversal swaps start and end connections without changing sorted extents.
     segments.map((s) => [s.id, r1(s.a.x), r1(s.a.y), r1(s.b.x), r1(s.b.y)]),
     chords.map((c) => [c.from, c.to.kind, "id" in c.to ? c.to.id : ""]).filter((_, i, a) => a.findIndex((x) => x[0] === _[0] && x[1] === _[1]) === i),
+    ...(pads.length ? [pads] : []),
   ]));
   const forcesSig = digest(JSON.stringify([standard.status, standard.edition, standard.sourceReference, standard.adoptedAs, settings.basis, settings.diaphragms.map((d) => [d.id, d.forces, d.eccentricity ?? null]), settings.options, segments.map((s) => [r1(s.dead.force), Math.round(s.dead.moment / 1000)])]));
   const capSig = digest(JSON.stringify([settings.wallTypes, segments.map((s) => [s.id, s.typeId]), settings.diaphragms.map((d) => d.allowable ?? null)]));
@@ -568,7 +577,11 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
     findings.push(f);
   };
   const toN = (v: { lb: number } | undefined) => (v ? v.lb * LB_N : 0);
-  const foundation = (id: string, caseId: string) => {
+  const byBase = new Map<SegmentBase, readonly FrameFooting[]>();
+  const receiving = new Map<string, FrameFooting>();
+  const foundation = (pad: FrameFooting, caseId: string) => {
+    const id = pad.id;
+    receiving.set(id, pad);
     const k = `${id}|${caseId}`;
     let f = foundationsMap.get(k);
     if (!f) foundationsMap.set(k, (f = { id, caseId, shearX: 0, shearY: 0, asStated: 0, reversed: 0, dead: 0, from: new Set() }));
@@ -619,13 +632,18 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
           for (const b of s.base) {
             if (b.on.kind === "diaphragm") continue;
             const signed = Math.sign(f) * v * b.share;
-            const pads = b.on.kind === "foundation" ? footingAt(b.on.at, s.baseZ) : [];
+            // The bearing is the same for every load case. Keep the actual split for the review.
+            let pads = byBase.get(b);
+            if (!pads) {
+              pads = b.on.kind === "foundation" ? footingAt(b.on.at, s.baseZ) : [];
+              if (pads.length) byBase.set(b, pads);
+            }
             if (!pads.length) {
               unresolved += l.dir === c.dir ? v * b.share : 0;
               if (l.standsOn.kind !== "nothing") once({ code: "base-unsupported", severity: "error", ids: [el.id, s.wallId], message: `Segment ${s.id} has no footing under it: its base shear reaches nothing.`, at: b.on.at, z: s.baseZ });
             }
             for (const pad of pads) {
-              const fr = foundation(pad.id, c.id);
+              const fr = foundation(pad, c.id);
               if (l.dir === "x") fr.shearX += signed / pads.length;
               else fr.shearY += signed / pads.length;
               fr.from.add(s.id);
@@ -685,7 +703,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
               const pads = footingAt(p, z);
               if (pads.length) {
                 for (const pad of pads) {
-                  const fr = foundation(pad.id, c.id);
+                  const fr = foundation(pad, c.id);
                   fr.asStated += vertical.asStated / pads.length;
                   fr.reversed += vertical.reversed / pads.length;
                   fr.dead += vertical.dead / pads.length;
@@ -754,7 +772,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   if (!refused && capacity.some((c) => c.status === "not_stated")) findings.push({ code: "capacity-unstated", severity: "warning", ids: [el.id], message: `${capacity.filter((c) => c.status === "not_stated").length} demands have no stated capacity to compare: they are not checked.` });
 
   // Review.
-  const { geometry, forces: forcesSig, capacities: capSig } = lateralReviewSignatures({ settings, diaphragms, lines, segments, chords }, std);
+  const { geometry, forces: forcesSig, capacities: capSig } = lateralReviewSignatures({ settings, diaphragms, lines, segments, chords }, std, { byBase, pads: receiving });
   const rv = settings.review;
   const changed = rv ? ([["geometry", rv.geometry !== geometry], ["forces", rv.forces !== forcesSig], ["capacities", rv.capacities !== capSig]] as const).filter(([, x]) => x).map(([k]) => k) : [];
   const state = !rv ? "none" : changed.length ? "stale" : "current";

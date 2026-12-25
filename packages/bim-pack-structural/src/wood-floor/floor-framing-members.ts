@@ -482,45 +482,47 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
     const bad = posts.filter((p) => p < 0 || p > len + EPS);
     if (bad.length) findings.push(finding("post-off-girder", "error", `Girder ${id}: post(s) at ${bad.map(say).join(", ")} are past its ${say(len)} length.`, { incomplete: true }));
     const inside = posts.filter((p) => p >= 0 && p <= len + EPS);
+    // Only a post we can actually place may carry the girder or split it into shorter spans.
+    const top = -d - gd;
+    const post = g.post && g.postBaseZ < top - EPS ? g.post : null;
+    if (!g.post && inside.length) findings.push(finding("post-size", "error", `Girder ${id}: state the post size (post_size).`, { incomplete: true }));
+    if (g.post && !post) findings.push(finding("post-base", "error", `Girder ${id}: the posts' base is not below the girder.`, { incomplete: true }));
+    const positions = post ? inside : [];
+    const postD = post?.depthMm ?? 0;
+    // A wall or beam can itself have the id "post". Never infer a seat from its name.
     const endSupport = (v: number) => {
-      if (inside.some((p) => Math.abs(box.v0 + p - v) <= 150)) return "post";
+      if (positions.some((p) => Math.abs(box.v0 + p - v) <= 150)) return { id: "post", end: "seat" as const, bearing: r1(postD) };
       const s = input.supports.find((x) => x.bears && insidePolygon(x.footprint, { x: g.atU, y: v + (v === box.v0 ? 50 : -50) }));
-      return s?.id ?? null;
+      return s ? { id: s.id, end: "unstated" as const, bearing: 0 } : null;
     };
     const startOn = endSupport(box.v0);
     const endOn = endSupport(box.v1);
     if (!startOn || !endOn) findings.push(finding("girder-unsupported", "error", `Girder ${id}: its ${!startOn && !endOn ? "two ends have" : !startOn ? "start has" : "end has"} no post or support under ${!startOn && !endOn ? "them" : "it"}. Add a post there, or list the wall or beam it bears on.`, { incomplete: true }));
-    if (!g.post && inside.length) findings.push(finding("post-size", "error", `Girder ${id}: state the post size (post_size).`, { incomplete: true }));
-    const cuts = inside.filter((p) => p > 150 && p < len - 150).map((p) => box.v0 + p);
-    const postD = g.post?.depthMm ?? 0;
+    const cuts = positions.filter((p) => p > 150 && p < len - 150).map((p) => box.v0 + p);
     const stops = [box.v0, ...cuts, box.v1];
-    const carried = (on: string | null): FloorMemberEnd => (on === null ? "none" : on === "post" && postD > 0 ? "seat" : "unstated");
+    const splice = { id: "post", end: "seat" as const, bearing: r1(postD / 2) };
     for (let ply = 0; ply < g.stock.plies; ply++) {
       const u0 = box.u0 + ply * g.stock.widthMm;
       for (let i = 0; i + 1 < stops.length; i++) {
         const a = stops[i] ?? 0;
         const b = stops[i + 1] ?? 0;
+        const start = i === 0 ? startOn : splice;
+        const end = i + 1 === stops.length - 1 ? endOn : splice;
         members.push({
           key: `${id}-p${ply + 1}-${i + 1}`, role: "girder", size: g.stock.plies > 1 && g.stock.kind === "sawn" ? g.stock.label.replace(/^\d+-/, "") : g.stock.label, ...(g.stock.plies > 1 ? { assembly: g.stock.label, ply: ply + 1 } : {}),
           girderId: id, lengthMm: r1(b - a), u0, u1: u0 + g.stock.widthMm, v0: a, v1: b, z0: -d - gd, z1: -d,
-          bearsOn: [i === 0 ? (startOn ?? "none") : "post", i + 1 === stops.length - 1 ? (endOn ?? "none") : "post"], spanMm: r1(b - a),
-          // On a post its depth, halved where the girder is cut over it; on a wall or beam not stated here (0).
-          bearingMm: [i === 0 ? (startOn === "post" ? r1(postD) : 0) : r1(postD / 2), i + 1 === stops.length - 1 ? (endOn === "post" ? r1(postD) : 0) : r1(postD / 2)],
-          ends: [carried(i === 0 ? startOn : "post"), carried(i + 1 === stops.length - 1 ? endOn : "post")],
+          bearsOn: [start?.id ?? "none", end?.id ?? "none"], spanMm: r1(b - a),
+          bearingMm: [start?.bearing ?? 0, end?.bearing ?? 0],
+          ends: [start?.end ?? "none", end?.end ?? "none"],
         });
       }
     }
-    if (g.post) {
-      const top = -d - gd;
-      if (g.postBaseZ >= top - EPS) findings.push(finding("post-base", "error", `Girder ${id}: the posts' base is not below the girder.`, { incomplete: true }));
-      else {
-        inside.forEach((p, n) => {
-          const v = Math.min(Math.max(box.v0 + p, box.v0 + (g.post?.depthMm ?? 0) / 2), box.v1 - (g.post?.depthMm ?? 0) / 2);
-          const pw = g.post?.widthMm ?? 0;
-          const pd = g.post?.depthMm ?? 0;
-          members.push({ key: `${id}-post-${n + 1}`, role: "post", size: g.post?.label ?? "", girderId: id, lengthMm: r1(top - g.postBaseZ), u0: g.atU - pw / 2, u1: g.atU + pw / 2, v0: v - pd / 2, v1: v + pd / 2, z0: g.postBaseZ, z1: top });
-        });
-      }
+    if (post) {
+      const pw = post.widthMm;
+      positions.forEach((p, n) => {
+        const v = Math.min(Math.max(box.v0 + p, box.v0 + postD / 2), box.v1 - postD / 2);
+        members.push({ key: `${id}-post-${n + 1}`, role: "post", size: post.label, girderId: id, lengthMm: r1(top - g.postBaseZ), u0: g.atU - pw / 2, u1: g.atU + pw / 2, v0: v - postD / 2, v1: v + postD / 2, z0: g.postBaseZ, z1: top });
+      });
     }
   }
 

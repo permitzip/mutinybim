@@ -228,6 +228,38 @@ describe("gravity load transfer from the model", () => {
   const moved = (m: ModelState, dxMm: number) => edit(m, { type: "move_elements", ids: ["C1"], delta: { x: dxMm, y: 0 } } as Command);
   const handedTo = (m: ModelState) => readOf(m).result.handoffs.map((h) => h.id);
 
+  const reviewedOn = async (model: ModelState, support: string) => (await run(model, (ctx) => {
+    structural.reviewGravityTransfer(ctx, transferOf(model).id, { by: "Test fixture", date: "2026-12-23", source: "sample", verified: [support] });
+  })).model;
+
+  it("a column can move under the same post and still invalidate its reviewed bearing", async () => {
+    const reviewed = await reviewedOn(await withColumn(await postOverNothing()), "C1");
+    expect(readOf(reviewed).edges.some((edge) => edge.to === "C1" && edge.basis === "verified")).toBe(true);
+    const other = (await run(reviewed, (ctx) => {
+      building.column(ctx, { id: "C2", level: "L0", at: { x: ft(40), y: ft(40) }, width: inch(8), depth: inch(8), height: ft(10) });
+    })).model;
+    expect(readOf(other).review.state).toBe("current");
+
+    // The 8-inch column still carries the post, now 75 mm off centre.
+    const shifted = moved(other, 75);
+    expect(handedTo(shifted)).toEqual(["C1"]);
+    const read = readOf(shifted);
+    expect(read.review).toMatchObject({ state: "stale", changed: ["geometry"] });
+    expect(read.edges.every((edge) => edge.basis === "geometric")).toBe(true);
+    const sheet = gravityTransferSheetSpec(shifted, { subjectId: "GT" } as never);
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    expect(sheet.sections?.find((s) => s.title === "Review")?.rows[0]?.[0]).toContain("STALE");
+    expect(readOf(moved(shifted, -75)).review.state).toBe("current");
+  });
+
+  it("a shifted pad still receiving the same post needs a fresh review", async () => {
+    const pad = readOf(built).result.foundations.find((f) => f.from.some((id) => id.includes("G1-post-2")))!;
+    const reviewed = await reviewedOn(built, pad.id);
+    expect(readOf(reviewed).review.state).toBe("current");
+    const shifted = edit(reviewed, { type: "move_elements", ids: [pad.id], delta: { x: 75, y: 0 } } as Command);
+    expect(readOf(shifted).review).toMatchObject({ state: "stale", changed: ["geometry"] });
+  });
+
   it("a sheet holding only the path's calculation follows a native column put under a post, moved off it and moved back", async () => {
     const block = { template: "Gravity load path schedule", subjectId: "GT", calc: { template: GRAVITY_TRANSFER_SHEET_ID, options: {} } };
     const bare = apply(await postOverNothing(), [
@@ -251,6 +283,26 @@ describe("gravity load transfer from the model", () => {
     const back = moved(off, -914);
     expect(handedTo(back)).toEqual(["C1"]);
     expect(drawn(back)).toBe(fresh(back));
+  });
+
+  it("keeps girder seats and missing ends distinct from beams named post or none", async () => {
+    const base = await postOverNothing();
+    const model = async (id: string, listed: boolean) => (await run(base, (ctx) => {
+      building.beam(ctx, { id, level: "L1", from: { x: ft(1), y: inch(1.75) }, to: { x: ft(15), y: inch(1.75) }, width: inch(3.5), depth: inch(11.25), startOffset: inch(110), endOffset: inch(110) });
+      structural.frameFloor(ctx, { floor: "FL2", joistSize: "2x10", spacing: inch(16), direction: 0, supports: ["wW-1", "wE-1", ...(listed ? [id] : [])], id: "FF1",
+        girders: [{ id: "G1", through: { x: ft(8), y: ft(6) }, size: "3-2x10", posts: [ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }] });
+    })).model;
+    for (const id of ["post", "none"]) {
+      const unsupported = readOf(await model(id, false));
+      expect(unsupported.result.handoffs).toEqual([]);
+      expect(unsupported.edges.some((e) => /G1-p[0-9]+-1$/.test(e.from) && e.toKind === "missing")).toBe(true);
+      const carried = readOf(await model(id, true));
+      const reactions = carried.edges.filter((e) => /G1-p[0-9]+-1$/.test(e.from));
+      expect(reactions).toEqual(expect.arrayContaining([
+        expect.objectContaining({ to: id, via: "bearing" }),
+        expect.objectContaining({ to: expect.stringContaining("G1-post-1"), via: "post" }),
+      ]));
+    }
   });
 
   it("a girder's end on a wall bears on it, though the framing gives no seat length", async () => {
@@ -448,8 +500,13 @@ describe("gravity load transfer from the model", () => {
     expect(middle(await floorOn({ startOffset: units.mm(-400), endOffset: units.mm(400) })).to).toEqual(["SB1"]);
     // Sloped the other way from a level start: its top is 200 mm above the post's base there, through the post, not under it.
     expect(middle(await floorOn({ startOffset: units.mm(0), endOffset: units.mm(400) })).handedOff).toEqual([]);
-    // Rolled: its top is not level across, so what bears on it is refused, with the reason.
     const level = await floorOn({});
+    const reviewed = await reviewedOn(level, "SB1");
+    expect(readOf(reviewed).review.state).toBe("current");
+    const shifted = edit(reviewed, { type: "move_elements", ids: ["SB1"], delta: { x: 0, y: 25 } } as Command);
+    expect(middle(shifted).handedOff).toEqual(["SB1"]);
+    expect(readOf(shifted).review).toMatchObject({ state: "stale", changed: ["geometry"] });
+    // Rolled: its top is not level across, so what bears on it is refused, with the reason.
     const sb1 = level.elements.SB1!;
     if (sb1.kind !== "beam" || sb1.placement?.kind !== "line") throw new Error("SB1 is not a line beam");
     const rolled = middle({ ...level, elements: { ...level.elements, SB1: { ...sb1, placement: { ...sb1.placement, rollDeg: 15 } } } });

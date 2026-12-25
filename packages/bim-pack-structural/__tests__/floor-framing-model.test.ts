@@ -354,15 +354,37 @@ describe("floor member design under the NDS Code of Record", () => {
     expect((await design(girder, "G1-p1-2")).input).toMatchObject({ bearing_length_in: expect.closeTo(1.75, 2) });
   });
 
+  it("does not cut or credit seats at posts that were never placed", async () => {
+    const memberKey = "G1-p1-1";
+    const valid = recordNds(await framed(), "2018");
+    const { input } = await design(valid, memberKey);
+    const save = saveWoodDesignCommand({ framingId: "FF1", openingId: null, memberKey, input, savedAt: "2026-12-25", revision: "A" }) as unknown as Command;
+    const saved = apply(valid, [save]);
+    const { postSize: _postSize, ...unsized } = FRAME.girders[0];
+    for (const [code, girder] of [["post-base", { ...FRAME.girders[0], postBaseBelowJoists: inch(1) }], ["post-size", unsized]] as const) {
+      const m = (await run(saved, (ctx) => {
+        structural.frameFloor(ctx, { ...FRAME, girders: [girder] });
+      })).model;
+      const r = read(m);
+      expect(r.findings.some((f) => f.code === code)).toBe(true);
+      expect(r.members.some((x) => x.role === "post")).toBe(false);
+      expect(r.members.find((x) => x.key === memberKey)).toMatchObject({ spanMm: 3657.6, ends: ["none", "none"], bearingMm: [0, 0] });
+      const refusal = /G1-p1-1 has nothing under its start or its end/;
+      for (const extra of [{}, { bearing_length_in: 3.5 }]) await expect(design(m, memberKey, extra)).rejects.toThrow(refusal);
+      expect(() => apply(m, [save])).toThrow(refusal);
+      const list = await run(m, (ctx) => { ctx.report("l", structural.woodDesigns(ctx, "FF1")); });
+      expect(report<{ staleReasons: string[] }[]>(list.output, "l")[0]?.staleReasons.join(" ")).toMatch(refusal);
+    }
+  });
+
   it("needs a stated bearing where a girder ends on a wall or a beam, and never lengthens the post's own seat with it", async () => {
     const south = {
       wall: (ctx: ScriptContext) => building.wall(ctx, { id: "S", level: "L1", from: { x: ft(1), y: inch(2.75) }, to: { x: ft(15), y: inch(2.75) }, thickness: inch(5.5), height: inch(110) }),
-      beam: (ctx: ScriptContext) => building.beam(ctx, { id: "S", level: "L1", from: { x: ft(1), y: inch(1.75) }, to: { x: ft(15), y: inch(1.75) }, width: inch(3.5), depth: inch(11.25), startOffset: inch(110), endOffset: inch(110) }),
+      beam: (ctx: ScriptContext, id: string) => building.beam(ctx, { id, level: "L1", from: { x: ft(1), y: inch(1.75) }, to: { x: ft(15), y: inch(1.75) }, width: inch(3.5), depth: inch(11.25), startOffset: inch(110), endOffset: inch(110) }),
     };
-    for (const [kind, put] of Object.entries(south)) {
-      const id = kind === "wall" ? "S-1" : "S";
+    for (const [id, put] of [["S-1", south.wall], ["S", south.beam], ["post", south.beam]] as const) {
       const m = recordNds((await run(await framed(), (ctx) => {
-        put(ctx);
+        put(ctx, id);
         structural.frameFloor(ctx, { ...FRAME, supports: [...FRAME.supports, id], girders: [{ ...FRAME.girders[0], posts: [ft(6), ft(12)] }] });
       })).model, "2018");
       expect(read(m).members.find((x) => x.key === "G1-p1-1")).toMatchObject({ bearsOn: [id, "post"], ends: ["unstated", "seat"] });

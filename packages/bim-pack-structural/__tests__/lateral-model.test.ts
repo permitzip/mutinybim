@@ -8,7 +8,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { checks, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
+import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
 import house from "../../bim-script/examples/residential-lateral-system";
 import { lateralSystemOf, lateralSystems, LATERAL_SYSTEM_BODY } from "../src";
 
@@ -117,6 +117,33 @@ describe("lateral system from the model", () => {
     expect(Object.values(plain.elements).some((e) => e.kind === "component")).toBe(true);
     const { output } = await clash(plain, { kinds: ["component"] });
     expect(output.report?.find((x) => x.label === "f")?.value).toEqual([]);
+  });
+
+  it("tracks which footings take base shear and where they stand, even with unchanged chords", async () => {
+    const review = async (m: ModelState) => (await run(m, (ctx) => {
+      structural.reviewLateralSystem(ctx, systemOf(m).id, { by: "Test fixture", date: "2026-12-23", source: "sample", verified: ["*"] });
+    })).model;
+    const level = Object.values(built.elements).find((el) => el.kind === "level" && el.name === "LAT Level 1")!.id;
+    const away = (await run(await review(built), (ctx) => {
+      building.footing(ctx, { id: "extra", level, at: { x: inch(X0 + 180), y: inch(Y0 + 165.25) }, width: inch(24), thickness: inch(10) });
+    })).model;
+    expect(readOf(away).review.state).toBe("current");
+    const move = (m: ModelState, x: number, y: number) => apply(m, [{ type: "move_elements", ids: ["extra"], delta: { x, y } } as Command]);
+    // Move 120 inches north under the middle of FB. The pad and strip now split the shear equally.
+    const shared = move(away, 0, 3048);
+    const r = readOf(shared);
+    const shear = r.lineResults.find((l) => l.lineId === "FB" && l.caseId === "x-wind+e")!.force;
+    expect(Math.abs(shear)).toBeGreaterThan(0);
+    expect(r.foundations.find((f) => f.id === "extra" && f.caseId === "x-wind+e")?.shearX).toBeCloseTo(shear / 2, 5);
+    expect(r.chords).toEqual(readOf(away).chords);
+    expect(r.review).toMatchObject({ state: "stale", changed: ["geometry"] });
+    expect(readOf(move(shared, 0, -3048)).review.state).toBe("current");
+
+    const checked = await review(shared);
+    const shifted = move(checked, 75, 0);
+    expect(readOf(shifted).foundations).toEqual(readOf(checked).foundations);
+    expect(readOf(shifted).review).toMatchObject({ state: "stale", changed: ["geometry"] });
+    expect(readOf(move(shifted, -75, 0)).review.state).toBe("current");
   });
 
   it("a lower wall taken away: the upper chords over it reach nothing, and the line loses its wall", async () => {
