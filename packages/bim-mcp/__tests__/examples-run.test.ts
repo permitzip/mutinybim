@@ -885,7 +885,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(footings.length).toBeGreaterThan(0);
     for (const footing of footings) expect(start.elements[footing.id]?.kind).toBe("component");
     // Every report fits the run's size limit, and every footing is named once: with its load, or with why it has none.
-    expect(report.map((r) => r.label)).toEqual(["Beam reactions (kips)", "Footing loads (kips)", "Footings with no load to report", "Load path notes"]);
+    expect(report.map((r) => r.label)).toEqual(["Beam reactions (kips)", "Beams with incomplete live load", "Footing loads (kips)", "Footings with no load to report", "Load path notes"]);
     const unloaded = report.find((r) => r.label === "Footings with no load to report")?.value as Record<string, string[]>;
     expect(unloaded["Its column carries no counted load"]).toContain("s508-ftg-1");
     expect([...footings.map((f) => f.id), ...Object.values(unloaded).flat()].sort()).toEqual(structuralLoadPath(start).footings.map((f) => f.id).sort());
