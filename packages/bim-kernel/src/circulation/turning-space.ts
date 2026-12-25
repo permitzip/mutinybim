@@ -146,7 +146,8 @@ export function turningSpace(model: ModelState, query: TurningSpaceQuery): Turni
     spaceId: space.id, levelId, requiredMm: query.diameterMm,
     bandMm: { bottom: query.band.bottomMm, top: query.band.topMm }, toleranceMm: tolerance, unread: read.unread,
   };
-  const outlines = spaceOutlines(model.elements, space);
+  // An open bounded space retains its last closed outline for display.
+  const outlines = space.bounds.kind === "bounded" && space.bounds.open ? [] : spaceOutlines(model.elements, space);
   if (outlines.length === 0 || outlines.some((o) => o.length < 3 || areaRingsProblem(o, []) !== null)) {
     return { ...about, result: "no_outline", centre: null, diameterMm: { found: 0, atMost: 0 }, limitedBy: [], outerOnly: [] };
   }

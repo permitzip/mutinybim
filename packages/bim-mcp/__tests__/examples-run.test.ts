@@ -263,6 +263,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     } });
   }, 120_000);
 
+  it("turning-space runs alongside the existing Showcase room 101", async () => {
+    const sample = await runExample(KIT_EXAMPLE_SOURCES["turning-space"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(sample.report).toMatchObject([
+      { value: { result: "fits", requiredMm: 1500 } },
+      { value: { result: "fits", requiredMm: 1500 } },
+      { value: { result: "too_small", requiredMm: 2000 } },
+    ]);
+  }, 120_000);
+
   it("room-heat-gains with showcase states the heat of two rooms, and load-assumptions reads it back", async () => {
     const example = (name: string, start: ModelState) => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, start });
     const set = await example("room-heat-gains", freshShowcase());

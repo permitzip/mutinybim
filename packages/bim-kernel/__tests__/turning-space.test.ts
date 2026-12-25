@@ -95,6 +95,16 @@ describe("turning space", () => {
     expect(c?.atMostMm).toBeGreaterThanOrEqual(0.5);
   });
 
+  it("ignores the retained outline while a bounded room is open", () => {
+    const model = room(RECT);
+    const space = model.elements["room"];
+    if (space?.kind !== "space") throw new Error("Missing test room");
+    const bounds = { kind: "bounded", levelId: asElementId("L1"), seed: p(1000, 1000), outline: RECT, boundary: [] } as const;
+    const open = { ...bounds, open: { near: p(0, 1000) } };
+    expect(look({ ...model, elements: { ...model.elements, room: { ...space, bounds: open } } })).toMatchObject({ result: "no_outline", centre: null, limitedBy: [] });
+    expect(look({ ...model, elements: { ...model.elements, room: { ...space, bounds } } }).result).toBe("fits");
+  });
+
   it("is uncertain about a piece with no known height: it may be in the way, or not", () => {
     const model = room(RECT, [], [{ id: asElementId("kiosk"), kind: "component", category: "kiosk", version: 1, authoredRev: {}, partition: { level: "Level 1", zone: "A", discipline: "architecture" }, typeName: "Kiosk", position: p(2000, 1500), size: p(1000, 1000), rotationDeg: 0 }]);
     const r = look(model, { diameterMm: 2000 });
