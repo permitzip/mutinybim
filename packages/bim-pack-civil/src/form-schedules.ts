@@ -12,7 +12,7 @@ import { perFloorAreaText, siteAcresText, siteAreaText, siteRunText } from "./un
 import { evaluateEscPlan } from "./esc";
 import { evaluateLandscaping } from "./landscaping";
 import { SITE_LAYOUT_CLASS } from "./site-layout";
-import { evaluateSiteStatistics } from "./site-zoning";
+import { evaluateSiteStatistics, type ZoningLimitKey } from "./site-zoning";
 
 /**
  * Live model-backed form schedules for commercial site plan deliverables:
@@ -70,6 +70,10 @@ export function evaluateCivilSiteStatisticsForm(
   const units = unitSystemOf(model);
   const area = (sqFt: number) => siteAreaText(sqFt, units);
   const parcelIds = s.parcelId ? [s.parcelId] : [];
+  // A limit nobody set is the calculation's own stand-in: say so, and never print PASS or FAIL against it.
+  const isSet = (key: ZoningLimitKey) => s.limits.some((l) => l.key === key && l.source !== "built_in");
+  const limit = (key: ZoningLimitKey, text: string) => (isSet(key) ? text : `${text} (built-in)`);
+  const against = (key: ZoningLimitKey, pass: boolean) => (!isSet(key) ? "LIMIT NOT SET" : pass ? "PASS" : "FAIL");
   const entries: ReadonlyArray<{
     readonly parameter: string;
     readonly provided: string;
@@ -94,29 +98,29 @@ export function evaluateCivilSiteStatisticsForm(
     {
       parameter: "Floor Area Ratio (FAR)",
       provided: s.providedFar.toFixed(2),
-      required: s.maxFar !== null ? `<= ${s.maxFar.toFixed(2)}` : "No limit",
-      status: s.passFar ? "PASS" : "FAIL",
+      required: s.maxFar !== null ? limit("maxFar", `<= ${s.maxFar.toFixed(2)}`) : "No limit",
+      status: against("maxFar", s.passFar),
       ids: parcelIds,
     },
     {
       parameter: "Total Impervious Coverage",
       provided: `${area(s.imperviousBreakdown.totalImperviousSqFt)} (${s.imperviousBreakdown.imperviousPct.toFixed(1)}%)`,
-      required: s.imperviousBreakdown.maxImperviousPct !== null ? `<= ${s.imperviousBreakdown.maxImperviousPct.toFixed(1)}%` : "No limit",
-      status: s.imperviousBreakdown.passImpervious ? "PASS" : "FAIL",
+      required: s.imperviousBreakdown.maxImperviousPct !== null ? limit("maxImperviousPct", `<= ${s.imperviousBreakdown.maxImperviousPct.toFixed(1)}%`) : "No limit",
+      status: against("maxImperviousPct", s.imperviousBreakdown.passImpervious),
       ids: parcelIds,
     },
     {
       parameter: "Qualifying Open Space",
       provided: `${area(s.openSpace.qualifyingOpenSpaceSqFt)} (${s.openSpace.openSpacePct.toFixed(1)}%)`,
-      required: s.openSpace.minOpenSpacePct !== null ? `>= ${s.openSpace.minOpenSpacePct.toFixed(1)}%` : "No limit",
-      status: s.openSpace.passOpenSpace ? "PASS" : "FAIL",
+      required: s.openSpace.minOpenSpacePct !== null ? limit("minOpenSpacePct", `>= ${s.openSpace.minOpenSpacePct.toFixed(1)}%`) : "No limit",
+      status: against("minOpenSpacePct", s.openSpace.passOpenSpace),
       ids: parcelIds,
     },
     {
       parameter: "Off-Street Parking Stalls",
       provided: `${s.parking.providedTotal} stalls (${s.parking.providedStandard} std + ${s.parking.providedAda} ADA)`,
-      required: `>= ${s.parking.requiredTotal} (${perFloorAreaText(s.parking.ratioPer1000Sf, units)})`,
-      status: s.parking.passParking ? "PASS" : "FAIL",
+      required: limit("parkingRatioPer1000Sf", `>= ${s.parking.requiredTotal} (${perFloorAreaText(s.parking.ratioPer1000Sf, units)})`),
+      status: against("parkingRatioPer1000Sf", s.parking.passParking),
       ids: s.parking.bays.map((b) => b.id),
     },
     {

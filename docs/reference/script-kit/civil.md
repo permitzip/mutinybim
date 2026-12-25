@@ -832,13 +832,13 @@ export default defineScript({
 
 ## civil.siteStatistics
 
-Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`).
+Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`). An option wins over the parcel's own limit. A limit nobody set falls back to a built-in value, which isn't the site's zoning: a warning names it, `status` stays CHECK, and `detail.limits` gives each limit's source (`option`, `parcel` or `built_in`). See the zoning-limit-sources example.
 
 ```ts
 siteStatistics(ctx: ScriptContext, options?: CivilSiteStatisticsSpec): RunResult
 ```
 
-Topics: civil, site statistics, zoning, far, impervious, open space, ada parking, ite trip generation, metes and bounds
+Topics: civil, site statistics, zoning, far, impervious, open space, ada parking, ite trip generation, metes and bounds, zoning limits, limit not set, built-in limit
 
 <details><summary>Example script</summary>
 

@@ -1,0 +1,107 @@
+/** @jest-environment node */
+// SPDX-License-Identifier: Apache-2.0
+/** Which zoning limits were set, which are built-in stand-ins, and that a stand-in never reads as compliance. */
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { PackSet, runPackCalc } from "@permitzip/bim-pack";
+import { CIVIL_PACK, CIVIL_SITE_STATISTICS_TEMPLATE, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, type SiteStatisticsOptions } from "../src";
+
+const FT = 304.8;
+const pt = (x: number, y: number) => ({ x: Math.round(x * FT), y: Math.round(y * FT) });
+const SET = PackSet.create([CIVIL_PACK]);
+
+/** A 200 x 150 ft lot with a 4,800 SF building and 20 stalls (1 van ADA), which passes every built-in value. */
+function site(values: Readonly<Record<string, string | number>> | null): ModelState {
+  const commands: Command[] = [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_element", elementId: "slab", levelId: "L1", kind: "slab", placement: { kind: "area", outline: [pt(60, 50), pt(140, 50), pt(140, 110), pt(60, 110)] }, size: { thicknessMm: 150 } },
+    { type: "create_zone", zoneId: "park", name: "Parking", purpose: SITE_LAYOUT_CLASS.parkingBay, outline: { levelId: "L1", outline: [pt(40, 5), pt(160, 5), pt(160, 40), pt(40, 40)] } },
+    { type: "set_element_values", elementIds: ["park"], values: { [SITE_LAYOUT_PARAM.stallCount]: 20, [SITE_LAYOUT_PARAM.adaStallCount]: 2, [SITE_LAYOUT_PARAM.adaVanStallCount]: 1 } },
+    ...(values ? [{ type: "create_zone" as const, zoneId: "lot", name: "Lot", purpose: SITE_LAYOUT_CLASS.parcel, outline: { levelId: "L1", outline: [pt(0, 0), pt(200, 0), pt(200, 150), pt(0, 150)] } }] : []),
+    ...(values && Object.keys(values).length > 0 ? [{ type: "set_element_values" as const, elementIds: ["lot"], values }] : []),
+  ];
+  const empty: ModelState = { modelId: "zoning-limits", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  return withUpgradePolicy(() => true, () => commands.reduce((model, command) => {
+    const done = executeCommand(model, command);
+    if (!done.ok) throw new Error(`${command.type}: ${done.error.message}`);
+    return done.model;
+  }, empty));
+}
+
+const ALL = {
+  [SITE_LAYOUT_PARAM.maxFar]: 0.4,
+  [SITE_LAYOUT_PARAM.maxImperviousPct]: 70,
+  [SITE_LAYOUT_PARAM.minOpenSpacePct]: 25,
+  [SITE_LAYOUT_PARAM.parkingRatioPer1000Sf]: 2,
+  [SITE_LAYOUT_PARAM.requiredLoadingSpaces]: 0,
+};
+const sources = (model: ModelState, options: SiteStatisticsOptions = {}) => evaluateSiteStatistics(model, options).limits.map((l) => [l.key, l.value, l.source]);
+
+function calc(model: ModelState, inputs: Readonly<Record<string, unknown>> = {}) {
+  const done = runPackCalc(SET, { calc: "civil.site_statistics", inputs, model });
+  if (!done.ok) throw new Error("the calculation did not run");
+  const { values, issues } = done.run;
+  return { status: values.find((v) => v.key === "status")?.value, unset: issues.filter((i) => i.message.startsWith("Zoning limits not set")) };
+}
+const formRows = (model: ModelState) => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE });
+
+it("says every limit is built-in when the parcel names none, and keeps the figures it always used", () => {
+  const model = site({});
+  expect(sources(model)).toEqual([
+    ["maxFar", 0.5, "built_in"], ["maxImperviousPct", 75, "built_in"], ["minOpenSpacePct", 20, "built_in"],
+    ["parkingRatioPer1000Sf", 3, "built_in"], ["requiredLoadingSpaces", 0, "built_in"],
+  ]);
+  const stats = evaluateSiteStatistics(model);
+  expect(stats).toMatchObject({ maxFar: 0.5, passFar: true, allLimitsSet: false, overallPass: true, imperviousBreakdown: { maxImperviousPct: 75 }, openSpace: { minOpenSpacePct: 20 }, parking: { ratioPer1000Sf: 3, requiredTotal: 15, requiredLoading: 0 } });
+  const run = calc(model);
+  // It passes every stand-in, and still isn't reported as a pass.
+  expect(run.status).toBe("CHECK");
+  expect(run.unset).toHaveLength(1);
+  expect(run.unset[0]).toMatchObject({ severity: "warning" });
+  for (const words of ["maximum FAR 0.5", "maximum impervious coverage 75%", "minimum open space 20%", "parking ratio 3 stalls per 1,000 SF", "required loading spaces 0", "don't show compliance"]) expect(run.unset[0]!.message).toContain(words);
+});
+
+it("does the same with no parcel at all", () => {
+  const model = site(null);
+  expect(sources(model).every(([, , source]) => source === "built_in")).toBe(true);
+  expect(calc(model)).toMatchObject({ status: "CHECK", unset: [expect.anything()] });
+});
+
+it("warns only about the limits the parcel leaves out", () => {
+  const model = site({ [SITE_LAYOUT_PARAM.maxFar]: 0.4, [SITE_LAYOUT_PARAM.minOpenSpacePct]: 25 });
+  expect(sources(model).map(([key, , source]) => [key, source])).toEqual([
+    ["maxFar", "parcel"], ["maxImperviousPct", "built_in"], ["minOpenSpacePct", "parcel"], ["parkingRatioPer1000Sf", "built_in"], ["requiredLoadingSpaces", "built_in"],
+  ]);
+  const { status, unset } = calc(model);
+  expect(status).toBe("CHECK");
+  expect(unset[0]!.message).not.toMatch(/FAR|open space/);
+});
+
+it("passes without a warning once every limit is set, a zero included", () => {
+  const model = site(ALL);
+  expect(evaluateSiteStatistics(model).allLimitsSet).toBe(true);
+  expect(calc(model)).toEqual({ status: "PASS", unset: [] });
+});
+
+it("counts a set value equal to the built-in one as set", () => {
+  const model = site({ [SITE_LAYOUT_PARAM.maxFar]: 0.5 });
+  expect(sources(model)[0]).toEqual(["maxFar", 0.5, "parcel"]);
+  expect(sources(site({}), { maxFar: 0.5 })[0]).toEqual(["maxFar", 0.5, "option"]);
+});
+
+it("takes an option over the parcel, and the parcel over the built-in value", () => {
+  expect(sources(site({ ...ALL }), { maxFar: 0.1, requiredLoadingSpaces: 2 })).toEqual([
+    ["maxFar", 0.1, "option"], ["maxImperviousPct", 70, "parcel"], ["minOpenSpacePct", 25, "parcel"], ["parkingRatioPer1000Sf", 2, "parcel"], ["requiredLoadingSpaces", 2, "option"],
+  ]);
+  const all = { maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 3, requiredLoadingSpaces: 0 };
+  expect(calc(site({}), all)).toEqual({ status: "PASS", unset: [] });
+});
+
+it("prints no PASS or FAIL against a limit nobody set, on the sheet form", () => {
+  const text = (model: ModelState) => JSON.stringify(formRows(model));
+  const bare = text(site({}));
+  expect(bare.match(/LIMIT NOT SET/g)).toHaveLength(4);
+  expect(bare).toContain("<= 0.50 (built-in)");
+  const complete = text(site(ALL));
+  expect(complete).not.toMatch(/LIMIT NOT SET|built-in/);
+  expect(complete).toContain("PASS");
+});
