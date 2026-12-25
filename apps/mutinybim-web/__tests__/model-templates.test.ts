@@ -161,6 +161,35 @@ test("a blank template never marks the blank model another form made with the sa
   expect(await app.db.modelById(model)).toMatchObject({ is_template: false });
 });
 
+test("a form that already made a model refuses another start and repeats its own", async () => {
+  const project = await seedProject();
+  const office = await made(await send("/models/templates", { creation_key: randomUUID(), name: "Office", from: project, keeps: "setup" }));
+  const bay = await made(await send("/models/templates", { creation_key: randomUUID(), name: "Bay", from: project, keeps: "everything" }));
+  const count = async () => (await app.db.modelsOf("ana")).length;
+  // Leaves one free slot, which each case uses and frees again.
+  const folder = (await app.db.modelsOf("ana")).find((m) => m.name === "Folder");
+  await app.db.deleteModel(folder?.id ?? "", "ana");
+  const cases: readonly (readonly [string, readonly Record<string, string>[]])[] = [
+    ["/models", [{ start: "blank" }, { start: `template:${office}` }, { start: `template:${bay}` }]],
+    ["/models/templates", [{ from: "", keeps: "setup" }, { from: project, keeps: "setup" }, { from: project, keeps: "everything" }, { from: office, keeps: "setup" }]],
+  ];
+  for (const [route, choices] of cases) {
+    for (const first of choices) {
+      const form = { creation_key: randomUUID(), name: "Next job" };
+      const model = await made(await send(route, { ...form, ...first }));
+      const before = await count();
+      for (const other of choices.filter((choice) => choice !== first)) {
+        const refused = await send(route, { ...form, ...other });
+        expect(refused.status).toBe(409);
+        expect(await refused.text()).toContain("This form already requested a different model.");
+      }
+      expect(await made(await send(route, { ...form, ...first }))).toBe(model);
+      expect(await count()).toBe(before);
+      await app.db.deleteModel(model, "ana");
+    }
+  }
+});
+
 test("a template saved but not marked is marked when the form is sent again", async () => {
   const form = { creation_key: randomUUID(), name: "Office standard", from: await seedProject(), keeps: "setup" };
   const mark = jest.spyOn(app.db, "markTemplate").mockRejectedValueOnce(new Error("stopped"));

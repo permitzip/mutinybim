@@ -50,12 +50,14 @@ export interface ModelRow {
 }
 
 export type ShareRole = "view" | "edit";
+/** What a creation form asked for. A template form also says which model it copies and how much of it. */
+export type CreationStart = "blank" | "sample" | `${"template" | "setup" | "everything"}:${string}`;
 export interface ModelCreation {
   readonly owner_id: string;
   readonly creation_key: string;
   readonly model_id: string;
   readonly name: string;
-  readonly starter: "blank" | "sample";
+  readonly starter: CreationStart;
   readonly starter_hash: string;
   readonly state: "reserved" | "ready" | "abandoned";
 }
@@ -606,11 +608,15 @@ export function toSharedModel(row: unknown): SharedModelRow | null {
   return { ...model, role: shareRole(row.role), owner_name: str(row, "owner_name"), team_names: stringList(parseJsonValue(row.team_names)) };
 }
 
+function isCreationStart(value: unknown): value is CreationStart {
+  return value === "blank" || value === "sample" || (typeof value === "string" && /^(?:template|setup|everything):./.test(value));
+}
+
 export function toModelCreation(row: unknown): ModelCreation {
   if (!isRecord(row)) throw new Error("Missing model creation record");
   const starter = row.starter;
   const state = row.state;
-  if ((starter !== "blank" && starter !== "sample") || (state !== "reserved" && state !== "ready" && state !== "abandoned")) {
+  if (!isCreationStart(starter) || (state !== "reserved" && state !== "ready" && state !== "abandoned")) {
     throw new Error("Invalid model creation record");
   }
   return { owner_id: str(row, "owner_id"), creation_key: str(row, "creation_key"), model_id: str(row, "model_id"),
@@ -767,6 +773,22 @@ const UPGRADES: readonly string[] = [
   SQLITE_TRANSFER_SCHEMA,
   SQLITE_TEAM_SCHEMA,
   "ALTER TABLE models ADD COLUMN is_template INTEGER NOT NULL DEFAULT 0 CHECK (is_template IN (0, 1))",
+  // SQLite can't change a CHECK in place, so the receipts move to a table that also takes a template's copy.
+  `CREATE TABLE model_creations_next (
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    creation_key TEXT NOT NULL,
+    model_id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    starter TEXT NOT NULL CHECK (starter IN ('blank', 'sample') OR starter GLOB 'template:?*' OR starter GLOB 'setup:?*' OR starter GLOB 'everything:?*'),
+    starter_hash TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('reserved', 'ready', 'abandoned')),
+    PRIMARY KEY (owner_id, creation_key)
+  );
+  INSERT INTO model_creations_next (owner_id, creation_key, model_id, name, starter, starter_hash, state)
+    SELECT owner_id, creation_key, model_id, name, starter, starter_hash, state FROM model_creations;
+  DROP TABLE model_creations;
+  ALTER TABLE model_creations_next RENAME TO model_creations;
+  CREATE INDEX model_creations_pending ON model_creations(owner_id) WHERE state = 'reserved';`,
 ];
 
 // This account upgrade can run before or after the numbered model and team upgrades.

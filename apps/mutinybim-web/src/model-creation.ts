@@ -3,9 +3,9 @@ import { link, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { canonicalJson, drawingSetupOf, type ModelState } from "@permitzip/bim-kernel";
-import type { ModelCreation, WebStore } from "./db";
+import type { CreationStart, ModelCreation, WebStore } from "./db";
 import { independentFork } from "./independent-fork";
-import { starterModel, type StarterKind } from "./models";
+import { isStarterKind, starterModel, type StarterKind } from "./models";
 
 type CreateResult = ModelCreation | "quota" | "conflict" | "busy";
 
@@ -61,12 +61,16 @@ export class ModelCreator {
   /** Existing quota, receipt, stage and recovery. No copy of the source model's
    * ID, grants or history becomes part of the new model file. */
   async fork(owner: string, nonce: string, name: string, source: ModelState, limit: number): Promise<CreateResult> {
-    return this.createCopy(owner, forkKey(nonce, source.modelId, source.revision), name, limit, (id) => independentFork(source, id));
+    // "blank" here is the recovery fallback, not the fork's data. If a
+    // process died before staging this snapshot, a different fallback hash
+    // safely abandons the reservation instead of creating a blank model.
+    return this.createPinned(owner, forkKey(nonce, source.modelId, source.revision), name, "blank", limit, (id) => independentFork(source, id));
   }
 
   /** A new model holding everything its template holds. The template can change later without touching it. */
   async fromTemplate(owner: string, nonce: string, name: string, template: ModelState, limit: number): Promise<CreateResult> {
-    return this.createCopy(owner, copyKey(["from-template/v1", nonce, template.modelId]), name, limit, (id) => independentFork(template, id));
+    // The same key as a starter from this form, so choosing another start can't make a second model.
+    return this.createPinned(owner, nonce, name, `template:${template.modelId}`, limit, (id) => independentFork(template, id));
   }
 
   /**
@@ -75,26 +79,20 @@ export class ModelCreator {
    * it is an ordinary model of the same owner. Sending the form again marks it.
    */
   async template(owner: string, nonce: string, name: string, source: ModelState | null, keeps: TemplateKeeps, limit: number): Promise<CreateResult> {
+    const key = copyKey(["new-template/v1", nonce]);
     const result = source
-      ? await this.createCopy(owner, copyKey(["new-template/v1", nonce, source.modelId, keeps]), name, limit,
+      ? await this.createPinned(owner, key, name, `${keeps}:${source.modelId}`, limit,
         (id) => keeps === "setup" ? drawingSetupOf(source, id) : independentFork(source, id))
-      : await this.create(owner, copyKey(["new-template/v1", nonce]), name, "blank", limit);
+      : await this.create(owner, key, name, "blank", limit);
     if (typeof result !== "string" && result.state === "ready") await this.db.markTemplate(result.model_id, owner);
     return result;
-  }
-
-  private createCopy(owner: string, key: string, name: string, limit: number, build: (id: string) => ModelState): Promise<CreateResult> {
-    // "blank" here is the recovery fallback, not the copy's data. If a
-    // process died before staging this snapshot, a different fallback hash
-    // safely abandons the reservation instead of creating a blank model.
-    return this.createPinned(owner, key, name, "blank", limit, build);
   }
 
   forkReceipt(owner: string, nonce: string, sourceModelId: string, revision: number): Promise<ModelCreation | null> {
     return this.db.creationByKey(owner, forkKey(nonce, sourceModelId, revision));
   }
 
-  private async createPinned(owner: string, key: string, name: string, starter: StarterKind, limit: number, build: (id: string) => ModelState): Promise<CreateResult> {
+  private async createPinned(owner: string, key: string, name: string, starter: CreationStart, limit: number, build: (id: string) => ModelState): Promise<CreateResult> {
     const prior = await this.db.creationByKey(owner, key);
     if (prior) {
       if (prior.name !== name || prior.starter !== starter) return "conflict";
@@ -188,8 +186,9 @@ export class ModelCreator {
       if (hash(await readFile(stage)) !== row.starter_hash) throw new Error("The published starter failed its integrity check");
     } else {
       if (!staged || hash(await readFile(stage)) !== row.starter_hash) {
-        const bytes = initial ?? canonicalJson(starterModel(row.model_id, row.starter));
-        if (hash(bytes) !== row.starter_hash) return false;
+        // A copy that never reached the stage can't be built again here: its source may have changed.
+        const bytes = initial ?? (isStarterKind(row.starter) ? canonicalJson(starterModel(row.model_id, row.starter)) : null);
+        if (bytes === null || hash(bytes) !== row.starter_hash) return false;
         const handle = await open(stage, "w", 0o600);
         try {
           await handle.writeFile(bytes);
