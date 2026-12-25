@@ -5957,6 +5957,13 @@ export default defineScript({
     topics: ["civil", "site plan", "grading plan", "plan graphics", "view overlay", "civilSite", "esc plan", "landscape plan", "utility plan", "metes and bounds", "parking striping", "swept path", "contours", "ffe", "finished floor elevation", "vertical datum", "navd88", "datum elevations", "project elevations", "spot grades", "view settings"],
   },
   {
+    name: "civil.plantSpread",
+    summary: "Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed. Pairs that just meet are listed as touching. Plants with no usable spread are listed as unassessed with the reason, never guessed from the symbol or species. An overlap is information, not a violation: no planting rule is applied. Changes nothing (civil.plant_spread).",
+    signature: "plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview",
+    example: kitExampleSource("plant-spread"),
+    topics: ["civil", "landscape", "plant spread", "canopy overlap", "mature spread", "tree spacing", "crown", "property line", "parcel boundary", "overhang", "trees too close", "canopy conflict"],
+  },
+  {
     name: "civil.siteCompliance",
     summary: "Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.",
     signature: "siteCompliance(ctx: ScriptContext, options?: CivilSiteComplianceSpec): unknown",

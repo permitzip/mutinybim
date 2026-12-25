@@ -35,6 +35,7 @@ export * from "./landscape-library";
 export * from "./site-zoning";
 export * from "./esc";
 export * from "./landscaping";
+export * from "./plant-spread";
 export * from "./swept-path";
 export * from "./swept-path-terrain";
 export * from "./site-plan-overlay";
