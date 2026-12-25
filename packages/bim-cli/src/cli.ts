@@ -105,6 +105,7 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
     --current-dxf <file.dxf> --current-dxf-id <id> --current-pdf <file.pdf> --current-pdf-id <id>
                                                 reopen exact originals and pinned PDF pages without editing or copying any file
   plot-receipt <author.pdf> --expect <review.json> [--out <receipt.json>]
+  pack help                                     make a data pack: init, test, build, key, sign (ML-DSA-87), verify, publish
   template help                                 preview a value-free reference template or scaffold a new workspace
   variants help                                prepare two restricted review PDFs from one retained snapshot
   intake help                                   read the project intake board or preview a discipline brief
@@ -591,7 +592,7 @@ async function cmdExamples(out: Out): Promise<number> {
 }
 
 /** Commands that read or make a model, so they start with the add-ons installed (`variants` installs them itself, after its help). List a new one here unless it reads no model. */
-const MODEL_COMMANDS: ReadonlySet<string> = new Set(["agent", "check", "export", "federation", "files", "info", "mcp", "new", "query", "render", "review", "run", "score", "site-clashes"]);
+const MODEL_COMMANDS: ReadonlySet<string> = new Set(["agent", "check", "export", "federation", "files", "info", "mcp", "new", "pack", "query", "render", "review", "run", "score", "site-clashes"]);
 
 async function isIfc4Refusal(err: unknown): Promise<boolean> {
   return err instanceof (await import("@permitzip/bim-ifc")).Ifc4ArchitectureRefusal;
@@ -619,6 +620,17 @@ export async function runModelCommand(argv: readonly string[], io: MutinyIo): Pr
       } catch (err) {
         if (err instanceof AgentUsageError) throw new UsageError(err.message);
         if (err instanceof AgentRefusal) throw new Refusal(err.message);
+        throw err;
+      }
+    }
+    if (command === "pack") {
+      const { PackRefusal, PackUsageError, runPackCommand } = await import("./pack-sdk");
+      const { PackageFormatError, RegistryError } = await import("@permitzip/bim-library");
+      try {
+        return await runPackCommand(rest, io);
+      } catch (err) {
+        if (err instanceof PackUsageError) throw new UsageError(`${err.message}\n\nRun mutiny pack help for every pack command.`);
+        if (err instanceof PackRefusal || err instanceof RegistryError || err instanceof PackageFormatError) throw new Refusal(err.message);
         throw err;
       }
     }
