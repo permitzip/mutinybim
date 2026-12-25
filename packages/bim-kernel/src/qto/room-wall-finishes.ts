@@ -15,7 +15,7 @@ import type { HostVoid } from "../hosting/contract";
 import { MATERIAL_EXTERIOR_SIDE_KEY } from "../materials/contract";
 import { traceWallFaceMaterials, type FaceMaterialSource, type TracedFaceMaterial } from "../materials/registry";
 import { areaConvexPieces, convexIntersection } from "../placement/area-pieces";
-import { sampleWallProfileMm, wallBodyProfile } from "../placement/wall-span";
+import { sampleWallProfileMm, wallProfileStretch } from "../placement/wall-span";
 import { boundaryFactsIn } from "../spaces/boundary-facts";
 import type { BoundaryRef, Space } from "../spaces/types";
 import type { BimElement, ElementId, ModelState, Vec2, Wall } from "../types";
@@ -194,9 +194,8 @@ interface Measured {
 
 /** The wall's body between two stations, between the room's floor and `ceilingMm`, with and without its openings. Heights above the room's level. */
 function measureFace(elements: Elements, wall: Wall, lo: number, hi: number, rise: number, ceilingMm: number | null): Measured | null {
-  const stations = [lo, ...(wallBodyProfile(wall) ?? []).map((p) => p.atMm).filter((s) => s > lo && s < hi), hi];
-  const heights = stations.map((x) => ({ x, ...sampleWallProfileMm(wall, x, 0) }));
-  const ring = [...heights.map((h) => ({ x: h.x, y: h.baseMm })), ...[...heights].reverse().map((h) => ({ x: h.x, y: h.topMm }))];
+  const heights = wallProfileStretch(wall, lo, hi, 0);
+  const ring = [...heights.map((h) => ({ x: h.atMm, y: h.baseMm })), ...[...heights].reverse().map((h) => ({ x: h.atMm, y: h.topMm }))];
   const top = (ceilingMm ?? FAR_MM) - rise;
   if (top <= -rise) return null;
   const window = [{ x: lo, y: -rise }, { x: hi, y: -rise }, { x: hi, y: top }, { x: lo, y: top }];

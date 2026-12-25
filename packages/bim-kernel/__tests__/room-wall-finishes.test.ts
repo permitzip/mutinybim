@@ -104,6 +104,33 @@ describe("which face a room sees", () => {
   });
 });
 
+describe("a wall whose height steps", () => {
+  const at = (atMm: number, topMm: number, baseMm = 0) => ({ atMm, baseMm, topMm });
+  // The south wall shows the room 5,800 mm, from station 100 to 5,900. Half is 3 m high and half 2 m.
+  const stepped = (bodyProfile: readonly unknown[], start = p(0, 0), end = p(6000, 0)) =>
+    face(rooms([...BOX.filter((w) => w.id !== "w-s"), wall("w-s", start, end, { bodyProfile })], { r: p(2000, 2000) }), "r", "w-s");
+  const HIGH_LOW = [at(0, 3000), at(3000, 3000), at(3000, 2000), at(6000, 2000)];
+  const LOW_HIGH = [at(0, 2000), at(3000, 2000), at(3000, 3000), at(6000, 3000)];
+
+  it("measures both sides of the step, not a ramp across it, whichever way the wall is drawn", () => {
+    expect(stepped(HIGH_LOW).grossM2).toBeCloseTo(14.5, 6);
+    expect(stepped(LOW_HIGH).grossM2).toBeCloseTo(14.5, 6);
+    expect(stepped(HIGH_LOW, p(6000, 0), p(0, 0)).grossM2).toBeCloseTo(14.5, 6);
+    expect(stepped(HIGH_LOW)).toMatchObject({ bottomMm: 0, topMm: 3000 });
+  });
+
+  it("reads a step in the base, and one where the room's own stretch begins or ends", () => {
+    expect(stepped([at(0, 3000), at(3000, 3000), at(3000, 3000, 1000), at(6000, 3000, 1000)]).grossM2).toBeCloseTo(14.5, 6);
+    // Only the 2 m side is in the room.
+    expect(stepped([at(0, 3000), at(100, 3000), at(100, 2000), at(6000, 2000)]).grossM2).toBeCloseTo(11.6, 6);
+    expect(stepped([at(0, 2000), at(5900, 2000), at(5900, 3000), at(6000, 3000)]).grossM2).toBeCloseTo(11.6, 6);
+  });
+
+  it("still follows a slope", () => {
+    expect(stepped([at(0, 3000), at(6000, 2000)]).grossM2).toBeCloseTo(14.5, 6);
+  });
+});
+
 describe("how much of it", () => {
   it("follows an L-shaped room, corner to corner along the finished faces", () => {
     const pts = [p(0, 0), p(6000, 0), p(6000, 2000), p(3000, 2000), p(3000, 5000), p(0, 5000)];
