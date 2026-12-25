@@ -516,6 +516,7 @@ Contract version: **1.33.0**
 - `type ImportProduct`
 - `type ImportRuleContext`
 - `type ImportRuleDef`
+- `type ImportSweptDisk`
 - `type ImportValue`
 - `type ImportValueParameter`
 - `type ImportValueSets`
@@ -840,6 +841,7 @@ Contract version: **1.33.0**
 - `type RunRequest`
 - `type RunResult`
 - `sampleSurfaceAlongPath`
+- `sampleSweptDiskCenterline`
 - `satisfies`
 - `type ScheduleEditStep`
 - `SCHEDULES_EDIT_STEPS_FEATURE`
@@ -938,6 +940,11 @@ Contract version: **1.33.0**
 - `type SurfaceQueryOptions`
 - `type SurfaceSample`
 - `type SurfaceSlope`
+- `sweptDiskBoundsMm`
+- `type SweptDiskMesh`
+- `type SweptDiskPath`
+- `sweptDiskPathLengthMm`
+- `type SweptDiskTessellationOptions`
 - `SYMBOL_POINT`
 - `type SymbolDef`
 - `SYSTEM_LABEL_POINT`
@@ -958,6 +965,7 @@ Contract version: **1.33.0**
 - `type TagStylePreset`
 - `type TagStylePresetRow`
 - `type TapPlacement`
+- `tessellateSweptDisk`
 - `type TradeAdapter`
 - `transferQuantitiesAcrossHandoffs`
 - `type TranslateAuthoredWrite`

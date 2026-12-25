@@ -1,5 +1,6 @@
 import type { Measure, Quantity, UnitFor } from "@permitzip/bim-units";
 import type { BimElement, ElementId, IfcKeptSet, ParamValue, RunSize, Vec2 } from "../types";
+import type { SweptDiskPath } from "../math/swept-disk";
 import type { PartExportClass } from "../parts";
 import type { LateralJustification, VerticalJustification } from "../placement/geometric";
 import type { PipeDesign } from "../routing/pipe/design";
@@ -95,13 +96,18 @@ export const FOOT_CUTS = "cut along its foot";
  */
 export const OUTLINE_WITH_HOLES = "an outline with holes";
 
+/** One circular-section 3D swept path in world millimetres, including its bore if present. */
+export type ImportSweptDisk = SweptDiskPath;
+
 /** The option an import choice carries when its product came to its class because no class is homed on it (`ObjectClassIfc.takesUnclassed`). */
 export const UNCLASSED_OPTION = "unclassed";
 
 /** What the reader understood of a product's shape. */
 export interface ImportGeometry {
   readonly extrusions: readonly ImportExtrusion[];
-  /** World box of everything it read (extrusions, boxes, mapped shapes). Null: no shape it could read. */
+  /** Circular-section 3D swept paths (IfcSweptDiskSolid / IfcSweptDiskSolidPolygonal), in world millimetres. */
+  readonly sweptDisks?: readonly ImportSweptDisk[];
+  /** World box of everything it read (extrusions, swept disks, boxes, mapped shapes). Null: no shape it could read. */
   readonly bounds: { readonly min: ImportPoint; readonly max: ImportPoint } | null;
   /** Why the shape couldn't be read exactly ("a curved surface", "a boolean cut"), when it couldn't. */
   readonly unread: string | null;
@@ -314,6 +320,8 @@ export interface ImportProduct {
   readonly typeFamily?: string;
   /** The element whose opening it fills (doors, windows). */
   readonly hostId: string | null;
+  /** Non-spatial parent element that aggregates this product via IfcRelAggregates (e.g. an assembly or host structural element). */
+  readonly aggregateParentId?: string;
   /**
    * The opening it fills, as the file draws it: its body's corners in world coordinates (mm). Set only when it fills
    * exactly one opening, the file places that opening, and the reader could read its body. A door or window can be

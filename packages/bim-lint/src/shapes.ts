@@ -42,6 +42,9 @@ import {
   placedIntakePrimitives,
   resolveGeometry,
   runLabel,
+  sampleSweptDiskCenterline,
+  validSweptDiskRadii,
+  type SweptDiskPath,
   sizeHeight,
   sizeWidth,
   sweepWitnessPrisms,
@@ -372,6 +375,36 @@ function tiltedZAt(z: number, tilt: { readonly at: { readonly x: number; readonl
   return tilt ? z + tilt.rise.x * (q.x - tilt.at.x) + tilt.rise.y * (q.y - tilt.at.y) : z;
 }
 
+/** Match the drawing's whole-set radius check, then use the same clipping
+ * as straight round tracks on each sampled span of a hosted sweep. */
+function diskPieces(paths: readonly SweptDiskPath[], out: Convex[], wall?: WallBody): void {
+  if (paths.some(p => !validSweptDiskRadii(p.radiusMm, p.innerRadiusMm))) return;
+  const samples = paths.map(path => sampleSweptDiskCenterline(path, 2));
+  if (samples.some(pts => pts.length < 2)) return;
+  for (const [index, path] of paths.entries()) {
+    const pts = samples[index];
+    if (!pts) return;
+    const size: RunSize = { shape: "round", diameter: path.radiusMm * 2 };
+    // Test the full section of each track independently, as for a straight run.
+    if (wall && pts.every((p, i) => {
+      const previous = pts[i - 1];
+      return !previous || runWithinWall(previous, p, size, wall);
+    })) continue;
+    let a: RunPoint | undefined;
+    for (const b of pts) {
+      if (a) {
+        // The centreline sampler already removes coincident stations.
+        if (wall) runOutsideWall(a, b, size, wall, out);
+        else {
+          const along = sub3(b, a);
+          out.push(loftConvex(ring(a, along, size), ring(b, along, size)));
+        }
+      }
+      a = b;
+    }
+  }
+}
+
 /**
  * A member's section swept as convex pieces (the kernel's `sweptSectionPieces`: a precast tee's mesh carries them, a
  * member with its own outline gives them), each as its convex body. The one way a member is tested by its section.
@@ -401,6 +434,8 @@ export function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
           out.push(prismConvex(b.outline, b.z0, b.z1));
         }
       }
+    } else if (s.form === "swept_disk") {
+      diskPieces(s.paths, out);
     } else if (s.form === "mesh" && s.convex) {
       // A mesh is tested by the convex pieces its add-on gives (a double tee's flange and each stem), never by its hull,
       // which would fill the troughs between the stems. A mesh with none gives no piece here: the record keeps its own box.
@@ -462,16 +497,18 @@ function pointWithinWall(x: number, y: number, z: number, w: WallBody): boolean 
   return along >= -t && along <= w.length + t && Math.abs(across) <= w.half + t && z >= w.baseZ - t && z <= w.topZ + t;
 }
 
+function runWithinWall(a: RunPoint, b: RunPoint, size: RunSize, w: WallBody): boolean {
+  const along = sub3(b, a);
+  if (len3(along) < 1e-6) return true;
+  return [a, b].every(p => ring(p, along, size).every(q => pointWithinWall(q.x, q.y, q.z, w)));
+}
+
 /** True when a class body part stays in the wall: every corner of its outline, at its bottom and its top, or of a run's section at both its ends. Other forms are kept. */
 function partWithinWall(part: ClassSolidPart, w: WallBody): boolean {
   const s = part.shape;
   if (s.form === "prism") return s.outline.every((q) => pointWithinWall(q.x, q.y, s.z0, w) && pointWithinWall(q.x, q.y, s.z1, w));
   if (s.form === "prisms") return s.blocks.every((b) => b.outline.every((q) => pointWithinWall(q.x, q.y, tiltedZAt(b.z0, b.tilt0, q), w) && pointWithinWall(q.x, q.y, tiltedZAt(b.z1, b.tilt1, q), w)));
-  if (s.form === "run") {
-    const along = sub3(s.b, s.a);
-    if (len3(along) < 1e-6) return true;
-    return [...ring(s.a, along, s.size), ...ring(s.b, along, s.size)].every((q) => pointWithinWall(q.x, q.y, q.z, w));
-  }
+  if (s.form === "run") return runWithinWall(s.a, s.b, s.size, w);
   return false;
 }
 
@@ -613,6 +650,8 @@ function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: Wall
       prismOutsideWall(s.outline, s.z0, s.z1, w, out);
     } else if (s.form === "run") {
       runOutsideWall(s.a, s.b, s.size, w, out);
+    } else if (s.form === "swept_disk") {
+      diskPieces(s.paths, out, w);
     } else if (s.form === "prisms") {
       for (const b of s.blocks) {
         if (b.outline.length < 3) continue;

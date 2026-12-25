@@ -665,14 +665,14 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // Placed on a grid or alignment, or under one, where it cuts can't be told: no points, so its host stays linked.
     const frame = feature && geo.placementUnread(feature.args[5]) === null ? world(feature.args[5]) : null;
     const shape = feature && frame ? geo.readShape(feature.args[6], frame) : null;
-    const points = shape?.points ?? [];
+    const points = shape ? geo.featurePoints(shape) : [];
     const volume = feature && frame ? geo.solidVolume(feature.args[6], frame) : null;
     const features = featuresIn.get(host) ?? [];
     const sourceId = feature ? globalIdOf(feature) : null;
     const tag = feature ? str(feature.args[7])?.trim() : undefined;
     const objectType = feature ? str(feature.args[4])?.trim() : undefined;
     // Its own body, for a rule that brings it in as a hole of the host's: only when every solid of it was read.
-    const traced = shape && shape.unread === null && !shape.holed && !shape.topCut && !shape.footCut && shape.extrusions.length > 0 ? shape.extrusions : null;
+    const traced = shape && shape.unread === null && shape.sweptDisks.length === 0 && !shape.holed && !shape.topCut && !shape.footCut && shape.extrusions.length > 0 ? shape.extrusions : null;
     features.push({
       kind, points, ...(volume !== null ? { volume } : {}),
       ...(sourceId ? { sourceId } : {}), ...(tag ? { tag } : {}), ...(objectType ? { objectType } : {}),
@@ -689,7 +689,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // A box: one prism of four corners. An arched or shaped hole isn't one the model can cut, so it isn't passed on.
     const [solid] = shape.extrusions;
     const corners = solid ? solid.base.length - (solid.base.length > 1 && samePoint(solid.base[0]!, solid.base[solid.base.length - 1]!) ? 1 : 0) : 0;
-    const box = shape.unread === null && shape.extrusions.length === 1 && corners === 4 && !solid!.outerBound;
+    const box = shape.unread === null && shape.sweptDisks.length === 0 && shape.extrusions.length === 1 && solid && corners === 4 && !solid.outerBound;
     return box ? { points: shape.points } : undefined;
   };
   for (const [opening, host] of voidHost) {
@@ -1546,14 +1546,14 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     };
     const shape = geo.readShape(local ? e.args[6] : undefined, frame, readOpts);
     // A type can supply a missing body, but cannot recover a failed occurrence transform.
-    if (local && shape.unread === null && shape.extrusions.length === 0 && shape.points.length === 0 && type) {
+    if (local && shape.unread === null && shape.extrusions.length === 0 && shape.sweptDisks.length === 0 && shape.points.length === 0 && type) {
       for (const m of refs(type.args[6])) geo.readTypeMap(file.entities.get(m), frame, shape, readOpts);
     }
     // Its own placement, and every one it is placed relative to, must be local, or it would come in at the wrong place.
     // A room's faces that aren't one prism say why in its words (a sloped ceiling, say), not only "a mesh".
     if (shape.unread === "a mesh" && shape.facesWhy) shape.unread = shape.facesWhy;
     if (placementUnread) shape.unread = placementUnread;
-    const hasShape = shape.extrusions.length > 0 || shape.points.length > 0;
+    const hasShape = shape.extrusions.length > 0 || shape.sweptDisks.length > 0 || shape.points.length > 0;
     // A roof with no shape of its own is made of its parts (its slabs), and a stair of its flights and landings: the rule reads them.
     const made = !hasShape && (e.type === "IFCROOF" || (e.type === "IFCSTAIR" && stairsOfFlights.has(e.id))) ? madeParts.get(e.id) : undefined;
     const incomplete = made !== undefined && incompleteWholes.has(e.id);
@@ -1570,6 +1570,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const ports = (portsOf.get(e.id) ?? []).flatMap(readPort);
     const host = filledHost.get(e.id);
     const hostId = host !== undefined ? gid(host) : null;
+    const aggParentRef = parent.get(e.id);
+    const aggParentEntity = aggParentRef !== undefined ? file.entities.get(aggParentRef) : undefined;
+    const aggregateParentId = aggParentEntity && !NOT_PRODUCTS.has(aggParentEntity.type) ? (globalIdOf(aggParentEntity) ?? undefined) : undefined;
     const filledOpening = host !== undefined ? openingBody(filledBy.get(e.id)) : undefined;
     const curtainWallId = curtainWallOf(e.id);
     const filling = fillingOpening?.get(e.id);
@@ -1585,6 +1588,34 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const common = openingThermalPset(entity);
     const opening: OpeningProperties | undefined = common ? { common, ratios: {}, measured: {} } : undefined;
     const sets = properties(e.id, type, opening);
+    if (entity === "IfcReinforcingBar" || entity === "IfcReinforcingMesh") {
+      const ownAttr = (attrName: string): StepToken | undefined => {
+        const i = ownIndex(entity, attrName);
+        const raw = i !== null ? e.args[i] : undefined;
+        if (raw && raw.kind !== "null") return raw;
+        if (!type) return undefined;
+        const typeName = ifcEntityName(type.type);
+        const ti = typeName ? ownAttributes(typeName).indexOf(attrName) : -1;
+        return ti >= 0 ? type.args[TYPE_OWN_START + ti] : undefined;
+      };
+      const reinforcingValue = (attr: string): ParamValue | null => {
+        const token = ownAttr(attr);
+        if (attr === "NominalDiameter" || attr === "BarLength") return numberOf(token, scale);
+        if (attr === "CrossSectionArea") {
+          // Normalize occurrence and inherited type areas to mm² alongside the mm lengths.
+          const factor = projectUnit("AREAUNIT");
+          const areaSI = factor === null ? null : numberOf(token, factor);
+          return areaSI === null ? null : fromSI(areaSI, "mm2");
+        }
+        return value(token);
+      };
+      const reinfProps: Record<string, ParamValue> = { ...(sets[entity] ?? {}) };
+      for (const attr of ["SteelGrade", "NominalDiameter", "CrossSectionArea", "BarLength", "BarSurface", "BendingShapeCode"]) {
+        const v = reinforcingValue(attr);
+        if (v !== null) reinfProps[attr] = v;
+      }
+      if (Object.keys(reinfProps).length > 0) sets[entity] = reinfProps;
+    }
     const enumAttributes = entity === "IfcDoor" || entity === "IfcWindow" ? openingEnum(entity, e, type, legacy) : undefined;
     // Let the normal field mapping consume the visual evidence. An authored choice, including false, wins.
     const op = enumAttributes?.OperationType?.value;
@@ -1676,6 +1707,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       typeName: type ? str(type.args[2]) : null,
       ...(typeFamily ? { typeFamily } : {}),
       hostId,
+      ...(aggregateParentId ? { aggregateParentId } : {}),
       ...(filledOpening ? { filledOpening } : {}),
       ...(curtainWallId ? { curtainWallId } : {}),
       ...(verifiedOpeningHostId ? { verifiedOpeningHostId } : {}),
@@ -1685,8 +1717,16 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(openings > 0 ? { openings } : {}),
       ...(featuresIn.has(e.id) ? { features: featuresIn.get(e.id) } : {}),
       groupIds: groupsOf.get(e.id) ?? [],
-      geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.footCut ? FOOT_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}), ...(pieces ? { pieces } : {}), ...(mesh ? { mesh } : {}) },
-      placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
+      geometry: {
+        extrusions: shape.extrusions,
+        ...(shape.sweptDisks.length > 0 ? { sweptDisks: shape.sweptDisks } : {}),
+        bounds: boundsOf(shape.points, shape.sweptDisks),
+        ...(evidence ? { boxEvidence: evidence } : {}),
+        ...(pieces ? { pieces } : {}),
+        ...(mesh ? { mesh } : {}),
+        unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.footCut ? FOOT_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null),
+      },
+      placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points, shape.sweptDisks) } : null,
       ...(lineFace ? { lineFace } : {}),
       ...(roll === undefined ? {} : { lineRoll: typeof roll === "number" && (lateral === "center" || lateral === "left" || lateral === "right")
         ? { degrees: roll, lateral } : null }),
