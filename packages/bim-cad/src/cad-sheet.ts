@@ -21,6 +21,7 @@ import {
   type ModelState,
   type Primitive,
   type Sheet,
+  type SheetImage,
   type SheetScene,
   type TextBlock,
   type Vec2,
@@ -46,9 +47,13 @@ const noteBox = (block: TextBlock): Box => {
 };
 
 /** The paper everything a view draws takes up, and the part of it on the sheet. Null for a view that prints nothing. */
-function viewBoxes(primitives: readonly Primitive[], notes: readonly TextBlock[], scene: SheetScene): Pick<PlacedView, "paper" | "drawn"> | null {
+function viewBoxes(primitives: readonly Primitive[], notes: readonly TextBlock[], images: readonly SheetImage[], scene: SheetScene): Pick<PlacedView, "paper" | "drawn"> | null {
   const page: Box = { min: { x: 0, y: 0 }, max: scene.paper };
   const boxes = notes.map(noteBox);
+  for (const { at, size, clip } of images) {
+    const bounds = { min: at, max: { x: at.x + size.x, y: at.y + size.y } };
+    boxes.push(clip?.length ? within(bounds, around(clip)) : bounds);
+  }
   for (const prim of primitives) {
     const region = prim.clipId ? scene.clipRegions?.[prim.clipId] : undefined;
     if (!region) boxes.push(inkBox(prim));
@@ -72,6 +77,7 @@ interface PlacedView {
   readonly frame: ViewFrame;
   readonly primitives: readonly Primitive[];
   readonly notes: readonly TextBlock[];
+  readonly images: readonly SheetImage[];
   /** What its viewport shows. */
   readonly paper: Box;
   /** All it draws. More than `paper` when it runs off the sheet. */
@@ -182,7 +188,8 @@ export function writeSheet(model: ModelState, sheet: Sheet, scene: SheetScene, u
   if (!opts.viewports) warnings.push("The AC1015 DWG writer can't save this sheet's viewports, so its views are drawn on the sheet at their printed size. Export version AC1018 or later to get them full size in model space.");
   const onPaper = (p: Vec2): Vec2 => ({ x: p.x * paperUnit, y: (scene.paper.y - p.y) * paperUnit });
 
-  opts.references?.place(scene.images ?? [], { space, mapPt: onPaper });
+  const images = groupBy(opts.references ? scene.images ?? [] : [], image => opts.viewports ? image.viewportId : undefined);
+  opts.references?.place(images.get(undefined) ?? [], { space, mapPt: onPaper }, inches ? "in" : "mm");
   const primitives = groupBy(scene.primitives, (p) => p.source?.viewportId);
   const notes = groupBy(scene.textBlocks ?? [], (b) => b.viewportId);
   const counts = { ...noCounts(), viewports: 0 };
@@ -191,12 +198,12 @@ export function writeSheet(model: ModelState, sheet: Sheet, scene: SheetScene, u
 
   const views: Array<Omit<PlacedView, "shift"> & { readonly view: ViewElement }> = [];
   for (const { viewport: vp, view } of sheetViewports(model, sheet)) {
-    const own = { primitives: primitives.get(vp.id) ?? [], notes: notes.get(vp.id) ?? [] };
+    const own = { primitives: primitives.get(vp.id) ?? [], notes: notes.get(vp.id) ?? [], images: images.get(vp.id) ?? [] };
     if (isTable(view)) {
       writer.write(own.primitives, own.notes, { ...sheetPlace, unclaimed: "table" });
       continue;
     }
-    const boxes = viewBoxes(own.primitives, own.notes, scene);
+    const boxes = viewBoxes(own.primitives, own.notes, own.images, scene);
     if (!boxes) continue;
     const frame = frameForViewport(model, vp, view);
     if (opts.viewports) views.push({ view, frame, ...boxes, ...own });
@@ -219,6 +226,7 @@ export function writeSheet(model: ModelState, sheet: Sheet, scene: SheetScene, u
       const q = paperToModel(frame, p);
       return { x: (q.x + shift.x) * modelUnit, y: (q.y + shift.y) * modelUnit };
     };
+    opts.references?.place(own.images, { space: drawing.doc.modelSpace, mapPt: intoModel });
     writer.write(own.primitives, own.notes, {
       space: drawing.doc.modelSpace,
       mapPt: intoModel,

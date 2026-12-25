@@ -3617,7 +3617,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ...(pinnedSheet ? { pinnedSheet } : {}),
               // A presentation render lives beyond one call. Its presence
               // must not make an unapproved PDF in the batch uncancellable.
-              ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf") ? { signal: extra.signal } : {}),
+              ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf" || r.zip) ? { signal: extra.signal } : {}),
             });
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;

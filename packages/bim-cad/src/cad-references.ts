@@ -25,7 +25,11 @@ export class CadReferences {
   readonly warnings: string[] = [];
   private readonly pictures = new Map<string, ImageDefinition>();
 
-  constructor(private readonly drawing: CadDrawing, private readonly supportsPdf: boolean) {}
+  private readonly prefix: string;
+
+  constructor(private readonly drawing: CadDrawing, private readonly supportsPdf: boolean, fileName: string) {
+    this.prefix = fileName.replace(/\.(dwg|dxf)$/i, "").replace(/\.zip$/i, "").replace(/[^a-z0-9_-]/gi, "").slice(0, 80) || "drawing";
+  }
 
   private dictionary(name: string): CadDictionary {
     const root = this.drawing.doc.rootDictionary;
@@ -37,17 +41,21 @@ export class CadReferences {
     return dict;
   }
 
-  place(images: readonly SheetImage[], { space, mapPt }: Pick<CadPlace, "space" | "mapPt">): void {
+  place(images: readonly SheetImage[], { space, mapPt }: Pick<CadPlace, "space" | "mapPt">, paperUnit: "in" | "mm" = "in"): void {
     for (const image of images) {
       const { at, size, corners, uri } = image;
-      const key = `reference-${this.files.length + 1}`;
+      const key = `${this.prefix}-reference-${this.files.length + 1}`;
       const bl = mapPt(corners?.bl ?? { x: at.x, y: at.y + size.y });
       const origin = new XYZ(bl.x, bl.y, 0);
+      const tl = mapPt(corners?.tl ?? at);
+      const tr = mapPt(corners?.tr ?? { x: at.x + size.x, y: at.y });
       if (image.pdf) {
         const name = key + ".pdf";
         this.files.push({ name, page: image });
+        // The companion is printed at its placed size. PDF underlays measure the page in inches.
+        const scale = paperUnit === "in" ? 1 : 25.4;
         if (!this.supportsPdf) {
-          this.warnings.push(`Attach ${name} at (${bl.x}, ${bl.y}) on the layout at printed size. Choose AC1024 or AC1032 to link PDF pages automatically.`);
+          this.warnings.push(`Attach ${name} at (${bl.x.toFixed(3)}, ${bl.y.toFixed(3)}) ${paperUnit} on the layout at printed size. Choose AC1024 or AC1032 to link PDF pages automatically.`);
           continue;
         }
         const definition = new PdfUnderlayDefinition();
@@ -57,6 +65,7 @@ export class CadReferences {
         this.dictionary(CadDictionary.acadPdfDefinitions).add(definition);
         const page = new PdfUnderlay(definition);
         page.insertPoint = origin;
+        page.xScale = page.yScale = page.zScale = scale;
         page.flags = UnderlayDisplayFlags.ShowUnderlay;
         this.drawing.add(space, page, this.drawing.layer("G-IMAG"));
         continue;
@@ -77,8 +86,6 @@ export class CadReferences {
         this.pictures.set(uri, def);
         this.files.push({ name: def.fileName, data: file.data });
       }
-      const tl = mapPt(corners?.tl ?? at);
-      const tr = mapPt(corners?.tr ?? { x: at.x + size.x, y: at.y });
       const raster = new RasterImage(def);
       raster.insertPoint = origin;
       raster.size = def.size;
@@ -88,11 +95,12 @@ export class CadReferences {
       raster.fade = Math.round(100 * (1 - (image.opacity ?? 1)));
       raster.clipBoundaryVertices = [new XY(-0.5, -0.5), new XY(def.size.x - 0.5, def.size.y - 0.5)];
       if (image.clip?.[0]) {
-        // A CAD clip uses pixel centres, with (0,0) at the lower left.
+        // Image clips count from the top-left pixel centre, with rows increasing down.
         const det = u.x * v.y - u.y * v.x;
+        if (!Number.isFinite(det) || det === 0 || image.clip.length < 3) throw new Error("Check the aerial size and crop before exporting.");
         const pixel = (p: Vec2) => {
-          const x = p.x - bl.x, y = p.y - bl.y;
-          return new XY((x * v.y - y * v.x) / det - 0.5, (y * u.x - x * u.y) / det - 0.5);
+          const x = p.x - tl.x, y = p.y - tl.y;
+          return new XY((x * v.y - y * v.x) / det - 0.5, (x * u.y - y * u.x) / det - 0.5);
         };
         raster.clipType = ClipType.Polygonal;
         raster.flags |= ImageDisplayFlags.UseClippingBoundary;
@@ -102,6 +110,5 @@ export class CadReferences {
       if (image.grayscale) this.warnings.push(`${def.fileName} keeps the original picture's colors.`);
       this.drawing.add(space, raster, this.drawing.layer("G-IMAG"));
     }
-    if (this.pictures.size) this.drawing.doc.updateImageReactors();
   }
 }

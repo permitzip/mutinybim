@@ -5,7 +5,7 @@ import {
   type Command, type ModelState, type Primitive, type SceneFont, type Vec2,
 } from "@permitzip/bim-kernel";
 import {
-  ACadVersion, DimensionAngular3Pt, DimensionArc, DimensionDiameter, DimensionRadius, DimensionLinear, Insert, XYZ, DwgReader, DxfReader, Hatch, Line, LwPolyline, MText, TextEntity, Viewport, Wipeout,
+  ACadVersion, DimensionAligned, DimensionAngular3Pt, DimensionArc, DimensionDiameter, DimensionRadius, DimensionLinear, Insert, XYZ, DwgReader, DxfReader, Hatch, Line, LwPolyline, MText, TextEntity, Viewport, Wipeout,
   type CadDocument, type Entity,
 } from "@node-projects/acad-ts";
 import { exportDwg, exportDxf, parseCadFile, type ExportCadOptions } from "../src";
@@ -193,6 +193,16 @@ const after = (m: ModelState, ...commands: unknown[]): ModelState => withUpgrade
   return { ...done.model, revision: asRevision(now.revision + 1) };
 }, m));
 
+it.each(FORMATS)("a %s aligned dimension still measures between its endpoints after editing", format => {
+  const m = after(model, { type: "add_drawing_item", itemId: "diagonal", ownerId: "v-plan", shape: "dimension",
+    points: [{ x: 0, y: 0 }, { x: 3000, y: 4000 }], dim: { kind: "aligned", offsetMm: -8 } });
+  const doc = read(write(m, format, "view", { unit: "mm" }).bytes, format);
+  const aligned = only(doc.modelSpace?.entities, DimensionAligned).find(d => !(d instanceof DimensionLinear))!;
+  expect(aligned.measurement).toBeCloseTo(5000);
+  aligned.secondPoint = new XYZ(3000, 0, 0);
+  expect(aligned.measurement).toBeCloseTo(3000);
+});
+
 it("keeps every word and break of a note, at each word's own size", () => {
   const note = (itemId: string, y: number, width: number, texts: object[][]) => ({ type: "create_text_note", itemId, ownerId: "v-plan", at: { x: 5000, y }, width, paragraphs: texts.map((runs) => ({ runs })) });
   const m = after(model,
@@ -281,7 +291,7 @@ it.each([
   expect([made.rounding, made.decimalPlaces]).toEqual([rounding, places]);
 });
 
-it("says when a picture is left out, and when the plotter has no such paper", () => {
+it("warns when a plain drawing leaves out a picture", () => {
   const figure = { type: "add_drawing_item", itemId: "photo", ownerId: "s", shape: "figure", points: [{ x: 600, y: 400 }, { x: 700, y: 500 }], figure: { kind: "image", image: { name: "site.png", mime: "image/png", uri: "data:image/png;base64,iVBORw0KGgo=", widthPx: 1, heightPx: 1 } } } as unknown as Command;
   const done = withUpgradePolicy(() => true, () => executeCommand(model, figure));
   if (!done.ok) throw new Error(done.error.message);

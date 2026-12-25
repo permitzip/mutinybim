@@ -5,6 +5,7 @@ import { defineScript, documents, runScript, sliceModel } from "@permitzip/bim-s
 import { PDFDocument } from "pdf-lib";
 import { encodePng } from "../src/render/encode";
 import { exportScriptRequests, type ExportArtifactToPersist } from "../src/scripts/export-files";
+import { printPdfsHere } from "../src/scripts/print-pdf";
 import { readZip } from "../testing/render-files";
 
 it.each(["dwg", "dxf"])("opens a packaged %s with two placements of one picture and just the selected PDF page", async format => {
@@ -36,20 +37,25 @@ it.each(["dwg", "dxf"])("opens a packaged %s with two placements of one picture 
   const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads), values: {}, scriptHash: "cad-zip" });
   if (!("exports" in output) || !output.exports?.length) throw new Error("Expected a CAD export");
   const saved: ExportArtifactToPersist[] = [];
-  const [file] = await exportScriptRequests(model, output.exports, { persist: async artifact => { saved.push(artifact); } });
+  const pdfPrinter = jest.fn(printPdfsHere);
+  const [file] = await exportScriptRequests(model, [...output.exports, { ...output.exports[0]!, fileName: "Other" }], { pdfPrinter, persist: async artifact => { saved.push(artifact); } });
+  expect(pdfPrinter).toHaveBeenCalledTimes(1);
+  expect(readZip(saved[1]!.bytes).has("Other-reference-2.pdf")).toBe(true);
   expect(file).toMatchObject({ fileName: "Site.zip", mime: "application/zip", metadata: { counts: { references: 2 }, warnings: [expect.stringContaining("external.png")] } });
   const entries = readZip(saved[0]!.bytes);
-  expect([...entries.keys()]).toEqual(["Site." + format, "reference-1.png", "reference-2.pdf"]);
-  expect(Buffer.from(entries.get("reference-1.png")!)).toEqual(Buffer.from(png));
-  const page = await PDFDocument.load(entries.get("reference-2.pdf")!);
+  expect([...entries.keys()]).toEqual(["Site." + format, "Site-reference-1.png", "Site-reference-2.pdf"]);
+  expect(Buffer.from(entries.get("Site-reference-1.png")!)).toEqual(Buffer.from(png));
+  const page = await PDFDocument.load(entries.get("Site-reference-2.pdf")!);
   expect(page.getPageCount()).toBe(1);
   expect(page.getPage(0).getWidth()).toBeCloseTo(50 * 72 / 25.4);
   const bytes = entries.get("Site." + format)!;
   const drawing = format === "dwg" ? DwgReader.readFromStream(new Uint8Array(bytes).buffer) : DxfReader.readFromStream(bytes);
   const placed = [...drawing.paperSpace!.entities];
   const images = placed.filter(e => e instanceof RasterImage);
-  expect(images.map(e => [e.definition?.fileName, e.insertPoint.x, e.uVector.x, e.vVector.y])).toEqual([["reference-1.png", 10, 25, 50], ["reference-1.png", 70, 25, 50]]);
+  expect(images.map(e => [e.definition?.fileName, e.insertPoint.x, e.uVector.x, e.vVector.y])).toEqual([["Site-reference-1.png", 10, 25, 50], ["Site-reference-1.png", 70, 25, 50]]);
   if (format === "dxf") expect(new TextDecoder().decode(bytes).match(/\nIMAGEDEF_REACTOR\r?\n +5\r?\n/g)).toHaveLength(2);
   const pdf = placed.find(e => e instanceof PdfUnderlay);
-  expect([pdf?.definition?.file, pdf?.insertPoint.x]).toEqual(["reference-2.pdf", 130]);
+  expect(pdf?.xScale).toBeCloseTo(25.4);
+  expect(pdf?.yScale).toBeCloseTo(25.4);
+  expect([pdf?.definition?.file, pdf?.insertPoint.x]).toEqual(["Site-reference-2.pdf", 130]);
 });

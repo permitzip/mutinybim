@@ -127,7 +127,8 @@ function writeCadTarget(format: "dwg" | "dxf", input: ExportTargetInput, files?:
   const seed = `${input.model.modelId}:${input.model.revision}:${format}:${JSON.stringify(input.scope)}:${input.timeStamp}`;
   const drawing = new CadDrawing({ format, version: VERSION_MAP[opts.version], unit: opts.unit, timeStamp: input.timeStamp, seed, trueColor: opts.version !== "AC1015" });
   const { doc } = drawing;
-  const references = files ? new CadReferences(drawing, opts.version === "AC1024" || opts.version === "AC1032") : undefined;
+  const fileName = defaultCadFileName(input, ext);
+  const references = files ? new CadReferences(drawing, opts.version === "AC1024" || opts.version === "AC1032", fileName) : undefined;
 
   let summary = "";
   let warnings: readonly string[] = [];
@@ -154,13 +155,16 @@ function writeCadTarget(format: "dwg" | "dxf", input: ExportTargetInput, files?:
     summary = `${label} ${opts.mode.toUpperCase()} export (${opts.unit}): ${plural(stats.objects, "object")}, ${(stats.faces + stats.edges).toLocaleString("en-US")} entities`;
   }
 
-  if (files && references) files.push(...references.files);
+  if (files && references) {
+    if (references.files.some(file => "data" in file)) doc.updateImageReactors();
+    files.push(...references.files);
+  }
   const bytes = format === "dwg" ? writeDwgBytes(doc) : writeDxfBytes(doc);
   const { layerNames } = drawing;
 
   return {
     bytes,
-    fileName: defaultCadFileName(input, ext),
+    fileName,
     summary,
     warnings,
     counts: { ...counts, layers: layerNames.length },
@@ -174,7 +178,7 @@ function writeCadTarget(format: "dwg" | "dxf", input: ExportTargetInput, files?:
 export function exportCadWithReferences(format: "dwg" | "dxf", input: ExportTargetInput): CadTargetOutput & { readonly references: readonly CadReference[] } {
   if (input.scope.kind !== "sheet" && input.scope.kind !== "view") throw new Error("Choose one CAD sheet or view to package.");
   const references: CadReference[] = [];
-  const options = { version: "AC1032", ...input.options };
+  const options = { ...input.options, version: input.options?.version ?? "AC1032" };
   const model = projectModelForAudience(input.model);
   return withModelStatePacks(model, () => ({ ...writeCadTarget(format, { ...input, model, options }, references), references }));
 }

@@ -1045,7 +1045,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 // In a process of its own, as pictures are: a long sheet set must never hold up everyone else on this server.
                 pdfPrinter: printPdfsApart,
                 ...(context?.signal ? { signal: context.signal } : {}),
-                ...(requests.some(r => r.target === "pdf") ? { project: { id: modelId, name: modelName } } : {}),
+                ...(requests.some(r => r.target === "pdf" || r.target === "dwg" || r.target === "dxf") ? { project: { id: modelId, name: modelName } } : {}),
                 ...(options.renderer ? { renderer: options.renderer } : {}),
                 async loadBackgrounds(views, signal) {
                   if (!options.ifcPlans) return {};

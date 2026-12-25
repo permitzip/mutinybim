@@ -12,6 +12,7 @@ import {
   LineTypeSegment,
   LineWeightType,
   PlotStyleMode,
+  RasterImage,
   TextStyle,
   UnitsType,
   WipeoutVariables,
@@ -275,7 +276,7 @@ export class CadDrawing {
     // Keep small drawings flat. Split dense geometry in drawing order, without moving it or changing
     // its layers. Leave annotations at the top level so they can still be edited directly.
     if (this.groupGeometry && space && space === this.doc.modelSpace && ++this.modelEntities > 2048) {
-      if (entity instanceof Dimension || entity instanceof MText || entity instanceof TextEntity || entity instanceof Insert) {
+      if (entity instanceof RasterImage || entity instanceof Dimension || entity instanceof MText || entity instanceof TextEntity || entity instanceof Insert) {
         this.currentBlock = undefined;
       } else {
         if (!this.currentBlock || this.currentBlock.entities.count >= 1024) {

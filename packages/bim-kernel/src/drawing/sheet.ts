@@ -76,6 +76,8 @@ export interface PrimitiveSource {
 
 /** One linear or aligned dimension as measured, in paper mm: its two points, a point on its line, and what it says. */
 export interface DimensionSpan {
+  /** Follow the endpoints when edited, instead of measuring along a fixed axis. */
+  readonly aligned?: boolean;
   readonly a: Vec2;
   readonly b: Vec2;
   /** Where the dimension line meets the second extension line. */

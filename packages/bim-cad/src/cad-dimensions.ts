@@ -2,6 +2,7 @@ import {
   AngularZeroHandling,
   ArcLengthSymbolPosition,
   Color,
+  DimensionAligned,
   DimensionAngular3Pt,
   DimensionArc,
   DimensionDiameter,
@@ -160,7 +161,12 @@ function curvedDimension(span: CurvedDimension, xyz: (p: Vec2) => XYZ): Dimensio
   return dimension;
 }
 
-function linearDimension(span: DimensionSpan, mapPt: (p: Vec2) => Vec2, xyz: (p: Vec2) => XYZ): DimensionLinear {
+function linearDimension(span: DimensionSpan, mapPt: (p: Vec2) => Vec2, xyz: (p: Vec2) => XYZ): DimensionAligned {
+  if (span.aligned) {
+    const aligned = new DimensionAligned(xyz(span.a), xyz(span.b));
+    aligned.definitionPoint = xyz(span.lineAt);
+    return aligned;
+  }
   const from = mapPt(span.a);
   const to = mapPt({ x: span.a.x + span.axis.x, y: span.a.y + span.axis.y });
   const dimension = new DimensionLinear();

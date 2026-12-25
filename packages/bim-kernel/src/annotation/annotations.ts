@@ -761,7 +761,7 @@ function dimText(spec: DimSpec, value: string): string {
 }
 
 /** One linear or aligned dimension line between two paper points, drawn along `axis`; returns its text box. `traced` says how its value runs on paper and what stands around it, where paper shows its true length. */
-function linearSegment(ctx: AnnotationDrawContext, itemId: string, pa: Vec2, pb: Vec2, axis: Vec2, offset: number, base: Vec2, label: string, style: DimensionStyle, textAlong = false, traced?: Pick<DimensionSpan, "axis" | "around">): AnnotationBox {
+function linearSegment(ctx: AnnotationDrawContext, itemId: string, pa: Vec2, pb: Vec2, axis: Vec2, offset: number, base: Vec2, label: string, style: DimensionStyle, textAlong = false, traced?: Pick<DimensionSpan, "axis" | "around" | "aligned">): AnnotationBox {
   const first = ctx.prims.length;
   const n = { x: -axis.y, y: axis.x };
   // The dimension line runs along `axis` through base + n * offset.
@@ -965,7 +965,7 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
       const [m0, m1] = points;
       const traced = m0 && m1 && !spec.anchors3d ? { axis: unit(sub(ctx.toPaper(add(m0, linearAxis(spec, m0, m1))), p0)), ...around } : undefined;
       if (!spec.chain) {
-        boxes.push(linearSegment(ctx, item.id, p0, p1, axis, spec.offsetMm, p0, labels[0] ?? "", style, !!spec.anchors3d, traced));
+        boxes.push(linearSegment(ctx, item.id, p0, p1, axis, spec.offsetMm, p0, labels[0] ?? "", style, !!spec.anchors3d, traced && spec.kind === "aligned" ? { ...traced, aligned: true } : traced));
         // Measured along one model axis: a thin line ties the second point to the end it was measured to.
         const witness = spec.anchors3d ? dimension3d(ctx.model as ModelState, ctx.view, item)?.witness : undefined;
         if (witness) ctx.prims.push({ kind: "line", a: ctx.toPaper(witness[0]), b: ctx.toPaper(witness[1]), pen: "thin", dash: [1.5, 1] });

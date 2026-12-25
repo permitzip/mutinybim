@@ -4378,6 +4378,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
     if (opts.traceSources) {
       addSource(prims, firstPrim, { viewportId: viewport.id });
       blocks.push(...blocks.splice(firstBlock).map((b) => ({ ...b, viewportId: viewport.id })));
+      images.push(...images.splice(firstImage).map((image) => ({ ...image, viewportId: viewport.id })));
     }
     // Capture just this view, before titles and structured table expansion.
     // Clipping linework doesn't change labels. Leave clipped text and views
