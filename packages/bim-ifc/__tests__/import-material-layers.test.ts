@@ -427,6 +427,20 @@ describe("export, import, export", () => {
     expect(layerToleranceMm(200)).toBe(10);
   });
 
+  it("keeps both IFC faces at the two percent limit but rejects excess thickness and offset", () => {
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    // The thickness difference and the shift of the far face are each exactly 10.08 mm.
+    expect(-252 + 514.08 - 252).toBeGreaterThan(10.08);
+    const cases = [[514.08, -252], [514.081, -252], [514.08, -251.99], [504, -241.92], [504, -241.91]] as const;
+    cases.forEach(([width, offset], i) => {
+      const wall = wallAt(f, `W${i}`, [0, i * 3000], 3000, 504);
+      associate(f, usage(f, layerSet(f, null, [["Brick", width]]), "AXIS2", "POSITIVE", offset), wall);
+    });
+    const kept = plan(f).records.filter((r) => r.kind === "wall").map((w) => valueOf(w, "material.layer_set") !== undefined);
+    expect(kept).toEqual([true, false, false, true, false]);
+  });
+
   it("layers exactly 10 mm over the wall come in and go out with their usage, though their plain sum is just past it; 0.1 mm more is left off", () => {
     expect(11.3 + 128.3 + 70.4 - 200).toBeGreaterThan(10);
     const f = IfcText.start();
