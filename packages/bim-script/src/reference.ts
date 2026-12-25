@@ -2894,6 +2894,7 @@ export interface TurningSpace {
   /**
    * fits: a circle of the diameter asked for is clear at centre. too_small: proven that none is.
    * uncertain: the two bounds fall either side of it, or something wasn't read. no_outline: the room has no usable outline.
+   * With a wide tolerance the search can meet no clear point: centre is then null and found 0, but atMost still says how large one could be.
    */
   readonly result: "fits" | "too_small" | "uncertain" | "no_outline";
   readonly centre: { readonly x: number; readonly y: number } | null;

@@ -73,6 +73,28 @@ describe("turning space", () => {
     expect(look(model, { toleranceMm: 50, diameterMm: wide.diameterMm.atMost ?? 0 }).result).toBe("uncertain");
   });
 
+  it("doesn't call a diameter too small because a coarse search met no clear point", () => {
+    // 400 mm is clear all round, and more in the corners.
+    const model = room([p(0, 0), p(4000, 0), p(4000, 4000), p(0, 4000)], [box("island", 2000, 2000, 3200)]);
+    const coarse = look(model, { diameterMm: 200, toleranceMm: 1500 });
+    expect(coarse).toMatchObject({ result: "uncertain", centre: null, limitedBy: [], diameterMm: { found: 0 } });
+    expect(coarse.diameterMm.atMost).toBeGreaterThanOrEqual(400);
+    expect(look(model, { diameterMm: 200 }).result).toBe("fits");
+    expect(look(model, { diameterMm: 1000 }).result).toBe("too_small");
+  });
+
+  it("says a room with no clear floor is too small", () => {
+    expect(look(room(RECT, [box("island", 2000, 1500, 5000)]))).toMatchObject({ result: "too_small", centre: null, diameterMm: { found: 0 } });
+  });
+
+  it("keeps the bound of what it didn't get to when the search is cut short", () => {
+    // A clear strip 1 mm wide down one side, too thin for any of the places it tries to land in.
+    const block: PlanObstacle = { id: "block", grade: "exact", outline: [p(0, 0), p(3999, 0), p(3999, 3000), p(0, 3000)] };
+    const c = largestClearCircle(RECT, [block], 0.0001);
+    expect(c?.radiusMm).toBeLessThan(0.5);
+    expect(c?.atMostMm).toBeGreaterThanOrEqual(0.5);
+  });
+
   it("is uncertain about a piece with no known height: it may be in the way, or not", () => {
     const model = room(RECT, [], [{ id: asElementId("kiosk"), kind: "component", category: "kiosk", version: 1, authoredRev: {}, partition: { level: "Level 1", zone: "A", discipline: "architecture" }, typeName: "Kiosk", position: p(2000, 1500), size: p(1000, 1000), rotationDeg: 0 }]);
     const r = look(model, { diameterMm: 2000 });

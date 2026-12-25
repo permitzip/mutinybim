@@ -19,7 +19,7 @@ const SAME_FACE_MM = 5;
 
 export interface ClearCircle {
   readonly at: Vec2;
-  /** The radius of a circle that fits there. */
+  /** The radius of a circle that fits there. 0 when no clear point was found, which doesn't prove there is none: see `atMostMm`. */
   readonly radiusMm: number;
   /** No circle in the outline has a radius above this. */
   readonly atMostMm: number;
@@ -34,7 +34,7 @@ function boxOf(ring: readonly Vec2[]): { readonly x0: number; readonly y0: numbe
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
 
-/** The largest circle inside a simple outline and clear of convex obstacles, to `toleranceMm` of radius. Null when none is open. */
+/** The largest circle inside a simple outline and clear of convex obstacles, to `toleranceMm` of radius. Null when the outline has no width. */
 export function largestClearCircle(outline: readonly Vec2[], obstacles: readonly PlanObstacle[], toleranceMm: number): ClearCircle | null {
   const room = boxOf(outline);
   const near = obstacles.map((o) => ({ outline: o.outline, box: boxOf(o.outline) }))
@@ -79,13 +79,13 @@ export function largestClearCircle(outline: readonly Vec2[], obstacles: readonly
       if (c.most > best.radiusMm + toleranceMm) open.push(c);
       else dropped = Math.max(dropped, c.most);
     }
-    if (seen > MAX_CELLS) return best.radiusMm > 0 ? { ...best, atMostMm: open.reduce((m, c) => Math.max(m, c.most), Math.max(dropped, best.radiusMm)) } : null;
+    if (seen > MAX_CELLS) return { ...best, atMostMm: open.reduce((m, c) => Math.max(m, c.most), Math.max(dropped, best.radiusMm)) };
     cells = open.flatMap((c) => {
       const h = c.half / 2;
       return [[-h, -h], [h, -h], [-h, h], [h, h]].map(([dx = 0, dy = 0]) => cellAt({ x: c.p.x + dx, y: c.p.y + dy }, h));
     });
   }
-  return best.radiusMm > 0 ? { ...best, atMostMm: Math.max(best.radiusMm, dropped) } : null;
+  return { ...best, atMostMm: Math.max(best.radiusMm, dropped) };
 }
 
 export interface TurningSpaceQuery {
@@ -119,6 +119,7 @@ export interface TurningSpace {
    * `uncertain`: the two bounds fall either side of it, or something wasn't read. `no_outline`: the room has no usable outline.
    */
   readonly result: "fits" | "too_small" | "uncertain" | "no_outline";
+  /** Null when the search met no clear point. With a wide tolerance that doesn't prove there is none. */
   readonly centre: Vec2 | null;
   /** The largest circle found, and the most any circle could be. The real largest is between the two. `atMost` is null for a space made of several rooms: a circle across two of them isn't looked for. */
   readonly diameterMm: { readonly found: number; readonly atMost: number | null };
@@ -161,7 +162,7 @@ export function turningSpace(model: ModelState, query: TurningSpaceQuery): Turni
       return b.x0 <= box.x1 && b.x1 >= box.x0 && b.y0 <= box.y1 && b.y1 >= box.y0;
     });
     const circle = largestClearCircle(outline, read.obstacles, tolerance / 2);
-    if (circle && (!found || circle.radiusMm > found.radiusMm)) found = { ...circle, outline };
+    if (circle && circle.radiusMm > 0 && (!found || circle.radiusMm > found.radiusMm)) found = { ...circle, outline };
     // A hull can be larger than its body, so the most there could be is found without the hulls.
     for (const o of outer) outerOnly.add(o.id);
     const most = outer.length > 0 ? largestClearCircle(outline, exact, tolerance / 2) : circle;
