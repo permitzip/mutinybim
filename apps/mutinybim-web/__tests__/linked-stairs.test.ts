@@ -84,3 +84,19 @@ it.each([[250, 1, 0], [333, 1, 1], [340, 0, 2]])("with %i failing stairs the scr
   expect(report["Linked stairs not checked"]).toEqual(Array.from({ length: listed }, () => expect.objectContaining({ status: "unverified", message: SAID })));
   expect(report["Linked models not listed"]).toEqual(left ? expect.stringMatching(new RegExp(`^${left} more`)) : undefined);
 });
+
+it("keeps the linked warning and counts the omitted models when the flight IDs exceed the report budget", async () => {
+  const stair = linkedStairSource("stair-1");
+  const elements = Array.from({ length: 20 }, (_, i) => ({ ...stair.elements[1]!, globalId: String(i).padStart(22, "0") }));
+  const linkedSources = Array.from({ length: 32 }, (_, i) => ({ ...stair, modelId: `link-${i}`, linkId: `link-${i}`, elements }));
+  const slice = sliceModel(hostModel(LEVELS), linkedStairCheck.manifest.reads, [], [], {}, { linkedSources });
+  const { report: rows } = await runScript(linkedStairCheck, { slice, values: {}, scriptHash: "sha256:stairs" });
+  const report = Object.fromEntries((rows ?? []).map((r) => [r.label, r.value]));
+  const listed: unknown = report["Linked stairs not checked"];
+  expect(listed).toEqual(expect.arrayContaining([expect.objectContaining({ modelId: "link-0", status: "unverified" })]));
+  const count = Array.isArray(listed) ? listed.length : 0;
+  expect(count).toBeLessThan(linkedSources.length);
+  expect(report["Linked models not listed"]).toMatch(new RegExp(`^${linkedSources.length - count} more`));
+  expect(report["Our stairs"]).toEqual({ pass: 0, fail: 0, unverified: 0 });
+  expect(report.more).toBeUndefined();
+});

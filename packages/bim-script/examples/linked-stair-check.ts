@@ -24,7 +24,17 @@ export default defineScript({
     const { items, summary, by_rule: byRule } = checks.buildingCode(ctx, { rules: STAIR_RULES, status: ["fail", "unverified"], maxItems: 1000 });
     // The counts cover every result, even those past the list's limit. This rule reports only linked stairs, once per linked model.
     const unchecked = byRule["architecture.building_code_unverified"]?.unverified ?? 0;
-    const linked = items.flatMap((item) => (item.linked ? [{ status: item.status, message: item.message, at: item.at, globalIds: item.linked.map((stair) => stair.globalId) }] : []));
+    // Reports share 16 KiB. Leave space for the counts and the notice when another report is too big.
+    let remaining = 14 * 1024;
+    const linked = items.flatMap((item) => {
+      if (!item.linked) return [];
+      const row = { modelId: item.linked[0]?.modelId, status: item.status, message: item.message, at: item.at, globalIds: item.linked.map((stair) => stair.globalId) };
+      // A non-ASCII code unit takes at most three UTF-8 bytes. Include a comma for each row.
+      const bytes = JSON.stringify(row).replace(/[^ -~]/g, "xxx").length + 1;
+      if (bytes > remaining) return [];
+      remaining -= bytes;
+      return [row];
+    });
     ctx.report("Our stairs", { pass: summary.pass, fail: summary.fail, unverified: summary.unverified - unchecked });
     ctx.report("Linked stairs not checked", unchecked > 0 ? linked : "None in the linked models this run read, by the stair rules that are on. linked_note says if any could not be read.");
     if (linked.length < unchecked) ctx.report("Linked models not listed", `${unchecked - linked.length} more with unchecked stairs. This model has more results than one run can list.`);
