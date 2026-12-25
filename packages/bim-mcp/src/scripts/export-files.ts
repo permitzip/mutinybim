@@ -338,10 +338,7 @@ async function prepareCadZip(format: string, input: ExportTargetInput, jobs: Pdf
   if (format !== "dwg" && format !== "dxf") throw new Error("Choose DWG or DXF for a CAD ZIP.");
   const { exportCadWithReferences } = await import("@permitzip/bim-cad");
   const drawing = exportCadWithReferences(format, input);
-  const raw = drawing.fileName.replace(/\.(dwg|dxf)$/i, "").replace(/\.(zip|dwg|dxf)$/i, "");
-  const stem = sanitizeFileName(raw, "drawing", "").replace(/\.+$/g, "") || "drawing";
-  const name = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(stem) ? "drawing-" + stem : stem;
-  const entries: ZipEntry[] = [{ name: name + "." + format, data: drawing.bytes }];
+  const entries: ZipEntry[] = [{ name: drawing.fileName, data: drawing.bytes }];
   const first = jobs.length;
   const { model: _model, ...settings } = input;
   for (const ref of drawing.references) {
@@ -356,7 +353,7 @@ async function prepareCadZip(format: string, input: ExportTargetInput, jobs: Pdf
       entries.push({ name: page.row.fileName, data: page.bytes });
     }
     return describeExport({ id: format, label: format.toUpperCase() + " ZIP", mediaType: "application/zip" }, input, {
-      fileName: name + ".zip", bytes: storedZip(entries),
+      fileName: drawing.fileName.replace(/\.(dwg|dxf)$/i, ".zip"), bytes: storedZip(entries),
       summary: drawing.summary + ". Extract all files together before opening the drawing.",
       warnings: drawing.warnings, counts: { ...drawing.counts, references: drawing.references.length },
     });

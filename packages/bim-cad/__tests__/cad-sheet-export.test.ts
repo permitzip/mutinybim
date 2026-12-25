@@ -5,10 +5,10 @@ import {
   type Command, type ModelState, type Primitive, type SceneFont, type Vec2,
 } from "@permitzip/bim-kernel";
 import {
-  ACadVersion, DimensionAligned, DimensionAngular3Pt, DimensionArc, DimensionDiameter, DimensionRadius, DimensionLinear, Insert, XYZ, DwgReader, DxfReader, Hatch, Line, LwPolyline, MText, TextEntity, Viewport, Wipeout,
+  ACadVersion, DimensionAligned, DimensionAngular3Pt, DimensionArc, DimensionDiameter, DimensionRadius, DimensionLinear, Insert, XYZ, DwgReader, DxfReader, Hatch, Line, LwPolyline, MeasurementUnits, MText, TextEntity, Viewport, Wipeout,
   type CadDocument, type Entity,
 } from "@node-projects/acad-ts";
-import { exportDwg, exportDxf, parseCadFile, type ExportCadOptions } from "../src";
+import { exportCadWithReferences, exportDwg, exportDxf, parseCadFile, type ExportCadOptions } from "../src";
 import { union } from "../src/cad-box";
 import { cadDimension, dimensionText } from "../src/cad-dimensions";
 import { CadDrawing } from "../src/cad-drawing";
@@ -84,6 +84,7 @@ describe.each(FORMATS)("a sheet in %s", (format) => {
 
   it("is a layout named for the sheet, on its paper, at full size and in black", () => {
     const layout = [...(doc.layouts ?? [])].find((l) => l.name !== "Model")!;
+    expect(doc.header?.measurementUnits).toBe(MeasurementUnits.English);
     expect(layout.name).toBe("A-101");
     expect([layout.paperSize, layout.paperWidth, layout.paperHeight]).toEqual(["ARCH_full_bleed_D_(36.00_x_24.00_Inches)", expect.closeTo(914.4, 6), expect.closeTo(609.6, 6)]);
     expect([layout.styleSheet, layout.standardScale, Number(layout.plotType), Number(layout.scaledFit)]).toEqual(["monochrome.ctb", 1, 5, 16]);
@@ -291,11 +292,14 @@ it.each([
   expect([made.rounding, made.decimalPlaces]).toEqual([rounding, places]);
 });
 
-it("warns when a plain drawing leaves out a picture", () => {
-  const figure = { type: "add_drawing_item", itemId: "photo", ownerId: "s", shape: "figure", points: [{ x: 600, y: 400 }, { x: 700, y: 500 }], figure: { kind: "image", image: { name: "site.png", mime: "image/png", uri: "data:image/png;base64,iVBORw0KGgo=", widthPx: 1, heightPx: 1 } } } as unknown as Command;
+it("warns when a picture is omitted or could obscure a plotted view", () => {
+  const figure = { type: "add_drawing_item", itemId: "photo", ownerId: "s", shape: "figure", points: [{ x: 150, y: 150 }, { x: 250, y: 250 }], figure: { kind: "image", image: { name: "site.png", mime: "image/png", uri: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", widthPx: 1, heightPx: 1 } } } as unknown as Command;
   const done = withUpgradePolicy(() => true, () => executeCommand(model, figure));
   if (!done.ok) throw new Error(done.error.message);
-  expect(write({ ...done.model, revision: asRevision(99) }, "dwg", "sheet").warnings).toEqual(["1 picture or linked PDF is not in the file. Attach it in your CAD program."]);
+  const withPicture = { ...done.model, revision: asRevision(99) };
+  const packed = exportCadWithReferences("dwg", { model: withPicture, project: { id: "p", name: "Site" }, scope: { kind: "sheet", sheetId: asElementId("s") }, timeStamp: STAMP });
+  expect(packed.warnings).toEqual([expect.stringContaining('"site.png" overlaps a viewport')]);
+  expect(write(withPicture, "dwg", "sheet").warnings).toEqual(["1 picture or linked PDF is not in the file. Attach it in your CAD program."]);
   expect(write(model, "dwg", "sheet").warnings).toEqual([]);
 });
 

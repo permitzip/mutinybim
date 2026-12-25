@@ -38,9 +38,11 @@ it.each(["dwg", "dxf"])("opens a packaged %s with two placements of one picture 
   if (!("exports" in output) || !output.exports?.length) throw new Error("Expected a CAD export");
   const saved: ExportArtifactToPersist[] = [];
   const pdfPrinter = jest.fn(printPdfsHere);
-  const [file] = await exportScriptRequests(model, [...output.exports, { ...output.exports[0]!, fileName: "Other" }], { pdfPrinter, persist: async artifact => { saved.push(artifact); } });
+  const [file] = await exportScriptRequests(model, [...output.exports, { ...output.exports[0]!, fileName: "P".repeat(100) + "-S-1.01" }], { pdfPrinter, persist: async artifact => { saved.push(artifact); } });
   expect(pdfPrinter).toHaveBeenCalledTimes(1);
-  expect(readZip(saved[1]!.bytes).has("Other-reference-2.pdf")).toBe(true);
+  const stem = saved[1]!.artifact.row.fileName.replace(/\.zip$/, "");
+  expect(stem).toMatch(/-S-1\.01$/);
+  expect(readZip(saved[1]!.bytes).has(stem + "-reference-2.pdf")).toBe(true);
   expect(file).toMatchObject({ fileName: "Site.zip", mime: "application/zip", metadata: { counts: { references: 2 }, warnings: [expect.stringContaining("external.png")] } });
   const entries = readZip(saved[0]!.bytes);
   expect([...entries.keys()]).toEqual(["Site." + format, "Site-reference-1.png", "Site-reference-2.pdf"]);

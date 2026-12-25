@@ -25,10 +25,15 @@ export class CadReferences {
   readonly warnings: string[] = [];
   private readonly pictures = new Map<string, ImageDefinition>();
 
-  private readonly prefix: string;
+  readonly stem: string;
 
   constructor(private readonly drawing: CadDrawing, private readonly supportsPdf: boolean, fileName: string) {
-    this.prefix = fileName.replace(/\.(dwg|dxf)$/i, "").replace(/\.zip$/i, "").replace(/[^a-z0-9_-]/gi, "").slice(0, 80) || "drawing";
+    // Keep dots and the sheet number at the end, even with a long project name.
+    // Reserve room in the 100-character download name for "drawing-" and ".zip".
+    const stem = fileName.replace(/\.(dwg|dxf)$/i, "").replace(/\.(zip|dwg|dxf)$/i, "")
+      .normalize("NFKD").replace(/[^a-z0-9._ -]/gi, "").trim().replace(/ +/g, "-")
+      .slice(-88).replace(/^[.-]+|\.+$/g, "") || "drawing";
+    this.stem = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(stem) ? "drawing-" + stem : stem;
   }
 
   private dictionary(name: string): CadDictionary {
@@ -41,10 +46,11 @@ export class CadReferences {
     return dict;
   }
 
-  place(images: readonly SheetImage[], { space, mapPt }: Pick<CadPlace, "space" | "mapPt">, paperUnit: "in" | "mm" = "in"): void {
+  place(images: readonly SheetImage[], { space, mapPt }: Pick<CadPlace, "space" | "mapPt">, paperUnit: "in" | "mm" = "in"): readonly SheetImage[] {
+    const placed: SheetImage[] = [];
     for (const image of images) {
       const { at, size, corners, uri } = image;
-      const key = `${this.prefix}-reference-${this.files.length + 1}`;
+      const key = `${this.stem}-reference-${this.files.length + 1}`;
       const bl = mapPt(corners?.bl ?? { x: at.x, y: at.y + size.y });
       const origin = new XYZ(bl.x, bl.y, 0);
       const tl = mapPt(corners?.tl ?? at);
@@ -68,6 +74,7 @@ export class CadReferences {
         page.xScale = page.yScale = page.zScale = scale;
         page.flags = UnderlayDisplayFlags.ShowUnderlay;
         this.drawing.add(space, page, this.drawing.layer("G-IMAG"));
+        placed.push(image);
         continue;
       }
       let def = uri && this.pictures.get(uri);
@@ -109,6 +116,8 @@ export class CadReferences {
       }
       if (image.grayscale) this.warnings.push(`${def.fileName} keeps the original picture's colors.`);
       this.drawing.add(space, raster, this.drawing.layer("G-IMAG"));
+      placed.push(image);
     }
+    return placed;
   }
 }

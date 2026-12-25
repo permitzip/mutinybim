@@ -189,7 +189,7 @@ export function writeSheet(model: ModelState, sheet: Sheet, scene: SheetScene, u
   const onPaper = (p: Vec2): Vec2 => ({ x: p.x * paperUnit, y: (scene.paper.y - p.y) * paperUnit });
 
   const images = groupBy(opts.references ? scene.images ?? [] : [], image => opts.viewports ? image.viewportId : undefined);
-  opts.references?.place(images.get(undefined) ?? [], { space, mapPt: onPaper }, inches ? "in" : "mm");
+  const placed = opts.references?.place(images.get(undefined) ?? [], { space, mapPt: onPaper }, inches ? "in" : "mm") ?? [];
   const primitives = groupBy(scene.primitives, (p) => p.source?.viewportId);
   const notes = groupBy(scene.textBlocks ?? [], (b) => b.viewportId);
   const counts = { ...noCounts(), viewports: 0 };
@@ -208,6 +208,14 @@ export function writeSheet(model: ModelState, sheet: Sheet, scene: SheetScene, u
     const frame = frameForViewport(model, vp, view);
     if (opts.viewports) views.push({ view, frame, ...boxes, ...own });
     else writer.write(own.primitives, own.notes, { ...sheetPlace, unitsPerMm: paperUnit / frame.scale, unclaimed: "view" });
+  }
+
+  // Paper space plots last so sheet notes stay legible over the views.
+  for (const { name, at, size } of placed) {
+    const bounds = { min: at, max: { x: at.x + size.x, y: at.y + size.y } };
+    if (views.some(({ paper }) => meet(bounds, paper, 0))) {
+      warnings.push(`"${name}" overlaps a viewport and may cover its linework when plotted. Move the attachment clear of the viewport or hide layer G-IMAG before plotting.`);
+    }
   }
 
   // The first viewport of a layout is the paper itself.

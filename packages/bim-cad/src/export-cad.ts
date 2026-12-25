@@ -164,7 +164,7 @@ function writeCadTarget(format: "dwg" | "dxf", input: ExportTargetInput, files?:
 
   return {
     bytes,
-    fileName,
+    fileName: references ? references.stem + ext : fileName,
     summary,
     warnings,
     counts: { ...counts, layers: layerNames.length },

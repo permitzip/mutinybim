@@ -11,6 +11,7 @@ import {
   LineType,
   LineTypeSegment,
   LineWeightType,
+  MeasurementUnits,
   PlotStyleMode,
   RasterImage,
   TextStyle,
@@ -137,6 +138,8 @@ export class CadDrawing {
     const { header, summaryInfo } = this.doc;
     if (header) {
       header.insUnits = UNIT_TO_INSUNITS[unit];
+      // Choose the matching default library when a drafter adds hatches or linetypes.
+      header.measurementUnits = unit === "in" || unit === "ft" ? MeasurementUnits.English : MeasurementUnits.Metric;
       header.createDateTime = dt;
       header.updateDateTime = dt;
       header.universalCreateDateTime = dt;
