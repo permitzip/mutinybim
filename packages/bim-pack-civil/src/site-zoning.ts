@@ -514,6 +514,10 @@ export function zoningLimitText(limit: ZoningLimit): string {
   return `${limit.label} ${limit.value}${unit}`;
 }
 
+function parkingRatioIsSet(limits: readonly ZoningLimit[]): boolean {
+  return limits.some((l) => l.key === "parkingRatioPer1000Sf" && l.source !== "built_in");
+}
+
 export interface SiteStatisticsResult {
   readonly parcelId: string | null;
   readonly parcelName: string;
@@ -619,9 +623,7 @@ export function evaluateSiteStatistics(
 
   const parcelZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.parcel));
   const parcel =
-    (options.parcelId ? parcelZones.find((z) => z.id === options.parcelId) : undefined) ??
-    parcelZones[0] ??
-    null;
+    (options.parcelId === undefined ? parcelZones[0] : parcelZones.find((z) => z.id === options.parcelId)) ?? null;
 
   const parcelOutline = parcel ? zoneOutlineOf(parcel) : null;
   const parcelAreaSqFt = parcelOutline ? outlineAreaMm2(parcelOutline) / SQMM_PER_SQFT : 0;
@@ -741,7 +743,8 @@ export function evaluateSiteStatistics(
   const passOpenSpace = openSpacePct >= minOpenSpacePct - 1e-6;
 
   const requiredTotal = building.totalGfaSqFt > 0 ? Math.ceil((building.totalGfaSqFt / 1000) * ratioPer1000Sf) : 0;
-  const adaReq = requiredAdaStalls(Math.max(providedTotal, requiredTotal));
+  // Table 208.2 counts the stalls provided. Only plan for extra stalls when a supplied ratio calls for them.
+  const adaReq = requiredAdaStalls(parkingRatioIsSet(limits) ? Math.max(providedTotal, requiredTotal) : providedTotal);
   const passParking = providedTotal >= requiredTotal;
   const passAda = providedAda >= adaReq.ada && providedAdaVan >= adaReq.van;
   const passLoading = providedLoading >= requiredLoading;
@@ -938,7 +941,8 @@ export const SITE_STATISTICS_CALC = defineCalc({
 
     const issues: CalcIssue[] = [];
     if (!r.parcelMeasured) {
-      const why = r.parcelId ? `Parcel "${r.parcelName}" has no area` : "No civil.parcel zone found in model";
+      const why = r.parcelId ? `Parcel "${r.parcelName}" has no area`
+        : input.parcelId !== undefined ? "The requested parcel was not found" : "No civil.parcel zone found in model";
       issues.push({ severity: "warning", message: `${why}, so FAR, impervious coverage and open space can't be measured. They read 0 and aren't checked, and the site can't pass.`, cite: [CITE_ZONING] });
     }
     const unset = r.limits.filter((l) => l.source === "built_in");
@@ -1004,7 +1008,7 @@ export const SITE_STATISTICS_CALC = defineCalc({
       },
       {
         label: "Parking & 2010 ADA §208.2 compliance",
-        detail: `Provided ${r.parking.providedTotal} stalls (${r.parking.providedAda} ADA incl. ${r.parking.providedAdaVan} van) vs. required ${r.parking.requiredTotal} (${r.parking.requiredAda} ADA incl. ${r.parking.requiredAdaVan} van).`,
+        detail: `Provided ${r.parking.providedTotal} stalls (${r.parking.providedAda} ADA incl. ${r.parking.providedAdaVan} van) vs. ${parkingRatioIsSet(r.limits) ? "required" : "built-in estimate"} ${r.parking.requiredTotal}. Accessible spaces required: ${r.parking.requiredAda} incl. ${r.parking.requiredAdaVan} van.`,
         cite: [CITE_ADA_208],
       },
       {
@@ -1121,11 +1125,11 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
       if (el.kind !== "zone" || !isZoneOfCivilClass(el, SITE_LAYOUT_CLASS.parcel)) return;
       const stats = cachedSiteStats(ctx.model);
       if (stats.parcelId !== el.id) return;
-      if (stats.parking.passParking && stats.parking.passAda && stats.parking.passLoading) return;
       const reasons: string[] = [];
-      if (!stats.parking.passParking) reasons.push(`total ${stats.parking.providedTotal}/${stats.parking.requiredTotal}`);
+      if (!stats.parking.passParking && parkingRatioIsSet(stats.limits)) reasons.push(`total ${stats.parking.providedTotal}/${stats.parking.requiredTotal}`);
       if (!stats.parking.passAda) reasons.push(`ADA ${stats.parking.providedAda}/${stats.parking.requiredAda} (van ${stats.parking.providedAdaVan}/${stats.parking.requiredAdaVan})`);
       if (!stats.parking.passLoading) reasons.push(`loading ${stats.parking.providedLoading}/${stats.parking.requiredLoading}`);
+      if (reasons.length === 0) return;
       const out = zoneOutlineOf(el);
       const c = out ? polygonCentroid(out) : { x: 0, y: 0 };
       ctx.emit({

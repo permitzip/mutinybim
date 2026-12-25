@@ -8408,6 +8408,7 @@ export interface CivilSiteZoneSpec {
   readonly stageId?: string; readonly values?: Readonly<Record<string, string | number | boolean>>;
 }
 export interface CivilSiteStatisticsSpec {
+  readonly parcelId?: string;
   readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number;
   readonly parkingRatioPer1000Sf?: number; readonly requiredLoadingSpaces?: number; readonly iteLandUseCode?: string;
 }

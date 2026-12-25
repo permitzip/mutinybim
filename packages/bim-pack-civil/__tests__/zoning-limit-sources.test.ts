@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Which zoning limits were set, which are built-in stand-ins, and that a stand-in never reads as compliance. */
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { PackSet, runPackCalc } from "@permitzip/bim-pack";
+import { PackSet, runPackCalc, runPackLint } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_STATISTICS_TEMPLATE, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, type SiteStatisticsOptions } from "../src";
 
 const FT = 304.8;
@@ -10,12 +10,12 @@ const pt = (x: number, y: number) => ({ x: Math.round(x * FT), y: Math.round(y *
 const SET = PackSet.create([CIVIL_PACK]);
 
 /** A 200 x 150 ft lot with a 4,800 SF building and 20 stalls (1 van ADA), which passes every built-in value. */
-function site(values: Readonly<Record<string, string | number>> | null): ModelState {
+function site(values: Readonly<Record<string, string | number>> | null, { width = 80, depth = 60, stalls = 20, accessible = 2 } = {}): ModelState {
   const commands: Command[] = [
     { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
-    { type: "create_element", elementId: "slab", levelId: "L1", kind: "slab", placement: { kind: "area", outline: [pt(60, 50), pt(140, 50), pt(140, 110), pt(60, 110)] }, size: { thicknessMm: 150 } },
+    { type: "create_element", elementId: "slab", levelId: "L1", kind: "slab", placement: { kind: "area", outline: [pt(60, 50), pt(60 + width, 50), pt(60 + width, 50 + depth), pt(60, 50 + depth)] }, size: { thicknessMm: 150 } },
     { type: "create_zone", zoneId: "park", name: "Parking", purpose: SITE_LAYOUT_CLASS.parkingBay, outline: { levelId: "L1", outline: [pt(40, 5), pt(160, 5), pt(160, 40), pt(40, 40)] } },
-    { type: "set_element_values", elementIds: ["park"], values: { [SITE_LAYOUT_PARAM.stallCount]: 20, [SITE_LAYOUT_PARAM.adaStallCount]: 2, [SITE_LAYOUT_PARAM.adaVanStallCount]: 1 } },
+    { type: "set_element_values", elementIds: ["park"], values: { [SITE_LAYOUT_PARAM.stallCount]: stalls, [SITE_LAYOUT_PARAM.adaStallCount]: accessible, [SITE_LAYOUT_PARAM.adaVanStallCount]: 1 } },
     ...(values ? [{ type: "create_zone" as const, zoneId: "lot", name: "Lot", purpose: SITE_LAYOUT_CLASS.parcel, outline: { levelId: "L1", outline: [pt(0, 0), pt(200, 0), pt(200, 150), pt(0, 150)] } }] : []),
     ...(values && Object.keys(values).length > 0 ? [{ type: "set_element_values" as const, elementIds: ["lot"], values }] : []),
   ];
@@ -126,6 +126,43 @@ it("says whether a failure is against a limit set for the site or a built-in one
   const bare = site({});
   const { park: _gone, ...elements } = bare.elements;
   expect(calc({ ...bare, elements }).other).toContain("Provided parking (0) is less than required (15). That limit is a built-in value, not one set for this site.");
+});
+
+it("does not substitute the first parcel for a missing or unrelated parcel ID", () => {
+  const model = site(ALL);
+  expect(calc(model).status).toBe("PASS");
+  const second = withUpgradePolicy(() => true, () => executeCommand(model, {
+    type: "create_zone", zoneId: "second", name: "Second lot", purpose: SITE_LAYOUT_CLASS.parcel,
+    outline: { levelId: "L1", outline: [pt(210, 0), pt(410, 0), pt(410, 150), pt(210, 150)] },
+  }));
+  if (!second.ok) throw new Error(second.error.message);
+  expect(evaluateSiteStatistics(second.model, { parcelId: "second" })).toMatchObject({ parcelId: "second", parcelMeasured: true, allLimitsSet: false });
+  expect(calc(second.model, { parcelId: "second" }).status).toBe("CHECK");
+  for (const parcelId of ["missing", "park"]) {
+    const result = evaluateSiteStatistics(model, { parcelId });
+    expect(result).toMatchObject({ parcelId: null, parcelMeasured: false, overallPass: false });
+    expect(calc(model, { parcelId })).toMatchObject({ status: "CHECK", other: [expect.stringContaining("requested parcel")] });
+  }
+});
+
+it("keeps a built-in parking estimate out of the ADA stall count", () => {
+  // 10,000 SF x 3/1,000 estimates 30 stalls. Table 208.2 calls for one accessible space for the 20 provided.
+  const lot = { width: 100, depth: 100, accessible: 1 };
+  const model = site({}, lot);
+  expect(evaluateSiteStatistics(model).parking).toMatchObject({ providedTotal: 20, requiredTotal: 30, passParking: false, requiredAda: 1, requiredAdaVan: 1, passAda: true });
+  expect(calc(model)).toMatchObject({ status: "CHECK", other: [expect.stringContaining("built-in")] });
+  const adaRow = (m: ModelState) => formRows(m).grid.rows.find(([label]) => label?.startsWith("Accessible /"));
+  expect(adaRow(model)?.slice(2)).toEqual([">= 1 ADA (1 Van)", "PASS"]);
+  const lint = (m: ModelState) => runPackLint(m, SET).find((f) => f.rule === "civil.parking_ada_compliance");
+  expect(lint(model)).toBeUndefined();
+
+  // Crossing 25 actual stalls still raises the requirement, even without a zoning ratio.
+  const short = site({}, { ...lot, stalls: 26 });
+  expect(adaRow(short)?.slice(2)).toEqual([">= 2 ADA (1 Van)", "FAIL"]);
+  expect(lint(short)?.message).toContain("ADA 1/2");
+  // An explicit ratio, even the same number, still applies to the planned supply.
+  expect(evaluateSiteStatistics(model, { parkingRatioPer1000Sf: 3 }).parking.requiredAda).toBe(2);
+  expect(adaRow(site({ [SITE_LAYOUT_PARAM.parkingRatioPer1000Sf]: 3 }, lot))?.slice(2)).toEqual([">= 2 ADA (1 Van)", "FAIL"]);
 });
 
 it("prints no PASS or FAIL against a limit nobody set, on the sheet form", () => {

@@ -14,10 +14,10 @@ export default defineScript({
     building.floor(ctx, { level, points: [at(60, 50), at(140, 50), at(140, 110), at(60, 110)], thickness: ft(0.5) });
 
     // No limit is set yet. Built-in values stand in, so the result is CHECK with a warning, never PASS.
-    const before = civil.siteStatistics(ctx);
+    const before = civil.siteStatistics(ctx, { parcelId: parcel });
     // The parcel names two limits. An option wins over the parcel for this one run.
     civil.setZoningRequirements(ctx, parcel, { maxFar: 0.5, maxImperviousPct: 80 });
-    const after = civil.siteStatistics(ctx, { maxImperviousPct: 70 });
+    const after = civil.siteStatistics(ctx, { parcelId: parcel, maxImperviousPct: 70 });
 
     const read = (result: typeof before) => !result.ok ? result.reason : ({
       warnings: result.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),

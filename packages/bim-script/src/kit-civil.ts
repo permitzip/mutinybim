@@ -115,6 +115,7 @@ export interface CivilSiteZoneSpec {
 }
 
 export interface CivilSiteStatisticsSpec {
+  readonly parcelId?: string;
   readonly maxFar?: number;
   readonly maxImperviousPct?: number;
   readonly minOpenSpacePct?: number;
@@ -1114,6 +1115,7 @@ export const civil = {
     return ctx.calc({
       calc: "civil.site_statistics",
       inputs: {
+        ...(options.parcelId !== undefined ? { parcelId: options.parcelId } : {}),
         ...(options.maxFar !== undefined ? { maxFar: options.maxFar } : {}),
         ...(options.maxImperviousPct !== undefined ? { maxImperviousPct: options.maxImperviousPct } : {}),
         ...(options.minOpenSpacePct !== undefined ? { minOpenSpacePct: options.minOpenSpacePct } : {}),
