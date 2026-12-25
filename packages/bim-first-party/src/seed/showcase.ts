@@ -334,7 +334,7 @@ import { showcaseFixtureTagsSheet } from "./showcase-fixture-tags";
 import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
 import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
-import { ROOF_OPENINGS_SYSTEMS, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
+import { ROOF_OPENINGS_SYSTEMS, showcaseRoofEdgesNote, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
@@ -8792,6 +8792,7 @@ function buildShowcase(modelId: string): ModelState {
     const before = m.elements;
     m = runCmds(m, showcaseRoofOpenings());
     m = runCmds(m, showcaseRoofOpeningsSheet(Object.values(m.elements).filter((el) => !before[el.id] && ["architecture.roof", "part", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
+    m = runCmds(m, [showcaseRoofEdgesNote(m)]);
   }
   // A-1101: window surrounds and install kits on a facade's outside face; neither is outside the building, and a kit in a window's opening meets no wall.
   m = runCmds(m, showcaseWindowTrim());

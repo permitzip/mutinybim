@@ -393,6 +393,13 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.roofEdges",
+    summary: "Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings. For ridge cap, valley metal, eave drip edge and rake trim. Works on flat, shed, gable, hip and slope-zone roofs. totalsMm adds each kind; edges gives every one with its plan ends, plan length and the length openings took out. A shed's high side is high_edge and a face with no slope has flat_edge. Edges that fit none have kind null with a reason: pitch_change, step or skew_edge, and add up in unclassifiedMm. A step is where two faces part in height. They can slope differently along it, so it has a plan length only: lengthMm is null, and steps add up in stepPlanMm instead. Each roof is measured alone: where two roofs meet no valley is invented, and roofsNearby names the other roofs over the same plan to check by hand. notMeasured names a roof whose faces don't match its outline, such as a hip on an L shape. Opening perimeters, flashing laps and waste are not included. Needs reads: { all: true }. Reads only.",
+    signature: "roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: readonly string[] }): RoofEdgeTakeoff",
+    topics: ["roof takeoff", "ridge length", "hip length", "valley length", "eave length", "rake length", "ridge cap", "drip edge", "roof trim", "roof edge", "fascia length", "shed roof", "gable roof", "hip roof", "quantity takeoff"],
+    example: kitExampleSource("roof-edges"),
+  },
+  {
     name: "cost.repeatingAssembly",
     summary: "Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings. Declare one member per full pitch across X or Y and one unspliced stock piece per run. Set allowancePct to 10 for 10% waste. The report separates face area, installed length, allowance, required length and whole pieces to order. Missing pitch or convention and partial modules return not_assessed.",
     signature: "repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff",
