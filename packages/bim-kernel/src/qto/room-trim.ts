@@ -2,7 +2,8 @@
 import { hostLineOf } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
 import { levelOf } from "../fields/providers/level-room";
-import { sampleWallProfileMm, wallBodyProfile } from "../placement/wall-span";
+import { areaConvexPieces } from "../placement/area-pieces";
+import { sampleWallProfileMm, wallProfileStretch } from "../placement/wall-span";
 import { boundaryFactsIn } from "../spaces/boundary-facts";
 import type { BoundaryRef, Space } from "../spaces/types";
 import type { BimElement, ElementId, Vec2 } from "../types";
@@ -33,7 +34,7 @@ export interface RoomTrimOptions {
 export interface TrimOpening {
   readonly elementId: ElementId;
   readonly hostId: ElementId;
-  /** Length of this room's edge it covers, mm. Overlapping openings each show their own, but are deducted once. */
+  /** Length of this room's edge it covers at the trim's heights, mm. Overlapping openings each show their own, but are deducted once. */
   readonly lengthMm: number;
 }
 
@@ -121,11 +122,26 @@ function alongHost(elements: Elements, host: BimElement, a: Vec2, b: Vec2): Span
 /** Whether a wall's face covers the whole band all the way along the span. `rise` is its level above the room's, mm. */
 function coversBand(host: BimElement, [a, b]: Span, band: TrimBand, rise: number): boolean {
   if (host.kind !== "wall") return true;
-  // The profile is straight between its points, so its ends and corners in the span decide it.
-  const corners = (wallBodyProfile(host) ?? []).map((p) => p.atMm).filter((s) => s > a && s < b);
-  return [a, b, ...corners].every((s) => {
-    const { baseMm, topMm } = sampleWallProfileMm(host, s, host.height);
-    return rise + baseMm <= band.bottomMm + 0.5 && rise + topMm >= band.topMm - 0.5;
+  // The profile is straight between its corners, so they decide it.
+  return wallProfileStretch(host, a, b, host.height).every(({ baseMm, topMm }) => rise + baseMm <= band.bottomMm + 0.5 && rise + topMm >= band.topMm - 0.5);
+}
+
+/** An opening this little into the band (mm) only touches it. */
+const TOUCH_MM = 0.01;
+
+/** The stretches along the wall where an opening's own outline reaches into heights `low` to `high`, so a round one takes out only its width there. */
+function cutSpans(profile: readonly Vec2[], low: number, high: number): Span[] {
+  return areaConvexPieces(profile, []).flatMap((piece): Span[] => {
+    const ys = piece.map((p) => p.y);
+    // One that only touches the band takes nothing out of it.
+    if (high - Math.min(...ys) <= TOUCH_MM || Math.max(...ys) - low <= TOUCH_MM) return [];
+    const xs = piece.flatMap((p, i) => {
+      const q = piece[(i + 1) % piece.length] ?? p;
+      const inBand = p.y >= low && p.y <= high ? [p.x] : [];
+      const crossings = [low, high].flatMap((y) => ((p.y - y) * (q.y - y) < 0 ? [p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y)] : []));
+      return [...inBand, ...crossings];
+    });
+    return [[Math.min(...xs), Math.max(...xs)]];
   });
 }
 
@@ -172,17 +188,16 @@ function measureRun(elements: Elements, space: Space, edges: readonly BoundaryRe
     for (const v of voids) {
       const xs = v.profile.map((p) => p.x);
       const ys = v.profile.map((p) => p.y);
-      const [left, right, low, high] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      if (![left, right, low, high].every(Number.isFinite)) {
+      if (v.profile.length < 3 || ![...xs, ...ys].every(Number.isFinite)) {
         unknown.push(v.elementId);
         continue;
       }
-      const cut: Span = [Math.max(left, span[0]), Math.min(right, span[1])];
-      if (cut[1] - cut[0] <= 0) continue;
-      const base = rise + sampleWallProfileMm(host, (left + right) / 2, 0).baseMm;
-      if (base + low >= band.topMm || base + high <= band.bottomMm) continue;
-      cuts.push(cut);
-      openings.push({ elementId: v.elementId, hostId: host.id, lengthMm: cut[1] - cut[0] });
+      const base = rise + sampleWallProfileMm(host, (Math.min(...xs) + Math.max(...xs)) / 2, 0).baseMm;
+      const own = cutSpans(v.profile, band.bottomMm - base, band.topMm - base)
+        .map(([from, to]): Span => [Math.max(from, span[0]), Math.min(to, span[1])]).filter(([from, to]) => to > from);
+      if (own.length === 0) continue;
+      cuts.push(...own);
+      openings.push({ elementId: v.elementId, hostId: host.id, lengthMm: coveredMm(own) });
     }
     if (unknown.length > 0) {
       known = false;

@@ -61,6 +61,22 @@ describe("room trim lengths", () => {
     expect(base).toMatchObject({ deductedMm: 1600, netMm: 17600 });
   });
 
+  it("takes out only the width a round opening has at the trim's height", () => {
+    const hole = (sillMm: number, shape: Record<string, unknown> = { "opening.shape": "round" }): BimElement =>
+      ({ ...opening("o", "w-s", 2000, 1000, 1000, sillMm, "opening"), values: { "opening.sill_mm": sillMm, ...shape } }) as BimElement;
+    // 500 mm radius, standing on the floor: 100 mm up it is 2√(500² − 400²) = 600 wide.
+    const { base } = measure(room(box6x4, [hole(0)]));
+    expect(Math.abs(base.deductedMm - 600)).toBeLessThan(5);
+    expect(base.openings).toEqual([{ elementId: "o", hostId: "w-s", lengthMm: base.deductedMm }]);
+    // A square one is as wide all the way up.
+    expect(measure(room(box6x4, [hole(0, {})])).base.deductedMm).toBe(1000);
+    // Resting on the trim's top edge, it takes out nothing.
+    expect(measure(room(box6x4, [hole(100)])).base).toMatchObject({ deductedMm: 0, openings: [] });
+    // Across the middle, a crown drawn as a line loses the full width.
+    const line = measure(room(box6x4, [hole(2000)]), { baseboardHeightMm: 100, crown: { topMm: 2500 } });
+    expect(Math.abs(line.crown.deductedMm - 1000)).toBeLessThan(5);
+  });
+
   it("clips an opening at the corner, and gives each room only its part of a shared wall", () => {
     const corner = measure(room(box6x4, [opening("c", "w-s", 300, 1000, 2100)]));
     // The opening runs from -200 to 800 along the wall; the room's face starts at 100.
@@ -99,6 +115,18 @@ describe("room trim lengths", () => {
     const { base, crown } = measure(room(box6x4.map((w) => (w.id === "w-e" ? ({ ...w, height: 1200 } as BimElement) : w))));
     expect(base.netMm).toBe(19200);
     expect(crown).toMatchObject({ grossMm: 15400, netMm: 15400, issues: [{ problem: "wall_misses_trim", elementIds: ["w-e"], lengthMm: 3800 }] });
+  });
+
+  it("reads both sides of a step in the wall's height", () => {
+    const at = (atMm: number, topMm: number, baseMm = 0) => ({ atMm, baseMm, topMm });
+    const south = (bodyProfile: readonly unknown[]) => measure(room(box6x4.map((w) => (w.id === "w-s" ? ({ ...w, bodyProfile } as BimElement) : w))));
+    const misses = { grossMm: 13400, issues: [{ problem: "wall_misses_trim", elementIds: ["w-s"], lengthMm: 5800 }] };
+    // Down to 2,000 mm at a step, and back up at the next: the low part is found from either side.
+    expect(south([at(0, 3000), at(2000, 3000), at(2000, 2000), at(3000, 2000), at(3000, 3000), at(6000, 3000)]).crown).toMatchObject(misses);
+    expect(south([at(0, 3000), at(5899.5, 3000), at(5899.5, 2000), at(6000, 2000)]).crown).toMatchObject(misses);
+    // A step at the room's corner leaves its low side out of the room.
+    expect(south([at(0, 2000), at(100, 2000), at(100, 3000), at(6000, 3000)]).crown).toMatchObject({ grossMm: 19200, issues: [] });
+    expect(south([at(0, 3000), at(5900, 3000), at(5900, 2000), at(6000, 2000)]).crown).toMatchObject({ grossMm: 19200, issues: [] });
   });
 
   it("names rooms it can't measure, and refuses bad heights", () => {
