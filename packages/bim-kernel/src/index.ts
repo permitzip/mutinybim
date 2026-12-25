@@ -463,3 +463,5 @@ export * from "./drawing/spec-sheet";
 export * from "./policy/routing-zones";
 export * from "./discard-branch-changes";
 export * from "./words";
+// Linked point clouds: a bounded LAS sample, a plan cut, wall candidates and a deviation check (#2272).
+export * from "./survey";

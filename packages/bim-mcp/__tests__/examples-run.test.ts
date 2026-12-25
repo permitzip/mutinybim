@@ -239,6 +239,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  // #2272: the host checks the linked scan against its digest and sends its sample; the script opens no file.
+  it("scan-to-walls fits six walls to the linked synthetic scan, places them and finds the bowed one beyond 10 mm", async () => {
+    const result = await run("scan-to-walls");
+    const walls = ofKind(result.model, "wall");
+    expect(walls).toHaveLength(6);
+    const linked = result.report?.find((r) => r.label === "Linked scan")?.value;
+    expect(linked).toMatchObject({ synthetic: true, units: "m", basis: { kind: "stated" }, crs: "none cited", points: 16915 });
+    const deviation = result.report?.find((r) => r.label.startsWith("Deviation"))?.value as { status: string }[];
+    expect(deviation.map((d) => d.status).sort()).toEqual(["beyond", "beyond", "within", "within", "within", "within"]);
+  }, 120_000);
+
   it("pocket-and-casing creates a leafless passage and a pocket door on one wall", async () => {
     const result = await run("pocket-and-casing");
     expect(ofKind(result.model, "wall")).toHaveLength(1);

@@ -55,6 +55,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { activePackSet, installedFirstPartyPacks, modelPackSet, modelStatePackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
+import type { ScanCloud } from "@permitzip/bim-kernel";
 import type { MergeProposalChecks } from "@permitzip/bim-lint";
 
 /**
@@ -179,6 +180,12 @@ export interface ModelSlice {
   readonly moveLinkInventoryComplete?: true;
   readonly linkedSources?: readonly LinkedSurfaceSource[];
   readonly linkedSamples?: readonly LinkedPointSample[];
+  /**
+   * `reads.pointClouds`: the linked point clouds the host read for this run, each a bounded sample in model mm with
+   * the unit and placement the person stated when linking it (`building.scanSlice`, `fitWalls`, `scanDeviation`).
+   * The host checks each file against its digest first. Absent: the host links none or reads none.
+   */
+  readonly pointClouds?: readonly ScanCloud[];
   /** `reads.undo`: the history an undo step is decided on, read by the host on this slice's branch, or why it couldn't be read. */
   readonly undo?: ScriptUndoHistory;
 }
@@ -225,6 +232,8 @@ export interface SliceModelOptions {
   readonly moveLinkInventoryComplete?: true;
   readonly linkedSources?: readonly LinkedSurfaceSource[];
   readonly linkedSamples?: readonly LinkedPointSample[];
+  /** `reads.pointClouds`: the linked point clouds the host read, with their samples. */
+  readonly pointClouds?: readonly ScanCloud[];
   /**
    * `reads.undo`: the history the host read on this branch (or why it couldn't). Every element the
    * changesets touched joins the slice, so the undo restores and removes against what stands now.
@@ -347,6 +356,33 @@ const linkedSurfaceSourceSchema = z.object({
   storeys: z.array(z.object({ name: z.string().max(200), elevationMm: z.number().finite() })).max(500).optional(),
 });
 
+const scanTriple = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+/** A linked point cloud's sample as a host sends it (`ScanCloud` in the kernel). */
+const scanCloudSchema = z.looseObject({
+  linkId: z.string().min(1).max(64),
+  label: z.string().max(200),
+  digest: z.string().regex(/^sha384:[0-9a-f]{96}$/),
+  format: z.literal("las"),
+  version: z.string().max(10),
+  pointFormat: z.number().int().min(0).max(10),
+  units: z.enum(["m", "mm", "ft", "us_ft"]),
+  basis: z.union([
+    z.looseObject({ kind: z.literal("file_origin") }),
+    z.looseObject({ kind: z.literal("stated"), translationMm: z.looseObject({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }), rotationDeg: z.number().finite() }),
+  ]),
+  synthetic: z.boolean(),
+  crs: z.looseObject({
+    records: z.array(z.looseObject({ where: z.enum(["vlr", "evlr"]), recordId: z.number().int(), bytes: z.number().int().min(0) })).max(32),
+    wkt: z.string().max(400).nullable(),
+    interpreted: z.literal(false),
+  }),
+  pointCount: z.number().int().min(1),
+  headerBounds: z.looseObject({ min: scanTriple, max: scanTriple }),
+  voxelMm: z.number().positive(),
+  boundsMm: z.looseObject({ min: scanTriple, max: scanTriple }),
+  points: z.array(z.number().finite()).max(3 * 60_000).refine((p) => p.length % 3 === 0, "three numbers a point"),
+});
+
 /** For reading a slice a host sent (the runner's input). Elements and settings stay the kernel's to check when commands run. */
 export const modelSliceSchema = z.object({
   format: z.literal(SLICE_FORMAT),
@@ -382,6 +418,7 @@ export const modelSliceSchema = z.object({
   moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
   linkedSamples: z.array(linkedPointSampleSchema).max(32).optional(),
+  pointClouds: z.array(scanCloudSchema).max(8).optional(),
   undo: z.union([
     z.object({
       actorId: z.string().min(1).max(300),
@@ -895,6 +932,7 @@ function sliceNow(
     ...(options.moveLinkInventoryComplete ? { moveLinkInventoryComplete: true as const } : {}),
     ...(options.linkedSources && options.linkedSources.length > 0 ? { linkedSources: options.linkedSources } : {}),
     ...(reads.linkedPoints && options.linkedSamples ? { linkedSamples: options.linkedSamples } : {}),
+    ...(reads.pointClouds && options.pointClouds ? { pointClouds: options.pointClouds } : {}),
     ...(undo ? { undo: "history" in undo ? { actorId: undo.actorId, history: undo.history.map((cs) => historyForSlice(cs, includePrivateNotes)) } : undo } : {}),
   };
 }

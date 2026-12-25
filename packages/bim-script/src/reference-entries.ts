@@ -2092,6 +2092,42 @@ export default defineScript({
     topics: ["wall support", "footing", "associate", "disassociate", "fixed", "associative", "stem wall", "structure"],
   },
   {
+    name: "building.scanLinks",
+    summary: "The point clouds the host links to the model, without their points: link id, label, the file's `sha384:` digest and LAS version, the `units` and `basis` (placement) the person stated when linking it, any coordinate system records the file carries (cited with the WKT text, never interpreted: no unit, datum or transformation is read from them), `synthetic` for a made-up demo cloud, the file's point count and the run's sample size and spacing. Scripts never open a file: declare `reads: { pointClouds: true }` (or the link ids) and the host checks each file against its digest and sends a bounded sample (at most 60,000 points) with the run. The local demo links the Showcase's synthetic scan as `showcase-scan`.",
+    signature: "scanLinks(ctx: ScriptContext): readonly ScanLinkRead[]",
+    example: layout(`    ctx.report("Linked scans", building.scanLinks(ctx).map((s) => ({ link: s.link, units: s.units, basis: s.basis.kind, crs: s.crs.wkt ?? "none cited", points: s.pointCount, sample: s.samplePoints })));`, '{ levels: true, pointClouds: true }'),
+    topics: ["point cloud", "scan", "scan to model", "LAS", "linked reference", "survey", "existing conditions", "units", "coordinate system"],
+    searchPhrases: ["link a point cloud", "read a laser scan", "what scans are linked", "point cloud units"],
+  },
+  {
+    name: "building.scanSlice",
+    summary: "A horizontal cut through a linked point cloud's sample: the points within half of `thickness` (default 50 mm, at most 2 m) of `at`, measured above `level` when given, else above the model's zero. Returns the cut's height and thickness in mm, its point count and its points as x y pairs in model mm. Pass it to `building.fitWalls`.",
+    signature: "scanSlice(ctx: ScriptContext, spec: { readonly link: string; readonly at: Measure; readonly thickness?: Measure; readonly level?: string }): ScanSlice",
+    example: layout(`    const cut = building.scanSlice(ctx, { link: "showcase-scan", level: "Level 1", at: units.m(1.2), thickness: units.mm(100) });
+    ctx.report("Plan cut", { height: cut.atMm, points: cut.count });`, '{ levels: true, pointClouds: true }'),
+    topics: ["point cloud", "scan", "plan slice", "section", "cut", "scan to model", "existing conditions"],
+  },
+  {
+    name: "building.fitWalls",
+    summary: "Straight wall candidates fitted to a `building.scanSlice` cut, longest first. It finds wall faces (straight runs of points within `faceTolerance`, default 15 mm, split where a gap is longer than `gap`, default 250 mm, such as a door) and pairs parallel faces between `minThickness` and `maxThickness` (40 and 400 mm) apart into one candidate on the line between them. Each candidate has `from`, `to` and `thickness` ready for `building.wall`, its length, `faces` (2, or 1 when the scan saw one side: `thickness` is then null and `from`/`to` lie on that face, so the thickness and side are the person's), `residualMm`, a 0 to 1 `confidence` and its point count. Deterministic. A cut with no straight runs gives none. It proposes only: place the candidates the person accepts with `building.wall`, through the normal preview and approval.",
+    signature: "fitWalls(ctx: ScriptContext, slice: ScanSlice, spec?: FitWallsSpec): readonly WallCandidate[]",
+    example: layout(`    const cut = building.scanSlice(ctx, { link: "showcase-scan", level: "Level 1", at: units.m(1.2), thickness: units.mm(100) });
+    const candidates = building.fitWalls(ctx, cut, { minLength: units.m(0.6), maxThickness: units.mm(400) });
+    ctx.report("Wall candidates", candidates.map((c) => ({ length: c.lengthMm, thickness: c.thickness ? Math.round(units.in_(c.thickness, "mm")) : "one face", confidence: c.confidence })));`, '{ levels: true, pointClouds: true }'),
+    topics: ["point cloud", "scan to model", "fit walls", "wall candidates", "existing walls", "as-built", "renovation", "trace walls"],
+    searchPhrases: ["walls from a point cloud", "trace walls over a scan", "model existing walls from a scan", "scan to BIM"],
+  },
+  {
+    name: "building.scanDeviation",
+    summary: "How far each named wall's faces sit from the linked scan: for each wall, the scan points nearer its faces than any other named wall's (within `search`, default 150 mm, between its base and top less 100 mm so floor and ceiling points don't count), with their mean, 95th percentile and largest distance in mm, how many are beyond `tolerance`, and `status` within, beyond (the largest distance is over the tolerance) or no_points. Reads walls as they stand in the run, so walls the script just placed count. A read: nothing is stored.",
+    signature: "scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport",
+    example: layout(`    const cut = building.scanSlice(ctx, { link: "showcase-scan", level: "Level 1", at: units.m(1.2), thickness: units.mm(100) });
+    const walls = building.fitWalls(ctx, cut).filter((c) => c.thickness).map((c, i) => building.wall(ctx, { id: "scan-wall-" + (i + 1), level: "Level 1", from: c.from, to: c.to, thickness: c.thickness!, height: units.m(2.7) }));
+    ctx.report("Deviation", building.scanDeviation(ctx, { link: "showcase-scan", walls, tolerance: units.mm(10) }).walls);`, '{ levels: true, pointClouds: true }'),
+    topics: ["point cloud", "deviation", "as-built", "tolerance", "scan to model", "flatness", "verify walls"],
+    searchPhrases: ["compare walls to the scan", "how far is the wall from the point cloud", "scan deviation report"],
+  },
+  {
     name: "building.wallSupport",
     summary: "Reads where a structural wall stands: `state` is one of unlinked, ok, moved (a fixed wall whose footing top is no longer at its base), stale, off_footing, broken (the footing is no longer in the model) or incompatible, with `footingId`, `mode` and a plain-words `message`. A broken or moved wall is reported and left where it is, never silently moved.",
     signature: "wallSupport(ctx: ScriptContext, wallId: string): SupportStatus",

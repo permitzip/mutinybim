@@ -2418,6 +2418,81 @@ export interface StructuralWallSpec extends Omit<WallSpec, "classId"> {
   readonly fc?: Measure;
   readonly reinforcementNotes?: string;
 }
+/** The linear unit a linked point cloud's coordinates are in, as the person linking it stated it. */
+export type ScanUnit = "m" | "mm" | "ft" | "us_ft";
+/** How a linked point cloud sits in the model, as stated: model = turn(file × unit, rotationDeg) + translation. */
+export type ScanBasis = { readonly kind: "file_origin" } | { readonly kind: "stated"; readonly translationMm: { readonly x: number; readonly y: number; readonly z: number }; readonly rotationDeg: number };
+/** Coordinate system records a linked file carries: cited, never interpreted. */
+export interface ScanCrsCitation {
+  readonly records: readonly { readonly where: "vlr" | "evlr"; readonly recordId: number; readonly bytes: number }[];
+  readonly wkt: string | null;
+  readonly interpreted: false;
+}
+export interface ScanLinkRead {
+  readonly link: string;
+  readonly label: string;
+  /** sha384:<hex>, checked by the host before it read the file. */
+  readonly digest: string;
+  readonly format: "las";
+  readonly version: string;
+  readonly units: ScanUnit;
+  readonly basis: ScanBasis;
+  readonly crs: ScanCrsCitation;
+  readonly synthetic: boolean;
+  readonly pointCount: number;
+  readonly samplePoints: number;
+  readonly sampleSpacing: Measure;
+  readonly boundsMm: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
+}
+/** A horizontal cut through a linked point cloud. Pass it to building.fitWalls. */
+export interface ScanSlice {
+  readonly link: string;
+  readonly atMm: number;
+  readonly thicknessMm: number;
+  readonly count: number;
+  /** x y pairs in model mm. */
+  readonly xyMm: readonly number[];
+}
+/** A straight wall building.fitWalls proposes: from, to and thickness go straight into building.wall. */
+export interface WallCandidate {
+  readonly from: { readonly x: Measure; readonly y: Measure };
+  readonly to: { readonly x: Measure; readonly y: Measure };
+  /** null: the scan saw one face only; from and to then lie on that face, not the centre line. */
+  readonly thickness: Measure | null;
+  readonly lengthMm: number;
+  readonly faces: 1 | 2;
+  readonly residualMm: number;
+  readonly confidence: number;
+  readonly pointCount: number;
+}
+export interface FitWallsSpec {
+  readonly minLength?: Measure;
+  readonly minThickness?: Measure;
+  readonly maxThickness?: Measure;
+  readonly faceTolerance?: Measure;
+  readonly gap?: Measure;
+}
+export interface ScanDeviationSpec {
+  readonly link: string;
+  readonly walls: readonly string[];
+  readonly tolerance: Measure;
+  readonly search?: Measure;
+}
+export interface WallDeviation {
+  readonly wallId: string;
+  readonly pointCount: number;
+  readonly meanMm: number | null;
+  readonly maxMm: number | null;
+  readonly p95Mm: number | null;
+  readonly beyondTolerance: number;
+  readonly status: "within" | "beyond" | "no_points";
+}
+export interface ScanDeviationReport {
+  readonly link: string;
+  readonly toleranceMm: number;
+  readonly walls: readonly WallDeviation[];
+  readonly beyond: number;
+}
 export interface AlignWallSpec {
   readonly wall: string;
   readonly align?: "center" | "left" | "right";
@@ -3591,7 +3666,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; linkedPoints?: { xMm: number; yMm: number }[]; undo?: number | true }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
