@@ -214,7 +214,8 @@ import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
-import { EXCLUDE_STOREFRONT, showcaseMullionSettings, showcaseStorefront } from "./showcase-storefront";
+import { showcasePlanReadSetup, showcasePlanReadSheet } from "./showcase-plan-read";
+import { EXCLUDE_STOREFRONT, showcaseStorefront, showcaseMullionSettings } from "./showcase-storefront";
 import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases } from "./showcase-renovation-phases";
 import { showcaseWallTops } from "./showcase-wall-tops";
 import { SHOWCASE_PRECAST_GROUP, showcasePrecastBearing } from "./showcase-precast-bearing";
@@ -8544,6 +8545,16 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseOpeningSills());
   // A-1098: one door size in three holes: its own, a frame opening past it, and one off to a side.
   m = runCmds(m, showcaseDoorHoles());
+  // A-1260: walls read from a linked vector PDF plan beside the read's report; rooms are traced on a copy only.
+  m = runCmds(m, showcasePlanReadSetup());
+  m = runCmds(m, showcasePlanReadSheet(m, (base, commands) => {
+    try {
+      runCmds(base, commands);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }));
   // A-1105: the wall over an opening, in a ceiling plan beside the floor plan and elevation of the same wall.
   m = runCmds(m, showcaseCeilingPlanHeaders());
   // A-1111: a storefront whose mullions, bars and glass stop at its double door and window.

@@ -5971,6 +5971,80 @@ export interface UnderlayAlignmentReport {
   readonly items: readonly UnderlayAlignmentItem[];
   readonly summary: string;
 }
+export interface PlanReadPoint {
+  readonly x: number;
+  readonly y: number;
+}
+/** Why a wall candidate was read: both faces found, a short break bridged, one line meeting walls at both ends (thickness assumed), or one line on a named wall layer (thickness assumed). */
+export type PlanWallConfidence = "paired" | "single_face" | "gap_closed" | "layer_only";
+export interface PlanReadWall {
+  /** W1, W2... in reading order. */
+  readonly id: string;
+  /** Centreline start in the registered model frame, mm. */
+  readonly start: PlanReadPoint;
+  readonly end: PlanReadPoint;
+  readonly thicknessMm: number;
+  readonly confidence: PlanWallConfidence;
+  /** For gap_closed: the length of drawing bridged, mm. */
+  readonly gapMm?: number;
+  /** Source segments: s<index> into the underlay's stored segments. */
+  readonly segmentIds: readonly string[];
+}
+export interface PlanReadDoor {
+  /** Arc centre: where the leaf turns. */
+  readonly hinge: PlanReadPoint;
+  /** The far side of the opening: the end of the swing arc the leaf does not reach. */
+  readonly strike: PlanReadPoint;
+  /** The free end of the leaf as drawn. */
+  readonly leafTip: PlanReadPoint;
+  /** Leaf length (the arc's radius). */
+  readonly widthMm: number;
+  /** How far the drawn leaf stands open, in degrees. */
+  readonly swingDeg: number;
+  /** Index into walls of the wall the opening is in, or null when it is on none. */
+  readonly wallIndex: number | null;
+  /** Distance from the wall's start to the middle of the opening, or null when it is on no wall. */
+  readonly centerAlongWallMm: number | null;
+  /** The swing arc's and the leaf's source segments. */
+  readonly segmentIds: readonly string[];
+}
+/** Something seen but not read, with its source segments (empty when it is only a count). */
+export interface PlanReadNote {
+  readonly reason: string;
+  readonly segmentIds: readonly string[];
+}
+export interface PlanRead {
+  readonly walls: readonly PlanReadWall[];
+  readonly doors: readonly PlanReadDoor[];
+  /** What was seen but not read, in plain words. */
+  readonly notes: readonly PlanReadNote[];
+}
+export interface PlanFrame {
+  /** The plan window, in sheet units (PDF points). Only linework fully inside is read. */
+  readonly crop: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+  /** At least three: the first two set scale and bearing, one off their baseline checks them. */
+  readonly controls: readonly { readonly sheet: PlanReadPoint; readonly modelMm: PlanReadPoint }[];
+  /** A control that misses by more than this stops the read. */
+  readonly toleranceMm: number;
+  /** Layer names whose lines may be walls. Absent: every layer. */
+  readonly layers?: readonly string[];
+  /** Thinnest and thickest wall to read, mm. Default 50 to 600. */
+  readonly wallThicknessMm?: readonly [number, number];
+  /** Longest break with no door bridged as gap_closed, mm. Default 300; 0 bridges none. */
+  readonly maxGapMm?: number;
+  /** Thickness given to a single_face or layer_only wall, mm. Default the middle paired thickness. */
+  readonly assumedThicknessMm?: number;
+}
+export interface RegisteredPlan extends PlanRead {
+  readonly mmPerPoint: number;
+  readonly residualsMm: readonly number[];
+  readonly excludedSegments: number;
+  /** Text inside the window, at its model point: where to trace a room. */
+  readonly labels: readonly { readonly text: string; readonly at: PlanReadPoint }[];
+  readonly underlayId: string;
+  /** The level the drawing is linked to: place accepted walls and rooms here. */
+  readonly levelId: string;
+}
 export interface UnderlayLineworkComparison {
   readonly modelId: string;
   readonly modelRevision: number;
