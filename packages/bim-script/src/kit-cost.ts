@@ -21,6 +21,8 @@ import {
   type ProcurementLedger,
   takeoffTotals,
   repeatingAssemblyTakeoff,
+  roomTrimTakeoff,
+  type RoomTrimTakeoff,
   type AssemblyPattern,
   type AssemblyTakeoff,
   type AuditPricingIntegrityOptions,
@@ -38,10 +40,19 @@ import {
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
+import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 export type {
+  RoomNotMeasuredReason,
+  RoomTrim,
+  RoomTrimTakeoff,
+  TrimBand,
+  TrimIssue,
+  TrimOpening,
+  TrimProblem,
+  TrimRun,
   AssemblyPattern,
   AssemblyTakeoff,
   AuditPricingIntegrityOptions,
@@ -114,6 +125,16 @@ export type {
  * bids, capture baselines, make edits, and audit pricing drift in one run without
  * ever storing money in the shared BIM model.
  */
+/** What `cost.roomTrim` measures. Heights are above the room's level. Give a baseboard, a crown, or both. */
+export interface RoomTrimSpec {
+  /** Space ids. Default: every space in the model. */
+  readonly spaceIds?: readonly string[];
+  /** Height of the baseboard. An opening lower than it breaks the run. */
+  readonly baseboardHeight?: Measure;
+  /** Top of the crown, and how far it comes down the wall (default 0). An opening that reaches it breaks the run. */
+  readonly crown?: { readonly top: Measure; readonly height?: Measure };
+}
+
 export const cost = {
   /** Apply a declared repeating pattern to one face, separately from model totals. */
   repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff {
@@ -122,6 +143,31 @@ export const cost = {
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
     return onWorking(ctx, "cost.takeoff", (model) => takeoffTotals(model.elements, options));
+  },
+  /**
+   * Baseboard and crown lengths by room, along the inside wall faces: gross, openings taken out and net, in mm,
+   * with the walls and openings behind them. Reads only: it draws no trim. Needs the complete model.
+   */
+  roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff {
+    const lengthMm = (m: Measure, what: string): number => {
+      try {
+        return measureIn(m, "mm");
+      } catch {
+        throw new ScriptRunError(`cost.roomTrim: ${what} must be a length, like units.mm(100).`);
+      }
+    };
+    const options = {
+      ...(spec.spaceIds ? { spaceIds: spec.spaceIds } : {}),
+      ...(spec.baseboardHeight ? { baseboardHeightMm: lengthMm(spec.baseboardHeight, "baseboardHeight") } : {}),
+      ...(spec.crown ? { crown: { topMm: lengthMm(spec.crown.top, "crown.top"), ...(spec.crown.height ? { heightMm: lengthMm(spec.crown.height, "crown.height") } : {}) } } : {}),
+    };
+    return onCompleteWorking(ctx, "cost.roomTrim", (model) => {
+      try {
+        return roomTrimTakeoff(model.elements, options);
+      } catch (error) {
+        throw new ScriptRunError(`cost.roomTrim: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   },
   /** Price the working model's QTO in-memory with one party's private `CostSourceDef`. */
   price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff {

@@ -8590,6 +8590,26 @@ export interface AssemblyPattern {
   readonly allowancePct: number;
 }
 
+/** What cost.roomTrim measures. Heights are above the room's level. */
+export interface RoomTrimSpec {
+  readonly spaceIds?: readonly string[];
+  readonly baseboardHeight?: Measure;
+  readonly crown?: { readonly top: Measure; readonly height?: Measure };
+}
+/** One trim run round a room, mm. netMm is null when an issue leaves the deduction unknown. */
+export interface TrimRun {
+  readonly band: { readonly bottomMm: number; readonly topMm: number };
+  readonly grossMm: number;
+  readonly deductedMm: number;
+  readonly netMm: number | null;
+  readonly sourceIds: readonly string[];
+  readonly openings: readonly { readonly elementId: string; readonly hostId: string; readonly lengthMm: number }[];
+  readonly issues: readonly { readonly problem: "unknown_opening" | "wall_misses_trim" | "unsupported_host" | "missing_element"; readonly elementIds: readonly string[]; readonly lengthMm: number }[];
+}
+export interface RoomTrimTakeoff {
+  readonly rooms: readonly { readonly spaceId: string; readonly number: string; readonly name: string; readonly virtualMm: number; readonly baseboard?: TrimRun; readonly crown?: TrimRun }[];
+  readonly notMeasured: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
+}
 export type AssemblyTakeoff = {
   readonly faceId: string;
   readonly pattern: AssemblyPattern;
