@@ -1102,6 +1102,17 @@ describe("createShowcaseDemoModel", () => {
     expect(after.lifeSafety.onOwnBattery).toBe(before.lifeSafety.onOwnBattery + 1);
   });
 
+  it("E-102 names the LP-1 branch carrying both 50 VA gallery heads", () => {
+    const loads = ELECTRICAL_SCRIPT_READS.find((entry) => entry.id === "electrical.loads")!.run(model, { panel: "LP-1", nec_edition: "2023" }) as { links: { linkId: string }[] };
+    const track = loads.links.find((link) => link.linkId === "ckt-lp-track");
+    expect(track).toMatchObject({ positions: [23], inventory: { va: 100 } });
+    expect(track).not.toHaveProperty("incomplete");
+    const scene = buildSheetSceneFor(model, "sheet-e102", { projectName: "MutinyBIM Showcase" });
+    const note = scene.textBlocks?.find((block) => block.itemId === "gallery-note");
+    const printed = note?.layout.lines.map((line) => line.pieces.map((piece) => piece.text).join("").trim()).join(" ");
+    expect(printed).toContain("LP-1 circuit 23 feeds TR-1");
+  });
+
   it("E-204 shows panel HP-1 under two registered demand rule sets: same connected load, different demand (#1098)", () => {
     const rulesOf = (viewId: string) => {
       const view = model.elements[viewId];

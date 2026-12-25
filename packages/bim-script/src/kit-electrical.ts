@@ -663,6 +663,30 @@ export const electrical = {
   },
 
   /**
+   * Says that parts mounted on another part (`equipment.place({ onPart })`: heads on a
+   * powered track rail, a fixture on a busway plug) take their supply from it
+   * (`electrical.supply_from_host`): they are then on the circuit that feeds the part they
+   * hang on, have none of their own, and their load counts there. `on: false` clears it.
+   */
+  supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on = true): readonly string[] {
+    const refs = isReadonlyArray(parts) ? parts : [parts];
+    const elementIds = onWorking(ctx, "electrical.supplyFromHost", (m) => refs.map((r) => {
+      const id = typeof r === "string" ? r : r.id;
+      const el = m.elements[id];
+      if (el?.kind !== "part") throw new Error(`No placed part "${id}" in the working model.`);
+      if (on && el.host?.kind === "part") {
+        const carrier = m.elements[el.host.elementId];
+        if (carrier?.kind !== "part" || carrier.planned !== undefined) throw new Error(`${el.mark || el.id} needs a placed supply host. Restore or replace ${el.host.elementId} first.`);
+      }
+      if (on && el.host?.kind !== "part") throw new Error(`${el.mark || el.id} isn't mounted on another part, so it has no part to take its supply from. Place it with equipment.place({ onPart }) first.`);
+      return el.id;
+    }));
+    if (elementIds.length === 0) return [];
+    ctx.edit({ type: "set_element_values", elementIds, values: { "electrical.supply_from_host": on } });
+    return elementIds;
+  },
+
+  /**
    * Removes an inline local disconnect switch feeding a piece of equipment and restores
    * direct feed from its upstream panel circuit (preserving breaker positions and ratings).
    */

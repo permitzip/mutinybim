@@ -1769,6 +1769,15 @@ function buildShowcase(modelId: string): ModelState {
       role: "passthrough", openAsDesigned: true, shape: "round", diameter: 19.05,
     });
   }
+  const trackType = (rail: boolean): PartTypeDefinition => ({
+    familyName: "Gallery track", typeName: rail ? "Powered rail" : "Spot head", category: rail ? "electrical_device" : "lighting_fixture",
+    geometry: [{ kind: "box", center: [0, 0, rail ? 20 : 60], size: rail ? [1800, 40, 40] : [100, 100, 120] }],
+    symbol: [{ kind: "rect", center: [0, 0], size: rail ? [1800, 40] : [100, 100] }],
+    connectors: [{ id: "power", label: "Power", domain: "electrical", systemKind: "power", position: [0, 0, rail ? 40 : 120],
+      direction: [0, 0, 1], shape: "none", voltage: 120, poles: 1, flow: rail ? 0 : 50 }],
+    typeParams: rail ? [{ name: "load_va", label: "Rail load", kind: "number", unit: "va", min: 0 }] : [],
+    instanceParams: [], typeValues: rail ? { load_va: 0 } : {}, tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "1.0.0" },
+  });
   const xfmr = mustBuiltin("builtin:transformer-75kva@1");
   const lpnl = mustBuiltin("builtin:panelboard-225@1");
   const discFused = mustBuiltin("builtin:disconnect-fused-100-480@1");
@@ -1874,6 +1883,18 @@ function buildShowcase(modelId: string): ModelState {
             : t.definition,
         })),
         ...showcaseCivilTypes(),
+        { typeId: "gallery-rail", definition: trackType(true) },
+        { typeId: "gallery-head", definition: trackType(false) },
+        {
+          typeId: "site-reader-type",
+          definition: {
+            familyName: "Site card reader", typeName: "Pedestal mount", typeMark: "RDR", category: "electrical_device",
+            geometry: [{ kind: "box", center: [0, 20, 0], size: [80, 40, 120] }],
+            symbol: [{ kind: "rect", center: [0, 20], size: [80, 40] }],
+            connectors: [], typeParams: [], instanceParams: [], typeValues: {}, tagFields: ["mark"],
+            source: { kind: "builtin", libraryVersion: "1.0.0" },
+          },
+        },
         {
           typeId: "elec-site-pole-20ft-led",
           definition: siteLight("pole", CIVIL_MATERIAL.darkBronzeMetal),
@@ -3339,6 +3360,17 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_service_link", linkId: "ckt-hp-ltg3", sourceId: "hp-1", positions: [13], electrical: { ratingA: 20 }, description: "L2 Conference, Restroom, Mezzanine & Roof Mechanical 277V Lighting + Emergency", members: [{ elementId: "lt-201", connector: "power" }, { elementId: "lt-202", connector: "power" }, { elementId: "lt-203", connector: "power" }, { elementId: "lt-204", connector: "power" }, { elementId: "lt-205", connector: "power" }, { elementId: "lt-206", connector: "power" }, { elementId: "lt-207", connector: "power" }, { elementId: "lt-208", connector: "power" }, { elementId: "lt-209", connector: "power" }, { elementId: "lt-210", connector: "power" }, { elementId: "lt-211", connector: "power" }, { elementId: "lt-212", connector: "power" }, { elementId: "lt-213", connector: "power" }, { elementId: "lt-214", connector: "power" }, { elementId: "lt-215", connector: "power" }, { elementId: "lt-r1", connector: "power" }, { elementId: "lt-r2", connector: "power" }] },
     { type: "create_service_link", linkId: "ckt-hp-ext", sourceId: "hp-1", positions: [11], electrical: { ratingA: 20 }, description: "Exterior Wall Sconces & Entry Light VIA TIME CLOCK", members: [{ elementId: "wp-1", connector: "power" }, { elementId: "wp-2", connector: "power" }, { elementId: "wp-3", connector: "power" }, { elementId: "wp-4", connector: "power" }, { elementId: "lt-25", connector: "power" }] },
 
+    // Only the rail appears on the branch. Its two 50 VA heads inherit the connection.
+    { type: "place_part", partId: "gallery-track", typeId: "gallery-rail", levelId: "L1", position: pt(23 * FT, 1.5 * FT), offsetMm: 2500, mark: "TR-1" },
+    ...[-600, 600].map((x, i) => ({
+      type: "place_part" as const, partId: `gallery-head-${i + 1}`, typeId: "gallery-head", levelId: "L1",
+      position: pt(23 * FT + x, 1.5 * FT), mark: `TH-${i + 1}`,
+      // The heads light the gallery from a declared distribution; the rail only carries power to them.
+      values: { "electrical.supply_from_host": true, "electrical.photometric_profile": "downlight_6_led", "electrical.emergency_mode": "none", "electrical.lld": 0.9, "electrical.ldd": 0.92 },
+      host: { kind: "part" as const, elementId: "gallery-track", at: { x, y: 0 }, heightMm: -120 },
+    })),
+    // Leave 19 free for the E-101 copy from 17, and 21 for a different target during review.
+    { type: "create_service_link", linkId: "ckt-lp-track", sourceId: "lp-1", positions: [23], description: "Gallery track TR-1", members: [{ elementId: "gallery-track" }] },
     // Panel LP-1 (208Y/120V) Branch Circuits — Receptacles, GFCIs, Studio Quads, Plotter, NEMA 240V/TL & Exhaust Fan EF-1!
     { type: "create_service_link", linkId: "ckt-lp-remap", sourceId: "lp-1", positions: [17], description: "Dedicated receptacle R-17", members: [{ elementId: "rec-remap" }] },
     { type: "create_service_link", linkId: "ckt-lp-gfci", sourceId: "lp-1", positions: [1], electrical: { ratingA: 20 }, description: "Kitchenette, Restroom & MEP GFCI Receptacles", members: [{ elementId: "rec-101" }, { elementId: "rec-102" }, { elementId: "rec-103" }, { elementId: "rec-104" }] },
@@ -5035,6 +5067,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sched-lp1", sheetId: "sheet-e101", viewId: "view-sched-lp1", center: { x: 615, y: 425 } },
 
     { type: "create_sheet", sheetId: "sheet-e102", number: "E-102", name: "LIGHTING & CONTROLS PLANS", discipline: "electrical", group: "Electrical", sortOrder: 502 },
+    { type: "create_text_note", itemId: "gallery-note", ownerId: "sheet-e102", at: { x: 45, y: 55 }, width: 370, textSize: 4,
+      paragraphs: [{ runs: [{ text: "GALLERY TRACK   LP-1 circuit 23 feeds TR-1. Heads TH-1 and TH-2 each contribute 50 VA through the rail. See the panel schedule on E-101." }] }] },
     { type: "place_viewport", viewportId: "vp-elec-ltg", sheetId: "sheet-e102", viewId: "view-elec-ltg", center: { x: 230, y: 305 } },
     { type: "place_viewport", viewportId: "vp-elec-ctrl", sheetId: "sheet-e102", viewId: "view-elec-ctrl", center: { x: 600, y: 305 } },
 
@@ -7125,6 +7159,12 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "site-de-1", typeId: "civil-dumpster-enclosure", levelId: "L1", discipline: "civil", position: pt(78 * FT, 46 * FT), offsetMm: 0, rotationDeg: 0, mark: "DE-1" },
     { type: "place_part", partId: "site-cr-1", typeId: "civil-ada-curb-ramp", levelId: "L1", discipline: "civil", position: pt(30 * FT, -8 * FT), offsetMm: 0, rotationDeg: 0, mark: "CR-1" },
     { type: "place_part", partId: "site-bol-1", typeId: "civil-site-bollard", levelId: "L1", discipline: "civil", position: pt(71.5 * FT, 38.5 * FT), offsetMm: 0, rotationDeg: 0, mark: "BOL-1" },
+    { type: "place_part", partId: "site-reader", typeId: "site-reader-type", levelId: "L1", discipline: "civil", position: pt(71.5 * FT, 38.5 * FT + 85), mark: "RDR-1",
+      host: { kind: "part", elementId: "site-bol-1", at: { x: 0, y: 85 }, heightMm: 900 } },
+    { type: "create_element", kind: "component", elementId: "site-point-post", levelId: "L1", label: "Access pedestal",
+      placement: { kind: "point", position: pt(74.5 * FT, 38.5 * FT) }, size: { widthMm: 130, depthMm: 130 } },
+    { type: "place_part", partId: "site-point-reader", typeId: "site-reader-type", levelId: "L1", discipline: "civil", position: pt(74.5 * FT, 38.5 * FT + 85), mark: "RDR-2",
+      host: { kind: "point_component", elementId: "site-point-post", at: { x: 0, y: 85 }, heightMm: 900 } },
     { type: "place_part", partId: "site-bol-2", typeId: "civil-site-bollard", levelId: "L1", discipline: "civil", position: pt(84.5 * FT, 38.5 * FT), offsetMm: 0, rotationDeg: 0, mark: "BOL-2" },
     { type: "set_element_class", elementIds: ["site-de-1"], classId: SITE_LAYOUT_CLASS.dumpsterEnclosure },
     { type: "set_element_class", elementIds: ["site-cr-1"], classId: SITE_LAYOUT_CLASS.adaCurbRamp },
@@ -7485,6 +7525,8 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     { type: "create_sheet", sheetId: "sheet-c100", number: "C-100", name: "SITE PLAN & ZONING COMPLIANCE", discipline: "civil", group: "Civil", sortOrder: 49 },
+    { type: "create_text_note", itemId: "site-reader-note", ownerId: "sheet-c100", at: { x: 55, y: 490 }, width: 420, textSize: 4,
+      paragraphs: [{ runs: [{ text: "BOL-1 carries card reader RDR-1. The access pedestal beside it, a point component, carries RDR-2. Move either post and its reader follows at 900 mm." }] }] },
     { type: "place_viewport", viewportId: "vp-civil-site-plan", sheetId: "sheet-c100", viewId: "view-civil-site-plan", center: { x: 255, y: 235 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-parking", sheetId: "sheet-c100", viewId: "view-sched-civil-parking", center: { x: 650, y: 120 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-easements", sheetId: "sheet-c100", viewId: "view-sched-civil-easements", center: { x: 650, y: 245 } },

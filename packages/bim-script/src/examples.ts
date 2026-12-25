@@ -577,6 +577,24 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
   },
   {
+    name: "point-component-reader",
+    title: "Mount a reader on a native point component",
+    builds: "Move a point component with its card reader using equipment.place and onPointComponent.",
+    topics: ["onPointComponent", "point component", "hosted device", "card reader", "equipment.place", "move host"],
+  },
+  {
+    name: "track-supply",
+    title: "Supply two track heads through their rail",
+    builds: "Circuit one powered rail and report the 100 VA contributed by two mounted heads.",
+    topics: ["supply from host", "powered rail", "track lighting", "track head", "inherited circuit", "host supply", "supplyFromHost", "uncircuited"],
+  },
+  {
+    name: "bollard-reader",
+    title: "Mount a reader on a site bollard",
+    builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
+    topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
+  },
+  {
     name: "typed-detail-lengths",
     title: "Typed detail lengths",
     builds: "Two full-scale lines match the 150 mm and 204 mm checks on Showcase G-024.",
