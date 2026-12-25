@@ -1,7 +1,7 @@
 /** @mutinybim-bare-kernel The controller on made-up grates, springs and posts. */
 import * as THREE from "three";
 import { ColliderSpatialIndex, DEFAULT_GAME_WALK_CONFIG, GameWalkController } from "../src/game-walk";
-import { standsAcross } from "../src/footing";
+import { standsAcross, supportAcross } from "../src/footing";
 
 const { eyeHeightM } = DEFAULT_GAME_WALK_CONFIG;
 /** How high the grate, bed or post stands over the floor below it. */
@@ -140,6 +140,34 @@ it("stands where a rail and two springs are round the foot, though no two are on
   const gap = [box(4, 0.1, 2, 0, HIGH, -1.07), box(4, 0.1, 2, 0, HIGH, 1.07)];
   for (const mesh of gap) mesh.updateMatrixWorld(true);
   for (const z of [0, 0.02, 0.05]) expect(standsAcross(gap, 0, z, 0.135, HIGH - 0.1, HIGH + 0.1)).toBe(false);
+});
+
+it.each(["plain", "indexed", "split"])("uses only the bar faces a downward ray meets on a %s mesh", (kind) => {
+  // Two upward-facing strips, 130 mm wide with 110 mm between them.
+  const strip = (a: number, b: number) => [-1, 0, a, -1, 0, b, 1, 0, b, -1, 0, a, 1, 0, b, 1, 0, a];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([...strip(-0.185, -0.055), ...strip(0.055, 0.185)], 3));
+  // A larger index takes the chunked path. Only the first four triangles are drawn.
+  if (kind !== "plain") geometry.setIndex(Array.from({ length: kind === "split" ? 300 : 12 }, (_, i) => i % 12));
+  const back = new THREE.MeshBasicMaterial({ side: THREE.BackSide });
+  const mesh = new THREE.Mesh(geometry, [material, back]);
+  const index = new ColliderSpatialIndex();
+  const check = (left: number, right: number | null, hits: boolean[], count = 12) => {
+    geometry.setDrawRange(0, count);
+    geometry.clearGroups();
+    geometry.addGroup(0, 6, left);
+    if (right !== null) geometry.addGroup(6, 6, right);
+    index.rebuild([mesh]);
+    const hit = (z: number) => new THREE.Raycaster(new THREE.Vector3(0.1, 1, z), new THREE.Vector3(0, -1, 0)).intersectObject(mesh, false).length > 0;
+    expect([-0.12, 0.12].map(hit)).toEqual(hits);
+    const targets = index.query(0, 0, 0.135);
+    expect(supportAcross(targets, 0, 0, 0.135, -0.01, 0.01)).toBe(hits.every(Boolean) ? 0 : null);
+  };
+  check(1, 1, [false, false]);
+  check(0, null, [true, false]);
+  check(0, 1, [true, false]);
+  check(0, 0, [true, false], 6);
+  check(0, 0, [true, true]);
 });
 
 it("looks at the feet only where there is a gap under the middle", () => {
