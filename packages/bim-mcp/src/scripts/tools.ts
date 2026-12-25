@@ -4,7 +4,7 @@ import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash, randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, GLOBAL_LEVEL, branchApprovalsOf, MAIN_LINE_ID, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, timedWork, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
+import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, MAIN_LINE_ID, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, partWithoutPictures, picturesLeftWords, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, timedWork, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
 import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { installedFirstPartyPacks, activePackSet, PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -65,6 +65,7 @@ import {
   kitTopic,
   consequencePreview,
   discoveryTopic,
+  hitTypes,
   searchHits,
   runFailureWords,
   scriptAddOnReads,
@@ -95,7 +96,7 @@ import {
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
-import { interestOf } from "../area";
+import { interestOf, NO_AREA, withoutElements } from "../area";
 import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
 import {
   MERGE_REVIEWS_UNAVAILABLE_MESSAGE,
@@ -1229,7 +1230,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       ...(hostLinkedSources !== undefined ? { hostLinkedSources } : {}),
       ...(linkedNote ? { linkedNote } : {}),
       ...(interveningChangedIds ? { interveningChangedIds } : {}),
-      readBranchBase: (ids: readonly string[]) => helpers.withModel(extra, modelArgs, async (s) =>
+      readBranchBase: (ids: readonly string[]) => helpers.withModel(extra, withoutElements(modelArgs), async (s) =>
         typeof s.branchBase === "function" ? s.branchBase(ids) : { ok: false as const, reason: DISCARD_ON_MAIN }),
     };
   });
@@ -1333,7 +1334,7 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
   const proposed = input.slice.branches?.filter((branch) => branch.proposal) ?? [];
   if (proposed.length) {
     const permission = await helpers.authorize(extra, { action: "script.run", projectId: args.project_id });
-    const target = { project_id: args.project_id, model_id: input.head.modelId, ...(!input.branchRef ? { branch: "main" } : {}) };
+    const target = { project_id: args.project_id, model_id: input.head.modelId, level: NO_AREA, ...(!input.branchRef ? { branch: "main" } : {}) };
     const stillVisible = permission.ok && await helpers.withModel(extra, target, async (session) => {
       const visible = new Set((await listSessionBranches(session)).filter((b) => branchAcceptsEdits(b.state)).map((b) => b.branchId));
       return session.model().modelId === input.head.modelId && proposed.every((b) => visible.has(b.id));
@@ -2243,7 +2244,7 @@ function referenceDetailBody(args: ReferenceLookup, programmable: boolean, reser
   }
   if (args.search) {
     const hits = searchHits(args.search, programmable, reservedBytes);
-    return { search: args.search, hits, ...(hits.length === 0 ? { message: "Nothing on that topic. Try a shorter word (wall, run, part, sheet) or ask for the index (no arguments)." } : {}) };
+    return { search: args.search, hits, ...(programmable ? {} : hitTypes(hits)), ...(hits.length === 0 ? { message: "Nothing on that topic. Try a shorter word (wall, run, part, sheet) or ask for the index (no arguments)." } : {}) };
   }
   return null;
 }
@@ -2876,7 +2877,7 @@ async function canReadLanding(helpers: ScriptToolHost, extra: unknown, args: Mod
 
 // Pending polls and landed-preview retries share the same read boundary.
 async function canReplayLanding(helpers: ScriptToolHost, extra: unknown, args: ModelArgs, access?: ApplyAccess): Promise<ReplayAllowed> {
-  const allowed = await helpers.withModel(extra, args, async (session): Promise<ReplayAllowed> => {
+  const allowed = await helpers.withModel(extra, withoutElements(args), async (session): Promise<ReplayAllowed> => {
     if (!access) return true; // Still checking, before reading a model or creating an approval.
     if (session.model().modelId !== access.modelId || (session.branch?.()?.branchId ?? null) !== access.branch) return false;
     if (!await canReadLanding(helpers, extra, args, access)) return false;
@@ -4801,12 +4802,13 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           values, saveAs: resolved.script.saved ? null : args.save_as,
         });
         const advisoryWarnings = got.check.kind === "part_types" ? got.check.types.flatMap((t) => t.warnings.map((w) => `${t.typeId}: ${w}`)) : [];
+        const picturesLeft = picturesLeftWords(got.output.types.reduce((n, t) => n + partWithoutPictures(t.definition).pictures, 0));
         const warningSuffix = advisoryWarnings.length > 0 ? ` (${advisoryWarnings.length} advisory connector warning${advisoryWarnings.length === 1 ? "" : "s"})` : "";
         const declined = await gate(helpers, server, extra, {
           tool: SCRIPT_SAVE_PART_TYPE_TOOL,
           projectId: args.project_id,
           ...(partTarget.model_id ? { modelId: partTarget.model_id } : {}),
-          summary: `save ${parts.length} part type${parts.length === 1 ? "" : "s"} (${parts.map((p) => p.name).join(", ")}) and the script version to the library${warningSuffix}${requestedExports.length ? ` and export ${requestedExports.length} file(s)` : ""}`,
+          summary: `save ${parts.length} part type${parts.length === 1 ? "" : "s"} (${parts.map((p) => p.name).join(", ")}) and the script version to the library${warningSuffix}${requestedExports.length ? ` and export ${requestedExports.length} file(s)` : ""}${picturesLeft && `.${picturesLeft}`}`,
           outputEvidence: { baseRevision: run.slice.revision, previewHash, outputHash: got.hash },
           ...(requestedExports.length ? { exportDetails: describeScriptExports(requestedExports) } : {}),
           ...(advisoryWarnings.length > 0 ? { reasons: advisoryWarnings.slice(0, MAX_FINDINGS) } : {}),
@@ -4874,7 +4876,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           parts: saved.map((s, i) => ({ type_id: items[i]?.key, result: s.status, ...(s.status === "saved" ? { revision: s.summary.revision, because: s.because } : s.status === "refused" ? { message: s.message } : { revision: s.revision }) })),
           ...(advisoryWarnings.length > 0 ? { warnings: advisoryWarnings.slice(0, MAX_FINDINGS) } : {}),
           ...files,
-          message: `${saved.filter((s) => s.status === "saved").length} part type(s) saved to the firm library, ${saved.filter((s) => s.status === "up_to_date").length} already up to date.${scriptSave ? " Other agents can run the script only after a person approves this version." : ""}`,
+          message: `${saved.filter((s) => s.status === "saved").length} part type(s) saved to the firm library, ${saved.filter((s) => s.status === "up_to_date").length} already up to date.${scriptSave ? " Other agents can run the script only after a person approves this version." : ""}${picturesLeft}`,
         });
       } catch (err) {
         if (err instanceof ScriptToolRefusal || err instanceof ScriptOutputError) return json({ status: "refused", message: err.message, nothing_changed: true });
@@ -5275,7 +5277,7 @@ async function readBranchRule(helpers: ScriptToolHost, extra: unknown, projectId
   if (!on || (merge && (merge.target.modelId !== ranOn || merge.source.baseModelId !== on.baseModelId))) return undefined;
   try {
     if (!(await helpers.authorize(extra, { action: "script.run", projectId })).ok) return undefined;
-    const verified = await helpers.withModel(extra, { project_id: projectId, model_id: on.baseModelId, branch: "main", level: GLOBAL_LEVEL }, async (main) => {
+    const verified = await helpers.withModel(extra, { project_id: projectId, model_id: on.baseModelId, branch: "main", level: NO_AREA }, async (main) => {
       if (main.model().modelId !== on.baseModelId || main.branch() || branchApprovalsOf(main.model().settings) !== "none") return false;
       // An unsupported request or missing permission cannot prove the copy's
       // role. A merge also needs proof for the copy supplying the work.
