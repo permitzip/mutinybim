@@ -9,8 +9,14 @@
  * that is drawn in the view and that the caller did not lock or leave out. A note with a leader placed by hand, a note
  * with no leader, and every tag, dimension and symbol stay where they are and count as obstacles.
  *
- * Method (bounded, deterministic, local): notes are visited in item-id order. A note whose words and leaders are
- * already clear is never moved. A note with a problem tries a fixed set of positions (rings of 3 to 22 paper mm around
+ * What is clear stays clear: a note whose words and leaders are clear in the drawing at the start, and in no definite
+ * conflict, keeps its position for the whole operation and stays clear. And no annotation that stays put (locked and
+ * hand-placed notes, tags, dimensions, symbols, notes the composer leaves) and was in no definite conflict may gain one,
+ * or have more of its words covered or its leaders blocked. The search avoids such positions, the
+ * finished drawing is checked for it, a move that still disturbs something clear is held back and the rest composed
+ * again, and if that can't be satisfied nothing is moved and the result says `unresolved`.
+ *
+ * Method (bounded, deterministic, local): notes are visited in item-id order. A note with a problem tries a fixed set of positions (rings of 3 to 22 paper mm around
  * where it is, spots 6 or 12 mm from its first tip in eight directions, and level with that tip; at most 61) that keep
  * its box inside the view's window and within 30 mm of where it was, and moves only to a position that is strictly
  * better on what matters, scored lexicographically (two passes, so a note can use room an earlier move made). A note
@@ -56,6 +62,8 @@ const MOVE_STEP_MM = 2;
 const LENGTH_STEP_MM = 5;
 /** The furthest a note is moved by default, paper mm. */
 export const COMPOSE_MAX_MOVE_MM = 30;
+/** How many times moves that disturb something clear are held back and the rest composed again. */
+const HOLD_ROUNDS = 3;
 /** Visits of every eligible note: a second pass lets a note use room an earlier move made. */
 const PASSES = 2;
 /** How far, paper mm, and how many nearby notes a note in trouble may trade places with. */
@@ -95,6 +103,7 @@ export interface NoteComposition {
   readonly to: Vec2;
   /** The move on paper, mm. */
   readonly movePaperMm: Vec2;
+  /** What the drawing shows now, before any move. */
   readonly before?: NotePlacementState;
   /** Estimated by the composer for the proposed position. */
   readonly after?: NotePlacementState;
@@ -153,6 +162,8 @@ function lexLess(a: readonly number[], b: readonly number[]): boolean {
 }
 
 interface Placement {
+  /** Its words or leaders would get in the way of annotation that was clear at the start. */
+  readonly harms: boolean;
   readonly block: TextBlock;
   /** One path per routed leader, paper mm. */
   readonly paths: readonly (readonly Vec2[])[];
@@ -196,11 +207,12 @@ function addMasks(obstacles: RouteObstacles, blocks: readonly TextBlock[]): void
   }
 }
 
-/** Score one position of one note against everything else (already in `obstacles`). */
-function placementAt(block: TextBlock, itemId: string, tips: readonly Vec2[], obstacles: RouteObstacles, clearanceMm: number): Placement {
+/** What a note's words cost where they are, and whether they get in the way of anything in `keep`. */
+function wordsAt(block: TextBlock, itemId: string, obstacles: RouteObstacles, clearanceMm: number, keep: ReadonlySet<string>) {
   let prohibited = 0;
   let tooClose = 0;
   let linework = 0;
+  let harms = false;
   for (const quad of wordQuads(block)) {
     // The 5B-1 analyzer's own tests, so a position counted clean here is clean there: text over text by more than
     // `MIN_OVERLAP_MM2` on the line boxes as drawn, and a line inside a box pulled in by `TEXT_CROSSING_SHRINK_MM`.
@@ -211,6 +223,8 @@ function placementAt(block: TextBlock, itemId: string, tips: readonly Vec2[], ob
       const overlap = clipPolygon(quad, t.quad);
       if (overlap.length >= 3 && Math.abs(area(overlap)) >= MIN_OVERLAP_MM2) prohibited++;
       else if (polyPolyNear(quad, t.quad).d < clearanceMm) tooClose++;
+      else continue;
+      if (t.owner && keep.has(t.owner)) harms = true;
     }
     for (const s of obstacles.segmentsNear(near)) {
       if (s.owner === itemId) continue;
@@ -218,8 +232,16 @@ function placementAt(block: TextBlock, itemId: string, tips: readonly Vec2[], ob
       if (!inside || len(inside) < MIN_INSIDE_MM) continue;
       if (s.kind === "leader" || s.kind === "dimension") prohibited++;
       else linework++;
+      if (s.kind !== "linework" && s.owner && keep.has(s.owner)) harms = true;
     }
   }
+  return { prohibited, tooClose, lineworkUnderText: linework, harms };
+}
+
+/** Score one position of one note against everything else (already in `obstacles`). */
+function placementAt(block: TextBlock, itemId: string, tips: readonly Vec2[], obstacles: RouteObstacles, clearanceMm: number, keep: ReadonlySet<string>): Placement {
+  const words = wordsAt(block, itemId, obstacles, clearanceMm, keep);
+  let harms = words.harms;
   const paths: Vec2[][] = [];
   let unresolved = 0;
   let compromised = 0;
@@ -230,31 +252,83 @@ function placementAt(block: TextBlock, itemId: string, tips: readonly Vec2[], ob
     lengthMm += route.lengthMm;
     if (route.status === "unresolved") unresolved++;
     else if (route.status === "compromised") compromised++;
+    if (route.issues.some((i) => i.kind.startsWith("crosses_") && i.with !== null && i.with !== itemId && keep.has(i.with))) harms = true;
   }
-  return { block, paths, state: { prohibited, unresolvedRoutes: unresolved, tooClose, compromisedRoutes: compromised, lineworkUnderText: linework }, lengthMm };
+  return { harms, block, paths, state: { prohibited: words.prohibited, unresolvedRoutes: unresolved, tooClose: words.tooClose, compromisedRoutes: compromised, lineworkUnderText: words.lineworkUnderText }, lengthMm };
 }
 
 interface DrawnCheck extends CompositionCheck {
   /** Per eligible note: its routes and the definite conflicts that involve it, as the drawing shows them. */
   readonly perNote: ReadonlyMap<string, NoteDrawnState>;
+  /** A note as this drawing shows it, measured the same way for every note. */
+  readonly stateOf: (itemId: string) => NotePlacementState;
+  /** Every item in a definite conflict, with the others in it. */
+  readonly conflictsWith: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Whether a note's words get in the way of anything in `keep`, as drawn. */
+  readonly harms: (itemId: string, keep: ReadonlySet<string>) => boolean;
+  readonly drawn: ReturnType<typeof buildViewScene>;
+  readonly routeReports: readonly LeaderRouteReport[];
 }
 
-function checkOf(model: ModelState, viewId: string, eligible: ReadonlySet<string>): DrawnCheck {
-  const { routes } = collectLeaderRoutes(() => buildViewScene(model, viewId));
+function checkOf(model: ModelState, viewId: string, eligible: ReadonlySet<string>, ownerShape: (id: string) => string | null): DrawnCheck {
+  const { value: drawn, routes: routeReports } = collectLeaderRoutes(() => buildViewScene(model, viewId));
+  const { scene } = drawn;
   const seen = new Set<string>();
   const counts: Record<LeaderRouteStatus, number> = { valid: 0, compromised: 0, unresolved: 0 };
+  const statuses = new Map<string, LeaderRouteStatus[]>();
   const perNote = new Map<string, { routes: LeaderRouteStatus[]; definiteConflicts: string[] }>();
   const of = (id: string) => perNote.get(id) ?? (perNote.set(id, { routes: [], definiteConflicts: [] }).get(id) as { routes: LeaderRouteStatus[]; definiteConflicts: string[] });
-  for (const r of [...routes].sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : a.leader - b.leader))) {
+  for (const r of [...routeReports].sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : a.leader - b.leader))) {
     const key = `${r.itemId}#${r.leader}`;
-    if (seen.has(key) || !eligible.has(r.itemId)) continue;
+    if (seen.has(key)) continue;
     seen.add(key);
+    statuses.set(r.itemId, [...(statuses.get(r.itemId) ?? []), r.status]);
+    if (!eligible.has(r.itemId)) continue;
     counts[r.status]++;
     of(r.itemId).routes.push(r.status);
   }
-  const conflicts = analyzeAnnotationConflicts(model, viewId).conflicts.filter((c) => c.classification === "definite" && c.itemIds.some((id) => eligible.has(id)));
+  const conflictsWith = new Map<string, Set<string>>();
+  const definite = analyzeAnnotationConflicts(model, viewId).conflicts.filter((c) => c.classification === "definite");
+  for (const c of definite) for (const id of c.itemIds) {
+    const others = conflictsWith.get(id) ?? new Set<string>();
+    for (const x of c.itemIds) if (x !== id) others.add(x);
+    conflictsWith.set(id, others);
+  }
+  const conflicts = definite.filter((c) => c.itemIds.some((id) => eligible.has(id)));
   for (const c of conflicts) for (const id of c.itemIds) if (eligible.has(id)) of(id).definiteConflicts.push(`${c.type} with ${c.itemIds.filter((x) => x !== id).join(", ") || "itself"}`);
-  return { routes: counts, definiteConflicts: conflicts.length, perNote };
+  const blocks = scene.textBlocks ?? [];
+  const obstacles = obstaclesFromScene(scene.primitives, blocks, ownerShape, () => false);
+  addMasks(obstacles, blocks);
+  const wordsOf = (id: string, keep: ReadonlySet<string>) => blocks.filter((b) => b.itemId === id).map((b) => wordsAt(b, id, obstacles, COMPOSE_CLEARANCE_MM, keep));
+  const stateOf = (id: string): NotePlacementState => {
+    const words = wordsOf(id, new Set());
+    const sum = (f: (w: (typeof words)[number]) => number) => words.reduce((n, w) => n + f(w), 0);
+    const routed = statuses.get(id) ?? [];
+    return { prohibited: sum((w) => w.prohibited), unresolvedRoutes: routed.filter((r) => r === "unresolved").length, tooClose: sum((w) => w.tooClose), compromisedRoutes: routed.filter((r) => r === "compromised").length, lineworkUnderText: sum((w) => w.lineworkUnderText) };
+  };
+  const harms = (id: string, keep: ReadonlySet<string>) => wordsOf(id, keep).some((w) => w.harms);
+  return { routes: counts, definiteConflicts: conflicts.length, perNote, stateOf, conflictsWith, harms, drawn, routeReports };
+}
+
+/**
+ * The moved notes to blame for disturbing something; empty when nothing was. Two things are disturbed: a note that was
+ * clear and no longer is, and any annotation that stayed put, was in no definite conflict, and now is, or has more words
+ * covered or more blocked leaders than it did. When the drawing doesn't say which move did it, every move is blamed.
+ */
+function disturbers(before: DrawnCheck, after: DrawnCheck, clearNotes: ReadonlySet<string>, annotations: ReadonlySet<string>, keep: ReadonlySet<string>, moved: ReadonlySet<string>): Set<string> {
+  const blame = new Set<string>();
+  for (const id of annotations) {
+    if (moved.has(id) || before.conflictsWith.has(id)) continue;
+    const hit = after.conflictsWith.get(id);
+    const was = before.stateOf(id);
+    const is = after.stateOf(id);
+    const worse = is.prohibited > was.prohibited || is.unresolvedRoutes > was.unresolvedRoutes || (clearNotes.has(id) && !clean(is));
+    if (!hit && !worse) continue;
+    const named = [...(hit ?? [])].filter((x) => moved.has(x));
+    for (const x of named.length > 0 ? named : moved) blame.add(x);
+  }
+  for (const id of moved) if (after.harms(id, keep)) blame.add(id);
+  return blame;
 }
 
 /** Whether the drawing after is better than before: fewer definite conflicts, then fewer unresolved, then fewer compromised routes. */
@@ -275,7 +349,23 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
   const only = options.only ? new Set(options.only) : null;
   const clearance = COMPOSE_CLEARANCE_MM;
 
-  const { value: drawn, routes } = collectLeaderRoutes(() => buildViewScene(model, viewId));
+  const shapes = new Map<string, string>();
+  const ownerShape = (id: string): string | null => {
+    if (!shapes.has(id)) {
+      const el = model.elements[id];
+      shapes.set(id, el?.kind === "drawing_item" ? el.shape : "");
+    }
+    return shapes.get(id) || null;
+  };
+  // The drawing as it is, read once: what is clear in it now is what has to stay clear.
+  const items = [...(documentIndex(model).itemsByOwner.get(viewId) ?? [])].filter((i) => !i.deleted).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const eligibleIds = new Set<string>();
+  for (const item of items) {
+    const leaders = item.shape === "text" && item.note ? leadersOf(item.note) : [];
+    if (leaders.length > 0 && leaders.every((l) => l.route === "auto") && !lock.has(item.id) && (!only || only.has(item.id))) eligibleIds.add(item.id);
+  }
+  const now = checkOf(model, viewId, eligibleIds, ownerShape);
+  const { drawn, routeReports: routes } = now;
   const { scene, frame } = drawn;
   const blocks = new Map((scene.textBlocks ?? []).map((b) => [b.itemId, b] as const));
   const tipsOf = new Map<string, Map<number, LeaderRouteReport>>();
@@ -285,7 +375,6 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
     tipsOf.set(r.itemId, m);
   }
 
-  const items = [...(documentIndex(model).itemsByOwner.get(viewId) ?? [])].filter((i) => !i.deleted).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const notes: NoteComposition[] = [];
   const fixedNotes = new Map<string, NoteComposition>();
   const eligible: Eligible[] = [];
@@ -306,19 +395,16 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
       const block = blocks.get(item.id);
       const reports = tipsOf.get(item.id);
       if (!block || !reports || leaders.some((_, i) => !reports.has(i))) fixed("unsupported", "not drawn in this view");
-      else eligible.push({ item, tips: leaders.map((_, i) => (reports.get(i) as LeaderRouteReport).tip), original: block, placement: { block, paths: leaders.map((_, i) => (reports.get(i) as LeaderRouteReport).path), state: ZERO, lengthMm: 0 } });
+      else eligible.push({ item, tips: leaders.map((_, i) => (reports.get(i) as LeaderRouteReport).tip), original: block, placement: { block, paths: leaders.map((_, i) => (reports.get(i) as LeaderRouteReport).path), state: ZERO, lengthMm: 0, harms: false } });
     }
   }
 
-  const eligibleIds: ReadonlySet<string> = new Set<string>(eligible.map((e) => e.item.id));
-  const shapes = new Map<string, string>();
-  const ownerShape = (id: string): string | null => {
-    if (!shapes.has(id)) {
-      const el = model.elements[id];
-      shapes.set(id, el?.kind === "drawing_item" ? el.shape : "");
-    }
-    return shapes.get(id) || null;
-  };
+  // A note that isn't drawn in the view can't be composed.
+  for (const id of [...eligibleIds]) if (!eligible.some((e) => e.item.id === id)) eligibleIds.delete(id);
+  const clearNotes = new Set(items.filter((i) => i.shape === "text" && blocks.has(i.id) && clean(now.stateOf(i.id)) && !now.conflictsWith.has(i.id)).map((i) => i.id));
+  const annotations = new Set(items.filter((i) => i.shape === "text" || ANNOTATION_SHAPES.has(i.shape)).map((i) => i.id));
+  // What a position must not get in the way of: clear notes, and whatever can't move and is in no definite conflict.
+  const keep: ReadonlySet<string> = new Set([...clearNotes, ...[...annotations].filter((id) => !eligibleIds.has(id) && !now.conflictsWith.has(id))]);
   const skipPrim = scene.primitives.map((p) => p.noteId !== undefined && eligibleIds.has(p.noteId));
   const fixedBlocks = (scene.textBlocks ?? []).filter((b) => !eligibleIds.has(b.itemId));
   /** Everything but `skip`: the fixed drawing, the other eligible notes where they are now, and any `extra` placements. */
@@ -340,99 +426,114 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
     return b.x0 >= win.x0 && b.y0 >= win.y0 && b.x1 <= win.x1 && b.y1 <= win.y1;
   };
 
-  // Current state of every eligible note, against the others where they are.
-  for (const e of eligible) e.placement = placementAt(e.placement.block, e.item.id, e.tips, obstaclesFor(e.item.id), clearance);
-  const beforeState = new Map(eligible.map((e) => [e.item.id, e.placement.state] as const));
-
-  let tried = 0;
-  for (let pass = 0; pass < PASSES; pass++) for (const e of eligible) {
-    const obstacles = obstaclesFor(e.item.id);
-    const current = placementAt(e.placement.block, e.item.id, e.tips, obstacles, clearance);
-    e.placement = current;
-    if (clean(current.state)) continue;
-    const offsets: Vec2[] = [];
-    for (const d of RING_MM) for (const u of DIRECTIONS) offsets.push({ x: (u.x * d) / Math.hypot(u.x, u.y), y: (u.y * d) / Math.hypot(u.x, u.y) });
-    const b0 = boundsOf(wordQuads(e.original).flat());
-    for (const tip of e.tips.slice(0, 1)) {
-      for (const g of TIP_GAP_MM) for (const u of DIRECTIONS) {
-        // Put the box's corner nearest the tip `g` mm from it, on the side `u` points to.
-        const cx = u.x > 0 ? tip.x + g : u.x < 0 ? tip.x - g - (b0.x1 - b0.x0) : tip.x - (b0.x1 - b0.x0) / 2;
-        const cy = u.y > 0 ? tip.y + g : u.y < 0 ? tip.y - g - (b0.y1 - b0.y0) : tip.y - (b0.y1 - b0.y0) / 2;
-        offsets.push({ x: cx - b0.x0, y: cy - b0.y0 });
-      }
-    }
-    // Level with the first tip, so the leader runs short and the notes read in the order of what they point at:
-    // the box's middle on the tip's height, where it stands across, then nudged by a line either way.
-    const tip0 = e.tips[0];
-    if (tip0) {
-      const lineH = (b0.y1 - b0.y0) / Math.max(1, wordQuads(e.original).length);
-      for (const k of [0, -1, 1, -2, 2]) offsets.push({ x: 0, y: tip0.y - (b0.y0 + b0.y1) / 2 + k * lineH });
-    }
-    const start = { x: e.placement.block.origin.x - e.original.origin.x, y: e.placement.block.origin.y - e.original.origin.y };
-    let best: { placement: Placement; score: number[] } | null = null;
-    offsets.forEach((off, index) => {
-      const total = { x: r3(off.x), y: r3(off.y) };
-      const moveMm = Math.hypot(total.x, total.y);
-      if (moveMm > maxMove || (Math.abs(total.x - start.x) < 1e-9 && Math.abs(total.y - start.y) < 1e-9)) return;
-      const block = translated(e.original, total);
-      if (!inWindow(block)) return;
-      tried++;
-      const p = placementAt(block, e.item.id, e.tips, obstacles, clearance);
-      const score = [...quality(p.state), Math.round(moveMm / MOVE_STEP_MM), Math.round(p.lengthMm / LENGTH_STEP_MM), index];
-      if (!best || lexLess(score, best.score)) best = { placement: p, score };
-    });
-    const chosen = best as { placement: Placement; score: number[] } | null;
-    if (chosen && lexLess(quality(chosen.placement.state), quality(current.state))) e.placement = chosen.placement;
-    if (clean(e.placement.state)) continue;
-    // Still in trouble: try trading places with a nearby eligible note (crossed leaders usually mean two notes sit in
-    // the other's order). Taken only if the pair together is strictly better, and neither moves further than allowed.
-    const partners = eligible
-      .filter((f) => f !== e)
-      .map((f) => ({ f, d: Math.hypot(f.placement.block.origin.x - e.placement.block.origin.x, f.placement.block.origin.y - e.placement.block.origin.y) }))
-      .filter((x) => x.d <= SWAP_REACH_MM)
-      .sort((a, b) => a.d - b.d || (a.f.item.id < b.f.item.id ? -1 : 1))
-      .slice(0, SWAP_PARTNERS);
-    for (const { f } of partners) {
-      const pair = new Set([e.item.id, f.item.id]);
-      const eNow = e.placement;
-      const fNow = placementAt(f.placement.block, f.item.id, f.tips, obstaclesFor(f.item.id), clearance);
-      if (clean(fNow.state)) continue;
-      const toE = { x: f.placement.block.origin.x - e.original.origin.x, y: f.placement.block.origin.y - e.original.origin.y };
-      const toF = { x: e.placement.block.origin.x - f.original.origin.x, y: e.placement.block.origin.y - f.original.origin.y };
-      if (Math.hypot(toE.x, toE.y) > maxMove || Math.hypot(toF.x, toF.y) > maxMove) continue;
-      const eBlock = translated(e.original, { x: r3(toE.x), y: r3(toE.y) });
-      const fBlock = translated(f.original, { x: r3(toF.x), y: r3(toF.y) });
-      if (!inWindow(eBlock) || !inWindow(fBlock)) continue;
-      tried += 1;
-      const fFirst = placementAt(fBlock, f.item.id, f.tips, obstaclesExcept(pair), clearance);
-      const eSwap = placementAt(eBlock, e.item.id, e.tips, obstaclesExcept(pair, [{ id: f.item.id, placement: fFirst }]), clearance);
-      const fSwap = placementAt(fBlock, f.item.id, f.tips, obstaclesExcept(pair, [{ id: e.item.id, placement: eSwap }]), clearance);
-      const sum = (a: NotePlacementState, b: NotePlacementState) => quality(a).map((n, i) => n + (quality(b)[i] ?? 0));
-      if (lexLess(sum(eSwap.state, fSwap.state), sum(eNow.state, fNow.state))) {
-        e.placement = eSwap;
-        f.placement = fSwap;
-        break;
-      }
-    }
-  }
-
-  // Check on the real drawing: make the moves on a scratch copy and draw the view again.
+  const asDrawn = new Map(eligible.map((e) => [e.item.id, e.placement] as const));
+  const beforeState = new Map(eligible.map((e) => [e.item.id, now.stateOf(e.item.id)] as const));
+  /** Notes left where they are because moving them disturbed something clear. */
+  const held = new Set<string>();
   const moves: { itemId: string; at: Vec2 }[] = [];
   const proposed = new Map<string, { to: Vec2; move: Vec2 }>();
-  for (const e of eligible) {
-    const d = { x: e.placement.block.origin.x - e.original.origin.x, y: e.placement.block.origin.y - e.original.origin.y };
-    if (Math.abs(d.x) < 1e-9 && Math.abs(d.y) < 1e-9) continue;
-    const from = e.item.points[0] ?? { x: 0, y: 0 };
-    const m0 = paperToModel(frame, e.original.origin);
-    const m1 = paperToModel(frame, e.placement.block.origin);
-    const to = rv({ x: from.x + (m1.x - m0.x), y: from.y + (m1.y - m0.y) });
-    moves.push({ itemId: e.item.id, at: to });
-    proposed.set(e.item.id, { to, move: rv(d) });
-  }
-  const before = checkOf(model, viewId, eligibleIds);
+  const before: DrawnCheck = now;
   let after = before;
-  let rejected = false;
-  if (moves.length > 0) {
+  let rejected: "no_better" | "disturbs" | null = null;
+  let tried = 0;
+
+  for (let round = 0; ; round++) {
+    moves.length = 0;
+    proposed.clear();
+    after = before;
+    /** Where a note stays put: clear at the start, or held back. */
+    const stays = (e: Eligible) => keep.has(e.item.id) || held.has(e.item.id);
+
+    // Current state of every eligible note that may move, against the others where they are (a note that stays put keeps
+    // the leaders the drawing shows).
+    for (const e of eligible) e.placement = asDrawn.get(e.item.id) as Placement;
+    for (const e of eligible) e.placement = stays(e) ? { ...e.placement, state: beforeState.get(e.item.id) ?? ZERO } : placementAt(e.placement.block, e.item.id, e.tips, obstaclesFor(e.item.id), clearance, keep);
+
+    for (let pass = 0; pass < PASSES; pass++) for (const e of eligible) {
+      if (stays(e)) continue;
+      const obstacles = obstaclesFor(e.item.id);
+      const current = placementAt(e.placement.block, e.item.id, e.tips, obstacles, clearance, keep);
+      e.placement = current;
+      if (clean(current.state)) continue;
+      const offsets: Vec2[] = [];
+      for (const d of RING_MM) for (const u of DIRECTIONS) offsets.push({ x: (u.x * d) / Math.hypot(u.x, u.y), y: (u.y * d) / Math.hypot(u.x, u.y) });
+      const b0 = boundsOf(wordQuads(e.original).flat());
+      for (const tip of e.tips.slice(0, 1)) {
+        for (const g of TIP_GAP_MM) for (const u of DIRECTIONS) {
+          // Put the box's corner nearest the tip `g` mm from it, on the side `u` points to.
+          const cx = u.x > 0 ? tip.x + g : u.x < 0 ? tip.x - g - (b0.x1 - b0.x0) : tip.x - (b0.x1 - b0.x0) / 2;
+          const cy = u.y > 0 ? tip.y + g : u.y < 0 ? tip.y - g - (b0.y1 - b0.y0) : tip.y - (b0.y1 - b0.y0) / 2;
+          offsets.push({ x: cx - b0.x0, y: cy - b0.y0 });
+        }
+      }
+      // Level with the first tip, so the leader runs short and the notes read in the order of what they point at:
+      // the box's middle on the tip's height, where it stands across, then nudged by a line either way.
+      const tip0 = e.tips[0];
+      if (tip0) {
+        const lineH = (b0.y1 - b0.y0) / Math.max(1, wordQuads(e.original).length);
+        for (const k of [0, -1, 1, -2, 2]) offsets.push({ x: 0, y: tip0.y - (b0.y0 + b0.y1) / 2 + k * lineH });
+      }
+      const start = { x: e.placement.block.origin.x - e.original.origin.x, y: e.placement.block.origin.y - e.original.origin.y };
+      let best: { placement: Placement; score: number[] } | null = null;
+      offsets.forEach((off, index) => {
+        const total = { x: r3(off.x), y: r3(off.y) };
+        const moveMm = Math.hypot(total.x, total.y);
+        if (moveMm > maxMove || (Math.abs(total.x - start.x) < 1e-9 && Math.abs(total.y - start.y) < 1e-9)) return;
+        const block = translated(e.original, total);
+        if (!inWindow(block)) return;
+        tried++;
+        const p = placementAt(block, e.item.id, e.tips, obstacles, clearance, keep);
+        if (p.harms) return;
+        const score = [...quality(p.state), Math.round(moveMm / MOVE_STEP_MM), Math.round(p.lengthMm / LENGTH_STEP_MM), index];
+        if (!best || lexLess(score, best.score)) best = { placement: p, score };
+      });
+      const chosen = best as { placement: Placement; score: number[] } | null;
+      if (chosen && lexLess(quality(chosen.placement.state), quality(current.state))) e.placement = chosen.placement;
+      if (clean(e.placement.state)) continue;
+      // Still in trouble: try trading places with a nearby eligible note (crossed leaders usually mean two notes sit in
+      // the other's order). Taken only if the pair together is strictly better, and neither moves further than allowed.
+      const partners = eligible
+        .filter((f) => f !== e && !stays(f))
+        .map((f) => ({ f, d: Math.hypot(f.placement.block.origin.x - e.placement.block.origin.x, f.placement.block.origin.y - e.placement.block.origin.y) }))
+        .filter((x) => x.d <= SWAP_REACH_MM)
+        .sort((a, b) => a.d - b.d || (a.f.item.id < b.f.item.id ? -1 : 1))
+        .slice(0, SWAP_PARTNERS);
+      for (const { f } of partners) {
+        const pair = new Set([e.item.id, f.item.id]);
+        const eNow = e.placement;
+        const fNow = placementAt(f.placement.block, f.item.id, f.tips, obstaclesFor(f.item.id), clearance, keep);
+        if (clean(fNow.state)) continue;
+        const toE = { x: f.placement.block.origin.x - e.original.origin.x, y: f.placement.block.origin.y - e.original.origin.y };
+        const toF = { x: e.placement.block.origin.x - f.original.origin.x, y: e.placement.block.origin.y - f.original.origin.y };
+        if (Math.hypot(toE.x, toE.y) > maxMove || Math.hypot(toF.x, toF.y) > maxMove) continue;
+        const eBlock = translated(e.original, { x: r3(toE.x), y: r3(toE.y) });
+        const fBlock = translated(f.original, { x: r3(toF.x), y: r3(toF.y) });
+        if (!inWindow(eBlock) || !inWindow(fBlock)) continue;
+        tried += 1;
+        const fFirst = placementAt(fBlock, f.item.id, f.tips, obstaclesExcept(pair), clearance, keep);
+        const eSwap = placementAt(eBlock, e.item.id, e.tips, obstaclesExcept(pair, [{ id: f.item.id, placement: fFirst }]), clearance, keep);
+        const fSwap = placementAt(fBlock, f.item.id, f.tips, obstaclesExcept(pair, [{ id: e.item.id, placement: eSwap }]), clearance, keep);
+        const sum = (a: NotePlacementState, b: NotePlacementState) => quality(a).map((n, i) => n + (quality(b)[i] ?? 0));
+        if (!eSwap.harms && !fSwap.harms && lexLess(sum(eSwap.state, fSwap.state), sum(eNow.state, fNow.state))) {
+          e.placement = eSwap;
+          f.placement = fSwap;
+          break;
+        }
+      }
+    }
+
+    // Check on the real drawing: make the moves on a scratch copy and draw the view again.
+    for (const e of eligible) {
+      const d = { x: e.placement.block.origin.x - e.original.origin.x, y: e.placement.block.origin.y - e.original.origin.y };
+      if (Math.abs(d.x) < 1e-9 && Math.abs(d.y) < 1e-9) continue;
+      const from = e.item.points[0] ?? { x: 0, y: 0 };
+      const m0 = paperToModel(frame, e.original.origin);
+      const m1 = paperToModel(frame, e.placement.block.origin);
+      const to = rv({ x: from.x + (m1.x - m0.x), y: from.y + (m1.y - m0.y) });
+      moves.push({ itemId: e.item.id, at: to });
+      proposed.set(e.item.id, { to, move: rv(d) });
+    }
+    if (moves.length === 0) break;
     let scratch = model;
     for (const m of moves) {
       // A scratch copy that is never saved or sent: no peer will read it, so the older-peer gates don't apply here.
@@ -441,22 +542,29 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
       if (!out.ok) throw new Error(`Composition could not try moving ${m.itemId}: ${out.error.message}`);
       scratch = out.model;
     }
-    after = checkOf(scratch, viewId, eligibleIds);
-    // The estimate is checked against the drawing: if the real result is no better, propose nothing.
-    if (!better(after, before)) {
-      rejected = true;
-      after = before;
-      moves.length = 0;
-      proposed.clear();
-      for (const e of eligible) e.placement = { ...e.placement, block: e.original };
+    after = checkOf(scratch, viewId, eligibleIds, ownerShape);
+    const blame = disturbers(before, after, clearNotes, annotations, keep, new Set(proposed.keys()));
+    if (blame.size > 0 && round < HOLD_ROUNDS) {
+      for (const id of blame) held.add(id);
+      continue;
     }
+    // The estimate is checked against the drawing: if the real result disturbs something clear, or is no better, propose
+    // nothing.
+    rejected = blame.size > 0 ? "disturbs" : better(after, before) ? null : "no_better";
+    break;
+  }
+  if (rejected) {
+    after = before;
+    moves.length = 0;
+    proposed.clear();
+    for (const e of eligible) e.placement = { ...e.placement, block: e.original };
   }
 
   for (const item of items) {
     if (item.shape !== "text") continue;
     const f = fixedNotes.get(item.id);
     if (f) {
-      notes.push(f);
+      notes.push(blocks.has(item.id) ? { ...f, before: now.stateOf(item.id) } : f);
       continue;
     }
     const e = eligible.find((x) => x.item.id === item.id) as Eligible;
@@ -470,7 +578,7 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
     const outcome: NoteCompositionOutcome = blocked ? "unresolved" : drawnState.routes.includes("compromised") || a.tooClose > 0 || a.lineworkUnderText > 0 ? "compromise" : p ? "moved" : "kept";
     const reason =
       outcome === "unresolved"
-        ? [...drawnState.definiteConflicts, ...(drawnState.routes.includes("unresolved") ? ["a leader can't get past text, a leader or a dimension"] : []), ...(a.prohibited > 0 && drawnState.definiteConflicts.length === 0 ? ["its words or mask still cover other text, or a leader or dimension runs through them"] : [])].join("; ") + (rejected ? " (the drawn result of the moves was no better, so none is proposed)" : "")
+        ? [...drawnState.definiteConflicts, ...(drawnState.routes.includes("unresolved") ? ["a leader can't get past text, a leader or a dimension"] : []), ...(a.prohibited > 0 && drawnState.definiteConflicts.length === 0 ? ["its words or mask still cover other text, or a leader or dimension runs through them"] : [])].join("; ") + (rejected === "no_better" ? " (the drawn result of the moves was no better, so none is proposed)" : rejected === "disturbs" || held.has(item.id) ? " (the moves tried would disturb annotation that was clear, so it was left)" : "")
         : outcome === "compromise"
           ? [drawnState.routes.includes("compromised") ? "a leader runs closer than 1 mm to something" : "", a.tooClose > 0 ? "its words are closer than 1 mm to other text" : "", a.lineworkUnderText > 0 ? "linework runs through its words" : ""].filter(Boolean).join("; ")
           : undefined;
@@ -479,7 +587,7 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
 
   const eligibleNotes = notes.filter((n) => eligibleIds.has(n.itemId));
   const status: ViewCompositionStatus =
-    eligibleNotes.length === 0 ? "nothing_to_compose" : eligibleNotes.some((n) => n.outcome === "unresolved") ? "unresolved" : eligibleNotes.some((n) => n.outcome === "compromise") ? "compromised" : "composed";
+    eligibleNotes.length === 0 ? "nothing_to_compose" : rejected === "disturbs" || eligibleNotes.some((n) => n.outcome === "unresolved") ? "unresolved" : eligibleNotes.some((n) => n.outcome === "compromise") ? "compromised" : "composed";
   return {
     viewId,
     revision: model.revision,

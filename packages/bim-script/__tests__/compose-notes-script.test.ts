@@ -70,6 +70,33 @@ describe("drafting.composeNotes", () => {
       .rejects.toThrow(/drafting\.composeNotes needs the whole drawing.*reads: \{ all: true \}/);
   });
 
+  it.each(["leaderRoutes", "annotationConflicts", "check"] as const)("refuses %s on a partial read, rather than report an empty or clean drawing", async (helper) => {
+    const m = await heap();
+    const call = (ctx: ScriptContext, view: string) => (helper === "check" ? drafting.check(ctx, view, { annotations: true }) : drafting[helper](ctx, view));
+    await expect(build(call, m, { ids: ["d-1"] })).rejects.toThrow(/needs the whole drawing.*reads: \{ all: true \}/);
+    await expect(build(call, m, { areaOnly: true })).rejects.toThrow(/without a level or zone/);
+  });
+
+  it("reports routes and conflicts from a whole read, and from a detail new in the run", async () => {
+    const m = await heap();
+    const whole = (await build((ctx, view) => ({ routes: drafting.leaderRoutes(ctx, view).length, conflicts: drafting.annotationConflicts(ctx, view).counts.total, checked: drafting.check(ctx, view, { annotations: true }).annotationConflicts?.counts.total }), m)).reports[0]?.value as { routes: number; conflicts: number; checked: number };
+    expect(whole.routes).toBe(3);
+    expect(whole.conflicts).toBeGreaterThan(0);
+    expect(whole.checked).toBe(whole.conflicts);
+    const fresh = await build((ctx) => {
+      const view = drafting.view(ctx, { name: "New", scale: 10, id: "d-2" });
+      drafting.line(ctx, { view, from: pt(0, 0), to: pt(200, 0), id: "new-line" });
+      drafting.note(ctx, { view, at: pt(300, 100), text: "NEW", leaders: [{ to: drafting.follow(ctx, "new-line", "end"), route: "auto" }] });
+      return { routes: drafting.leaderRoutes(ctx, view).length, clean: drafting.annotationConflicts(ctx, view).clean };
+    }, m, { ids: ["d-1"] });
+    expect(fresh.reports[0]?.value).toEqual({ routes: 1, clean: true });
+  });
+
+  it("still lets the plain check run on a partial read, as before", async () => {
+    const m = await heap();
+    await expect(build((ctx, view) => drafting.check(ctx, view).dimCount, m, { ids: ["d-1"] })).resolves.toBeDefined();
+  });
+
   it("refuses a complete snapshot of just one area", async () => {
     const m = await heap();
     await expect(build((ctx, view) => drafting.composeNotes(ctx, { view }), m, { areaOnly: true }))

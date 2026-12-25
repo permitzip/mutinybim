@@ -645,9 +645,10 @@ function resolveOwner(ctx: ScriptContext, model: ModelState, ref: string, caller
   return owner.kind === "view" ? ownerView(owner, caller) : { id: owner.id, scale: 1, isSheet: true };
 }
 
+// A report on part of a drawing reads as a clean or empty one, so these helpers refuse a partial read.
 // A detail created in this run owns only the items the script just drew. Plans and sections
 // can project existing model geometry even when their view record is new.
-function requireCompositionRead(ctx: ScriptContext, view: ViewElement, helper: string): void {
+function requireWholeDrawing(ctx: ScriptContext, view: ViewElement, helper: string): void {
   const slice = sliceOf(ctx);
   if (slice && view.viewType === "detail" && !Object.hasOwn(slice.elements, view.id)) return;
   if (slice?.areaOnly) throw new ScriptReadError(`${helper} needs the whole drawing. Run again without a level or zone.`);
@@ -1668,6 +1669,7 @@ export const drafting = {
       if (!owner.view) throw new ScriptRunError("drafting.check operates on a view, not a sheet.");
       const report = checkDetailView(m, owner.id);
       const requested = options?.annotations;
+      if (requested) requireWholeDrawing(ctx, owner.view, "drafting.check with annotations");
       const annotationConflicts = requested ? analyzeAnnotationConflicts(m, owner.id, requested === true ? {} : requested) : undefined;
       const issues: string[] = [
         ...report.textOverlaps.map((o) => `Text overlap (${o.overlapAreaMm2} mm²): "${o.aText}" (${o.aId}) ↔ "${o.bText}" (${o.bId})`),
@@ -1738,12 +1740,14 @@ export const drafting = {
    * Read-only: every automatically routed leader in a view, as it draws now. Each has its `path` (paper mm), `bends`,
    * `lengthMm`, `status` (`valid`; `compromised`: clear of collisions but closer than 1 mm to something, or crossing
    * linework next to its tip; `unresolved`: every path crosses text, another leader or a dimension, and the least bad one
-   * is drawn), the `issues` behind that status, and `target` (the 5B-2 state of what it follows, or `none`).
+   * is drawn), the `issues` behind that status, and `target` (the 5B-2 state of what it follows, or `none`). Needs the
+   * whole drawing (`reads: { all: true }`) unless the script creates the detail in this run.
    */
   leaderRoutes(ctx: ScriptContext, viewRef: string): readonly LeaderRouteInView[] {
     return onWorking(ctx, "drafting.leaderRoutes", (m) => {
       const owner = resolveOwner(ctx, m, viewRef, "drafting.leaderRoutes");
       if (!owner.view) throw new ScriptRunError("drafting.leaderRoutes operates on a view, not a sheet.");
+      requireWholeDrawing(ctx, owner.view, "drafting.leaderRoutes");
       return leaderRoutes(m, owner.id);
     });
   },
@@ -1753,7 +1757,7 @@ export const drafting = {
    * other and of the view's other annotation. Changes nothing; pass the result to `drafting.applyComposition` to make
    * the moves. Only notes whose leaders all route automatically (`route: "auto"`) may move, never a note whose leader
    * was placed by hand, a note with no leader, one in `lock`, or one left out of `only`; tags, dimensions and symbols
-   * never move. Each note's tips and what it follows stay as they are. `status`: `composed`, `compromised` (clear but
+   * never move. A note clear at the start stays where it is and stays clear; nothing else that stays put gains a definite conflict. Each note's tips and what it follows stay as they are. `status`: `composed`, `compromised` (clear but
    * tight), `unresolved` (something still collides: each such note says what) or `nothing_to_compose`. `before` and
    * `after` count the view's routes and definite annotation conflicts as the drawing shows them.
    */
@@ -1762,7 +1766,7 @@ export const drafting = {
       const owner = resolveOwner(ctx, m, spec.view, "drafting.composeNotes");
       if (!owner.view || owner.view.viewType === "three_d") throw new ScriptRunError("drafting.composeNotes works on a plan, section, elevation or detail.");
       if (spec.maxMoveMm !== undefined && !(spec.maxMoveMm > 0)) throw new ScriptRunError("drafting.composeNotes: maxMoveMm must be more than 0.");
-      requireCompositionRead(ctx, owner.view, "drafting.composeNotes");
+      requireWholeDrawing(ctx, owner.view, "drafting.composeNotes");
       return composeViewAnnotations(m, owner.id, { ...(spec.lock ? { lock: spec.lock } : {}), ...(spec.only ? { only: spec.only } : {}), ...(spec.maxMoveMm !== undefined ? { maxMoveMm: spec.maxMoveMm } : {}) });
     });
   },
@@ -1776,7 +1780,7 @@ export const drafting = {
     const again = onWorking(ctx, "drafting.applyComposition", (m) => {
       const view = m.elements[proposal.viewId];
       if (view?.kind !== "view" || view.deleted) throw new ScriptRunError(`drafting.applyComposition: view ${proposal.viewId} is gone.`);
-      requireCompositionRead(ctx, view, "drafting.applyComposition");
+      requireWholeDrawing(ctx, view, "drafting.applyComposition");
       return composeViewAnnotations(m, proposal.viewId, proposal.options);
     });
     if (canonicalJson(again.moves) !== canonicalJson(proposal.moves)) throw new ScriptRunError("drafting.applyComposition: the view changed since this proposal was made, so it would move notes differently. Call drafting.composeNotes again and check the new proposal.");
@@ -1786,12 +1790,14 @@ export const drafting = {
 
   /**
    * Read-only: where a view's annotations collide (leader against leader, leader against text, text against text,
-   * text against linework, annotation against a dimension). Changes nothing; see `AnnotationConflictReport`.
+   * text against linework, annotation against a dimension). Changes nothing; see `AnnotationConflictReport`. Needs the
+   * whole drawing (`reads: { all: true }`) unless the script creates the detail in this run.
    */
   annotationConflicts(ctx: ScriptContext, viewRef: string, options: AnnotationConflictOptions = {}): AnnotationConflictReport {
     return onWorking(ctx, "drafting.annotationConflicts", (m) => {
       const owner = resolveOwner(ctx, m, viewRef, "drafting.annotationConflicts");
       if (!owner.view) throw new ScriptRunError("drafting.annotationConflicts operates on a view, not a sheet.");
+      requireWholeDrawing(ctx, owner.view, "drafting.annotationConflicts");
       return analyzeAnnotationConflicts(m, owner.id, options);
     });
   },

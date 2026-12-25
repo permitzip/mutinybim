@@ -6,8 +6,10 @@
  * state after is what the redrawn view shows.
  */
 import {
+  analyzeAnnotationConflicts,
   buildViewScene,
   canonicalJson,
+  collectLeaderRoutes,
   commandSchema,
   composeViewAnnotations,
   DEFAULT_SETTINGS,
@@ -332,4 +334,100 @@ describe("composeViewAnnotations: stability, mirroring, masks, bounds", () => {
     // Per note per pass: 40 ring + 16 near the tip + 5 level with it, plus at most 6 swaps.
     expect(c.candidatesTried).toBeLessThanOrEqual(60 * 2 * (40 + 16 + 5 + 6));
   });
+});
+
+const WORDS = ["A", "SILL", "HEAD FLASHING, LAP OVER WRB", "SEALANT AND BACKER ROD", "T.O. SLAB", "EDGE ANGLE, SEE SCHEDULE"];
+/** A repeatable random detail: 3 to 11 lines, each with a note that follows its end. Some are locked or placed by hand. */
+function scattered(seed: number): { model: ModelState; lock: string[]; held: string[] } {
+  let state = seed;
+  const rnd = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648;
+  let m = exec(empty(), { type: "create_view", viewId: "v", name: "v", viewType: "detail", props: { scale: 10 } });
+  const count = 3 + Math.floor(rnd() * 9);
+  const lock: string[] = [];
+  const held: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const y = Math.round(rnd() * 900);
+    const end = P(200 + Math.round(rnd() * 200), y);
+    m = exec(m, { type: "add_drawing_item", itemId: `l${i}`, ownerId: "v", shape: "line", points: [P(0, y), end] });
+    const itemId = `n${String(i).padStart(2, "0")}`;
+    const hand = rnd() < 0.2;
+    if (hand) held.push(itemId);
+    else if (rnd() < 0.15) {
+      lock.push(itemId);
+      held.push(itemId);
+    }
+    m = exec(m, {
+      type: "create_text_note", itemId, ownerId: "v", at: P(450 + Math.round(rnd() * 600), 100 + Math.round(rnd() * 800)),
+      width: 10 + Math.round(rnd() * 30), textSize: 2.381, mask: rnd() < 0.5, paragraphs: [{ runs: [{ text: WORDS[Math.floor(rnd() * WORDS.length)] as string }] }],
+      leaders: [hand ? { to: end } : { to: end, ref: { elementId: `l${i}`, anchor: "end" }, route: "auto" }],
+    });
+  }
+  return { model: exec(m, { type: "set_view_crop", viewId: "v", crop: { min: P(-150, -150), max: P(1400, 1100) } }), lock, held };
+}
+
+/** The drawing read independently of the composer: who is in a definite conflict, and each note's routes. */
+function look(m: ModelState) {
+  const { routes } = collectLeaderRoutes(() => buildViewScene(m, "v"));
+  const definite = analyzeAnnotationConflicts(m, "v").conflicts.filter((c) => c.classification === "definite");
+  return { conflicted: new Set(definite.flatMap((c) => c.itemIds)), routesOf: (id: string) => routes.filter((r) => r.itemId === id).map((r) => r.status) };
+}
+
+/** Every note that was clear and isn't afterwards, or moved: empty when the rule holds. */
+function disturbed(seed: number): { broken: string[]; clear: number } {
+  const { model, lock, held } = scattered(seed);
+  const c = composeViewAnnotations(model, "v", { lock });
+  const moved = new Set(c.moves.map((x) => x.itemId));
+  const before = look(model);
+  const after = look(apply(model, c));
+  const broken: string[] = [];
+  let clear = 0;
+  for (const id of held) if (moved.has(id)) broken.push(`${id}: moved although locked or placed by hand`);
+  // Whatever stayed put and collided with nothing still collides with nothing: locked, hand-placed or merely tight.
+  for (const n of c.notes) if (!moved.has(n.itemId) && !before.conflicted.has(n.itemId) && after.conflicted.has(n.itemId)) broken.push(`${n.itemId}: stayed put and now collides`);
+  for (const n of c.notes) {
+    const wordsClear = !n.before || Object.values(n.before).every((v) => v === 0);
+    if (!moved.has(n.itemId) && !before.routesOf(n.itemId).includes("unresolved") && after.routesOf(n.itemId).includes("unresolved")) broken.push(`${n.itemId}: stayed put and its leader is now blocked`);
+    if (!wordsClear || before.conflicted.has(n.itemId) || before.routesOf(n.itemId).some((r) => r !== "valid")) continue;
+    clear++;
+    if (moved.has(n.itemId)) broken.push(`${n.itemId}: was clear and moved`);
+    if (after.conflicted.has(n.itemId)) broken.push(`${n.itemId}: was clear and now collides`);
+    if (after.routesOf(n.itemId).some((r) => r !== "valid")) broken.push(`${n.itemId}: was clear and its route got worse`);
+  }
+  return { broken, clear };
+}
+
+describe("composeViewAnnotations: what is clear stays clear", () => {
+  // Each of these layouts had a note that was clear at the start, was crowded by an earlier note's move and then moved
+  // itself. In layout 42 it ended with its leader crossed.
+  it.each([38, 42, 97])("layout %i: a note that started clear is not moved or disturbed", (seed) => {
+    const { broken, clear } = disturbed(seed);
+    expect(broken).toEqual([]);
+    expect(clear).toBeGreaterThan(0);
+  });
+
+  it("leaves a note where it is, and says unresolved, rather than disturb a clear one", () => {
+    const { model, lock } = scattered(50);
+    const c = composeViewAnnotations(model, "v", { lock });
+    expect(c.status).toBe("unresolved");
+    expect(c.notes.find((n) => n.itemId === "n00")).toMatchObject({ outcome: "unresolved", reason: expect.stringContaining("would disturb annotation that was clear") });
+    expect(c.moves.map((x) => x.itemId)).not.toContain("n00");
+    expect(disturbed(50).broken).toEqual([]);
+  });
+
+  // A locked or hand-placed note that was only tight (not clear, but colliding with nothing) gained a crossed leader.
+  it.each([538, 830, 1210, 1642, 1825, 1895])("layout %i: a fixed note that collided with nothing still doesn't", (seed) => {
+    expect(disturbed(seed).broken).toEqual([]);
+  });
+
+  it("holds over random layouts, for routed, locked and hand-placed notes", () => {
+    const broken: string[] = [];
+    let clear = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const r = disturbed(seed);
+      clear += r.clear;
+      broken.push(...r.broken.map((x) => `layout ${seed}, ${x}`));
+    }
+    expect(broken).toEqual([]);
+    expect(clear).toBeGreaterThan(5);
+  }, 120_000);
 });
