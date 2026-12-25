@@ -43,6 +43,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.siteEvidencePins`](#civilsiteevidencepins): Capture SHA-256 pins of the precise native records in the script's model slice.
 - [`civil.siteConstraints`](#civilsiteconstraints): Compare exact site evidence to authored criteria.
 - [`civil.setSitePlanGraphics`](#civilsetsiteplangraphics): Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off).
+- [`civil.clearVision`](#civilclearvision): What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear.
 - [`civil.siteCompliance`](#civilsitecompliance): Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.
 
 ## civil.importLandXml
@@ -1097,6 +1098,55 @@ export default defineScript({
     civil.setSitePlanGraphics(ctx, plan, { mode: "grading", maskBuildingInterior: true, elevations: "datum" });
     const sheet = documents.sheet(ctx, { number: "C-101", name: "Grading Plan", discipline: "civil" });
     documents.place(ctx, sheet, plan, { x: units.mm(260), y: units.mm(260) });
+  },
+});
+```
+
+</details>
+
+## civil.clearVision
+
+What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear. You give the corner, the two leg ends, the band, the ground (a grading surface or one elevation) and the basis they come from: it knows no ordinance and works out no stopping sight distance. Modeled bodies that reach into the band intrude; a plant's stored height and mature spread may intrude. Unknown heights and spreads are listed as unassessed, and the status is clear only when nothing is in the way and nothing is undecided. Heights in mm. Changes nothing (civil.clear_vision).
+
+```ts
+clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview
+```
+
+Topics: civil, clear vision, sight triangle, vision clearance, corner visibility, visibility triangle, intersection, driveway, fence height at corner, landscape, obstruction
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * What stands in a clear-vision triangle at a street corner. The triangle and the height band below are made-up
+ * sample values: use the ones your street authority gives, and name them in `basis`. The low hedge stays under the
+ * band, the wall runs through it, the palm's stored spread may reach in, and the last hedge is outside.
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    civil.plant(ctx, { id: "low-hedge", species: "clipped_hedge", level, at: at(6, 6), length: ft(6), width: ft(2), plantHeight: units.in(24) });
+    building.wall(ctx, { id: "screen-wall", level, from: at(12, 4), to: at(30, 4), thickness: units.in(8), height: ft(6) });
+    civil.plant(ctx, { id: "palm", species: "royal_palm", level, at: at(-6, 10) });
+    ctx.edit({ type: "set_element_class", elementIds: ["palm"], classId: "civil.plant" });
+    ctx.edit({ type: "set_element_values", elementIds: ["palm"], values: { "civil.plant_height_ft": 30, "civil.plant_spread_ft": 16 } });
+    civil.plant(ctx, { id: "far-hedge", species: "clipped_hedge", level, at: at(30, 30), plantHeight: ft(5) });
+
+    ctx.report("Clear-vision triangle", civil.clearVision(ctx, {
+      corner: at(0, 0),
+      ends: [at(25, 0), at(0, 25)],
+      band: { bottom: units.in(30), top: ft(8) },
+      above: { elevation: ft(0) },
+      basis: "Sample triangle and band for this example, not a rule",
+    }));
   },
 });
 ```

@@ -22,6 +22,7 @@ import { gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
 import { analyzeSiteUtilities, resolveGradingSurfaceEvaluator } from "./utility-checks";
 import { evaluateSiteStatistics } from "./site-zoning";
 import { evaluateEscPlan } from "./esc";
+import { CIVIL_CLEAR_VISION_READ } from "./clear-vision";
 import { evaluateLandscaping } from "./landscaping";
 import { CIVIL_SITE_CONSTRAINTS_READ, CIVIL_SITE_EVIDENCE_PINS_READ } from "./site-constraints";
 import { readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND } from "./terrain-wall-intent";
@@ -560,4 +561,5 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_EXPORT_LANDXML_READ,
   CIVIL_SITE_COMPLIANCE_READ,
   CIVIL_ESC_SUMMARY_READ,
+  CIVIL_CLEAR_VISION_READ,
 ];
