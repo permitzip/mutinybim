@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** `architecture.layer_thickness`: walls, slabs and roofs whose material layers don't add up to their thickness, past 10 mm or 2 %. */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { layerFitOf, type ModelState } from "@permitzip/bim-kernel";
+import { layerBandsMm, layerFitOf, type ModelState } from "@permitzip/bim-kernel";
 import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { evaluateClashes, evaluateClashReport, sliceAsModel, sliceModel } from "../src";
@@ -59,6 +59,10 @@ it.each([
     differenceMm: difference, toleranceMm: Math.abs(difference), fits: true,
   });
   expect(flagged(m)).toEqual(["past-limit"]);
+  // Drawings and clash checks lay out the layers of a wall this check passes, and only of one.
+  const sided = (id: string) => layerBandsMm(m.head.elements, { ...m.head.elements[id], values: { ...setOf(id === "at-limit" ? "project.limit" : "project.outside").values, "material.exterior_side": "left" } } as typeof subject, body);
+  expect(sided("at-limit")?.bands).toHaveLength(layers.length);
+  expect(sided("past-limit")).toBeNull();
 });
 
 it("flags a wall, a slab and a roof, and leaves matching ones alone", () => {

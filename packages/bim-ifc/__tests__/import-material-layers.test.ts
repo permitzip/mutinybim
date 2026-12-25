@@ -427,6 +427,21 @@ describe("export, import, export", () => {
     expect(layerToleranceMm(200)).toBe(10);
   });
 
+  it("layers exactly 10 mm over the wall come in and go out with their usage, though their plain sum is just past it; 0.1 mm more is left off", () => {
+    expect(11.3 + 128.3 + 70.4 - 200).toBeGreaterThan(10);
+    const f = IfcText.start();
+    f.storey("Level 1", 0);
+    [70.4, 70.5].forEach((last, i) => {
+      const wall = wallAt(f, `W${i}`, [0, i * 3000], 3000, 200);
+      associate(f, usage(f, layerSet(f, null, [["Brick", 11.3], ["Mineral wool", 128.3], ["Gypsum board", last]]), "AXIS2", "POSITIVE", -100), wall);
+    });
+    const p = plan(f);
+    expect(p.records.filter((r) => r.kind === "wall").map((w) => valueOf(w, "material.layer_set") !== undefined)).toEqual([true, false]);
+    const out = exportIfc({ model: landImport(opts.model, p.records).model, project: PROJECT, timeStamp: "2026-12-01T00:00:00" });
+    expect(out.text.match(/IFCMATERIALLAYERSETUSAGE/g)).toHaveLength(1);
+    expect(out.report.warnings.join()).not.toContain("add up to its thickness");
+  });
+
   it("a wall with kept property and quantity sets and a layer set keeps both, through export, import and export", () => {
     const f = IfcText.start();
     f.storey("Level 1", 0);

@@ -1,5 +1,5 @@
 import type { ServiceCatalogElement } from "../catalog/types";
-import { LAYER_TOLERANCE_MM, LAYER_TOLERANCE_SHARE, layerToleranceMm } from "../elements/material-layers";
+import { LAYER_TOLERANCE_MM, LAYER_TOLERANCE_SHARE, layerSumAgainst, layerToleranceMm } from "../elements/material-layers";
 import { MATERIAL_EXTERIOR_SIDE_KEY, MATERIAL_ID_KEY, MATERIAL_LAYER_SET_KEY, type MaterialDef } from "../materials/contract";
 import {
   MAX_PROJECT_LAYERS,
@@ -273,8 +273,8 @@ export class ImportLayerPlanner {
     const usage = layers.usage;
     if (!usage) return "no_usage";
     const tol = layerToleranceMm(thickness);
-    const sum = layers.layers.reduce((s, l) => s + l.thicknessMm, 0);
-    if (Math.abs(sum - thickness) > tol) return "thickness";
+    const { layersMm: sum, differenceMm } = layerSumAgainst(layers.layers, thickness);
+    if (Math.abs(differenceMm) > tol) return "thickness";
     const t = usage.towards;
     if (host === "across") {
       if (own.kind !== "wall") return "direction_wall";
