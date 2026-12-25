@@ -362,7 +362,20 @@ and criteria records.
   Missing stiffness omits deflection values. A beam carrying no live-loaded deck
   reports zero live deflection; a beam carrying a deck with missing or unknown
   occupancy omits live deflection and reports incomplete live loading rather
-  than reporting zero. No deflection limit is checked.
+  than reporting zero. A girder carrying such a beam is incomplete too. No
+  deflection limit is checked.
+- Each beam's `deflection_input_status` (the Beam Schedule's INPUT STATUS
+  column, and `deflectionInputStatus` in the load path read) says how far its
+  deflections can be read. `Modeled`: both came from the modeled inputs.
+  `Live incomplete`: part of the live load is unknown, so the total covers only
+  the known loads and there is no live value. `Live unavailable` and `Total
+  unavailable`: that one couldn't be calculated. `Unavailable`: neither could,
+  or no load was counted. `Modeled` does not mean the loads are complete: deck
+  self-weight is never counted.
+- A beam end bears on a column whose top, with its offsets, is within 600 mm of
+  the beam end's height (or the beam's depth below it, where that is more), or a
+  column that runs on past it. A shared level alone is not a bearing: the end is
+  reported in `unsupportedBeamEnds` and no load passes down.
 - One-way rectangular decks; beams square to the span; simple spans only.
 - Footing and deck self-weight are not counted.
 - A post standing on a beam: the load path carries none of its load into the

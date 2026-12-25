@@ -20,7 +20,7 @@ import { memberMaterial, type MemberMaterial } from "./member-material";
  *   bearing pad), measured along the member and compared with the larger of
  *   the clear span / 180 and 3 in. (ACI 318-19 §16.2.6.2 and Table 16.2.6.2:
  *   minimum bearing for beams and stemmed members such as double tees); and a
- *   beam end that stops short of the column the load path counts under it.
+ *   beam end that stops short of a column tied to its level.
  * - `struct.beam_end_unsupported`: a beam end with no verified support (no seat,
  *   no member it frames into, no column under it). A warning under its own
  *   id, never the bearing rule's: the end may be a cantilever, and a person
@@ -594,14 +594,14 @@ function analyticalEnd(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" 
     kind: "disconnected", supportId: miss.id, why: missText(ctx, miss, s.connectionMm, units),
     nearbyPartId: mine ? nearbyFramePart(mine, end, frameParts, s) : undefined,
   };
-  // The load path ties a column to this end by its top level however far short
-  // it stops: that was an error for steel before this rule, and stays one.
+  // A column tied to this end by its top level can stop short of it. The load
+  // path gives it nothing, and for steel that stays an error.
   const column = beamEndColumn(ctx.model, el.id, end);
   const post = column ? memberOf(ctx, column.id) : null;
   if (!post || !mine || !sameStructure(ctx, el.id, post.id)) return { kind: "none" };
   if (gapTo(mine, end, post.pieces, s.endZoneMm) <= s.tolMm) return { kind: "connected", supportId: post.id };
   const short = reachOf(post);
-  return { kind: "disconnected", supportId: post.id, why: short && !reaches(short, s.connectionMm) ? missText(ctx, short, s.connectionMm, units) : `stops short of ${nameOf(ctx, post.id)}, which the load path counts under it` };
+  return { kind: "disconnected", supportId: post.id, why: short && !reaches(short, s.connectionMm) ? missText(ctx, short, s.connectionMm, units) : `stops short of ${nameOf(ctx, post.id)}, which is tied to its level` };
 }
 
 function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>, s: SeatSettings): BeamEnds | null {
@@ -918,7 +918,7 @@ export function bearingLengthRule(pack: string): RuleDef {
     pairsOnly: true,
     pairObstacles: SUPPORT_OBSTACLES,
     severity: "error",
-    title: "Precast beam end (or a steel end said to be seated) on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in.), or a non-steel end short of the column the load path counts under it",
+    title: "Precast beam end (or a steel end said to be seated) on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in.), or a non-steel end short of a column tied to its level",
     scope: "element",
     kinds: ["beam"],
     reads: ["element_type", "service_catalog"],
