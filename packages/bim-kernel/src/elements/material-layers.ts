@@ -89,6 +89,52 @@ export function layerToleranceMm(thicknessMm: number): number {
   return Math.max(LAYER_TOLERANCE_MM, LAYER_TOLERANCE_SHARE * Math.abs(thicknessMm));
 }
 
+/** An element's layer total beside the thickness of its body, mm. */
+export interface LayerFit {
+  readonly layerSet: string;
+  /** Sum of its layers. */
+  readonly layersMm: number;
+  /** Its body's thickness, or null when it states none. The fields below are then null too. */
+  readonly bodyMm: number | null;
+  /** `layersMm` less `bodyMm`: positive when the layers are thicker than the body. */
+  readonly differenceMm: number | null;
+  readonly toleranceMm: number | null;
+  readonly fits: boolean | null;
+}
+
+/** Sum and subtract in whole micrometres only when every input round-trips.
+ * This keeps decimal layers exactly on either limit without rounding a finer measurement into range. */
+function layerFitOnGrid(layers: readonly { readonly thicknessMm: number }[], bodyMm: number) {
+  const body = Math.round(bodyMm * 1000);
+  if (!Number.isSafeInteger(body) || body / 1000 !== bodyMm) return null;
+  let total = 0;
+  for (const { thicknessMm } of layers) {
+    const width = Math.round(thicknessMm * 1000);
+    if (width / 1000 !== thicknessMm || !Number.isSafeInteger(total + width)) return null;
+    total += width;
+  }
+  return { layersMm: total / 1000, differenceMm: (total - body) / 1000 };
+}
+
+/** What layers add up to, and that less a body's thickness, mm. Compare `differenceMm` with `layerToleranceMm`: a plain sum can land just past a limit the layers are exactly on. */
+export function layerSumAgainst(layers: readonly { readonly thicknessMm: number }[], bodyMm: number): { readonly layersMm: number; readonly differenceMm: number } {
+  const grid = layerFitOnGrid(layers, bodyMm);
+  if (grid) return grid;
+  const layersMm = layers.reduce((sum, l) => sum + l.thicknessMm, 0);
+  return { layersMm, differenceMm: layersMm - bodyMm };
+}
+
+/** Whether an element's layers add up to its body within `layerToleranceMm`. Null when it names no layer set, or one the model doesn't have. */
+export function layerFitOf(elements: Readonly<Record<string, BimElement>>, el: BimElement): LayerFit | null {
+  const set = layerSetOf(elements, el);
+  if (!set) return null;
+  const own: unknown = "thickness" in el ? el.thickness : "thicknessMm" in el ? el.thicknessMm : null;
+  if (typeof own !== "number" || !Number.isFinite(own) || own <= 0) return { layerSet: set.id, layersMm: layerSetThicknessMm(set), bodyMm: null, differenceMm: null, toleranceMm: null, fits: null };
+  const { layersMm, differenceMm } = layerSumAgainst(set.layers, own);
+  const toleranceMm = layerToleranceMm(own);
+  return { layerSet: set.id, layersMm, bodyMm: own, differenceMm, toleranceMm, fits: Math.abs(differenceMm) <= toleranceMm };
+}
+
 /** Two layer thicknesses this close (mm) are the same. */
 const SAME_THICKNESS_MM = 0.01;
 
@@ -111,8 +157,8 @@ export interface LayerBand {
 export function layerBandsMm(elements: Readonly<Record<string, BimElement>>, el: BimElement, widthMm: number): { readonly bands: readonly LayerBand[]; readonly sided: boolean } | null {
   const layers = layerSetOf(elements, el)?.layers.filter((l) => l.thicknessMm > 0) ?? [];
   if (layers.length === 0) return null;
-  const total = layers.reduce((sum, l) => sum + l.thicknessMm, 0);
-  if (Math.abs(total - widthMm) > layerToleranceMm(widthMm)) return null;
+  const { layersMm: total, differenceMm } = layerSumAgainst(layers, widthMm);
+  if (Math.abs(differenceMm) > layerToleranceMm(widthMm)) return null;
   const side = elementTypeValue(elements, el, MATERIAL_EXTERIOR_SIDE_KEY);
   const sided = side === "left" || side === "right";
   const inwards = [...layers].reverse();
