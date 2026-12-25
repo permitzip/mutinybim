@@ -42,7 +42,7 @@ import {
   TAG_FIELDS,
   allUnderlays,
   asElementId,
-  autoDimensionCommand,
+  autoDimensionPlan,
   boxAroundAabb,
   boxForRegion,
   buildDeliverableMatrix,
@@ -538,6 +538,14 @@ export interface AutoDimensionSpec {
   readonly overall?: boolean;
   /** Distance between the two strings on paper when overall is true (default 3/8"). */
   readonly overallSpacing?: Measure;
+  /** Leave out what this view already dimensions the same way (a saved dimension of the same kind and direction on the same element ends), so running the script again adds nothing. Needs "drawing_item" in reads.kinds. Default false. */
+  readonly skipExisting?: boolean;
+}
+
+/** What `documents.autoDimension` drew: how many dimensions it adds, and the elements it left out because the view already dimensions them. */
+export interface AutoDimensionResult {
+  readonly added: number;
+  readonly skipped: readonly string[];
 }
 
 export interface PackSheetSpec {
@@ -4833,12 +4841,20 @@ export const documents = {
    * Dimensions runs, walls or grid lines in a plan or section as one edit;
    * every dimension follows its elements. A grid chain sits just inside the
    * grid bubbles (top or left by default; `side` or `at` to choose), and
-   * `overall: true` adds the first-to-last dimension further out.
+   * `overall: true` adds the first-to-last dimension further out. With
+   * `skipExisting`, what the view already dimensions the same way is left
+   * out, so a rerun adds nothing.
    */
-  autoDimension(ctx: ScriptContext, spec: AutoDimensionSpec): void {
-    const command = onWorking(ctx, "documents.autoDimension", (model) => {
+  autoDimension(ctx: ScriptContext, spec: AutoDimensionSpec): AutoDimensionResult {
+    if (spec.skipExisting) {
+      const slice = sliceOf(ctx);
+      if (!slice?.complete && !slice?.reads.kinds?.includes("drawing_item")) {
+        throw new ScriptRunError('To skip existing dimensions, declare "drawing_item" in reads.kinds so the script can see every saved dimension in this view.');
+      }
+    }
+    const plan = onWorking(ctx, "documents.autoDimension", (model) => {
       const v = viewIn(model, spec.view, "view");
-      return autoDimensionCommand(model, v.id, v, spec.elements, {
+      return autoDimensionPlan(model, v.id, v, spec.elements, {
         mode: spec.mode,
         ...(spec.direction ? { direction: spec.direction } : {}),
         ...(spec.offset ? { offsetMm: mm(spec.offset, "Dimension offset") } : {}),
@@ -4847,10 +4863,13 @@ export const documents = {
         ...(spec.overall ? { overall: true } : {}),
         ...(spec.overallSpacing ? { overallSpacingMm: mm(spec.overallSpacing, "Overall spacing") } : {}),
         idPrefix: ctx.id("adim"),
+        skipExisting: spec.skipExisting ?? false,
       });
     });
-    if (typeof command === "string") throw new ScriptRunError(command);
-    ctx.editSteps(command);
+    if (typeof plan === "string") throw new ScriptRunError(plan);
+    if (plan.command) ctx.editSteps(plan.command);
+    const added = !plan.command ? 0 : plan.command.type === "batch_documents" ? plan.command.commands.length : 1;
+    return { added, skipped: plan.skipped };
   },
   /** Packs a sheet's viewports into its drawing area (the editor's Arrange), as one edit. Returns how many moved. */
   packSheet(ctx: ScriptContext, sheet: string, spec: PackSheetSpec = {}): { readonly moved: number } {

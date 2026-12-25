@@ -972,6 +972,8 @@ function addStructuralGridDimensions(model: ModelState): ModelState {
   // The same edit as documents.autoDimension: bay strings just inside the grid bubbles,
   // numbers along the top with the overall further out, letters down the left. The
   // letters carry no overall: its words would print on the grid B section head.
+  // A script that runs documents.autoDimension on these grids with skipExisting: true
+  // finds these strings and adds nothing (the recipe "Dimension a grid and its envelope, safe to rerun").
   const view = model.elements["view-struct-fnd"];
   if (view?.kind !== "view") throw new Error("showcase: missing the S-101 foundation plan");
   const chains = [
