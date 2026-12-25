@@ -148,6 +148,7 @@ function setUpPage(layout: Layout, paper: Vec2, unitsPerMm: number, inches: bool
   layout.paperUnits = inches ? PlotPaperUnits.Inches : PlotPaperUnits.Millimeters;
   // "Layout" and "1:1" as the file stores them. The library's own names for these two values are off.
   layout.plotType = 5 satisfies PlotType.Display;
+  // SAFETY: Group 75 stores 16 for 1:1. The exported enum omits it. Both file readers verify the stored code.
   layout.scaledFit = 16 as ScaledType;
   layout.standardScale = 1;
   layout.numeratorScale = 1;
@@ -214,7 +215,7 @@ export function writeSheet(model: ModelState, sheet: Sheet, scene: SheetScene, u
   for (const { name, at, size } of placed) {
     const bounds = { min: at, max: { x: at.x + size.x, y: at.y + size.y } };
     if (views.some(({ paper }) => meet(bounds, paper, 0))) {
-      warnings.push(`"${name}" overlaps a viewport and may cover its linework when plotted. Move the attachment clear of the viewport or hide layer G-IMAG before plotting.`);
+      warnings.push(`"${name}" overlaps a viewport and may cover its linework when plotted. Move the attachment clear of the viewport and check the plot preview.`);
     }
   }
 

@@ -69,9 +69,10 @@ it.each(["dwg", "dxf"] as const)("reuses the same 3D wall at two locations in %s
   const copies = objects.filter((e): e is Insert => e instanceof Insert).sort((a, b) => a.insertPoint.y - b.insertPoint.y);
   expect(copies).toHaveLength(2);
   const [a, b] = copies;
-  expect(a!.block).toBe(b!.block);
-  expect(a!.block!.entities.count).toBeGreaterThanOrEqual(12);
-  expect(b!.insertPoint.x - a!.insertPoint.x).toBeCloseTo(1000);
-  expect(b!.insertPoint.y - a!.insertPoint.y).toBeCloseTo(5000);
+  if (!a?.block || !b) throw new Error("Expected two inserts sharing a block");
+  expect(a.block).toBe(b.block);
+  expect(a.block.entities.count).toBeGreaterThanOrEqual(12);
+  expect(b.insertPoint.x - a.insertPoint.x).toBeCloseTo(1000);
+  expect(b.insertPoint.y - a.insertPoint.y).toBeCloseTo(5000);
   expect(objects.some((e) => e instanceof Face3D && e.firstCorner.y > 8800)).toBe(true);
 });

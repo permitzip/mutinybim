@@ -10,7 +10,7 @@ import {
   type ExportScope,
 } from "@permitzip/bim-kernel/formats";
 import { withModelStatePacks, type ModelPackState } from "@permitzip/bim-kernel/packs";
-import { MAX_SCRIPT_PDF_SHEETS, pdfExportIssue, type ScriptExportRequest } from "@permitzip/bim-script";
+import { cadZipIssue, pdfExportIssue, printLimitIssue, type ScriptExportRequest } from "@permitzip/bim-script";
 import type { ScriptExportedFile } from "../host";
 import { storedZip, type ZipEntry } from "../render/encode";
 import { preflightRenders, renderPresentation, type PresentationRenderArtifact, type PresentationRenderOptions, type PresentationRenderer } from "../render/job";
@@ -182,7 +182,8 @@ function loadedScopeIssue(model: ModelPackState, requests: readonly ScriptExport
   return withModelStatePacks(model, () => {
     const targets = exportTargets();
     for (const req of requests) {
-      if (req.zip && ((req.target !== "dwg" && req.target !== "dxf") || (req.scope.kind !== "sheet" && req.scope.kind !== "view") || req.render)) return "Use zip with a DWG or DXF sheet or view.";
+      const zipIssue = cadZipIssue(req);
+      if (zipIssue) return zipIssue.message;
       if (req.render || req.scope.kind === "sheets") continue; // `pdfExportIssue` checks a sheet set.
       const def = req.target === "pdf" ? { label: "PDF", scopes: ["sheet"] as const } : targets.find((d) => d.id === req.target);
       const asked: ExportScopeKind = req.scope.kind;
@@ -276,7 +277,8 @@ export async function exportScriptRequests(
   let printed: readonly ExportedArtifact[] = [];
   if (jobs.length) {
     const sheets = jobs.reduce((n, job) => n + (job.sheetIds?.length ?? 1), 0);
-    if (sheets > MAX_SCRIPT_PDF_SHEETS) throw new Error(`Print at most ${MAX_SCRIPT_PDF_SHEETS} PDF pages per run including CAD references. Nothing was written.`);
+    const limit = printLimitIssue(sheets);
+    if (limit) throw new Error(limit.message + " Nothing was written.");
     reportLongCallProgress({ done: rendered / Math.max(1, renders), message: `Printing ${sheets} sheet${sheets === 1 ? "" : "s"} to PDF on the server.` });
     printed = await (opts.pdfPrinter ?? printPdfsHere)(shared, jobs, {
       ...(opts.loadBackgrounds ? { loadBackgrounds: opts.loadBackgrounds } : {}),
@@ -335,9 +337,12 @@ export async function exportScriptRequests(
 /** Build all companions before persistence so a failed page cannot leave a broken drawing. */
 type AfterPrint = (pages: readonly ExportedArtifact[]) => ExportedArtifact;
 async function prepareCadZip(format: string, input: ExportTargetInput, jobs: PdfPrintJob[]): Promise<AfterPrint> {
-  if (format !== "dwg" && format !== "dxf") throw new Error("Choose DWG or DXF for a CAD ZIP.");
+  const { scope } = input;
+  if ((format !== "dwg" && format !== "dxf") || (scope.kind !== "sheet" && scope.kind !== "view")) {
+    throw new Error("CAD ZIP preflight accepted an incompatible request.");
+  }
   const { exportCadWithReferences } = await import("@permitzip/bim-cad");
-  const drawing = exportCadWithReferences(format, input);
+  const drawing = exportCadWithReferences(format, { ...input, scope });
   const entries: ZipEntry[] = [{ name: drawing.fileName, data: drawing.bytes }];
   const first = jobs.length;
   const { model: _model, ...settings } = input;

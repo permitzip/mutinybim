@@ -8,14 +8,18 @@ import { repairDxf, writeDwgBytes, writeDxfBytes } from "../src/dxf-file";
 
 function rawDxf(doc: CadDocument): string {
   const parts: string[] = [];
-  DxfWriter.writeToStream({ write: (d: string | Uint8Array) => void parts.push(typeof d === "string" ? d : new TextDecoder().decode(d)) } as unknown as Uint8Array, doc, false);
+  DxfWriter.writeToStream({ write: (d: string | Uint8Array) => void parts.push(typeof d === "string" ? d : new TextDecoder().decode(d)) }, doc, false);
   return parts.join("");
 }
 
 /** The groups of the first entity of a kind, as `code value`. */
 function groupsOf(dxf: string, name: string): string[] {
   const lines = dxf.split(/\r?\n/);
-  const pairs = Array.from({ length: Math.floor(lines.length / 2) }, (_, i) => [lines[i * 2]!.trim(), lines[i * 2 + 1]!] as const);
+  const pairs: [string, string][] = [];
+  for (const [i, code] of lines.entries()) {
+    const value = lines[i + 1];
+    if (i % 2 === 0 && value !== undefined) pairs.push([code.trim(), value]);
+  }
   const from = pairs.findIndex(([code, value]) => code === "0" && value === name);
   const to = pairs.findIndex(([code], i) => i > from && code === "0");
   return pairs.slice(from, to).map(([code, value]) => `${code} ${value}`);
@@ -23,7 +27,7 @@ function groupsOf(dxf: string, name: string): string[] {
 
 function withEntity(entity: Entity): { raw: string; ours: string } {
   const doc = new CadDocument(ACadVersion.AC1018);
-  doc.entities!.add(entity);
+  doc.entities?.add(entity);
   const raw = rawDxf(doc);
   return { raw, ours: repairDxf(raw) };
 }
@@ -56,7 +60,7 @@ it("gives a viewport its ID, whole axes and its turn", () => {
   vp.width = 4;
   vp.height = 3;
   vp.twistAngle = Math.PI / 2;
-  doc.paperSpace!.layout!.addViewport(vp);
+  doc.paperSpace?.layout?.addViewport(vp);
   const raw = rawDxf(doc);
   expect(groupsOf(raw, "VIEWPORT").some((g) => g.startsWith("69 ") || g.startsWith("120 "))).toBe(false);
   expect(groupsOf(raw, "VIEWPORT")).toEqual(expect.arrayContaining(["50 90", "51 0"]));
@@ -85,9 +89,11 @@ it("doesn't take a setting's name in a note for the setting", () => {
 it("keeps characters outside ASCII, by number in formats older than UTF-8", () => {
   const written = (version: ACadVersion) => {
     const doc = new CadDocument(version);
-    doc.modelSpace!.layout!.pageName = "Ø 25 ft² — é";
+    const layout = doc.modelSpace?.layout;
+    if (!layout) throw new Error("Missing model layout");
+    layout.pageName = "Ø 25 ft² — é";
     doc.updateCollections(true, true);
-    doc.layouts!.add(doc.modelSpace!.layout!);
+    doc.layouts?.add(layout);
     return new TextDecoder("utf-8", { fatal: true }).decode(writeDxfBytes(doc));
   };
   expect(written(ACadVersion.AC1032)).toContain("Ø 25 ft² — é");
@@ -97,8 +103,8 @@ it("keeps characters outside ASCII, by number in formats older than UTF-8", () =
 it("keeps characters an older DWG has no code for, by number", () => {
   const written = (version: ACadVersion) => {
     const doc = new CadDocument(version);
-    doc.entities!.add(new TextEntity("Ø25 ≥ 2½"));
-    return [...(DwgReader.readFromStream(new Uint8Array(writeDwgBytes(doc)).buffer).entities ?? [])].map((e) => (e as TextEntity).value);
+    doc.entities?.add(new TextEntity("Ø25 ≥ 2½"));
+    return [...(DwgReader.readFromStream(new Uint8Array(writeDwgBytes(doc)).buffer).entities ?? [])].filter(e => e instanceof TextEntity).map(e => e.value);
   };
   expect(written(ACadVersion.AC1018)).toEqual(["Ø25 \\U+2265 2½"]);
   expect(written(ACadVersion.AC1032)).toEqual(["Ø25 ≥ 2½"]);

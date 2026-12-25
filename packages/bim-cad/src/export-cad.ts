@@ -175,8 +175,10 @@ function writeCadTarget(format: "dwg" | "dxf", input: ExportTargetInput, files?:
 }
 
 /** Write one projected drawing and the companions a host must store beside it. */
-export function exportCadWithReferences(format: "dwg" | "dxf", input: ExportTargetInput): CadTargetOutput & { readonly references: readonly CadReference[] } {
-  if (input.scope.kind !== "sheet" && input.scope.kind !== "view") throw new Error("Choose one CAD sheet or view to package.");
+export function exportCadWithReferences(
+  format: "dwg" | "dxf",
+  input: ExportTargetInput & { readonly scope: Extract<ExportScope, { kind: "sheet" | "view" }> },
+): CadTargetOutput & { readonly references: readonly CadReference[] } {
   const references: CadReference[] = [];
   const options = { ...input.options, version: input.options?.version ?? "AC1032" };
   const model = projectModelForAudience(input.model);

@@ -269,14 +269,15 @@ interface SourceTrace {
   now?: PrimitiveSource;
 }
 
-/** A list that marks each new primitive with what is being drawn. It marks the object itself, since the painter also keeps primitives by identity (`unclipped`). */
+/**
+ * A list that adds what is being drawn to each primitive it takes. Drawing code across the kernel appends to a plain
+ * array, and a dimension reads its source back as it draws, so the source goes on at `push`. The caller's object is
+ * left alone: to remember a primitive by identity (`unclipped`), read it back from the list.
+ */
 function tracedList(trace: SourceTrace): Primitive[] {
   const list: Primitive[] = [];
-  list.push = (...items: Primitive[]) => {
-    for (const item of items) {
-      if (trace.now && !item.source) (item as { source?: PrimitiveSource }).source = trace.now;
-      list[list.length] = item;
-    }
+  list.push = (...items) => {
+    for (const item of items) list[list.length] = trace.now && !item.source ? { ...item, source: trace.now } : item;
     return list.length;
   };
   return list;
@@ -1396,8 +1397,9 @@ function drawPlan(
         const geo = planGridBubbles(view, p, el);
         if (!geo) break;
         const pushGrid = (prim: Primitive) => {
+          const from = p.prims.length;
           p.prims.push(prim);
-          p.unclipped?.add(prim);
+          markAnnotationUnclipped(p, from);
         };
         const gridTone = tone === "ink" ? "halftone" : tone;
         const headA = gridHeads.heads.get(gridHeadKey(el.id, "a"));

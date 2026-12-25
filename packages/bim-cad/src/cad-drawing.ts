@@ -46,9 +46,9 @@ const LINEWEIGHTS = [5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 9
 /** The stored lineweight nearest a printed width. */
 export function cadLineWeight(widthMm: number): LineWeightType {
   const want = widthMm * 100;
-  let best: number = LINEWEIGHTS[0];
+  let best: LineWeightType = LINEWEIGHTS[0];
   for (const w of LINEWEIGHTS) if (Math.abs(w - want) < Math.abs(best - want)) best = w;
-  return best as LineWeightType;
+  return best;
 }
 
 export type CadFace = "regular" | "bold" | "italic" | "boldItalic";
@@ -255,7 +255,7 @@ export class CadDrawing {
   ink(hex: string | null | undefined): Color | null {
     const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? "") ?? /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(hex ?? "");
     if (!m) return null;
-    const [r, g, b] = m.slice(1).map((h) => parseInt(h.length === 1 ? h + h : h, 16)) as [number, number, number];
+    const [r = 0, g = 0, b = 0] = m.slice(1).map((h) => parseInt(h.length === 1 ? h + h : h, 16));
     return r + g + b < 24 ? null : this.rgb(r, g, b);
   }
 

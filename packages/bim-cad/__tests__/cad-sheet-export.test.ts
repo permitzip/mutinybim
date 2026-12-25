@@ -2,10 +2,10 @@
 /** A sheet or view keeps its structure in a DWG or DXF: a layout, viewports to scale, notes, dimensions, fills, dashes and layers. */
 import {
   asElementId, asRevision, buildSheetSceneFor, buildViewScene, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy,
-  type Command, type ModelState, type Primitive, type SceneFont, type Vec2,
+  type Command, type DimensionSpan, type ModelState, type Primitive, type SceneFont, type Vec2,
 } from "@permitzip/bim-kernel";
 import {
-  ACadVersion, DimensionAligned, DimensionAngular3Pt, DimensionArc, DimensionDiameter, DimensionRadius, DimensionLinear, Insert, XYZ, DwgReader, DxfReader, Hatch, Line, LwPolyline, MeasurementUnits, MText, TextEntity, Viewport, Wipeout,
+  ACadVersion, DimensionAligned, DimensionAngular3Pt, DimensionArc, DimensionDiameter, DimensionRadius, DimensionLinear, Insert, XYZ, DwgReader, DxfReader, Hatch, HatchBoundaryPathPolyline, Line, LwPolyline, MeasurementUnits, MText, TextEntity, Viewport, Wipeout,
   type CadDocument, type Entity,
 } from "@node-projects/acad-ts";
 import { exportCadWithReferences, exportDwg, exportDxf, parseCadFile, type ExportCadOptions } from "../src";
@@ -61,7 +61,7 @@ function sheetModel(planProps: object = {}): ModelState {
     { type: "place_viewport", viewportId: "vp-1", sheetId: "s", viewId: "v-plan", center: { x: 200, y: 200 }, scale: 48 },
     { type: "place_viewport", viewportId: "vp-2", sheetId: "s", viewId: "v-plan-2", center: { x: 520, y: 200 }, scale: 48 },
     { type: "place_viewport", viewportId: "vp-3", sheetId: "s", viewId: "v-sec", center: { x: 300, y: 450 }, scale: 24 },
-  ] as Command[]);
+  ]);
 }
 
 const write = (m: ModelState, format: Format, scope: "sheet" | "view", options: ExportCadOptions = {}) =>
@@ -69,7 +69,7 @@ const write = (m: ModelState, format: Format, scope: "sheet" | "view", options: 
 const read = (bytes: Uint8Array, format: Format): CadDocument => (format === "dxf" ? DxfReader.readFromStream(bytes) : DwgReader.readFromStream(new Uint8Array(bytes).buffer));
 
 type Class<T> = abstract new (...args: never[]) => T;
-const only = <T>(entities: Iterable<Entity> | undefined, type: Class<T>): T[] => [...(entities ?? [])].filter((e) => e instanceof type) as unknown as T[];
+const only = <T extends Entity>(entities: Iterable<Entity> | undefined, type: Class<T>): T[] => [...(entities ?? [])].filter((e): e is T => e instanceof type);
 
 let model: ModelState;
 beforeAll(() => { model = sheetModel(); });
@@ -83,7 +83,8 @@ describe.each(FORMATS)("a sheet in %s", (format) => {
   });
 
   it("is a layout named for the sheet, on its paper, at full size and in black", () => {
-    const layout = [...(doc.layouts ?? [])].find((l) => l.name !== "Model")!;
+    const layout = [...(doc.layouts ?? [])].find((l) => l.name !== "Model");
+    if (!layout) throw new Error("Missing paper layout");
     expect(doc.header?.measurementUnits).toBe(MeasurementUnits.English);
     expect(layout.name).toBe("A-101");
     expect([layout.paperSize, layout.paperWidth, layout.paperHeight]).toEqual(["ARCH_full_bleed_D_(36.00_x_24.00_Inches)", expect.closeTo(914.4, 6), expect.closeTo(609.6, 6)]);
@@ -103,7 +104,10 @@ describe.each(FORMATS)("a sheet in %s", (format) => {
     const face = (dx: number) => walls.some((l) => Math.abs(l.startPoint.y + 100 / INCH) < 1e-3 && Math.abs(l.endPoint.y + 100 / INCH) < 1e-3 && Math.min(l.startPoint.x, l.endPoint.x) < dx + 1 && Math.min(l.startPoint.x, l.endPoint.x) > dx - 10);
     expect(face(0)).toBe(true);
     const boxes = viewports.map((v) => ({ left: v.viewCenter.x - (v.width / v.height) * v.viewHeight / 2, right: v.viewCenter.x + (v.width / v.height) * v.viewHeight / 2 })).sort((a, b) => a.left - b.left);
-    for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.left).toBeGreaterThan(boxes[i - 1]!.right + 119);
+    boxes.forEach((box, i) => {
+      const next = boxes[i + 1];
+      if (next) expect(next.left).toBeGreaterThan(box.right + 119);
+    });
     // The second plan is the first one, moved by a multiple of ten feet.
     const moved = Array.from({ length: 20 }, (_, i) => (i + 1) * 120).filter(face);
     expect(moved).toHaveLength(1);
@@ -124,14 +128,18 @@ describe.each(FORMATS)("a view in %s", (format) => {
   it("writes notes as paragraphs that wrap, with their words and formatting", () => {
     const notes = only(doc.modelSpace?.entities, MText).filter((t) => t.layer.name === "G-ANNO-NOTE");
     expect(notes).toHaveLength(1);
-    const { value, height, rectangleWidth } = notes[0]!;
+    const [note] = notes;
+    if (!note) throw new Error("Missing paragraph note");
+    const { value, height, rectangleWidth } = note;
     expect(value).toContain("b1|i0;GENERAL}\\P");
     // Braces and backslashes are typed words here, not CAD codes.
     expect(value).toContain("Slope \\Lall\\l drains \\{1/4\"\\} per foot; see 1\\\\M-501, and keep every Ø2 run clear of the wall.");
     expect(rectangleWidth).toBeCloseTo((60.2 * 48) / INCH, 1);
     // By font size, so its lines are as long as the print's.
-    const block = buildViewScene(model, "v-plan").scene.textBlocks!.find((b) => b.itemId === "note")!;
-    expect(height).toBeCloseTo((block.layout.lines[0]!.pieces[0]!.em * 0.716 * 48) / INCH, 4);
+    const block = buildViewScene(model, "v-plan").scene.textBlocks?.find((b) => b.itemId === "note");
+    const first = block?.layout.lines[0]?.pieces[0];
+    if (!first) throw new Error("Missing the first word in the source note");
+    expect(height).toBeCloseTo((first.em * 0.716 * 48) / INCH, 4);
   });
 
   it("writes dimensions that measure the building, with the print's words", () => {
@@ -145,8 +153,8 @@ describe.each(FORMATS)("a view in %s", (format) => {
 
   it("fills what prints shaded, masks what prints blank, and hides the lines under a pipe's code", () => {
     expect(only(doc.modelSpace?.entities, Hatch).some((h) => h.isSolid && h.layer.name === "A-WALL-PATT")).toBe(true);
-    const code = only(doc.modelSpace?.entities, MText).find((t) => t.value === "CW")!;
-    expect(code.backgroundFillFlags).toBe(3);
+    const code = only(doc.modelSpace?.entities, MText).find((t) => t.value === "CW");
+    expect(code?.backgroundFillFlags).toBe(3);
     // Both of the pipe's labels go with it.
     const labels = [...only(doc.modelSpace?.entities, MText), ...only(doc.modelSpace?.entities, TextEntity)].filter((t) => /^CW$|copper/i.test(t.value));
     expect([labels.length > 1, ...new Set(labels.map((t) => t.layer.name))]).toEqual([true, "M-ANNO-TEXT"]);
@@ -154,7 +162,8 @@ describe.each(FORMATS)("a view in %s", (format) => {
 
   it("keeps lineweights and dashes, with each line on its element's layer", () => {
     const lines = only(doc.modelSpace?.entities, Line);
-    const drafted = lines.find((l) => l.layer.name === "G-DETL")!;
+    const drafted = lines.find((l) => l.layer.name === "G-DETL");
+    if (!drafted) throw new Error("Missing detail line");
     const dashes = drafted.lineType.segments.map((s) => s.length);
     expect(dashes.some((d) => d > 0) && dashes.some((d) => d < 0)).toBe(true);
     expect(doc.header?.lineTypeScale).toBe(48);
@@ -188,8 +197,8 @@ it.each(FORMATS)("a turned plan in %s keeps true coordinates, and its viewport t
 });
 
 /** `sheetModel` with more commands run on it. */
-const after = (m: ModelState, ...commands: unknown[]): ModelState => withUpgradePolicy(() => true, () => commands.reduce<ModelState>((now, command) => {
-  const done = executeCommand(now, command as Command);
+const after = (m: ModelState, ...commands: Command[]): ModelState => withUpgradePolicy(() => true, () => commands.reduce<ModelState>((now, command) => {
+  const done = executeCommand(now, command);
   if (!done.ok) throw new Error(done.error.message);
   return { ...done.model, revision: asRevision(now.revision + 1) };
 }, m));
@@ -198,14 +207,15 @@ it.each(FORMATS)("a %s aligned dimension still measures between its endpoints af
   const m = after(model, { type: "add_drawing_item", itemId: "diagonal", ownerId: "v-plan", shape: "dimension",
     points: [{ x: 0, y: 0 }, { x: 3000, y: 4000 }], dim: { kind: "aligned", offsetMm: -8 } });
   const doc = read(write(m, format, "view", { unit: "mm" }).bytes, format);
-  const aligned = only(doc.modelSpace?.entities, DimensionAligned).find(d => !(d instanceof DimensionLinear))!;
+  const aligned = only(doc.modelSpace?.entities, DimensionAligned).find(d => !(d instanceof DimensionLinear));
+  if (!aligned) throw new Error("Missing aligned dimension");
   expect(aligned.measurement).toBeCloseTo(5000);
   aligned.secondPoint = new XYZ(3000, 0, 0);
   expect(aligned.measurement).toBeCloseTo(3000);
 });
 
 it("keeps every word and break of a note, at each word's own size", () => {
-  const note = (itemId: string, y: number, width: number, texts: object[][]) => ({ type: "create_text_note", itemId, ownerId: "v-plan", at: { x: 5000, y }, width, paragraphs: texts.map((runs) => ({ runs })) });
+  const note = (itemId: string, y: number, width: number, texts: { text: string; bold?: boolean; underline?: boolean; size?: number }[][]): Command => ({ type: "create_text_note", itemId, ownerId: "v-plan", at: { x: 5000, y }, width, paragraphs: texts.map((runs) => ({ runs })) });
   const m = after(model,
     note("n-blank", 6500, 60, [[{ text: "" }], [{ text: "AFTER A BLANK" }]]),
     note("n-long", 5500, 30, [[{ text: "SUPERCALIFRAGILISTICEXPIALIDOCIOUS" }]]),
@@ -215,19 +225,20 @@ it("keeps every word and break of a note, at each word's own size", () => {
     { type: "create_text_note", itemId: "n-right", ownerId: "v-plan", at: { x: 5000, y: 1500 }, width: 30, paragraphs: [{ align: "right", runs: [{ text: "TYP. TYP. \nTYP. TYP." }] }] },
     note("n-both", 1500, 33, [[{ text: "UPPER LEVEL \nBASEMENT BELOW" }]]),
     note("n-word", 1000, 60, [[{ text: "WATER", underline: true }, { text: " " }, { text: "pipe", bold: true }]]),
-    { type: "create_text_note", itemId: "n-list", ownerId: "v-plan", at: { x: 5000, y: 500 }, width: 60, paragraphs: [{ list: { kind: "number", level: 0 }, runs: [{ text: "" }] }, { runs: [{ text: "AFTER A NUMBER" }] }] },
+    { type: "create_text_note", itemId: "n-list", ownerId: "v-plan", at: { x: 5000, y: 500 }, width: 60, paragraphs: [{ list: { kind: "numbered", level: 0 }, runs: [{ text: "" }] }, { runs: [{ text: "AFTER A NUMBER" }] }] },
   );
   const doc = read(write(m, "dwg", "view").bytes, "dwg");
   const values = only(doc.modelSpace?.entities, MText).map((t) => t.value);
   expect(values.filter((v) => /Infinity|NaN/.test(v))).toEqual([]);
   const words = values.map((v) => v.replace(/\\p[^;]*;/g, ""));
-  expect(words.find((w) => w.includes("FLOOR"))!.replace(/\\[Ll]/g, (c) => (c === "\\L" ? "<" : ">"))).toMatch(/^(<[^<>]+>)+$/);
+  expect(words.find((w) => w.includes("FLOOR"))?.replace(/\\[Ll]/g, (c) => (c === "\\L" ? "<" : ">"))).toMatch(/^(<[^<>]+>)+$/);
   expect(words).toContain("TYP. TYP.\\PTYP. TYP.");
   // A break someone typed where the line would have wrapped anyway.
   expect(words).toContain("UPPER LEVEL\\PBASEMENT BELOW");
   expect(words.some((w) => w.startsWith("\\LWATER\\l {"))).toBe(true);
   expect(words).toContain("AFTER A BLANK");
-  const long = words.find((w) => w.startsWith("SUPERCALI"))!;
+  const long = words.find((w) => w.startsWith("SUPERCALI"));
+  if (!long) throw new Error("Missing wrapped word");
   expect(long.split("\\P").length).toBeGreaterThan(1);
   expect(long.replaceAll("\\P", "")).toBe("SUPERCALIFRAGILISTICEXPIALIDOCIOUS");
   expect(words).toContain("One\\Ptwo that is long enough to wrap onto one more line of the note");
@@ -243,7 +254,7 @@ it("reserves room for a plan that runs off the sheet, so no other view shows it"
   const views = only(doc.paperSpace?.entities, Viewport).filter((v) => !v.representsPaper).map((v) => ({ left: v.viewCenter.x - v.viewWidth / 2, right: v.viewCenter.x + v.viewWidth / 2 })).sort((a, b) => a.left - b.left);
   // The page cuts the first plan short of a line that is still drawn there.
   const end = 8900 / INCH;
-  expect(views[0]!.right).toBeLessThan(end);
+  expect(views[0]?.right).toBeLessThan(end);
   expect(only(doc.modelSpace?.entities, Line).some((l) => Math.abs(Math.max(l.startPoint.x, l.endPoint.x) - end) < 1e-3)).toBe(true);
   for (const v of views.slice(1)) expect(v.left).toBeGreaterThan(end);
 });
@@ -256,7 +267,7 @@ it.each(FORMATS)("links a %s sheet of notes back in at its printed size, shading
   const { bytes } = (format === "dwg" ? exportDwg : exportDxf)(m, { kind: "sheet", sheetId: asElementId("g") }, {}, STAMP);
   const back = parseCadFile(bytes, { fileName: `g.${format}` });
   // Every word of a note longer than one label holds, down the page in the note's own lines.
-  const lines = back.vectors.texts!.filter((t) => /^Ø25|FINAL/.test(t.text));
+  const lines = (back.vectors.texts ?? []).filter((t) => /^Ø25|FINAL/.test(t.text));
   expect(lines.map((t) => t.text).join(" ")).toBe(`${"Ø25 ".repeat(80)}FINAL`);
   expect(lines.map((t) => t.y)).toEqual([...lines.map((t) => t.y)].sort((a, b) => b - a));
   expect([back.cadUnit, back.warnings]).toEqual(["in", [expect.stringContaining("at its printed size")]]);
@@ -277,23 +288,23 @@ it("draws an AC1015 DWG's views on the sheet itself, in colors that plot as prin
   const doc = read(bytes, "dwg");
   expect(warnings).toEqual([expect.stringContaining("drawn on the sheet at their printed size")]);
   expect(only(doc.paperSpace?.entities, Viewport).filter((v) => !v.representsPaper)).toEqual([]);
-  expect([...(doc.layouts ?? [])].find((l) => l.name !== "Model")!.styleSheet).toBe("acad.ctb");
+  expect([...(doc.layouts ?? [])].find((l) => l.name !== "Model")?.styleSheet).toBe("acad.ctb");
   // Printed size on the sheet, and still the building's distances.
   expect(only(doc.paperSpace?.entities, DimensionLinear).map((d) => [Math.round(d.measurement * d.style.linearScaleFactor), d.text ?? ""]).sort()).toEqual([[120, "<> CLEAR"], [144, ""], [240, ""]]);
 });
 
-it.each([
+it.each<[DimensionSpan["style"]["units"], number, number, number]>([
   ["ft_in", 0.5, 0.5, 1], ["ft_in", 3, 3, 0], ["in", 0.75, 0.75, 2], ["ft", 5, 0.01, 2], ["ft", 0.1, 0.1, 1], ["mm", 0.5, 0.5, 1], ["mm", 5, 5, 0], ["m", 10, 0.01, 3],
 ])("rounds a live %s dimension to %s as the print does", (units, roundTo, rounding, places) => {
   const drawing = new CadDrawing({ version: ACadVersion.AC1018, unit: "mm", timeStamp: STAMP, seed: "t", trueColor: true });
-  const style = { units, roundTo, terminator: "tick", textSizeMm: 2 };
+  const style: DimensionSpan["style"] = { units, roundTo, terminator: "tick", textSizeMm: 2 };
   const span = { a: { x: 0, y: 0 }, b: { x: 50, y: 0 }, lineAt: { x: 50, y: 8 }, axis: { x: 1, y: 0 }, label: "", textAt: { x: 25, y: 8 }, style };
   const made = cadDimension(span, [], (p) => p, { unitsPerMm: 1, paperUnitsPerMm: 1, scale: 48 }, drawing).style;
   expect([made.rounding, made.decimalPlaces]).toEqual([rounding, places]);
 });
 
 it("warns when a picture is omitted or could obscure a plotted view", () => {
-  const figure = { type: "add_drawing_item", itemId: "photo", ownerId: "s", shape: "figure", points: [{ x: 150, y: 150 }, { x: 250, y: 250 }], figure: { kind: "image", image: { name: "site.png", mime: "image/png", uri: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", widthPx: 1, heightPx: 1 } } } as unknown as Command;
+  const figure: Command = { type: "add_drawing_item", itemId: "photo", ownerId: "s", shape: "figure", points: [{ x: 150, y: 150 }, { x: 250, y: 250 }], figure: { kind: "image", image: { name: "site.png", mime: "image/png", uri: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" } } };
   const done = withUpgradePolicy(() => true, () => executeCommand(model, figure));
   if (!done.ok) throw new Error(done.error.message);
   const withPicture = { ...done.model, revision: asRevision(99) };
@@ -304,7 +315,6 @@ it("warns when a picture is omitted or could obscure a plotted view", () => {
 });
 
 it("names the plotter's paper for a sheet, and turns onto one it only has upright", () => {
-  expect(cadPaper({ x: 36 * INCH, y: 24 * INCH })).toMatchObject({ name: "ARCH_full_bleed_D_(36.00_x_24.00_Inches)", turned: false });
   expect(cadPaper({ x: 24 * INCH, y: 36 * INCH })).toMatchObject({ name: "ARCH_full_bleed_D_(24.00_x_36.00_Inches)", turned: false });
   expect(cadPaper({ x: 48 * INCH, y: 36 * INCH })).toMatchObject({ name: "ARCH_full_bleed_E_(36.00_x_48.00_Inches)", widthMm: 36 * INCH, turned: true });
   expect(cadPaper({ x: 1189, y: 841 })).toMatchObject({ name: "ISO_full_bleed_A0_(841.00_x_1189.00_MM)", turned: true });
@@ -313,8 +323,8 @@ it("names the plotter's paper for a sheet, and turns onto one it only has uprigh
 });
 
 it("keeps a dimension's number live unless someone typed over it or CAD would write it another way", () => {
-  const style = { units: "ft_in", roundTo: 0.125, terminator: "tick", textSizeMm: 2 };
-  const text = (label: string, around?: { before: string; after: string }, more: object = {}, mm = 10 * FT) => dimensionText({ label, style: { ...style, ...more }, ...(around ? { around } : {}) }, mm);
+  const style: DimensionSpan["style"] = { units: "ft_in", roundTo: 0.125, terminator: "tick", textSizeMm: 2 };
+  const text = (label: string, around?: { before: string; after: string }, more: Partial<DimensionSpan["style"]> = {}, mm = 10 * FT) => dimensionText({ label, style: { ...style, ...more }, ...(around ? { around } : {}) }, mm);
   expect(text("10'-0\"", { before: "", after: "" })).toBe("");
   expect(text("10'-0\" 10'-0\" {EXISTING}", { before: "10'-0\" ", after: " {EXISTING}" })).toBe("10'-0\" <> \\{EXISTING\\}");
   // Typed over, even with the same number, and blanked out.
@@ -334,7 +344,7 @@ it("keeps a dimension's number live unless someone typed over it or CAD would wr
 describe("primitives", () => {
   const region = { min: { x: 0, y: 0 }, max: { x: 10, y: 10 } };
   const put = (prims: readonly Primitive[], version: "AC1015" | "AC1018" = "AC1018", fonts: readonly SceneFont[] = []) => {
-    const drawing = new CadDrawing({ version: version as never, unit: "mm", timeStamp: STAMP, seed: "t", trueColor: version !== "AC1015" });
+    const drawing = new CadDrawing({ version: ACadVersion[version], unit: "mm", timeStamp: STAMP, seed: "t", trueColor: version !== "AC1015" });
     const { doc } = drawing;
     new SceneWriter(model, drawing, { crop: region }, noCounts(), fonts).write(prims, [], { space: doc.modelSpace, mapPt: (p) => ({ x: p.x, y: -p.y }), unitsPerMm: 1, paperUnitsPerMm: 1, dashUnitsPerMm: 1, scale: 1, unclaimed: "view" });
     return [...(doc.modelSpace?.entities ?? [])];
@@ -349,28 +359,32 @@ describe("primitives", () => {
     const entities = put([...symbol(2, "a"), ...symbol(5, "b"), ...symbol(8, "c", "#445566"), ...symbol(10, "d")]);
     const inserts = only(entities, Insert);
     expect(inserts.map((e) => [e.insertPoint.x, e.insertPoint.y])).toEqual([[2, -5], [5, -5]]);
-    expect(inserts[0]!.block).toBe(inserts[1]!.block);
-    expect(inserts[0]!.block!.entities.count).toBe(2);
+    expect(inserts[0]?.block).toBe(inserts[1]?.block);
+    expect(inserts[0]?.block?.entities.count).toBe(2);
     expect(only(entities, Line).length).toBeGreaterThan(1);
   });
 
   it("cuts lines, circles and fills at the edge of the view, as they print", () => {
     const [line] = only(put([{ kind: "line", a: { x: -5, y: 5 }, b: { x: 20, y: 5 }, pen: "thin", clipId: "crop" }]), Line);
-    expect([line!.startPoint.x, line!.endPoint.x]).toEqual([0, 10]);
+    expect([line?.startPoint.x, line?.endPoint.x]).toEqual([0, 10]);
     expect(put([{ kind: "line", a: { x: 20, y: 5 }, b: { x: 30, y: 5 }, pen: "thin", clipId: "crop" }])).toEqual([]);
     const arc = only(put([{ kind: "circle", at: { x: 10, y: 5 }, r: 3, pen: "thin", clipId: "crop" }]), Line);
     expect(arc.length).toBeGreaterThan(10);
     expect(Math.max(...arc.flatMap((l) => [l.startPoint.x, l.endPoint.x]))).toBeLessThanOrEqual(10 + 1e-9);
     const [fill] = only(put([{ kind: "fill", points: [{ x: -5, y: 2 }, { x: 5, y: 2 }, { x: 5, y: 4 }, { x: -5, y: 4 }], grey: 0.5, clipId: "crop" }]), Hatch);
-    expect(fill!.isSolid).toBe(true);
-    const edge = fill!.paths[0]!.edges[0] as unknown as { vertices: { x: number }[] };
+    expect(fill?.isSolid).toBe(true);
+    const edge = fill?.paths[0]?.edges[0];
+    if (!(edge instanceof HatchBoundaryPathPolyline)) throw new Error("Missing fill outline");
     expect(Math.min(...edge.vertices.map((v) => v.x))).toBe(0);
   });
 
   it("cuts outlines at the edge of the view too, and leaves out words beyond it", () => {
-    const xs = (e: Entity) => only([e], LwPolyline)[0]!.vertices.map((v) => v.location.x);
+    const xs = (e: Entity | undefined) => {
+      if (!(e instanceof LwPolyline)) throw new Error("Expected a polyline");
+      return e.vertices.map((v) => v.location.x);
+    };
     const [box] = put([{ kind: "rect", at: { x: 5, y: 2 }, size: { x: 20, y: 3 }, pen: "thin", clipId: "crop" }]);
-    expect([Math.min(...xs(box!)), Math.max(...xs(box!))]).toEqual([5, 10]);
+    expect([Math.min(...xs(box)), Math.max(...xs(box))]).toEqual([5, 10]);
     const strokes = put([{ kind: "stroke", points: [{ x: 5, y: 2 }, { x: 15, y: 2 }, { x: 15, y: 6 }, { x: 5, y: 6 }], widthMm: 1, color: "#ff0000", clipId: "crop" }]);
     expect(strokes.map(xs)).toEqual([[5, 10], [10, 5]]);
     expect(put([{ kind: "text", at: { x: 40, y: 5 }, text: "FAR", size: 2, anchor: "start", clipId: "crop" }])).toEqual([]);
@@ -385,9 +399,9 @@ describe("primitives", () => {
     const square = [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 3 }, { x: 1, y: 3 }];
     const [mask, shade] = put([{ kind: "fill", points: square, grey: 1 }, { kind: "fill", points: square, grey: 0.5 }]);
     expect(mask).toBeInstanceOf(Wipeout);
-    expect(mask!.layer.name).toBe("G-ANNO-MASK");
+    expect(mask?.layer.name).toBe("G-ANNO-MASK");
     expect(shade).toBeInstanceOf(Hatch);
-    expect([shade!.color.isTrueColor, shade!.color.r]).toEqual([true, 128]);
+    expect([shade?.color.isTrueColor, shade?.color.r]).toEqual([true, 128]);
     // R2000 has no RGB colors, so the grey that plots nearest.
     expect(put([{ kind: "fill", points: square, grey: 0.5 }, { kind: "fill", points: square, grey: 0.85 }], "AC1015").map((e) => e.color.index)).toEqual([8, 254]);
   });
@@ -401,8 +415,17 @@ describe("primitives", () => {
 });
 
 it("draws the screen and the PDF from a scene that never mentions its sources", () => {
-  const traced = buildSheetSceneFor(model, "s", { projectName: "P", traceSources: true });
-  const plain = buildSheetSceneFor(model, "s", { projectName: "P" });
+  // A polygon forces the painter to clip model lines while leaving grid bubbles alone.
+  const cropPolygon = [{ x: -2000, y: -2000 }, { x: 9000, y: -2000 }, { x: 9000, y: 7000 }, { x: -2000, y: 7000 }];
+  const gridded = after(sheetModel({ cropPolygon }),
+    { type: "create_element", elementId: "grid-A", kind: "grid", levelId: "L1", placement: { kind: "line", start: { x: 0, y: -3000 }, end: { x: 0, y: 9000 } } },
+  );
+  const traced = buildSheetSceneFor(gridded, "s", { projectName: "P", traceSources: true });
+  const plain = buildSheetSceneFor(gridded, "s", { projectName: "P" });
+  const grid = traced.primitives.filter(p => p.source?.elementId === "grid-A" && p.source.viewportId === "vp-1");
+  expect(grid.length).toBeGreaterThan(0);
+  expect(grid.filter(p => p.clipId)).toEqual([]);
+  expect(traced.primitives.some(p => p.source?.viewportId === "vp-1" && p.kind === "line" && p.clipId)).toBe(true);
   expect(traced.primitives.some((p) => p.source?.dimension)).toBe(true);
   expect(plain.primitives.some((p) => "source" in p)).toBe(false);
   // Same drawing, in the same order.
@@ -415,7 +438,7 @@ it.each(FORMATS)("measures a radius, diameter and angle on a turned plan in %s",
   const rim = { x: 2000, y: 1500 };
   // Clockwise. Only the first ray sets the radius, even when CAD reverses the two rays.
   const end = { x: 1000, y: -500 };
-  const dims = ["radial", "diameter", "angular", "arc_length"].map((kind) => ({
+  const dims = (["radial", "diameter", "angular", "arc_length"] as const).map((kind): Command => ({
     type: "add_drawing_item", itemId: kind, ownerId: "v-plan", shape: "dimension",
     points: kind === "angular" || kind === "arc_length" ? [center, rim, end] : [center, rim],
     dim: { kind, offsetMm: 12, style: { units: "mm", roundTo: 1 } },
@@ -424,7 +447,7 @@ it.each(FORMATS)("measures a radius, diameter and angle on a turned plan in %s",
     { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
     plan("v-plan", { orientation: "working_angle", workingAngleDeg: 30 }),
     ...dims,
-  ] as Command[]);
+  ]);
   const metric = { ...m, settings: { ...m.settings, unitSystem: "metric" as const } };
   const entities = read(write(metric, format, "view", { version: "AC1032", unit: "mm" }).bytes, format).modelSpace?.entities;
   expect(only(entities, DimensionRadius)[0]?.measurement).toBeCloseTo(1000);
@@ -450,7 +473,7 @@ it("keeps dense DWG geometry in order, with its layers intact and text directly 
   const entities = [...(read(writeDwgBytes(drawing.doc), "dwg").modelSpace?.entities ?? [])];
   expect(entities.length).toBeLessThan(2100);
   expect(only(entities, TextEntity).map((e) => e.value)).toEqual(["A"]);
-  const flat = entities.flatMap((e) => e instanceof Insert ? [...e.block!.entities] : [e]);
+  const flat = entities.flatMap((e) => e instanceof Insert ? [...(e.block?.entities ?? [])] : [e]);
   expect(flat[3500]).toBeInstanceOf(TextEntity);
   expect(only(flat, Line).map((l) => [l.startPoint.x, l.layer.name])).toEqual(Array.from({ length: 4200 }, (_, i) => [i, i % 2 ? "ODD" : "EVEN"]));
 });

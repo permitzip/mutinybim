@@ -1,4 +1,5 @@
 import type { TitleBlockFitRecord } from "./title-block-fit";
+import type { DimensionStyle } from "../annotation/annotations";
 import type { SheetImage } from "../annotation/figures";
 import { lengthText, unitSystemOf } from "../display-units";
 import { elementValues, recordsOfKinds } from "../store";
@@ -89,7 +90,7 @@ export interface DimensionSpan {
   readonly around?: { readonly before: string; readonly after: string };
   readonly textAt: Vec2;
   /** How it is written: `DimensionStyle`, as this dimension resolved it. */
-  readonly style: { readonly units: string; readonly roundTo: number; readonly terminator: string; readonly textSizeMm: number };
+  readonly style: DimensionStyle;
 }
 
 /** A radius or diameter runs from the centre to the rim. An angle or arc also has a second ray. */

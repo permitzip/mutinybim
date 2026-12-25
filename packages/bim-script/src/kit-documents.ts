@@ -6611,7 +6611,7 @@ export const documents = {
         ...(spec.upAxis !== undefined ? { upAxis: spec.upAxis } : {}),
         ...(spec.version !== undefined ? { version: spec.version } : {}),
         ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
-        ...(spec.zip ? { zip: true } : {}),
+        ...(spec.zip !== undefined ? { zip: spec.zip } : {}),
       };
     });
     ctx.export(req);

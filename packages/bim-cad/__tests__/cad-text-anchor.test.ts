@@ -141,7 +141,7 @@ it.each(FORMATS)("a %s linked back in shows labels set by their middle where the
 
 const linked = (entity: Entity, format: Format = "dwg") => {
   const doc = new CadDocument(ACadVersion.AC1018);
-  doc.entities!.add(entity);
+  doc.entities?.add(entity);
   return parseCadFile(format === "dwg" ? writeDwgBytes(doc) : writeDxfBytes(doc), { fileName: `one.${format}` });
 };
 
@@ -168,8 +168,8 @@ describe("a solid fill from another program", () => {
   };
   const arc = (more: Partial<HatchBoundaryPathArc>) => Object.assign(new HatchBoundaryPathArc(), { center: new XY(10, 10), radius: 5, startAngle: 0, endAngle: Math.PI / 2, counterClockWise: true }, more);
   const box = (entity: Entity) => {
-    const points = (linked(entity).vectors.segments3d ?? []).flatMap(([x1, y1, z1, x2, y2, z2]) => [[x1, y1, z1], [x2, y2, z2]]);
-    return [0, 1, 2].map((i) => [Math.min(...points.map((p) => p[i]!)), Math.max(...points.map((p) => p[i]!))].map((v) => Math.round(v * 10) / 10));
+    const points = (linked(entity).vectors.segments3d ?? []).flatMap(([x1, y1, z1, x2, y2, z2]) => [[x1, y1, z1], [x2, y2, z2]] as const);
+    return ([0, 1, 2] as const).map((i) => [Math.min(...points.map((p) => p[i])), Math.max(...points.map((p) => p[i]))].map((v) => Math.round(v * 10) / 10));
   };
 
   it("is outlined as it curves, at its own height", () => {

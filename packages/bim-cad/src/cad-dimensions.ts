@@ -23,8 +23,6 @@ import { mtextWords } from "./cad-text";
 
 export type Measurement = DimensionSpan | CurvedDimension;
 
-type KernelStyle = Parameters<typeof formatLength>[1];
-
 /** Paper mm, as the sheet draws a dimension: where extension lines start and stop, and the tick across the line. */
 const EXTENSION_GAP_MM = 1.5;
 const EXTENSION_PAST_MM = 2;
@@ -125,7 +123,7 @@ export function measuredMm(span: DimensionSpan, scale: number): number {
 export function dimensionText(span: Pick<DimensionSpan, "label" | "around" | "style">, measuredMm: number): string {
   const { label, around, style } = span;
   // Halfway between two steps the drawing's own coordinates could round either way.
-  const [low = "", high = ""] = [-1e-4, 1e-4].map((off) => formatLength(measuredMm + off, style as KernelStyle));
+  const [low = "", high = ""] = [-1e-4, 1e-4].map((off) => formatLength(measuredMm + off, style));
   if (around && low === high && cadWritesAlike(style, low) && label === `${around.before}${low}${around.after}`) {
     return around.before + around.after === "" ? "" : `${mtextWords(around.before)}<>${mtextWords(around.after)}`;
   }
