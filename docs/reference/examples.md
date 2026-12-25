@@ -16694,6 +16694,43 @@ export default defineScript({
 });
 ```
 
+## IFC of chosen slabs and run segments
+
+Checks the two Showcase G-926 samples, one slab and one run segment per campus building. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.
+
+Run it: `npm run example -- campus-ifc --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/campus-ifc.ts`](../../packages/bim-script/examples/campus-ifc.ts).
+
+```ts
+/**
+ * IFC of chosen pieces (Showcase G-926). Each campus building gets one file with one slab and one run segment, their
+ * storey and the site, and nothing else from the model. By default the script only checks that both samples are in
+ * the model; set write_files to export the two IFC files.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["slab", "run_segment"] },
+  parameters: { write_files: { type: "boolean", label: "Export both IFC samples", default: false } },
+  run(ctx, { write_files }) {
+    const samples = [
+      { name: "studio", elements: ["slab-l1-main", "sa-main-s3"] },
+      { name: "data-hall", elements: ["slab-dh-l1", "show-hall-tray-s1"] },
+    ];
+    for (const { name, elements } of samples) {
+      const [slab, segment] = elements;
+      const ready = ctx.model.ofKind("slab").some((el) => el.id === slab)
+        && ctx.model.ofKind("run_segment").some((el) => el.id === segment);
+      ctx.report(name, { elements, ready });
+      if (write_files) {
+        if (!ready) throw new Error(`Open the Showcase to export the ${name} sample: ${elements.join(" and ")} are not in this model.`);
+        documents.exportModel(ctx, { format: "ifc", scope: { elements }, fileName: `${name}-sample.ifc` });
+      }
+    }
+  },
+});
+```
+
 ## Undo a deletion in a different group and phase
 
 On Showcase E-001, prepare and inspect an isolated review wall, delete it in another active group and phase, then undo your own delete. Check the implicit defaults and explicitly authored membership.

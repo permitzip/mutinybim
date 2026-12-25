@@ -14,6 +14,7 @@
  */
 import { MEMBER_COPY_IDS, MEMBER_MOVE_IDS } from "../src/seed/showcase-member-move-copy";
 import { LINKED_ADVICE_SHOWCASE_SHEET, LINKED_ADVICE_SHOWCASE_TABLE, showcaseLinkedAdviceRows } from "../src/seed/showcase-linked-properties-advice";
+import { IFC_CHOSEN_SHOWCASE_PLAN, IFC_CHOSEN_SHOWCASE_SHEET, IFC_CHOSEN_SHOWCASE_TABLE, showcaseIfcChosenRows } from "../src/seed/showcase-ifc-chosen";
 import { BEAM_END_STRETCH_IDS } from "../src/seed/showcase-beam-end-stretch";
 import { ANCHORAGE_PLATE_IDS, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase-anchorage";
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
@@ -179,6 +180,20 @@ describe("createShowcaseDemoModel", () => {
     expect(svg).toContain("studio 300 mm left");
     expect(svg).toContain("retained room 300 mm right");
     expect(svg).toContain("lock changed");
+  });
+
+  it("puts G-926 in the sheet list once, with the two IFC samples' table on it", () => {
+    expect(model.elements[IFC_CHOSEN_SHOWCASE_SHEET]).toMatchObject({ kind: "sheet", number: "G-926", title: "IFC OF CHOSEN PIECES" });
+    expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-926")).toHaveLength(1);
+    const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === IFC_CHOSEN_SHOWCASE_SHEET).map((e) => Reflect.get(e, "viewId"));
+    expect(placed.sort()).toEqual([IFC_CHOSEN_SHOWCASE_TABLE, IFC_CHOSEN_SHOWCASE_PLAN].sort());
+    const svg = sceneToSvg(buildSheetSceneFor(model, IFC_CHOSEN_SHOWCASE_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("CHOSEN IDS");
+    expect(svg).toContain("campus-ifc");
+    // Every id the table names is a slab or run segment of this Showcase.
+    for (const row of showcaseIfcChosenRows()) {
+      for (const id of (row.chosen ?? "").split(", ")) expect(["slab", "run_segment"]).toContain(model.elements[id]?.kind);
+    }
   });
 
   it("puts G-923 in the sheet list once, with its table on it", () => {
@@ -1294,6 +1309,7 @@ describe("createShowcaseDemoModel", () => {
       "G-921",
       "G-922",
       "G-923",
+      "G-926",
       "M-101",
       "M-152",
       "M-201",

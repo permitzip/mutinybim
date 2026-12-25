@@ -1463,6 +1463,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report?.find((r) => r.label === "L unit on its side")?.value).toEqual({ "OS-1 in the open corner": 0, "OS-2 through the foot": 1 });
   }, 120_000);
 
+  it("campus-ifc reads the two Showcase samples and writes nothing until asked", async () => {
+    for (const start of ["starter", "showcase"] as const) {
+      const result = await runExample(KIT_EXAMPLE_SOURCES["campus-ifc"] ?? "", start === "showcase" ? { repoRoot: REPO_ROOT, start: freshShowcase() } : { repoRoot: REPO_ROOT, start });
+      expect(result.steps).toBe(0);
+      expect(result.report).toEqual(["studio", "data-hall"].map((label) => ({ label, value: expect.objectContaining({ ready: start === "showcase" }) })));
+    }
+  }, 120_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);
