@@ -115,6 +115,8 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
                                                 the environment variable the endpoint file names; ask: you approve each edit
   audience-preflight <request.json> [--receipt <digest> --out <new-local-dir>]
   title-block-review <original.pdf> --expect <review.json>
+  conformance --profile pack|kit|interchange [--target <path>] [--only <name,name>]
+                                                the conformance suite: one result per check, exit 1 on any failure
   examples                                      the example scripts \`new --example\` and \`run\` take`;
 
 /** The command was understood and can't be done as asked: the message says why and what to do. */
@@ -591,7 +593,7 @@ async function cmdExamples(out: Out): Promise<number> {
 }
 
 /** Commands that read or make a model, so they start with the add-ons installed (`variants` installs them itself, after its help). List a new one here unless it reads no model. */
-const MODEL_COMMANDS: ReadonlySet<string> = new Set(["agent", "check", "export", "federation", "files", "info", "mcp", "new", "query", "render", "review", "run", "score", "site-clashes"]);
+const MODEL_COMMANDS: ReadonlySet<string> = new Set(["agent", "check", "conformance", "export", "federation", "files", "info", "mcp", "new", "query", "render", "review", "run", "score", "site-clashes"]);
 
 async function isIfc4Refusal(err: unknown): Promise<boolean> {
   return err instanceof (await import("@permitzip/bim-ifc")).Ifc4ArchitectureRefusal;
@@ -705,6 +707,8 @@ export async function runModelCommand(argv: readonly string[], io: MutinyIo): Pr
       }
       case "score":
         return await (await import("./import-score")).runScoreCommand(io, parsed, out);
+      case "conformance":
+        return await (await import("./conformance")).runConformanceCommand(io, parsed, out);
       case "examples":
         return await cmdExamples(out);
       default:
