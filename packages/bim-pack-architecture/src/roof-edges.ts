@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { planHostHoles, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
+import { isConvexRing, planHostHoles, recordsOfKinds, signedPolygonArea, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { asRoof, outsideRings, ROOF_KIND, roofFacets, type RoofFacet, type RoofRecord } from "./kinds";
 
 /**
@@ -85,12 +85,6 @@ const LEVEL = 1e-4;
 /** An edge within 1° of level, or of straight up the slope, is taken as that. */
 const SIN_1_DEG = Math.sin(Math.PI / 180);
 
-const signedArea = (ring: readonly Vec2[]): number =>
-  ring.reduce((sum, p, i) => {
-    const q = ring[(i + 1) % ring.length] ?? p;
-    return sum + (p.x * q.y - q.x * p.y) / 2;
-  }, 0);
-
 interface FaceEdge {
   readonly face: number;
   readonly facet: RoofFacet;
@@ -106,7 +100,7 @@ const pointAt = (e: FaceEdge, s: number): Vec2 => ({ x: e.a.x + e.u.x * s, y: e.
 
 function faceEdges(facets: readonly RoofFacet[]): FaceEdge[] {
   return facets.flatMap((facet, face) => {
-    const ring = signedArea(facet.outline) < 0 ? [...facet.outline].reverse() : facet.outline;
+    const ring = signedPolygonArea(facet.outline) < 0 ? [...facet.outline].reverse() : facet.outline;
     return ring.flatMap((a, i) => {
       const b = ring[(i + 1) % ring.length] ?? a;
       const len = Math.hypot(b.x - a.x, b.y - a.y);
@@ -135,12 +129,12 @@ type Label = Pick<RoofEdge, "kind" | "reason">;
 const riseToEdge = (e: FaceEdge): number => dot(e.facet.rise, { x: e.u.y, y: -e.u.x });
 
 /** A line between two faces. Null when they are one plane, so there is no line. */
-function seamLabel(e: FaceEdge, o: FaceEdge, from: Vec2, to: Vec2): Label | null {
+function seamLabel(e: FaceEdge, o: FaceEdge, from: Vec2, to: Vec2, riseAlong: number): Label | null {
   const apart = Math.max(Math.abs(heightAt(e.facet, from) - heightAt(o.facet, from)), Math.abs(heightAt(e.facet, to) - heightAt(o.facet, to)));
   if (apart > SAME_MM) return { kind: null, reason: "step" };
   const [here, there] = [riseToEdge(e), riseToEdge(o)];
   if (Math.abs(here + there) <= LEVEL) return null;
-  if (here > LEVEL && there > LEVEL) return { kind: Math.abs(dot(e.facet.rise, e.u)) <= LEVEL ? "ridge" : "hip" };
+  if (here > LEVEL && there > LEVEL) return { kind: Math.abs(riseAlong) <= LEVEL ? "ridge" : "hip" };
   if (here < -LEVEL && there < -LEVEL) return { kind: "valley" };
   return { kind: null, reason: "pitch_change" };
 }
@@ -168,11 +162,11 @@ function uncovered(len: number, stretches: readonly (readonly [number, number])[
 function edgesOf(facets: readonly RoofFacet[], holes: readonly (readonly Vec2[])[]): RoofEdge[] {
   const all = faceEdges(facets);
   const out: RoofEdge[] = [];
-  const add = (e: FaceEdge, [from, to]: readonly [number, number], label: Label): void => {
+  const add = (e: FaceEdge, [from, to]: readonly [number, number], label: Label, riseAlong = dot(e.facet.rise, e.u)): void => {
     const [start, end] = [pointAt(e, from), pointAt(e, to)];
     const planLengthMm = outsideRings(start, end, holes).reduce((sum, [p, q]) => sum + Math.hypot(q.x - p.x, q.y - p.y), 0);
     // Two faces that meet slope alike along their line. At a step they need not, and neither one's slope is the edge's.
-    const perPlan = label.reason === "step" ? null : Math.hypot(1, dot(e.facet.rise, e.u));
+    const perPlan = label.reason === "step" ? null : Math.hypot(1, riseAlong);
     const alongSlope = (planMm: number): number | null => (perPlan === null ? null : planMm * perPlan);
     out.push({ ...label, lengthMm: alongSlope(planLengthMm), planLengthMm, openingsMm: alongSlope(Math.max(0, to - from - planLengthMm)), start, end });
   };
@@ -183,8 +177,11 @@ function edgesOf(facets: readonly RoofFacet[], holes: readonly (readonly Vec2[])
       if (!stretch) return;
       shared.push(stretch);
       if (j < i) return;
-      const label = seamLabel(e, o, pointAt(e, stretch[0]), pointAt(e, stretch[1]));
-      if (label) add(e, stretch, label);
+      // Joined planes can differ slightly within the zone tolerance. Use the mean
+      // slope along their common line for both its classification and its length.
+      const riseAlong = (dot(e.facet.rise, e.u) + dot(o.facet.rise, e.u)) / 2;
+      const label = seamLabel(e, o, pointAt(e, stretch[0]), pointAt(e, stretch[1]), riseAlong);
+      if (label) add(e, stretch, label, riseAlong);
     });
     for (const stretch of uncovered(e.len, shared)) add(e, stretch, outsideLabel(e));
   });
@@ -197,20 +194,26 @@ const boxOf = (ring: readonly Vec2[]): readonly [number, number, number, number]
 
 /** The faces of a roof, or why they can't stand for it. */
 function facesOf(roof: RoofRecord): readonly RoofFacet[] | RoofNotMeasuredReason {
-  if ((roof.form === "gable" || roof.form === "hip") && !roof.zones && !(roof.slope && roof.slope.rise !== 0)) return "no_slope";
+  if (!roof.zones && (roof.form === "gable" || roof.form === "hip")) {
+    if (!roof.slope || roof.slope.rise === 0) return "no_slope";
+    // The gable uses the hull and the hip uses the bounding box. A narrow notch
+    // can lose long edges even if its area is below the comparison tolerance.
+    if (!isConvexRing(roof.outline)) return "faces_miss_outline";
+  }
   const facets = roofFacets(roof).filter((f) => f.outline.length >= 3);
-  const outline = Math.abs(signedArea(roof.outline));
-  const faces = facets.reduce((sum, f) => sum + Math.abs(signedArea(f.outline)), 0);
+  const outline = Math.abs(signedPolygonArea(roof.outline));
+  const faces = facets.reduce((sum, f) => sum + Math.abs(signedPolygonArea(f.outline)), 0);
   return outline > 0 && Math.abs(faces - outline) <= outline * 1e-4 ? facets : "faces_miss_outline";
 }
 
 /** The edges of the given roofs, or of every roof, in id order. */
 export function roofEdgeTakeoff(elements: Elements, roofIds?: readonly string[]): RoofEdgeTakeoff {
-  const everyRoof = Object.values(elements).flatMap((el) => {
-    const roof = isRoof(el) ? asRoof(el) : null;
+  const records = recordsOfKinds(elements, [ROOF_KIND]);
+  const everyRoof = records.flatMap((el) => {
+    const roof = asRoof(el);
     return roof && roof.outline.length >= 3 ? [{ id: String(el.id), box: boxOf(roof.outline) }] : [];
   });
-  const ids = roofIds ? [...new Set(roofIds)] : Object.values(elements).filter(isRoof).map((el) => String(el.id));
+  const ids = roofIds ? [...new Set(roofIds)] : records.map((el) => String(el.id));
   const roofs: RoofEdgeSet[] = [];
   const notMeasured: { roofId: string; reason: RoofNotMeasuredReason }[] = [];
   for (const roofId of ids.sort()) {

@@ -4,6 +4,7 @@
 import type { BimElement, Vec2 } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { ARCHITECTURE_PACK, ROOF_KIND, roofEdgeTakeoff, type RoofEdgeSet } from "../src";
+import { parseSlopeZones } from "../src/roof-zones";
 
 const SET = PackSet.create([ARCHITECTURE_PACK]);
 const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
@@ -93,6 +94,55 @@ describe("roof edges", () => {
       expect(set.unclassifiedMm).toBe(0);
       expect(set.totalsMm.rake).toBeCloseTo(Math.hypot(6000, 3000), 6);
     }
+  });
+
+  it("refuses a notch filled by the gable or hip faces but keeps it on flat and shed roofs", () => {
+    // A 50 mm slot extends 10 m into a 100 m square. Its two sides add 20 m to the perimeter.
+    const outline = [
+      { x: 0, y: 0 }, { x: 20_000, y: 0 }, { x: 20_000, y: 10_000 }, { x: 20_050, y: 10_000 },
+      { x: 20_050, y: 0 }, { x: 100_000, y: 0 }, { x: 100_000, y: 100_000 }, { x: 0, y: 100_000 },
+    ];
+    for (const form of ["gable", "hip"]) {
+      expect(takeoff([roof("r", { outline, form, slope: north })])).toEqual({
+        roofs: [], notMeasured: [{ roofId: "r", reason: "faces_miss_outline" }],
+      });
+    }
+    expect(one({ outline, form: "flat" }).totalsMm.flat_edge).toBe(420_000);
+    expect(one({ outline, form: "shed", slope: north }).totalsMm.rake).toBeCloseTo(220_000 * Math.hypot(1, 0.5), 6);
+  });
+
+  it("uses one shared slope when the two zones agree within placement tolerance", () => {
+    // The two ends at the north differ by 0.09 mm, within the 0.1 mm join tolerance.
+    // One face alone would give a ridge, the other a hip. Their mean rise is 0.615 mm.
+    const zone = (x: number, dx: number, dy: number) => ({
+      outline: rect(x, 0, x + 5000, 6000), directionDeg: Math.atan2(dy, dx) * 180 / Math.PI, rise: Math.hypot(dx, dy),
+    });
+    const west = zone(0, 0.5, 0.000095);
+    const east = zone(5000, -0.5, 0.00011);
+    for (const pair of [[west, east], [east, west]]) {
+      const zones = parseSlopeZones(pair.map((z, i) => ({ key: `architecture.slope_zone_${i + 1}`, n: i + 1, text: JSON.stringify(z) })), rect(0, 0, 10_000, 6000));
+      if ("refused" in zones) throw new Error(zones.refused);
+      const set = one({ zones });
+      expect(set.totalsMm.ridge).toBe(0);
+      expect(set.totalsMm.hip).toBeCloseTo(Math.hypot(6000, 0.615), 8);
+    }
+  });
+
+  it("reuses the model's kind and opening indexes on a second takeoff", () => {
+    let scans = 0;
+    const elements = new Proxy({ r: roof("r", {}) }, {
+      ownKeys(target) {
+        scans++;
+        return Reflect.ownKeys(target);
+      },
+    });
+    withPackSet(SET, () => {
+      const first = roofEdgeTakeoff(elements);
+      expect(first.roofs).toHaveLength(1);
+      scans = 0;
+      expect(roofEdgeTakeoff(elements)).toEqual(first);
+      expect(scans).toBe(0);
+    });
   });
 
   it("never invents a line between two roofs, but names the roof over the same plan", () => {
