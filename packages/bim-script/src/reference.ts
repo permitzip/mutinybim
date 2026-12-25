@@ -8578,6 +8578,46 @@ export interface CostSourceDef {
   rates(): readonly CostRate[];
 }
 export type ReaderCostSources = readonly CostSourceDef[];
+/** Which rooms cost.roomWallFinishes measures. Default: every room. */
+export interface RoomWallFinishesSpec {
+  readonly spaceIds?: readonly string[];
+}
+/** One wall face as one room sees it. Heights are mm above the room's level, areas m². */
+export interface RoomWallFace {
+  readonly wallId: string;
+  /** The wall's side the room is on, looking from its start to its end. "end": a bare end of the wall. */
+  readonly side: "left" | "right" | "end";
+  readonly start: { readonly x: number; readonly y: number };
+  readonly end: { readonly x: number; readonly y: number };
+  readonly lengthMm: number;
+  readonly heightMm: number;
+  readonly bottomMm: number;
+  readonly topMm: number;
+  /** What set the top: the wall itself, a drawn ceiling (ceilingId), or the room's own ceiling height. */
+  readonly heightSource: "wall" | "ceiling_element" | "room_ceiling_height";
+  readonly ceilingId?: string;
+  /** Null when it can't be told: materialProblem says why and candidates lists what it could be. */
+  readonly material: { readonly materialId: string; readonly name: string; readonly source: "instance_face" | "instance_layers" | "instance_material" | "type_face" | "type_layers" | "type_material" | "default" } | null;
+  readonly materialProblem?: "none_assigned" | "side_not_stated" | "unknown_material" | "wall_end";
+  readonly candidates?: readonly string[];
+  readonly grossM2: number;
+  readonly openings: readonly { readonly elementId: string; readonly areaM2: number }[];
+  /** Null, with netM2, when an opening on the wall can't be placed (unplacedOpenings). */
+  readonly openingsM2: number | null;
+  readonly netM2: number | null;
+  readonly unplacedOpenings?: readonly string[];
+}
+export interface RoomWallFinishTakeoff {
+  readonly rooms: readonly {
+    readonly spaceId: string; readonly number: string; readonly name: string;
+    readonly faces: readonly RoomWallFace[];
+    /** Totals by material. materialId null: the faces whose material can't be told. */
+    readonly byMaterial: readonly { readonly materialId: string | null; readonly name: string | null; readonly grossM2: number; readonly netM2: number | null }[];
+    readonly virtualMm: number;
+    readonly notMeasured: readonly { readonly elementId: string; readonly lengthMm: number; readonly reason: "missing_element" | "not_a_wall" | "no_wall_height" | "outside_room_height" | "sloped_ceiling" | "ceiling_varies" }[];
+  }[];
+  readonly notRead: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
+}
 export interface AssemblyPattern {
   /** Axis across the repeats. Each member runs along the other axis. */
   readonly across: "x" | "y";

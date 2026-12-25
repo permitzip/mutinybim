@@ -400,6 +400,13 @@ export default defineScript({
     example: kitExampleSource("repeating-assembly"),
   },
   {
+    name: "cost.roomWallFinishes",
+    summary: "Measure the finish each wall shows a room, and how much of it: per room and wall face, the side of the wall the room is on, its material and which assignment it came from, height and what set it, gross area, openings and net area, in m². A wall between two rooms shows each its own face. Height is the wall's own body from the room's floor up, cut at a ceiling only where one is drawn or typed on the room (heightSource); it never uses the next storey or a usual height. An opening is taken off once, and only where it crosses that room's stretch of the wall. Nothing is guessed: two different faces with no exteriorSide give material null and side_not_stated (set it with rendering.setFaceMaterials); netM2 is null when an opening can't be placed; edges under a sloped or partial ceiling are listed in notMeasured. Separation lines are virtualMm and have no finish. Only rooms found from their walls (building.spaceInWalls) have wall edges; notRead names the others. Opening returns, trim and waste aren't included. Reads only. Needs reads: { all: true }.",
+    signature: "roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff",
+    topics: ["wall finish area", "room finish", "finish schedule", "paint area", "tile area", "wallcovering", "interior finish", "net wall area", "gross wall area", "which side of the wall", "wall face material", "room elevation area", "quantity takeoff"],
+    example: kitExampleSource("room-wall-finishes"),
+  },
+  {
     name: "cost.takeoff",
     summary: "Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC). Electrical branch circuits also emit 3D Manhattan `qto.conductor_length` / `qto.ground_length` when explicit `lengthFt` is unset. Quantities only — never prices.",
     signature: "takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]",
