@@ -377,6 +377,22 @@ describe("roof member design (struct.wood_roof_member) from the framing", () => 
     expect(await failure(m, (ctx) => { structural.designRoofMember(ctx, { framing: "RFF", member: "RB1-1p1", ...ROOF_LOADS, bearing_seat_in: 9 }); })).toMatch(/leave out bearing_seat_in/);
   });
 
+  it("refuses a ridge beam on posts whose base reaches or exceeds the underside", async () => {
+    const underside = member(await gable(), "RB1-post-2")!.zTop!;
+    for (const postBase of [mm(underside), ft(25)]) {
+      const m = recordNds(await gable({ ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), ft(15), inch(360 - 2.75)], postSize: "6x6", postBase } }), "2018");
+      const roof = read(m);
+      expect(roof.complete).toBe(false);
+      expect(roof.findings.map((f) => f.code)).toEqual(expect.arrayContaining(["bad-ridge", "ridge-unsupported"]));
+      expect(roof.members.some((x) => x.role === "post")).toBe(false);
+      expect(member(m, "RB1-1p1")).toMatchObject({ bearsOn: ["nothing", "nothing"], bearingMm: [0, 0] });
+      expect(member(m, "RB1-2p1")).toBeUndefined();
+      for (const extra of [{}, { bearing_seat_in: 3.5 }]) {
+        expect(await failure(m, (ctx) => { structural.designRoofMember(ctx, { framing: "RFF", member: "RB1-1p1", ...ROOF_LOADS, ...extra }); })).toMatch(/nothing/);
+      }
+    }
+  });
+
   it("saves a design record that goes stale when the rafter changes", async () => {
     const m = recordNds(await gable(), "2018");
     const saved = (await run(m, (ctx) => {

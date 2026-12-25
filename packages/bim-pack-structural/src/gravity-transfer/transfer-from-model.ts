@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaRingsProblem, beamTopZ, elementsOfKind, lengthText, levelOf, planHostHoles, quantityText, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
-import { frameSupportsOf } from "../frame";
-import { foundationsUnder } from "../load-path";
+import { areaRingsProblem, beamTopZ, elementsOfKind, lengthText, levelOf, memberSectionHoleOutline, memberSectionOutline, planHostHoles, quantityText, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { frameSupportsOf, type FrameSupports } from "../frame";
+import { foundationPad, foundationsUnder } from "../load-path";
 import { beamSectionBox, floorFramingOf, type PlacedFloorMember } from "../wood-floor/floor-framing-from-model";
 import { isFloorFraming, readFloorSettings } from "../wood-floor/floor-framing-settings";
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
@@ -156,6 +156,9 @@ function inStrip(poly: readonly Vec2[], d: Vec2, n: Vec2, s0: number, s1: number
   return clipHalf(p, { x: -n.x, y: -n.y }, -t1);
 }
 
+/** A local post and a missing end are framing facts, even if a model element shares the label. */
+type EndSupport = "bearing" | "hung" | "post" | "missing";
+
 /** A spanning member of a framing set, its plies as one. */
 interface Group {
   readonly id: string;
@@ -175,7 +178,7 @@ interface Group {
   readonly outline: readonly Vec2[];
   readonly baseZ: number;
   readonly topZ: number;
-  readonly hung: readonly [boolean, boolean];
+  readonly ends: readonly [EndSupport, EndSupport];
   readonly supportCount?: number;
 }
 
@@ -197,7 +200,7 @@ interface Ply {
   readonly outline: readonly Vec2[];
   readonly baseZ: number;
   readonly topZ: number;
-  readonly hung: readonly [boolean, boolean];
+  readonly ends: readonly [EndSupport, EndSupport];
   readonly assembly?: string;
   readonly supportCount?: number;
 }
@@ -207,7 +210,7 @@ function groupPlies(setId: string, set: "floor" | "roof", plies: readonly Ply[])
   const buckets = new Map<string, Ply[]>();
   for (const p of plies) {
     const d = unit(sub(p.p1, p.p0));
-    const key = [p.role, p.openingId ?? "", p.girderId ?? "", p.facetId ?? "", p.bearsOn.join("|"), Math.round(dot(p.p0, d) / 5), Math.round(dot(p.p1, d) / 5), Math.round(d.x * 100), Math.round(d.y * 100)].join(":");
+    const key = [p.role, p.openingId ?? "", p.girderId ?? "", p.facetId ?? "", p.bearsOn.join("|"), p.ends.join("|"), Math.round(dot(p.p0, d) / 5), Math.round(dot(p.p1, d) / 5), Math.round(d.x * 100), Math.round(d.y * 100)].join(":");
     const list = buckets.get(key);
     if (list) list.push(p);
     else buckets.set(key, [p]);
@@ -228,7 +231,7 @@ function groupPlies(setId: string, set: "floor" | "roof", plies: readonly Ply[])
       out.push({
         id: lead.id, label: run.length > 1 ? `${lead.key} (${lead.assembly ?? `${run.length} plies`})` : lead.key, setId, set, role: lead.role, keys: run.map((p) => p.key), bearsOn: lead.bearsOn,
         ...(lead.openingId ? { openingId: lead.openingId } : {}), ...(lead.girderId ? { girderId: lead.girderId } : {}), ...(lead.facetId ? { facetId: lead.facetId } : {}),
-        p0: c0, p1: c1, widthMm: width, outline: run.flatMap((p) => p.outline), baseZ: Math.min(...run.map((p) => p.baseZ)), topZ: Math.max(...run.map((p) => p.topZ)), hung: lead.hung,
+        p0: c0, p1: c1, widthMm: width, outline: run.flatMap((p) => p.outline), baseZ: Math.min(...run.map((p) => p.baseZ)), topZ: Math.max(...run.map((p) => p.topZ)), ends: lead.ends,
         ...(lead.supportCount !== undefined ? { supportCount: lead.supportCount } : {}),
       });
       run = [];
@@ -248,6 +251,12 @@ function floorPlies(m: readonly PlacedFloorMember[], levelZ: number): Ply[] {
   const out: Ply[] = [];
   for (const x of m) {
     if (!x.bearsOn || x.spanMm === undefined) continue;
+    const support = (end: 0 | 1): EndSupport => {
+      const kind = x.ends?.[end];
+      if (!kind || kind === "none") return "missing";
+      if (kind === "seat" && x.role === "girder") return "post";
+      return kind === "hung" ? "hung" : "bearing";
+    };
     // The outline is [at(u0,v0), at(u1,v0), at(u1,v1), at(u0,v1)]: the long way is the member's axis, low end first.
     const [o0, o1, o2, o3] = x.outline as [Vec2, Vec2, Vec2, Vec2];
     const alongU = x.u1 - x.u0 >= x.v1 - x.v0;
@@ -257,7 +266,7 @@ function floorPlies(m: readonly PlacedFloorMember[], levelZ: number): Ply[] {
     out.push({
       id: x.id, key: x.key, role: x.role, bearsOn: x.bearsOn, ...(x.openingId ? { openingId: x.openingId } : {}), ...(x.girderId ? { girderId: x.girderId } : {}),
       p0, p1, width: alongU ? x.v1 - x.v0 : x.u1 - x.u0, outline: x.outline, baseZ: levelZ + x.zBottom, topZ: levelZ + x.zTop,
-      hung: [x.ends?.[0] === "hung", x.ends?.[1] === "hung"], ...(x.assembly ? { assembly: x.assembly } : {}),
+      ends: [support(0), support(1)], ...(x.assembly ? { assembly: x.assembly } : {}),
     });
   }
   return out;
@@ -270,7 +279,7 @@ function roofPlies(m: readonly PlacedRoofMember[]): Ply[] {
     out.push({
       id: x.id, key: x.key, role: x.role, bearsOn: x.bearsOn, ...(x.openingId ? { openingId: x.openingId } : {}), ...(x.facetId ? { facetId: x.facetId } : {}),
       p0: x.a, p1: x.b, width: x.widthMm, outline: x.outline, baseZ: x.zMin, topZ: x.zMax,
-      hung: [x.bearingMm?.[0] === 0, x.bearingMm?.[1] === 0], ...(x.assembly ? { assembly: x.assembly } : {}), ...(x.supportCount !== undefined ? { supportCount: x.supportCount } : {}),
+      ends: [x.bearingMm?.[0] === 0 ? "hung" : "bearing", x.bearingMm?.[1] === 0 ? "hung" : "bearing"], ...(x.assembly ? { assembly: x.assembly } : {}), ...(x.supportCount !== undefined ? { supportCount: x.supportCount } : {}),
     });
   }
   return out;
@@ -355,6 +364,34 @@ function beamIndex(elements: Elements): Grid<BeamSupport> {
   }
   beamIndexes.set(elements, grid);
   return grid;
+}
+
+/** Geometry at the receiving end of each load path. A support can move under
+ * the same post without losing the handoff. Keep labels, revisions and other
+ * candidates out of the review, and order by id regardless of model order. */
+function terminalGeometry(elements: Elements, supports: FrameSupports, result: TransferResult) {
+  const point = (p: Vec2) => [r1(p.x), r1(p.y)];
+  const angle = (deg: number) => ((deg % 360) + 360) % 360;
+  return [...result.foundations, ...result.handoffs].map((t) => t.id).sort().map((id) => {
+    const member = elements[id];
+    if (member?.kind === "column" || member?.kind === "beam") {
+      const section = [memberSectionOutline(member)?.map(point), memberSectionHoleOutline(member)?.map(point)];
+      if (member.kind === "column") {
+        const column = supports.columnById.get(id);
+        const rotation = member.placement?.kind === "point" ? member.placement.rotationDeg ?? 0 : 0;
+        return [id, member.kind, point(member.position), point(member.size), angle(rotation), column && r1(column.topZMm), section];
+      }
+      const box = beamSectionBox(member);
+      const top = beamTopZ(member, levelOf(elements, member)?.elevationMm ?? 0, box?.depth ?? 0);
+      const roll = member.placement?.kind === "line" ? member.placement.rollDeg ?? 0 : 0;
+      return [id, member.kind, point(member.start), point(member.end), r1(top.start), r1(top.end), box && [r1(box.width), r1(box.depth)], angle(roll), section];
+    }
+    // A named foundation may itself be a pedestal. The pad index excludes those.
+    const f = foundationPad(supports.footings, id) ?? supports.footings.find((candidate) => candidate.id === id);
+    if (!f) return [id, "missing"];
+    const shape = f.outline ? f.outline.map(point) : f.pedestal?.round ? r1(f.size.x) : point(f.size);
+    return [id, f.pedestal ? "pedestal" : "footing", point(f.position), r1(f.topZMm), f.pedestal?.round ? 0 : angle(f.rotationDeg), shape];
+  });
 }
 
 /** Where `p` is on segment a-b: station, and distance off its line. */
@@ -540,8 +577,13 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
 
   const targetOf = (g: Group, end: 0 | 1, at: Vec2): { target: Target; via: TransferVia; centre: [Vec2, Vec2] | null; allToA?: boolean } => {
     const name = g.bearsOn[end];
-    const via: TransferVia = g.hung[end] ? "hung" : "bearing";
-    if (name === "nothing") return { target: { kind: "missing", why: "the framing found nothing under this end" }, via, centre: null };
+    const support = g.ends[end];
+    const via: TransferVia = support === "hung" ? "hung" : "bearing";
+    if (support === "missing" || (g.set === "roof" && name === "nothing")) return { target: { kind: "missing", why: "the framing found nothing under this end" }, via, centre: null };
+    if (support === "post") {
+      const near = (postsBySet.get(g.setId) ?? []).map((p) => ({ p, d: Math.hypot(p.at.x - at.x, p.at.y - at.y) })).sort((a, b) => a.d - b.d)[0];
+      return near && near.d < 300 ? { target: { kind: "node", id: near.p.id }, via: "post", centre: [near.p.at, { x: near.p.at.x + 1, y: near.p.at.y }] } : { target: { kind: "missing", why: "no post of its framing set is under this end" }, via, centre: null };
+    }
     const named = elements[name];
     if (named?.kind === "wall") {
       const node = wallNode(name);
@@ -558,10 +600,6 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     if (named) return { target: { kind: "missing", why: `it names ${name}, a ${named.kind}, which carries no load in this transfer` }, via, centre: null };
     const keyed = (postsBySet.get(g.setId) ?? []).find((p) => p.label === name);
     if (keyed) return { target: { kind: "node", id: keyed.id }, via: "post", centre: [keyed.at, { x: keyed.at.x + 1, y: keyed.at.y }] };
-    if (name === "post") {
-      const near = (postsBySet.get(g.setId) ?? []).map((p) => ({ p, d: Math.hypot(p.at.x - at.x, p.at.y - at.y) })).sort((a, b) => a.d - b.d)[0];
-      return near && near.d < 300 ? { target: { kind: "node", id: near.p.id }, via: "post", centre: [near.p.at, { x: near.p.at.x + 1, y: near.p.at.y }] } : { target: { kind: "missing", why: "no post of its framing set is under this end" }, via, centre: null };
-    }
     const cands = (bySet.get(g.setId) ?? []).filter((c) => c !== g && nameMatches(c, name)).map((c) => ({ c, d: distToGroup(c, at) })).sort((a, b) => a.d - b.d);
     const best = cands[0];
     if (!best) return { target: { kind: "missing", why: `it names ${name}, which is not a member of ${g.setId}` }, via, centre: null };
@@ -754,10 +792,13 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   const result = solveTransfer({ nodes, foundations: foundationLabels, handoffs: handoffLabels, below, wall: (id) => wallNode(id) }, { force, length: len });
 
   // Signatures: what was reviewed. Geometry, loads and the supports each loaded member was found to bear on.
+  const terminals = terminalGeometry(elements, supports, result);
   const geometry = digest(JSON.stringify([
     spans.map((s) => [s.id, r1(s.a.x), r1(s.a.y), r1(s.b.x), r1(s.b.y), r1(s.baseZ), Math.round((areas.get(s.id) ?? 0) / 100), r1(s.ownAt), s.supports.map((t) => (t.kind === "missing" ? "missing" : t.id))]),
     [...wallNodes.values()].map((w) => [w.id, r1(w.a.x), r1(w.a.y), r1(w.b.x), r1(w.b.y), r1(w.baseZ), r1(w.topZ), w.openings.map((o) => [o.id, r1(o.u0), r1(o.u1)])]),
     posts.map((p) => [p.id, r1(p.at.x), r1(p.at.y), r1(p.baseZ)]),
+    // Older reviews lack this evidence. Only paths with terminals need it.
+    ...(terminals.length ? [terminals] : []),
   ]));
   const loadSig = digest(JSON.stringify(loads));
   const supportSig = digest(JSON.stringify([...new Set(result.edges.map((e) => `${e.from}>${e.to}`))].sort()));
