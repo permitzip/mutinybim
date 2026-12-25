@@ -74,12 +74,13 @@ it.each([
   }
 }, 60000);
 
-it("the script still lists the linked stairs of a model with hundreds of failing stairs", async () => {
+it.each([[250, 1, 0], [333, 1, 1], [340, 0, 2]])("with %i failing stairs the script lists %i linked models and says it left out %i", async (stairs, listed, left) => {
   const host = hostModel(LEVELS);
-  const narrow = Array.from({ length: 250 }, (_, i) => ({ ...IMPORTED_STAIR, id: `narrow-${i}`, provenance: {}, widthMm: 500 }));
+  const narrow = Array.from({ length: stairs }, (_, i) => ({ ...IMPORTED_STAIR, id: `narrow-${i}`, provenance: {}, widthMm: 500 }));
   const model = { ...host, elements: { ...host.elements, ...Object.fromEntries(narrow.map((stair) => [stair.id, stair])) } } as unknown as typeof host;
-  const { report: rows } = await runScript(linkedStairCheck, { slice: sliceModel(model, linkedStairCheck.manifest.reads, [], [], {}, { linkedSources: [linkedStairSource("stair-1")] }), values: {}, scriptHash: "sha256:stairs" });
+  const { report: rows } = await runScript(linkedStairCheck, { slice: sliceModel(model, linkedStairCheck.manifest.reads, [], [], {}, { linkedSources: Array.from({ length: listed + left }, (_, i) => ({ ...linkedStairSource("stair-1"), linkId: `link-${i}`, modelId: `link-${i}` })) }), values: {}, scriptHash: "sha256:stairs" });
   const report = Object.fromEntries((rows ?? []).map((r) => [r.label, r.value]));
-  expect(report["Our stairs"]).toMatchObject({ pass: expect.any(Number), fail: 250, unverified: 500 });
-  expect(report["Linked stairs not checked"]).toEqual([expect.objectContaining({ status: "unverified", message: SAID })]);
+  expect(report["Our stairs"]).toMatchObject({ pass: expect.any(Number), fail: stairs, unverified: stairs * 2 });
+  expect(report["Linked stairs not checked"]).toEqual(Array.from({ length: listed }, () => expect.objectContaining({ status: "unverified", message: SAID })));
+  expect(report["Linked models not listed"]).toEqual(left ? expect.stringMatching(new RegExp(`^${left} more`)) : undefined);
 });
