@@ -87,6 +87,16 @@ function over(source: LinkedSurfaceSource, x: number, y: number) {
 const envelopeRoofs = (source: LinkedSurfaceSource) =>
   buildLinkedReferenceIndex([source], linkedReferenceRules()).items.filter((item) => item.rule.envelope === "roof").map((item) => item.ref.globalId).sort();
 
+test("the reader sends a slab's type and whole only when they make it a roof", async () => {
+  const file = join(folder, "sent.frag");
+  await writeFile(file, await converted(edited(["#75,$,.ROOF.", "#75,$,.FLOOR."])));
+  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", "packages/bim-mcp/src/linked-ifc/surface-worker.ts", file, "0", "0", "0", "0"], { cwd: REPO_ROOT });
+  const { elements } = JSON.parse(stdout) as { elements: { globalId: string; predefinedType?: string; partOf?: string }[] };
+  const sent = Object.fromEntries(elements.map(({ globalId, predefinedType, partOf }) => [globalId, [predefinedType, partOf]]));
+  const nothing = [undefined, undefined], roof = ["ROOF", "IFCROOF"];
+  expect(sent).toEqual({ [FLOOR]: nothing, [DECK]: nothing, [CANOPY]: nothing, [SOUTH]: roof, [NORTH]: roof });
+}, 60_000);
+
 test("a roof's slabs and a flat ROOF slab read as roofs, a floor stays a slab, and each roof is there once", async () => {
   const { source, kinds } = await linked(ifc);
   expect(kinds).toEqual({ [FLOOR]: "slab", [SOUTH]: "roof", [NORTH]: "roof", [DECK]: "roof", [CANOPY]: "roof" });

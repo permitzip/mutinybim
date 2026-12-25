@@ -102,7 +102,8 @@ try {
       const { predefinedType, whole } = slabs.get(kept[i]?.id ?? -1) ?? {};
       const inRoof = whole?.ifcClass === "IFCROOF";
       if (inRoof && !drawn.has(whole.id)) roofsOfSlabs.add(whole.id);
-      Object.assign(element, { predefinedType, partOf: inRoof && drawn.has(whole.id) ? undefined : whole?.ifcClass });
+      // Only what makes a slab a roof is sent: a file of floors must not outgrow the reader's output limit.
+      Object.assign(element, { predefinedType: predefinedType === "ROOF" ? predefinedType : undefined, partOf: inRoof && !drawn.has(whole.id) ? whole.ifcClass : undefined });
     });
     if (samples) for (const parts of readPartClasses(read, [...roofsOfSlabs]).values()) if (parts.length && parts.every((part) => surfaceClass.test(part))) unmeasured--;
   } catch { /* Unread, a slab keeps the kind its class gives and a roof with no body stays unmeasured. */ }
