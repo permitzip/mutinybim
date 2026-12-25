@@ -185,7 +185,7 @@ export * from "./schema-version";
 export * from "./annotation/detail-snaps";
 export * from "./drawing/detail-check";
 export * from "./drawing/detail-staleness";
-export { NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
+export { NOTE_FONT_CODEPOINTS, NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
 export * from "./organization/model";
 export { phaseStandingOf, type PhaseStanding, type Standing } from "./organization/standing";
 export { explicitGroupMemberIds } from "./organization/members";

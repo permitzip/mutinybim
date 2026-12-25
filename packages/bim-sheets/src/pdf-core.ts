@@ -51,6 +51,7 @@ import {
   type Tone,
 } from "@permitzip/bim-kernel";
 import { drawTextBlocks } from "./text/pdf-text";
+import { planFaces } from "./text/plan-faces";
 import { WinAnsiWriter } from "./text/win-ansi";
 import type { NoteFontSource } from "./text/fonts";
 
@@ -238,6 +239,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
     return cached;
   };
   const winAnsi = new WinAnsiWriter();
+  const planFace = planFaces(doc, regular, noteFonts, scene.primitives);
   const black = rgb(0, 0, 0);
   const toneColor = (tone: Tone | undefined, color?: string, greys: Record<Tone, number> = TONE_GREY) => (tone && tone !== "ink" ? rgb(greys[tone], greys[tone], greys[tone]) : color && !print.monochrome ? hexColor(color) : black);
   // A firm title block's faces: embedded subset with a deterministic 6-letter ISO 32000-1 §9.6.4
@@ -494,7 +496,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
       else drawStroke(p);
     } else {
       if (!Number.isFinite(p.at.x) || !Number.isFinite(p.at.y) || !Number.isFinite(p.size) || p.size <= 0) continue;
-      const face = p.font ? sceneFonts.get(p.font) : undefined;
+      const face = (p.font ? sceneFonts.get(p.font) : undefined) ?? (await planFace(p.text, p.fontFamily, p.bold, p.italic));
       const font: PDFFont = face?.font ?? (await standardFontFor(p.fontFamily, p.bold, p.italic));
       const size = (p.size / (face?.capHeight ?? STANDARD_SHEET_CAP_RATIO)) * MM_TO_PT;
       if (!Number.isFinite(size) || size <= 0) continue;

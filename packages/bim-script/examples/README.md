@@ -18,6 +18,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`plumbing-plan-tags.ts`](plumbing-plan-tags.ts) | Read a linked fixture schedule and plan, place the tagged fixtures and compare their marks in a model schedule. |
 | [`storefront-door.ts`](storefront-door.ts) | A storefront wall that frames the double door and window hosted in it. |
 | [`door-type-tag.ts`](door-type-tag.ts) | A plan tag and a door schedule share the assigned type name. |
+| [`central-european-letters.ts`](central-european-letters.ts) | Three rooms named in Czech, Polish and Hungarian on a plan, and a note below it. The names and the note keep every letter in the printed PDF. Run it with `--showcase`, then print sheet G-920. |
 | [`typed-detail-lengths.ts`](typed-detail-lengths.ts) | Two lines match Showcase G-024. Start a detail line, type `150mm` or `204mm` and press Enter. Press `0` after entry to fit the view. |
 | [`inverse-trig-part-formulas.ts`](inverse-trig-part-formulas.ts) | Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show both atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters. |
 | [`issue-variants.ts`](issue-variants.ts) | Drafts a source floor plan and two explicit review selections. The script previews content without printing or issuing. |
