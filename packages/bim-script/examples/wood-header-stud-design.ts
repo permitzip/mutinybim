@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Residential header and stud design from wall framing (2018 NDS ASD,
- * needs licensed review).
+ * Residential header and stud design from wall framing (2018 NDS ASD).
  *
  * A 2x6 bearing wall, 9 ft tall, with a 5 ft window. The framing comes from
  * structural.frameWall. The window header is then designed from it: the
@@ -33,7 +32,7 @@
  * The design values below are SAMPLE numbers, not a real species and grade,
  * and the loads are the engineer's to state. Replace them with values from the
  * NDS Supplement (or a manufacturer's report for LVL or PSL), with their
- * source. A licensed engineer must review every result.
+ * source. Compare every result with the project's own calculations.
  *
  * Run it: `npm run example -- wood-header-stud-design`.
  */
@@ -56,7 +55,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; needs licensed review." },
+  notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; not for construction." },
   run(ctx) {
     // 0. The NDS edition. Only a model with no NDS record gets the SAMPLE one; a draft, 2024 or doubled record is left as it is.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -138,6 +137,6 @@ export default defineScript({
 
     // 5. The saved designs, and whether the framing still matches them.
     ctx.report("5. Saved designs", structural.woodDesigns(ctx, framing).map((d) => ({ id: d.id, member: d.member, status: d.status, selected: d.selected, codeOfRecord: d.codeOfRecord, stale: d.stale, applied: d.applied })));
-    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, needs licensed review.`);
+    ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, not for construction.`);
   },
 });

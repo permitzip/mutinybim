@@ -1,8 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-608: a residential window header designed and a wall's studs checked from the framing (2018 NDS ASD,
- * needs licensed review), both designs saved beside the framing and the selected header size applied.
+ * Showcase S-608: a residential window header designed and a wall's studs checked from the framing (2018 NDS ASD), both designs saved beside the framing and the selected header size applied.
  */
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
@@ -84,14 +83,14 @@ describe("Showcase S-608: wood header and stud design", () => {
     expect(findings(heavy).sort()).toEqual([expect.stringMatching(/^error: The W1 header design: no candidate size passes/), expect.stringMatching(/^error: The stud design: 2x6 is over a limit/)]);
   });
 
-  it("prints both calc sheets, each labelled for licensed review", () => {
+  it("prints both calc sheets, each labelled not for construction", () => {
     withModelStatePacks(model, () => {
       const header = woodDesignSheetSpec(model, { subjectId: ids.framing as never, options: { opening: ids.window } });
       const studs = woodDesignSheetSpec(model, { subjectId: ids.framing as never });
       if ("refused" in header || "refused" in studs) throw new Error("S-608 calc sheet refused");
       expect(header.title).toBe("Header design W1 header: 2-2x10");
       expect(header.sections?.[1]?.rows.map((r) => [r[0], r[1]])).toEqual([["2-2x6", "FAILS"], ["2-2x8", "FAILS"], ["2-2x10", "PASSES"], ["2-2x12", "PASSES"]]);
-      for (const spec of [header, studs]) expect(spec.citations.some((c) => c.section === "Needs licensed review")).toBe(true);
+      for (const spec of [header, studs]) expect(spec.citations.some((c) => c.section === "Not for construction")).toBe(true);
     });
   });
 
