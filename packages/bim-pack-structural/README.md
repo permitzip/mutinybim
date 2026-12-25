@@ -374,8 +374,9 @@ and criteria records.
   self-weight is never counted.
 - A beam end bears on a column whose top, with its offsets, is within 600 mm of
   the beam end's height (or the beam's depth below it, where that is more), or a
-  column that runs on past it. A shared level alone is not a bearing: the end is
-  reported in `unsupportedBeamEnds` and no load passes down.
+  column that runs on past it. The column has to start below the beam end: a post
+  standing on the beam doesn't carry it. A shared level alone is not a bearing: the
+  end is reported in `unsupportedBeamEnds` and no load passes down.
 - One-way rectangular decks; beams square to the span; simple spans only.
 - Footing and deck self-weight are not counted.
 - A post standing on a beam: the load path carries none of its load into the

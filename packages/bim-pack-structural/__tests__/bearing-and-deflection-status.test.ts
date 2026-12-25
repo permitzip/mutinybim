@@ -62,6 +62,15 @@ describe("a beam bears on a column only where the column reaches it", () => {
     expect(result.columns.find((c) => c.id === "C2A")?.load.live).toBe(0);
   });
 
+  it("keeps the reaction off a short post that stands at the beam end's own height", () => {
+    const m = patch(overheadPost(), "C2A", (el) => {
+      if (el.kind !== "column" || el.placement?.kind !== "line") throw new Error("missing C2A");
+      return { ...el, placement: { ...el.placement, startOffsetMm: ROOF_MM } };
+    });
+    expect(beam(m, "B2").startSupport).toBeNull();
+    expect(structuralLoadPath(m).unsupportedBeamEnds).toContainEqual(expect.objectContaining({ beamId: "B2", end: "start" }));
+  });
+
   it("takes the column below without counting the overhead post as another support", () => {
     const above = overheadPost();
     const lower = twoBayFrame().elements["C2A"];
