@@ -14,7 +14,7 @@ import { onCompleteWorking, withWorkingEdits } from "./working";
 export type CivilPlantCategory = "shade_tree" | "ornamental_tree" | "evergreen_tree" | "shrub" | "groundcover";
 
 export interface CivilPlantingLayoutSpec {
-  /** The bed: a landscape bed zone, or a slab such as a `civil.groundcover` area. A slab's holes are left out. */
+  /** The bed: a zone whose purpose is `civil.landscape_bed`, or a slab such as a `civil.groundcover` area. Any other zone is refused. A slab's holes are left out. */
   readonly bed: string;
   /** What to plant, as `civil.plant` takes it, less its place. */
   readonly plant: Omit<CivilPlantSpec, "at" | "level" | "onSlab" | "id">;
@@ -63,7 +63,7 @@ export interface CivilPlantingLayout {
   readonly open: number;
   readonly taken: number;
   readonly places: readonly CivilPlantingPlace[];
-  /** Plants this layout made before that are no longer on one of its places. While any remain, `create` is refused. */
+  /** Plants this layout made before that are no longer on their places: moved in plan, or to another level than the bed's. While any remain, `create` is refused. */
   readonly outOfPlace: readonly string[];
   /** Ids of the plants this call placed. Empty for a preview. */
   readonly created: readonly string[];
@@ -75,6 +75,7 @@ const SPEC_OPTIONS = knownOptionKeys<CivilPlantingLayoutSpec>({
 const DEFAULT_MAX = 250;
 const HARD_MAX = 2000;
 const PLANT_CLASS = "civil.plant";
+const BED_CLASS = "civil.landscape_bed";
 /** The Civil add-on's standard planting types, which the plant schedule counts with no class of their own. */
 const STANDARD_PLANT_TYPES = new Set(["civil-tree-deciduous", "civil-tree-evergreen", "civil-shrub-mass", "civil-shrub"]);
 /** The model keeps a placed plant to the whole millimetre, so it may sit this far from its place, mm. */
@@ -96,6 +97,9 @@ interface Bed {
 function bedOf(model: ModelState, id: string): Bed {
   const el = model.elements[id];
   if (!el) throw new ScriptRunError(`${HELPER}: there is no element "${id}" to plant.`);
+  if (el.kind === "zone" && String(el.purpose) !== BED_CLASS && el.classId !== BED_CLASS) {
+    throw new ScriptRunError(`${HELPER}: zone "${id}" isn't a landscape bed${el.purpose ? ` (its purpose is ${String(el.purpose)})` : ""}. Name a zone whose purpose is ${BED_CLASS}, or a slab.`);
+  }
   if (el.kind === "zone" && el.bounds?.kind === "outline") return { levelId: el.bounds.levelId, outline: el.bounds.outline, holes: [], slab: false };
   if (el.kind === "slab") {
     const rings = planRings(el);
@@ -154,10 +158,11 @@ export function plantingLayout(
   const { bed, layout } = onCompleteWorking(ctx, HELPER, (model) => {
     const found = bedOf(model, spec.bed);
     if (found.slab && spec.height !== undefined) throw new ScriptRunError(`${HELPER}: plants in a slab stand on its top. Leave out height.`);
+    const standing = plantsOn(model, found.levelId, kit.plantTypes);
     const fill = fillPoints({
       outline: found.outline, exclusions: [...found.holes, ...exclusions], spacingMm, setbackMm: edgeSetbackMm,
       pattern: spec.pattern, ...(spec.rowAngleDeg !== undefined ? { angleDeg: spec.rowAngleDeg } : {}), maxPoints: maxPlants,
-      standing: plantsOn(model, found.levelId, kit.plantTypes),
+      standing,
     });
     if (!fill.ok) {
       throw new ScriptRunError(fill.reason === "too_many"
@@ -170,11 +175,13 @@ export function plantingLayout(
       status: p.takenBy === undefined ? "open" : "taken", ...(p.takenBy === undefined ? {} : { takenBy: p.takenBy }),
     }));
     const placeById = new Map(places.map((p) => [p.id, p]));
+    // One moved to another level, or no longer a plant, keeps its id but isn't on its place either.
+    const plantAt = new Map(standing.map((p) => [p.id, p.at]));
     const outOfPlace = Object.values(model.elements)
       .filter((el) => el.id.startsWith(prefix) && /^\d+c\d+$/.test(el.id.slice(prefix.length)))
       .filter((el) => {
-        const place = placeById.get(el.id);
-        return !place || el.kind !== "part" || distance(el.position, { x: place.xMm, y: place.yMm }) > SLACK_MM;
+        const [place, stands] = [placeById.get(el.id), plantAt.get(el.id)];
+        return !place || !stands || distance(stands, { x: place.xMm, y: place.yMm }) > SLACK_MM;
       })
       .map((el) => el.id);
     const open = places.filter((p) => p.status === "open").length;
@@ -185,7 +192,7 @@ export function plantingLayout(
   });
   if (spec.create !== true) return layout;
   if (layout.outOfPlace.length > 0) {
-    throw new ScriptRunError(`${HELPER}: "${spec.bed}" already has ${layout.outOfPlace.length} plant${layout.outOfPlace.length === 1 ? "" : "s"} from an earlier "${name}" layout that this one would leave out of place (${layout.outOfPlace.slice(0, 5).join(", ")}${layout.outOfPlace.length > 5 ? ", …" : ""}). Delete them first, or give this layout another name. Nothing was placed.`);
+    throw new ScriptRunError(`${HELPER}: "${spec.bed}" already has ${layout.outOfPlace.length} plant${layout.outOfPlace.length === 1 ? "" : "s"} from an earlier "${name}" layout that would be out of place in this one (${layout.outOfPlace.slice(0, 5).join(", ")}${layout.outOfPlace.length > 5 ? ", …" : ""}). Delete them first, or give this layout another name. Nothing was placed.`);
   }
   const open = layout.places.filter((p) => p.status === "open");
   if (open.length === 0) return layout;

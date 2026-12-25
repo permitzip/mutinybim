@@ -83,6 +83,31 @@ describe("civil.plantingLayout", () => {
     });
   });
 
+  it("finds a plant moved to another level, and refuses rather than reuse its id", async () => {
+    const planted = await apply(null, (ctx) => { zoneBed(ctx); building.level(ctx, { name: "Level 2", elevation: ft(12), id: "L2" }); civil.plantingLayout(ctx, { ...spec, create: true }); });
+    const id = "bed-ornamental-grass-r2c2";
+    const moved = (change: object): ModelState => ({ ...planted, elements: { ...planted.elements, [id]: { ...planted.elements[id], ...change } as PartInstance } });
+    // The same place in plan, a level up. Then a part with the id that is no longer a plant.
+    for (const model of [moved({ levelId: "L2" }), moved({ typeId: "bench", classId: "civil.bench" })]) {
+      await apply(model, (ctx) => {
+        expect(civil.plantingLayout(ctx, spec)).toMatchObject({ outOfPlace: [id], open: 1 });
+        expect(() => civil.plantingLayout(ctx, { ...spec, create: true })).toThrow(new RegExp(`out of place in this one \\(${id}\\).*Nothing was placed`));
+      });
+    }
+    await apply(planted, (ctx) => expect(civil.plantingLayout(ctx, { ...spec, create: true })).toMatchObject({ outOfPlace: [], created: [], taken: 12 }));
+  });
+
+  it("refuses a zone that isn't a landscape bed", async () => {
+    await apply(null, (ctx) => {
+      zoneBed(ctx);
+      const p = (x: number, y: number) => ({ x: x * 304.8, y: y * 304.8 });
+      for (const [zoneId, purpose] of [["lot", "civil.parcel"], ["fz", "fire_area"]] as const) {
+        ctx.edit({ type: "create_zone", zoneId, name: zoneId, purpose, outline: { levelId: "L1", outline: [p(0, 0), p(16, 0), p(16, 12), p(0, 12)] } });
+        for (const create of [false, true]) expect(() => civil.plantingLayout(ctx, { ...spec, bed: zoneId, create })).toThrow(/isn't a landscape bed.*civil\.landscape_bed/);
+      }
+    });
+  });
+
   it("leaves out a slab's holes and stands the plants on the slab", async () => {
     const model = await apply(null, (ctx) => {
       building.level(ctx, { name: "Level 1", elevation: ft(0), id: "L1" });

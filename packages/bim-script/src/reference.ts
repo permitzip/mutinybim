@@ -8434,7 +8434,7 @@ export interface CivilGroundcoverSpec {
 export type CivilPlantCategory = "shade_tree" | "ornamental_tree" | "evergreen_tree" | "shrub" | "groundcover";
 
 export interface CivilPlantingLayoutSpec {
-  /** The bed: a landscape bed zone, or a slab such as a civil.groundcover area. A slab's holes are left out. */
+  /** The bed: a zone whose purpose is civil.landscape_bed, or a slab such as a civil.groundcover area. Any other zone is refused. A slab's holes are left out. */
   readonly bed: string;
   /** What to plant, as civil.plant takes it, less its place. */
   readonly plant: Omit<CivilPlantSpec, "at" | "level" | "onSlab" | "id">;
@@ -8483,7 +8483,7 @@ export interface CivilPlantingLayout {
   readonly open: number;
   readonly taken: number;
   readonly places: readonly CivilPlantingPlace[];
-  /** Plants this layout made before that are no longer on one of its places. While any remain, create is refused. */
+  /** Plants this layout made before that are no longer on their places: moved in plan, or to another level than the bed's. While any remain, create is refused. */
   readonly outOfPlace: readonly string[];
   /** Ids of the plants this call placed. Empty for a preview. */
   readonly created: readonly string[];
