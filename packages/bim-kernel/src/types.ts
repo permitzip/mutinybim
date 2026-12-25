@@ -1,6 +1,6 @@
 import type { StraightSliderAttachment } from "./straight-slider";
 import type { DrawingItem, SheetProps, ViewProps, ViewTemplateElement, ViewType, Viewport } from "./documents";
-import { readStoredPackPins } from "./packs/pin";
+import { PackPinWriteError, readStoredPackPin, readStoredPackPins, writePackPin } from "./packs/pin";
 
 /**
  * MutinyBIM domain model. All lengths are millimetres in plan coordinates
@@ -771,6 +771,11 @@ export interface ModelState {
   readonly storedFlows?: ReadonlySet<string>;
 }
 
+/**
+ * Model settings. Keys a newer release added are kept as written by
+ * `readModelSettings` and written back by `writeModelSettings`, so a save on
+ * this release doesn't lose them.
+ */
 export interface ModelSettings {
   /** Minimum straight length of any duct segment. */
   readonly minStraightMm: number;
@@ -842,11 +847,16 @@ export const DEFAULT_SETTINGS: ModelSettings = {
 
 const SETTING_KEYS = ["minStraightMm", "tapEndClearanceMm", "minTapSpacingMm", "connectorToleranceMm"] as const;
 
+/** Every settings key this release reads. Any other key was written by a newer release and is kept as written. */
+const KNOWN_SETTING_KEYS: ReadonlySet<string> = new Set<string>([...SETTING_KEYS, "packs", "requirementsSources", "strictProvenance", "unitSystem", "branchApprovals"]);
+
 /**
  * Model settings as stored or sent. Models first opened before Oct 22 2026
  * hold them JSON-encoded a second time (a string); every comparison against
  * an undefined tolerance then fails, and each drag refused as "pulled back
- * past the elbow". Throws when the value isn't settings at all.
+ * past the elbow". Throws when the value isn't settings at all. Keys this
+ * release doesn't know are kept as written (#2418); save through
+ * `writeModelSettings`.
  */
 export function readModelSettings(raw: unknown): ModelSettings {
   let value: unknown = raw;
@@ -872,6 +882,9 @@ export function readModelSettings(raw: unknown): ModelSettings {
   const unitSystem = rawUnitSystem === "imperial" || rawUnitSystem === "metric" ? rawUnitSystem : undefined;
   const rawBranchApprovals = (value as Record<string, unknown>).branchApprovals;
   const branchApprovals = rawBranchApprovals === "each_step" || rawBranchApprovals === "none" ? rawBranchApprovals : undefined;
+  // No prototype: a stored key named "__proto__" is kept as a key.
+  const kept: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const [key, v] of Object.entries(value)) if (!KNOWN_SETTING_KEYS.has(key)) kept[key] = v;
   return {
     ...out,
     ...(packs ? { packs } : {}),
@@ -879,7 +892,29 @@ export function readModelSettings(raw: unknown): ModelSettings {
     ...(strictProvenance !== undefined ? { strictProvenance } : {}),
     ...(unitSystem !== undefined ? { unitSystem } : {}),
     ...(branchApprovals !== undefined ? { branchApprovals } : {}),
+    ...kept,
   };
+}
+
+/**
+ * Model settings as they are stored or sent: the one writer every save path
+ * uses (#2418). Each add-on pin is written by `writePackPin`, flat, with the
+ * fields it kept; keys a newer release added go back unchanged. Reading the
+ * result with `readModelSettings` gives back the same settings, however many
+ * times a model is saved and opened. A pin still in its stored shape (made in
+ * code, never read) is read first. Throws a `PackPinWriteError` for a pin no
+ * reader would return.
+ */
+export function writeModelSettings(settings: ModelSettings): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...settings };
+  if (settings.packs !== undefined) out.packs = settings.packs.map(writeSettingsPin);
+  return out;
+}
+
+function writeSettingsPin(pin: PackPin): Record<string, unknown> {
+  const read = readStoredPackPin(pin);
+  if (!read.ok) throw new PackPinWriteError(read.reason);
+  return writePackPin(read.pin);
 }
 
 /** Stored requirements-source pins, kept for sources this host lacks; a malformed list is reported and dropped, never half-read. */

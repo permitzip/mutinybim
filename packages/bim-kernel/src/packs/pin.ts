@@ -73,11 +73,13 @@ export type PinRead = { readonly ok: true; readonly pin: PackPin; readonly notes
 /**
  * Tolerant reader for one stored pin. Keeps a digest of another algorithm or
  * an unknown tier (said in a note, and such a pin opens nothing it can't
- * check), and any extra field. Refuses only what can't be a pin.
+ * check), and any extra field. Refuses only what can't be a pin. Reading a
+ * pin it returned gives the same pin, and so does reading that pin after a
+ * plain JSON save (its kept fields under `extensions`, at any depth).
  */
 export function readStoredPackPin(value: unknown): PinRead {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return { ok: false, reason: "An add-on pin must be an object." };
-  const raw = value as Record<string, unknown>;
+  if (!isPlainRecord(value)) return { ok: false, reason: "An add-on pin must be an object." };
+  const raw = withKeptFieldsLifted(value);
   if (typeof raw.id !== "string" || raw.id === "") return { ok: false, reason: "An add-on pin has no add-on id." };
   if (typeof raw.version !== "string" || raw.version === "") return { ok: false, reason: `The pin for ${raw.id} has no version.` };
   const notes: string[] = [];
@@ -101,6 +103,31 @@ export function readStoredPackPin(value: unknown): PinRead {
     notes,
     pin: { id: raw.id, version: raw.version, ...(digest ? { digest } : {}), ...(tier ? { tier } : {}), ...(Object.keys(extensions).length > 0 ? { extensions } : {}) },
   };
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * `extensions` is where a read pin holds the fields it kept. A save that wrote
+ * a read pin as JSON, instead of through `writePackPin`, put them under an
+ * `extensions` field, one level deeper on each save (#2418). Lift every level
+ * back to the top of the pin; a field already at the top wins.
+ */
+function withKeptFieldsLifted(raw: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.hasOwn(raw, "extensions") || !isPlainRecord(raw.extensions)) return raw;
+  // No prototype: a stored field named "__proto__" stays a field.
+  const out: Record<string, unknown> = Object.assign(Object.create(null) as Record<string, unknown>, raw);
+  const seen = new Set<object>();
+  let nested = out.extensions;
+  while (isPlainRecord(nested) && !seen.has(nested)) {
+    seen.add(nested);
+    delete out.extensions;
+    for (const [k, v] of Object.entries(nested)) if (!Object.hasOwn(out, k)) out[k] = v;
+    nested = out.extensions;
+  }
+  return { ...out };
 }
 
 /**
@@ -133,16 +160,27 @@ export class PackPinWriteError extends Error {
   }
 }
 
-/** Strict writer: a digest is `sha256:` hex and comes with a tier; kept extensions go back unchanged. */
+/**
+ * Strict writer: a digest is `sha256:` hex, and kept extensions go back
+ * unchanged, at the top of the pin. Every pin `readStoredPackPin` returns can
+ * be written (#2418): a digest or tier this release can't read, which the
+ * reader keeps in `extensions`, goes back under its own name, and a stored pin
+ * with a digest but no tier (or the reverse) is written as it was read. A new
+ * pin gets its digest and tier together from the command that makes it
+ * (`set_model_addon`).
+ */
 export function writePackPin(pin: PackPin): Record<string, unknown> {
   if (pin.id === "" || pin.version === "") throw new PackPinWriteError("An add-on pin needs an id and a version.");
   if (pin.digest !== undefined && !isPackDigest(pin.digest)) throw new PackPinWriteError(`The pin for ${pin.id} ${pin.version} must name its build as sha256:<64 lowercase hex>.`);
-  if ((pin.digest === undefined) !== (pin.tier === undefined)) throw new PackPinWriteError(`The pin for ${pin.id} ${pin.version} must carry its digest and its trust tier together.`);
+  const kept = pin.extensions ?? {};
+  if (pin.digest === undefined && isPackDigest(kept.digest)) throw new PackPinWriteError(`The pin for ${pin.id} ${pin.version} keeps a readable digest; set it as the pin's digest.`);
+  if (pin.tier === undefined && typeof kept.tier === "string" && kept.tier !== "") throw new PackPinWriteError(`The pin for ${pin.id} ${pin.version} keeps a readable trust tier; set it as the pin's tier.`);
   const out: Record<string, unknown> = { id: pin.id, version: pin.version };
   if (pin.digest !== undefined) out.digest = pin.digest;
   if (pin.tier !== undefined) out.tier = pin.tier;
-  for (const [k, v] of Object.entries(pin.extensions ?? {})) {
-    if (KNOWN_FIELDS.has(k)) throw new PackPinWriteError(`A kept pin field can't be named "${k}".`);
+  for (const [k, v] of Object.entries(kept)) {
+    const unreadableKept = (k === "digest" && pin.digest === undefined) || (k === "tier" && pin.tier === undefined);
+    if (KNOWN_FIELDS.has(k) && !unreadableKept) throw new PackPinWriteError(`A kept pin field can't be named "${k}".`);
     out[k] = v;
   }
   return out;
