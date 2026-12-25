@@ -100,6 +100,25 @@ describe("lateral system from the model", () => {
     expect(clash.some((c) => /passes through the chord and hold-down at FA-.*-3 start/.test(c.message))).toBe(true);
   });
 
+  it("a script that reads part of the model: a lateral system needs everything it reads, and any other component needs none of it", async () => {
+    const clash = (m: ModelState, reads: object) => runOn(m, defineScript({ kind: "layout", parameters: {}, reads: reads as never, run: (ctx) => ctx.report("f", checks.clashes(ctx, { onlyRules: ["struct.lateral_coordination"] })) }));
+    const all = ["wall", "opening", "slab", "architecture.roof", "determination", "component", "level"];
+    const without = (k: string) => ({ kinds: all.filter((x) => x !== k) });
+    // The levels and the ASCE 7 record come with every read, so leaving those two out still brings the whole model.
+    for (const kind of ["wall", "opening", "slab", "architecture.roof"]) {
+      await expect(clash(built, without(kind))).rejects.toThrow(`To run struct.lateral_coordination on a lateral system, include ${kind} in reads.kinds or set reads.all to true.`);
+    }
+    await expect(clash(built, { kinds: ["component"] })).rejects.toThrow("include wall, opening, slab, architecture.roof, determination, level in reads.kinds");
+    // Read whole, it runs, by kinds or by all.
+    await clash(built, { kinds: all });
+    await clash(built, { all: true });
+    // The same house with no lateral system: its footings are components, and the check has nothing to read for them.
+    const plain = apply(built, [{ type: "delete_elements", ids: [systemOf(built).id], policy: "disconnect" }]);
+    expect(Object.values(plain.elements).some((e) => e.kind === "component")).toBe(true);
+    const { output } = await clash(plain, { kinds: ["component"] });
+    expect(output.report?.find((x) => x.label === "f")?.value).toEqual([]);
+  });
+
   it("a lower wall taken away: the upper chords over it reach nothing, and the line loses its wall", async () => {
     const r = readOf(built);
     const east = r.lines.find((l) => l.id === "F2")!.walls[0]!;

@@ -49,10 +49,10 @@ export const ROOF_DESIGN_ROLES = ["rafter", "tail_rafter", "trimmer", "header", 
 export const WOOD_ROOF_MEMBER_NOT_CHECKED =
   "Not checked: the axial force along a sloped member, rafters on a ridge board (they need ties, not framed here), hips, valleys and jack rafters, manufactured trusses (designed by their supplier), the overhang past the low seat (its relief is ignored, which is conservative for the span), wind uplift and its connections, unbalanced snow and drifts unless stated, continuous members, hangers, ties and other connections, notches and holes, load combinations beyond dead plus one live or snow load and dead alone.";
 
-const ROOF_ONLY = ["nds", "member_key", "role", "load_source", "load_basis", "horizontal_span_ft", "slope", "bearing_seat_in", "dead_plf", "live_plf"] as const;
+const ROOF_ONLY = ["nds", "member_key", "role", "load_source", "load_basis", "horizontal_span_ft", "slope", "bearing_seat_in", "stated_bearing_at", "dead_plf", "live_plf"] as const;
 
 /** The geometry fields the roof framing gives: a design must carry the framing's own values. */
-export const ROOF_GEOMETRY_KEYS = ["member_key", "role", "horizontal_span_ft", "slope", "plies", "thickness_in", "depth_in", "bearing_seat_in"] as const;
+export const ROOF_GEOMETRY_KEYS = ["member_key", "role", "horizontal_span_ft", "slope", "plies", "thickness_in", "depth_in", "bearing_seat_in", "stated_bearing_at"] as const;
 
 const plf = (what: string) => z.number({ error: `State ${what} in plf` }).finite().nonnegative().max(20_000);
 const head = z.object({
@@ -64,6 +64,8 @@ const head = z.object({
   horizontal_span_ft: z.number({ error: "State horizontal_span_ft: the horizontal distance between bearing centres, from the framing" }).finite().positive().max(100),
   slope: z.number({ error: "State slope: rise over run, from the framing" }).finite().min(0).max(2),
   bearing_seat_in: z.number({ error: "State bearing_seat_in: the horizontal seat at the shorter bearing, from the framing (or the hanger's)" }).finite().positive().max(48),
+  /** The ends that hang, so the engineer's stated seat is used there. */
+  stated_bearing_at: z.string().trim().min(1).max(300).optional(),
   dead_plf: plf("dead_plf"),
   live_plf: plf("live_plf: the roof live or snow load"),
 });
@@ -113,7 +115,7 @@ export const roofMemberInputSchema = z.record(z.string(), z.unknown()).superRefi
 export type RoofMemberInput = z.input<typeof roofMemberInputSchema>;
 
 export type RoofMemberDesign =
-  | { readonly ok: true; readonly role: (typeof ROOF_DESIGN_ROLES)[number]; readonly memberKey: string; readonly loadSource: string; readonly loadBasis: "horizontal" | "along_slope"; readonly nds: { readonly edition: string; readonly source: string }; readonly conversion: RoofMemberConversion; readonly stated: { readonly deadPlf: number; readonly livePlf: number; readonly horizontalSpanFt: number; readonly seatIn: number }; readonly beam: WoodBeamParsed; readonly output: CalcOutput<WoodBeamResult> }
+  | { readonly ok: true; readonly role: (typeof ROOF_DESIGN_ROLES)[number]; readonly memberKey: string; readonly loadSource: string; readonly loadBasis: "horizontal" | "along_slope"; readonly statedBearingAt: string | null; readonly nds: { readonly edition: string; readonly source: string }; readonly conversion: RoofMemberConversion; readonly stated: { readonly deadPlf: number; readonly livePlf: number; readonly horizontalSpanFt: number; readonly seatIn: number }; readonly beam: WoodBeamParsed; readonly output: CalcOutput<WoodBeamResult> }
   | { readonly ok: false; readonly missing: readonly string[] };
 
 /** Run a roof member design on its input; refused in words when anything is missing or the NDS edition is not implemented. */
@@ -130,7 +132,7 @@ export function designRoofMember(raw: unknown): RoofMemberDesign {
   const rule = ndsRuleFor(a.data.nds, WOOD_ROOF_MEMBER_CALC_ID);
   if (!rule.ok) return { ok: false, missing: [`nds: ${rule.reason}`] };
   return {
-    ok: true, role: a.data.role, memberKey: a.data.member_key, loadSource: a.data.load_source, loadBasis: a.data.load_basis,
+    ok: true, role: a.data.role, memberKey: a.data.member_key, loadSource: a.data.load_source, loadBasis: a.data.load_basis, statedBearingAt: a.data.stated_bearing_at ?? null,
     nds: { edition: rule.edition, source: rule.source }, conversion,
     stated: { deadPlf: a.data.dead_plf, livePlf: a.data.live_plf, horizontalSpanFt: a.data.horizontal_span_ft, seatIn: a.data.bearing_seat_in },
     beam: b.data, output: runWoodBeam(b.data),
@@ -147,7 +149,7 @@ const stated = (code: string, detail: string): Citation => ({ source: "design_cr
 const mech = stated("Statics", "a simply supported member on a slope under vertical load");
 
 export const WOOD_ROOF_MEMBER_REVIEW =
-  "Needs licensed review: this calculation is new and has not been reviewed by a licensed engineer. It checks one sawn roof member as a simply supported beam to the 2018 NDS, only what it lists, and is not a finding of NDS compliance. It runs only when the input names NDS 2018 as the project's Code of Record, with its source.";
+  "A design aid, not a finding of NDS compliance. It checks one sawn roof member as a simply supported beam to the 2018 NDS, and only what it lists: compare the loads, the design values and every result with the project's own calculations before relying on it. It runs only when the input names NDS 2018 as the project's Code of Record, with its source.";
 
 const n3 = (v: number) => String(Math.round(v * 1000) / 1000);
 
@@ -175,6 +177,7 @@ export function runRoofMember(raw: unknown): CalcOutput<WoodBeamResult | null> {
     { key: "nds_edition", label: "NDS edition (the project's Code of Record)", value: d.nds.edition, unit: null, cite: [ndsCite(d.nds)] },
     { key: "member", label: "Roof framing member", value: `${d.memberKey} (${d.role.replace("_", " ")})`, unit: null, cite: [stated("Roof framing", "geometry from the derived roof framing")] },
     { key: "load_source", label: "Load source", value: d.loadSource, unit: null, cite: [stated("Stated loads", d.loadSource)] },
+    ...(d.statedBearingAt ? [{ key: "stated_bearing_at", label: "Seat length stated by the engineer at", value: d.statedBearingAt, unit: null, cite: [stated("Stated bearing", d.statedBearingAt)] }] : []),
     { key: "sloped_span_ft", label: "Span along the slope", value: c.spanFt, unit: "ft", cite: [mech] },
   ];
   return {
@@ -217,9 +220,9 @@ export const WOOD_ROOF_MEMBER_CALC = defineCalc({
   id: WOOD_ROOF_MEMBER_CALC_ID,
   version: WOOD_ROOF_MEMBER_VERSION,
   domain: "struct",
-  title: "Wood roof member (NDS 2018 ASD, needs licensed review)",
+  title: "Wood roof member (NDS 2018 ASD)",
   summary:
-    "One sawn member of a wood roof (rafter, tail rafter, trimmer, header or ridge beam piece) as a simply supported rectangular beam with struct.wood_beam: the span along the slope, the load square to the member and the level seat as its bearing, then bending with beam stability, shear, bearing and deflection. The roof framing gives the geometry; the engineer states the loads, their basis and source, the design values and their source, and the limits. Runs only under a confirmed NDS 2018 Code of Record. Axial force, rafters on a ridge board, hips, valleys, jacks and trusses are not designed here. A design aid that needs a licensed engineer's review.",
+    "One sawn member of a wood roof (rafter, tail rafter, trimmer, header or ridge beam piece) as a simply supported rectangular beam with struct.wood_beam: the span along the slope, the load square to the member and the level seat as its bearing, then bending with beam stability, shear, bearing and deflection. The roof framing gives the geometry; the engineer states the loads, their basis and source, the design values and their source, and the limits. Runs only under a confirmed NDS 2018 Code of Record. Axial force, rafters on a ridge board, hips, valleys, jacks and trusses are not designed here. A design aid, not a finding of NDS compliance.",
   codeFamily: null,
   needsModel: false,
   input: roofMemberInputSchema,

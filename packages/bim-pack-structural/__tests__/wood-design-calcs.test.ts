@@ -151,7 +151,7 @@ describe("header design and size selection", () => {
 
   it("runs as a calc with its own worked example", () => {
     const out = runHeaderDesign(headerDesignInputSchema.parse(WOOD_HEADER_DESIGN_EXAMPLE));
-    expect(out.issues[0]?.message).toMatch(/Needs licensed review/);
+    expect(out.issues[0]?.message).toMatch(/^A design aid, not a finding of NDS compliance/);
     expect(out.values.find((v) => v.key === "status")?.value).toBe("selected");
   });
 });
@@ -268,7 +268,7 @@ describe("stud design in axial compression", () => {
     expect(jacks.values.find((v) => v.key === "area")?.value).toBeCloseTo(16.5, 6);
     expect(jacks.values.find((v) => v.key === "passes")?.value).toBe(false);
     expect(jacks.issues.some((i) => i.severity === "error")).toBe(true);
-    expect(jacks.issues.some((i) => /Needs licensed review/.test(i.message))).toBe(true);
+    expect(jacks.issues.some((i) => /^A design aid, not a finding of NDS compliance/.test(i.message))).toBe(true);
   });
 });
 

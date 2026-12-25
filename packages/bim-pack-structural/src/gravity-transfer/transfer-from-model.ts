@@ -257,7 +257,7 @@ function floorPlies(m: readonly PlacedFloorMember[], levelZ: number): Ply[] {
     out.push({
       id: x.id, key: x.key, role: x.role, bearsOn: x.bearsOn, ...(x.openingId ? { openingId: x.openingId } : {}), ...(x.girderId ? { girderId: x.girderId } : {}),
       p0, p1, width: alongU ? x.v1 - x.v0 : x.u1 - x.u0, outline: x.outline, baseZ: levelZ + x.zBottom, topZ: levelZ + x.zTop,
-      hung: [x.bearingMm?.[0] === 0, x.bearingMm?.[1] === 0], ...(x.assembly ? { assembly: x.assembly } : {}),
+      hung: [x.ends?.[0] === "hung", x.ends?.[1] === "hung"], ...(x.assembly ? { assembly: x.assembly } : {}),
     });
   }
   return out;

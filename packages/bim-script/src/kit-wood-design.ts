@@ -10,7 +10,7 @@ import { roofFramingElement, type RoofMemberDesignInfo } from "./kit-roof-framin
 
 /**
  * structural.designWallHeader / designWallStud / saveWoodDesign / applyHeaderDesign / woodDesigns:
- * wood design for wall framing (2018 NDS ASD, needs licensed review).
+ * wood design for wall framing (2018 NDS ASD).
  *
  * The geometry comes from the framing (a header's clear span, its bearing on the jacks, the room
  * under the top plates and the wall depth; a stud's size and length), and everything else is the
@@ -169,7 +169,7 @@ export const woodDesign = {
    * Design one opening's header from the framing: the span, bearing, room for the header and wall depth come from the
    * framing; give the loads, CD, own weight, bracing, deflection limits, ply counts and design value sets. Tries every
    * size the sets are made in, shallowest first, with struct.wood_beam; returns the selected size, its governing check
-   * and every rejected size. Changes nothing in the model. Needs licensed review.
+   * and every rejected size. Changes nothing in the model.
    */
   designWallHeader(ctx: ScriptContext, spec: WallHeaderDesignSpec): WallHeaderDesignInfo {
     const call = "structural.designWallHeader";
@@ -188,7 +188,7 @@ export const woodDesign = {
   /**
    * Check the framing's common studs in axial compression (struct.wood_stud): their size and length come from the
    * framing; give the load per stud, CD, Ke, weak-axis bracing, `bending: "none"` and the design values. Bending with
-   * axial load is refused, not ignored. Changes nothing in the model. Needs licensed review.
+   * axial load is refused, not ignored. Changes nothing in the model.
    */
   designWallStud(ctx: ScriptContext, spec: WallStudDesignSpec): WallStudDesignInfo {
     const call = "structural.designWallStud";

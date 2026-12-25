@@ -35,7 +35,7 @@ export function floorFramingSheetSpec(model: ModelState, request: CalcSheetBuild
       { key: "pieces", label: "Pieces to cut", unit: "1", bind: { from: "typed", value: cuts.reduce((a, c) => a + c.count, 0) }, basis: "one per ply" },
     ],
     lookups: [], steps: [], checks: [],
-    citations: [{ section: "Framing layout only", note: "Nothing on this schedule is sized or checked for strength. Member designs are separate blocks, each needing licensed review." }],
+    citations: [{ section: "Framing layout only", note: "Nothing on this schedule is sized or checked for strength. Member designs are separate blocks." }],
     sections: [
       { title: "Member schedule", headers: ["Role", "Size", "Count", "Total length"], rows: schedule.map((r) => [r.role.replace("_", " "), r.size, String(r.count), len(r.totalLengthMm)]) },
       { title: units === "metric" ? "Cut list (to the nearest millimetre)" : "Cut list (to the nearest 1/8 in.)", headers: ["Size", "Role", "Length", "Count"], rows: cuts.map((c) => [c.size, c.role.replace("_", " "), len(c.lengthMm), String(c.count)]) },

@@ -14,7 +14,7 @@ import {
  * three 6x6 posts standing on the second floor. The transfer set stores only the framing it carries and the area
  * loads stated with their sources; every reaction is worked out from the model on every read. Two real findings: the
  * ridge posts at the gables bear on the lower gable walls, which need posts under them. Not reviewed: every bearing is
- * geometric. Synthetic loads; needs licensed review. Far from the campus, beside S-610.
+ * geometric. Synthetic loads; not for construction. Far from the campus, beside S-610.
  */
 
 const FT = 304.8;
@@ -158,7 +158,7 @@ export function showcaseGravityTransferSheet(): readonly Command[] {
         { runs: [{ text: "2. JOISTS AND RAFTERS TAKE THEIR NET TRIBUTARY AREA (HALF WAY TO THE NEXT MEMBER, LESS HOLES); EACH MEMBER IS A SIMPLE SPAN; GIRDERS, HEADERS AND THE RIDGE BEAM CARRY WHAT BEARS ON THEM TO THEIR POSTS AND WALLS; WALLS PASS LOADS STRAIGHT DOWN, OVER AN OPENING TO ITS JAMBS, TO THE WALL, MEMBER OR FOOTING UNDER THEM." }] },
         { runs: [{ text: "3. A LOAD THAT REACHES NO SUPPORT, A WALL OVER NOTHING, A FRAMING SET CARRIED TWICE OR A LOOP IS AN ERROR. CONCENTRATED LOADS ON WALLS AND OVER OPENINGS ARE WARNINGS, WITH THE POST OR HEADER NEEDED PROPOSED, NEVER ADDED." }] },
         { runs: [{ text: "4. BEARING IS GEOMETRIC UNTIL AN ENGINEER'S CURRENT REVIEW VERIFIES IT; A CHANGE TO THE GEOMETRY, LOADS OR SUPPORTS MAKES THE REVIEW STALE. NOTHING IS SIZED OR CHECKED FOR CAPACITY." }] },
-        { runs: [{ text: "SYNTHETIC LOADS. NEEDS LICENSED REVIEW; NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "SYNTHETIC LOADS. NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];

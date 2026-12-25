@@ -25,7 +25,7 @@
  *    the centre of rigidity and the torsion, both ways.
  *
  * Every force and capacity is a SAMPLE number. A layout of lateral demands,
- * not a design: it needs licensed review.
+ * not a design.
  *
  * Run it: `npm run example -- residential-lateral-system`.
  */
@@ -47,7 +47,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "component", "part", "determination"] },
   parameters: {},
-  notes: { publicNote: "Build a two-story 30 ft x 24 ft wood house and lay out its shear walls and diaphragms under SAMPLE stated story forces and capacities; read the segments, hold-downs, chords, footing reactions, equilibrium and findings. Needs licensed review." },
+  notes: { publicNote: "Build a two-story 30 ft x 24 ft wood house and lay out its shear walls and diaphragms under SAMPLE stated story forces and capacities; read the segments, hold-downs, chords, footing reactions, equilibrium and findings." },
   run(ctx) {
     // 0. The loading standard. Only a model with no ASCE 7 record gets the SAMPLE one.
     const isAsce7 = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7";
@@ -148,6 +148,6 @@ export default defineScript({
       roofLines: rigid.lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id}: ${Object.entries(l.forces).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
       equilibrium: rigid.equilibrium.map((e) => `${e.case}: residual ${lbf(e.residual)} lb`),
     });
-    ctx.label(`Lateral system: ${r.segments.filter((s) => s.counted).length} shear wall segments, ${r.holdDowns.length} hold-downs, ${r.findings.filter((f) => f.severity === "error").length} errors. SAMPLE forces, needs licensed review.`);
+    ctx.label(`Lateral system: ${r.segments.filter((s) => s.counted).length} shear wall segments, ${r.holdDowns.length} hold-downs, ${r.findings.filter((f) => f.severity === "error").length} errors. SAMPLE forces, not for construction.`);
   },
 });

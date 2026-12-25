@@ -333,13 +333,15 @@ describe("roof member design (struct.wood_roof_member) from the framing", () => 
     const m = recordNds(await gable(), "2018");
     const res = await run(m, (ctx) => {
       ctx.report("design", structural.designRoofMember(ctx, {
-        framing: "RFF", member: "R5-f0", ...ROOF_LOADS,
+        framing: "RFF", member: "R5-f0", ...ROOF_LOADS, bearing_seat_in: 6,
       }));
     });
     const d = res.output.report?.find((x) => x.label === "design")?.value as { status: string; input: Record<string, unknown>; values: Record<string, unknown>; missing: string[] };
     expect(d.input.horizontal_span_ft).toBeCloseTo(142 / 12, 3);
     expect(d.input.slope).toBe(0.5);
+    // The hanger's 6 in. does not lengthen the 4 in. plate seat.
     expect(d.input.bearing_seat_in).toBeCloseTo(4, 2);
+    expect(d.input.stated_bearing_at).toBe("the end, hung from RB1");
     // The hand numbers are in roof-member-design.test.ts: the framing gives the same geometry as that worked example.
     expect(d.status).toBe("passes");
     expect(d.values.sloped_span_ft).toBeCloseTo(13.2297, 3);
@@ -349,7 +351,7 @@ describe("roof member design (struct.wood_roof_member) from the framing", () => 
 
   it("refuses with no Code of Record or under NDS 2024, and for members it does not design", async () => {
     const m = await gable();
-    const design = async (mm: ModelState, member: string) => (await run(mm, (ctx) => { ctx.report("d", structural.designRoofMember(ctx, { framing: "RFF", member, ...ROOF_LOADS })); })).output.report?.find((x) => x.label === "d")?.value as { status: string; missing: string[] };
+    const design = async (mm: ModelState, member: string) => (await run(mm, (ctx) => { ctx.report("d", structural.designRoofMember(ctx, { framing: "RFF", member, ...ROOF_LOADS, ...(member.startsWith("R5") ? { bearing_seat_in: 2 } : {}) })); })).output.report?.find((x) => x.label === "d")?.value as { status: string; missing: string[] };
     expect((await design(m, "R5-f0")).status).toBe("incomplete");
     const d24 = await design(recordNds(m, "2024"), "R5-f0");
     expect(d24.status).toBe("incomplete");
@@ -360,10 +362,25 @@ describe("roof member design (struct.wood_roof_member) from the framing", () => 
     expect(await failure(m, (ctx) => { structural.designRoofMember(ctx, { framing: "RFF", member: "R5-f0", ...ROOF_LOADS, horizontal_span_ft: 10 }); })).toMatch(/leave out horizontal_span_ft/);
   });
 
+  it("does not pass a rafter whose hanger seat is not stated, and designs a ridge beam on its posts whole from any ply", async () => {
+    const m = recordNds(await gable(), "2018");
+    const design = async (member: string, extra = {}) => (await run(m, (ctx) => { ctx.report("d", structural.designRoofMember(ctx, { framing: "RFF", member, ...ROOF_LOADS, ...extra })); })).output.report?.find((x) => x.label === "d")?.value as { status: string; missing: string[]; input: Record<string, unknown>; maxUtilisation: number };
+    const open = await design("R5-f0");
+    expect([open.status, open.missing]).toEqual(["incomplete", ["bearing_seat_in: state the seat length at the end, hung from RB1. The framing gives none there."]]);
+    expect((await design("R5-f0", { bearing_seat_in: 1.5 })).input.bearing_seat_in).toBe(1.5);
+    const [p1, p3] = [await design("RB1-1p1"), await design("RB1-1p3")];
+    expect(p1.status).not.toBe("incomplete");
+    expect(p1.input).toMatchObject({ plies: 3 });
+    expect(p1.input).not.toHaveProperty("stated_bearing_at");
+    expect({ ...p3.input, member_key: "" }).toEqual({ ...p1.input, member_key: "" });
+    expect(p3.maxUtilisation).toBe(p1.maxUtilisation);
+    expect(await failure(m, (ctx) => { structural.designRoofMember(ctx, { framing: "RFF", member: "RB1-1p1", ...ROOF_LOADS, bearing_seat_in: 9 }); })).toMatch(/leave out bearing_seat_in/);
+  });
+
   it("saves a design record that goes stale when the rafter changes", async () => {
     const m = recordNds(await gable(), "2018");
     const saved = (await run(m, (ctx) => {
-      const d = structural.designRoofMember(ctx, { framing: "RFF", member: "R5-f0", ...ROOF_LOADS });
+      const d = structural.designRoofMember(ctx, { framing: "RFF", member: "R5-f0", ...ROOF_LOADS, bearing_seat_in: 2 });
       ctx.report("id", structural.saveWoodDesign(ctx, d, { revision: "A" }));
     })).model;
     const list = async (mm: ModelState) => (await run(mm, (ctx) => { ctx.report("l", structural.woodDesigns(ctx, "RFF")); })).output.report?.find((x) => x.label === "l")?.value as { member: string; memberKey?: string; stale: boolean; status: string }[];

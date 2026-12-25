@@ -180,7 +180,7 @@ describe("Showcase S-612: lateral load path", () => {
       if ("refused" in s) throw new Error(s.refused);
       const titles = (s.sections ?? []).map((x) => x.title).join(" | ");
       for (const t of ["Basis", "Stated story forces", "Shear wall schedule", "Hold-downs and chord paths", "Collectors", "Foundation reactions", "Equilibrium", "Capacity checks", "Review"]) expect(titles).toContain(t);
-      expect(s.citations.map((c) => c.section)).toContain("Needs licensed review");
+      expect(s.citations.map((c) => c.section)).toContain("Not for construction");
     });
   });
 

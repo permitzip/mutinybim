@@ -20,8 +20,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  * opening framing are worked out from the roof's planes on every read; a shed roof's holes are its
  * openings. With trusses, the listed truss parts are checked for fit and nothing is framed. Nothing is
  * sized here. designRoofMember checks one sawn member with struct.wood_roof_member under the project's
- * NDS Code of Record (2018 only), from loads and design values the engineer states; it needs licensed
- * review.
+ * NDS Code of Record (2018 only), from loads and design values the engineer states.
  */
 
 export interface FrameRoofSpec {
@@ -274,25 +273,28 @@ export const roofFraming = {
    * Check one sawn roof member (rafter, tail rafter, trimmer, header or ridge beam piece) with struct.wood_roof_member.
    * The horizontal span, slope, plies, size and seat come from the framing; give load_basis (horizontal or
    * along_slope), dead_plf and live_plf with load_source, the design values with design_value_source, size_factor,
-   * repetitive_member, compression_edge and the deflection limits. A member hung at both ends takes the engineer's
-   * bearing_seat_in. Refused for hips, jacks, rafters on a ridge board and trusses. Changes nothing in the model.
-   * Needs licensed review.
+   * repetitive_member, compression_edge and the deflection limits. A built-up
+   * member (a ridge beam, header or doubled trimmer) is designed whole from any of its plies, so its loads are the
+   * whole member's. Where an end hangs (a rafter on a ridge beam), state bearing_seat_in, the hanger's seat: the shorter
+   * of it and the framing's own seat governs. Refused for hips, jacks, rafters on a ridge board and trusses. Changes nothing in the model.
+   *
    */
   designRoofMember(ctx: ScriptContext, spec: RoofMemberDesignSpec): RoofMemberDesignInfo {
     const call = "structural.designRoofMember";
     if (typeof spec.member !== "string") return fail(call, "name the member to design (its key from structural.roofFraming).");
     const framing = roofFramingElement(ctx, call, spec.framing);
     const elements = elementsOf(ctx);
-    const g = roofMemberGeometryOf(elements, framing, spec.member);
-    if (isRefused(g)) return fail(call, g.refused);
     const { framing: _f, member: _m, ...mine } = spec;
-    const given = ROOF_GEOMETRY_KEYS.filter((k) => mine[k] !== undefined && (k !== "bearing_seat_in" || "bearing_seat_in" in g.geometry));
+    const g = roofMemberGeometryOf(elements, framing, spec.member, mine.bearing_seat_in);
+    if (isRefused(g)) return fail(call, g.refused);
+    const given = ROOF_GEOMETRY_KEYS.filter((k) => mine[k] !== undefined && (k !== "bearing_seat_in" || !("stated_bearing_at" in g.geometry)));
     if (given.length) fail(call, `leave out ${given.join(", ")}: the framing gives ${given.length > 1 ? "them" : "it"}.`);
     if (mine.nds !== undefined) fail(call, "leave out nds: the project's confirmed NDS Code of Record gives the edition and its source.");
     const code = ndsCodeOfRecord(elements);
     const input: Record<string, unknown> = { ...mine, ...g.geometry, ...(code.ok ? { nds: { ...ndsBasisOf(code.record) } } : {}) };
     const empty = { framing: framing.id, memberKey: spec.member, roof: true as const, governing: null, maxUtilisation: null, values: {}, input };
-    if (!code.ok) return { ...empty, status: "incomplete", missing: [`nds: ${code.reason}`] };
+    if (!code.ok) return { ...empty, status: "incomplete", missing: [`nds: ${code.reason}`, ...(g.bearingNeeded ? [g.bearingNeeded] : [])] };
+    if (g.bearingNeeded) return { ...empty, status: "incomplete", missing: [g.bearingNeeded] };
     const d = designRoofMember(input);
     if (!d.ok) return { ...empty, status: "incomplete", missing: d.missing };
     const values: Record<string, string | number | boolean | null> = {};

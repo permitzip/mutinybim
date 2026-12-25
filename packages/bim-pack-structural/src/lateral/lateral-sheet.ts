@@ -113,7 +113,7 @@ export function lateralSheetSpec(model: ModelState, request: CalcSheetBuildReque
     checks: [],
     citations: [
       { section: "Stated forces and capacities", note: "Story forces, eccentricities, allowable unit shears, aspect limits, hold-down and anchorage allowables and factors are the engineer's, each with its source. None is computed or looked up; no load combination is formed." },
-      { section: "Needs licensed review", note: "A layout of lateral demands, not a design. A licensed structural engineer checks every force, capacity, connection and detail before this is relied on; not for construction." },
+      { section: "Not for construction", note: "A layout of lateral demands, not a design. Check every force, capacity, connection and detail before relying on it." },
     ],
     sections: shownSections([
       { title: "Method", headers: ["Step", "How"], rows: [

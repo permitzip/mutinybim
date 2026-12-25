@@ -56,6 +56,8 @@ export interface FloorSupportInput {
   readonly footprint: readonly Vec2[];
   /** False when its top is not at the underside of the joists: then it supports nothing, and `why` says so. */
   readonly bears: boolean;
+  /** A flush beam: its top is at the joists' top, so they hang off its side in hangers and sit on nothing. */
+  readonly hangs?: boolean;
   readonly why?: string;
 }
 
@@ -104,6 +106,12 @@ export interface FloorFramingInput {
   readonly overrides: Readonly<Record<string, FloorJoistOverride>>;
 }
 
+/**
+ * How one end of a member is carried: on a support for a known length, on a support the framing gives no length for (a
+ * girder on a wall or a beam), hung off a header or trimmer in a hanger, or by nothing.
+ */
+export type FloorMemberEnd = "seat" | "unstated" | "hung" | "none";
+
 export interface FloorMember {
   readonly key: string;
   readonly role: FloorRole;
@@ -124,8 +132,9 @@ export interface FloorMember {
   /** Joists, tails, trimmers and girder pieces: what each end bears on, and the bearing centres along the member, for its span. */
   readonly bearsOn?: readonly [string, string];
   readonly spanMm?: number;
-  /** The length each end sits on its support, mm; 0 where it hangs off a header (a hanger carries it). */
+  /** The length each end sits on its support, mm; 0 where the framing gives none, and `ends` says why. */
   readonly bearingMm?: readonly [number, number];
+  readonly ends?: readonly [FloorMemberEnd, FloorMemberEnd];
 }
 
 export interface FloorFramingResult {
@@ -241,7 +250,7 @@ function footprintRangeU(fp: readonly Vec2[], v: number): readonly [number, numb
   return [Math.min(...us), Math.max(...us)];
 }
 
-interface Crossing { readonly id: string; readonly s0: number; readonly s1: number }
+interface Crossing { readonly id: string; readonly s0: number; readonly s1: number; readonly hung: boolean }
 
 export function frameFloor(input: FloorFramingInput): FloorFramingResult {
   const say = (mm: number) => lengthText(mm, input.unitSystem);
@@ -326,9 +335,9 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
       if (!r) continue;
       if (r[1] < a - BEARING_REACH || r[0] > b + BEARING_REACH) continue;
       if (r[1] - r[0] > CROSSING_MAX) continue;
-      out.push({ id: s.id, s0: r[0], s1: r[1] });
+      out.push({ id: s.id, s0: r[0], s1: r[1], hung: s.hangs === true });
     }
-    for (const g of girderBoxes) if (v > g.box.v0 && v < g.box.v1) out.push({ id: g.id, s0: g.box.u0, s1: g.box.u1 });
+    for (const g of girderBoxes) if (v > g.box.v0 && v < g.box.v1) out.push({ id: g.id, s0: g.box.u0, s1: g.box.u1, hung: false });
     return out.sort((p, q) => p.s0 - q.s0);
   };
 
@@ -336,16 +345,17 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
   const missing = new Map<string, { at: number; keys: string[] }>();
   const pieces = (lineKey: string, v: number, a: number, b: number, startTag: string | null, endTag: string | null, edgeA: number, edgeB: number) => {
     const cross = crossingsAt(v, a, b);
-    const atStart = startTag !== null ? { tag: startTag, at: a, len: 0 } : (() => {
+    const seat = (c: Crossing, len: number) => (c.hung ? 0 : Math.max(0, len));
+    const atStart = startTag !== null ? { tag: startTag, at: a, len: 0, hung: true } : (() => {
       const s = cross.find((c) => c.s1 >= edgeA - TOL && c.s0 <= edgeA + BEARING_REACH && c.s0 <= a + BEARING_REACH);
-      return s ? { tag: s.id, at: Math.max(a, (Math.max(s.s0, edgeA) + s.s1) / 2), len: Math.max(0, Math.min(s.s1, b) - Math.max(s.s0, a)) } : null;
+      return s ? { tag: s.id, at: Math.max(a, (Math.max(s.s0, edgeA) + s.s1) / 2), len: seat(s, Math.min(s.s1, b) - Math.max(s.s0, a)), hung: s.hung } : null;
     })();
-    const atEnd = endTag !== null ? { tag: endTag, at: b, len: 0 } : (() => {
+    const atEnd = endTag !== null ? { tag: endTag, at: b, len: 0, hung: true } : (() => {
       const s = [...cross].reverse().find((c) => c.s0 <= edgeB + TOL && c.s1 >= edgeB - BEARING_REACH && c.s1 >= b - BEARING_REACH);
-      return s ? { tag: s.id, at: Math.min(b, (s.s0 + Math.min(s.s1, edgeB)) / 2), len: Math.max(0, Math.min(s.s1, b) - Math.max(s.s0, a)) } : null;
+      return s ? { tag: s.id, at: Math.min(b, (s.s0 + Math.min(s.s1, edgeB)) / 2), len: seat(s, Math.min(s.s1, b) - Math.max(s.s0, a)), hung: s.hung } : null;
     })();
     const interior = cross.filter((c) => (c.s0 + c.s1) / 2 > a + BEARING_REACH && (c.s0 + c.s1) / 2 < b - BEARING_REACH);
-    const cuts: { tag: string; at: number; len: number }[] = interior.map((c) => ({ tag: c.id, at: (c.s0 + c.s1) / 2, len: (c.s1 - c.s0) / 2 }));
+    const cuts: { tag: string; at: number; len: number; hung: boolean }[] = interior.map((c) => ({ tag: c.id, at: (c.s0 + c.s1) / 2, len: seat(c, (c.s1 - c.s0) / 2), hung: c.hung }));
     const note = (end: number) => {
       const k = `${Math.round(end)}`;
       const m = missing.get(k) ?? { at: end, keys: [] };
@@ -354,17 +364,18 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
     };
     if (!atStart) note(edgeA);
     if (!atEnd) note(edgeB);
-    const stops: { tag: string; at: number; bear: number; len: number }[] = [
-      { tag: atStart?.tag ?? "none", at: a, bear: atStart?.at ?? a, len: atStart?.len ?? 0 },
-      ...cuts.map((c) => ({ ...c, bear: c.at })),
-      { tag: atEnd?.tag ?? "none", at: b, bear: atEnd?.at ?? b, len: atEnd?.len ?? 0 },
+    const endOf = (on: { len: number; hung: boolean } | null): FloorMemberEnd => (!on ? "none" : on.hung ? "hung" : r1(on.len) > 0 ? "seat" : "unstated");
+    const stops: { tag: string; at: number; bear: number; len: number; end: FloorMemberEnd }[] = [
+      { tag: atStart?.tag ?? "none", at: a, bear: atStart?.at ?? a, len: atStart?.len ?? 0, end: endOf(atStart) },
+      ...cuts.map((c) => ({ ...c, bear: c.at, end: endOf(c) })),
+      { tag: atEnd?.tag ?? "none", at: b, bear: atEnd?.at ?? b, len: atEnd?.len ?? 0, end: endOf(atEnd) },
     ];
-    const out: { u0: number; u1: number; from: string; to: string; span: number; bearing: [number, number] }[] = [];
+    const out: { u0: number; u1: number; from: string; to: string; span: number; bearing: [number, number]; ends: [FloorMemberEnd, FloorMemberEnd] }[] = [];
     for (let i = 0; i + 1 < stops.length; i++) {
       const p = stops[i];
       const q = stops[i + 1];
       if (!p || !q || q.at - p.at <= EPS) continue;
-      out.push({ u0: p.at, u1: q.at, from: p.tag, to: q.tag, span: Math.abs(q.bear - p.bear), bearing: [r1(p.len), r1(q.len)] });
+      out.push({ u0: p.at, u1: q.at, from: p.tag, to: q.tag, span: Math.abs(q.bear - p.bear), bearing: [r1(p.len), r1(q.len)], ends: [p.end, q.end] });
     }
     return out;
   };
@@ -422,7 +433,7 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
         let k = `${key}:${p.from}>${p.to}`;
         while (used.has(k)) k += "'";
         used.add(k);
-        members.push({ key: k, role: role === "joist" && tail ? "tail_joist" : role, size: input.joist.label, lengthMm: r1(p.u1 - p.u0), u0: p.u0, u1: p.u1, v0, v1, z0: -d, z1: 0, bearsOn: [p.from, p.to], spanMm: r1(p.span), bearingMm: p.bearing, ...extra });
+        members.push({ key: k, role: role === "joist" && tail ? "tail_joist" : role, size: input.joist.label, lengthMm: r1(p.u1 - p.u0), u0: p.u0, u1: p.u1, v0, v1, z0: -d, z1: 0, bearsOn: [p.from, p.to], spanMm: r1(p.span), bearingMm: p.bearing, ends: p.ends, ...extra });
         if (input.joist.kind === "sawn" && p.u1 - p.u0 > SAWN_MAX_MM) findings.push(finding("long-piece", "warning", `${k} is ${say(p.u1 - p.u0)} long, past common 24 ft sawn stock: splice it over a support or use an engineered joist.`));
       }
     }
@@ -436,8 +447,10 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
       if (bandBoxes.some((b) => overlaps(b, lineBox))) { findings.push(finding("joist-on-band", "info", `Joist J${k} falls on a band joist: the band takes its place there.`)); continue; }
       if (trimmerBands.some((b) => b.v0 < box.v1 - EPS && box.v0 < b.v1 - EPS && b.o.u0 < interval.b && b.o.u1 > interval.a)) continue;
       const cutBy = valid.filter((o) => v > o.v0 && v < o.v1 && o.u0 < interval.b && o.u1 > interval.a);
-      addLine(`J${k}`, "joist", box.v0, box.v1, {}, interval, cutBy);
-      if (ov?.double) addLine(`J${k}b`, "joist", box.v1, box.v1 + t, { assembly: `2-${input.joist.label}`, ply: 2 }, interval, cutBy);
+      // Both plies of a doubled joist name the whole and their place in it, so designing either designs the pair.
+      const pair = `2-${input.joist.label}`;
+      addLine(`J${k}`, "joist", box.v0, box.v1, ov?.double ? { assembly: pair, ply: 1 } : {}, interval, cutBy);
+      if (ov?.double) addLine(`J${k}b`, "joist", box.v1, box.v1 + t, { assembly: pair, ply: 2 }, interval, cutBy);
     }
   }
   // Trimmers run the full stretch either side of each opening, ply by ply.
@@ -456,7 +469,7 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
     for (const [end, ua] of [["a", o.u0 - o.headerPlies * t], ["b", o.u1]] as const) {
       for (let p = 0; p < o.headerPlies; p++) {
         const u0 = end === "a" ? o.u0 - (p + 1) * t : ua + p * t;
-        members.push({ key: `${o.id}-header-${end}${p + 1}`, role: "header", size: input.joist.label, assembly: `${o.headerPlies}-${input.joist.label}`, ply: p + 1, openingId: o.id, lengthMm: r1(o.v1 - o.v0), u0, u1: u0 + t, v0: o.v0, v1: o.v1, z0: -d, z1: 0, bearsOn: [`${o.id}-trimmer-a`, `${o.id}-trimmer-b`], spanMm: r1(o.v1 - o.v0 + o.trimmerPlies * t), bearingMm: [0, 0] });
+        members.push({ key: `${o.id}-header-${end}${p + 1}`, role: "header", size: input.joist.label, assembly: `${o.headerPlies}-${input.joist.label}`, ply: p + 1, openingId: o.id, lengthMm: r1(o.v1 - o.v0), u0, u1: u0 + t, v0: o.v0, v1: o.v1, z0: -d, z1: 0, bearsOn: [`${o.id}-trimmer-a`, `${o.id}-trimmer-b`], spanMm: r1(o.v1 - o.v0 + o.trimmerPlies * t), bearingMm: [0, 0], ends: ["hung", "hung"] });
       }
     }
   }
@@ -481,6 +494,7 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
     const cuts = inside.filter((p) => p > 150 && p < len - 150).map((p) => box.v0 + p);
     const postD = g.post?.depthMm ?? 0;
     const stops = [box.v0, ...cuts, box.v1];
+    const carried = (on: string | null): FloorMemberEnd => (on === null ? "none" : on === "post" && postD > 0 ? "seat" : "unstated");
     for (let ply = 0; ply < g.stock.plies; ply++) {
       const u0 = box.u0 + ply * g.stock.widthMm;
       for (let i = 0; i + 1 < stops.length; i++) {
@@ -492,6 +506,7 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
           bearsOn: [i === 0 ? (startOn ?? "none") : "post", i + 1 === stops.length - 1 ? (endOn ?? "none") : "post"], spanMm: r1(b - a),
           // On a post its depth, halved where the girder is cut over it; on a wall or beam not stated here (0).
           bearingMm: [i === 0 ? (startOn === "post" ? r1(postD) : 0) : r1(postD / 2), i + 1 === stops.length - 1 ? (endOn === "post" ? r1(postD) : 0) : r1(postD / 2)],
+          ends: [carried(i === 0 ? startOn : "post"), carried(i + 1 === stops.length - 1 ? endOn : "post")],
         });
       }
     }

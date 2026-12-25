@@ -5,6 +5,7 @@ import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from 
 import { printableCalcText } from "../calc-words";
 import { forceSum, TRANSFER_CASES, type CaseForces, type Target } from "./transfer-engine";
 import { FLOOR_ZONE_MM, gravityTransferOf, type GravityTransferRead } from "./transfer-from-model";
+import { TRANSFER_SUPPORT_KINDS } from "./transfer-checks";
 import { isGravityTransfer } from "./transfer-settings";
 
 /**
@@ -96,7 +97,7 @@ export function gravityTransferSheetSpec(model: ModelState, request: CalcSheetBu
     checks: [],
     citations: [
       { section: "Load path only", note: "Service loads by case as the engineer stated them; no load combination, live load reduction, self-weight or capacity. Bearings are geometric unless an engineer's current review verifies them." },
-      { section: "Needs licensed review", note: "A layout of reactions, not a design. A licensed structural engineer checks every load, support and connection before this is relied on; not for construction." },
+      { section: "Not for construction", note: "A layout of reactions, not a design. Check every load, support and connection before relying on it." },
     ],
     sections: [
       { title: "Method", headers: ["Step", "How"], rows: [
@@ -129,9 +130,9 @@ export const GRAVITY_TRANSFER_BLOCK_DEPENDENCY: BlockDependencyDef = {
     for (const dep of gravityTransferOf(elements, el)?.dependsOn ?? []) if (elements[dep]) out.add(elements[dep].id);
     return true;
   },
-  // A wall, beam, post or footing put under a load that reached nothing, or nearer than what carries it now: the path finds them by place.
+  // A wall, beam, column, post or footing put under a load that reached nothing, or nearer than what carries it now: the path finds them by place.
   couldRead(elements, id, candidate) {
     const el = elements[id];
-    return !!el && isGravityTransfer(el) && (candidate.kind === "wall" || candidate.kind === "beam" || candidate.kind === "component");
+    return !!el && isGravityTransfer(el) && TRANSFER_SUPPORT_KINDS.includes(candidate.kind);
   },
 };

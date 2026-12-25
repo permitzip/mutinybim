@@ -115,13 +115,23 @@ function runClash(ctx: RuleContext, el: BimElement): void {
   }
 }
 
+/**
+ * A script that reads part of the model must hold everything a lateral system reads. Any other component (a door, a
+ * footing) is passed over by the check, so it asks for nothing.
+ */
+const lateralReadIssue: RuleDef["partialReadIssue"] = (_model, subject, scope) => {
+  if (!isLateralSystem(subject)) return null;
+  const missing = LATERAL_READS.filter((k) => !scope.holdsAll(k));
+  return missing.length ? `To run ${LATERAL_CLASH_RULE_ID} on a lateral system, include ${missing.join(", ")} in reads.kinds or set reads.all to true.` : null;
+};
+
 export const lateralClashRule = (pack: string): RuleDef => ({
   id: LATERAL_CLASH_RULE_ID, version: 1, pack,
   coordinationGroup: "structure", pairsOnly: true,
   pairObstacles: { kinds: ["part", "component", "riser_segment"], paddingMm: 0 },
   severity: "error",
   title: "A duct, pipe or equipment through a shear wall's chord and hold-down",
-  scope: "element", kinds: ["component"], reads: LATERAL_READS, dependencyIds,
+  scope: "element", kinds: ["component"], reads: LATERAL_READS, dependencyIds, partialReadIssue: lateralReadIssue,
   limits: "Each segment end that takes tension, as a double 2x end post from the segment's base to its top. Services only. Nothing is moved.",
   run: runClash,
 });

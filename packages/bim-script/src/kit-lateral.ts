@@ -25,8 +25,8 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  * through the storeys and the base shears and uplifts at the footings.
  * Discontinuities and missing supports are findings, never fixed. Capacities
  * are compared only where stated, and only under a confirmed ASCE 7 Code of
- * Record. No force, coefficient or capacity is computed or looked up: it
- * needs licensed review.
+ * Record. No force, coefficient or capacity is computed or looked up:
+ * compare every result with the project's own calculations.
  */
 
 export interface LateralSystemSpec {
@@ -158,7 +158,7 @@ export const lateralSystem = {
   /**
    * Record an engineer's review of the system as the model is now: who, when, against what, and the connections they
    * verified (segment ends "A-W1-1:start", footing ids, or ["*"]). A change to the geometry, the forces or the
-   * capacities makes it stale. A licensed engineer's act: a script only records it.
+   * capacities makes it stale. The engineer's own act: a script only records it.
    */
   reviewLateralSystem(ctx: ScriptContext, id: string, review: { readonly by: string; readonly date: string; readonly source: string; readonly verified: readonly string[] }): void {
     const call = "structural.reviewLateralSystem";

@@ -24,7 +24,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  * framing the path needs proposed, never added. Bearing is geometric until an
  * engineer's current review verifies it; a change to the geometry, loads or
  * supports makes the review stale. Nothing is sized, no load combination is
- * formed, and no capacity is checked: it needs licensed review.
+ * formed, and no capacity is checked.
  */
 
 export interface StatedLoad {
@@ -181,7 +181,7 @@ export const gravityTransfer = {
   /**
    * Record an engineer's review of the path as the model is now: who, when, and what they reviewed it against. The
    * bearings they verified (element ids of supports on the path, or ["*"] for all) read as verified until the
-   * geometry, loads or supports change; then the review is stale. A licensed engineer's act: a script only records it.
+   * geometry, loads or supports change; then the review is stale. The engineer's own act: a script only records it.
    */
   reviewGravityTransfer(ctx: ScriptContext, id: string, review: { readonly by: string; readonly date: string; readonly source: string; readonly verified: readonly string[] }): void {
     const call = "structural.reviewGravityTransfer";

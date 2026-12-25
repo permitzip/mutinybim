@@ -11,7 +11,7 @@ import { LATERAL_SHEET_ID, LATERAL_SYSTEM_CATEGORY, LATERAL_SYSTEM_CLASS, latera
  * lines, their walls and types, the story forces and the allowables, each with its source; segments, line forces,
  * collectors, chords, overturning, hold-downs and footing reactions are worked out from the model on every read.
  * Real findings: three upper chords land mid-wall below (a post and a tie each), the narrow pier is not counted.
- * Synthetic forces and capacities under the Showcase's ASCE 7 Code of Record; needs licensed review. Far from the
+ * Synthetic forces and capacities under the Showcase's ASCE 7 Code of Record. Far from the
  * campus, beside S-611.
  */
 

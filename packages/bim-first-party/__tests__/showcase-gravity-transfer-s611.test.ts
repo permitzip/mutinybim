@@ -57,7 +57,7 @@ describe("Showcase S-611: gravity load path", () => {
       if ("refused" in s) throw new Error(s.refused);
       const titles = (s.sections ?? []).map((x) => x.title).join(" | ");
       for (const t of ["Stated loads", "Foundation reactions", "Equilibrium", "Review"]) expect(titles).toContain(t);
-      expect(s.citations.map((c) => c.section)).toContain("Needs licensed review");
+      expect(s.citations.map((c) => c.section)).toContain("Not for construction");
     });
   });
 
