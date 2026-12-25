@@ -587,7 +587,9 @@ export interface SiteStatisticsResult {
   readonly limits: readonly ZoningLimit[];
   /** False when a built-in value stands in for a limit nobody set. A pass then says nothing about the site's zoning. */
   readonly allLimitsSet: boolean;
-  /** Every check passes against `limits`. Read it with `allLimitsSet`. */
+  /** False with no parcel, or one with no area. FAR, impervious coverage and open space are then 0 because nothing was measured. */
+  readonly parcelMeasured: boolean;
+  /** The parcel has an area, and every check passes against `limits`. Read it with `allLimitsSet`. */
   readonly overallPass: boolean;
 }
 
@@ -816,7 +818,8 @@ export function evaluateSiteStatistics(
   };
 
   const passSetbacks = encroachments.length === 0;
-  const overallPass = passFar && passImpervious && passOpenSpace && passParking && passAda && passLoading && passSetbacks && passEasements;
+  const parcelMeasured = parcelAreaSqFt > 0;
+  const overallPass = parcelMeasured && passFar && passImpervious && passOpenSpace && passParking && passAda && passLoading && passSetbacks && passEasements;
 
   return {
     parcelId: parcel?.id ?? null,
@@ -889,6 +892,7 @@ export function evaluateSiteStatistics(
     iteTrips,
     limits,
     allLimitsSet: limits.every((l) => l.source !== "built_in"),
+    parcelMeasured,
     overallPass,
   };
 }
@@ -933,8 +937,9 @@ export const SITE_STATISTICS_CALC = defineCalc({
     });
 
     const issues: CalcIssue[] = [];
-    if (!r.parcelId) {
-      issues.push({ severity: "warning", message: "No civil.parcel zone found in model; percentages and FAR default to 0.", cite: [CITE_ZONING] });
+    if (!r.parcelMeasured) {
+      const why = r.parcelId ? `Parcel "${r.parcelName}" has no area` : "No civil.parcel zone found in model";
+      issues.push({ severity: "warning", message: `${why}, so FAR, impervious coverage and open space can't be measured. They read 0 and aren't checked, and the site can't pass.`, cite: [CITE_ZONING] });
     }
     const unset = r.limits.filter((l) => l.source === "built_in");
     if (unset.length > 0) {
@@ -944,17 +949,19 @@ export const SITE_STATISTICS_CALC = defineCalc({
         cite: [CITE_ZONING],
       });
     }
-    if (!r.passFar) {
-      issues.push({ severity: "error", message: `Provided FAR ${r.providedFar.toFixed(3)} exceeds maximum ${r.maxFar}.`, cite: [CITE_ZONING] });
+    // A failure against a built-in value isn't a failure against the site's zoning: say which it is.
+    const standIn = (key: ZoningLimitKey) => (unset.some((l) => l.key === key) ? " That limit is a built-in value, not one set for this site." : "");
+    if (r.parcelMeasured && !r.passFar) {
+      issues.push({ severity: "error", message: `Provided FAR ${r.providedFar.toFixed(3)} exceeds maximum ${r.maxFar}.${standIn("maxFar")}`, cite: [CITE_ZONING] });
     }
-    if (!r.imperviousBreakdown.passImpervious) {
-      issues.push({ severity: "error", message: `Impervious coverage ${r.imperviousBreakdown.imperviousPct}% exceeds maximum ${r.imperviousBreakdown.maxImperviousPct}%.`, cite: [CITE_ZONING] });
+    if (r.parcelMeasured && !r.imperviousBreakdown.passImpervious) {
+      issues.push({ severity: "error", message: `Impervious coverage ${r.imperviousBreakdown.imperviousPct}% exceeds maximum ${r.imperviousBreakdown.maxImperviousPct}%.${standIn("maxImperviousPct")}`, cite: [CITE_ZONING] });
     }
-    if (!r.openSpace.passOpenSpace) {
-      issues.push({ severity: "error", message: `Open space ${r.openSpace.openSpacePct}% is below minimum ${r.openSpace.minOpenSpacePct}%.`, cite: [CITE_ZONING] });
+    if (r.parcelMeasured && !r.openSpace.passOpenSpace) {
+      issues.push({ severity: "error", message: `Open space ${r.openSpace.openSpacePct}% is below minimum ${r.openSpace.minOpenSpacePct}%.${standIn("minOpenSpacePct")}`, cite: [CITE_ZONING] });
     }
     if (!r.parking.passParking) {
-      issues.push({ severity: "error", message: `Provided parking (${r.parking.providedTotal}) is less than required (${r.parking.requiredTotal}).`, cite: [CITE_ZONING] });
+      issues.push({ severity: "error", message: `Provided parking (${r.parking.providedTotal}) is less than required (${r.parking.requiredTotal}).${standIn("parkingRatioPer1000Sf")}`, cite: [CITE_ZONING] });
     }
     if (!r.parking.passAda) {
       issues.push({

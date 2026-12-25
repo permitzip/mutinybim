@@ -40,7 +40,7 @@ function calc(model: ModelState, inputs: Readonly<Record<string, unknown>> = {})
   const done = runPackCalc(SET, { calc: "civil.site_statistics", inputs, model });
   if (!done.ok) throw new Error("the calculation did not run");
   const { values, issues } = done.run;
-  return { status: values.find((v) => v.key === "status")?.value, unset: issues.filter((i) => i.message.startsWith("Zoning limits not set")) };
+  return { status: values.find((v) => v.key === "status")?.value, unset: issues.filter((i) => i.message.startsWith("Zoning limits not set")), other: issues.filter((i) => i.severity !== "info" && !i.message.startsWith("Zoning limits not set")).map((i) => i.message) };
 }
 const formRows = (model: ModelState) => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE });
 
@@ -79,7 +79,7 @@ it("warns only about the limits the parcel leaves out", () => {
 it("passes without a warning once every limit is set, a zero included", () => {
   const model = site(ALL);
   expect(evaluateSiteStatistics(model).allLimitsSet).toBe(true);
-  expect(calc(model)).toEqual({ status: "PASS", unset: [] });
+  expect(calc(model)).toEqual({ status: "PASS", unset: [], other: [] });
 });
 
 it("counts a set value equal to the built-in one as set", () => {
@@ -93,7 +93,39 @@ it("takes an option over the parcel, and the parcel over the built-in value", ()
     ["maxFar", 0.1, "option"], ["maxImperviousPct", 70, "parcel"], ["minOpenSpacePct", 25, "parcel"], ["parkingRatioPer1000Sf", 2, "parcel"], ["requiredLoadingSpaces", 2, "option"],
   ]);
   const all = { maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 3, requiredLoadingSpaces: 0 };
-  expect(calc(site({}), all)).toEqual({ status: "PASS", unset: [] });
+  expect(calc(site({}), all)).toEqual({ status: "PASS", unset: [], other: [] });
+});
+
+it("never passes a site whose parcel has no area, whatever limits are given", () => {
+  // Limits a site measured as all zeros meets.
+  const met = { maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 0, parkingRatioPer1000Sf: 3, requiredLoadingSpaces: 0 };
+  const flat = (): ModelState => {
+    const model = site(ALL);
+    const lot = model.elements.lot;
+    if (lot?.kind !== "zone" || lot.bounds?.kind !== "outline") throw new Error("no lot");
+    return { ...model, elements: { ...model.elements, lot: { ...lot, bounds: { ...lot.bounds, outline: [pt(0, 0), pt(200, 0), pt(100, 0)] } } } };
+  };
+  for (const [model, why] of [[site(null), "No civil.parcel zone"], [flat(), "\"Lot\" has no area"]] as const) {
+    const stats = evaluateSiteStatistics(model, met);
+    expect(stats).toMatchObject({ parcelMeasured: false, allLimitsSet: true, overallPass: false });
+    const run = calc(model, met);
+    expect(run.status).toBe("CHECK");
+    expect(run.other).toEqual([expect.stringContaining(why)]);
+    // The sheet's schedule: no result for a share of a parcel it can't measure.
+    const printed = JSON.stringify(formRows(model));
+    expect(printed.match(/NO PARCEL AREA/g)).toHaveLength(3);
+  }
+  expect(JSON.stringify(formRows(site(ALL)))).not.toContain("NO PARCEL AREA");
+});
+
+it("says whether a failure is against a limit set for the site or a built-in one", () => {
+  const tight = { [SITE_LAYOUT_PARAM.maxFar]: 0.01 };
+  const { other } = calc(site(tight), { parkingRatioPer1000Sf: 100 });
+  expect(other).toEqual([expect.stringMatching(/^Provided FAR .* exceeds maximum 0\.01\.$/), expect.stringMatching(/^Provided parking .* required \(480\)\.$/), expect.stringContaining("ADA")]);
+  // The same site with nothing set, and no stalls: 15 are asked for by the built-in ratio.
+  const bare = site({});
+  const { park: _gone, ...elements } = bare.elements;
+  expect(calc({ ...bare, elements }).other).toContain("Provided parking (0) is less than required (15). That limit is a built-in value, not one set for this site.");
 });
 
 it("prints no PASS or FAIL against a limit nobody set, on the sheet form", () => {

@@ -74,6 +74,8 @@ export function evaluateCivilSiteStatisticsForm(
   const isSet = (key: ZoningLimitKey) => s.limits.some((l) => l.key === key && l.source !== "built_in");
   const limit = (key: ZoningLimitKey, text: string) => (isSet(key) ? text : `${text} (built-in)`);
   const against = (key: ZoningLimitKey, pass: boolean) => (!isSet(key) ? "LIMIT NOT SET" : pass ? "PASS" : "FAIL");
+  // These three are shares of the parcel, so without its area there is nothing to compare.
+  const ofParcel = (key: ZoningLimitKey, pass: boolean) => (s.parcelMeasured ? against(key, pass) : "NO PARCEL AREA");
   const entries: ReadonlyArray<{
     readonly parameter: string;
     readonly provided: string;
@@ -99,21 +101,21 @@ export function evaluateCivilSiteStatisticsForm(
       parameter: "Floor Area Ratio (FAR)",
       provided: s.providedFar.toFixed(2),
       required: s.maxFar !== null ? limit("maxFar", `<= ${s.maxFar.toFixed(2)}`) : "No limit",
-      status: against("maxFar", s.passFar),
+      status: ofParcel("maxFar", s.passFar),
       ids: parcelIds,
     },
     {
       parameter: "Total Impervious Coverage",
       provided: `${area(s.imperviousBreakdown.totalImperviousSqFt)} (${s.imperviousBreakdown.imperviousPct.toFixed(1)}%)`,
       required: s.imperviousBreakdown.maxImperviousPct !== null ? limit("maxImperviousPct", `<= ${s.imperviousBreakdown.maxImperviousPct.toFixed(1)}%`) : "No limit",
-      status: against("maxImperviousPct", s.imperviousBreakdown.passImpervious),
+      status: ofParcel("maxImperviousPct", s.imperviousBreakdown.passImpervious),
       ids: parcelIds,
     },
     {
       parameter: "Qualifying Open Space",
       provided: `${area(s.openSpace.qualifyingOpenSpaceSqFt)} (${s.openSpace.openSpacePct.toFixed(1)}%)`,
       required: s.openSpace.minOpenSpacePct !== null ? limit("minOpenSpacePct", `>= ${s.openSpace.minOpenSpacePct.toFixed(1)}%`) : "No limit",
-      status: against("minOpenSpacePct", s.openSpace.passOpenSpace),
+      status: ofParcel("minOpenSpacePct", s.openSpace.passOpenSpace),
       ids: parcelIds,
     },
     {
