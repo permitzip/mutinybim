@@ -37,12 +37,12 @@ export interface RoofEdge {
   /** Null when the edge fits none of the kinds: see `reason`. */
   readonly kind: RoofEdgeKind | null;
   readonly reason?: RoofEdgeUnclassifiedReason;
-  /** Length along the slope, less openings, mm. */
-  readonly lengthMm: number;
+  /** Length along the slope, less openings, mm. Null at a step: its two faces can slope differently along it, so it has no one length up the slope. */
+  readonly lengthMm: number | null;
   /** The same edge in plan, less openings, mm. */
   readonly planLengthMm: number;
-  /** Slope length the roof's openings take out, mm. */
-  readonly openingsMm: number;
+  /** Slope length the roof's openings take out, mm. Null at a step. */
+  readonly openingsMm: number | null;
   /** The edge's ends in plan, before openings. */
   readonly start: Vec2;
   readonly end: Vec2;
@@ -63,8 +63,10 @@ export interface RoofEdgeSet {
   readonly edges: readonly RoofEdge[];
   /** Total slope length by kind, less openings, mm. Kinds the roof has none of are 0. */
   readonly totalsMm: Readonly<Record<RoofEdgeKind, number>>;
-  /** Slope length of the edges with no kind, mm. */
+  /** Slope length of the edges with no kind, less openings, mm. Steps aren't in it. */
   readonly unclassifiedMm: number;
+  /** Plan length of the steps, less openings, mm. */
+  readonly stepPlanMm: number;
   /** Other roofs over the same part of the plan, at any height. Where they meet this one, lines between them are not measured. */
   readonly roofsNearby: readonly string[];
 }
@@ -169,8 +171,10 @@ function edgesOf(facets: readonly RoofFacet[], holes: readonly (readonly Vec2[])
   const add = (e: FaceEdge, [from, to]: readonly [number, number], label: Label): void => {
     const [start, end] = [pointAt(e, from), pointAt(e, to)];
     const planLengthMm = outsideRings(start, end, holes).reduce((sum, [p, q]) => sum + Math.hypot(q.x - p.x, q.y - p.y), 0);
-    const perPlanMm = Math.hypot(1, dot(e.facet.rise, e.u));
-    out.push({ ...label, lengthMm: planLengthMm * perPlanMm, planLengthMm, openingsMm: Math.max(0, to - from - planLengthMm) * perPlanMm, start, end });
+    // Two faces that meet slope alike along their line. At a step they need not, and neither one's slope is the edge's.
+    const perPlan = label.reason === "step" ? null : Math.hypot(1, dot(e.facet.rise, e.u));
+    const alongSlope = (planMm: number): number | null => (perPlan === null ? null : planMm * perPlan);
+    out.push({ ...label, lengthMm: alongSlope(planLengthMm), planLengthMm, openingsMm: alongSlope(Math.max(0, to - from - planLengthMm)), start, end });
   };
   all.forEach((e, i) => {
     const shared: (readonly [number, number])[] = [];
@@ -224,13 +228,15 @@ export function roofEdgeTakeoff(elements: Elements, roofIds?: readonly string[])
     const edges = edgesOf(faces, planHostHoles(elements, el));
     const totalsMm: Record<RoofEdgeKind, number> = { ridge: 0, hip: 0, valley: 0, eave: 0, rake: 0, high_edge: 0, flat_edge: 0 };
     let unclassifiedMm = 0;
+    let stepPlanMm = 0;
     for (const edge of edges) {
-      if (edge.kind) totalsMm[edge.kind] += edge.lengthMm;
+      if (edge.lengthMm === null) stepPlanMm += edge.planLengthMm;
+      else if (edge.kind) totalsMm[edge.kind] += edge.lengthMm;
       else unclassifiedMm += edge.lengthMm;
     }
     const [x0, y0, x1, y1] = boxOf(roof.outline);
     const roofsNearby = everyRoof.filter(({ id, box }) => id !== roofId && box[0] <= x1 && box[2] >= x0 && box[1] <= y1 && box[3] >= y0).map((r) => r.id).sort();
-    roofs.push({ roofId, edges, totalsMm, unclassifiedMm, roofsNearby });
+    roofs.push({ roofId, edges, totalsMm, unclassifiedMm, stepPlanMm, roofsNearby });
   }
   return { roofs, notMeasured };
 }

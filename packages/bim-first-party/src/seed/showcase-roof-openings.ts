@@ -173,7 +173,7 @@ export function showcaseRoofEdgesNote(model: ModelState): Command {
   const [roof] = roofEdgeTakeoff(model.elements, [ROOF_OPENINGS_IDS.roof]).roofs;
   if (!roof) throw new Error("A-1109 needs its roof's edges");
   const text = (mm: number): string => lengthText(mm, unitSystemOf(model));
-  const cut = roof.edges.reduce((sum, e) => sum + (e.kind === "ridge" ? e.openingsMm : 0), 0);
+  const cut = roof.edges.reduce((sum, e) => sum + (e.kind === "ridge" ? (e.openingsMm ?? 0) : 0), 0);
   return {
     type: "create_text_note", itemId: "note-a1109-roof-edges", ownerId: ROOF_OPENINGS_SHEET, at: { x: 19, y: 251 }, width: 325, textSize: 2.5,
     paragraphs: [

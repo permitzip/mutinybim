@@ -78,6 +78,23 @@ describe("roof edges", () => {
     expect(count(pair(zone(0, 5000, 0, 0), zone(5000, 10_000, 0, 0)))).toEqual({ flat_edge: 6 });
   });
 
+  it("gives a step the same length whichever face comes first, in plan only", () => {
+    // One zone rises along their shared line, the other is flat, and they part along it: 6,708 mm up one face, 6,000 on the other.
+    const flat = { outline: rect(0, 0, 5000, 6000), directionDeg: 90, rise: 0 };
+    const sloped = { outline: rect(5000, 0, 10_000, 6000), directionDeg: 90, rise: 0.5 };
+    const holes = [rect(4500, 1000, 5500, 2000)];
+    for (const zones of [[flat, sloped], [sloped, flat]]) {
+      const set = one({ zones, holes });
+      const steps = set.edges.filter((e) => e.reason === "step");
+      expect(steps).toHaveLength(1);
+      expect(steps[0]).toMatchObject({ kind: null, lengthMm: null, openingsMm: null });
+      expect(steps[0]?.planLengthMm).toBeCloseTo(5000, 6);
+      expect(set.stepPlanMm).toBeCloseTo(5000, 6);
+      expect(set.unclassifiedMm).toBe(0);
+      expect(set.totalsMm.rake).toBeCloseTo(Math.hypot(6000, 3000), 6);
+    }
+  });
+
   it("never invents a line between two roofs, but names the roof over the same plan", () => {
     const { roofs } = takeoff([roof("a", { form: "gable", slope: north }), roof("b", { form: "gable", slope: { directionDeg: 0, rise: 0.5 }, outline: rect(3000, -4000, 7000, 3000) }), roof("c", { outline: rect(50_000, 0, 60_000, 6000) })]);
     expect(roofs.map((r) => [r.roofId, r.roofsNearby, r.totalsMm.valley])).toEqual([["a", ["b"], 0], ["b", ["a"], 0], ["c", [], 0]]);

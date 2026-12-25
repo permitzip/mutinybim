@@ -22,7 +22,7 @@ export default defineScript({
       roofIds = [roof("gable", 0, [rect(4, 2.5, 1, 1)]), roof("hip", 20), roof("shed", 40)];
     }
     const { roofs, notMeasured } = cost.roofEdges(ctx, { roofIds });
-    for (const r of roofs) ctx.report(`Roof ${r.roofId}, mm`, { ...r.totalsMm, unclassified: r.unclassifiedMm, takenOutByOpenings: r.edges.reduce((sum, e) => sum + e.openingsMm, 0), roofsNearby: r.roofsNearby });
+    for (const r of roofs) ctx.report(`Roof ${r.roofId}, mm`, { ...r.totalsMm, unclassified: r.unclassifiedMm, stepsInPlan: r.stepPlanMm, takenOutByOpenings: r.edges.reduce((sum, e) => sum + (e.openingsMm ?? 0), 0), roofsNearby: r.roofsNearby });
     ctx.report("Not measured", notMeasured);
   },
 });

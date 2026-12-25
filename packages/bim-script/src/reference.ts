@@ -8590,13 +8590,13 @@ export interface AssemblyPattern {
   readonly allowancePct: number;
 }
 
-/** One roof edge. Null kind: see reason. Lengths are mm, along the slope unless named plan. */
+/** One roof edge. Null kind: see reason. Lengths are mm, along the slope unless named plan. At a step, lengthMm and openingsMm are null: its two faces can slope differently, so only its plan length is given. */
 export interface RoofEdge {
   readonly kind: "ridge" | "hip" | "valley" | "eave" | "rake" | "high_edge" | "flat_edge" | null;
   readonly reason?: "pitch_change" | "step" | "skew_edge";
-  readonly lengthMm: number;
+  readonly lengthMm: number | null;
   readonly planLengthMm: number;
-  readonly openingsMm: number;
+  readonly openingsMm: number | null;
   readonly start: { readonly x: number; readonly y: number };
   readonly end: { readonly x: number; readonly y: number };
 }
@@ -8605,7 +8605,10 @@ export interface RoofEdgeTakeoff {
     readonly roofId: string;
     readonly edges: readonly RoofEdge[];
     readonly totalsMm: Readonly<Record<"ridge" | "hip" | "valley" | "eave" | "rake" | "high_edge" | "flat_edge", number>>;
+    /** Along the slope, without the steps. */
     readonly unclassifiedMm: number;
+    /** The steps, in plan. */
+    readonly stepPlanMm: number;
     readonly roofsNearby: readonly string[];
   }[];
   readonly notMeasured: readonly { readonly roofId: string; readonly reason: "not_found" | "not_a_roof" | "unreadable" | "faces_miss_outline" | "no_slope" }[];
