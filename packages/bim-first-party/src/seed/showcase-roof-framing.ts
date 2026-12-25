@@ -8,7 +8,7 @@ import {
 /**
  * S-610: wood roof framing worked out from a gable roof (structural.frameRoof in a script). A 30 ft x 24 ft gable at
  * 6/12 with 12 in. eaves over two 2x6 eave walls 8 ft tall, with 2x8 rafters at 16 in. bearing on the walls with a
- * 2 in. heel and hanging on a 3-2x12 ridge beam carried by three 6x6 posts. The framing set stores only the engineer's
+ * 2 in. heel and hanging on a 3-2x12 ridge beam carried by four 6x6 posts. The framing set stores only the engineer's
  * stated stock, spacing, supports, ridge and posts; the rafters, the ridge beam's pieces, the posts and the blocking
  * over the walls are derived from the roof's two planes on every read. A common rafter and a piece of the ridge beam
  * are designed with struct.wood_roof_member under the Showcase's NDS 2018 Code of Record. Plan, a section across the
@@ -145,7 +145,7 @@ export function showcaseRoofFramingSheet(model: ModelState): readonly Command[] 
     },
     {
       type: "add_field_block", itemId: "calc-s610-ridge", sheetId: ROOF_FRAMING_SHEET, at: { x: 560, y: 260 }, textSize: 1.6,
-      block: { template: "Ridge beam ply check (NDS 2018 ASD)", subjectId: ids.framing, title: "RIDGE BEAM PLY CHECK", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S610_RIDGE } } },
+      block: { template: "Ridge beam check (NDS 2018 ASD)", subjectId: ids.framing, title: "RIDGE BEAM CHECK", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S610_RIDGE } } },
     },
     {
       type: "create_text_note", itemId: "note-s610-basis", ownerId: ROOF_FRAMING_SHEET, at: { x: 30, y: 450 }, width: 290, textSize: 2.3,
