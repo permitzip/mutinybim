@@ -8590,6 +8590,26 @@ export interface AssemblyPattern {
   readonly allowancePct: number;
 }
 
+/** One roof edge. Null kind: see reason. Lengths are mm, along the slope unless named plan. */
+export interface RoofEdge {
+  readonly kind: "ridge" | "hip" | "valley" | "eave" | "rake" | "high_edge" | "flat_edge" | null;
+  readonly reason?: "pitch_change" | "step" | "skew_edge";
+  readonly lengthMm: number;
+  readonly planLengthMm: number;
+  readonly openingsMm: number;
+  readonly start: { readonly x: number; readonly y: number };
+  readonly end: { readonly x: number; readonly y: number };
+}
+export interface RoofEdgeTakeoff {
+  readonly roofs: readonly {
+    readonly roofId: string;
+    readonly edges: readonly RoofEdge[];
+    readonly totalsMm: Readonly<Record<"ridge" | "hip" | "valley" | "eave" | "rake" | "high_edge" | "flat_edge", number>>;
+    readonly unclassifiedMm: number;
+    readonly roofsNearby: readonly string[];
+  }[];
+  readonly notMeasured: readonly { readonly roofId: string; readonly reason: "not_found" | "not_a_roof" | "unreadable" | "faces_miss_outline" | "no_slope" }[];
+}
 export type AssemblyTakeoff = {
   readonly faceId: string;
   readonly pattern: AssemblyPattern;
