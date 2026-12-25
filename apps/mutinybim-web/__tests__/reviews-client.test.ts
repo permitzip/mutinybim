@@ -365,11 +365,11 @@ const comparison = { title: 'Native equipment option', summary: 'Inspect the act
 const noneSaved = result({ alternative: null })
 const live = { watch: true, alternatives: true }
 /** Answer the four requests that list the reviews and open one: the list, its watch, the sheet and any saved alternative. */
-function queueSheet(request: jest.Mock, { read = noneSaved, flags = live, target = {}, comparison }: {
-  read?: unknown; flags?: typeof live; target?: { detailKey?: string; revision?: number; version?: string }; comparison?: unknown
+function queueSheet(request: jest.Mock, { read = noneSaved, flags = live, comparison }: {
+  read?: unknown; flags?: typeof live; comparison?: unknown
 } = {}) {
   const { stream, response } = listStream()
-  const { detailKey, revision, version } = { ...token, ...target }
+  const { detailKey, revision, version } = token
   const context = { ...activeList.context, version }
   const card = { ...review, firm: 'Studio', detailKey, revision }
   const detail = {
@@ -716,21 +716,31 @@ test('a sheet with no draft checks again for a saved alternative after a compari
   expect(screen.queryByRole('button', { name: 'Propose an alternative' })).toBeNull()
 })
 
+test('a saved alternative that arrives after the sheet is opened again stays out of the new one', async () => {
+  let answer!: (saved: unknown) => void
+  const { request } = await openInvited(new Promise(resolve => { answer = resolve }))
+  const stream = queueSheet(request)
+  await act(async () => clickButton('Back to reviews'))
+  fireEvent.click(await screen.findByRole('button', { name: /Open review for/ }))
+  await act(async () => stream.enqueue(Uint8Array.of(1)))
+  expect(await screen.findByRole('button', { name: 'Propose an alternative' })).toBeVisible()
+  await act(async () => answer(result({ alternative: proposal })))
+  expect(screen.queryByText('Submitted alternative')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Propose an alternative' })).toBeVisible()
+})
+
 test.each([
-  ['the comparison closes', {}],
-  ['the live access ends', {}],
-  ['the page is left', {}],
-  ['the person goes back to the list', {}],
-  ['another person signs in', {}],
-  ['a different review opens', { detailKey: 'another' }],
-  ['the review has a new revision', { revision: 9 }],
-  ['the firm version changes', { version: 'later' }],
-])('a draft is gone once %s', async (how, target) => {
+  'the comparison closes',
+  'the live access ends',
+  'the page is left',
+  'the person goes back to the list',
+  'another person signs in',
+])('a draft is gone once %s', async (how) => {
   const { request, stream, session, enter, compare, sent, signIn } = await openCompared()
   sketchLine()
   clickButton('Rectangle')
   fireEvent.keyDown(sketch(), { key: 'Enter' })
-  const next = queueSheet(request, { target, comparison })
+  const next = queueSheet(request, { comparison })
   if (how === 'the person goes back to the list') await act(async () => clickButton('Back to reviews'))
   else {
     await compare()

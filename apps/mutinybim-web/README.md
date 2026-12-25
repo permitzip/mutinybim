@@ -492,7 +492,7 @@ provider’s own firm, invitation and publication checks in place.
 
 An unfinished sketch, summary or confirmation stays in the open page while
 the person uses **Compare in model**, and returning to it sends nothing.
-It is never stored. Closing the review or losing access discards it.
+It is never stored. Closing the review, switching browser tabs or losing access discards it.
 
 ### Quote link (off)
 
