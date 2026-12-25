@@ -8431,6 +8431,63 @@ export interface CivilGroundcoverSpec {
   readonly level?: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[];
   readonly depth?: Measure; readonly top?: Measure; readonly species?: string; readonly mark?: string; readonly id?: string;
 }
+export type CivilPlantCategory = "shade_tree" | "ornamental_tree" | "evergreen_tree" | "shrub" | "groundcover";
+
+export interface CivilPlantingLayoutSpec {
+  /** The bed: a zone whose purpose is civil.landscape_bed, or a slab such as a civil.groundcover area. Any other zone is refused. A slab's holes are left out. */
+  readonly bed: string;
+  /** What to plant, as civil.plant takes it, less its place. */
+  readonly plant: Omit<CivilPlantSpec, "at" | "level" | "onSlab" | "id">;
+  /** Centre to centre of neighbouring plants. */
+  readonly spacing: Measure;
+  /** Least distance from a plant's centre to the bed's edge, its holes and each exclusion. */
+  readonly edgeSetback: Measure;
+  readonly pattern: "square" | "triangular";
+  /** Direction of the rows, degrees counter-clockwise from +X. Default 0. */
+  readonly rowAngleDeg?: number;
+  /** Areas to keep clear, each a ring of corners. */
+  readonly exclusions?: readonly (readonly PlanPoint[])[];
+  /** More places than this refuses the layout. Default 250, at most 2000. */
+  readonly maxPlants?: number;
+  /** Names this layout within the bed, for a second plant type in the same bed. Default: the species. */
+  readonly name?: string;
+  /** Height of the plants' base above the level, for a zone. On a slab they stand on its top. */
+  readonly height?: Measure;
+  /** Plant schedule values. Names default to the plant type's own; category is required for palms. */
+  readonly schedule?: { readonly botanicalName?: string; readonly commonName?: string; readonly category?: CivilPlantCategory; readonly container?: string };
+  /** true places the plants. Absent or false: works out the layout and changes nothing. */
+  readonly create?: boolean;
+}
+
+export interface CivilPlantingPlace {
+  /** The id the plant has, or would have. The same bed, name, row and column always give the same id. */
+  readonly id: string;
+  readonly row: number;
+  readonly column: number;
+  readonly xMm: number;
+  readonly yMm: number;
+  /** open: free to plant. taken: a plant already stands here or closer than one spacing. */
+  readonly status: "open" | "taken";
+  /** The plant that takes the place. */
+  readonly takenBy?: string;
+}
+
+export interface CivilPlantingLayout {
+  readonly bed: string;
+  readonly name: string;
+  readonly pattern: "square" | "triangular";
+  readonly spacingMm: number;
+  readonly edgeSetbackMm: number;
+  /** Places that fit: open plus taken. */
+  readonly count: number;
+  readonly open: number;
+  readonly taken: number;
+  readonly places: readonly CivilPlantingPlace[];
+  /** Plants this layout made before that are no longer on their places: moved in plan, or to another level than the bed's. While any remain, create is refused. */
+  readonly outOfPlace: readonly string[];
+  /** Ids of the plants this call placed. Empty for a preview. */
+  readonly created: readonly string[];
+}
 /** Only supplied vehicle or project limits are checked. */
 export interface CivilSweptPathLimits {
   readonly groundClearanceMm?: number;
