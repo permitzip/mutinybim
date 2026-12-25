@@ -228,6 +228,7 @@ export async function exportScriptRequests(
     scope: toKernelScope(req.scope),
     ...(req.fileName !== undefined ? { fileName: req.fileName } : {}),
     options: {
+      ...(req.recordEvidenceIds !== undefined ? { recordEvidenceIds: req.recordEvidenceIds } : {}),
       ...(req.detail !== undefined ? { detail: req.detail } : {}),
       ...(req.centerAtOrigin !== undefined ? { centerAtOrigin: req.centerAtOrigin } : {}),
       ...(req.unit !== undefined ? { unit: req.unit } : {}),
@@ -316,6 +317,7 @@ export async function exportScriptRequests(
         counts: artifact.row.counts,
         ...(render ? render.metadata : {}),
         ...(artifact.row.meshManifest ? { mesh_manifest: artifact.row.meshManifest } : {}),
+        ...(artifact.row.recordEvidence ? { record_evidence: artifact.row.recordEvidence } : {}),
         ...(artifact.row.warnings.length > 0 ? { warnings: artifact.row.warnings } : {}),
         // What the writer left out of the file, by kind, with why (IFC: views, sheets, types, decisions...).
         ...(artifact.row.skipped && artifact.row.skipped.length > 0 ? { skipped: artifact.row.skipped } : {}),

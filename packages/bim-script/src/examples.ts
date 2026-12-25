@@ -1490,6 +1490,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
   },
   {
+    name: "ifc-record-evidence",
+    title: "Check records made it into an IFC file",
+    builds: "Export the saved model as IFC 4.3 and get, for a wall, a grid line and a sheet, each one's GlobalId in the file or why it has none, in metadata.record_evidence.",
+    topics: ["ifc", "export ifc", "record evidence", "recordEvidenceIds", "globalid", "ifc globalid", "which records exported", "coordination"],
+  },
+  {
     name: "ifc-connector-flow-units",
     title: "Connector flows in an IFC export, in each system's unit",
     builds: "A boiler (gas 300 MBH, heating water 40 gpm) and a fixture (cold water 4 WSFU, waste 3 DFU) exported as IFC: only the gpm connector's port gets a VolumetricFlowRate; the gas input goes on its port as MutinyBIM_Run.GasLoad in watts, fixture units as MutinyBIM_FixtureUnits.",
