@@ -100,6 +100,8 @@ line(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint;
 
 Topics: detail line, typed length, exact length, line length, line, cad line, drafting line, centerline, hidden line, halftone line, screened line, line tone, line colour, line color, coloured line, colored line, drafting colour, drafting color
 
+Search phrases: draft line
+
 <details><summary>Example script</summary>
 
 ```ts
