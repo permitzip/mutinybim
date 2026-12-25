@@ -3,7 +3,7 @@ import type { ValidationCoverage } from "../validate";
 import type { KernelErrorCode } from "../model";
 import { resolveConnectors } from "../parts";
 import type { BimElement, ElementId, ModelSettings, PartInstance } from "../types";
-import { angleBetween, connectorRunFit, dist3, isPlumbLeg, len3, partConnector, segmentAxis, segmentLength3 } from "./geometry";
+import { angleBetween, connectorRunFit, dist3, isPlumbLeg, len3, linkAt, partConnector, segmentAxis, segmentLength3 } from "./geometry";
 import { segmentWidthAxis, straightPiece, transitionSeat } from "./fittings/geometry";
 import { shortestStraightMm } from "./pipe/geometry";
 import { domainHasFamilies, familyMismatch, fittingFamily, missingFittingFamilyOwnerWords, paramIssue } from "./fittings/library";
@@ -443,16 +443,19 @@ export function transitionSeatIssue(elements: Elements, el: RunFitting, settings
 
 function partLinkIssues(elements: Elements, el: PartInstance, settings: ModelSettings, issues: RunIssue[], coverage: ValidationCoverage): void {
   const type = elements[el.typeId];
-  if (!type || type.kind !== "part_type") return;
+  const unloaded = coverage === "visible-slice" && el.provenance && type === undefined;
+  if (!unloaded && type?.kind !== "part_type") return;
   for (const [connector, link] of Object.entries(el.links ?? {})) {
-    if (!partConnector(el, type, connector)) {
+    if (type?.kind === "part_type" && !partConnector(el, type, connector)) {
       issues.push({ code: "disconnected", message: `${partLabelOf(elements, el)} has no connector ${connector} any more, but a run is connected to it`, elementIds: [el.id] });
       continue;
     }
     const target = elements[link.elementId];
-    if (target?.kind === "load_point") {
-      // Served end to end (join_parts): a load point has no position of its own, only the joint back.
-      if (target.joinedTo?.elementId !== el.id || target.joinedTo.port !== connector) issues.push({ code: "disconnected", message: `${partLabelOf(elements, el)} and ${link.elementId} disagree about their connection`, elementIds: [el.id, target.id] });
+    if (unloaded || target?.kind === "load_point") {
+      // Without both connector positions we can still check a visible target's stored link.
+      if (!target) continue;
+      const back = target.kind === "load_point" ? target.joinedTo : linkAt(target, link.port);
+      if (back?.elementId !== el.id || back.port !== connector) issues.push({ code: "disconnected", message: `${partLabelOf(elements, el)} and ${link.elementId} disagree about their connection`, elementIds: [el.id, target.id] });
       continue;
     }
     linkIssues(elements, el, connector, link, settings.connectorToleranceMm, issues, unitSystemOf(settings), coverage);
