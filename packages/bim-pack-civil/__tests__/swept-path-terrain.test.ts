@@ -1,10 +1,11 @@
 /** @jest-environment node */
 import { asElementId, DEFAULT_SETTINGS, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
+import { CALC_POINT, contribute } from "@permitzip/bim-pack/runtime";
 import { qty } from "@permitzip/bim-units";
 import {
   CIVIL_PACK, CREATE_FEATURE_LINE, CREATE_FEATURE_LINE_COMMAND, DESIGN_VEHICLES, FEATURE_LINE_KIND_ROW, evaluateSweptPath, evaluateSweptPathTerrain, evaluateTerrainLine, gradingSurfaceRecord,
-  solveVehicleSweptPath, type DesignVehicleSpec, type TinFace,
+  SWEPT_PATH_CALC, solveVehicleSweptPath, type DesignVehicleSpec, type TinFace,
 } from "../src";
 
 const set = PackSet.create([CIVIL_PACK]);
@@ -218,6 +219,23 @@ test("the WB-50 cites the 2001 edition its dimensions come from, the other vehic
   };
   expect(editions("wb_50")).toEqual(new Set(["2001"]));
   expect(editions("su_30")).toEqual(new Set(["7th Ed. (2018)"]));
+});
+
+test("the same WB-50 request has a new receipt key since its dimensions changed", () => {
+  const run = (packs: PackSet) => {
+    const r = runPackCalc(packs, { calc: "civil.swept_path", inputs: { vehicle: "wb_50", centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 60, yFt: 0 }], checkModelObstacles: false } });
+    if (!r.ok) throw new Error(r.reason);
+    return r.run;
+  };
+  // Version 1.2.1 had the old dimensions. The key has the version in it, not the vehicle's numbers.
+  const before = PackSet.create([{
+    ...CIVIL_PACK,
+    contributions: CIVIL_PACK.contributions.map(c => c.pointId !== CALC_POINT.id ? c
+      : contribute(CALC_POINT, [{ ...SWEPT_PATH_CALC, info: { ...SWEPT_PATH_CALC.info, version: "1.2.1" } }])),
+  }]);
+  expect(run(before).calc.version).toBe("1.2.1");
+  expect(run(set).runKey).not.toBe(run(before).runKey);
+  expect(run(set).runKey).toBe(run(set).runKey);
 });
 
 test.each(["su_30", "wb_50"] as const)("a custom copy of %s keeps the plan and sampled terrain", id => {
