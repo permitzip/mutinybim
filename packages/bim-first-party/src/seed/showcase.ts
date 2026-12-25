@@ -8578,7 +8578,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-609: a Level 2 floor framed in wood round a stair hole, on two walls and a girder on posts; a joist and header checked.
   m = runCmds(m, showcaseFloorFraming());
   m = runCmds(m, showcaseFloorFramingSheet(m));
-  // S-610: a gable roof framed in wood on two eave walls and a ridge beam on posts; a rafter and a ridge beam ply checked.
+  // S-610: a gable roof framed in wood on two eave walls and a ridge beam on posts; a rafter and the ridge beam checked.
   m = runCmds(m, showcaseRoofFraming());
   m = runCmds(m, showcaseRoofFramingSheet(m));
   // S-611: a two-story wood house's gravity load path from the roof to its footings, under stated synthetic loads.
