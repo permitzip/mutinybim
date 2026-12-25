@@ -669,6 +669,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
   {
+    name: "layer-takeoff",
+    title: "Material quantities by layer",
+    builds: "Draws four 6 × 4 m walls with a four-layer cedar assembly and one door, then reports the area and volume of each layer. A fifth wall 60 mm too thick for its layers keeps its areas and loses its volumes, and one with no layers is listed as not measured.",
+    topics: ["layer takeoff", "material layers", "quantity takeoff", "insulation area", "layer set", "thickness mismatch", "cost.layerTakeoff"],
+  },
+  {
     name: "repeating-assembly",
     title: "Slatted soffit takeoff",
     builds: "Compares 100 and 125 mm pitches on one 6 m² soffit, adds a 10% allowance and rounds up to whole 3 m pieces. Shows why an incomplete pattern has no buy quantity.",

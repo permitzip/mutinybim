@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   assemblyThermalSummary,
+  layerTakeoff,
   projectLayerSetOf,
   projectMaterialOf,
   type Command,
@@ -15,7 +16,8 @@ import {
  * `rendering.defineLayerSet` write from a script: no add-on and no code
  * change. A small sample pavilion uses them: three wall assemblies of
  * continuous insulation outboard of CMU, a cool roof over polyiso, a
- * cement-tile terrace and a reflecting pool finished in pool plaster. The
+ * cement-tile terrace and a reflecting pool finished in pool plaster. A second
+ * note measures each layer of the pavilion (`layerTakeoff`). The
  * sheet's note is worked out from the model: R-value and U-factor of each
  * assembly from its materials' conductivity (ISO 6946 with air films), the
  * same figures `building.assemblyThermal` reports.
@@ -209,6 +211,30 @@ function insulationR(model: ModelState, set: MaterialLayerSet): number {
   return rSi * 5.678263;
 }
 
+function elementMark(model: ModelState, id: string): string {
+  const el = model.elements[id];
+  const mark = el && "values" in el ? (el.values as Readonly<Record<string, unknown>> | undefined)?.mark : undefined;
+  return typeof mark === "string" ? mark.toLowerCase() : id;
+}
+
+/** The pavilion's layers measured from the model (`cost.layerTakeoff` in a script), in m² and m³. */
+function layerQuantities(model: ModelState): Command {
+  const { lines, thicknessMismatch, notMeasured } = layerTakeoff(model.elements, { elementIds: [...WALLS.map((w) => w.id), "a501-roof", "a501-terrace", "a501-pool"] });
+  const kinds: Readonly<Record<string, string>> = { wall: "Walls", slab: "Terrace" };
+  const shown = lines.map((l) => {
+    const volume = l.solidVolumeM3 === null ? "volume withheld" : `${fmt(l.solidVolumeM3, 2)} m³`;
+    return `${kinds[l.kind] ?? "Roof"}: ${(l.material ?? l.materialId).split(",")[0]}, ${fmt(l.thicknessMm, l.thicknessMm % 1 ? 1 : 0)} mm, ${fmt(l.areaM2, 1)} m², ${volume}`;
+  });
+  return {
+    type: "create_text_note", itemId: "note-a501-layer-quantities", ownerId: SHEET, at: { x: 196, y: 187 }, width: 150, textSize: 2.5,
+    paragraphs: [
+      { runs: [{ text: "MATERIAL QUANTITIES BY LAYER, MEASURED FROM THE MODEL", bold: true }] },
+      ...shown.map((text) => ({ runs: [{ text }] })),
+      { runs: [{ text: `Net of openings, with no waste. Not measured, because no layers are named: ${notMeasured.map((n) => elementMark(model, n.elementId)).join(", ")}. Layers that miss their element's thickness: ${thicknessMismatch.length === 0 ? "none" : thicknessMismatch.map((x) => elementMark(model, x.elementId)).join(", ")}. From a script: cost.layerTakeoff.` }] },
+    ],
+  };
+}
+
 /** The sheet, its note worked out from the model's own records. */
 export function showcaseProjectMaterialsSheet(model: ModelState): readonly Command[] {
   const rows: string[] = [];
@@ -244,5 +270,6 @@ export function showcaseProjectMaterialsSheet(model: ModelState): readonly Comma
     },
     { type: "place_viewport", viewportId: "vp-a501-project-materials-3d", sheetId: SHEET, viewId: VIEW, center: { x: 268, y: 130 }, scale: 160, title: "none" },
     { type: "place_viewport", viewportId: "vp-a501-project-materials-plan", sheetId: SHEET, viewId: PLAN, center: { x: 100, y: 200 }, scale: 192 },
+    layerQuantities(model),
   ];
 }
