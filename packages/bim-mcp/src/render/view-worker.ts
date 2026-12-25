@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { setPriority } from "node:os";
 import { ensureFirstPartyAddOns } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
-import { buildCategoryRegistry, builtinCategoryRegistry, builtinRegistry, elementsFromRows, meshFileBodies, type BimElement, type CategoryRegistry, type LinkedSurfaceElement, type LinkedSurfaceSource, type ModelState, type ObjectClass, type ViewBackgrounds } from "@permitzip/bim-kernel";
+import { buildCategoryRegistry, builtinCategoryRegistry, builtinRegistry, elementsFromRows, meshFileBodies, meshFileDigestsOf, type BimElement, type CategoryRegistry, type LinkedSurfaceElement, type LinkedSurfaceSource, type ModelState, type ObjectClass, type ViewBackgrounds } from "@permitzip/bim-kernel";
 import type { ExportedArtifact } from "@permitzip/bim-kernel/formats";
 import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import type { ScriptRenderRequest } from "@permitzip/bim-script";
@@ -38,7 +39,15 @@ export type RenderTask =
   | { readonly drawingSet: SetDrawing }
   | { readonly digests: SheetDigestsDrawing };
 
-/** Server to renderer. A model comes as `job`, any number of pieces, then `draw`. */
+/** A model as a server keeps it on disk. */
+export interface SavedModelFile {
+  /** A JSON file, replaced whole and never written in place. */
+  readonly file: string;
+  /** The keys that lead to the model in it. A file without the first of them is the model itself. */
+  readonly inside: readonly string[];
+}
+
+/** Server to renderer. A model comes as `job`, any number of pieces, then `draw`; or as `saved`, then `draw` once `meshFiles` is answered. */
 export type ViewRenderInput =
   | {
       readonly job: {
@@ -53,6 +62,7 @@ export type ViewRenderInput =
         readonly loadsPictures: boolean;
       };
     }
+  | { readonly saved: SavedModelFile; readonly task: RenderTask }
   | { readonly elements: readonly BimElement[] }
   | { readonly linkedElements: readonly LinkedSurfaceElement[]; readonly source: number }
   /** A mesh file the model names and the server has loaded: it lives beside the model, not in it. */
@@ -75,6 +85,8 @@ export type ViewRenderAnswer =
   | { readonly digests: readonly SheetDigest[]; readonly index: number }
   /** A picture placed on a sheet, by its file id: only the server may read it, as its caller. */
   | { readonly picture: number; readonly fileId: string }
+  /** The mesh files a `saved` model names: the server sends those it has loaded, then `draw`. */
+  | { readonly meshFiles: readonly string[] }
   /** This part was refused, or there is nothing of that id to draw (no words). */
   | { readonly index: number; readonly refused?: string }
   | { readonly done: true }
@@ -121,6 +133,22 @@ function categoriesOf(classes: readonly ObjectClass[] | undefined): CategoryRegi
   }
   return buildCategoryRegistry({ classes: layered.build() });
 }
+
+/** Reads a saved model as `job` and its pieces would have brought it. */
+async function open({ file, inside }: SavedModelFile, task: RenderTask): Promise<void> {
+  const parsed: unknown = JSON.parse(await readFile(file, "utf8"));
+  const [first] = inside;
+  let found = parsed;
+  if (first !== undefined && isRecord(parsed) && first in parsed) for (const key of inside) found = isRecord(found) ? found[key] : undefined;
+  if (!isModel(found)) throw new Error("The saved file is not a model.");
+  const { elements, ...model } = found;
+  job = { model, keys: Object.keys(found), task, linked: [], addOns: [], loadsPictures: false };
+  rows = Object.values(elements);
+  await answer({ meshFiles: meshFileDigestsOf(elements) });
+}
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null;
+const isModel = (value: unknown): value is ModelState => isRecord(value) && typeof value.modelId === "string" && typeof value.revision === "number" && isRecord(value.elements);
 
 async function draw(): Promise<void> {
   if (!job) return;
@@ -182,6 +210,9 @@ process.on("message", (message: ViewRenderInput) => {
     rows = [];
     linked = message.job.linked.map(() => []);
     meshFileBodies.clear();
+  } else if ("saved" in message) {
+    meshFileBodies.clear();
+    open(message.saved, message.task).catch((err: unknown) => answer({ failed: words(err) }));
   } else if ("elements" in message) {
     for (const el of message.elements) rows.push(el);
   } else if ("linkedElements" in message) {
