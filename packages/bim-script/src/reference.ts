@@ -4124,11 +4124,14 @@ export interface ModelPoint3 { readonly x: Measure; readonly y: Measure; readonl
 export type BodySpot = "center" | "top" | "bottom";
 /** A place in the model for a locked 3D view's note, tag or dimension: a free point, or a point on an element (at absent: the middle of its body), which follows the element. */
 export type Model3dTarget = ModelPoint3 | { readonly element: string; readonly at?: ModelPoint3 | BodySpot };
+/** How far a dimension's text is moved from where it prints by itself, on paper: along the line (right, or up for a vertical one), and off it (away, on the side the text sits; negative crosses the line). */
+export interface DimensionTextMove { readonly along?: Measure; readonly off?: Measure }
 /** A dimension on a locked, orthographic saved 3D view; it prints the true distance in the model. Give from and to, or along (one edge of an element's body). offset: paper distance of the dimension line, default 8 mm. */
 export interface Dimension3dSpec {
   view: string; from?: Model3dTarget; to?: Model3dTarget;
   along?: { element: string; edge: "length" | "width" | "height" };
   axis?: "x" | "y" | "z"; offset?: Measure; id?: string;
+  textMove?: DimensionTextMove | readonly (DimensionTextMove | null)[]; mask?: boolean;
 }
 export type LookFrom3d = "south_west" | "south_east" | "north_west" | "north_east" | "south" | "north" | "east" | "west" | "top";
 export interface Camera3dSpec {

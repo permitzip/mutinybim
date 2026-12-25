@@ -26,7 +26,7 @@ import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_MEASUREMENTS_FEATURE, UNDERLAYS_CAD_3D_FEATURE } from "@permitzip/bim-kernel";
 import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
-import { PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE } from "@permitzip/bim-kernel";
+import { DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE } from "@permitzip/bim-kernel";
 
 /**
  * Wire protocol version and features (MIGRATION-PLAN §3, "Protocol").
@@ -276,6 +276,8 @@ export const PROTOCOL_FEATURES = {
   slabsEdgeThickening: SLABS_EDGE_THICKENING_FEATURE,
   /** A component's placement anchor and supports list, and dimension references to the side of a footing or column. */
   placementAnchors: PLACEMENT_ANCHORS_FEATURE,
+  /** Dimension text moved by hand and its opaque background (`DimSpec.textMoves`, `DimSpec.mask`); a peer without it refuses both, so writers refuse first. Advertised by both peers. */
+  dimensionText: DIMENSION_TEXT_FEATURE,
   /** Bodies by class, `kernel.class_solids` (lane A15). */
   partsClassSolids: PARTS_CLASS_SOLIDS_FEATURE,
   /** Batch 16-B: tags with an opaque background, their own leader choice, name-and-number words, room and space tag styles. */
@@ -577,6 +579,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.slabsEdgeThickening,
   PROTOCOL_FEATURES.tagsStructuralStyles,
   PROTOCOL_FEATURES.placementAnchors,
+  PROTOCOL_FEATURES.dimensionText,
 ];
 
 /** Features a model server of this release stores and forwards. */
@@ -720,6 +723,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.slabsEdgeThickening,
   PROTOCOL_FEATURES.tagsStructuralStyles,
   PROTOCOL_FEATURES.placementAnchors,
+  PROTOCOL_FEATURES.dimensionText,
 ];
 
 /** This client's protocol: the release's features plus every gated record shape its kernel registered (it reads them). */

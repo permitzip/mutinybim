@@ -450,7 +450,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
     noteEdit?.itemId ??
     (drag?.kind === 'note-size' || drag?.kind === 'note-move'
       ? drag.id
-      : drag?.kind === 'grip' && (drag.grip.kind === 'leader-tip' || drag.grip.kind === 'leader-elbow' || drag.grip.kind === 'dim-offset' || drag.grip.kind === 'dim-point')
+      : drag?.kind === 'grip' && (drag.grip.kind === 'leader-tip' || drag.grip.kind === 'leader-elbow' || drag.grip.kind === 'dim-offset' || drag.grip.kind === 'dim-text' || drag.grip.kind === 'dim-point')
         ? drag.id
         : drag?.kind === 'items-move' && drag.started && drag.ids.length === 1 && model.elements[drag.ids[0]!]?.kind === 'drawing_item' && Boolean((model.elements[drag.ids[0]!] as DrawingItem).dim)
           ? drag.ids[0]!
@@ -1807,7 +1807,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
           setActiveSnap(null)
           setDrag({ ...drag, to: at })
         } else {
-          setDrag({ ...drag, to: drag.grip.kind === 'dim-point' ? (nearestSnap(snaps, at, snapReach)?.at ?? at) : drag.grip.kind === 'dim-offset' ? at : draftInput.constrain(at, null).at })
+          setDrag({ ...drag, to: drag.grip.kind === 'dim-point' ? (nearestSnap(snaps, at, snapReach)?.at ?? at) : drag.grip.kind === 'dim-offset' || drag.grip.kind === 'dim-text' ? at : draftInput.constrain(at, null).at })
         }
         break
       case 'boundary-edge': {
@@ -2300,7 +2300,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
 
   /** Live dimension preview while dragging a dimension body, offset grip, or endpoint grip. */
   const liveDimPrims = useMemo<Primitive[]>(() => {
-    if (drag?.kind === 'grip' && (drag.grip.kind === 'dim-offset' || drag.grip.kind === 'dim-point')) {
+    if (drag?.kind === 'grip' && (drag.grip.kind === 'dim-offset' || drag.grip.kind === 'dim-text' || drag.grip.kind === 'dim-point')) {
       const item = items.find((i) => i.id === drag.id)
       if (!item?.dim) return []
       const cmd = gripCommand({

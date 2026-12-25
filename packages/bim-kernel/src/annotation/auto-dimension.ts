@@ -53,6 +53,8 @@ export interface AutoDimensionOptions {
   readonly overall?: boolean;
   /** Paper mm between the bay and overall strings (default 3/8"). */
   readonly overallSpacingMm?: number;
+  /** An opaque background under every dimension's text. */
+  readonly mask?: boolean;
   /** Prefix for new item ids (stable per call, so a retry makes the same ids). */
   readonly idPrefix: string;
 }
@@ -85,6 +87,7 @@ export function autoDimensionCommand(model: ModelState, viewId: string, view: Vi
     if (typeof chain === "string") return chain;
     steps.push(...chain);
   }
+  if (opts.mask !== undefined) for (const [i, step] of steps.entries()) if (step.type === "add_drawing_item" && step.dim) steps[i] = { ...step, dim: { ...step.dim, mask: opts.mask } };
   return steps.length === 1 && steps[0] ? steps[0] : { type: "batch_documents", label: `Dimension ${steps.length} element${steps.length === 1 ? "" : "s"}`, commands: steps };
 }
 
