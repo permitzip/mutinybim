@@ -393,6 +393,13 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.roomTrim",
+    summary: "Measure baseboard and crown molding lengths by room, in mm, along the inside wall faces. Each run gives grossMm, deductedMm and netMm with its wall sourceIds and openings. Heights are above the room's level: baseboardHeight, and crown { top, height? }. An opening is deducted where it reaches the trim's height, by the width its outline has there, so a door breaks the baseboard, a window above it doesn't, and overlapping openings count once. Separation lines have no wall and are reported as virtualMm. netMm is null, with an unknown_opening or unsupported_host issue, when an opening can't be placed. A wall that doesn't cover the trim's height is left out and listed as wall_misses_trim. Only rooms found from their walls (building.spaceInWalls) have wall edges; notMeasured names the others. A room split by separation lines overlaps its parts, so don't add them. No waste, mitres, casework or free-standing columns. Needs reads: { all: true }. Reads only: it draws no trim.",
+    signature: "roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff",
+    topics: ["baseboard", "skirting", "crown molding", "cornice", "room trim", "trim length", "millwork takeoff", "wall base", "linear feet", "room perimeter", "quantity takeoff", "door deduction"],
+    example: kitExampleSource("room-trim"),
+  },
+  {
     name: "cost.repeatingAssembly",
     summary: "Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings. Declare one member per full pitch across X or Y and one unspliced stock piece per run. Set allowancePct to 10 for 10% waste. The report separates face area, installed length, allowance, required length and whole pieces to order. Missing pitch or convention and partial modules return not_assessed.",
     signature: "repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff",
