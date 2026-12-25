@@ -87,14 +87,14 @@ function over(source: LinkedSurfaceSource, x: number, y: number) {
 const envelopeRoofs = (source: LinkedSurfaceSource) =>
   buildLinkedReferenceIndex([source], linkedReferenceRules()).items.filter((item) => item.rule.envelope === "roof").map((item) => item.ref.globalId).sort();
 
-test("the reader sends a slab's type and whole only when they make it a roof", async () => {
+test("the reader sends one short flag for a slab that is a roof and nothing for a floor", async () => {
   const file = join(folder, "sent.frag");
-  await writeFile(file, await converted(edited(["#75,$,.ROOF.", "#75,$,.FLOOR."])));
+  await writeFile(file, await converted(edited(["#75,$,.ROOF.", "#75,$,.FLOOR."], ["#66,$,.ROOF.", "#66,$,.NOTDEFINED."])));
   const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", "packages/bim-mcp/src/linked-ifc/surface-worker.ts", file, "0", "0", "0", "0"], { cwd: REPO_ROOT });
-  const { elements } = JSON.parse(stdout) as { elements: { globalId: string; predefinedType?: string; partOf?: string }[] };
-  const sent = Object.fromEntries(elements.map(({ globalId, predefinedType, partOf }) => [globalId, [predefinedType, partOf]]));
-  const nothing = [undefined, undefined], roof = ["ROOF", "IFCROOF"];
-  expect(sent).toEqual({ [FLOOR]: nothing, [DECK]: nothing, [CANOPY]: nothing, [SOUTH]: roof, [NORTH]: roof });
+  const { elements } = JSON.parse(stdout) as { elements: { globalId: string }[] };
+  const listed = new Set(["globalId", "ifcClass", "box", "trianglesMm", "name", "storey"]);
+  const extra = Object.fromEntries(elements.map((el) => [el.globalId, Object.entries(el).filter(([key]) => !listed.has(key))]));
+  expect(extra).toEqual({ [FLOOR]: [], [DECK]: [], [CANOPY]: [], [SOUTH]: [["roof", 1]], [NORTH]: [["roof", 1]] });
 }, 60_000);
 
 test("a roof's slabs and a flat ROOF slab read as roofs, a floor stays a slab, and each roof is there once", async () => {
@@ -136,6 +136,10 @@ test("an IfcRoof with a body of its own is read from that, and its slabs from wh
   const inCanopy = [["(#47,#51,#77,#86)", "(#47,#51,#86)"], ["#90=", "#89=IFCRELAGGREGATES('0RoofPartsRel000000007',#5,$,$,#86,(#77));\n#90="]] as const;
   const untyped = await linked(edited(...inCanopy, ["#75,$,.ROOF.", "#75,$,.NOTDEFINED."]));
   expect(untyped.kinds).toMatchObject({ [CANOPY]: "roof", [DECK]: "slab" });
+  // A body the reader has to leave out, here for want of a GlobalId, isn't one to read the roof from.
+  const unread = await linked(edited(...inCanopy, ["#75,$,.ROOF.", "#75,$,.NOTDEFINED."], ["'0RoofPartsCanopy000001'", "''"]), [{ xMm: -2000, yMm: 3000 }]);
+  expect(unread.kinds).toEqual({ [FLOOR]: "slab", [SOUTH]: "roof", [NORTH]: "roof", [DECK]: "roof" });
+  expect(unread.columns).toEqual([expect.objectContaining({ partial: true, hits: [] })]);
   const typed = await linked(edited(...inCanopy));
   expect(typed.kinds).toMatchObject({ [CANOPY]: "roof", [DECK]: "roof" });
   expect(over(typed.source, 10_000, 3000).roof).toMatchObject({ source: { globalId: DECK } });
