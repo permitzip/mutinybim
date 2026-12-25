@@ -19,7 +19,7 @@ import {
 } from "@node-projects/acad-ts";
 import { formatLength, type CurvedDimension, type DimensionSpan, type Vec2 } from "@permitzip/bim-kernel";
 import type { CadDrawing } from "./cad-drawing";
-import { mtextWords } from "./cad-text";
+import { directionOf, mtextWords } from "./cad-text";
 
 export type Measurement = DimensionSpan | CurvedDimension;
 
@@ -27,7 +27,8 @@ export type Measurement = DimensionSpan | CurvedDimension;
 const EXTENSION_GAP_MM = 1.5;
 const EXTENSION_PAST_MM = 2;
 const TICK_MM = 1.1;
-const ARROW_MM = 2.4;
+/** Plotted arrow length, also used to reserve space when CAD puts arrows outside the rim. */
+export const DIMENSION_ARROW_MM = 2.4;
 const TEXT_GAP_MM = 1.2;
 
 /** Millimetres in the unit each dimension format counts in. */
@@ -74,18 +75,28 @@ function cadWritesAlike(style: DimensionSpan["style"], printed: string): boolean
   return Number.isInteger(step) || (Number.isInteger(halvings) && halvings <= MOST_PLACES);
 }
 
+// CAD includes the style prefix in <> when it regenerates a measurement.
+const CURVE_STYLE = {
+  angular: { name: "ANGLE-", prefix: "" },
+  arc_length: { name: "ARC-", prefix: "" },
+  radial: { name: "RADIUS-", prefix: "R " },
+  diameter: { name: "DIAMETER-", prefix: "Ø " },
+} as const;
+
 function styleFor(span: Measurement, at: DimensionScale, drawing: CadDrawing): DimensionStyle {
-  const { units, roundTo, terminator, textSizeMm } = span.style;
-  const angular = "kind" in span && span.kind === "angular";
-  const arc = "kind" in span && span.kind === "arc_length";
-  const name = `DIM-${angular ? "ANGLE-" : arc ? "ARC-" : ""}${units.toUpperCase().replace("_", "-")}-${roundTo}-${terminator.toUpperCase()}-${textSizeMm}-AT-${Math.round(buildingPerPaper(at) * 1000) / 1000}`;
+  const { units, roundTo, textSizeMm } = span.style;
+  const kind = "kind" in span ? span.kind : undefined;
+  // The sheet always draws arrows without a centre mark for radii and diameters.
+  const radial = kind === "radial" || kind === "diameter";
+  const terminator = radial ? "arrow" : span.style.terminator;
+  const name = `DIM-${kind ? CURVE_STYLE[kind].name : ""}${units.toUpperCase().replace("_", "-")}-${roundTo}-${terminator.toUpperCase()}-${textSizeMm}-AT-${Math.round(buildingPerPaper(at) * 1000) / 1000}`;
   return drawing.dimensionStyle(name, (style) => {
     const mm = at.paperUnitsPerMm;
     style.style = drawing.textStyle();
     // Sizes are kept as they print and multiplied by the view's scale, so a drafter changes the scale in one place.
     style.scaleFactor = at.scale;
     style.textHeight = textSizeMm * mm;
-    style.arrowSize = ARROW_MM * mm;
+    style.arrowSize = DIMENSION_ARROW_MM * mm;
     style.tickSize = terminator === "tick" ? TICK_MM * mm : 0;
     style.extensionLineOffset = EXTENSION_GAP_MM * mm;
     style.extensionLineExtension = EXTENSION_PAST_MM * mm;
@@ -95,8 +106,14 @@ function styleFor(span: Measurement, at: DimensionScale, drawing: CadDrawing): D
     style.textOutsideHorizontal = true;
     style.linearScaleFactor = 1 / (at.unitsPerMm * (COUNTED_MM[units] ?? 1));
     style.fractionFormat = FractionFormat.None;
-    if (arc) style.arcLengthSymbolPosition = ArcLengthSymbolPosition.None;
-    if (angular) {
+    if (radial) {
+      style.centerMarkSize = 0;
+      // DIMTOFL keeps the line across the circle when the text sits outside it.
+      style.textOutsideExtensions = true;
+    }
+    if (kind) style.prefix = CURVE_STYLE[kind].prefix;
+    if (kind === "arc_length") style.arcLengthSymbolPosition = ArcLengthSymbolPosition.None;
+    if (kind === "angular") {
       style.angularDecimalPlaces = 1;
       style.angularZeroHandling = AngularZeroHandling.SupressTrailingZeroes;
       return;
@@ -120,11 +137,11 @@ export function measuredMm(span: DimensionSpan, scale: number): number {
  * What a dimension says: empty for the distance alone, `<>` where the distance stands among other words, so the number
  * still follows the drawing, and the words themselves when someone typed over the number or CAD would write it another way.
  */
-export function dimensionText(span: Pick<DimensionSpan, "label" | "around" | "style">, measuredMm: number): string {
+export function dimensionText(span: Pick<DimensionSpan, "label" | "around" | "style">, measuredMm: number, stylePrefix = ""): string {
   const { label, around, style } = span;
   // Halfway between two steps the drawing's own coordinates could round either way.
   const [low = "", high = ""] = [-1e-4, 1e-4].map((off) => formatLength(measuredMm + off, style));
-  if (around && low === high && cadWritesAlike(style, low) && label === `${around.before}${low}${around.after}`) {
+  if (around && low === high && cadWritesAlike(style, low) && label === `${around.before}${stylePrefix}${low}${around.after}`) {
     return around.before + around.after === "" ? "" : `${mtextWords(around.before)}<>${mtextWords(around.after)}`;
   }
   return label.trim() === "" ? " " : mtextWords(label);
@@ -190,8 +207,7 @@ function labelFor(span: Measurement, at: DimensionScale): string {
     const sweep = Math.abs(angle(span.rim) - angle(span.end));
     return dimensionText(span, radius * Math.min(sweep, 2 * Math.PI - sweep));
   }
-  const prefix = span.kind === "diameter" ? "Ø " : "R ";
-  return dimensionText({ ...span, around: { before: before + prefix, after } }, span.kind === "diameter" ? radius * 2 : radius);
+  return dimensionText(span, span.kind === "diameter" ? radius * 2 : radius, CURVE_STYLE[span.kind].prefix);
 }
 
 /** Each dimension keeps the exact picture printed on the sheet and its editable measurement. */
@@ -201,6 +217,8 @@ export function cadDimension(span: Measurement, picture: readonly Entity[], mapP
     return new XYZ(q.x, q.y, 0);
   };
   const dimension = "kind" in span ? curvedDimension(span, xyz) : linearDimension(span, mapPt, xyz);
+  // CAD records the negative angle from the drawing x axis to the printed horizontal.
+  dimension.horizontalDirection = -directionOf(mapPt, span.textAt, 0).angle;
   dimension.textMiddlePoint = xyz({ x: span.textAt.x, y: span.textAt.y - span.style.textSizeMm / 2 });
   dimension.style = styleFor(span, at, drawing);
   dimension.text = labelFor(span, at);

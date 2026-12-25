@@ -31,6 +31,7 @@ import {
 import type { ExportUnit } from "@permitzip/bim-kernel/formats";
 import { around, cornersOf, inkBox, meet, union, within, type Box } from "./cad-box";
 import { UNIT_SCALE_FROM_MM, type CadDrawing } from "./cad-drawing";
+import { DIMENSION_ARROW_MM } from "./cad-dimensions";
 import { LAYERS } from "./cad-layers";
 import { cadPaper } from "./cad-papers";
 import { cadName } from "./dxf-file";
@@ -56,7 +57,13 @@ function viewBoxes(primitives: readonly Primitive[], notes: readonly TextBlock[]
   }
   for (const prim of primitives) {
     const region = prim.clipId ? scene.clipRegions?.[prim.clipId] : undefined;
-    if (!region) boxes.push(inkBox(prim));
+    const dimension = prim.source?.dimension;
+    if (dimension && "kind" in dimension && (dimension.kind === "radial" || dimension.kind === "diameter")) {
+      // CAD can move either arrow outside the rim and add a leader when it redraws a label.
+      const { min, max } = inkBox(prim);
+      const extra = 2 * DIMENSION_ARROW_MM;
+      boxes.push({ min: { x: min.x - extra, y: min.y - extra }, max: { x: max.x + extra, y: max.y + extra } });
+    } else if (!region) boxes.push(inkBox(prim));
     else if (prim.kind === "line") {
       const inside = clipSegment(prim.a, prim.b, region.min, region.max);
       if (inside) boxes.push(around(inside));

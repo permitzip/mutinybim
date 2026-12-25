@@ -1005,8 +1005,11 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
         terminator(ctx.prims, e, sub(e, e1), style.terminator);
       }
       const mid = arc[Math.floor(arc.length / 2)] ?? p0;
-      const at = add(mid, mul(unit(sub(mid, p0)), 2 + style.textSizeMm / 2));
       const label = labels[0] ?? "";
+      const outward = unit(sub(mid, p0));
+      // Clear the tangent even when the longer side of the text faces the arc.
+      const reach = Math.abs(outward.x) * paperTextWidth(label, style.textSizeMm) / 2 + Math.max(0, outward.y) * style.textSizeMm;
+      const at = add(mid, mul(outward, Math.max(2 + style.textSizeMm / 2, reach + 1.2)));
       ctx.prims.push({ kind: "text", at, text: label, size: style.textSizeMm, anchor: "middle" });
       boxes.push(textBox(item.id, at, label, style.textSizeMm, "middle"));
       if (!spec.anchors3d && ctx.prims[first]?.source && r > 0 && len(sub(p1, p0)) > 0 && len(sub(p2, p0)) > 0 && Math.abs(Math.sin(a1 - a0)) > 1e-9) {
@@ -1023,9 +1026,11 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
       terminator(ctx.prims, p1, sub(p1, p0), "arrow");
       if (spec.kind === "diameter") terminator(ctx.prims, from, sub(from, p0), "arrow");
       const label = labels[0] ?? "";
-      const at = add(p1, { x: 1.5, y: -1 });
-      ctx.prims.push({ kind: "text", at, text: label, size: style.textSizeMm, anchor: "start" });
-      boxes.push(textBox(item.id, at, label, style.textSizeMm, "start"));
+      const left = p1.x < p0.x;
+      const anchor = left ? "end" : "start";
+      const at = add(p1, { x: left ? -1.5 : 1.5, y: -1 });
+      ctx.prims.push({ kind: "text", at, text: label, size: style.textSizeMm, anchor });
+      boxes.push(textBox(item.id, at, label, style.textSizeMm, anchor));
       if (!spec.anchors3d && ctx.prims[first]?.source && len(sub(p1, p0)) > 0) {
         addSource(ctx.prims, first, { dimension: { kind: spec.kind, center: p0, rim: p1, textAt: at, label, style, ...around } });
       }

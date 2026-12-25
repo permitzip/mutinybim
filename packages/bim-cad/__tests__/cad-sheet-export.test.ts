@@ -191,7 +191,16 @@ it.each(FORMATS)("a turned plan in %s keeps true coordinates, and its viewport t
   expect(walls.some((l) => Math.abs(l.startPoint.y - l.endPoint.y) < 1e-6 && Math.abs(l.startPoint.y + 100 / INCH) < 1e-3)).toBe(true);
   if (format === "dwg") expect(only(doc.paperSpace?.entities, Viewport).map((v) => Math.round((v.twistAngle * 180) / Math.PI))).toContain(-30);
   // The library reads a DXF's turn from the wrong code too, so read the file itself.
-  else expect(new TextDecoder().decode(bytes)).toMatch(/\n 51\r?\n-(30|29\.99)/);
+  else {
+    const viewports = new TextDecoder().decode(bytes).split(/\r?\n  0\r?\n/).filter(record => record.startsWith("VIEWPORT"));
+    expect(viewports.some(record => /\n 51\r?\n-(30|29\.99)/.test(record))).toBe(true);
+  }
+  for (const d of only(doc.modelSpace?.entities, DimensionLinear)) {
+    expect(d.horizontalDirection).toBeCloseTo(format === "dwg" ? -Math.PI / 6 : -30);
+    // The saved picture must span the measured distance even before CAD redraws it.
+    const lines = only(d.block?.entities, Line);
+    expect(lines.some(l => Math.abs(Math.hypot(l.endPoint.x - l.startPoint.x, l.endPoint.y - l.startPoint.y) - d.measurement) < 1e-4)).toBe(true);
+  }
   // Dimensions measure along the walls, though the print runs them along the page.
   expect(only(doc.modelSpace?.entities, DimensionLinear).map((d) => [Math.round(d.measurement), d.text ?? ""]).sort()).toEqual([[120, "<> CLEAR"], [144, ""], [240, ""]]);
 });
@@ -433,6 +442,33 @@ it("draws the screen and the PDF from a scene that never mentions its sources", 
   expect(bare(traced)).toEqual(bare(plain));
 });
 
+it.each(FORMATS)("keeps left-facing labels and the opposite arrow tail inside the %s viewport", (format) => {
+  const dims = (["radial", "diameter"] as const).map((kind, i): Command => ({
+    type: "add_drawing_item", itemId: kind, ownerId: "v-plan", shape: "dimension",
+    points: [{ x: 1000, y: i * 1500 }, { x: 0, y: i * 1500 }],
+    dim: { kind, offsetMm: 12, style: { units: "mm", roundTo: 1 } },
+  }));
+  const m = build([
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    plan("v-plan"), ...dims,
+    { type: "create_sheet", sheetId: "s", number: "A101", name: "CURVES" },
+    { type: "place_viewport", viewportId: "vp", sheetId: "s", viewId: "v-plan", center: { x: 200, y: 200 }, scale: 48 },
+  ]);
+  const doc = read(write(m, format, "sheet", { version: "AC1032", unit: "mm" }).bytes, format);
+  const vp = only(doc.paperSpace?.entities, Viewport).find(v => !v.representsPaper);
+  if (!vp) throw new Error("Missing plan viewport");
+  const halfWidth = vp.viewHeight * vp.width / vp.height / 2;
+  const entities = doc.modelSpace?.entities;
+  const labels = [...only(entities, DimensionRadius), ...only(entities, DimensionDiameter)];
+  expect(labels).toHaveLength(2);
+  for (const d of labels) {
+    expect(d.textMiddlePoint.x).toBeLessThan(0);
+    expect(d.textMiddlePoint.x).toBeGreaterThan(vp.viewCenter.x - halfWidth);
+  }
+  // A redraw adds an outside tail two arrow lengths long beyond the opposite rim.
+  expect((vp.viewCenter.x + halfWidth - 2000) / 48).toBeGreaterThan(4.8);
+});
+
 it.each(FORMATS)("measures a radius, diameter and angle on a turned plan in %s", (format) => {
   const center = { x: 1000, y: 1500 };
   const rim = { x: 2000, y: 1500 };
@@ -447,9 +483,26 @@ it.each(FORMATS)("measures a radius, diameter and angle on a turned plan in %s",
     { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
     plan("v-plan", { orientation: "working_angle", workingAngleDeg: 30 }),
     ...dims,
+    { type: "add_drawing_item", itemId: "typical", ownerId: "v-plan", shape: "dimension", points: [center, rim],
+      dim: { kind: "radial", offsetMm: 18, prefix: "MIN ", suffix: " TYP", style: { units: "mm", roundTo: 1 } } },
+    { type: "add_drawing_item", itemId: "typed", ownerId: "v-plan", shape: "dimension", points: [center, rim],
+      dim: { kind: "diameter", offsetMm: 24, textOverride: "SEE PLAN", style: { units: "mm", roundTo: 1 } } },
   ]);
   const metric = { ...m, settings: { ...m.settings, unitSystem: "metric" as const } };
   const entities = read(write(metric, format, "view", { version: "AC1032", unit: "mm" }).bytes, format).modelSpace?.entities;
+  // When CAD redraws a dimension, the measurement includes its style prefix.
+  expect(only(entities, DimensionRadius).map(d => [d.style.prefix, d.text ?? ""])).toEqual([["R ", ""], ["R ", "MIN <> TYP"]]);
+  expect(only(entities, DimensionDiameter).map(d => [d.style.prefix, d.text ?? ""])).toEqual([["Ø ", ""], ["Ø ", "SEE PLAN"]]);
+  // The reader returns group 51 in file units (degrees for DXF and radians for DWG).
+  const horizontal = format === "dwg" ? -Math.PI / 6 : -30;
+  for (const d of [...only(entities, DimensionRadius), ...only(entities, DimensionDiameter)]) {
+    expect(d.style.tickSize).toBe(0);
+    expect(d.style.arrowSize).toBeCloseTo(2.4);
+    expect(d.style.centerMarkSize).toBe(0);
+    expect(d.style.textOutsideExtensions).toBe(true);
+    expect(d.horizontalDirection).toBeCloseTo(horizontal);
+  }
+  expect(only(entities, DimensionArc)[0]?.horizontalDirection).toBeCloseTo(horizontal);
   expect(only(entities, DimensionRadius)[0]?.measurement).toBeCloseTo(1000);
   expect(only(entities, DimensionDiameter)[0]?.measurement).toBeCloseTo(2000);
   expect(only(entities, DimensionAngular3Pt)[0]?.measurement).toBeCloseTo(Math.PI / 2);

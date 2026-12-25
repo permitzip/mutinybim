@@ -10,6 +10,9 @@ const VIEWPORT_AXES: Readonly<Record<string, readonly [string, string, string]>>
   "112": ["0.0", "1.0", "0.0"],
 };
 
+// Group 51 on a dimension is in degrees. The library writes and reads it as radians.
+const horizontalDirection = (dimension: Dimension): Group => ["51", String(dimension.horizontalDirection * 180 / Math.PI)];
+
 /**
  * These acad-ts 3.10.0 records can prevent a DXF from opening: a wipeout marked as a picture, a linear
  * dimension with its aligned half twice and its angle after both, and a viewport with no ID, or whose axes have one
@@ -28,7 +31,7 @@ const REPAIRS: Readonly<Record<string, Repair>> = {
     const point = (code: number, p: XYZ): Group[] => [[String(code), String(p.x)], [String(code + 10), String(p.y)], [String(code + 20), String(p.z)]];
     return [
       ...groups, ["100", "AcDbDimension"], ["2", arc.block.name], ...point(10, arc.definitionPoint), ...point(11, arc.textMiddlePoint),
-      ["70", "37"], ["71", String(arc.attachmentPoint)], ["42", String(arc.measurement)], ["1", arc.text], ["3", arc.style.name],
+      ["70", "37"], ["71", String(arc.attachmentPoint)], ["42", String(arc.measurement)], ["1", arc.text], horizontalDirection(arc), ["3", arc.style.name],
       ["100", "AcDbArcDimension"], ...point(13, arc.firstPoint), ...point(14, arc.secondPoint), ...point(15, arc.center),
       ["70", "0"], ["40", String(arc.startAngle)], ["41", String(arc.endAngle)], ["71", "0"], ...point(16, arc.firstPoint), ...point(17, arc.secondPoint),
     ];
@@ -49,9 +52,13 @@ const REPAIRS: Readonly<Record<string, Repair>> = {
     return result;
   },
   WIPEOUT: (groups) => groups.map((g) => (g[0] === "100" && g[1] === "AcDbRasterImage" ? ["100", "AcDbWipeout"] : g)),
-  DIMENSION: (groups) => {
+  DIMENSION: (groups, doc) => {
     const halves = groups.flatMap((g, i) => (g[0] === "100" && g[1] === "AcDbAlignedDimension" ? [i] : []));
     const kept = halves.length < 2 ? [...groups] : [...groups.slice(0, halves[0]), ...groups.slice(halves[1])];
+    const handle = groups.find(([code]) => code === "5")?.[1];
+    const dimension = handle && doc?.getCadObject(parseInt(handle, 16));
+    const horizontal = kept.findIndex(([code]) => code === "51");
+    if (horizontal >= 0 && dimension instanceof Dimension) kept[horizontal] = horizontalDirection(dimension);
     // The angle belongs to the aligned half, and the rotated half is only its name.
     const rotated = kept.findIndex((g) => g[0] === "100" && g[1] === "AcDbRotatedDimension");
     return rotated < 0 ? kept : [...kept.slice(0, rotated), ...kept.slice(rotated + 1), ...kept.slice(rotated, rotated + 1)];

@@ -29,7 +29,7 @@ function withEntity(entity: Entity): { raw: string; ours: string } {
   const doc = new CadDocument(ACadVersion.AC1018);
   doc.entities?.add(entity);
   const raw = rawDxf(doc);
-  return { raw, ours: repairDxf(raw) };
+  return { raw, ours: repairDxf(raw, doc) };
 }
 
 it("marks a mask as a mask", () => {
@@ -45,9 +45,12 @@ it("writes a linear dimension's aligned half once, with its angle, and its rotat
   const dimension = new DimensionLinear();
   dimension.secondPoint = new XYZ(0, 10, 0);
   dimension.rotation = Math.PI / 2;
+  dimension.horizontalDirection = -Math.PI / 2;
   const { raw, ours } = withEntity(dimension);
   expect(groupsOf(raw, "DIMENSION").filter((g) => g === "100 AcDbAlignedDimension")).toHaveLength(2);
+  expect(groupsOf(raw, "DIMENSION")).toContain(`51 ${-Math.PI / 2}`);
   const groups = groupsOf(ours, "DIMENSION");
+  expect(groups).toContain("51 -90");
   expect(groups.filter((g) => g === "100 AcDbAlignedDimension")).toHaveLength(1);
   expect(groups.filter((g) => g === "24 10")).toHaveLength(1);
   expect(groups.slice(-2)).toEqual(["50 90", "100 AcDbRotatedDimension"]);
