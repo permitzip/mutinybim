@@ -56,7 +56,7 @@ export function woodDesignSheetSpec(model: ModelState, request: CalcSheetBuildRe
   ];
   const citations = [
     { section: "NDS 3.3, 3.4, 3.5, 3.6, 3.7, 3.10 and Chapter 4 or 8", edition: r.codeOfRecord.edition, note: "allowable stress design, the project's NDS Code of Record" },
-    { section: "Needs licensed review", note: WOOD_DESIGN_REVIEW },
+    { section: "Not for construction", note: WOOD_DESIGN_REVIEW },
     { section: "Engineer's review", note: WOOD_BEAM_NOTICE },
   ];
 
@@ -86,7 +86,7 @@ export function woodDesignSheetSpec(model: ModelState, request: CalcSheetBuildRe
         ...(sel ? [{ title: `Checks of ${sel.size.label}`, headers: ["Check", "Demand vs limit", "D/C", "NDS"], rows: sel.checks.map((c) => [c.label, printableCalcText(c.words), fmt(c.utilisation, 3), c.clauses]) }] : []),
       ],
       result: sel?.governing
-        ? { key: "max_utilisation", label: "Largest demand / limit of the selected size (within the limits listed; licensed review needed)" }
+        ? { key: "max_utilisation", label: "Largest demand / limit of the selected size (within the limits listed)" }
         : { key: "rejected", label: "Sizes rejected (NO SIZE PASSES: the header is not designed)" },
     };
   }
@@ -112,7 +112,7 @@ export function woodDesignSheetSpec(model: ModelState, request: CalcSheetBuildRe
       { title: `Design status: ${r.status}${stale}`, headers: ["Item", "Value"], rows: statusRows },
       { title: "NDS 2018 checks", headers: ["Check", "Demand vs limit", "D/C", "", "NDS"], rows: st.checks.map((c) => [c.label, printableCalcText(c.words), fmt(c.utilisation, 3), c.utilisation <= 1 + 1e-9 ? "WITHIN" : "OVER", c.cite.map((x) => x.clause).join(", ")]) },
     ],
-    result: { key: "max_utilisation", label: worst.utilisation <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed; licensed review needed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
+    result: { key: "max_utilisation", label: worst.utilisation <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
   };
 }
 
@@ -140,7 +140,7 @@ function floorSheet(model: ModelState, framing: BimElement, request: CalcSheetBu
     title: `Floor ${role} ${key}: ${inUnitSystem(`${d.beam.plies} x ${d.beam.thickness_in} x ${d.beam.depth_in} in.`, unitSystemOf(model))}${stale}`,
     inputs: [
       typed("span", "Span, bearing centre to centre", "ft", num("span_ft"), `from the framing of ${floor}`),
-      typed("bearing", "Bearing length", "in", num("bearing_length_in"), r.input.bearing_length_in === undefined ? "not stated" : "from the framing, or stated where hung"),
+      typed("bearing", "Bearing length", "in", num("bearing_length_in"), typeof r.input.stated_bearing_at === "string" ? `the shortest; the engineer states it at ${r.input.stated_bearing_at}` : "the shorter seat, from the framing"),
       typed("dead", "Dead load", "plf", num("dead_plf"), printableCalcText(`stated: ${String(r.input.load_source ?? "")}`)),
       typed("live", "Live load", "plf", num("live_plf"), "stated"),
       typed("max_utilisation", "Largest demand / limit", "1", util, `governs: ${governing}`),
@@ -148,7 +148,7 @@ function floorSheet(model: ModelState, framing: BimElement, request: CalcSheetBu
     lookups: [], steps: [], checks: [],
     citations: [
       { section: "NDS 3.3, 3.4, 3.5, 3.10 and Chapter 4 or 8", edition: r.codeOfRecord.edition, note: "allowable stress design, the project's NDS Code of Record" },
-      { section: "Needs licensed review", note: WOOD_FLOOR_MEMBER_REVIEW },
+      { section: "Not for construction", note: WOOD_FLOOR_MEMBER_REVIEW },
       { section: "Engineer's review", note: WOOD_BEAM_NOTICE },
       { section: "Design values", note: printableCalcText(String(r.input.design_value_source ?? "not stated")) },
       { section: "Not checked", note: WOOD_FLOOR_MEMBER_NOT_CHECKED.replace(/^Not checked: /, "") },
@@ -160,7 +160,7 @@ function floorSheet(model: ModelState, framing: BimElement, request: CalcSheetBu
       },
       { title: "Steps", headers: ["Step", "Working"], rows: d.output.steps.slice(0, 40).map((x) => [printableCalcText(x.label), printableCalcText(inUnitSystem(x.detail, unitSystemOf(model)))]) },
     ],
-    result: { key: "max_utilisation", label: util <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed; licensed review needed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
+    result: { key: "max_utilisation", label: util <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
   };
 }
 
@@ -188,7 +188,7 @@ function roofSheet(model: ModelState, framing: BimElement, request: CalcSheetBui
       typed("span_h", "Horizontal span, bearing centre to centre", "ft", d.stated.horizontalSpanFt, `from the framing of ${roof}`),
       typed("slope", "Slope (rise over run)", "1", d.conversion.slope, "from the roof's plane"),
       typed("span", "Span along the slope", "ft", d.conversion.spanFt, "horizontal span / cos(slope)"),
-      typed("seat", "Level seat", "in", d.stated.seatIn, "from the framing, or stated where hung"),
+      typed("seat", "Level seat", "in", d.stated.seatIn, d.statedBearingAt ? printableCalcText(`the shortest; the engineer states it at ${d.statedBearingAt}`) : "the shorter seat, from the framing"),
       typed("dead", "Dead load", "plf", d.stated.deadPlf, printableCalcText(`stated ${basis}: ${d.loadSource}`)),
       typed("live", "Roof live or snow load", "plf", d.stated.livePlf, `stated ${basis}`),
       typed("max_utilisation", "Largest demand / limit", "1", util, `governs: ${governing}`),
@@ -196,7 +196,7 @@ function roofSheet(model: ModelState, framing: BimElement, request: CalcSheetBui
     lookups: [], steps: [], checks: [],
     citations: [
       { section: "NDS 3.3, 3.4, 3.5, 3.10 and Chapter 4", edition: r.codeOfRecord.edition, note: "allowable stress design, the project's NDS Code of Record" },
-      { section: "Needs licensed review", note: WOOD_ROOF_MEMBER_REVIEW },
+      { section: "Not for construction", note: WOOD_ROOF_MEMBER_REVIEW },
       { section: "Engineer's review", note: WOOD_BEAM_NOTICE },
       { section: "Design values", note: printableCalcText(String(r.input.design_value_source ?? "not stated")) },
       { section: "Not checked", note: WOOD_ROOF_MEMBER_NOT_CHECKED.replace(/^Not checked: /, "") },
@@ -208,13 +208,13 @@ function roofSheet(model: ModelState, framing: BimElement, request: CalcSheetBui
       },
       { title: "Steps", headers: ["Step", "Working"], rows: d.output.steps.slice(0, 40).map((x) => [printableCalcText(x.label), printableCalcText(inUnitSystem(x.detail, unitSystemOf(model)))]) },
     ],
-    result: { key: "max_utilisation", label: util <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed; licensed review needed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
+    result: { key: "max_utilisation", label: util <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
   };
 }
 
 export const WOOD_DESIGN_SHEET: CalcSheetTemplateRow = {
   id: WOOD_DESIGN_SHEET_ID,
-  label: "Wood header, stud, floor or roof member design (NDS 2018, needs licensed review)",
+  label: "Wood header, stud, floor or roof member design (NDS 2018)",
   discipline: "structure",
   subjectKinds: ["component"],
   build: (model, request) => woodDesignSheetSpec(model, request),

@@ -10,7 +10,7 @@ import {
  * 6/12 with 12 in. eaves over two 2x6 eave walls 8 ft tall, with 2x8 rafters at 16 in. bearing on the walls with a
  * 2 in. heel and hanging on a 3-2x12 ridge beam carried by three 6x6 posts. The framing set stores only the engineer's
  * stated stock, spacing, supports, ridge and posts; the rafters, the ridge beam's pieces, the posts and the blocking
- * over the walls are derived from the roof's two planes on every read. A common rafter and one ply of the ridge beam
+ * over the walls are derived from the roof's two planes on every read. A common rafter and a piece of the ridge beam
  * are designed with struct.wood_roof_member under the Showcase's NDS 2018 Code of Record. Plan, a section across the
  * ridge, 3D, the schedule and cut list, two calc sheets. Sample design values; every value is invented. Far from the
  * campus, beside S-609.
@@ -57,15 +57,15 @@ export const S610_RAFTER_LOADS = {
   total_deflection_limit: 180,
 } as const;
 /**
- * One ply of three of the ridge beam: half of each side's 12 ft run of roof, 12 psf dead and 20 psf roof live on
- * plan: 12 ft x 12 psf / 3 = 48 plf dead, 12 ft x 20 psf / 3 = 80 plf live. The beam is level, so the basis does not
- * change the load. It sits on posts with its own seat.
+ * The whole three-ply ridge beam: half of each side's 12 ft run of roof, 12 psf dead and 20 psf roof live on plan:
+ * 12 ft x 12 psf = 144 plf dead, 12 ft x 20 psf = 240 plf live. The design is of all three plies, whichever ply is
+ * named. The beam is level, so the basis does not change the load. It sits on posts with its own seat.
  */
 export const S610_RIDGE_LOADS = {
   ...S610_RAFTER_LOADS,
-  load_source: "Synthetic: 12 ft of roof each side at 12 psf dead and 20 psf roof live on plan, one ply of three",
-  dead_plf: 48,
-  live_plf: 80,
+  load_source: "Synthetic: 12 ft of roof each side at 12 psf dead and 20 psf roof live on plan, on all three plies",
+  dead_plf: 144,
+  live_plf: 240,
   size_factor: 1.0,
   repetitive_member: false,
 } as const;
@@ -76,7 +76,7 @@ export function showcaseRoofFraming(): readonly Command[] {
   const [south = "", north = ""] = ids.walls;
   const encoded = roofSettingValues({
     roofId: ids.roof, rafterSize: "2x8", spacingMm: 16 * IN, supports: [south, north],
-    ridge: "beam", ridgeSize: "3-2x12", ridgePosts: { postsMm: [2.75 * IN, 180 * IN, (360 - 2.75) * IN], postSize: "6x6", postBaseZMm: 0 },
+    ridge: "beam", ridgeSize: "3-2x12", ridgePosts: { postsMm: [2.75 * IN, 120 * IN, 240 * IN, (360 - 2.75) * IN], postSize: "6x6", postBaseZMm: 0 },
     blockingAtSupports: true,
   });
   if ("refused" in encoded) throw new Error(`S-610: ${encoded.refused}`);
@@ -111,13 +111,15 @@ export function showcaseRoofFramingSheet(model: ModelState): readonly Command[] 
   if (!code.ok) throw new Error(`S-610: ${code.reason}`);
   const nds = ndsBasisOf(code.record);
   const design = (memberKey: string, loads: Record<string, unknown>): Command => {
-    const g = roofMemberGeometryOf(model.elements, framing, memberKey);
+    const g = roofMemberGeometryOf(model.elements, framing, memberKey, loads.bearing_seat_in);
     if (isRefused(g)) throw new Error(`S-610: ${g.refused}`);
+    if (g.bearingNeeded) throw new Error(`S-610: ${g.bearingNeeded}`);
     return commandSchema.parse(saveWoodDesignCommand({ framingId: ids.framing, openingId: null, memberKey, roof: true, input: { ...loads, ...g.geometry, nds }, savedAt: "2026-12-23", revision: "A" }));
   };
   const show = { groupDisplay: { [ROOF_FRAMING_GROUP]: "show" as const } };
   return [
-    design(S610_RAFTER, S610_RAFTER_LOADS),
+    // The rafter hangs on the ridge beam: a SAMPLE 2 in. hanger seat.
+    design(S610_RAFTER, { ...S610_RAFTER_LOADS, bearing_seat_in: 2 }),
     design(S610_RIDGE, S610_RIDGE_LOADS),
     { type: "create_group", groupId: ROOF_FRAMING_GROUP, name: "S-610 Wood Roof Framing", description: "A synthetic gable roof, its eave walls and its derived wood roof framing; shown only on S-610.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: ROOF_FRAMING_GROUP, ids: [ids.roof, ...ids.walls, ids.framing] },
@@ -139,11 +141,11 @@ export function showcaseRoofFramingSheet(model: ModelState): readonly Command[] 
     },
     {
       type: "add_field_block", itemId: "calc-s610-rafter", sheetId: ROOF_FRAMING_SHEET, at: { x: 560, y: 24 }, textSize: 1.6,
-      block: { template: "Rafter check (NDS 2018 ASD)", subjectId: ids.framing, title: "R5 2x8 RAFTER CHECK, NEEDS LICENSED REVIEW", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S610_RAFTER } } },
+      block: { template: "Rafter check (NDS 2018 ASD)", subjectId: ids.framing, title: "R5 2x8 RAFTER CHECK", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S610_RAFTER } } },
     },
     {
       type: "add_field_block", itemId: "calc-s610-ridge", sheetId: ROOF_FRAMING_SHEET, at: { x: 560, y: 260 }, textSize: 1.6,
-      block: { template: "Ridge beam ply check (NDS 2018 ASD)", subjectId: ids.framing, title: "RIDGE BEAM PLY CHECK, NEEDS LICENSED REVIEW", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S610_RIDGE } } },
+      block: { template: "Ridge beam ply check (NDS 2018 ASD)", subjectId: ids.framing, title: "RIDGE BEAM PLY CHECK", calc: { template: WOOD_DESIGN_SHEET_ID, options: { member: S610_RIDGE } } },
     },
     {
       type: "create_text_note", itemId: "note-s610-basis", ownerId: ROOF_FRAMING_SHEET, at: { x: 30, y: 450 }, width: 290, textSize: 2.3,
@@ -153,7 +155,7 @@ export function showcaseRoofFramingSheet(model: ModelState): readonly Command[] 
         { runs: [{ text: "2. RAFTERS, THEIR SEATS AND HEELS, THE RIDGE BEAM'S PIECES AND THE POSTS ARE DERIVED FROM THE ROOF'S PLANES ON EVERY READ. HIPS AND JACKS ARE FRAMED ON HIP ROOFS; A SHED OR FLAT ROOF'S HOLES GET HEADERS, TRIMMERS AND TAILS. A RAFTER END OVER NO SUPPORT, A WALL THAT LEAVES NO SEAT, A VALLEY OR A NON-CONVEX ROOF IS REPORTED, NEVER GUESSED." }] },
         { runs: [{ text: "3. THE FRAMING IS CHECKED FOR CLASHES WITH STRUCTURE, WALLS AND SERVICES, NOT WITH ITS OWN ROOF, SUPPORTS OR PARTS. CLASHES ARE REPORTED; NOTHING IS CUT OR MOVED." }] },
         { runs: [{ text: "4. R5 AND ONE PLY OF THE RIDGE BEAM ARE CHECKED WITH struct.wood_roof_member UNDER THE PROJECT'S NDS 2018 CODE OF RECORD: THE MEMBER AS A BEAM ALONG ITS SLOPE, SPAN, SLOPE AND SEAT FROM THE FRAMING, LOADS ON PLAN AND VALUES AS STATED. AXIAL FORCE, RAFTERS ON A RIDGE BOARD, HIPS, JACKS AND TRUSSES ARE NOT DESIGNED; TRUSSES ARE CHECKED FOR FIT ONLY." }] },
-        { runs: [{ text: "SAMPLE DESIGN VALUES, NOT A REAL SPECIES OR GRADE. SYNTHETIC LOADS. NEEDS LICENSED REVIEW; NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "SAMPLE DESIGN VALUES, NOT A REAL SPECIES OR GRADE. SYNTHETIC LOADS. NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];

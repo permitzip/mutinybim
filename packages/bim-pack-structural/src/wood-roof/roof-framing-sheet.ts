@@ -46,7 +46,7 @@ export function roofFramingSheetSpec(model: ModelState, request: CalcSheetBuildR
       { key: "trusses", label: "Trusses checked", unit: "1", bind: { from: "typed", value: read.trusses.length }, basis: "placed truss parts listed on the framing" },
     ],
     lookups: [], steps: [], checks: [],
-    citations: [{ section: "Framing layout only", note: "Nothing on this schedule is sized or checked for strength, and no truss is designed here. Member designs are separate blocks, each needing licensed review; trusses are designed by their supplier." }],
+    citations: [{ section: "Framing layout only", note: "Nothing on this schedule is sized or checked for strength, and no truss is designed here. Member designs are separate blocks; trusses are designed by their supplier." }],
     sections: [
       { title: "Roof planes", headers: ["Plane", "Pitch", "Uphill (deg)"], rows: read.facets.map((f) => [f.id, pitch(f.slope), String(f.uphillDeg)]) },
       { title: "Member schedule", headers: ["Role", "Size", "Count", "Total length"], rows: schedule.map((r) => [words(r.role), r.size, String(r.count), lengthText(r.totalLengthMm, unitSystemOf(model))]) },

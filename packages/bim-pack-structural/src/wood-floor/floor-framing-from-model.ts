@@ -116,7 +116,8 @@ function supportOf(elements: Elements, id: string, frame: Frame, undersideMm: nu
     const footprint = rect(el.start, el.end, box.width);
     if (Math.abs(z.start - z.end) > BEARING_TOLERANCE_MM) return { id, footprint, bears: false, why: `beam ${id} slopes` };
     // A dropped beam carries the joists on its top; a flush beam carries them in hangers, its top at theirs.
-    if (Math.abs(z.start - undersideMm) <= BEARING_TOLERANCE_MM || Math.abs(z.start - topMm) <= BEARING_TOLERANCE_MM) return { id, footprint, bears: true };
+    if (Math.abs(z.start - undersideMm) <= BEARING_TOLERANCE_MM) return { id, footprint, bears: true };
+    if (Math.abs(z.start - topMm) <= BEARING_TOLERANCE_MM) return { id, footprint, bears: true, hangs: true };
     return { id, footprint, bears: false, why: `the top of beam ${id} is ${words(z.start - undersideMm)} the underside of the joists, and not at their top` };
   }
   return { error: `support ${id} is a ${el.kind}: only walls and beams carry floor joists here` };

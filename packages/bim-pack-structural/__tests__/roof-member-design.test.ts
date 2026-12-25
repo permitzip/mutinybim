@@ -72,6 +72,6 @@ describe("struct.wood_roof_member, worked by hand", () => {
 
   it("is registered as a calc with a worked example and the review notice", () => {
     expect(WOOD_ROOF_MEMBER_CALC_ID).toBe("struct.wood_roof_member");
-    expect(runRoofMember(WOOD_ROOF_MEMBER_EXAMPLE).issues.some((i) => /Needs licensed review/.test(i.message))).toBe(true);
+    expect(runRoofMember(WOOD_ROOF_MEMBER_EXAMPLE).issues.some((i) => /^A design aid, not a finding of NDS compliance/.test(i.message))).toBe(true);
   });
 });

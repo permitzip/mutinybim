@@ -103,7 +103,7 @@ describe("Showcase S-609: wood floor framing", () => {
         const d = woodDesignSheetSpec(model, { subjectId: ids.framing as never, options: { member } });
         if ("refused" in d) throw new Error(d.refused);
         expect(d.title).not.toMatch(/STALE/);
-        expect(d.citations.map((c) => c.section)).toContain("Needs licensed review");
+        expect(d.citations.map((c) => c.section)).toContain("Not for construction");
       }
     });
   });
