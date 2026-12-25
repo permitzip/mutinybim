@@ -651,6 +651,18 @@ test('comparing in the model keeps the summary, marks, chosen shape and a half-p
   expect(sent()).toEqual(['preview'])
 })
 
+test('the Reviews button returns to the draft behind a comparison', async () => {
+  const { request, compare } = await openCompared()
+  sketchLine()
+  await compare()
+  const before = request.mock.calls.length
+  await act(async () => open())
+  expect(summary()).toHaveValue(proposal.summary)
+  expect(sketch().querySelector('line')).toHaveAttribute('x2', '510')
+  expect(request).toHaveBeenCalledTimes(before)
+  expect(request.mock.calls[1]![1].signal.aborted).toBe(false)
+})
+
 test.each(['before', 'during'])('an alternative reviewed %s a comparison still waits for Submit', async moment => {
   const { request, compare, respond, sent } = await openCompared()
   sketchLine()

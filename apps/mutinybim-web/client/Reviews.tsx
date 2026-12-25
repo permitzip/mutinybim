@@ -262,6 +262,8 @@ function ReviewDialog({ modelName, modelId, branchId, userId, onOpen, onComparis
       <Button ref={trigger} type="button" variant="outline" size="sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => {
         onOpen()
         setShowComparison(false)
+        // Behind a comparison the sheet is still open and watched, with any draft in it.
+        if (open && showComparison && pending.current?.signal.aborted === false) return
         setOpen(true)
         void refresh()
       }}>Reviews</Button>
