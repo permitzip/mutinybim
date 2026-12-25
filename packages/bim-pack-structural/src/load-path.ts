@@ -282,6 +282,8 @@ function planDistanceMm(c: FrameSupportColumn, at: Vec2): number | null {
  * where that is more, so a deep girder can sit on its cap.
  */
 function columnBearingDistanceMm(c: FrameSupportColumn, beamDepthMm: number | null, at: Vec2, z: number): number | null {
+  // A post starting above this end cannot carry it, even if its top is within the bearing tolerance.
+  if (c.baseZMm > z) return null;
   const below = Math.max(BEARING_HEIGHT_MM, (beamDepthMm ?? 0) + BEARING_SLACK_MM);
   const reaches = (c.topZMm >= z - below && c.topZMm <= z + BEARING_HEIGHT_MM) || (c.baseZMm < z - 100 && z <= c.topZMm);
   return reaches ? planDistanceMm(c, at) : null;

@@ -48,6 +48,30 @@ describe("a beam bears on a column only where the column reaches it", () => {
     expect(beamEndColumn(m, "B2", "start")?.id).toBe("C2A");
   });
 
+  // Its top is within 600 mm of B2, but the entire post is above the beam.
+  const overheadPost = () => patch(columnTop(twoBayFrame(), "C2A", 500), "C2A", (el) => {
+    if (el.kind !== "column" || el.placement?.kind !== "line") throw new Error("missing C2A");
+    return { ...el, placement: { ...el.placement, startOffsetMm: ROOF_MM + 200 } };
+  });
+
+  it("keeps the reaction off a post entirely above the beam end", () => {
+    const m = overheadPost();
+    const result = structuralLoadPath(m);
+    expect(beam(m, "B2").startSupport).toBeNull();
+    expect(result.unsupportedBeamEnds).toContainEqual(expect.objectContaining({ beamId: "B2", end: "start" }));
+    expect(result.columns.find((c) => c.id === "C2A")?.load.live).toBe(0);
+  });
+
+  it("takes the column below without counting the overhead post as another support", () => {
+    const above = overheadPost();
+    const lower = twoBayFrame().elements["C2A"];
+    if (lower?.kind !== "column") throw new Error("missing C2A");
+    const m = { ...above, elements: { ...above.elements, "C2A-lower": { ...lower, id: asElementId("C2A-lower"), values: { mark: "C2A-lower" } } } };
+    expect(beam(m, "B2").startColumnId).toBe("C2A-lower");
+    expect(beamEndColumn(m, "B2", "start")?.id).toBe("C2A-lower");
+    expect(structuralLoadPath(m).problems.some((p) => p.includes("multiple columns"))).toBe(false);
+  });
+
   it("bears on a column cap a beam depth down, and on a column running through", () => {
     // A W16X26 is 399 mm deep: a top at its soffit is in contact.
     expect(beam(columnTop(twoBayFrame(), "C2A", -400), "B2").startColumnId).toBe("C2A");

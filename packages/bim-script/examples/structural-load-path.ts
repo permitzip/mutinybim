@@ -42,7 +42,10 @@ export default defineScript({
   reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
   parameters: { showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false } },
   run(ctx, { showcase }) {
-    if (!showcase) buildBay(ctx);
+    if (!showcase) {
+      ctx.note({ publicNote: "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
+      buildBay(ctx);
+    }
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
