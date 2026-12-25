@@ -2020,6 +2020,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["capacity table", "catalog table", "blank cell", "missing cell", "extrapolate", "estimate", "bypass factor", "dry bulb correction", "wet bulb above dry bulb", "negative sensible", "hot gas reheat", "subcooling", "rooftop unit", "product data", "submittal", "coolingTableReport", "extrapolateMissing", "dryBulbCorrection", "EnergyPlus", "M-615", "M-317"],
   },
   {
+    name: "turning-space",
+    title: "Find the largest turning circle in a room",
+    builds: "A 4 m by 3 m room with a table and a column, checked for a 1,500 mm circle in a sample band of heights before and after they are placed, then for a 2,000 mm one that can't fit.",
+    topics: ["turning space", "turning circle", "wheelchair", "clear floor space", "room clearance", "furniture", "column", "building.turningSpace"],
+  },
+  {
     name: "path-of-travel",
     title: "Path of travel from every seat of a full dining room",
     builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.",

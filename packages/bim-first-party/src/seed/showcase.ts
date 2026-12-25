@@ -247,6 +247,7 @@ import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
 import { showcasePathOfTravel } from "./showcase-path-of-travel";
+import { showcaseTurningSpace } from "./showcase-turning-space";
 import { showcaseEnvelopeCodeSheet } from "./showcase-envelope-code";
 import { showcaseSheetImagesSheet } from "./showcase-sheet-images";
 import { showcasePresentationRenderSheet } from "./showcase-presentation-render";
@@ -9466,6 +9467,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseIfcMeshSheet(m));
   // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
   m = runCmds(m, showcasePathOfTravel(m));
+  m = runCmds(m, showcaseTurningSpace(m));
   // E-203: compare a one-door scenario against the schedule without narrowing the building-wide check.
   const egressGrid = { gridSpacingFt: 2, workplaneHeightIn: 0 };
   const allDoors = evaluateEgressPhotometrics(m, egressGrid);
