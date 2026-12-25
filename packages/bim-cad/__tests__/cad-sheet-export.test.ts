@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /** A sheet or view keeps its structure in a DWG or DXF: a layout, viewports to scale, notes, dimensions, fills, dashes and layers. */
 import {
-  asElementId, asRevision, buildSheetSceneFor, buildViewScene, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy,
+  asElementId, asRevision, buildSheetSceneFor, buildViewScene, DEFAULT_SETTINGS, executeCommand, textWidth, withUpgradePolicy,
   type Command, type DimensionSpan, type ModelState, type Primitive, type SceneFont, type Vec2,
 } from "@permitzip/bim-kernel";
 import {
@@ -181,6 +181,51 @@ describe.each(FORMATS)("a view in %s", (format) => {
     expect(back.vectors.segments.some((s) => s.at(-1) === shaded)).toBe(true);
     expect(back.annotationCoverage).toContainEqual(expect.objectContaining({ kind: "dimension", status: "block-graphics-only", occurrences: 3 }));
   });
+});
+
+it.each(FORMATS)("frames a standalone %s plan in model axes even when north turns it a quarter turn", (format) => {
+  const m = build([
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "set_true_north", angleDeg: 90 },
+    wall("long", { x: 1000, y: 500 }, { x: 1000, y: 19500 }),
+    { type: "create_view", viewId: "v-plan", name: "Long plan", viewType: "floor_plan",
+      crop: { min: { x: 0, y: 0 }, max: { x: 2000, y: 20000 } },
+      props: { level: "Level 1", scale: 50, orientation: "true_north" } },
+  ]);
+  const { bytes } = write(m, format, "view", { unit: "mm" });
+  const doc = read(bytes, format);
+  const walls = only(doc.modelSpace?.entities, Line).filter((line) => line.layer.name === "A-WALL");
+  expect(walls.some((line) => Math.abs(line.startPoint.y - line.endPoint.y) > 18000)).toBe(true);
+  // A missing DXF header variable reads back as zero. Check the actual group 20 values.
+  const lines = format === "dxf" ? new TextDecoder().decode(bytes).split(/\r?\n/).map(s => s.trim()) : [];
+  const yExtent = (key: string) => {
+    const index = lines.indexOf(key);
+    expect(index).toBeGreaterThan(0);
+    expect(lines[index + 3]).toBe("20");
+    return Number(lines[index + 4]);
+  };
+  const low = format === "dxf" ? yExtent("$EXTMIN") : doc.header?.modelSpaceExtMin.y;
+  const high = format === "dxf" ? yExtent("$EXTMAX") : doc.header?.modelSpaceExtMax.y;
+  expect(low).toBeLessThanOrEqual(500);
+  expect(high).toBeGreaterThanOrEqual(19500);
+});
+
+it.each(FORMATS)("centres each editable %s dimension on the text in its picture", (format) => {
+  const m = after(model, ...[-1, 1].map((sign): Command => ({
+    type: "add_drawing_item", itemId: "radius" + sign, ownerId: "v-plan", shape: "dimension",
+    points: [{ x: 2000, y: 3000 }, { x: 2000 + 1000 * sign, y: 3000 }],
+    dim: { kind: "radial", offsetMm: 12, textOverride: "SEE PLAN" },
+  })));
+  const entities = read(write(m, format, "view", { unit: "mm" }).bytes, format).modelSpace?.entities;
+  const dimensions = [...only(entities, DimensionRadius), ...only(entities, DimensionLinear)];
+  expect(dimensions).toHaveLength(5);
+  for (const dimension of dimensions) {
+    const [label] = only(dimension.block?.entities, TextEntity);
+    if (!label) throw new Error("Missing dimension label");
+    const width = textWidth("regular", label.value, label.height / 0.716);
+    expect(dimension.textMiddlePoint.x).toBeCloseTo(label.insertPoint.x + width / 2, 3);
+    expect(dimension.textMiddlePoint.y).toBeCloseTo(label.insertPoint.y + label.height / 2, 3);
+  }
 });
 
 it.each(FORMATS)("a turned plan in %s keeps true coordinates, and its viewport turns instead", (format) => {

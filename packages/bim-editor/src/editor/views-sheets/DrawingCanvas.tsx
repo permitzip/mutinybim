@@ -628,6 +628,14 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
   const toStored = useCallback((p: Vec2) => (drawFrame ? paperToModel(drawFrame, p) : p), [drawFrame])
   /** The view the drawing tools annotate (the one opened on the sheet, or the open drawing); null on the sheet itself. */
   const annotatedView = active ? active.view : openView
+  // Resolve dimension labels once per drawing, outside pointer and hover updates.
+  const dimensionBoxes = useMemo(() => {
+    const boxes = new Map<string, ReturnType<typeof annotationBox>>()
+    for (const item of items) {
+      if (item.dim) boxes.set(item.id, annotationBox(model, annotatedView, item, toPaperPoint, drawFrame?.scale ?? 1))
+    }
+    return boxes
+  }, [items, model, annotatedView, toPaperPoint, drawFrame])
   /** Paper-mm hit-test box for any drawn item, including expanded structured table blocks and live legends (`scene.itemBounds`). */
   const itemHitBox = useCallback(
     (item: DrawingItem): { x: number; y: number; w: number; h: number } | null => {
@@ -639,9 +647,10 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
         const pt = item.points[0] ? toPaperPoint(item.points[0]) : null
         return pt ? { x: pt.x, y: pt.y, w: 152.4, h: 30 } : null
       }
-      return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint, unitSystemOf(model))
+      if (item.dim) return dimensionBoxes.get(item.id) ?? null
+      return item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint, unitSystemOf(model))
     },
-    [drawn.scene, blocks, model, annotatedView, toPaperPoint],
+    [drawn.scene, blocks, model, annotatedView, toPaperPoint, dimensionBoxes],
   )
   /** Ortho and polar steps start from the working angle as it reads on paper (0 on a sheet or a plan turned to it). */
   const trackBaseDeg = useMemo(() => paperWorkingAngleDeg(model, annotatedView ?? null), [model, annotatedView])

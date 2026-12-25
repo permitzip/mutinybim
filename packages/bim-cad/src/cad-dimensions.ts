@@ -12,14 +12,16 @@ import {
   DimensionTextVerticalAlignment,
   FractionFormat,
   LinearUnitFormat,
+  TextEntity,
+  TextHorizontalAlignment,
   XYZ,
   ZeroHandling,
   type Dimension,
   type Entity,
 } from "@node-projects/acad-ts";
-import { formatLength, type CurvedDimension, type DimensionSpan, type Vec2 } from "@permitzip/bim-kernel";
+import { formatLength, textWidth, type CurvedDimension, type DimensionSpan, type Vec2 } from "@permitzip/bim-kernel";
 import type { CadDrawing } from "./cad-drawing";
-import { directionOf, mtextWords } from "./cad-text";
+import { CAP_PER_EM, directionOf, mtextWords } from "./cad-text";
 
 export type Measurement = DimensionSpan | CurvedDimension;
 
@@ -219,7 +221,13 @@ export function cadDimension(span: Measurement, picture: readonly Entity[], mapP
   const dimension = "kind" in span ? curvedDimension(span, xyz) : linearDimension(span, mapPt, xyz);
   // CAD records the negative angle from the drawing x axis to the printed horizontal.
   dimension.horizontalDirection = -directionOf(mapPt, span.textAt, 0).angle;
-  dimension.textMiddlePoint = xyz({ x: span.textAt.x, y: span.textAt.y - span.style.textSizeMm / 2 });
+  // Vertical and radial dimensions put an end of the label at textAt. CAD
+  // stores its centre. Offset along the paper baseline before mapping the turn.
+  const label = picture.find((entity): entity is TextEntity => entity instanceof TextEntity);
+  const anchor = label?.horizontalAlignment;
+  const side = anchor === TextHorizontalAlignment.Left ? 1 : anchor === TextHorizontalAlignment.Right ? -1 : 0;
+  const halfWidth = side ? textWidth("regular", span.label, span.style.textSizeMm / CAP_PER_EM) / 2 : 0;
+  dimension.textMiddlePoint = xyz({ x: span.textAt.x + side * halfWidth, y: span.textAt.y - span.style.textSizeMm / 2 });
   dimension.style = styleFor(span, at, drawing);
   dimension.text = labelFor(span, at);
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { asElementId, projectModelForAudience, type ModelState, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
+import { asElementId, documentIndex, projectModelForAudience, type ModelState, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import {
   describeExport,
   exportTargets,
@@ -181,9 +181,25 @@ export async function exportScopeIssue(model: ModelPackState, requests: readonly
 function loadedScopeIssue(model: ModelPackState, requests: readonly ScriptExportRequest[]): string | null {
   return withModelStatePacks(model, () => {
     const targets = exportTargets();
+    const bySheet = new Map<string, number>();
+    let companionPages = 0;
     for (const req of requests) {
       const zipIssue = cadZipIssue(req);
       if (zipIssue) return zipIssue.message;
+      // Each live PDF figure on a sheet costs one page in each archive. Use
+      // the checked drawing index without building a scene or opening files.
+      if (req.zip && req.scope.kind === "sheet") {
+        const { sheetId } = req.scope;
+        let count = bySheet.get(sheetId);
+        if (count === undefined) {
+          count = 0;
+          for (const item of documentIndex(model).itemsByOwner.get(sheetId) ?? []) {
+            if (item.figure?.kind === "pdf") count++;
+          }
+          bySheet.set(sheetId, count);
+        }
+        companionPages += count;
+      }
       if (req.render || req.scope.kind === "sheets") continue; // `pdfExportIssue` checks a sheet set.
       const def = req.target === "pdf" ? { label: "PDF", scopes: ["sheet"] as const } : targets.find((d) => d.id === req.target);
       const asked: ExportScopeKind = req.scope.kind;
@@ -191,7 +207,7 @@ function loadedScopeIssue(model: ModelPackState, requests: readonly ScriptExport
       const writes = req.target === "pdf" ? "requires a sheet scope" : `writes ${def.scopes.map((scope) => SCOPE_WORDS[scope].writes).join(" or ")}`;
       return `File request ${JSON.stringify(req.label)} can't be written: ${def.label} ${writes}, not ${SCOPE_WORDS[asked].asked}.`;
     }
-    return null;
+    return pdfExportIssue(requests, companionPages);
   });
 }
 
@@ -213,8 +229,7 @@ export async function exportScriptRequests(
 ): Promise<readonly ScriptExportedFile[]> {
   if (requests.length === 0) return [];
   // A batch of PDFs alone loads nothing, so it joins the print queue without waiting.
-  const issue = pdfExportIssue(requests)
-    ?? (requests.every(isPdfRequest) ? loadedScopeIssue(model, requests) : await exportScopeIssue(model, requests));
+  const issue = requests.every(isPdfRequest) ? loadedScopeIssue(model, requests) : await exportScopeIssue(model, requests);
   if (issue) throw new Error(issue + " Nothing was written.");
   preflightRenders(requests);
   const timeStamp = opts.timeStamp ?? new Date().toISOString();

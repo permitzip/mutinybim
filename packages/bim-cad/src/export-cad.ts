@@ -79,7 +79,9 @@ function writeView(model: ModelState, viewId: string, unit: ExportUnit, drawing:
   });
   if (drawing.doc.header) drawing.doc.header.lineTypeScale = frame.scale;
   const { x, y } = frame.modelCenter;
-  const reach = { x: (frame.size.x / 2) * frame.scale, y: (frame.size.y / 2) * frame.scale };
+  // paperToModel undoes the plan's turn. Frame the drawing in those same axes.
+  const size = frame.windowSize ?? frame.size;
+  const reach = { x: (size.x / 2) * frame.scale, y: (size.y / 2) * frame.scale };
   drawing.frameModel({ min: { x: (x - reach.x) * unitsPerMm, y: (y - reach.y) * unitsPerMm }, max: { x: (x + reach.x) * unitsPerMm, y: (y + reach.y) * unitsPerMm } });
   return { counts, images: scene.images?.length ?? 0 };
 }

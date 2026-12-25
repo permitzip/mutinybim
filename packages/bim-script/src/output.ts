@@ -124,8 +124,8 @@ export function printLimitIssue(pages: number) {
     : null;
 }
 
-export function pdfExportIssue(requests: readonly Pick<ScriptExportRequest, "target" | "scope">[]): string | null {
-  let total = 0;
+export function pdfExportIssue(requests: readonly Pick<ScriptExportRequest, "target" | "scope">[], companionPages = 0): string | null {
+  let total = companionPages;
   for (const { target, scope } of requests) {
     if (scope.kind === "sheets") {
       if (target !== "pdf") return "A sheet set requires PDF format.";

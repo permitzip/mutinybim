@@ -1,4 +1,4 @@
-import { ACadVersion, DwgWriter, DxfWriter, ImageDefinition, ImageDefinitionReactor, Dimension, DimensionArc, MText, TextEntity, type XYZ, type CadDocument } from "@node-projects/acad-ts";
+import { ACadVersion, DwgWriter, DxfWriter, DxfWriterConfiguration, ImageDefinition, ImageDefinitionReactor, Dimension, DimensionArc, MText, TextEntity, type XYZ, type CadDocument } from "@node-projects/acad-ts";
 
 /** One group of an ASCII DXF: its code and its value, each on a line. */
 type Group = readonly [code: string, value: string];
@@ -158,7 +158,14 @@ export function writeDxfBytes(doc: CadDocument): Uint8Array {
     },
   };
   writeWordsByNumber(doc, NOT_ASCII);
-  DxfWriter.writeToStream(stream, doc, false);
+  // The default DXF header omits the model bounds used by Zoom Extents.
+  const config = new DxfWriterConfiguration();
+  const header = doc.header;
+  if (header && (header.modelSpaceExtMax.x > header.modelSpaceExtMin.x || header.modelSpaceExtMax.y > header.modelSpaceExtMin.y)) {
+    config.addHeaderVariable("$EXTMIN");
+    config.addHeaderVariable("$EXTMAX");
+  }
+  DxfWriter.writeToStream(stream, doc, false, config);
   const dxf = repairDxf(parts.join(""), doc);
   return new TextEncoder().encode(isUnicode(doc) ? dxf : dxf.replace(NOT_ASCII, byNumber));
 }

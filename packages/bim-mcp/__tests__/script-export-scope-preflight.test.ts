@@ -10,6 +10,8 @@
  * A read-only batch builds its earlier files before reaching the bad one.
  */
 import { resolve } from "node:path";
+import { PDFDocument } from "pdf-lib";
+import type { Command } from "@permitzip/bim-kernel";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -31,12 +33,13 @@ const MODEL_IFC: ScriptExportRequest = { target: "ifc", scope: { kind: "model" }
 const LEVEL_IFC: ScriptExportRequest = { target: "ifc", scope: { kind: "level", levelId: "L1" }, label: "Level 1 only" };
 const LEVEL_GLB: ScriptExportRequest = { target: "glb", scope: { kind: "level", levelId: "L1" }, label: "Level 1 mesh" };
 
-const script = (edit: boolean, requests: readonly ScriptExportRequest[]) => ({
+const script = (edit: boolean, requests: readonly ScriptExportRequest[], commands: readonly Command[] = []) => ({
   reads: { levels: true },
   source: [
     'import { defineScript } from "@permitzip/bim-script";',
     'export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {',
     ...(edit ? ['  ctx.edit({ type: "create_level", levelId: "roof-9", name: "Roof 9", elevationMm: 30000 });'] : []),
+    ...commands.map((c) => `  ctx.edit(${JSON.stringify(c)});`),
     ...requests.map((r) => `  ctx.export(${JSON.stringify(r)});`),
     "} });",
   ].join("\n"),
@@ -79,6 +82,33 @@ describe("file requests a format can't write", () => {
     expect(preview.apply_with).toBeUndefined();
     expect((await models.head("demo"))!.revision).toBe(before);
     expect(exporterCalls).toBe(0);
+  }, 120_000);
+
+  it("counts a newly placed PDF in every CAD ZIP before offering an edit for approval", async () => {
+    const before = (await models.head("demo"))!.revision;
+    const calls = exporterCalls;
+    const pdf = await PDFDocument.create();
+    pdf.addPage([100, 100]).drawText("Detail");
+    const uri = await pdf.saveAsBase64({ dataUri: true });
+    const ids = Array.from({ length: 32 }, (_, i) => "review-" + i);
+    const commands: Command[] = ids.map((sheetId, i) => ({ type: "create_sheet", sheetId, number: "S-" + i, name: "Review " + i }));
+    commands.push({
+      type: "add_drawing_item", itemId: "detail", ownerId: "review-0", shape: "figure",
+      points: [{ x: 20, y: 20 }, { x: 70, y: 70 }],
+      figure: { kind: "pdf", pdf: { name: "Detail.pdf", uri, page: 1, aspect: 1, crop: { left: 0, top: 0, right: 0, bottom: 0 } } },
+    });
+    const zip: ScriptExportRequest = { target: "dwg", scope: { kind: "sheet", sheetId: "review-0" }, label: "Detail", zip: true };
+    const preview = (pages: number, ...archives: ScriptExportRequest[]) => call("bim_run_script", { model_id: "demo",
+      script: script(false, [{ target: "pdf", scope: { kind: "sheets", sheetIds: ids.slice(0, pages) }, label: "Review" }, ...archives], commands),
+    });
+    for (const answer of [await preview(32, zip), await preview(31, zip, { ...zip, target: "dxf" })]) {
+      expect(answer).toMatchObject({ status: "has_issues", export_manifest: { status: "not_ready" } });
+      expect(answer.message).toContain("32 PDF sheets");
+      expect(answer.apply_with).toBeUndefined();
+    }
+    expect(await preview(31, zip)).toMatchObject({ status: "previewed", export_manifest: { status: "pending_approval" } });
+    expect((await models.head("demo"))!.revision).toBe(before);
+    expect(exporterCalls).toBe(calls);
   }, 120_000);
 
   it("still offers an edit whose files can be written, and writes them after approval", async () => {

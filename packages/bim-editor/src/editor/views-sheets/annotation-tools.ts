@@ -5,6 +5,7 @@ import {
   dimensionPaperAxis,
   dimensionPoints,
   defaultTagStyleFor,
+  drawDimension,
   elementBodyInView,
   elementsOfKind,
   hostAreaOutlinesInView,
@@ -677,7 +678,7 @@ export function movedDimension(model: ModelState, view: ViewElement | null, item
 }
 
 /** Paper box for selecting a tag or a dimension. */
-export function annotationBox(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2): { x: number; y: number; w: number; h: number } | null {
+export function annotationBox(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2, scale = 1): { x: number; y: number; w: number; h: number } | null {
   if (item.tag && item.points[0]) {
     const b = tagItemBox(model, view, item, toPaper)
     return b ? { x: b.min.x, y: b.min.y, w: b.max.x - b.min.x, h: b.max.y - b.min.y } : null
@@ -687,38 +688,33 @@ export function annotationBox(model: ModelState, view: ViewElement | null, item:
     if (pts.length === 0) return null
     const spec = item.dim
     const [p0, p1] = pts
+    // Use the kernel's printed label boxes, including overrides and labels moved clear of an arc or slope.
+    const labels = drawDimension({ model, view, toPaper, scale, prims: [] }, item)
+    let bounds = pts
+    let pad = Math.max(4, Math.abs(spec.offsetMm) + 3)
     if (p0 && p1 && (spec.kind === 'linear' || spec.kind === 'aligned')) {
+      // Keep the hit band around the dimension line, excluding the long witness lines.
       const axis = dimensionPaperAxis(spec, p0, p1, toPaper)
       const n = { x: -axis.y, y: axis.x }
-      const lineAt = (p: Vec2) => {
+      bounds = pts.map(p => {
         const along = (p.x - p0.x) * axis.x + (p.y - p0.y) * axis.y
         return { x: p0.x + axis.x * along + n.x * spec.offsetMm, y: p0.y + axis.y * along + n.y * spec.offsetMm }
-      }
-      const a2 = lineAt(p0)
-      const b2 = lineAt(p1)
-      const mid = { x: (a2.x + b2.x) / 2, y: (a2.y + b2.y) / 2 }
-      const vertical = Math.abs(axis.x) < 0.3
-      const side = n.x * (spec.offsetMm >= 0 ? 1 : -1) >= 0 ? 1 : -1
-      // Tight band around the actual dimension line + its text label so clicking the dimension
-      // selects it immediately without creating a giant invisible box over surrounding geometry.
-      const labelHalfW = Math.max(8, ((spec.prefix?.length ?? 0) + (spec.suffix?.length ?? 0) + 6) * 1.4)
-      const xs = [a2.x, b2.x, ...(vertical ? [mid.x + side * (labelHalfW * 1.6)] : [mid.x - labelHalfW, mid.x + labelHalfW])]
-      const ys = [a2.y, b2.y, ...(vertical ? [mid.y - 3, mid.y + 3] : [mid.y - 5.5, mid.y + 2.5])]
-      const minX = Math.min(...xs) - 2
-      const maxX = Math.max(...xs) + 2
-      const minY = Math.min(...ys) - 2
-      const maxY = Math.max(...ys) + 2
-      return { x: minX, y: minY, w: Math.max(4, maxX - minX), h: Math.max(4, maxY - minY) }
+      })
+      pad = 2
     }
-    const xs = pts.map((p) => p.x)
-    const ys = pts.map((p) => p.y)
-    const pad = Math.max(4, Math.abs(spec.offsetMm) + 3)
-    return {
-      x: Math.min(...xs) - pad,
-      y: Math.min(...ys) - pad,
-      w: Math.max(...xs) - Math.min(...xs) + pad * 2,
-      h: Math.max(...ys) - Math.min(...ys) + pad * 2,
+    const xs = bounds.map(p => p.x)
+    const ys = bounds.map(p => p.y)
+    let x = Math.min(...xs) - pad
+    let y = Math.min(...ys) - pad
+    let right = Math.max(...xs) + pad
+    let bottom = Math.max(...ys) + pad
+    for (const label of labels) {
+      x = Math.min(x, label.min.x)
+      y = Math.min(y, label.min.y)
+      right = Math.max(right, label.max.x)
+      bottom = Math.max(bottom, label.max.y)
     }
+    return { x, y, w: right - x, h: bottom - y }
   }
   return null
 }

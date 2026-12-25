@@ -221,3 +221,25 @@ test('a wide label clears a short sloping dimension without rising past its high
   const label = prims.find(p => p.kind === 'text')
   expect(label?.at.y).toBeCloseTo(43 - 1.2)
 })
+
+test.each([
+  { kind: 'radial', points: [{ x: 90, y: 50 }, { x: 40, y: 50 }], offsetMm: 0 },
+  { kind: 'diameter', points: [{ x: 90, y: 50 }, { x: 40, y: 50 }], offsetMm: 0 },
+  { kind: 'aligned', points: [{ x: 40, y: 50 }, { x: 48, y: 30 }], offsetMm: 0 },
+  { kind: 'angular', points: [{ x: 90, y: 50 }, { x: 82, y: 44 }, { x: 82, y: 56 }], offsetMm: 12 },
+  { kind: 'arc_length', points: [{ x: 90, y: 50 }, { x: 50, y: 20 }, { x: 50, y: 80 }], offsetMm: 0 },
+] as const)('the selection target contains the printed $kind label', ({ kind, points, offsetMm }) => {
+  const model = runAll(emptyModel(), [
+    { type: 'create_view', viewId: 's', name: 'Detail', viewType: 'detail' },
+    { type: 'add_drawing_item', itemId: 'dim', ownerId: 's', shape: 'dimension', points: [...points], dim: { kind, offsetMm, textOverride: 'MINIMUM CLEAR', style: { textSizeMm: 4 } } },
+  ])
+  const { dim: item, s: view } = model.elements
+  if (item?.kind !== 'drawing_item' || view?.kind !== 'view') throw new Error('Missing dimension')
+  const [label] = drawDimension({ model, view, scale: 1, toPaper: p => p, prims: [] }, item)
+  const box = annotationBox(model, view, item, p => p)
+  if (!label || !box) throw new Error('Missing dimension label or selection target')
+  expect(box.x).toBeLessThanOrEqual(label.min.x)
+  expect(box.y).toBeLessThanOrEqual(label.min.y)
+  expect(box.x + box.w).toBeGreaterThanOrEqual(label.max.x - 1e-6)
+  expect(box.y + box.h).toBeGreaterThanOrEqual(label.max.y - 1e-6)
+})
