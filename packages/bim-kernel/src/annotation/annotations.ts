@@ -97,7 +97,7 @@ const METRIC_DIMENSION_STYLE: DimensionStyle = { ...DEFAULT_DIMENSION_STYLE, uni
 
 export interface DimSpec {
   readonly kind: DimensionKind;
-  /** linear only: measure along x (horizontal) or y (vertical) on paper. */
+  /** Linear only. Measure along the view’s x or y axis, which turns with the view on paper. */
   readonly direction?: "horizontal" | "vertical";
   /** Several points: one string of dimensions end to end, or each from the first. */
   readonly chain?: "continuous" | "baseline";
@@ -799,7 +799,9 @@ function linearSegment(ctx: AnnotationDrawContext, itemId: string, pa: Vec2, pb:
     return { itemId, min: { x: Math.min(...corners.map((c) => c.x)), y: Math.min(...corners.map((c) => c.y)) }, max: { x: Math.max(...corners.map((c) => c.x)), y: Math.max(...corners.map((c) => c.y)) } };
   }
   const side = n.x * (offset >= 0 ? 1 : -1) >= 0 ? 1 : -1;
-  const textAt = vertical ? { x: mid.x + side * 1.5, y: mid.y + style.textSizeMm / 2 } : { x: mid.x, y: mid.y - 1.2 };
+  // A level label needs room for the rise under the uphill half of its width.
+  const rise = !vertical && axis.y !== 0 ? Math.min(Math.abs(a2.y - b2.y), Math.abs(axis.y / axis.x) * paperTextWidth(label, style.textSizeMm)) / 2 : 0;
+  const textAt = vertical ? { x: mid.x + side * 1.5, y: mid.y + style.textSizeMm / 2 } : { x: mid.x, y: mid.y - 1.2 - rise };
   const anchor: "start" | "middle" | "end" = vertical ? (side > 0 ? "start" : "end") : "middle";
   ctx.prims.push({ kind: "text", at: textAt, text: label, size: style.textSizeMm, anchor });
   // On a scene that traces its sources, say which measurement these lines and words are.
@@ -817,6 +819,14 @@ function arcPoints(center: Vec2, r: number, a0: number, a1: number): Vec2[] {
 
 function linearAxis(spec: DimSpec, p0: Vec2, p1: Vec2): Vec2 {
   return spec.kind === "aligned" ? unit(sub(p1, p0)) : spec.direction === "vertical" ? { x: 0, y: 1 } : { x: 1, y: 0 };
+}
+
+/** Paper direction shared by the dimension line, its selection box and its drag handles.
+ * A turned view rotates both axes. Vertical offsets follow paper y, which points down. */
+export function dimensionPaperAxis(spec: DimSpec, p0: Vec2, p1: Vec2, toPaper: (p: Vec2) => Vec2): Vec2 {
+  if (spec.kind !== "linear" || spec.anchors3d) return linearAxis(spec, p0, p1);
+  const right = unit(sub(toPaper({ x: 1, y: 0 }), toPaper({ x: 0, y: 0 })));
+  return spec.direction === "vertical" ? { x: -right.y, y: right.x } : right;
 }
 
 /** Keep the witnesses and their measurement together in view coordinates.
@@ -960,10 +970,8 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
   switch (spec.kind) {
     case "linear":
     case "aligned": {
-      const axis = linearAxis(spec, p0, p1);
-      // Values are taken along the view's own axis, which a turned plan prints at an angle. A 3D picture shows no true lengths.
-      const [m0, m1] = points;
-      const traced = m0 && m1 && !spec.anchors3d ? { axis: unit(sub(ctx.toPaper(add(m0, linearAxis(spec, m0, m1))), p0)), ...around } : undefined;
+      const axis = dimensionPaperAxis(spec, p0, p1, ctx.toPaper);
+      const traced = spec.anchors3d ? undefined : { axis, ...around };
       if (!spec.chain) {
         boxes.push(linearSegment(ctx, item.id, p0, p1, axis, spec.offsetMm, p0, labels[0] ?? "", style, !!spec.anchors3d, traced && spec.kind === "aligned" ? { ...traced, aligned: true } : traced));
         // Measured along one model axis: a thin line ties the second point to the end it was measured to.

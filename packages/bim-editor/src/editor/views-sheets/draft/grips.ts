@@ -2,6 +2,7 @@ import {
   boxToPaper,
   calloutBoundaryPolygon,
   calloutSyncCommands,
+  dimensionPaperAxis,
   dimensionPoints,
   endsOf,
   figureFrame,
@@ -68,15 +69,6 @@ function noteLeaders(item: DrawingItem): NoteLeader[] {
   return [...(item.note?.leader ? [item.note.leader] : []), ...(item.note?.leaders ?? [])]
 }
 
-/** The axis and normal a linear / aligned dimension line runs on, on paper. */
-function dimAxis(item: DrawingItem, paper: readonly Vec2[]): { axis: Vec2; normal: Vec2 } | null {
-  const spec = item.dim
-  const [p0, p1] = paper
-  if (!spec || !p0 || !p1) return null
-  const axis = spec.kind === 'aligned' ? unit(sub(p1, p0)) : spec.direction === 'vertical' ? { x: 0, y: 1 } : { x: 1, y: 0 }
-  return { axis, normal: { x: -axis.y, y: axis.x } }
-}
-
 export function annotationGrips(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2): Grip[] {
   const out: Grip[] = []
   if (item.dim) {
@@ -85,12 +77,10 @@ export function annotationGrips(model: ModelState, view: ViewElement | null, ite
     paper.forEach((at, index) => out.push({ key: `p${index}`, kind: 'dim-point', index, at, follows: Boolean(spec.refs?.[index]), label: spec.refs?.[index] ? 'Follows the model. Drag it off to measure a fixed point instead.' : 'Drag to a point; it follows what it lands on.' }))
     const [p0, p1] = paper
     if (p0 && p1 && (spec.kind === 'linear' || spec.kind === 'aligned') && !spec.chain) {
-      const ax = dimAxis(item, paper)
-      if (ax) {
-        const mid = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
-        const along = dot(sub(mid, p0), ax.axis)
-        out.push({ key: 'offset', kind: 'dim-offset', index: 0, at: { x: p0.x + ax.axis.x * along + ax.normal.x * spec.offsetMm, y: p0.y + ax.axis.y * along + ax.normal.y * spec.offsetMm }, follows: false, label: 'Drag to move the dimension line' })
-      }
+      const axis = dimensionPaperAxis(spec, p0, p1, toPaper)
+      const along = dot(sub(p1, p0), axis) / 2
+      const at = { x: p0.x + axis.x * along - axis.y * spec.offsetMm, y: p0.y + axis.y * along + axis.x * spec.offsetMm }
+      out.push({ key: 'offset', kind: 'dim-offset', index: 0, at, follows: false, label: 'Drag to move the dimension line' })
     }
     if (p0 && p1 && spec.kind === 'angular') {
       const r = Math.max(4, Math.abs(spec.offsetMm))
@@ -309,9 +299,10 @@ export function gripCommand(input: {
       const p0 = paper[0]
       if (!p0) return null
       if (spec.kind === 'angular') return { type: 'update_drawing_item', itemId: item.id, dim: { ...spec, offsetMm: Math.round(Math.max(4, Math.hypot(to.x - p0.x, to.y - p0.y)) * 10) / 10 } }
-      const ax = dimAxis(item, paper)
-      if (!ax) return null
-      return { type: 'update_drawing_item', itemId: item.id, dim: { ...spec, offsetMm: Math.round(dot(sub(to, p0), ax.normal) * 10) / 10 } }
+      const p1 = paper[1]
+      if (!p1) return null
+      const axis = dimensionPaperAxis(spec, p0, p1, toPaper)
+      return { type: 'update_drawing_item', itemId: item.id, dim: { ...spec, offsetMm: Math.round(dot(sub(to, p0), { x: -axis.y, y: axis.x }) * 10) / 10 } }
     }
     case 'tag-head':
       return { type: 'update_drawing_item', itemId: item.id, points: [toStored(to)] }

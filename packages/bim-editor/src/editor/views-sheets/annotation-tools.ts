@@ -2,6 +2,7 @@ import {
   BOX_EDGE_ANCHORS,
   PLACEMENT_ANCHORS_FEATURE,
   anchorInView,
+  dimensionPaperAxis,
   dimensionPoints,
   defaultTagStyleFor,
   elementBodyInView,
@@ -331,14 +332,14 @@ export function tagPreviewText(model: ModelState, spec: TagSpec): string | null 
 /**
  * A dimension from two paper points, snapped where they land on something: a
  * horizontal or vertical linear dimension when the drag is nearly square to
- * the paper, otherwise aligned. Points it snapped follow their element.
+ * the view axes, otherwise aligned. Snapped points follow their element.
  */
-export function dimensionFromDrag(a: { at: Vec2; snap: SnapPoint | null }, b: { at: Vec2; snap: SnapPoint | null }): { dim: DimSpec; paper: [Vec2, Vec2] } {
+export function dimensionFromDrag(a: { at: Vec2; snap: SnapPoint | null }, b: { at: Vec2; snap: SnapPoint | null }, toStored: (p: Vec2) => Vec2 = p => p): { dim: DimSpec; paper: [Vec2, Vec2] } {
   const pa = a.snap?.at ?? a.at
   const pb = b.snap?.at ?? b.at
-  const dx = pb.x - pa.x
-  const dy = pb.y - pa.y
-  const angle = Math.abs((Math.atan2(dy, dx) * 180) / Math.PI) % 180
+  const start = toStored(pa)
+  const end = toStored(pb)
+  const angle = Math.abs((Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI) % 180
   const square = angle < 4 || angle > 176 ? 'horizontal' : Math.abs(angle - 90) < 4 ? 'vertical' : null
   const refs = [a.snap?.ref ?? null, b.snap?.ref ?? null]
   const dim: DimSpec = {
@@ -664,6 +665,17 @@ export function snapToGraphics(
   return null
 }
 
+/** The preview and the saved move use the same offset, perpendicular to the printed line. */
+export function movedDimension(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2, from: Vec2, to: Vec2): DimSpec | null {
+  const spec = item.dim
+  if (!spec || (spec.kind !== 'linear' && spec.kind !== 'aligned')) return null
+  const [a, b] = dimensionPoints(model, view, item).points
+  if (!a || !b) return null
+  const axis = dimensionPaperAxis(spec, toPaper(a), toPaper(b), toPaper)
+  const delta = (to.y - from.y) * axis.x - (to.x - from.x) * axis.y
+  return { ...spec, offsetMm: Math.round((spec.offsetMm + delta) * 10) / 10 }
+}
+
 /** Paper box for selecting a tag or a dimension. */
 export function annotationBox(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2): { x: number; y: number; w: number; h: number } | null {
   if (item.tag && item.points[0]) {
@@ -676,10 +688,7 @@ export function annotationBox(model: ModelState, view: ViewElement | null, item:
     const spec = item.dim
     const [p0, p1] = pts
     if (p0 && p1 && (spec.kind === 'linear' || spec.kind === 'aligned')) {
-      const dx = p1.x - p0.x
-      const dy = p1.y - p0.y
-      const dist = Math.hypot(dx, dy) || 1
-      const axis = spec.kind === 'aligned' ? { x: dx / dist, y: dy / dist } : spec.direction === 'vertical' ? { x: 0, y: 1 } : { x: 1, y: 0 }
+      const axis = dimensionPaperAxis(spec, p0, p1, toPaper)
       const n = { x: -axis.y, y: axis.x }
       const lineAt = (p: Vec2) => {
         const along = (p.x - p0.x) * axis.x + (p.y - p0.y) * axis.y

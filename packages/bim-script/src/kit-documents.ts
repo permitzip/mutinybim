@@ -527,9 +527,9 @@ export interface AutoDimensionSpec {
    */
   readonly offset?: Measure;
   /**
-   * Chain only: the side of the drawing the string sits on. A chain of grid
-   * lines in a plan defaults to "top" (horizontal) or "left" (vertical), just
-   * inside the grid bubbles; other elements default to their centrelines.
+   * For a chain, choose the side of the view before it turns on the sheet.
+   * Grid chains default to "top" (horizontal) or "left" (vertical), just
+   * inside the grid bubbles. Other elements default to their centrelines.
    */
   readonly side?: AutoDimensionSide;
   /** Chain only: a point on the plan the string passes through (instead of `side`). Each line is measured at its end nearer it. */
