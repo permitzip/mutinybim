@@ -3,6 +3,7 @@ import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpec } from "./kit-building";
+import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { levelOf } from "./levels";
@@ -250,6 +251,26 @@ function sizeValues(helper: string, pairs: readonly (readonly [string, Measure |
   const out: Record<string, number> = {};
   for (const [param, value, label] of pairs) if (value !== undefined) out[param] = lengthMm(value, `${helper} ${label}`);
   return out;
+}
+
+const PLANT_SPECIES: readonly CivilPlantSpecies[] = ["royal_palm", "sabal_palm", "foxtail_palm", "date_palm", "clipped_hedge", "ornamental_grass", "tropical_shrub"];
+
+/** The plant's type id, or a refusal of an option it doesn't take. */
+function plantType(helper: string, spec: Omit<CivilPlantSpec, "at">): string {
+  assertKnownOptions(spec, PLANT_OPTIONS, helper);
+  const type = siteType(helper, "species", spec.species, PLANT_SPECIES);
+  const palm = spec.species.endsWith("_palm");
+  const notTaken: readonly Exclude<keyof CivilPlantSpec, "at">[] = palm ? ["plantHeight", "length", "width"] : spec.species === "clipped_hedge" ? ["trunkHeight", "frondLength"] : ["trunkHeight", "frondLength", "length", "width"];
+  const wrong = notTaken.filter((k) => spec[k] !== undefined);
+  if (wrong.length > 0) throw new ScriptRunError(`${helper}: a ${spec.species.replace(/_/g, " ")} doesn't take ${wrong.join(" or ")}. Palms take trunkHeight and frondLength; shrubs take plantHeight; the hedge also takes length and width.`);
+  return type;
+}
+
+function placePlant(ctx: ScriptContext, helper: string, spec: CivilPlantSpec, height?: Measure): PlacedPart {
+  return placeSitePart(ctx, plantType(helper, spec), { ...spec, ...(height ? { height } : {}) }, sizeValues(helper, [
+    ["trunk_height", spec.trunkHeight, "trunkHeight"], ["frond_length", spec.frondLength, "frondLength"],
+    ["plant_height", spec.plantHeight, "plantHeight"], ["length", spec.length, "length"], ["width", spec.width, "width"],
+  ]));
 }
 
 export interface CivilLandscapeSpec {
@@ -1226,17 +1247,21 @@ export const civil = {
    * tropical broadleaf shrub (`plantHeight`). True-size plan symbol; stands on the level or `onSlab`.
    */
   plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart {
-    const helper = "civil.plant";
-    assertKnownOptions(spec, PLANT_OPTIONS, helper);
-    const type = siteType(helper, "species", spec.species, ["royal_palm", "sabal_palm", "foxtail_palm", "date_palm", "clipped_hedge", "ornamental_grass", "tropical_shrub"]);
-    const palm = spec.species.endsWith("_palm");
-    const notTaken: readonly (keyof CivilPlantSpec)[] = palm ? ["plantHeight", "length", "width"] : spec.species === "clipped_hedge" ? ["trunkHeight", "frondLength"] : ["trunkHeight", "frondLength", "length", "width"];
-    const wrong = notTaken.filter((k) => spec[k] !== undefined);
-    if (wrong.length > 0) throw new ScriptRunError(`${helper}: a ${spec.species.replace(/_/g, " ")} doesn't take ${wrong.join(" or ")}. Palms take trunkHeight and frondLength; shrubs take plantHeight; the hedge also takes length and width.`);
-    return placeSitePart(ctx, type, spec, sizeValues(helper, [
-      ["trunk_height", spec.trunkHeight, "trunkHeight"], ["frond_length", spec.frondLength, "frondLength"],
-      ["plant_height", spec.plantHeight, "plantHeight"], ["length", spec.length, "length"], ["width", spec.width, "width"],
-    ]));
+    return placePlant(ctx, "civil.plant", spec);
+  },
+
+  /**
+   * Fills one bed (a landscape bed zone, or a slab such as `groundcover`) with one plant at a set spacing, on a
+   * square or triangular pattern, clear of the bed's edge, its holes and any `exclusions`. By default it only
+   * returns the places; `create: true` places them with `plant` and adds them to the plant schedule. Running it
+   * again places nothing twice: a place with a plant closer than one spacing is reported as taken.
+   */
+  plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout {
+    return plantingLayout(ctx, spec, {
+      typeId: (plant) => plantType("civil.plantingLayout", plant),
+      plantTypes: new Set(PLANT_SPECIES.map((s) => SITE_PART_TYPE[s])),
+      plant: (plant, height) => placePlant(ctx, "civil.plantingLayout", plant, height),
+    });
   },
 
   /** Places a built-in amenity: a sling chaise lounge, a 9 ft market umbrella (`open: false` furls it), a 10 ft freestanding cabana, or a round fire pit inside a curved bench (open toward −Y; its fire glows). */
