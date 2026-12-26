@@ -91,8 +91,10 @@ describe("site summary blocks", () => {
     expect(s.parcel?.district).toBe("");
     expect(z.title).toContain("district not set");
     expect(z.rows).toHaveLength(7);
-    for (const r of z.rows) expect(r).toMatchObject({ state: "not_set", result: null });
-    for (const r of z.rows.slice(0, 5)) expect(r.limit).toBeNull();
+    for (const r of z.rows.filter((row) => row.key !== "ada")) expect(r).toMatchObject({ state: "not_set", result: null });
+    for (const r of z.rows.slice(0, 4)) expect(r.limit).toBeNull();
+    expect(z.rows[4]).toMatchObject({ key: "ada", limit: "2 (1 van) required", state: "computed", result: "meets" });
+    expect(z.notes.join(" ")).not.toContain("Planning for");
     expect(z.rows[5]).toMatchObject({ limit: "front 20 ft, side 5 ft", value: "Not checked" });
     expect(z.rows[6]?.value).toBe("Not checked");
   });

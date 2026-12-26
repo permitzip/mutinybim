@@ -50,6 +50,8 @@ export interface SiteSummaryZoningRead {
     readonly providedAdaVan: number;
     readonly requiredAda: number;
     readonly requiredAdaVan: number;
+    /** General table for one future facility at the zoning target, separate from the spaces drawn. */
+    readonly adaAtParkingTarget?: { readonly ada: number; readonly van: number };
     readonly passAda: boolean;
   };
   readonly setbacks: { readonly frontFt: number | null; readonly sideFt: number | null; readonly rearFt: number | null; readonly encroachments: readonly unknown[]; readonly passSetbacks: boolean };
@@ -174,9 +176,8 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const hasFloors = read.totalGfaSqFt > 0;
   const inParcel = basis.parkingWithinParcel;
   const parkingKnown = inParcel && basis.parkingRatioPer1000Sf !== null && (hasFloors || basis.parkingRatioPer1000Sf === 0);
-  // Civil sizes accessible parking from the greater of required and supplied
-  // spaces. Its preliminary parking ratio cannot support an ADA comparison.
-  const adaKnown = parkingKnown && (pk.providedTotal > 0 || pk.requiredTotal > 0);
+  // A missing zoning ratio does not change the number of stalls drawn.
+  const adaKnown = inParcel && pk.providedTotal > 0;
   const setbackParts = [["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt]].filter((p): p is [string, number] => typeof p[1] === "number");
   const crossing = sb.encroachments.length;
   const rows: SiteSummaryRow[] = [
@@ -198,6 +199,11 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const notes: string[] = [];
   const missing = rows.filter((r) => r.state === "not_set").map((r) => r.label);
   if (missing.length) notes.push(`Missing limits or geometry for ${missing.join(", ")}.`);
+  if (adaKnown) notes.push("Accessible count assumes one general parking facility. Check each lot or garage separately and verify special uses.");
+  if (parkingKnown && pk.adaAtParkingTarget) {
+    const target = pk.adaAtParkingTarget;
+    notes.push(`Planning for ${num(pk.requiredTotal)} stalls in one facility would require ${num(target.ada)} accessible stalls including ${num(target.van)} van.`);
+  }
   if (!inParcel) notes.push("A parking bay has no usable outline or extends outside this parcel. Check its location before comparing parking or coverage.");
   if (basis.imperviousExceedsParcel) notes.push(`Impervious areas sum to ${pct(imp.imperviousPct)} of the parcel. Check overlaps and boundaries before comparing coverage.`);
   if (basis.openSpaceAreaConflict) notes.push("Open space cannot be verified from the area totals. Check overlaps and boundaries.");

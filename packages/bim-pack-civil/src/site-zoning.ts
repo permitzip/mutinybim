@@ -538,6 +538,8 @@ export interface SiteStatisticsResult {
     readonly requiredTotal: number;
     readonly requiredAda: number;
     readonly requiredAdaVan: number;
+    /** General table for one future facility at the zoning target, separate from the spaces drawn. */
+    readonly adaAtParkingTarget?: { readonly ada: number; readonly van: number };
     readonly requiredLoading: number;
     readonly ratioPer1000Sf: number;
     readonly passParking: boolean;
@@ -724,7 +726,9 @@ export function evaluateSiteStatistics(
   const passOpenSpace = minOpenSpacePct === null || openSpacePct >= minOpenSpacePct - 1e-6;
 
   const requiredTotal = building.totalGfaSqFt > 0 ? Math.ceil((building.totalGfaSqFt / 1000) * ratioPer1000Sf) : 0;
-  const adaReq = requiredAdaStalls(Math.max(providedTotal, requiredTotal));
+  // Table 208.2 uses the spaces provided in a facility. Treat these bays as
+  // one facility. Expanding to the zoning target is a separate planning case.
+  const adaReq = requiredAdaStalls(providedTotal);
   const passParking = providedTotal >= requiredTotal;
   const passAda = providedAda >= adaReq.ada && providedAdaVan >= adaReq.van;
   const passLoading = providedLoading >= requiredLoading;
@@ -870,6 +874,7 @@ export function evaluateSiteStatistics(
       requiredTotal,
       requiredAda: adaReq.ada,
       requiredAdaVan: adaReq.van,
+      ...(requiredTotal > providedTotal ? { adaAtParkingTarget: requiredAdaStalls(requiredTotal) } : {}),
       requiredLoading,
       ratioPer1000Sf,
       passParking,
@@ -912,7 +917,7 @@ export const siteStatisticsInput = z
 
 export const SITE_STATISTICS_CALC = defineCalc({
   id: "civil.site_statistics",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "civil",
   title: "Live site statistics, zoning compliance, open space, parking/ADA & ITE trip generation",
   summary:
@@ -986,7 +991,7 @@ export const SITE_STATISTICS_CALC = defineCalc({
       },
       {
         label: "Parking & 2010 ADA §208.2 compliance",
-        detail: `Provided ${r.parking.providedTotal} stalls (${r.parking.providedAda} ADA incl. ${r.parking.providedAdaVan} van) vs. required ${r.parking.requiredTotal} (${r.parking.requiredAda} ADA incl. ${r.parking.requiredAdaVan} van).`,
+        detail: `Provided ${r.parking.providedTotal} stalls (${r.parking.providedAda} ADA incl. ${r.parking.providedAdaVan} van) vs. zoning target ${r.parking.requiredTotal}. For the spaces drawn as one facility, the minimum is ${r.parking.requiredAda} accessible including ${r.parking.requiredAdaVan} van.`,
         cite: [CITE_ADA_208],
       },
       {
@@ -1092,7 +1097,7 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
   },
   {
     id: "civil.parking_ada_compliance",
-    version: 1,
+    version: 2,
     pack: CIVIL_PACK_ID,
     severity: "warning",
     title: "Site parking or 2010 ADA accessible stall count below zoning/ADA minimum",

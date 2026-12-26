@@ -209,6 +209,16 @@ describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
     expect(evaluateSiteStatistics(noBuilding).controlBasis).toMatchObject({ setbacksChecked: false, easementsChecked: false });
   });
 
+  test("the accessible count follows the facility drawn even when zoning calls for more stalls", () => {
+    const m = baseSiteModel();
+    const current = evaluateSiteStatistics(m, { parkingRatioPer1000Sf: 100 }).parking;
+    expect(current).toMatchObject({
+      providedTotal: 20, requiredTotal: 480, passParking: false,
+      requiredAda: 1, requiredAdaVan: 1, passAda: true, adaAtParkingTarget: { ada: 9, van: 2 },
+    });
+    expect(evaluateSiteStatistics(m, { parkingRatioPer1000Sf: 0 }).parking.adaAtParkingTarget).toBeUndefined();
+  });
+
   test("Live Site Statistics, Zoning Compliance, Metes-and-Bounds, 2010 ADA §208.2 & ITE Trips", () => {
     const m = baseSiteModel();
     const stats = evaluateSiteStatistics(m);
