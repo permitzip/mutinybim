@@ -193,7 +193,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Bodies by class | 6 |
 | Built-in part types | 3 |
 | Derived-zone rules | 1 |
-| Element classes | 15 |
+| Element classes | 16 |
 | Element kinds | 5 |
 | Field providers | 1 |
 | IFC import rules | 3 |
@@ -253,6 +253,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Tag style presets | 6 |
 | Values a guest's walk reads | 8 |
 | View graphics | 1 |
+| What shows inside a class's cut body | 1 |
 | Zone purposes | 1 |
 
 ### Civil

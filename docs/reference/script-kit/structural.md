@@ -8692,7 +8692,7 @@ export default defineScript({
 
 ## structural.tagMasonryLintels
 
-Tag the lintels of one masonry wall in a section or elevation: mark (L1), depth and width, length, bearing, reinforcement and the sheet the lintel schedule is on, all read from the lintel as laid. State each mark as lintelMark in the wall's openings. Schedule them with documents.schedule template struct:schedule_template:masonry_lintel_schedule, which reads the same fields. A precast lintel's product and strength are never in either.
+Tag the lintels of one masonry wall in a section or elevation: mark (L1), depth and width, length, bearing, reinforcement and the sheet the lintel schedule is on, all read from the lintel as laid. State each mark as lintelMark in the wall's openings. Schedule them with documents.schedule template struct:schedule_template:masonry_lintel_schedule, which reads the same fields. A precast lintel's product and strength are never in either. The schedule lists doors, windows, cased openings and plain wall openings; one placed before it listed the last is reported. A section cut through the masonry at 1 to 32 or larger, at medium detail or finer, draws the bars and stirrups where they are laid, dashed where the cut misses them.
 
 ```ts
 tagMasonryLintels(ctx: ScriptContext, id: string, options: { readonly view: string; readonly styleId?: string }): string[]

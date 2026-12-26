@@ -57,7 +57,7 @@ import { LOAD_SECTION_POINT, loadSectionRowProblems } from "@permitzip/bim-kerne
 import { CATALOG_ENTRY_POINT, DIAGRAM_LAYOUT_POINT, FITTING_FAMILY_POINT, VIEW_GRAPHICS_POINT, catalogEntryRowProblems, diagramLayoutRowProblems, fittingFamilyRowProblems, viewGraphicsRowProblems } from "@permitzip/bim-kernel";
 import { RATING_KIND_POINT, ROUTE_CONSTRAINT_POINT, ratingKindRowProblems, routeConstraintRowProblems } from "@permitzip/bim-kernel/rated-routes";
 import { CALC_SHEET_POINT, calcSheetRowProblems } from "@permitzip/bim-kernel/calc-sheets";
-import { CLASS_PLAN_GRAPHICS_POINT, PART_BEHAVIOR_POINT, classPlanGraphicsRowProblems, partBehaviorRowProblems } from "@permitzip/bim-kernel";
+import { CLASS_PLAN_GRAPHICS_POINT, CLASS_SECTION_GRAPHICS_POINT, PART_BEHAVIOR_POINT, classPlanGraphicsRowProblems, classSectionGraphicsRowProblems, partBehaviorRowProblems } from "@permitzip/bim-kernel";
 import { SECTION_PARAMETER_POINT, sectionParameterRowProblems } from "@permitzip/bim-kernel";
 import { LIBRARY_ROWS_POINT, libraryRowProblems } from "@permitzip/bim-kernel";
 import { CLASS_SOLIDS_POINT, classSolidsRowProblems } from "@permitzip/bim-kernel";
@@ -429,6 +429,7 @@ export const KNOWN_POINTS: readonly KnownPoint[] = [
   known(CONNECTION_FIELD_POINT, (items) => connectionFieldRowProblems(items), null),
   known(GRAVITY_OUTFALL_POINT, (items) => gravityOutfallRowProblems(items), null),
   known(CLASS_PLAN_GRAPHICS_POINT, (items) => classPlanGraphicsRowProblems(items), null),
+  known(CLASS_SECTION_GRAPHICS_POINT, (items) => classSectionGraphicsRowProblems(items), null),
   known(SECTION_PARAMETER_POINT, (items) => sectionParameterRowProblems(items), null),
   // Contract 1.12.0 (round 14 wave 0): add-on library rows.
   known(LIBRARY_ROWS_POINT, (items) => libraryRowProblems(items), null),
