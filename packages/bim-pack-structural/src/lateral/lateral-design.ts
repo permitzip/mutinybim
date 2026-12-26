@@ -103,8 +103,8 @@ export function sdpwsDesign(input: Pick<LateralSystemRead, "id" | "settings" | "
         // Deflection (Eq. 4.3-1) and drift.
         const limit = settings.options.drift?.[kind];
         // Ga is the table's too: an assembly that isn't the table's has no deflection from it.
-        if (unfit) {
-          if (limit) push({ what: "drift", subject: s.id, elementId: s.wallId, kind, demand: 0, capacity: null, unit: "in", source: limit.source, how: null }, unfit);
+        if (why) {
+          if (limit) push({ what: "drift", subject: s.id, elementId: s.wallId, kind, demand: 0, capacity: null, unit: "in", source: limit.source, how: null }, why);
           continue;
         }
         const d = wallDeflection(w, { vPlf: v, hFt: s.heightMm / FT, bFt: s.lengthMm / FT });
