@@ -53,6 +53,7 @@ import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
+import { GROUP_STYLE } from "./group-style";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
@@ -90,6 +91,7 @@ import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { asksToPlay, GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
 import { ClimbingHands } from "./walk-climbing";
+import type { Held } from "./walk-grip";
 import { WalkUse, walkTargets, type WalkTarget } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
@@ -214,25 +216,6 @@ export interface ViewerOptions {
   /** Told once for each picture that can't be drawn, and why. */
   readonly onPictureProblem?: (ref: PictureRef, why: string) => void;
 }
-
-const GROUP_STYLE: Record<RenderGroup, { color: number; roughness: number; metalness: number; opacity?: number }> = {
-  duct: { color: 0x2f7fd8, roughness: 0.45, metalness: 0.35 },
-  duct_fitting: { color: 0x2569b8, roughness: 0.45, metalness: 0.35 },
-  terminal: { color: 0xe9eef5, roughness: 0.6, metalness: 0.1 },
-  equipment: { color: 0xb8c2cc, roughness: 0.24, metalness: 0.82 },
-  pipe: { color: 0x2ea86b, roughness: 0.4, metalness: 0.3 },
-  electrical: { color: 0xd9a21b, roughness: 0.5, metalness: 0.2 },
-  sprinkler: { color: 0xd8463b, roughness: 0.45, metalness: 0.3 },
-  wall: { color: 0xdedbd5, roughness: 0.9, metalness: 0 },
-  slab: { color: 0xc9c6c0, roughness: 0.95, metalness: 0 },
-  structure: { color: 0x9aa3ab, roughness: 0.8, metalness: 0.1 },
-  riser: { color: 0x7a5bd8, roughness: 0.45, metalness: 0.3 },
-  furnishing: { color: 0xb59a7a, roughness: 0.85, metalness: 0 },
-  insulation: { color: 0xe8d9a8, roughness: 0.95, metalness: 0, opacity: 0.35 },
-  mounting_plane: { color: 0x8fb3d9, roughness: 0.9, metalness: 0, opacity: 0.25 },
-  filler: { color: 0x3c3a37, roughness: 0.42, metalness: 0.32 },
-  glazing: { color: 0x7ba9c4, roughness: 0.06, metalness: 0.28, opacity: 0.36 },
-};
 
 /** Plan symbols sit this far under the cut, so the cut never clips them. */
 const PLAN_SYMBOL_BELOW_CUT_MM = 50;
@@ -493,6 +476,8 @@ export class ModelViewer3D {
   private gameWalk = new GameWalkController();
   private gameWalkOn = false;
   private together: WalkTogether | null = null;
+  /** What this walker's hands hold to climb. Null while they climb nothing, or their hands are busy. */
+  private climbHeld: Held | null = null;
   private readonly company = new WalkCompany();
   /** Spots shown for a few seconds (walk-marks.ts). Session only. */
   private readonly marks = new WalkMarks();
@@ -4074,7 +4059,11 @@ export class ModelViewer3D {
       driving: () => this.walkPlay.driving(),
       moved: (id) => this.walkPlay.drove(id) || (this.gameRun?.moved(id) ?? false),
       locked: (id, useId, tried) => this.gameRun?.locked(id, useId, tried) ?? false,
-      holding: () => this.walkPlay.holding() ?? this.gameRun?.holding(this.gameWalk.pose()) ?? climbing.holding(this.gameWalk),
+      holding: () => {
+        const busy = this.walkPlay.holding() ?? this.gameRun?.holding(this.gameWalk.pose());
+        this.climbHeld = busy ? null : climbing.holding(this.gameWalk);
+        return busy ?? this.climbHeld;
+      },
       receive: (id, interactionId, state, eye, reached, connection) => this.walkPlay.receive(id, interactionId, state, eye, reached, connection),
       links: this.walkEffects,
     }, actorId);
@@ -4085,6 +4074,7 @@ export class ModelViewer3D {
       if (this.walkUse !== use) return;
       use.dispose();
       this.walkUse = undefined;
+      this.climbHeld = null;
     };
   }
 
@@ -4322,7 +4312,8 @@ export class ModelViewer3D {
           else if (runs || (this.gameId === undefined && walk.isGuest(from) && asksToPlay(said))) for (const listener of this.roundListeners) listener(id);
         },
         left: (from) => this.gameRun?.left(from),
-      });
+      },
+      () => this.climbHeld);
     this.together = walk;
     return () => { if (this.together === walk) this.endSharedWalk(); };
   }
@@ -4355,6 +4346,15 @@ export class ModelViewer3D {
     this.together?.pointAt({ x: at.x, y: at.y, z: at.z, seq: this.pointed++ });
     this.renderDirty = true;
     return true;
+  }
+
+  /** Where the walker stands and what is in the middle of their view, in the model's millimetres. Null outside a walk. */
+  walkPlace(): { readonly at: Point3; readonly toward?: Point3; readonly elementId?: string } | null {
+    const pose = this.gameWalk.pose();
+    if (!pose) return null;
+    const hit = this.gameWalk.firstHit(this.perspective.getWorldDirection(new THREE.Vector3()), POINT_REACH_M, { near: this.perspective.near, planes: this.renderer.clippingPlanes });
+    const elementId = hit && this.hitElementId(hit);
+    return { at: sceneToPoint(pose), ...(hit ? { toward: sceneToPoint(hit.point) } : {}), ...(elementId ? { elementId } : {}) };
   }
 
   /** The part types a person can wear while walking: the model's own and the built-in ones. */
@@ -5886,7 +5886,7 @@ export const READS: ReadonlySet<string> = new Set([
   "getPlanUp", "planEye", "ndc", "pickNative", "isSeeThroughPick", "markPlanFootprintsStale", "syncPlanFootprints", "pickPlanNearMiss",
   "pickNativeInFront", "pickPlanOverlaps", "pickNativeExact", "pick", "pickMarker", "verticalPointAt", "pickSurface", "pickSurfaceAsync",
   "surfaceSettledAt", "surfaceQuery", "nativeSurfaceAlong", "linkedSurfaceAlong", "viewPitchDeg", "facingPointAt", "planPointAt",
-  "selectedBoxMm", "pickBoxMm", "pointerClaimed",
+  "selectedBoxMm", "pickBoxMm", "pointerClaimed", "walkPlace",
 ]);
 announceCalls(ModelViewer3D, READS, viewer => viewer.requestRedraw());
 

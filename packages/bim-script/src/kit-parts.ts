@@ -20,7 +20,7 @@ import {
   partDefinition,
   paramValue,
   paintPart,
-  partBodyMaterials,
+  partFinishes,
   partMaterialSchema,
   partModelSchema2,
   type PaintWhere,
@@ -1415,12 +1415,12 @@ export interface PartAvatarSpec {
   readonly hands?: { readonly hand: string; readonly sleeve?: string };
   /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
   readonly motions?: readonly {
-    /** `still`: always, under the others. `walk`, `crouch`, `air` (a jump or a flight), `sit` (driving something with a seat). `use`: over them all while the wearer reaches for something, so name only the arm. */
+    /** `still`: always, under the others. `walk`, `crouch`, `air` (a jump or a flight), `climb`, `sit` (driving something with a seat). `use`: over them all while the wearer reaches for something, so name only the arm. */
     readonly when: AvatarMotionKind;
     readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
     /** One time round, by the clock. */
     readonly seconds?: number;
-    /** One time round, by the ground covered. */
+    /** One time round, by the ground covered; for `climb`, by the height gained. */
     readonly stride?: Length;
     /** Points that stay where they landed while the wearer passes over them: a heel, the ball of a foot. The angles in `with` are altered to hold them. Needs `stride`. */
     readonly plants?: readonly {
@@ -2952,7 +2952,7 @@ export const parts = {
   /**
    * Gives a part type or an avatar already in the model a finish of its own:
    * a colour, a painted logo, a picture, wear. `bodies` and `replaces` choose
-   * the solids; without them all take it. Every placed part of the type and
+   * the solids (`replaces: null`: those with no material); without them all take it. Every placed part of the type and
    * everyone who wears it shows it, and it is one undo step.
    */
   paint(ctx: ScriptContext, partTypeRef: string, spec: PartMaterialSpec, where: PaintWhere = {}): { readonly typeId: string; readonly material: string } {
@@ -2963,7 +2963,7 @@ export const parts = {
       const painted = paintPart(type.definition, material, where);
       if (!painted) {
         const bodies = type.definition.model && "bodies" in type.definition.model ? type.definition.model.bodies.map((b) => b.id) : [];
-        throw new Error(`No solid of ${type.id} matches. Its bodies: ${bodies.join(", ") || "none, so leave bodies out"}. Its materials: ${partBodyMaterials(type.definition).join(", ") || "none"}.`);
+        throw new Error(`No solid of ${type.id} matches. Its bodies: ${bodies.join(", ") || "none, so leave bodies out"}. Its materials: ${partFinishes(type.definition).map((f) => f ?? "null (solids with none)").join(", ")}.`);
       }
       return { typeId: type.id, definition: painted };
     });

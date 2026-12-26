@@ -685,6 +685,7 @@ function wear(b: PartBuilder): void {
     { name: "Reaching", values: { hip_l: -10, knee_l: 7, ankle_l: 12, toe_l: 4, hip_r: 28, knee_r: 26, ankle_r: 6, toe_r: 0, shoulder_l: 13, shoulder_r: -13, elbow_l: 20, elbow_r: 13, twist: -3, drop: 23 } },
   ];
   const easy = (values: Readonly<Record<string, number>>) => ({ ...ease, ...values });
+  const climbing = { lean: 5, drop: 40, shoulder_l: 142, elbow_l: 26, hip_l: 22, knee_l: 28, ankle_l: 4, shoulder_r: 92, elbow_r: 70, hip_r: 74, knee_r: 104, ankle_r: 24 };
   const legs = (k: "l" | "r") => [`hip_${k}`, `knee_${k}`, `ankle_${k}`];
   const y = (k: "l" | "r") => mm(k === "l" ? 98 : -98);
   b.avatar({
@@ -702,6 +703,8 @@ function wear(b: PartBuilder): void {
       },
       { when: "crouch", poses: [{ name: "Down", values: easy({ hip_l: 88, knee_l: 105, ankle_l: 17, hip_r: 62, knee_r: 96, ankle_r: 34, lean: 24, shoulder_l: 32, shoulder_r: 26, elbow_l: 62, elbow_r: 70, drop: 300 }) }] },
       { when: "air", poses: [{ name: "Up", values: easy({ hip_l: 24, knee_l: 38, ankle_l: -22, hip_r: 6, knee_r: 30, ankle_r: -26, out_l: 18, out_r: 18, shoulder_l: 18, shoulder_r: 18, elbow_l: 34, elbow_r: 34 }) }] },
+      // Hand over hand: one arm up while the other draws down, each with the leg across from it.
+      { when: "climb", stride: mm(900), poses: [climbing, swapped(climbing)].map((values, i) => ({ name: i ? "Right hand up" : "Left hand up", values: easy(values) })) },
       { when: "sit", poses: [{ name: "At the wheel", values: easy({ hip_l: 84, knee_l: 55, ankle_l: 6, hip_r: 84, knee_r: 50, ankle_r: 4, out_l: 8, out_r: 8, shoulder_l: 34, shoulder_r: 34, elbow_l: 62, elbow_r: 62, lean: 18 }) }] },
       { when: "use", poses: [{ name: "Reach", values: { shoulder_r: 72, elbow_r: 22, wrist_r: 0, curl_r: 30, point_r: 6 } }] },
     ],

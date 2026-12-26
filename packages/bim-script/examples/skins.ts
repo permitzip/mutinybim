@@ -44,11 +44,12 @@ function liftingArm() {
   hang("arm", "ground", "y", [0, 0, 1100], "-lift", ["beam", "eye"]);
   done();
   const hose = (y: number): PartSkinPatch => {
-    const ring = (x: number, z: number, follow?: string): PartSkinRing => ({ at: [mm(x), mm(y), mm(z)], radius: mm(13), ...(follow ? { follow } : {}) });
+    // `arm`: how much of a ring goes with the arm, a little more at each, so the hose bends evenly and not at one ring.
+    const ring = (x: number, z: number, arm: number): PartSkinRing => ({ at: [mm(x), mm(y), mm(z)], radius: mm(13), follow: { ground: Math.round((1 - arm) * 100) / 100, arm } });
     const collar = (x: number, z: number, follow: string, facing: Point): PartSkinRing[] => [-28, -26, 26, 28].map((d, i) => ({ at: [mm(x + facing[0] * d), mm(y), mm(z + facing[2] * d)], radius: mm(i % 3 ? 18 : 14), facing, follow, sharp: true }));
     return {
       around: 10, material: "#17191b",
-      rings: [...collar(-118, 380, "ground", [0, 0, 1]), ring(-118, 460, "ground"), ring(-128, 700, "ground"), ring(-155, 900), ring(-165, 1080), ring(-90, 1235), ring(70, 1260), ring(260, 1215), ring(420, 1190, "arm"), ...collar(640, 1185, "arm", [1, 0, 0])],
+      rings: [...collar(-118, 380, "ground", [0, 0, 1]), ring(-118, 460, 0), ring(-128, 700, 0), ring(-155, 900, 0.06), ring(-165, 1080, 0.27), ring(-90, 1235, 0.54), ring(70, 1260, 0.78), ring(260, 1215, 0.97), ring(420, 1190, 1), ...collar(640, 1185, "arm", [1, 0, 0])],
       materials: [{ material: "#b8bcc0", rings: [0, 3] }, { material: "#b8bcc0", rings: [12, 16] }],
     };
   };

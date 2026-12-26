@@ -112,6 +112,8 @@ interface Ride {
   readonly from: THREE.Vector3;
   aboard: number;
   yaw: number;
+  /** What the driver holds the steering at, 1 left to -1 right. */
+  steer: number;
   /** Where the driver's eyes were last put. */
   readonly eye: THREE.Vector3;
   rolling: boolean;
@@ -127,6 +129,8 @@ interface PeerDrive {
   to: DrivePose;
   floor: DriveFloor;
   controls: Record<string, number>;
+  /** What they hold the steering at. Undefined: off it, or on a version that doesn't say. */
+  steer: number | undefined;
   /** Nobody here has seen it move yet, so it is put there at once. */
   first: boolean;
   rolling: boolean;
@@ -655,6 +659,7 @@ export class WalkPlay implements SharedDriving {
   }
 
   private driveState(driven: DrivenPart, value: 0 | 1): WalkState | undefined {
+    const { ride } = this;
     const { id, drive } = driven;
     const { xMm, yMm, headingDeg } = this.peers.get(id)?.to ?? driven.state;
     const heard = this.peers.get(id)?.controls ?? {};
@@ -665,7 +670,7 @@ export class WalkPlay implements SharedDriving {
       const at = heard[param] ?? this.play.goalOf(id, param);
       return typeof at === "number" ? [[param, at] as const] : [];
     }));
-    return { id, use: DRIVE_USE_ID, value, drive: { pose: { xMm: hundredth(xMm), yMm: hundredth(yMm), headingDeg: hundredth(driveHeading(headingDeg)) }, floor: { backMm: hundredth(backMm), frontMm: hundredth(frontMm) }, controls } };
+    return { id, use: DRIVE_USE_ID, value, drive: { pose: { xMm: hundredth(xMm), yMm: hundredth(yMm), headingDeg: hundredth(driveHeading(headingDeg)) }, floor: { backMm: hundredth(backMm), frontMm: hundredth(frontMm) }, controls, ...(ride?.driven === driven && driven.followers?.steered ? { steer: hundredth(ride.steer) } : {}) } };
   }
 
   /**
@@ -697,7 +702,7 @@ export class WalkPlay implements SharedDriving {
       this.driven.set(id, driven);
       const controls = readDriveControls(definition, drive, said.controls ?? {});
       this.peers.set(id, {
-        by: aboard ? from : null, to: said.pose, floor: said.floor, first, rolling: known?.rolling ?? false,
+        by: aboard ? from : null, steer: aboard ? said.steer : undefined, to: said.pose, floor: said.floor, first, rolling: known?.rolling ?? false,
         // Each control by itself: someone may have worked the forks here before hearing where the truck was left.
         controls: aboard || theirs ? controls : Object.fromEntries(Object.entries(controls).filter(([param]) => !this.play.worked(id, param))),
       });
@@ -705,7 +710,11 @@ export class WalkPlay implements SharedDriving {
   }
 
   left(connection: string): void {
-    for (const peer of this.peers.values()) if (peer.by?.connection === connection) peer.by = null;
+    for (const peer of this.peers.values()) {
+      if (peer.by?.connection !== connection) continue;
+      peer.by = null;
+      peer.steer = undefined;
+    }
   }
 
   seatOf(connection: string): ReturnType<SharedDriving["seatOf"]> {
@@ -733,7 +742,7 @@ export class WalkPlay implements SharedDriving {
       const from = driven.state;
       const moved = driven.follow(peer.to, peer.floor, seconds, peer.first);
       if (moved) rig.carry(driven.carry);
-      const turned = this.turnWheels(driven, rig, peer.first ? { rolledMm: 0, seconds, steer: 0 } : { from, to: driven.state, seconds });
+      const turned = this.turnWheels(driven, rig, peer.first ? { rolledMm: 0, seconds, steer: 0 } : { from, to: driven.state, seconds, steer: peer.steer });
       const rolling = moved || turned;
       if (rolling !== peer.rolling) {
         peer.rolling = rolling;
@@ -861,7 +870,7 @@ export class WalkPlay implements SharedDriving {
       this.peers.delete(id);
     }
     this.ride = {
-      driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), eye: new THREE.Vector3(Infinity, Infinity, Infinity), rolling: false, redrawn: false,
+      driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), steer: 0, eye: new THREE.Vector3(Infinity, Infinity, Infinity), rolling: false, redrawn: false,
       stop: () => {
         page?.removeEventListener("keydown", press);
         page?.removeEventListener("keyup", release);
@@ -971,6 +980,7 @@ export class WalkPlay implements SharedDriving {
       }
     }
     const { throttle, steer, brake } = walker.steering();
+    ride.steer = steer;
     const moved = driven.step({ throttle, steer, brake }, seconds, near);
     if (moved) rig.carry(driven.carry);
     const turned = this.turnWheels(driven, rig, { ...driven.travel, steer });

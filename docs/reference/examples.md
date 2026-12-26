@@ -3834,6 +3834,59 @@ export default defineScript({
 });
 ```
 
+## Stairs checked, and linked stairs that weren't
+
+Runs the building code stair checks and reports our own stairs (pass, fail or missing evidence) apart from the stairs in each linked model, which are never passed or failed. Read only.
+
+Run it: `npm run example -- linked-stair-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/linked-stair-check.ts`](../../packages/bim-script/examples/linked-stair-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check the stairs against the building code, and list the linked stairs the
+ * checks could not measure. Read only.
+ *
+ * Only a stair in this model can pass or fail. A stair in a linked IFC file
+ * is reported once per linked model as not checked. Bring it in with Propose
+ * changes to have it measured. If the link is updated after that, its stairs
+ * are listed here again, because our copy still has the old shape.
+ */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+const STAIR_RULES = [
+  "architecture.stair_riser_tread", "architecture.stair_width", "architecture.stair_landing",
+  "architecture.stair_flight_rise", "architecture.stair_headroom",
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    // The report lists 200 items unless asked for more, so passes are only counted. A linked stair never passes or fails.
+    const { items, summary, by_rule: byRule } = checks.buildingCode(ctx, { rules: STAIR_RULES, status: ["fail", "unverified"], maxItems: 1000 });
+    // The counts cover every result, even those past the list's limit. This rule reports only linked stairs, once per linked model.
+    const unchecked = byRule["architecture.building_code_unverified"]?.unverified ?? 0;
+    // Reports share 16 KiB. Leave space for the counts and the notice when another report is too big.
+    let remaining = 14 * 1024;
+    const linked = items.flatMap((item) => {
+      if (!item.linked) return [];
+      const row = { modelId: item.linked[0]?.modelId, status: item.status, message: item.message, at: item.at, globalIds: item.linked.map((stair) => stair.globalId) };
+      // A non-ASCII code unit takes at most three UTF-8 bytes. Include a comma for each row.
+      const bytes = JSON.stringify(row).replace(/[^ -~]/g, "xxx").length + 1;
+      if (bytes > remaining) return [];
+      remaining -= bytes;
+      return [row];
+    });
+    ctx.report("Our stairs", { pass: summary.pass, fail: summary.fail, unverified: summary.unverified - unchecked });
+    ctx.report("Linked stairs not checked", unchecked > 0 ? linked : "None in the linked models this run read, by the stair rules that are on. linked_note says if any could not be read.");
+    if (linked.length < unchecked) ctx.report("Linked models not listed", `${unchecked - linked.length} more with unchecked stairs. This model has more results than one run can list.`);
+    // Last, because a long list can fill the report and push out what comes after it.
+    ctx.report("Our stairs that fail", items.filter((item) => item.status === "fail").map((item) => `${item.section} ${item.subject}: ${item.message}`));
+  },
+});
+```
+
 ## Linked wall receptacle
 
 Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.
@@ -9436,6 +9489,12 @@ function steps(hip: readonly number[], knee: readonly number[], arm: number, elb
   });
 }
 
+/** Hand over hand: one arm up while the other draws down past the chest, each with the leg across from it. */
+function climbing(more: Readonly<Record<string, number>> = {}) {
+  const pose = (name: string, up: "l" | "r", low: "l" | "r") => ({ name, values: { [`shoulder_${up}`]: 142, [`elbow_${up}`]: 26, [`shoulder_${low}`]: 62, [`elbow_${low}`]: 96, [`hip_${low}`]: 74, [`knee_${low}`]: 104, [`hip_${up}`]: 22, [`knee_${up}`]: 28, drop: 0, ...more } });
+  return [pose("Left hand up", "l", "r"), pose("Right hand up", "r", "l")];
+}
+
 function siteWorker(): PartBuilder {
   const b = parts.part("Site worker", { type: "Hi-vis vest and hard hat", category: "generic" });
   const { skin, ball, slab, block, rod, other, hang, angles, slide, done } = sculpt(b);
@@ -9505,6 +9564,7 @@ function siteWorker(): PartBuilder {
       { when: "walk", stride: mm(1450), poses: steps([25, 2, -21, 18], [4, 8, 18, 60], 26, 32, 50).map((p) => ({ ...p, values: { ...p.values, lean: 5 } })) },
       { when: "crouch", stride: mm(1200), poses: [{ name: "Low left", values: { hip_l: 88, hip_r: 62, knee_l: 128, knee_r: 122, lean: 24, shoulder_l: 30, shoulder_r: 50, elbow_l: 60, elbow_r: 60, drop: 440 } }, { name: "Low right", values: { hip_l: 62, hip_r: 88, knee_l: 122, knee_r: 128, lean: 24, shoulder_l: 50, shoulder_r: 30, elbow_l: 60, elbow_r: 60, drop: 440 } }] },
       { when: "air", seconds: 2.4, poses: [{ name: "Fly", values: { tilt: 52, lean: 0, shoulder_l: -10, shoulder_r: 168, elbow_l: 24, elbow_r: 4, hip_l: -8, hip_r: 14, knee_l: 18, knee_r: 40, drop: 0 } }, { name: "Drift", values: { tilt: 58, lean: 0, shoulder_l: -18, shoulder_r: 160, elbow_l: 30, elbow_r: 8, hip_l: -14, hip_r: 20, knee_l: 24, knee_r: 48, drop: -30 } }] },
+      { when: "climb", stride: mm(900), poses: climbing({ lean: 4 }) },
       { when: "use", poses: [{ name: "Reach", values: { shoulder_r: 86, elbow_r: 6 } }] },
     ],
   });
@@ -9563,6 +9623,7 @@ function robot(): PartBuilder {
       { when: "walk", stride: mm(1300), poses: walk.map((p, i) => ({ ...p, values: { ...p.values, turn: i % 2 ? 0 : (i ? 7 : -7) } })) },
       { when: "crouch", poses: [{ name: "Crouch", values: { hip_l: 74, hip_r: 74, knee_l: 122, knee_r: 122, drop: 380, elbow_l: 80, elbow_r: 80 } }] },
       { when: "air", seconds: 0.5, poses: [{ name: "Thrust", values: { thrust: 250, tilt: 24, hip_l: 6, hip_r: -6, knee_l: 24, knee_r: 34, shoulder_l: -28, shoulder_r: -28, elbow_l: 20, elbow_r: 20, turn: 0, drop: 0 } }, { name: "Flicker", values: { thrust: 200, tilt: 24, hip_l: 4, hip_r: -8, knee_l: 26, knee_r: 32, shoulder_l: -30, shoulder_r: -30, elbow_l: 20, elbow_r: 20, turn: 0, drop: -14 } }] },
+      { when: "climb", stride: mm(900), poses: climbing({ turn: 0, thrust: 0, grip: 4 }) },
       { when: "use", poses: [{ name: "Reach", values: { shoulder_r: 84, elbow_r: 4, grip: 24 } }] },
     ],
   });
@@ -9646,6 +9707,8 @@ function dragon(): PartBuilder {
           { name: "Upstroke", values: { ...tucked, flap: 12, bend: 58, tail: 0, tail_lift: 0, jaw: 6, neck: 0, drop: -10 } },
         ],
       },
+      // Too heavy to hang on: it flutters up beside what its wearer climbs.
+      { when: "climb", stride: mm(700), poses: [{ name: "Flutter up", values: { ...tucked, flap: 46, bend: 30 } }, { name: "Flutter down", values: { ...tucked, flap: 2, bend: 10 } }] },
     ],
   });
 }
@@ -9725,11 +9788,12 @@ function liftingArm() {
   hang("arm", "ground", "y", [0, 0, 1100], "-lift", ["beam", "eye"]);
   done();
   const hose = (y: number): PartSkinPatch => {
-    const ring = (x: number, z: number, follow?: string): PartSkinRing => ({ at: [mm(x), mm(y), mm(z)], radius: mm(13), ...(follow ? { follow } : {}) });
+    // `arm`: how much of a ring goes with the arm, a little more at each, so the hose bends evenly and not at one ring.
+    const ring = (x: number, z: number, arm: number): PartSkinRing => ({ at: [mm(x), mm(y), mm(z)], radius: mm(13), follow: { ground: Math.round((1 - arm) * 100) / 100, arm } });
     const collar = (x: number, z: number, follow: string, facing: Point): PartSkinRing[] => [-28, -26, 26, 28].map((d, i) => ({ at: [mm(x + facing[0] * d), mm(y), mm(z + facing[2] * d)], radius: mm(i % 3 ? 18 : 14), facing, follow, sharp: true }));
     return {
       around: 10, material: "#17191b",
-      rings: [...collar(-118, 380, "ground", [0, 0, 1]), ring(-118, 460, "ground"), ring(-128, 700, "ground"), ring(-155, 900), ring(-165, 1080), ring(-90, 1235), ring(70, 1260), ring(260, 1215), ring(420, 1190, "arm"), ...collar(640, 1185, "arm", [1, 0, 0])],
+      rings: [...collar(-118, 380, "ground", [0, 0, 1]), ring(-118, 460, 0), ring(-128, 700, 0), ring(-155, 900, 0.06), ring(-165, 1080, 0.27), ring(-90, 1235, 0.54), ring(70, 1260, 0.78), ring(260, 1215, 0.97), ring(420, 1190, 1), ...collar(640, 1185, "arm", [1, 0, 0])],
       materials: [{ material: "#b8bcc0", rings: [0, 3] }, { material: "#b8bcc0", rings: [12, 16] }],
     };
   };
@@ -10528,6 +10592,7 @@ function wear(b: PartBuilder): void {
     { name: "Reaching", values: { hip_l: -10, knee_l: 7, ankle_l: 12, toe_l: 4, hip_r: 28, knee_r: 26, ankle_r: 6, toe_r: 0, shoulder_l: 13, shoulder_r: -13, elbow_l: 20, elbow_r: 13, twist: -3, drop: 23 } },
   ];
   const easy = (values: Readonly<Record<string, number>>) => ({ ...ease, ...values });
+  const climbing = { lean: 5, drop: 40, shoulder_l: 142, elbow_l: 26, hip_l: 22, knee_l: 28, ankle_l: 4, shoulder_r: 92, elbow_r: 70, hip_r: 74, knee_r: 104, ankle_r: 24 };
   const legs = (k: "l" | "r") => [`hip_${k}`, `knee_${k}`, `ankle_${k}`];
   const y = (k: "l" | "r") => mm(k === "l" ? 98 : -98);
   b.avatar({
@@ -10545,6 +10610,8 @@ function wear(b: PartBuilder): void {
       },
       { when: "crouch", poses: [{ name: "Down", values: easy({ hip_l: 88, knee_l: 105, ankle_l: 17, hip_r: 62, knee_r: 96, ankle_r: 34, lean: 24, shoulder_l: 32, shoulder_r: 26, elbow_l: 62, elbow_r: 70, drop: 300 }) }] },
       { when: "air", poses: [{ name: "Up", values: easy({ hip_l: 24, knee_l: 38, ankle_l: -22, hip_r: 6, knee_r: 30, ankle_r: -26, out_l: 18, out_r: 18, shoulder_l: 18, shoulder_r: 18, elbow_l: 34, elbow_r: 34 }) }] },
+      // Hand over hand: one arm up while the other draws down, each with the leg across from it.
+      { when: "climb", stride: mm(900), poses: [climbing, swapped(climbing)].map((values, i) => ({ name: i ? "Right hand up" : "Left hand up", values: easy(values) })) },
       { when: "sit", poses: [{ name: "At the wheel", values: easy({ hip_l: 84, knee_l: 55, ankle_l: 6, hip_r: 84, knee_r: 50, ankle_r: 4, out_l: 8, out_r: 8, shoulder_l: 34, shoulder_r: 34, elbow_l: 62, elbow_r: 62, lean: 18 }) }] },
       { when: "use", poses: [{ name: "Reach", values: { shoulder_r: 72, elbow_r: 22, wrist_r: 0, curl_r: 30, point_r: 6 } }] },
     ],
@@ -24792,6 +24859,8 @@ export default defineScript({
         title: "PLAN REFERENCE NOTES (KEYNOTES)",
         keyBadge: "hex",
         showGroups: true,
+        // Other lists on a shared plan can use their own dictionaries.
+        keyScope: "all_defined",
         showColumnHeaders: true,
         graphics: {
           border: "box",

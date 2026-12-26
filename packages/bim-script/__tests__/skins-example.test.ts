@@ -138,4 +138,33 @@ describe("the person", () => {
     const hand = (list: typeof bodies) => list?.find((b) => b.id === "hand_l")?.transform;
     expect(hand(bodies)).toEqual(hand(pose(sit())));
   });
+
+  it("climbs with a hand on each of two rungs, hand over hand", () => {
+    const definition = type("example.avatar-person");
+    const worn = avatarOf(definition);
+    const pose = partPoser(definition);
+    if (!worn?.holds || !pose) throw new Error("can't hold anything");
+    const gait = new AvatarGait(definition, worn);
+    const reach = new AvatarReach(definition, worn, pose);
+    const rungs = { left: 1800, right: 1500 };
+    const knees: number[] = [];
+    for (let up = 0; up < 900; up += 5) {
+      for (const side of ["left", "right"] as const) if (rungs[side] - up < 1150) rungs[side] += 600;
+      const rung = (side: "left" | "right") => ({ at: [420, side === "left" ? 130 : -130, rungs[side] - up], out: [-1, 0, 0] }) as const;
+      const held = { left: rung("left"), right: rung("right") };
+      const values = gait.step({ seconds: 1 / 60, movedMm: 0, crouched: false, airborne: false, climbedMm: 5, far: true, reach: 0, lookDeg: 0 });
+      knees.push(Number(values.knee_l) - Number(values.knee_r));
+      const bodies = reach.step(values, held, 1 / 60);
+      // Half a second after a hand moves on, it is there.
+      if (up < 150) continue;
+      for (const { side, body, at } of worn.holds) {
+        const m = bodies?.find((b) => b.id === body)?.transform;
+        if (!m) throw new Error(`no ${body}`);
+        const off = Math.hypot(...[0, 1, 2].map((r) => m[r]! * at.x + m[r + 4]! * at.y + m[r + 8]! * at.z + m[r + 12]! - held[side].at[r]!));
+        if (rungs[side] - up < 1600) expect(off).toBeLessThan(25);
+      }
+    }
+    expect(Math.min(...knees)).toBeLessThan(-40);
+    expect(Math.max(...knees)).toBeGreaterThan(40);
+  });
 });

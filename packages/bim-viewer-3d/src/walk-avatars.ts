@@ -145,11 +145,11 @@ class WornPart implements Figure {
     if (this.skins) this.root.add(this.skins.root);
   }
 
-  step({ seconds, movedM, pitch, yaw, crouched, airborne, seated, reach, holds, awayM = 0 }: FigureStep): void {
+  step({ seconds, movedM, pitch, yaw, crouched, airborne, seated, reach, holds, climb, awayM = 0 }: FigureStep): void {
     if (!this.reach) return;
     const turn = yaw === undefined || this.yaw === null ? 0 : yaw - this.yaw;
     this.yaw = yaw ?? null;
-    const values = this.gait.step({ seconds, movedMm: movedM / MM, crouched, airborne, seated, reach, lookDeg: THREE.MathUtils.radToDeg(pitch), turnedDeg: THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turn), Math.cos(turn))), far: awayM > SMALL_MOVES_M });
+    const values = this.gait.step({ seconds, movedMm: movedM / MM, crouched, airborne, climbedMm: climb && climb.risenM / MM, seated, reach, lookDeg: THREE.MathUtils.radToDeg(pitch), turnedDeg: THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turn), Math.cos(turn))), far: awayM > SMALL_MOVES_M });
     const held = this.heldNow(holds);
     if (!this.gait.moving && this.reach.resting(held)) return;
     // Its root turns with the look; the body follows it.
@@ -179,9 +179,8 @@ class WornPart implements Figure {
     toPart.copy(this.root.matrixWorld).invert();
     const one = (hold: typeof left): HeldPoint | undefined => {
       if (!hold) return undefined;
-      hold.frame.updateWorldMatrix(true, false);
-      point.copy(hold.grip.at).applyMatrix4(hold.frame.matrixWorld).applyMatrix4(toPart).divideScalar(MM);
-      out.copy(hold.grip.out).transformDirection(hold.frame.matrixWorld).transformDirection(toPart);
+      point.copy(hold.at).applyMatrix4(toPart).divideScalar(MM);
+      out.copy(hold.out).transformDirection(toPart);
       return { at: point.toArray(), out: out.toArray() };
     };
     const [l, r] = [one(left), one(right)];

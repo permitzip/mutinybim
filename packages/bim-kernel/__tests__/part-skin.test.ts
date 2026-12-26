@@ -9,7 +9,9 @@ import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import {
   GEOMETRY_PART_SKIN_1_FEATURE,
   paintPart,
+  drawOnPart,
   partBodyMaterials,
+  partFinishes,
   partBodyMeshes,
   partConvexPieces,
   partDefinition,
@@ -248,6 +250,23 @@ describe("readers that keep still", () => {
     expect(partBodyMaterials(paintPart(def, own)!)).toEqual(["part.stripe"]);
     // A name nothing brings with it is said, as on any solid.
     expect(partTypeIssues({ ...striped!, materials: [] }).map((i) => i.message).join()).toMatch(/names part\.stripe/);
+  });
+
+  it("take a drawing by hand on one of their finishes, on the sides it was drawn for, and leave the rest", () => {
+    const def = bars(skinOf([tube({ materials: [{ material: "#ff0000", rings: [3, 4] }] }), tube({ material: "#00ff00", rings: [at(-200, 200), at(200, 200)] })], { material: "#101010" }));
+    expect(partFinishes(def)).toEqual(expect.arrayContaining(["#101010", "#ff0000", "#00ff00"]));
+    // A skin whose own finish no surface shows doesn't offer it, and one with none can be drawn on too.
+    expect(partFinishes(bars(skinOf([tube({ material: "#00ff00" })], { material: "#101010" })))).not.toContain("#101010");
+    expect(partFinishes(bars(skinOf([tube({})])))).toContain(null);
+    const line = { kind: "path", points: [10, 10, 90, 10], stroke: "#0000ff", strokeWidth: 4 } as const;
+    const drawn = drawOnPart({}, def, { finish: "#ff0000", sheet: { width: 100, height: 100 }, marks: [line], faces: ["top"] });
+    if ("problem" in drawn) throw new Error(drawn.problem);
+    expect(partTypeIssues(drawn.definition)).toEqual([]);
+    const [own] = drawn.definition.materials ?? [];
+    expect(own).toMatchObject({ color: "#ff0000", textures: { fit: "once", faces: ["top"], paint: { color: { marks: [line] } } } });
+    expect(partFinishes(drawn.definition)).toEqual(partFinishes(def).map((f) => (f === "#ff0000" ? own?.id : f)));
+    // The window fits its sheet to these.
+    expect(partMaterialMeshes(drawn.definition).find((m) => m.material === own?.id)?.drawn.length).toBeGreaterThan(0);
   });
 
   it("give clash its pieces where it now is", () => {

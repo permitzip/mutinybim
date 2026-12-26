@@ -58,7 +58,6 @@ import {
   type FittingMesh,
   type MaterialDef,
   type ModelState,
-  type PartCategory,
   type PartInstance,
   type PhaseStanding,
   type PartTypeDefinition,
@@ -104,6 +103,7 @@ import {
 import { activePackSet, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { kernelToScene, MM, planAngleToSceneYaw, type Vec3Tuple } from "./coords";
 import { buildProfileRunSolids } from "./cable-tray-geometry";
+import { PART_GROUP } from "./group-style";
 import type { PaintSurface } from "./paint-uvs";
 import { clipHalfPlane2d, prismsSolid, type PrismBlock } from "./prism-mesh";
 
@@ -229,18 +229,6 @@ function networkGroup(el: { readonly service?: string }, fallback: RenderGroup):
       return fallback;
   }
 }
-
-const PART_GROUP: Readonly<Record<PartCategory, RenderGroup>> = {
-  mechanical_equipment: "equipment",
-  air_terminal: "terminal",
-  duct_accessory: "duct_fitting",
-  pipe_accessory: "pipe",
-  plumbing_fixture: "pipe",
-  electrical_equipment: "electrical",
-  electrical_device: "electrical",
-  lighting_fixture: "electrical",
-  generic: "furnishing",
-};
 
 /**
  * A placed part's solids from its type's primitives: boxes and cylinders as
