@@ -111,7 +111,7 @@ export function showcaseConcealedSpaces(): readonly Command[] {
     { type: "create_sheet", sheetId, number: "S-623", name: "CONCEALED SPACES", discipline: "structure", group: "Structural", sortOrder: 367.99995 },
     { type: "place_viewport", viewportId: "vp-s623-plan", sheetId, viewId: ids.plan, center: { x: 195, y: 160 } },
     { type: "place_viewport", viewportId: "vp-s623-section", sheetId, viewId: ids.section, center: { x: 195, y: 420 } },
-    { type: "add_field_block", itemId: "calc-s623-fire", sheetId, at: { x: 420, y: 24 }, textSize: 2, block: { template: "Fire blocking: places, blocks and what is left to decide", subjectId: ids.fireBlocking, title: "CONCEALED SPACES BY IRC 2021 R302.11 (SYNTHETIC)", calc: { template: FIRE_BLOCKING_SHEET_ID } } } as Command,
+    { type: "add_field_block", itemId: "calc-s623-fire", sheetId, at: { x: 420, y: 24 }, textSize: 1.6, block: { template: "Fire blocking: places, blocks and what is left to decide", subjectId: ids.fireBlocking, title: "CONCEALED SPACES BY IRC 2021 R302.11 (SYNTHETIC)", calc: { template: FIRE_BLOCKING_SHEET_ID } } } as Command,
     {
       type: "create_text_note", itemId: "note-s623-basis", ownerId: sheetId, at: { x: 420, y: 480 }, width: 300, textSize: 2.1,
       paragraphs: [{ runs: [{ text: "WHAT CLOSES WHAT", bold: true }] }, ...[

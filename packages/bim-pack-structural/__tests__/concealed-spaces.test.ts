@@ -269,7 +269,7 @@ describe("the space under a stair (R302.7)", () => {
     expect(plan(ids.l2!).filter((g) => g.form === "text")).toEqual([]);
     const spec = fireBlockingSheetSpec(m, { subjectId: ids.fb! } as never);
     if ("refused" in spec) throw new Error(spec.refused);
-    expect(spec.sections?.find((x) => x.title.startsWith("Lining under stairs"))?.rows.map((r) => r[1])).toEqual(["walls", "underside"]);
+    expect(spec.sections?.find((x) => x.title.startsWith("Lining under stairs"))?.rows.map((r) => r[0])).toEqual([`${ids.stair}: walls`, `${ids.stair}: underside`]);
   });
 });
 
