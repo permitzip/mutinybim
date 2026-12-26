@@ -40,6 +40,10 @@ describe("Showcase S-623: concealed spaces", () => {
     const shut = run(model, { type: "delete_elements", ids: [ids.closet.door], policy: "disconnect" } as Command);
     expect(read(shut).findings.filter((f) => f.severity !== "info").map((f) => f.code)).toEqual(["access-lost"]);
   });
+  it("prints areas in the model's own units", () => {
+    const metric = run(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" } as Command);
+    expect(sheetProof(metric, CONCEALED_SPACES_SHEET, { projectName: "T" }).findings.filter((f) => f.kind === "unit_leak" && f.source === "generated")).toEqual([]);
+  });
   it("draws the chimney 2 in. larger, and the model check reports the framing inside its clearance", () => {
     const big = run(model, { type: "set_element_values", elementIds: [ids.fireBlocking], values: concealedSpacesValues(26) } as Command);
     expect(read(big).findings.filter((f) => f.severity !== "info").map((f) => f.code)).toEqual(["chimney-clearance"]);
