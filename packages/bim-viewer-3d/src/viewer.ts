@@ -55,7 +55,7 @@ import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
 import { GROUP_STYLE } from "./group-style";
 import { SolidGrid } from "./solid-grid";
-import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, partTypeSkinSteps, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partCarriedSolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, partTypeSkinSteps, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { broadFirst, shadeInstances } from "./instance-shadows";
@@ -756,6 +756,9 @@ export class ModelViewer3D {
   private lastFrameMs = 0;
   private mode: ViewMode = "3d";
   private visualStyle: ViewerVisualStyle = "shaded_edges";
+  /** What a walk is drawn in where nobody chose a style, null for the view's own. */
+  private walkVisualStyle: ViewerVisualStyle | null = null;
+  private styleBeforeWalk: ViewerVisualStyle | null = null;
   private sectionPlanes: THREE.Plane[] = [];
   private cutPlane: THREE.Plane | null = null;
   /** The open 3D view's crop box (kernel mm), its planes while cropping, and its outline (drawn unclipped, over the model). */
@@ -2408,6 +2411,8 @@ export class ModelViewer3D {
   }
 
   setVisualStyle(style: ViewerVisualStyle) {
+    // Whoever sets one during a walk keeps it afterwards.
+    this.styleBeforeWalk = null;
     if (style === this.visualStyle) return;
     const wasRealistic = this.visualStyle === "realistic";
     this.visualStyle = style;
@@ -2428,6 +2433,24 @@ export class ModelViewer3D {
     this.syncRoomLamps();
     this.syncExposure();
     this.syncRealisticPipeline();
+  }
+
+  /**
+   * Draw walks in this style, for a view whose own style nobody chose; null
+   * walks in the view's own. A computer without the graphics for it, and draft
+   * quality, keep the view's own too. Set before a walk starts. Entering and
+   * leaving draws the model again, as an edit does.
+   */
+  setWalkVisualStyle(style: ViewerVisualStyle | null): void {
+    this.walkVisualStyle = style;
+  }
+
+  private styleForWalk(): void {
+    const style = this.walkVisualStyle;
+    if (!style || style === this.visualStyle || this.renderQuality === "draft" || this.deviceBudgets.tier === "constrained") return;
+    const own = this.visualStyle;
+    this.setVisualStyle(style);
+    this.styleBeforeWalk = own;
   }
 
   getVisualStyle(): ViewerVisualStyle {
@@ -4268,7 +4291,7 @@ export class ModelViewer3D {
     this.gameRun?.dispose();
     const run = new WalkGameRun({
       scene: this.scene,
-      drawing: this.walkPlayHost,
+      drawing: { ...this.walkPlayHost, solids: (part) => (this.lastAuthored ? partCarriedSolids(part, this.elevations, this.lastAuthored.view) : []) },
       parts: this.walkPlay,
       wardrobe: this.avatars.wardrobe,
       elements: () => this.lastAuthored?.view.elements ?? {},
@@ -4284,6 +4307,8 @@ export class ModelViewer3D {
         this.avatars.dress(typeId);
         this.dressWalker();
       },
+      light: (atmosphere) => this.setWalkLook(atmosphere),
+      steady: (on) => this.setSteadyLight(on),
       others: () => (id === undefined ? [] : this.together?.others() ?? []),
       guest: (connection) => (connection === "" ? this.walksAsGuest : this.together?.isGuest(connection) ?? false),
       tell: (said, runs) => { if (id !== undefined) this.together?.say({ id, said, ...(runs ? { runs } : {}) }); },
@@ -4298,6 +4323,7 @@ export class ModelViewer3D {
     return {
       missing: run.missing(),
       begin: redraw((role: string | null) => run.begin(role)),
+      gentle: redraw((on: boolean) => run.gentle(on)),
       end: redraw(() => run.end()),
       change: (next: WalkGame) => {
         run.change(next);
@@ -4466,6 +4492,7 @@ export class ModelViewer3D {
     const target = eye.clone().addScaledVector(forward, 3.0);
     this.controls.enabled = true;
     void this.controls.setLookAt(eye.x, eye.y, eye.z, target.x, target.y, target.z, false);
+    if (this.styleBeforeWalk) this.setVisualStyle(this.styleBeforeWalk);
     for (const listener of this.gameWalkListeners) listener(false);
   }
 
@@ -4499,6 +4526,7 @@ export class ModelViewer3D {
         }
       }
       this.releaseCameraMode();
+      this.styleForWalk();
       this.releaseGameWalkMode = this.claimCameraMode("game-walk", () => this.finishGameWalk());
       this.gameWalkOn = true;
       this.controls.enabled = false;
