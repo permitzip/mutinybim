@@ -274,6 +274,31 @@ export function polygonsOverlap(polyA: readonly Vec2[], polyB: readonly Vec2[]):
   return false;
 }
 
+/**
+ * Whether any part of a footprint lies outside an envelope. Corners alone miss a
+ * building that bridges a notch. Cut each side where it meets the line of any
+ * envelope side: every stretch between cuts is wholly in or wholly out, so its
+ * middle decides. A side along the setback line is inside.
+ */
+function reachesOutside(footprint: readonly Vec2[], envelope: readonly Vec2[]): boolean {
+  const sides = (ring: readonly Vec2[]) => ring.map((from, i) => ({ from, to: ring[(i + 1) % ring.length] ?? from }));
+  const lines = sides(envelope);
+  return sides(footprint).some(({ from, to }) => {
+    if (!pointInPolygon(from, envelope)) return true;
+    const cuts = [1];
+    for (const line of lines) {
+      const a = orient2d(line.from, line.to, from), b = orient2d(line.from, line.to, to);
+      if (a * b < 0) cuts.push(a / (a - b));
+    }
+    let start = 0;
+    return cuts.sort((p, q) => p - q).some((end) => {
+      const t = (start + end) / 2;
+      start = end;
+      return !pointInPolygon({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }, envelope);
+    });
+  });
+}
+
 export function polygonCentroid(poly: readonly Vec2[]): Vec2 {
   if (poly.length === 0) return { x: 0, y: 0 };
   let sx = 0;
@@ -700,15 +725,14 @@ export function evaluateSiteStatistics(
   const passAda = providedAda >= adaReq.ada && providedAdaVan >= adaReq.van;
   const passLoading = providedLoading >= requiredLoading;
 
-  // Setback encroachment check: every vertex of a ground building footprint must lie inside the drawn buildable setback envelope
+  // Setback encroachment check: a ground building footprint must lie wholly inside the drawn buildable setback envelope
   const setbackZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.setback));
   const encroachments: { readonly setbackId: string; readonly buildingId: string; readonly buildingName: string }[] = [];
   for (const sb of setbackZones) {
     const sbOut = zoneOutlineOf(sb);
     if (!sbOut) continue;
     for (const fp of building.groundFootprints) {
-      const outside = fp.outline.some((v) => !pointInPolygon(v, sbOut));
-      if (outside) {
+      if (reachesOutside(fp.outline, sbOut)) {
         encroachments.push({ setbackId: sb.id, buildingId: fp.elementId, buildingName: fp.name });
       }
     }
