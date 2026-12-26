@@ -45,6 +45,11 @@ describe("Showcase S-615 to S-618: the house", () => {
     expect(floor(model).complete).toBe(true);
     expect(read(model, (e) => roofFramingOf(e, el(model, ids.roofFraming))).complete).toBe(true);
   });
+  it("weighs its own walls, and depends on no other building's", () => {
+    const walls = lateral(model).dependsOn.filter((id) => model.elements[id]?.kind === "wall");
+    expect(walls.length).toBeGreaterThan(4);
+    expect(walls.filter((id) => !id.startsWith("s615"))).toEqual([]);
+  });
   it("carries every load to a footing, and says what the gable posts and the upper jambs still need under them", () => {
     const g = gravity(model);
     expect(g.complete).toBe(true);

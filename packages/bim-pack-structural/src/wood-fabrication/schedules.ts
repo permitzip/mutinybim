@@ -2,10 +2,8 @@
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
 import { lengthText } from "@permitzip/bim-kernel";
 import { connectorSetOf, connectorSets } from "../connectors/connectors-from-model";
-import { fireBlockingOf } from "../fire-blocking/fire-blocking-from-model";
-import { isFireBlocking } from "../fire-blocking/fire-blocking-settings";
-import { lateralSystemOf } from "../lateral/lateral-from-model";
-import { isLateralSystem } from "../lateral/lateral-settings";
+import { fireBlockingOf, fireBlockingSets } from "../fire-blocking/fire-blocking-from-model";
+import { lateralSystemOf, lateralSystems } from "../lateral/lateral-from-model";
 import { wallBracingOf, wallBracingSets } from "../wall-bracing/wall-bracing-from-model";
 import { woodPanelSets } from "../wood-panels/panel-settings";
 import { woodPanelsOf } from "../wood-panels/panels-from-model";
@@ -77,7 +75,7 @@ export function woodSchedulesOf(elements: Elements, el: BimElement, units: UnitS
     });
   }
 
-  for (const s of Object.values(elements).filter(isLateralSystem).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+  for (const s of lateralSystems(elements)) {
     const r = lateralSystemOf(elements, s, units);
     if (!r || !r.segments.some((g) => walls.has(g.wallId))) continue;
     const said = r.review.state === "none" ? NONE_RECORDED : r.review.state === "current" ? "as reviewed" : "CHANGED";
@@ -93,7 +91,7 @@ export function woodSchedulesOf(elements: Elements, el: BimElement, units: UnitS
     const r = woodPanelsOf(elements, s, units);
     for (const f of r?.faces ?? []) if (mine.has(f.set)) push(s.id, { kind: "panel", id: f.key, quantity: f.layout.panels.length, size: `${f.application.panel.name}, ${f.side}`, source: f.application.panel.source, design: f.layout.looseJointMm + f.layout.looseEdgeMm > 1 ? "OPEN EDGES" : "NO DESIGN", revision: "read now" });
   }
-  for (const s of Object.values(elements).filter(isFireBlocking).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+  for (const s of fireBlockingSets(elements)) {
     const r = fireBlockingOf(elements, s);
     if (!r || !r.walls.some((w) => mine.has(w.set.id))) continue;
     for (const p of r.places) push(s.id, { kind: "fire_block", id: p.key, quantity: p.status === "blocked" ? Math.max(1, p.spaces) : 1, size: p.closure.replace(/_/g, " "), source: `IRC ${p.section}`, design: p.status === "met" || p.status === "blocked" ? "CLOSED" : p.status === "noted" ? "AS STATED" : "OPEN", revision: r.stale ? "CHANGED" : r.saved ? "as saved" : NONE_RECORDED });

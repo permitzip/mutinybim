@@ -16,7 +16,7 @@ import { diaphragmOpenings, type DiaphragmOpeningDemand } from "./diaphragm-open
 import { collectorAlong, OUTER_SLACK_MM, solveStoryCase, type DiaphragmSpan, type PointLoad, type StoryCaseInput, type StoryLine } from "./lateral-engine";
 import { lineShares, sdpwsDesign, usesSdpws, type DiaphragmDeflectionRead, type SegmentDeflection } from "./lateral-design";
 import { alongOf, extentAlong, fullHeightPieces, perpOf, perpRange, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
-import { storyForces, withStoryForces, type StoryForce } from "./story-forces";
+import { storyForces, wallCarriers, withStoryForces, type StoryForce } from "./story-forces";
 import { distributionIn, isLateralSystem, LATERAL_SYSTEM_CLASS, readLateralSettings, type LateralDiaphragmSpec, type LateralSettings, type LateralWallType } from "./lateral-settings";
 import { SDPWS_RULE, SDPWS_RULES, wallAspectOf, wallBlocked } from "./sdpws";
 
@@ -434,16 +434,21 @@ function workedForces(elements: Elements, settings: LateralSettings, dependsOn: 
     return [{ id: read.id, kind: read.kind, z: read.z, shape: read.shape, ...(el && row ? { topAt: (p: Vec2) => row.faceAt(el, elements, p)?.top ?? null } : {}) }];
   });
   const listed = new Set(settings.lines.flatMap((l) => l.walls.map((w) => w.wall)));
+  const weighs = loads.seismic?.wallPsf !== undefined;
+  const bases: number[] = [];
   const walls = elementsOfKind(elements, "wall").flatMap((w) => {
     if (w.kind !== "wall" || (w.placement && w.placement.kind !== "line")) return [];
     const g = wallGeom(elements, w);
+    if (listed.has(w.id)) bases.push(g.baseZ);
+    const at = { x: (w.start.x + w.end.x) / 2, y: (w.start.y + w.end.y) / 2 };
+    // Another building's walls weigh nothing here, and a change to one is no change to these forces.
+    if (!weighs || wallCarriers(diaphragms, { at, ...g }).length === 0) return [];
+    dependsOn.add(w.id);
+    for (const h of hostedIds(elements, w.id)) dependsOn.add(h);
     const cut = openingsOf(elements, w).reduce((a, o) => a + o.widthMm * o.heightMm, 0);
-    return [{ id: w.id, at: { x: (w.start.x + w.end.x) / 2, y: (w.start.y + w.end.y) / 2 }, baseZ: g.baseZ, topZ: g.topZ, areaMm2: Math.max(0, g.length * (g.topZ - g.baseZ) - cut) }];
+    return [{ id: w.id, at, baseZ: g.baseZ, topZ: g.topZ, areaMm2: Math.max(0, g.length * (g.topZ - g.baseZ) - cut) }];
   });
-  const bases = walls.filter((w) => listed.has(w.id)).map((w) => w.baseZ);
   if (!bases.length) return { forces: [], findings: [] };
-  // Only a weight reads the walls' faces.
-  if (loads.seismic?.wallPsf !== undefined) for (const w of walls) { dependsOn.add(w.id); for (const h of hostedIds(elements, w.id)) dependsOn.add(h); }
   return storyForces({ loads, diaphragms, walls, baseZ: Math.min(...bases) });
 }
 

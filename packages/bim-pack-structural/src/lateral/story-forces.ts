@@ -87,15 +87,17 @@ export function windFace(d: StoryDiaphragm, all: readonly StoryDiaphragm[], base
   return { wall, roof };
 }
 
+/** The diaphragms a wall's top and base hang from: half its weight goes to each. None for a wall that stands elsewhere. */
+export function wallCarriers(diaphragms: readonly StoryDiaphragm[], w: Pick<StoryWall, "at" | "baseZ" | "topZ">): readonly string[] {
+  return [w.topZ, w.baseZ].flatMap((z) => diaphragms.filter((x) => Math.abs(x.z - z) <= ZONE_MM && within(x, w.at)).sort((a, b) => Math.abs(a.z - z) - Math.abs(b.z - z) || a.id.localeCompare(b.id))[0]?.id ?? []);
+}
+
 /** The weight at each diaphragm and what of it the walls are, N. */
 export function seismicWeights(diaphragms: readonly StoryDiaphragm[], walls: readonly StoryWall[], s: NonNullable<LateralLoads["seismic"]>): ReadonlyMap<string, { readonly total: number; readonly walls: number }> {
   const wallN = new Map<string, number>();
   for (const w of s.wallPsf === undefined ? [] : walls) {
     const half = (w.areaMm2 * (s.wallPsf ?? 0) * PSF_N_PER_MM2) / 2;
-    for (const z of [w.topZ, w.baseZ]) {
-      const d = diaphragms.filter((x) => Math.abs(x.z - z) <= ZONE_MM && within(x, w.at)).sort((a, b) => Math.abs(a.z - z) - Math.abs(b.z - z) || a.id.localeCompare(b.id))[0];
-      if (d) wallN.set(d.id, (wallN.get(d.id) ?? 0) + half);
-    }
+    for (const id of wallCarriers(diaphragms, w)) wallN.set(id, (wallN.get(id) ?? 0) + half);
   }
   return new Map(diaphragms.map((d) => {
     const own = shapeArea(d.shape).area * (d.kind === "roof" ? s.roofPsf : s.floorPsf) * PSF_N_PER_MM2;
