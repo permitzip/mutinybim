@@ -51,6 +51,7 @@ test("a climber's hands go up and down the rungs, one at a time", () => {
     const foot = walk.pose()?.y ?? NaN;
     for (const [i, held] of up.entries()) {
       const [left, right] = heights(held);
+      expect(held.map((h) => h?.hanging)).toEqual([true, true]);
       // Each on the middle of a rung, and never both on one.
       for (const y of [left, right]) expect(Math.abs((y ?? NaN) / PITCH - Math.round((y ?? NaN) / PITCH))).toBeLessThan(0.01);
       expect(left).not.toBeCloseTo(right ?? NaN, 2);

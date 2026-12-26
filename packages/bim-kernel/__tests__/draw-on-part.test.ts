@@ -73,6 +73,12 @@ describe("a drawing on a part", () => {
     expect(drawn.definition.materials?.at(-1)).toMatchObject({ name: "Handle", color: "#222222", metalness: 0.9, textures: { fit: "once" } });
   });
 
+  it("leaves solids with no finish looking the way the host shows them", () => {
+    const drawn = drawOnPart({}, locker, on({ bare: { color: "#b59a7a", roughness: 0.85, metalness: 0 } }));
+    if ("problem" in drawn) throw new Error(drawn.problem);
+    expect(drawn.definition.materials?.at(-1)).toMatchObject({ color: "#b59a7a", roughness: 0.85, metalness: 0 });
+  });
+
   it("lies over what the finish has when it is saved, unless the sheet was wiped", () => {
     const once = drawOnPart({}, locker, on());
     if ("problem" in once) throw new Error(once.problem);

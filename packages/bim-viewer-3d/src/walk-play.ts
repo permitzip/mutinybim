@@ -11,6 +11,7 @@ import {
   driveHeading,
   driveOf,
   DRIVE_USE_ID,
+  type EffectRun,
   interactionAction,
   INTERACTION_REACH_MM,
   mountPoint,
@@ -53,6 +54,8 @@ const MM = 0.001;
 const REACH_M = INTERACTION_REACH_MM * MM;
 /** What a walker faces is looked up this often. A person can't read a prompt faster, and a ray each frame would buy nothing. */
 const AIM_SECONDS = 0.1;
+/** From further off nobody sees whether a fan turns. */
+const RUN_M = 30;
 /** A person standing still is on the same thing as before. */
 const FOOT_MOVE_M = 0.02;
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -146,6 +149,10 @@ export interface WalkPlayHost {
   move?(id: string, values: Readonly<Record<string, ParamValue>>): void;
   /** Whether any of these eyes is this close to something aimed at from a point; undefined for anything else. */
   near?(id: string, mm: number, eyes: readonly THREE.Vector3[]): boolean | undefined;
+  /** What to say of something that has nothing to work from: "No power". Null while it has. */
+  without?(id: string): string | null;
+  /** Everything that moves by itself while it runs, or stands somewhere while it does. */
+  followers?(): Iterable<string>;
   /** What was used, moved by a signal or went back, as it happens. */
   used?(event: UseEvent): void;
   /** The box round an element that isn't a part, in the scene. */
@@ -457,6 +464,8 @@ export class WalkPlay implements SharedDriving {
   /** Whether this walker may use something by hand now. Null: always. */
   allows: ((id: string, useId: string) => boolean) | null = null;
   play: PartPlay;
+  /** What the model's links turn on and off in this walk. */
+  private links: EffectRun | null = null;
   private readonly rigs = new Map<string, Rig>();
   private readonly ray = new THREE.Raycaster();
   private readonly direction = new THREE.Vector3();
@@ -473,6 +482,8 @@ export class WalkPlay implements SharedDriving {
   /** Every part to drive, by where the model has it, on one level: what is near is asked in plan. */
   private drivable: WalkNear<WalkUsable> | null = null;
   private ride: Ride | null = null;
+  /** What moves while it runs, and where the model has it in plan (m). */
+  private followers: readonly { readonly id: string; readonly x: number; readonly z: number }[] | null = null;
   /** Parts someone else has moved that are not at rest here yet, or that they still drive. */
   private readonly peers = new Map<string, PeerDrive>();
   /** Parts nobody drives any more whose wheels are still coming straight. */
@@ -518,6 +529,34 @@ export class WalkPlay implements SharedDriving {
     const here = hand === null ? null : walker.pose();
     if (here) feet.push(new THREE.Vector3(here.x, here.y, here.z));
     return rig.clearOf(feet, values, true);
+  }
+
+  /** Follow what the model's links turn on and off, until the walk ends. */
+  connect(links: EffectRun): void {
+    this.links = links;
+    this.play.connect(links);
+    this.linksChanged();
+  }
+
+  /** The links changed, or are known at last: look again at what runs, and at what the walker faces. */
+  linksChanged(): void {
+    this.followers = null;
+    this.sinceAim = Infinity;
+  }
+
+  /** Set what runs near the walker going, and leave the rest. Costs the things that can run, a few times a second. */
+  private runNear({ x, z }: THREE.Vector3): void {
+    this.followers ??= [...this.host.followers?.() ?? []].flatMap((id) => {
+      const at = this.host.part(id)?.part.position;
+      if (at) return [{ id, x: at.x * MM, z: -at.y * MM }];
+      const box = this.host.bounds?.(id);
+      const middle = box?.getCenter(new THREE.Vector3());
+      return middle ? [{ id, x: middle.x, z: middle.z }] : [];
+    });
+    for (const follower of this.followers) {
+      if (Math.hypot(follower.x - x, follower.z - z) < RUN_M) this.play.started(follower.id);
+      else this.play.rest(follower.id);
+    }
   }
 
   private usesOf(id: string): readonly Usable[] {
@@ -971,7 +1010,10 @@ export class WalkPlay implements SharedDriving {
     }
     if (settled && drawn.length > 0) this.host.settled();
     this.sinceAim += seconds;
-    if (this.sinceAim >= AIM_SECONDS) this.aim(walker, camera);
+    if (this.sinceAim >= AIM_SECONDS) {
+      this.runNear(camera.position);
+      this.aim(walker, camera);
+    }
     return drove || followed || moved.length > 0;
   }
 
@@ -981,6 +1023,7 @@ export class WalkPlay implements SharedDriving {
     this.rigs.clear();
     this.standable = null;
     this.standingOn = null;
+    this.followers = null;
     this.play.modelChanged();
     this.approached.clear();
     this.drivable = null;
@@ -1005,15 +1048,19 @@ export class WalkPlay implements SharedDriving {
     this.sinceAim = Infinity;
   }
 
-  /** Put every part back and go on walking. */
+  /** Put every part back and go on walking. What people turned on or off goes back too. */
   restart(walker: GameWalkController): void {
-    const { ride } = this;
+    const { ride, links } = this;
     // What they drive goes back too, so they get off it first.
     if (ride && !this.getOff(ride, walker)) {
       walker.stepOff(ride.driven.middle(this.middle));
       this.endRide(walker);
     }
     this.stop();
+    if (links) {
+      links.startOver();
+      this.connect(links);
+    }
     walker.setMovers([]);
     walker.invalidateColliders();
     this.host.settled();
@@ -1030,9 +1077,12 @@ export class WalkPlay implements SharedDriving {
     for (const rig of this.rigs.values()) rig.dispose(true);
     this.rigs.clear();
     this.standable = null;
+    this.followers = null;
     this.standingOn = null;
     this.wasAirborne = false;
     this.lastFoot.set(Infinity, Infinity, Infinity);
+    this.play.connect(null);
+    this.links = null;
     this.play = this.newPlay();
     this.inHand.clear();
     this.prompt = null;
@@ -1116,12 +1166,14 @@ export class WalkPlay implements SharedDriving {
       this.prompt = null;
       return;
     }
+    const without = this.play.able(id, interaction) ? null : this.host.without?.(id);
     this.prompt = {
       partId: id,
       interactionId: interaction.id,
       name: interaction.name,
-      action: interactionAction(interaction, this.play.stateIndex(id, interaction)) ?? "Press",
+      action: without ?? interactionAction(interaction, this.play.stateIndex(id, interaction)) ?? "Press",
       at: hit.point,
+      ...(without ? { idle: true } : {}),
       ...(interaction.level ? { text: `${interaction.name}: ${this.play.valueOf(id, interaction)}${interaction.level.unit ?? ""} · − / +` } : {}),
       ...(this.host.part(id)?.definition.interactions || this.host.part(id)?.definition.positions ? {} : { contributed: true }),
     };

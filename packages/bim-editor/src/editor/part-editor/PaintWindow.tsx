@@ -18,7 +18,7 @@ import {
   type PaintMark,
   type Vec2,
 } from '@permitzip/bim-kernel'
-import { drawPainting, drawWithPictures } from '@permitzip/bim-viewer-3d/paint'
+import { bareLook, drawPainting, drawWithPictures } from '@permitzip/bim-viewer-3d/paint'
 import { Brush, Eraser, PaintBucket, Redo2, Trash2, Type, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { initPartGeometry } from '../../contracts/bim/part-geometry'
@@ -125,8 +125,9 @@ export function PaintWindow({ partId, finish: first, model, now, save, readPictu
   const [undone, setUndone] = useState<readonly Step[]>([])
   const { fresh, marks } = useMemo(() => after(steps), [steps])
   const dirty = steps.length > 0
+  const bare = definition ? bareLook(definition.category) : undefined
   // The sheet and what was on it stay put once something is drawn.
-  const next = { sheet: had ? { width: had.width, height: had.height } : sheetFor(shown), had, ground: material?.color ?? '#d3d6d9' }
+  const next = { sheet: had ? { width: had.width, height: had.height } : sheetFor(shown), had, ground: material?.color ?? bare?.color }
   const [held, setHeld] = useState<typeof next | null>(null)
   if (dirty && !held) setHeld(next)
   if (!dirty && held) setHeld(null)
@@ -342,7 +343,7 @@ export function PaintWindow({ partId, finish: first, model, now, save, readPictu
   const store = async () => {
     const elements = now()?.elements
     if (!elements) return setProblem("The model isn't open any more. Your drawing is still here.")
-    const drawing = { finish, sheet, marks, fresh, ...(repeats ? {} : { faces }) }
+    const drawing = { finish, sheet, marks, fresh, ...(bare ? { bare } : {}), ...(repeats ? {} : { faces }) }
     // A peer may remove or retype this copy. Keep the chosen scope so the kernel checks the original part.
     const made = drawingCommand(elements, typeId, drawing, everyone ? 'all' : { partId, typeName: ownName })
     if ('problem' in made) return setProblem(`Not saved. ${made.problem}`)

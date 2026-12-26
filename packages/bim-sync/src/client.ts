@@ -144,7 +144,8 @@ export interface SyncClientEvents {
   /** Fired whenever the view changes: confirmed head + local predictions. */
   onView?(view: ModelState, info: { confirmedRevision: number; pending: number }): void;
   onOutcome?(request: CommandRequest, outcome: CommitOutcome, recovered?: boolean): void;
-  onPresence?(connectionId: string, presence: Presence | null): void;
+  /** `guest`: let in by a link under a name nobody checked. */
+  onPresence?(connectionId: string, presence: Presence | null, guest?: boolean): void;
   /** The meeting on this model: how many are in, and (once joined) what happens in it. */
   onMeeting?(message: MeetingServerMessage): void;
   onStatus?(status: ConnectionStatus): void;
@@ -849,7 +850,7 @@ export class SyncClient implements SyncAdapter {
       }
       case "presence": {
         const parsed = presenceSchema.safeParse(msg.presence);
-        if (parsed.success && typeof msg.connectionId === "string") this.events.onPresence?.(msg.connectionId, parsed.data);
+        if (parsed.success && typeof msg.connectionId === "string") this.events.onPresence?.(msg.connectionId, parsed.data, msg.guest === true);
         return;
       }
       case "meeting":

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { MAX_WALK_STATES, WALKER_GONE_MS, type WalkInteraction, type WalkPoint, type WalkRoundMessage, type WalkState } from "@permitzip/bim-sync";
-import { heardFrom, TALKING_RANGE, type Heard, type Point3 } from "@permitzip/bim-kernel";
+import { heardFrom, type Heard, type HearingRange, type Point3, type SoundListener } from "@permitzip/bim-kernel";
 import { MM, sceneToKernel } from "./coords";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
@@ -22,7 +22,7 @@ export type WalkPose = Omit<NonNullable<ReturnType<GameWalkController["pose"]>>,
   readonly avatar?: string | undefined;
 };
 /** `picture` is a profile picture the host already holds, for the face of a person who wears no avatar. */
-export type Walker = { id: string; name: string; pose: WalkPose; picture?: CanvasImageSource | undefined };
+export type Walker = { id: string; name: string; pose: WalkPose; picture?: CanvasImageSource | undefined; /** They came in by a guest link. */ guest?: boolean | undefined };
 
 /** A name on a dark plate, in its person's color. */
 export function nameTag(name: string, accent: THREE.Color) {
@@ -178,6 +178,8 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
 }
 
 const headOf = (pose: WalkPose): Point3 => ({ ...sceneToKernel(pose), z: (pose.y + pose.eyeHeight) / MM });
+/** A walker as someone who listens, in the model. */
+export const listenerOf = (pose: WalkPose): SoundListener => ({ at: headOf(pose), facing: { x: -Math.sin(pose.yaw), y: Math.cos(pose.yaw) } });
 
 /** Session-only objects live outside all authored/pick/collision roots. */
 export class WalkTogether {
@@ -193,6 +195,7 @@ export class WalkTogether {
   private point?: WalkPoint;
   private readonly lastPointed = new Map<string, number>();
   private lastDrive: string | undefined;
+  private readonly guests = new Set<string>();
 
   /** Said of a round before this walker had a place. */
   private readonly unsaid: WalkRoundMessage[] = [];
@@ -224,6 +227,7 @@ export class WalkTogether {
       this.peers.delete(connection);
       this.driving?.left(connection);
       this.rounds?.left(connection);
+      this.guests.delete(connection);
       this.lastReceivedSeq.delete(connection);
       this.lastPointed.delete(connection);
       this.count(this.peers.size);
@@ -238,6 +242,7 @@ export class WalkTogether {
       const next = avatar({ ...person, pose }, now, this.wardrobe);
       this.group.add(next.root);
       this.peers.set(connection, next);
+      if (person.guest) this.guests.add(connection);
       this.count(this.peers.size);
       this.greet = true;
     }
@@ -266,6 +271,10 @@ export class WalkTogether {
     for (const [connection, { target, root }] of this.peers) yield { connection, feet: target, root };
   }
 
+  isGuest(connection: string): boolean {
+    return this.guests.has(connection);
+  }
+
   /** Show the others this spot. Goes with the next pose. */
   pointAt(point: WalkPoint): void {
     this.point = point;
@@ -277,10 +286,10 @@ export class WalkTogether {
   }
 
   /** How this walker (`you`) hears someone else talk. Null when either isn't walking here. */
-  hear(connection: string, you: WalkPose | null): Heard | null {
+  hear(connection: string, you: WalkPose | null, range: HearingRange): Heard | null {
     const them = this.poseOf(connection);
     if (!you || !them) return null;
-    return heardFrom({ at: headOf(you), facing: { x: -Math.sin(you.yaw), y: Math.cos(you.yaw) } }, headOf(them), TALKING_RANGE);
+    return heardFrom(listenerOf(you), headOf(them), range);
   }
 
   step(controller: GameWalkController, camera: THREE.Camera, dt: number, now = performance.now()) {

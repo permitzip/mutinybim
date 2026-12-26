@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { asRevision, DEFAULT_SETTINGS, executeCommand, type Command, type ModelState, type PaintMark, type PartTypeDefinition } from '@permitzip/bim-kernel'
+import { bareLook } from '@permitzip/bim-viewer-3d/paint'
 import { PaintWindow } from '../src/editor/part-editor/PaintWindow'
 
 jest.mock('../src/contracts/bim/part-geometry', () => ({ initPartGeometry: () => Promise.resolve() }))
@@ -119,6 +120,16 @@ test('everything can be done from the keyboard, and is said', async () => {
   press('Save drawing')
   await waitFor(() => expect(onClose).toHaveBeenCalled())
   expect(saved(save).map((m) => m.kind)).toEqual(['path', 'text'])
+})
+
+test('drawing on a part with no finish keeps the color it has in 3D', async () => {
+  const { sheet, save } = await open()
+  expect(sheet.previousElementSibling).toHaveStyle({ backgroundColor: bareLook('generic').color })
+  drag(sheet, 'mouse', 1, [[10, 10], [20, 20]])
+  press('Save drawing')
+  await waitFor(() => expect(save).toHaveBeenCalled())
+  const command = save.mock.calls[0]?.[0] as Command
+  expect(command.type === 'save_part_types' && command.types[0]?.definition.materials?.[0]).toMatchObject(bareLook('generic'))
 })
 
 test('one copy can be drawn on alone, in one edit', async () => {

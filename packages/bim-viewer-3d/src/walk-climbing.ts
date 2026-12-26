@@ -47,7 +47,7 @@ export class ClimbingHands {
       // Both hands go on the edge and stay, and the body comes up past them.
       this.over = over;
       this.at.fill(null);
-      return (this.held = [hurried(walk.edgeHold(-1)) ?? this.held[0], hurried(walk.edgeHold(1)) ?? this.held[1]]);
+      return (this.held = [climbed(walk.edgeHold(-1)) ?? this.held[0], climbed(walk.edgeHold(1)) ?? this.held[1]]);
     }
     if (this.over) {
       this.over = null;
@@ -79,7 +79,7 @@ export class ClimbingHands {
       const next = walk.handhold(hand ? 1 : -1, { low: eye + LOW_M, high: eye + HIGH_M, want: eye + (down ? LOW_M : HIGH_M), taken: this.at[1 - hand] ?? null });
       if (!next && !gone) continue;
       changed ??= [this.held[0], this.held[1]];
-      changed[hand] = hurried(next);
+      changed[hand] = climbed(next);
       this.at[hand] = next && heightOf(next);
     }
     if (looked) this.looked = eye;
@@ -87,4 +87,4 @@ export class ClimbingHands {
   }
 }
 
-const hurried = (hold: HandHold | null): HandHold | null => hold && { ...hold, contact: HAND_OVER_SECONDS };
+const climbed = (hold: HandHold | null): HandHold | null => hold && { ...hold, contact: HAND_OVER_SECONDS, hanging: true };

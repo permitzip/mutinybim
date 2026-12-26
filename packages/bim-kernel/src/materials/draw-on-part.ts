@@ -48,8 +48,9 @@ export function partFinishes({ geometry, model }: PartTypeDefinition): (string |
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-/** The colour of a solid that has no finish, once it is drawn on. */
-const BARE = "#d3d6d9";
+/** How a solid with no finish looks, for a host that doesn't say how it shows one. */
+const BARE: BareLook = { color: "#d3d6d9" };
+type BareLook = Pick<MaterialDef, "color" | "roughness" | "metalness">;
 
 /** The material a finish of a part names now, wherever it is kept; for the solids with none of their own, what the type gives them. Null for one nothing knows. */
 export function partFinish(elements: Elements, definition: PartTypeDefinition, finish: string | null): MaterialDef | null {
@@ -68,16 +69,16 @@ function freeId(definition: PartTypeDefinition, from: string): string {
 }
 
 /** The finish as a material of the part's own, ready to be drawn on: itself when it already is one, else a copy. */
-function ownCopy(elements: Elements, definition: PartTypeDefinition, finish: string | null): PartMaterial {
+function ownCopy(elements: Elements, definition: PartTypeDefinition, finish: string | null, bare: BareLook): PartMaterial {
   const own = definition.materials?.find((m) => m.id === finish);
   if (own) return own;
   const def = partFinish(elements, definition, finish);
   const fields = Object.fromEntries(Object.entries(def ?? {}).filter(([key, value]) => key in MATERIAL_FIELDS && value !== undefined));
-  const plain = { ...fields, id: freeId(definition, def?.name ?? "drawing"), name: def ? def.name.slice(0, 120) : "Drawing", color: def?.color ?? BARE };
+  const plain = { ...(def ? {} : bare), ...fields, id: freeId(definition, def?.name ?? "drawing"), name: def ? def.name.slice(0, 120) : "Drawing", color: def?.color ?? bare.color };
   const whole = partMaterialSchema.safeParse(plain);
   const read = whole.success ? whole : partMaterialSchema.safeParse({ ...plain, textures: undefined });
   // A look no record may hold keeps its colour.
-  return read.success ? read.data : { id: freeId(definition, "drawing"), name: "Drawing", color: BARE };
+  return read.success ? read.data : { id: freeId(definition, "drawing"), name: "Drawing", color: bare.color };
 }
 
 /** What somebody drew on one finish of a part. */
@@ -92,6 +93,8 @@ export interface PartDrawing {
   readonly fresh?: boolean;
   /** The sides that show it, for a painting laid once on each. Absent: as it was, or all. */
   readonly faces?: readonly ClearanceFace[];
+  /** How this host shows solids with no finish, so drawing on them leaves the rest as it looked. */
+  readonly bare?: BareLook;
 }
 
 /** What is painted on a finish now, in colour. */
@@ -107,9 +110,9 @@ type Drawn = { readonly definition: PartTypeDefinition } | { readonly problem: s
  * plainly why when it can't be.
  */
 export function drawOnPart(elements: Elements, definition: PartTypeDefinition, drawing: PartDrawing): Drawn {
-  const { finish, sheet, marks, fresh, faces } = drawing;
+  const { finish, sheet, marks, fresh, faces, bare = BARE } = drawing;
   if (!partFinishes(definition).includes(finish)) return { problem: "This part doesn't have that finish any more. Pick another one to draw on." };
-  const own = ownCopy(elements, definition, finish);
+  const own = ownCopy(elements, definition, finish, bare);
   const had = finishPainting(elements, definition, finish);
   if (had && (had.width !== sheet.width || had.height !== sheet.height)) return { problem: "Someone changed the size of this painting while you drew. Open it again to draw on the new one." };
   const kept = fresh ? [] : (had?.marks ?? []);
