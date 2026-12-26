@@ -33,8 +33,8 @@ export interface CutMember {
   /** Studs and top plates: the wall's stated classification, or null. */
   readonly bearing: "bearing" | "non_bearing" | null;
 }
-/** `ok`: within the limits. `review`: allowed only with something the model doesn't show. `over`: past a limit. `not_covered`: the code gives this member no limit. */
-export type CutStatus = "ok" | "review" | "over" | "not_covered";
+/** `ok`: within the limits. `review`: allowed only with something the model doesn't show. `over`: past a limit. `insufficient`: something it takes to judge isn't stated. `not_covered`: the code gives this member no limit. */
+export type CutStatus = "ok" | "review" | "over" | "insufficient" | "not_covered";
 export interface CutVerdict {
   readonly status: CutStatus;
   readonly clause: string;
@@ -113,7 +113,7 @@ export function judgeCut(m: CutMember, c: MemberCut, say: SayLength = SAY_INCHES
     case "stud": return stud(m, c, say);
     case "top_plate": case "bottom_plate": return plate(m, c);
     case "joist": return joist(m, c, say);
-    case "engineered": return { status: "review", clause: "R502.8.2", why: "engineered wood isn't cut, notched or bored except as its manufacturer allows, or as its design considers" };
+    case "engineered": return { status: "insufficient", clause: "R502.8.2", why: "engineered wood isn't cut, notched or bored except as its manufacturer allows, or as its design considers" };
     default: return { status: "not_covered", clause: "", why: "the code gives this member no limit" };
   }
 }
