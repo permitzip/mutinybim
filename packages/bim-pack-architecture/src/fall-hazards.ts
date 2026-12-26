@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLevel, recordsOfKinds, type BimElement, type ModelState, type Slab, type Vec2 } from "@permitzip/bim-kernel";
-import { pointInPolygon, type Aabb } from "@permitzip/bim-lint";
+import { elementLevel, planAreaCoverage, recordsOfKinds, type BimElement, type ModelState, type Slab, type Vec2 } from "@permitzip/bim-kernel";
+import { convexHull2, pointsInBand, pointInPolygon, type Aabb } from "@permitzip/bim-lint";
 import { scanEdgeStations, type EdgeStation } from "./building-code";
-import { modelScene, ringEdges, slabRings, slabTop, spansAt, type CodeScene, type RingEdge } from "./building-code-geometry";
+import { modelScene, ringEdges, slabRings, slabTop, type CodeScene, type RingEdge } from "./building-code-geometry";
 import { asRoof, roofFaceAt, ROOF_KIND, type RoofRecord } from "./kinds";
 
 /**
@@ -322,7 +322,7 @@ function positive(v: number | undefined, fallback: number): number {
 }
 
 /** Walk the chosen slabs and roofs and report their unguarded edges and their openings. */
-export function fallHazards(model: ModelState, spec: FallHazardSpec, scene: CodeScene = modelScene(model)): FallHazardReport {
+export function fallHazards(model: ModelState, spec: FallHazardSpec, provided?: CodeScene): FallHazardReport {
   if (!Number.isFinite(spec.guardHeightMm) || spec.guardHeightMm <= 0) throw new Error("Supply a guard height above zero.");
   if (!Number.isFinite(spec.minDropMm) || spec.minDropMm < 0) throw new Error("Supply a drop of zero or more.");
   const basis = {
@@ -335,7 +335,11 @@ export function fallHazards(model: ModelState, spec: FallHazardSpec, scene: Code
     ...(spec.nearMm !== undefined && Number.isFinite(spec.nearMm) && spec.nearMm > 0 ? { nearMm: spec.nearMm } : {}),
   };
   const maxItems = Math.max(1, Math.min(1000, Math.round(spec.maxItems ?? 200)));
+  const { scene, unread } = provided ? { scene: provided, unread: [] } : modelScene(model);
   const { list, skipped } = surfaces(model, spec);
+  for (const { el } of unread) {
+    if (!skipped.some(s => s.id === el.id)) skipped.push({ id: el.id, reason: "Geometry unavailable. Review nearby guards and supporting surfaces manually." });
+  }
   const edges: FallHazardEdge[] = [];
   const openings: FallHazardOpening[] = [];
   const rows: FallHazardSurface[] = [];
@@ -404,9 +408,26 @@ export function fallHazards(model: ModelState, spec: FallHazardSpec, scene: Code
       const needed = stations.filter((st) => st.state !== "clear");
       const ok = needed.filter((st) => st.state === "ok");
       const unguardedMm = needed.filter((st) => st.state !== "ok").reduce((s, st) => s + 2 * st.halfMm, 0);
-      const coverIds = Number.isFinite(z)
-        ? [...new Set(spansAt(scene, center.x, center.y, z - STAND_MM, z + STAND_MM, (solid) => !self.has(solid.id)).map((sp) => sp.solid.id))].sort()
-        : [];
+      // A beam or post through the centre is not a cover. Clip each convex piece
+      // to the walking band and require the union to cover the entire opening.
+      const pieces: { outline: Vec2[] }[] = [];
+      const contributors = new Set<string>();
+      if (Number.isFinite(z)) {
+        for (const solid of scene.near({ min: { ...b.min, z: z - STAND_MM }, max: { ...b.max, z: z + STAND_MM } })) {
+          if (self.has(solid.id) || solid.airy || solid.wall?.holes.length) continue;
+          for (const piece of solid.pieces()) {
+            if (!piece.topology) continue;
+            const outline = convexHull2(pointsInBand(piece, p => p.z - z, STAND_MM, 0));
+            if (outline.length < 3) continue;
+            const area = planAreaCoverage({ outline: hole }, [], [{ outline }]);
+            if (typeof area === "string" || !area.coveredArea.value) continue;
+            pieces.push({ outline });
+            contributors.add(solid.id);
+          }
+        }
+      }
+      const coverage = pieces.length ? planAreaCoverage({ outline: hole }, [], pieces) : null;
+      const coverIds = coverage && typeof coverage !== "string" && !coverage.regions.length ? [...contributors].sort() : [];
       const guarded = needed.length === 0 ? "not_needed" : ok.length === needed.length ? "all" : ok.length > 0 ? "partly" : "none";
       openings.push({
         tag: "",

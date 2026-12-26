@@ -34,6 +34,8 @@ export interface CodeSolid {
   pieces(): readonly Convex[];
   /** Guard infill that lets air through (cable, picket or bar railing): open for ventilation, still a guard. */
   readonly airy?: boolean;
+  /** Guard run in plan. Its ends divide the edge into intervals of distinct coverage. */
+  readonly guardPath?: readonly Vec2[];
   /** A wall's line and its hosted openings, so a probe through a window or opening finds air. */
   readonly wall?: { readonly start: Vec2; readonly end: Vec2; readonly holes: readonly WallHole[] };
 }
@@ -183,7 +185,7 @@ function railingSolid(elements: Elements, el: BimElement): CodeSolid | null {
     pieces.push(prismConvex([{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }], z0, z1));
   }
   if (pieces.length === 0 || !(spec.heightMm > 0)) return null;
-  return { id: el.id, kind: RAILING_KIND, box: boxOf(pieces.flatMap((p) => p.points)), pieces: () => pieces, airy: AIRY_RAILINGS.has(spec.style) };
+  return { id: el.id, kind: RAILING_KIND, guardPath: spec.path, box: boxOf(pieces.flatMap((p) => p.points)), pieces: () => pieces, airy: AIRY_RAILINGS.has(spec.style) };
 }
 
 /**
@@ -210,10 +212,10 @@ function wallHoles(elements: Elements): Map<string, WallHole[]> {
 function withHoles(solid: CodeSolid, el: BimElement | undefined, holes: Map<string, WallHole[]>): CodeSolid {
   if (el?.kind !== "wall") return solid;
   const list = holes.get(el.id);
-  if (!list || list.length === 0) return solid;
+  if (!list || list.length === 0) return { ...solid, guardPath: [el.start, el.end] };
   const base = solid.box.min.z;
   const moved = list.map((h) => ({ ...h, zLo: h.zLo + base, zHi: h.zHi + base }));
-  return { ...solid, wall: { start: el.start, end: el.end, holes: moved } };
+  return { ...solid, guardPath: [el.start, el.end], wall: { start: el.start, end: el.end, holes: moved } };
 }
 
 /** Stairs and railings: the add-on solids the lint index holds no body for. */

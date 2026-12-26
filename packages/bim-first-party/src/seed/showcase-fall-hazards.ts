@@ -65,7 +65,7 @@ export function showcaseFallHazardSheet(model: ModelState): readonly Command[] {
     },
     {
       type: "create_text_note", itemId: "note-a1081-fall-hazards", ownerId: SHEET, at: { x: 19, y: 20 },
-      width: 165, textSize: 2.3,
+      width: 149, textSize: 2.3,
       paragraphs: [
         { runs: [{ text: "FALL-HAZARD DESIGN REVIEW: LEVEL 2 AND EAST ROOF", bold: true }] },
         { runs: [{ text: `Supplied numbers: a guard ${ftIn(r.basis.guardHeightMm)} high where the drop is over ${ftIn(r.basis.minDropMm)}; parts listed within ${ftIn(r.basis.nearMm ?? 0)}. Read with checks.fallHazards, which walks each edge with the guard rule's scan.` }] },
@@ -79,6 +79,6 @@ export function showcaseFallHazardSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "A design review of what is modelled, not a code compliance check, a site safety plan or a safety certification. Temporary edges during construction are not read." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-a1081-fall-hazards", sheetId: SHEET, viewId: VIEW, center: { x: 265, y: 150 }, scale: 128, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1081-fall-hazards", sheetId: SHEET, viewId: VIEW, center: { x: 255, y: 150 }, scale: 128, title: "none" },
   ];
 }
