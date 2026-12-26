@@ -13,6 +13,8 @@ const STANDING = { passes: "EVERY CHECK WITHIN ITS LIMIT", fails: "FAILS", incom
 const percent = (v: unknown) => (typeof v === "number" ? `${Math.round(v * 100)}%` : "-");
 const lb = (v: number) => `${Math.round(v).toLocaleString("en-US")} lb`;
 
+const clauses = (r: WoodEngineeringRead, key: string) => [...new Set((r.output?.values.find((v) => v.key === key)?.cite ?? []).map((c) => `${c.code} ${c.clause}`))].join("; ");
+
 /** Each check once: how it was worked out, its share of the limit, and the clause. */
 function checkRows(r: WoodEngineeringRead): string[][] {
   const steps = new Map(r.output?.steps.map((s) => [s.label, s] as const));
@@ -28,12 +30,13 @@ export function woodEngineeringSheet(model: ModelState, request: CalcSheetBuildR
   const kind = r.record?.kind;
   const truss = trussResultOf(r);
   const checks = checkRows(r);
+  const barred = r.notPermitted;
   const shown = checks.sort((a, b) => Number.parseInt(b[2] ?? "0", 10) - Number.parseInt(a[2] ?? "0", 10)).slice(0, 40);
   const notes = [...new Set((r.output?.issues ?? []).filter((i) => i.severity !== "error").map((i) => i.message))];
   const cuts = kind === "cut_section" && Array.isArray(r.input.cuts) ? (r.input.cuts as Record<string, unknown>[]) : [];
   return {
     template: WOOD_ENGINEERING_SHEET_ID, title: print(`${r.record?.name ?? el?.id}: ${STANDING[r.status]}${r.stale ? ", CHANGED SINCE SAVED" : ""}`),
-    inputs: [{ key: "worst", label: "Greatest demand / limit", unit: "1", bind: { from: "typed", value: r.utilisation === null ? 0 : Math.round(r.utilisation * 1000) / 1000 }, basis: r.utilisation === null ? "not worked out" : print(r.governing ?? "") }], lookups: [], steps: [], checks: [],
+    inputs: [{ key: "worst", label: barred ? "Greatest demand / limit, but a cut is not permitted" : "Greatest demand / limit", unit: "1", bind: { from: "typed", value: r.utilisation === null ? 0 : Math.round(r.utilisation * 1000) / 1000 }, basis: print([barred && `NOT PERMITTED: ${barred}`, r.utilisation === null ? "not worked out" : r.governing ?? ""].filter(Boolean).join(". ")) }], lookups: [], steps: [], checks: [],
     citations: [
       { section: kind ? ENGINEERING_CALCS[kind] : "-", note: kind ? `${ENGINEERING_KINDS[kind]}. Run again each time this sheet is drawn, on what is stated and what the model has.` : "Nothing stored can be read." },
       ...notes.slice(0, 6).map((n, k) => ({ section: `Note ${k + 1}`, note: print(n) })),
@@ -42,19 +45,19 @@ export function woodEngineeringSheet(model: ModelState, request: CalcSheetBuildR
     sections: [
       { title: "Basis", headers: ["Item", "Value"], rows: [
         ["Subject", print(r.record?.member ? `${r.record.member.key} in ${r.record.member.framing}, ${r.input.plies && r.input.plies !== 1 ? `${String(r.input.plies)}-` : ""}${String(r.input.nominal ?? "-")}, ${String(r.input.length_in ?? "-")} in long` : r.record?.name ?? "-")],
-        ["Revision saved", print(r.record?.revision ?? "-")], ["Standing", r.stale ? "CHANGED SINCE SAVED: the answer here is today's" : "as saved"],
+        ["Revision saved", print(r.record?.revision ?? "-")], ["Result", STANDING[r.status]], ["Standing", r.stale ? "CHANGED SINCE SAVED: the answer here is today's" : "as saved"],
         ["Loads", print(typeof r.stated.load_source === "string" ? r.stated.load_source : Array.isArray(r.stated.loads) ? [...new Set((r.stated.loads as { source?: string }[]).map((l) => l.source).filter(Boolean))].join("; ") || "-" : "-")],
       ] },
       ...(cuts.length ? [{ title: "Cuts", headers: ["Cut", "Kind", "At, in", "Takes, in", "Along, in", "IRC limit"], rows: cuts.slice(0, 20).map((c) => [print(String(c.id)), c.kind === "hole" ? "hole" : `${String(c.edge)} notch, ${String(c.place)}`, String(c.at_in), String(c.height_in ?? c.depth_in), String(c.length_in), String(c.prescriptive ?? "-").replace("_", " ")]) }] : []),
-      { title: checks.length > shown.length ? `Checks, the ${shown.length} greatest of ${checks.length}` : "Checks", headers: ["Check", "Worked out", "Share of limit", "Status", "By"], rows: shown.length ? shown : [["-", "nothing was worked out", "-", "-", "-"]] },
+      { title: checks.length > shown.length ? `Checks, the ${shown.length} greatest of ${checks.length}` : "Checks", headers: ["Check", "Worked out", "Share of limit", "Status", "By"], rows: barred ? [["What may be cut", print(barred), "-", "BARRED", print(clauses(r, "not_permitted"))], ...shown] : shown.length ? shown : [["-", "nothing was worked out", "-", "-", "-"]] },
       ...(truss ? [
         { title: "Truss members", headers: ["Member", "Size", "Pull", "Push", "Moment, lb-ft"], rows: truss.members.slice(0, 40).map((m) => [print(m.label), print(m.size), lb(m.tensionLb), lb(m.compressionLb), String(Math.round(m.momentLbIn / 12))]) },
         { title: "Reactions by load case, unfactored (down positive)", headers: ["Load set", "Joint", "Case", "Down", "Sideways"], rows: truss.reactions.slice(0, 40).map((x) => [print(x.set), x.joint, x.case, lb(x.downLb), Math.abs(x.rightLb) > 0.5 ? lb(x.rightLb) : "-"]) },
         { title: "Greatest at each support, combined", headers: ["Joint", "Down", "Up", "Sideways"], rows: truss.supports.map((x) => [x.joint, lb(x.downLb), lb(x.upLb), lb(x.sidewaysLb)]) },
       ] : []),
-      { title: "Open items", headers: ["Severity", "Item"], rows: [...r.findings.map((f) => [f.severity, print(f.message)]), ...(r.output?.issues ?? []).filter((i) => i.severity === "error").slice(0, 12).map((i) => ["open", print(i.message)])].concat(r.findings.length || r.output?.issues.some((i) => i.severity === "error") ? [] : [["-", "none"]]) },
+      { title: "Open items", headers: ["Severity", "Item"], rows: [...r.findings.map((f) => [f.severity, print(f.message)]), ...(r.output?.issues ?? []).filter((i) => i.severity === "error" && !(barred && barred.split("; ").some((b) => i.message.endsWith(b)))).slice(0, 12).map((i) => ["open", print(i.message)])].concat(r.findings.length || r.output?.issues.some((i) => i.severity === "error") ? [] : [["-", "none"]]) },
     ],
-    result: { key: "worst", label: "Greatest demand / limit (a design aid)" },
+    result: { key: "worst", label: barred ? "NOT PERMITTED AS CUT, whatever the strength. Greatest demand / limit of the checks" : "Greatest demand / limit (a design aid)" },
   };
 }
 export const WOOD_ENGINEERING_SHEET: CalcSheetTemplateRow = { id: WOOD_ENGINEERING_SHEET_ID, label: "Wood engineering check: member at a cut, fastener group or truss analysis", discipline: "structure", subjectKinds: ["component"], build: (model, request) => woodEngineeringSheet(model, request) };

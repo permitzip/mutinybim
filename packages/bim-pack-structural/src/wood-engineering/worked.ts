@@ -67,6 +67,7 @@ export function workedOutput<T>(w: Worked<T>, notice: string, notChecked: string
     values: [
       v("status", "Design status", status, null),
       v("passes", "Every check that applies is worked out and within its limit", status === "passes", null),
+      ...(w.barred?.length ? [v("not_permitted", "Not permitted, whatever the strength", w.barred.map((b) => b.message).join("; "), null, w.barred.flatMap((b) => b.cite))] : []),
       ...(w.values ?? []),
       ...w.checks.map((c) => v(`utilisation_${c.key}`, `${c.label}: demand ÷ limit`, ratio(c.utilisation), "1", c.cite)),
       ...(worst && status !== "incomplete" ? [v("governing", "Governing check", worst.label, null, worst.cite), v("max_utilisation", "Largest demand ÷ limit", ratio(worst.utilisation), "1", worst.cite)] : []),
