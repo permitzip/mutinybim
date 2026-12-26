@@ -503,7 +503,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.compileEpJson",
-    summary: "Check `summary.valid` and `summary.validationErrors` before simulation. Adjacent vertices less than 10 mm apart can collapse a surface in EnergyPlus. Validation follows EnergyPlus vertex removal order. A surface that cannot retain three distinct vertices fails validation. Other short edges produce warnings. Set infiltrationAch (0–50 air changes per hour) for a trial envelope rate, or omit it to preserve space values. Compile the current working model into a deterministic EnergyPlus 26.1 epJSON document with thermal-mass constructions, True North orientation, optional detailed `AirLoopHVAC`/`PlantLoop` topology (`hvacMode: \"auto\" | \"detailed\"`, `hvacOptions`), and offline 8,760-hr EPW RunPeriod synthesis (`annual: true | { weatherRef, beginMonth, beginDay, endMonth, endDay }`). On a cooling design day and in a weather-file run, people, lights and equipment follow the operating schedule of the unit the room's zone names; without one they run all day. Walls, roofs and slabs with a `material.layer_set` compile layer by layer; glass walls compile as windows. `summary.climate` says where the climate zone came from and `summary.defaultDesignDays` whether generic design days were used (both also in `warnings`); `summary.annualWeather` names the station an annual run uses. `summary.digest` (sha256:...) changes with the annual weather and run period. `summary.hvacTopology.equipment` lists every air handler and zone unit with the zones it went to: those it serves (links, `servedBy`, connected diffusers), else, for a zone unit, the room it sits in. A ducted DX unit serving several zones (a split, an RTU) is ONE `AirLoopHVAC` with one `AirLoopHVAC:UnitarySystem` and a constant-volume terminal per zone; a packaged terminal unit (PTAC, VPAK) is `ZoneHVAC:PackagedTerminalHeatPump` only when its data says heat pump, else `ZoneHVAC:PackagedTerminalAirConditioner` with its stated heat. Each row has `systemObject`, `terminals`, `controlZone` (and why), `heating`, and `sizing`: whether capacity, airflow and efficiency are hard-sized from product data (`PartBuilder.hvacRatings`) or autosized. A unit it can't map, or whose heating is unknown, has `unmapped` with why. A window across a room line is written once per room, the part on each room's wall; one reaching past its wall surface (above a ceiling) is cut to fit. Each such part is a row of `summary.openingFits` and a warning: none is dropped. A room split into sub-rooms is written as its sub-rooms' zones only, never as a zone beside them: `summary.splitRooms` lists each with the zones that hold it, and `counts.zones` leaves it out. Each zone's design outdoor air is the governing ventilation result (Voz) when the ventilation calculation has one: `summary.designOutdoorAir` lists the flow and its `source` per zone. `summary.nativeLoadBasis` says what a native run of the document returns: `\"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: coil loads with outdoor air and a latent load solved at `indoorRelativeHumidity`, default 0.5) or `\"zone\"` (the room's sensible load only).",
+    summary: "Check `summary.valid` and `summary.validationErrors` before simulation. A valid document can still omit openings or equipment. Check `warnings` for a partial model and use `reads: { all: true }` on the whole model for building totals. Adjacent vertices less than 10 mm apart can collapse a surface in EnergyPlus. Validation follows EnergyPlus vertex removal order. A surface that cannot retain three distinct vertices fails validation. Other short edges produce warnings. Set infiltrationAch (0–50 air changes per hour) for a trial envelope rate, or omit it to preserve space values. Compile the current working model into a deterministic EnergyPlus 26.1 epJSON document with thermal-mass constructions, True North orientation, optional detailed `AirLoopHVAC`/`PlantLoop` topology (`hvacMode: \"auto\" | \"detailed\"`, `hvacOptions`), and offline 8,760-hr EPW RunPeriod synthesis (`annual: true | { weatherRef, beginMonth, beginDay, endMonth, endDay }`). On a cooling design day and in a weather-file run, people, lights and equipment follow the operating schedule of the unit the room's zone names; without one they run all day. Walls, roofs and slabs with a `material.layer_set` compile layer by layer; glass walls compile as windows. `summary.climate` says where the climate zone came from and `summary.defaultDesignDays` whether generic design days were used (both also in `warnings`); `summary.annualWeather` names the station an annual run uses. `summary.digest` (sha256:...) changes with the annual weather and run period. `summary.hvacTopology.equipment` lists every air handler and zone unit with the zones it went to: those it serves (links, `servedBy`, connected diffusers), else, for a zone unit, the room it sits in. A ducted DX unit serving several zones (a split, an RTU) is ONE `AirLoopHVAC` with one `AirLoopHVAC:UnitarySystem` and a constant-volume terminal per zone; a packaged terminal unit (PTAC, VPAK) is `ZoneHVAC:PackagedTerminalHeatPump` only when its data says heat pump, else `ZoneHVAC:PackagedTerminalAirConditioner` with its stated heat. Each row has `systemObject`, `terminals`, `controlZone` (and why), `heating`, and `sizing`: whether capacity, airflow and efficiency are hard-sized from product data (`PartBuilder.hvacRatings`) or autosized. A unit it can't map, or whose heating is unknown, has `unmapped` with why. A window across a room line is written once per room, the part on each room's wall; one reaching past its wall surface (above a ceiling) is cut to fit. Each such part is a row of `summary.openingFits` and a warning: none is dropped. A room split into sub-rooms is written as its sub-rooms' zones only, never as a zone beside them: `summary.splitRooms` lists each with the zones that hold it, and `counts.zones` leaves it out. Each zone's design outdoor air is the governing ventilation result (Voz) when the ventilation calculation has one: `summary.designOutdoorAir` lists the flow and its `source` per zone. `summary.nativeLoadBasis` says what a native run of the document returns: `\"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: coil loads with outdoor air and a latent load solved at `indoorRelativeHumidity`, default 0.5) or `\"zone\"` (the room's sensible load only).",
     topics: ["thermal", "energyplus", "epjson", "compile", "envelope", "hvac", "airloop", "plantloop", "hvacMode", "annual", "epw", "weather", "loads", "thermal mass", "true north", "zone mapping", "vpak", "ptac", "pthp", "unitary system", "air loop", "hard-sized", "autosize", "unmapped equipment", "outdoor air", "ventilation", "voz", "loadBasis", "indoor humidity"],
     searchPhrases: ["energyplus short edge", "coincident vertices", "degenerate surface", "interzone wall", "interzone walls", "infiltration", "air changes per hour", "infiltration ACH", "zero infiltration", "window larger than wall", "window across two rooms", "opening too much area for base surface", "split room zones", "room split into sub-rooms energy model", "parent room counted twice", "outdoor air in the energy model", "DesignSpecification:OutdoorAir"],
     signature: "compileEpJson(ctx: ScriptContext, spec?: CompileEpJsonSpec): CompileEpJsonResult",
@@ -602,10 +602,10 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.compareScenarios",
-    summary: "Purely compare the working baseline model against N `ScenarioOverlay` design alternatives (envelope UA/WWR, peak cooling/heating loads, annual EUI, energy cost savings, quantity deltas, and optional simple payback) without mutating the model.",
+    summary: "Compare the baseline with each `ScenarioOverlay` without changing the model. Read `annualEnergy.source` on each result to distinguish analytical estimates from supplied EnergyPlus reports. Peak loads use the analytical design day. Compare envelope UA/WWR, annual EUI, energy cost savings, quantity deltas and optional simple payback.",
     topics: ["thermal", "energyplus", "scenario", "ScenarioOverlay", "compare", "eui", "payback", "alternatives", "what-if", "envelope", "annual"],
     signature: "compareScenarios(ctx: ScriptContext, scenarios: readonly ScenarioOverlay[], opts?: CompareScenariosOptions): ScenarioComparisonReport",
-    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const report = thermal.compareScenarios(ctx, [{ scenario: { id: "high-perf-glass", label: "Triple Low-E Glazing", kind: "alternative" }, selectors: [{ where: { kind: "opening" }, values: { "architecture.thermal_transmittance": 1.25, "architecture.shgc": 0.24 } }] }]);\n    ctx.report("Scenario EUI ranking", { rankedByEui: report.rankedByEui, scenarios: report.scenarios.map((s) => ({ id: s.id, euiDelta: s.siteEuiDeltaKbtuPerFt2Yr, savingsUsd: s.annualEnergyCostSavingsUsd })) });\n  },\n});\n`,
+    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const report = thermal.compareScenarios(ctx, [{ scenario: { id: "high-perf-glass", label: "Triple Low-E Glazing", kind: "alternative" }, selectors: [{ where: { kind: "opening" }, values: { "architecture.thermal_transmittance": 1.25, "architecture.shgc": 0.24 } }] }]);\n    ctx.report("Scenario EUI ranking", { baselineAnnualSource: report.baseline.annualEnergy.source, rankedByEui: report.rankedByEui, scenarios: report.scenarios.map((s) => ({ id: s.id, annualSource: s.annualEnergy.source, euiDelta: s.siteEuiDeltaKbtuPerFt2Yr, savingsUsd: s.annualEnergyCostSavingsUsd })) });\n  },\n});\n`,
   },
   {
     name: "thermal.applyScenario",
@@ -2250,6 +2250,49 @@ export interface ProofSheetReport {
   /** sha384: of the native drawing as it prints. Not the model revision, linked backgrounds or host picture bytes. */
   readonly printHash: string;
 }
+/** The zoning controls a site summary lists, in print order. */
+export type SiteSummaryControl = "far" | "impervious" | "openSpace" | "parking" | "ada" | "setbacks" | "easements";
+/** Where a control's limit comes from. Only verified: true prints as checked. */
+export interface SiteSummarySource { readonly source: string; readonly verified?: boolean }
+/** computed: worked from the model and stated inputs. not_set: an input is missing, so no figure. unverified: a figure whose source is not checked. withheld: worked but not printed. not_estimated: no read exists. */
+export type SiteSummaryState = "computed" | "not_set" | "unverified" | "withheld" | "not_estimated";
+export interface SiteSummaryRow {
+  readonly key: string; readonly label: string;
+  /** A zoning control's limit; null elsewhere or when none is set. */
+  readonly limit: string | null;
+  /** The figure as printed, or the state in words when there is none. */
+  readonly value: string;
+  readonly result: "meets" | "does_not_meet" | null; readonly source: string; readonly state: SiteSummaryState;
+}
+export interface SiteSummaryBlock {
+  readonly name: "zoning" | "yield" | "cost" | "carbon"; readonly title: string;
+  /** not_set if any row is not set, else unverified, not_estimated or withheld if any row is, else computed. */
+  readonly state: SiteSummaryState; readonly rows: readonly SiteSummaryRow[]; readonly notes: readonly string[];
+}
+export interface SiteSummary {
+  readonly schema: "site-summary/1";
+  readonly basis: { readonly modelId: string; readonly revision: number };
+  readonly parcel: { readonly id: string; readonly name: string; readonly district: string } | null;
+  /** Zoning, yield, cost and carbon, in that order. */
+  readonly blocks: readonly SiteSummaryBlock[];
+  /** No verdict, the model revision the figures were read at, and where the print hash comes from. */
+  readonly footer: readonly string[];
+}
+export interface SiteSummarySheetSpec {
+  /** The new sheet's number, like "G-011". */
+  readonly number: string;
+  /** Default "SITE SUMMARY". */
+  readonly name?: string; readonly id?: string;
+  /** The parcel zone; default the model's first parcel. */
+  readonly parcelId?: string;
+  /** Where each zoning control's limit comes from. A control without one prints as unverified. */
+  readonly sources?: Partial<Record<SiteSummaryControl, SiteSummarySource>>;
+  /** Assumptions for cost.proForma, never stored; without them the cost block reads not set. */
+  readonly proForma?: ProFormaInput;
+  /** Set true to save amounts in visible sheet notes. By default the sheet withholds them. */
+  readonly showAmounts?: boolean;
+}
+export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string };
 export type SourceCandidateStatus = "available" | "read-only" | "missing" | "disconnected" | "wrong" | "not-checked";
 export type SourceMountStatus = SourceCandidateStatus | "ambiguous";
 export interface SourceCandidateWitness { readonly id: string; readonly status: SourceCandidateStatus }
@@ -4377,7 +4420,7 @@ export interface RegisteredSystemKind { readonly id: string; readonly label: str
 /** A linked reference-model element involved in a coordination finding (read-only). */
 export interface LinkedRef { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }
 /** A coordination finding: the rule, the elements, where, and what to do. */
-export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
+export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
 export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; linkedPoints?: { xMm: number; yMm: number }[]; undo?: number | true }
@@ -4520,7 +4563,7 @@ type SliceElement<K extends string> =
 export interface SliceReader {
   get(id: string): BimElement;
   find(id: string): BimElement | undefined;
-  /** Preserve the requested kind without closing the list of add-on kinds or guessing their fields. */
+  /** Preserve the requested kind without closing the list of add-on kinds or guessing their fields. For stored annotations read drawing_item and filter by exact ownerId (view or sheet). */
   ofKind<K extends string>(kind: K): SliceElement<K>[];
   levels(): Level[];
   /** With reads.ids set to "selection", read the attached IDs. Pass selection_context to pin the saved target. */
@@ -4615,6 +4658,7 @@ export interface ResizeRunsOptions {
   /** Where a neighbour keeps its size. { family: "duct.transition.eccentric", params: { flat: "top" } } keeps that side flat and moves the resized pieces onto its shifted centreline. */
   readonly transition?: Extract<EditCommand, { type: "resize_stretch" }>["transition"];
   readonly slideHosted?: boolean;
+  readonly keepMaterial?: boolean;
   /** Swap the part at the end of the run for a type whose neck takes the new size, in the same edit (no transition). */
   readonly retypeEnd?: { readonly part: string; readonly type: string };
   readonly id?: string;
@@ -4770,6 +4814,7 @@ export interface CropBoxSpec {
 export interface PlanViewSpec {
   level: string; name: string; discipline?: string; scale?: number; cutHeight?: Measure;
   viewTop?: Measure; viewTopRef?: "associated_level" | "level_above" | "unlimited"; viewBottom?: Measure; viewDepth?: Measure;
+  /** By discipline, "Plumbing / Domestic Water" nests under the matching Plumbing heading. */
   browserGroup?: string; sortOrder?: number; viewTemplate?: string;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
@@ -4802,7 +4847,7 @@ export interface ViewChanges {
   viewTemplate?: string | null;
   discipline?: string | null; scale?: number; cutHeight?: Measure;
   viewTop?: Measure | null; viewTopRef?: "associated_level" | "level_above" | "unlimited" | null;
-  /** A folder or sort change on its own preserves sheet placement. */
+  /** "Discipline heading / Subfolder" nests under a matching heading. A plain label stays top-level. null clears. A folder or sort change on its own preserves sheet placement. */
   browserGroup?: string | null; sortOrder?: number | null;
   viewBottom?: Measure | null; viewDepth?: Measure; showFloorUnderlay?: boolean;
   /** Floor plans: the site aerial under the linework, printed on sheets. true: 60% colour; { opacityPct 10–100, halftone }; false/null: off. */
@@ -5144,7 +5189,7 @@ export interface SiteLocationReport {
 /** Wall-face placement. A type's wall_recess_offset shifts its pocket vertically, leaving the placement height unchanged. */
 export interface WallMountSpec { readonly wall: string; readonly along?: Measure; readonly side?: 1 | -1; readonly toward?: PlanPoint; readonly offset?: Measure }
 export interface CalloutBoundarySpec { readonly from?: PlanPoint; readonly to?: PlanPoint; readonly polygon?: readonly PlanPoint[]; readonly head?: PlanPoint; readonly showLabel?: boolean; readonly syncViewCrop?: boolean }
-export type TextStyleRole = "part_mark" | "link_label" | "tag" | "dimension" | "note" | "space_label";
+export type TextStyleRole = "part_mark" | "link_label" | "tag" | "dimension" | "note" | "space_label" | "view_title";
 export interface CircuitGraphicsSettingsSpec {
   /** Plan radius in paper mm where space allows. Pass null for automatic rounding. Use setWireChamferRadius to override one span. */
   readonly chamferRadiusMm?: number | null;
@@ -6354,6 +6399,59 @@ export interface GroupedLintReport {
     readonly omittedRules: number;
   };
 }
+export type RiskSource = "clashes" | "questions:open" | "ruleset:default" | "ruleset:coordination" | "ruleset:documents" | "ruleset:issue";
+export interface RiskReportSpec {
+  /** Default ["clashes", "questions:open"]. "clashes" is the coordination check; "ruleset:<name>" one lint rule set. */
+  readonly sources?: readonly RiskSource[];
+  /** "room" (default: the room or space a finding is in, else its level) or "level". */
+  readonly bucket?: "room" | "level";
+  /** Level ids or names: only findings located on these levels. */
+  readonly levels?: readonly string[];
+  /** Room or space ids: only findings located in these. */
+  readonly rooms?: readonly string[];
+  /** Passed to each clash or rule-set source (default scope "all"). */
+  readonly clashes?: Omit<ClashCheckSpec, "ruleset" | "maxFindings">;
+  /** Default: the model's units. Density is per 1,000 sf (imperial) or per 100 m² (metric). */
+  readonly units?: "imperial" | "metric";
+  /** At most this many buckets (default 20, at most 200). */
+  readonly maxBuckets?: number;
+}
+export interface RiskBucket {
+  /** "room:<id>" or "level:<id>". */
+  readonly key: string;
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly roomId?: string;
+  readonly roomName?: string;
+  readonly roomNumber?: string;
+  /** sf or m²; null for a level bucket in a room report (on the level, in no room) or a level with no rooms drawn. */
+  readonly area: number | null;
+  readonly counts: Readonly<Record<string, number>>;
+  /** By rule id, or question type ("question", "assumption", "field_verify"). */
+  readonly categories: Readonly<Record<string, number>>;
+  readonly total: number;
+  /** Per source and "total"; null when the area is unknown. */
+  readonly density: Readonly<Record<string, number>> | null;
+  readonly elementIds: readonly string[];
+  readonly elementCount: number;
+  readonly findingIds: readonly string[];
+}
+export interface RiskReport {
+  readonly bucket: "room" | "level";
+  readonly units: "imperial" | "metric";
+  readonly areaUnit: "sf" | "m²";
+  readonly densityPer: "1,000 sf" | "100 m²";
+  readonly sources: readonly RiskSource[];
+  readonly totals: Readonly<Record<string, number>>;
+  /** Most findings first: a sort, not a score. */
+  readonly buckets: readonly RiskBucket[];
+  readonly omittedBuckets: number;
+  readonly unlocated: { readonly total: number; readonly counts: Readonly<Record<string, number>>; readonly findingIds: readonly string[] };
+  readonly locatedBy: Readonly<Record<"point" | "element" | "level", number>>;
+  readonly outside: number;
+  readonly repeated: number;
+  readonly notChecked: number;
+}
 export interface OpenEndDisposition {
   readonly status: ConnectorDispositionStatus;
   readonly source: "instance" | "part_type" | "intake";
@@ -7161,10 +7259,13 @@ export interface InsertDisconnectSpec {
   readonly offset?: { readonly x?: Measure | number; readonly y?: Measure | number }; readonly height?: Measure | number;
   /** The panel that feeds it, when the equipment has no circuit yet, and the breaker positions there. */
   readonly sourceId?: string; readonly positions?: readonly number[];
+  /** Amps the switch must carry. An existing circuit keeps its breaker; with sourceId and no circuit yet, also the new breaker. */
   readonly ratingA?: number; readonly downstreamLinkId?: string;
 }
 export interface InsertDisconnectResult {
   readonly disconnectId: string; readonly mark: string; readonly typeId: string; readonly upstreamLinkId: string | null; readonly downstreamLinkId: string;
+  /** The unit moved off a shared circuit, or the switch's fuses or breaker differ from the rating. */
+  readonly notes: readonly string[];
 }
 /** outfall: the outfall or sewer manhole's id or mark; omit it to check every outfall. */
 /** Fall per horizontal run. The source identifies the design detail or the adopted criterion. */
@@ -9281,6 +9382,7 @@ export interface CivilSiteZoneSpec {
   readonly stageId?: string; readonly values?: Readonly<Record<string, string | number | boolean>>;
 }
 export interface CivilSiteStatisticsSpec {
+  readonly parcelId?: string;
   readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number;
   readonly parkingRatioPer1000Sf?: number; readonly requiredLoadingSpaces?: number; readonly iteLandUseCode?: string;
 }
@@ -9346,6 +9448,10 @@ export interface CivilSitePlanGraphicsSpec {
   readonly mode?: CivilSitePlanMode; readonly maskBuildingInterior?: boolean;
   readonly showMetesAndBounds?: boolean; readonly showParkingStriping?: boolean; readonly showSweptPath?: boolean;
   readonly escStageId?: string; readonly showLegend?: boolean;
+  /** Zone fills, outlines, hatch lines and zone labels on this view. Each defaults to true. */
+  readonly showFills?: boolean; readonly showOutlines?: boolean; readonly showHatching?: boolean; readonly showZoneLabels?: boolean;
+  /** Per-zone line colour (#rrggbb) and weight on this view, over the class's categoryOverrides. */
+  readonly zoneStyles?: Readonly<Record<string, { readonly colour?: string; readonly weight?: "thin" | "medium" | "wide" | "heavy" }>>;
   /** Flat slab whose top is the finished floor. Pass null to clear the selection. */
   readonly finishedFloorSlabId?: string | null;
   /** "datum" reads a tied vertical datum. "project" (default) reads project elevations. */
@@ -10182,10 +10288,22 @@ export interface CompareScenariosOptions {
   readonly defaultHeatingEfficiency?: number;
   readonly occupiedHoursPerYear?: number;
 }
+export interface ScenarioEvaluationEntry extends Readonly<Record<string, unknown>> {
+  readonly id: string;
+  readonly label: string;
+  readonly annualEnergy: Readonly<Record<string, unknown>> & {
+    readonly source: "energyplus_json" | "energyplus_csv" | "analytical_estimate";
+    readonly warnings: readonly string[];
+  };
+}
+export interface ScenarioComparisonRow extends ScenarioEvaluationEntry {
+  readonly siteEuiDeltaKbtuPerFt2Yr: number;
+  readonly annualEnergyCostSavingsUsd: number;
+}
 export interface ScenarioComparisonReport {
   readonly climateZone: string;
-  readonly baseline: Readonly<Record<string, unknown>>;
-  readonly scenarios: readonly Readonly<Record<string, unknown>>[];
+  readonly baseline: ScenarioEvaluationEntry;
+  readonly scenarios: readonly ScenarioComparisonRow[];
   readonly rankedByEui: readonly string[];
   readonly rankedByAnnualCost: readonly string[];
   readonly warnings: readonly string[];

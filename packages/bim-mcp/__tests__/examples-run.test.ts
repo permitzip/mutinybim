@@ -1591,6 +1591,29 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("site-summary-sheet prints Parcel B-1's four blocks on one sheet, withholds the amounts and proofs clean", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["site-summary-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [blocks, proof, hash] = result.report ?? [];
+    expect(blocks?.value).toMatchObject([
+      { block: "zoning", state: "not_set", rows: expect.arrayContaining([
+        "Floor area ratio: Check model areas against parcel (unverified)",
+        "Parking stalls: 42 provided (not_set)",
+        "Accessible stalls: 4 (1 van) provided (computed)",
+      ]) },
+      { block: "yield", state: "computed" },
+      { block: "cost", state: "withheld", rows: ["Total development cost: Withheld (withheld)", "Yield on cost: Withheld (withheld)", "Residual land value: Withheld (withheld)"] },
+      { block: "carbon", state: "not_estimated", rows: ["Embodied carbon, A1 to A3: Not estimated (not_estimated)"] },
+    ]);
+    expect(proof?.value).toMatchObject({ collision: 0, note_overhang: 0, title_block_overflow: 0 });
+    expect(String(hash?.value)).toMatch(/^sha384:/);
+    const sheet = ofKind(result.model, "sheet").find((el) => field<string>(el, "number") === "G-011A");
+    expect(sheet).toBeDefined();
+    // The amounts stay in the script: nothing in the model prints a dollar figure from this pro forma.
+    const notes = ofKind(result.model, "drawing_item").filter((el) => field<string>(el, "ownerId") === sheet!.id);
+    expect(notes).toHaveLength(7);
+    expect(JSON.stringify(notes)).not.toMatch(/\$\d/);
+  }, 120_000);
+
   it("development-pro-forma works each stage from the drawn floors, units and stalls, and keeps the money out of the model", async () => {
     const result = await run("development-pro-forma");
     const [byStage, sources, warnings] = result.report ?? [];
@@ -2022,6 +2045,22 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "Clashes the new pipes are in", value: [near[0]?.elements] },
       { label: "Whole model", value: expect.objectContaining({ total: 2, by_rule: { "clash-hard": 2 } }) },
     ]);
+  }, 120_000);
+
+  it("design-risk-report puts each clash and open question once in its room, else its level, and hatches the plan by density (#2282)", async () => {
+    const { report, model } = await run("design-risk-report");
+    const risk = report?.find((r) => r.label === "Where findings cluster")?.value as { totals: Record<string, number>; buckets: { roomNumber?: string; levelName: string; total: number; area: number | null; counts: Record<string, number>; density: Record<string, number> | null }[]; unlocated: { total: number } };
+    expect(risk.totals).toEqual({ clashes: 3, "questions:open": 2 });
+    expect(risk.unlocated.total).toBe(0);
+    expect(risk.buckets.map((b) => [b.roomNumber ?? b.levelName, b.counts.clashes, b.counts["questions:open"], b.area, b.density?.total ?? null])).toEqual([
+      ["R-1", 2, 1, 400, 7.5],
+      ["Risk sample level", 1, 0, null, null],
+      ["R-2", 0, 1, 400, 2.5],
+    ]);
+    expect(report?.find((r) => r.label === "Hatch by room")?.value).toEqual({ "R-1": "crosshatch", "Risk sample level": null, "R-2": "dots" });
+    const regions = ofKind(model, "drawing_item").filter((d) => field<string>(d, "shape") === "region");
+    expect(regions.map((d) => field<{ pattern?: string }>(d, "fill")?.pattern).sort()).toEqual(["crosshatch", "dots"]);
+    expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toEqual(["G-994"]);
   }, 120_000);
 
   it("duct-through-wall-opening: ducts in openings made for them are penetrations; a duct at a too-small opening is still a hard clash", async () => {
@@ -2709,6 +2748,24 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(out.landing60in?.join(" | ")).toMatch(/60 in\. set/);
     expect(out.linkedDoors).toBe(0);
     expect(out.parameters?.map((p) => p.name)).toEqual(["code_basis", "landing_depth_in", "width_allowance_in"]);
+  }, 120_000);
+
+  it("wall-type-thickness: warns on the wall drawn thinner than its type, names both thicknesses, and clears once the wall takes its type", async () => {
+    type Out = { rule?: { id: string; severity: string; pack: string } | null; findings?: { severity: string; elements: string[]; message: string }[]; afterFix?: string[] | null };
+    const r = await run("wall-type-thickness");
+    const out = (r.report?.find((x) => x.label === "Wall thickness against its type")?.value ?? {}) as Out;
+    expect(out.rule).toMatchObject({ id: "wall-thickness-differs-from-type", severity: "warning", pack: "coordination" });
+    expect(out.findings).toHaveLength(1);
+    expect(out.findings?.[0]).toMatchObject({ severity: "warning" });
+    expect(out.findings?.[0]?.elements).toContain("example-partition-p6");
+    expect(out.findings?.[0]?.message).toMatch(/is 4\.5" thick, but its type Partition P6 is 6" \(1\.5" thinner\)/);
+    expect(r.label).toBe("1 wall differs from its type: 4 1/2 in. wall, 6 in. type (the report has the message)");
+    const walls = ofKind(r.model, "wall").filter((w) => field<string>(w, "typeId") === "example-partition-p6");
+    expect(walls.map((w) => field<number>(w, "thickness")).sort()).toEqual([114.3, 152.4]);
+    // With fix, building.setType puts the thinner wall on its type's 6 in. and the warning clears.
+    const fixed = await runExample((KIT_EXAMPLE_SOURCES["wall-type-thickness"] ?? "").replace("default: false", "default: true"), { repoRoot: REPO_ROOT, modelId: "wall-type-thickness-fix" });
+    expect(fixed.label).toBe("Thinner wall set to its type: 0 finding(s) left");
+    expect(ofKind(fixed.model, "wall").filter((w) => field<string>(w, "typeId") === "example-partition-p6").map((w) => field<number>(w, "thickness"))).toEqual([152.4, 152.4]);
   }, 120_000);
 
   it("title-block-fit: long values wrap to fit and pass Print Proof; a value too long for any slot and a plan under the title block are reported", async () => {

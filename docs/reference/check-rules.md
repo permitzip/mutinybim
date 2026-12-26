@@ -74,7 +74,7 @@ From an add-on.
 | `civil.water_velocity_pressure` | warning | 1 | `default`, `issue` | none | Water or fire pipe exceeds velocity limit or falls below minimum pressure |
 | `civil.setback_encroachment` | error | 1 | `default`, `issue` | none | Building footprint encroaches beyond drawn zoning setback envelope |
 | `civil.easement_building_conflict` | error | 1 | `default`, `issue` | none | Building footprint overlaps a drawn site easement |
-| `civil.parking_ada_compliance` | warning | 1 | `default`, `issue` | none | Site parking or 2010 ADA accessible stall count below zoning/ADA minimum |
+| `civil.parking_ada_compliance` | warning | 3 | `default`, `issue` | none | Site parking or 2010 ADA accessible stall count below zoning/ADA minimum |
 | `civil.esc_inlet_protection_missing` | error | 1 | `default`, `issue` | none | Storm inlet inside Limit of Disturbance (LOD) lacks inlet protection (IP) |
 | `civil.esc_perimeter_control_missing` | error | 1 | `default`, `issue` | none | Disturbed area (LOD) exceeds threshold with no perimeter sediment control |
 | `civil.landscape_compliance` | warning | 1 | `default`, `issue` | none | Site parking lot landscaping area or peripheral buffer tree count below ordinance minimum |
@@ -89,7 +89,7 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `clearance-intrusion` | error | 3 | `default`, `coordination`, `issue` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
 | `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
-| `duct-ceiling-clearance` | warning | 2 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step comes within the clearance of a duct's top |
+| `duct-ceiling-clearance` | warning | 3 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
 
 ## coordination
@@ -120,6 +120,7 @@ Built in.
 | `wall-top-structure-gap` | warning | 1 | `default`, `coordination`, `issue` | [`min_gap_in`](#wall-top-structure-gap), [`max_gap_in`](#wall-top-structure-gap) | A wall top stops short of the slab or flat roof over it |
 | `wall-end-junction` | warning | 1 | `default`, `coordination`, `issue` | none | A wall end no longer joins its intended wall |
 | `ceiling-through-roof` | error | 2 | `default`, `coordination`, `issue` | none | A ceiling comes out through a roof, or lies above it |
+| `wall-thickness-differs-from-type` | warning | 1 | `default`, `coordination`, `issue` | none | A wall's thickness differs from its type's |
 
 ## documents
 
