@@ -277,7 +277,7 @@ export function showcaseComplexFramingSheets(m: ModelState): readonly Command[] 
     plan("view-s647-ramp", "Sloped Floor Framing Plan", SHAPED_FLOORS_GROUP, "Level 1", 32, [336, 456], [576, 648]),
     ...threeD("view-s647-3d", "Curved and Sloped Floors, 3D", SHAPED_FLOORS_GROUP, 64, [-24, 456], [576, 648], 13),
     sheet(B, "S-647", "CURVED AND SLOPED FLOOR FRAMING", 367.9999985),
-    port(B, "view-s647-curved", 160, 110), port(B, "view-s647-ramp", 150, 293), port(B, "view-s647-3d", 160, 478),
+    port(B, "view-s647-curved", 160, 110), port(B, "view-s647-ramp", 150, 283), port(B, "view-s647-3d", 160, 478),
     block("calc-s647-curved", B, 340, 24, ids.curved, "CURVED FLOOR (LAYOUT, NOT A DESIGN)", FLOOR_FRAMING_SHEET_ID),
     block("calc-s647-ramp", B, 580, 24, ids.ramp, "SLOPED FLOOR (LAYOUT, NOT A DESIGN)", ROOF_FRAMING_SHEET_ID),
     note("note-s647-basis", B, 580, 130, 210, "FLOORS THAT AREN'T SQUARE", [
