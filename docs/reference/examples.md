@@ -28525,6 +28525,8 @@ export default defineScript({
     for (const { unit, sensor } of sensors) controls.link(ctx, { controller: unit, devices: [sensor] });
     const panelLink = controls.link(ctx, { controller: panel, devices: [unit1, unit2, sharedFan, toiletFan, occupancy], description: "Exhaust fan interlocks" });
 
+    // One group for this panel's installation, even if other equipment has the same marks.
+    const group = panel.id;
     // Each unit's points, from the sections it has. The proof goes to the unit and, on its own contact, to the panel.
     const proofs = sensors.map(({ unit, sensor }, i) => {
       controls.addPoints(ctx, {
@@ -28544,30 +28546,33 @@ export default defineScript({
             "unit.cooling_setpoint": { setpoint: "75", network: "AV:1" },
             "unit.heating_setpoint": { setpoint: "70", network: "AV:2" },
           },
-        }).map((point) => ({ ...point, graphic: true })),
+        }).map((point) => ({ ...point, group, graphic: true })),
       });
-      controls.addPoints(ctx, { device: sensor, serves: unit, points: [{ name: "Space temperature", tag: "ZAT", type: "AI", terminal: "AI-5", signal: "10k thermistor", units: "°F", trendInterval: 300, furnished: "Field", sectionId: "element" }] });
+      controls.addPoints(ctx, { device: sensor, serves: unit, points: [{ group, name: "Space temperature", tag: "ZAT", type: "AI", terminal: "AI-5", signal: "10k thermistor", units: "°F", trendInterval: 300, furnished: "Field", sectionId: "element" }] });
       return controls.addPoints(ctx, {
         device: unit, link: panelLink,
-        points: [{ key: "proof", sectionId: "supply_fan", name: "Supply fan proof to relay panel", tag: `SF${i + 1}-R`, type: "BI", terminal: `IN-${i + 1}`, signal: "Dry contact", range: "Off / running", furnished: "Field" }],
+        points: [{ group, key: "proof", sectionId: "supply_fan", name: "Supply fan proof to relay panel", tag: `SF${i + 1}-R`, type: "BI", terminal: `IN-${i + 1}`, signal: "Dry contact", range: "Off / running", furnished: "Field" }],
       }).byKey.proof!;
     });
-    const occupied = controls.addPoints(ctx, { device: occupancy, serves: toiletFan, points: [{ key: "occupied", name: "Toilet room occupancy", tag: "OCC-T", type: "BI", terminal: "IN-3", signal: "Dry contact", range: "Vacant / occupied", furnished: "Field" }] }).byKey.occupied!;
+    const occupied = controls.addPoints(ctx, { device: occupancy, serves: toiletFan, points: [{ group, key: "occupied", name: "Toilet room occupancy", tag: "OCC-T", type: "BI", terminal: "IN-3", signal: "Dry contact", range: "Vacant / occupied", furnished: "Field" }] }).byKey.occupied!;
 
     // Both fans start from the panel: one while either unit's fan is proven on, one while the room is occupied.
-    controls.addPoints(ctx, { device: sharedFan, points: [{ sectionId: "fan", name: "Exhaust fan start/stop", tag: "EF1-C", type: "BO", terminal: "OUT-1", signal: "24 VAC relay", failPosition: "Normally open", graphic: true, range: "Off / on", furnished: "Field", interlock: { any: proofs } }] });
-    controls.addPoints(ctx, { device: toiletFan, points: [{ sectionId: "fan", name: "Toilet fan start/stop", tag: "EF2-C", type: "BO", terminal: "OUT-2", signal: "24 VAC relay", failPosition: "Normally open", graphic: true, range: "Off / on", furnished: "Field", interlock: { any: [occupied] } }] });
+    controls.addPoints(ctx, { device: sharedFan, points: [{ group, sectionId: "fan", name: "Exhaust fan start/stop", tag: "EF1-C", type: "BO", terminal: "OUT-1", signal: "24 VAC relay", failPosition: "Normally open", graphic: true, range: "Off / on", furnished: "Field", interlock: { any: proofs } }] });
+    controls.addPoints(ctx, { device: toiletFan, points: [{ group, sectionId: "fan", name: "Toilet fan start/stop", tag: "EF2-C", type: "BO", terminal: "OUT-2", signal: "24 VAC relay", failPosition: "Normally open", graphic: true, range: "Off / on", furnished: "Field", interlock: { any: [occupied] } }] });
 
     // The two outputs, both live from those points. The schematic draws what the relay panel reaches, so other equipment in the model stays off it.
     const schematic = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "Rooftop unit controls schematic", systemScope: panel.id });
-    const list = controls.pointsList(ctx, { name: "Rooftop unit control points", omit: ["WIRING", "GRAPHIC", "NOTES"] }); // so both fit one sheet
+    const list = controls.pointsList(ctx, { group, name: "Rooftop unit control points", omit: ["WIRING", "GRAPHIC", "NOTES"] }); // so both fit one sheet
     const drawing = documents.printedSize(ctx, schematic.viewId);
     const table = documents.printedSize(ctx, list.viewIds[0]!);
     const sheet = documents.sheet(ctx, { number: "M-702", name: "ROOFTOP UNIT CONTROLS AND POINTS LIST", discipline: "mechanical" });
     documents.place(ctx, sheet, schematic.viewId, { x: units.mm(25 + drawing.widthMm / 2), y: units.mm(25 + drawing.heightMm / 2) });
     documents.place(ctx, sheet, list.viewIds[0]!, { x: units.mm(35 + drawing.widthMm + table.widthMm / 2), y: units.mm(25 + table.heightMm / 2) });
 
-    const { points, devicesWithoutPoints } = controls.points(ctx);
+    const report = controls.points(ctx);
+    const points = report.points.filter((p) => p.group === group);
+    const devices = new Set([unit1, unit2, sharedFan, toiletFan, panel, occupancy, ...sensors.map(({ sensor }) => sensor)].map((device) => device.id));
+    const devicesWithoutPoints = report.devicesWithoutPoints.filter((d) => devices.has(d.id));
     const proof = documents.proofSheet(ctx, sheet, { kinds: ["viewport_overhang", "viewport_overlap"] });
     ctx.report("Control points", {
       points: points.length,
