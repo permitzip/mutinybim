@@ -57,7 +57,7 @@ function setMeetings(ctx: RuleContext, set: BimElement, units: UnitSystem): Read
 
 const SAVED = [FRAMING_PART_KEYS, FLOOR_PART_KEYS, ROOF_PART_KEYS];
 /** The set and member a saved framing part stands for. */
-function savedMember(elements: ModelState["elements"], el: BimElement): { readonly set: BimElement; readonly key: string } | null {
+export function savedFramingMember(elements: ModelState["elements"], el: BimElement): { readonly set: BimElement; readonly key: string } | null {
   if (el.kind !== "part" || !el.values) return null;
   for (const k of SAVED) {
     const setId = el.values[k.set], key = el.values[k.member];
@@ -92,7 +92,7 @@ function readOf(ctx: RuleContext, el: BimElement): Read {
       }));
       return { meetings, folded: new Set<string>() };
     }
-    const member = savedMember(elements, el);
+    const member = savedFramingMember(elements, el);
     if (!member) return NONE;
     const read = ofSet(member.set);
     if (!read.cuts?.saved || read.cuts.stale || !standsAsRead(elements, el, member.set, member.key, units)) return NONE;
@@ -125,7 +125,7 @@ const settles = (severity: "error" | "warning") => (ctx: RuleContext, host: BimE
   return severity === "error" ? bad || !ask : ask && !bad;
 };
 const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => {
-  const set = isWoodFramingSet(el) ? el : savedMember(model.elements, el)?.set;
+  const set = isWoodFramingSet(el) ? el : savedFramingMember(model.elements, el)?.set;
   return set ? [...(set.id === el.id ? [] : [set.id]), ...cutBoxesOf(model.elements, set).dependsOn] : [];
 };
 const shared = { version: 2, coordinationGroup: "structure", hardClash: true, pairsOnly: true, pairObstacles: { kinds: ["run_segment", "run_fitting", "part"], paddingMm: 0 }, scope: "element", kinds: ["component", "part"], dependencyIds } as const;
