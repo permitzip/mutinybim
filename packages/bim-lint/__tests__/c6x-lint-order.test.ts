@@ -50,6 +50,7 @@ const ADDED_CIVIL = [
   "civil.ada_slope_violation",
   "civil.pad_drainage_toward_building",
   "civil.daylight_outside_parcel",
+  "civil.water_trapped",
   "civil.terrain_wall_contact",
   "civil.terrain_wall_grade",
   "civil.hgl_surcharge",

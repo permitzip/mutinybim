@@ -5747,10 +5747,10 @@ export default defineScript({
   },
   {
     name: "civil.gradingDiagnostics",
-    summary: "Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`). Spot labels use project elevations by default. Request `elevations: \"datum\"` for a tied datum. Feature line limits stay in project feet.",
-    signature: "gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string; readonly elevations?: \"datum\" | \"project\" }): unknown",
-    example: layout(`    civil.featureLine(ctx, { name: "Walk", role: "ada_route", level: "L1", vertices: [{ x: units.ft(0), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(30), y: units.ft(0), elevation: units.ft(100.6) }] });\n    const diag = civil.gradingDiagnostics(ctx);\n    ctx.report("Grading diagnostics", diag);`, '{ levels: true, kinds: ["civil.feature_line", "civil.grading_surface"] }'),
-    topics: ["civil", "grading", "ada", "slope", "spot elevation", "diagnostics", "drainage"],
+    summary: "Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`). Spot labels use project elevations by default. Request `elevations: \"datum\"` for a tied datum. Feature line limits stay in project feet. Ponding needs civil.grading_surface, part and slab in reads.kinds. Results use mm, mm² and mm³; minPondingDepthMm defaults to 25 mm (drafting choice), not a code limit. Leaving the surface is not proven downstream drainage.",
+    signature: "gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string; readonly elevations?: \"datum\" | \"project\"; readonly minPondingDepthMm?: number }): unknown",
+    example: layout(`    civil.featureLine(ctx, { name: "Walk", role: "ada_route", level: "L1", vertices: [{ x: units.ft(0), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(30), y: units.ft(0), elevation: units.ft(100.6) }] });\n    const diag = civil.gradingDiagnostics(ctx);\n    ctx.report("Grading diagnostics", diag);`, '{ levels: true, kinds: ["civil.feature_line", "civil.grading_surface", "part", "slab"] }'),
+    topics: ["civil", "grading", "ada", "slope", "spot elevation", "diagnostics", "drainage", "ponding", "trapped water"],
   },
   {
     name: "civil.timeOfConcentration",
@@ -5951,10 +5951,10 @@ export default defineScript({
   },
   {
     name: "civil.setSitePlanGraphics",
-    summary: "Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). On grading plans, showSweptPath displays terrain results on configured routes. Grading and site plans use project elevations by default. Choose `elevations: \"datum\"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Merges current view settings and returns the view id.",
+    summary: "Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). On grading plans, showSweptPath displays terrain results on configured routes; pondingSurfaceId displays a selected proposal's live geometric ponding receipt and spill markers, with unknowns withheld. Pass null to clear it. Grading and site plans use project elevations by default. Choose `elevations: \"datum\"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Merges current view settings and returns the view id.",
     signature: "setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string",
     example: layout(`    const site = building.level(ctx, { name: "Site", elevation: units.ft(0) });\n    building.setSiteCrs(ctx, { verticalDatum: "NAVD88", linearUnit: "ftUS", projectBaseElevation: units.ft(15) });\n    const plan = documents.planView(ctx, { level: site, name: "Grading Plan", scale: 240, discipline: "civil" });\n    civil.setSitePlanGraphics(ctx, plan, { mode: "grading", maskBuildingInterior: true, elevations: "datum" });\n    const sheet = documents.sheet(ctx, { number: "C-101", name: "Grading Plan", discipline: "civil" });\n    documents.place(ctx, sheet, plan, { x: units.mm(260), y: units.mm(260) });`, '{ levels: true, kinds: ["site", "view"] }'),
-    topics: ["civil", "site plan", "grading plan", "plan graphics", "view overlay", "civilSite", "esc plan", "landscape plan", "utility plan", "metes and bounds", "parking striping", "swept path", "contours", "ffe", "finished floor elevation", "vertical datum", "navd88", "datum elevations", "project elevations", "spot grades", "view settings"],
+    topics: ["civil", "site plan", "grading plan", "plan graphics", "view overlay", "civilSite", "esc plan", "landscape plan", "utility plan", "metes and bounds", "parking striping", "swept path", "ponding", "puddles", "contours", "ffe", "finished floor elevation", "vertical datum", "navd88", "datum elevations", "project elevations", "spot grades", "view settings"],
   },
   {
     name: "civil.siteCompliance",

@@ -146,6 +146,9 @@
     "civil.slope_too_steep",
     "civil.turf_slope_too_flat"
   ],
+  "packages/bim-pack-civil/__tests__/ponding-model.test.ts": [
+    "civil.water_trapped"
+  ],
   "packages/bim-pack-civil/__tests__/c5v-pack.test.ts": [
     "civil.hgl_surcharge",
     "civil.inlet_overloaded",

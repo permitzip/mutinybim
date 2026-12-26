@@ -20,6 +20,8 @@ export * from "./terrain-wall-intent";
 export * from "./tin-builder";
 export * from "./grading-annotations";
 export * from "./grading-checks";
+export * from "./ponding";
+export * from "./ponding-model";
 export * from "./earthwork";
 export * from "./hydrology";
 export * from "./hec22";
