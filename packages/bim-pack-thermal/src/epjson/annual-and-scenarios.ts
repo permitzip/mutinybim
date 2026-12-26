@@ -666,6 +666,13 @@ export function parseAnnualEnergyResults(
     // Site energy includes other fuels. Keep a smaller electric reading, but
     // don't price a conflicting one or invent a replacement from the site total.
     for (const [month, kwh] of tabularElectricity) {
+      // A meter overlay replaces the whole month. At this fallback only
+      // non-electric meters can have supplied it, so its energy is already
+      // attributed. Don't also bill the displaced table's electricity.
+      if (meterMonthly.has(month)) {
+        if (kwh !== 0) warnings.push(`Skipped tabular electricity for month ${month + 1} because only non-electric facility meters supplied the site total. Check the metered fuels before using the cost estimate.`);
+        continue;
+      }
       const site = monthly[month] ?? 0;
       if (summaryMonths.has(month) && roundN(kwh, 2) > roundN(site, 2)) {
         warnings.push(`Skipped tabular electricity for month ${month + 1} because it exceeds site energy. Check the monthly readings before using the cost estimate.`);

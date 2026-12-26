@@ -43,6 +43,16 @@ describe("monthly energy from a summary and a tabular report", () => {
     expect(report.warnings.join(" ")).toMatch(/month 1 .*exceeds site energy/i);
   });
 
+  it.each([0, 25])("does not also price displaced electricity when January has only %i kWh of gas", (gas) => {
+    const meterCsv = `Date/Time,NaturalGas:Facility [kWh](Monthly)\nJanuary,${gas}`;
+    const report = parseAnnualEnergyResults({ tabularCsv, meterCsv }, 100);
+    expect(report.totalSiteKwh).toBe(75 + gas);
+    expect(report.endUses.electricityTotalKwh).toBe(75);
+    expect(report.endUses.fuelTotalKwh).toBe(gas);
+    expect(report.estimatedAnnualEnergyCostUsd).toBe(gas === 0 ? 10.5 : 11.52);
+    expect(report.warnings.join(" ")).toMatch(/month 1 .*non-electric facility meters/i);
+  });
+
   it("leaves a higher-priority electricity reading in charge of pricing", () => {
     const meterCsv = "Date/Time,Electricity:Facility [kWh](Monthly)\nJanuary,12";
     const report = parseAnnualEnergyResults({ summaryJson: { monthlyKwh: [0] }, tabularCsv, meterCsv }, 100);
