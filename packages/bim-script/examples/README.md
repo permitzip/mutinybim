@@ -20,6 +20,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`view-annotations.ts`](view-annotations.ts) | Read drawing items by exact owner ID, in pages of at most 100 (`start`, `page_size`; the report gives `count` and `next`). On Showcase compare `view-plan-l1` with `sheet-a101`. |
 | [`door-type-tag.ts`](door-type-tag.ts) | A plan tag and a door schedule share the assigned type name. |
 | [`typed-detail-lengths.ts`](typed-detail-lengths.ts) | Two lines match Showcase G-024. Start a detail line, type `150mm` or `204mm` and press Enter. Press `0` after entry to fit the view. |
+| [`zone-airflow-splits.ts`](zone-airflow-splits.ts) | Compares two-zone outdoor air checks with and without people and area splits on Showcase M-301. |
 | [`inverse-trig-part-formulas.ts`](inverse-trig-part-formulas.ts) | Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show both atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters. |
 | [`issue-variants.ts`](issue-variants.ts) | Drafts a source floor plan and two explicit review selections. The script previews content without printing or issuing. |
 | [`ifc-layers.ts`](ifc-layers.ts) | Reads the material layers imported walls and slabs kept from their IFC file with `building.layers`, exterior (or top) layer first, with each material's colour, the face a wall's first layer is on and whether the layers add up to its thickness. Run it with `--showcase`; Showcase sheet G-917 shows the same. |
