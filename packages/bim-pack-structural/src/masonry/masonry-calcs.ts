@@ -2,6 +2,7 @@
 import type { z } from "zod";
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import type { CalcIssue, CalcValue } from "../aci-concrete";
+import { citeChecks, citeDemand } from "../calc-basis";
 import {
   checkMasonryLintelAllowable, checkMasonryShearWallAllowable, checkMasonryWallAllowable, masonryLintelAllowableSchema, masonryShearWallAllowableSchema, masonryWallAllowableSchema,
   type MasonryLintelAllowableInput, type MasonryShearWallAllowableInput, type MasonryWallAllowableInput,
@@ -24,14 +25,15 @@ function output(r: MasonryResult | { readonly refused: string }): CalcOutput<Mas
     return m ? [{ source: "design_criteria", code: m[1] ?? "", edition: `20${m[2] ?? ""}`, clause: m[3] ?? "", detail: "", text: clause }] : [];
   };
   if ("refused" in r) return { values: [{ key: "status", label: "Status", value: "not covered", unit: null, cite: [] }], steps: [], issues: [{ severity: "error", message: r.refused, cite: [] }], detail: null };
+  const governing = r.checks.find((c) => c.ratio !== null && c.ratio === r.worst);
   const values: CalcValue[] = [
-    { key: "status", label: "Status", value: r.passes ? "passes" : r.checks.some((c) => c.status === "over") ? "fails" : "incomplete", unit: null, cite: [] },
-    { key: "worst", label: "Largest ratio", value: r.worst === null ? "none" : Math.round(r.worst * 1000) / 1000, unit: r.worst === null ? null : "1", cite: [] },
+    { key: "status", label: "Status", value: r.passes ? "passes" : r.checks.some((c) => c.status === "over") ? "fails" : "incomplete", unit: null, cite: citeChecks(r.checks, cite) },
+    { key: "worst", label: "Largest ratio", value: r.worst === null ? "none" : Math.round(r.worst * 1000) / 1000, unit: r.worst === null ? null : "1", cite: citeChecks(governing ? [governing] : r.checks, cite) },
   ];
   const round = (n: number, unit: string) => { const k = ["in", "in2", "1"].includes(unit) ? 10_000 : 1; return Math.round(n * k) / k; };
   for (const c of r.checks) {
-    if (c.demand !== null) values.push({ key: `${c.key}_demand`, label: `${c.label}, demand`, value: round(c.demand, c.unit), unit: c.unit, cite: [] });
-    if (c.capacity !== null) values.push({ key: `${c.key}_capacity`, label: `${c.label}, ${c.group === "strength" ? "design strength" : "limit"}`, value: round(c.capacity, c.unit), unit: c.unit, cite: cite(c.clause) });
+    if (c.demand !== null) values.push({ key: `${c.key}_demand`, label: `${c.label}, demand`, value: round(c.demand, c.unit), unit: c.unit, cite: citeDemand(c.unit, cite(c.clause)) });
+    if (c.capacity !== null) values.push({ key: `${c.key}_capacity`, label: `${c.label}, ${c.group === "strength" ? "design strength" : "limit"}`, value: round(c.capacity, c.unit), unit: c.unit, cite: citeChecks([c], cite) });
   }
   return {
     values,
