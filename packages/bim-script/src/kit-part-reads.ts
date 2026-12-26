@@ -109,15 +109,15 @@ export function partPlacement(ctx: ScriptContext, partId: string): PartPlacement
 
 /** What a part type mounts on, as `parts.hosting` reads it. */
 export interface PartHostingRead {
-  /** Null when nothing says, or when the type says something only a newer version knows. */
+  /** The first known mode from the type, library or category. Null if none applies. */
   readonly mode: PartHostingMode | null;
-  /** "type": the saved type says so. "library": the saved copy is blank and the library says so today. "category": what its category usually does. */
+  /** "type": the saved type says so. "library": the built-in has no known saved mode and the library says so today. "category": what its category usually does. */
   readonly from: PartHosting["from"] | null;
   /** The saved type's own value as stored, known here or not. Null when it is blank. */
   readonly saved: string | null;
 }
 
-/** `parts.hosting`: what a part type in the model mounts on, by the one answer placing, the ceiling check and the lighting calc use. */
+/** `parts.hosting`: what the type mounts on as drawn. The ceiling check also accounts for each instance's mount. */
 export function partHostingRead(ctx: ScriptContext, typeId: string): PartHostingRead {
   return onWorking(ctx, "parts.hosting", (model) => {
     const type = model.elements[typeId];
