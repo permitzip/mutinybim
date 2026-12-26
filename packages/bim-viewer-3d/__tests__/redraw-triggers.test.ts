@@ -115,7 +115,7 @@ test("a walker's flashlight is in the reflections as well as the frame, so the n
   const pass = () => { lights.push(scene.children.filter((o) => o instanceof THREE.SpotLight && o.visible).length); };
   Object.assign(view, {
     scene, camera: () => camera, gameWalkOn: true, walkUse: undefined,
-    company: { step: noop }, gameWalk: { step: noop, pose: noop }, walkPlay: { step: noop }, avatars: { step: noop, group: {} }, marks: { step: noop, group: {} },
+    company: { step: noop }, gameWalk: { step: noop, pose: noop }, walkEffects: { reading: false }, walkPlay: { step: noop }, avatars: { step: noop, group: {} }, marks: { step: noop, group: {} },
     walkLighting: { step: noop, show: (on: boolean, from?: THREE.Camera) => flashlight.show(on, from) },
     planarReflectionController: { activePlaneCount: () => 1, render: pass }, renderer: { render: pass, info: { reset: noop } },
   });
