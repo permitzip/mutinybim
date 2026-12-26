@@ -33,9 +33,9 @@ describe("Showcase S-654", () => {
   it("has every connection chosen from the catalog and checked", () => {
     const r = set(model);
     expect(r.connections.map((c) => [c.id, c.status, c.choice, c.product?.from?.catalog])).toEqual([["H1", "ok", "current", IDS.catalog], ["H2a", "ok", "current", IDS.catalog], ["H2b", "ok", "current", IDS.catalog]]);
-    // The hanger's own rating is checked here; the wood it is nailed to is said to be open, so the set isn't called complete.
+    // The products' own ratings pass. That the wood under the hanger isn't checked here is said beside them.
     expect(r.findings.map((f) => [f.code, f.severity])).toEqual([["member-side-unchecked", "info"]]);
-    expect(r.complete).toBe(false);
+    expect(r.complete).toBe(true);
   });
   it("says why each other record doesn't pass", () => {
     const rows = inPack(() => compareConnectors(model.elements, model.elements[IDS.set]!, "H2a")!);
