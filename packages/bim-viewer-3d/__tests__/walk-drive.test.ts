@@ -632,6 +632,23 @@ describe("a part someone walks with", () => {
     expect(camera.position.distanceTo(before)).toBeLessThan(0.05);
   });
 
+  it("can't be taken while someone else stands at the handle, and can once they step away", () => {
+    const people = [new THREE.Vector3(0, 0, 1.5)];
+    const { play, walk, use, tick, camera } = yard([], { drive: TOWED, people });
+    const before = camera.position.clone();
+    use();
+    tick(0.5);
+    expect(play.driving()).toBeNull();
+    expect(walk.isRiding()).toBe(false);
+    expect(camera.position.distanceTo(before)).toBeLessThan(0.05);
+    // Beside it is close enough to talk, and out of the way.
+    people[0]?.set(0.8, 0, 1.5);
+    use();
+    tick(0.5);
+    expect(play.driving()).toBe("Truck");
+    expect(walk.isRiding()).toBe(true);
+  });
+
   it("is pumped while its forks go up, for them and for whoever watches, and says nothing of it", () => {
     const ana = taken();
     const said = [wire([ana.play.said()])];

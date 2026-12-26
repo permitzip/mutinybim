@@ -5,7 +5,7 @@ import type { HandHold, Held } from "./walk-grip";
 import { handGrip, METRES } from "./walk-hold";
 import type { DriveStop } from "./walk-guard";
 import type { Cargo } from "./walk-load";
-import { comesToTouch, looksAlong, reachOf, type Feet } from "./walk-people";
+import { comesToTouch, looksAlong, reachOf, touches, type Feet } from "./walk-people";
 import { depthIn, hasTriangles, solidRound, trianglesIn, type DrawnTriangle } from "./walk-touch";
 
 const MM = 0.001;
@@ -345,13 +345,15 @@ export class DrivenPart {
     }
   }
 
-  /** Take stock of what is around it before the first move. False when whoever walks with it has no room where they would stand. */
+  /** Take stock of what is around it before the first move. False when whoever walks with it has no room where they would stand, or someone (`people`) is standing there. */
   start(near: (radius: number) => THREE.Object3D[]): boolean {
     this.state = { ...this.state, speedMmPerSec: 0 };
     this.against = null;
     this.lookRound(near);
     this.feet.drawn = this.feet.floor;
     if (!this.onFoot) return true;
+    const place = new OBB().fromBox3(this.onFoot);
+    if (this.people.some((feet) => touches(place, this.fromPose(this.state, this.local(feet))))) return false;
     const around = near(this.reach());
     return this.walkerMeets(this.state, this.feetAt(this.state, around), around) === null;
   }

@@ -982,6 +982,7 @@ export class WalkPlay implements SharedDriving {
     // What it runs into doesn't include itself.
     walker.setMovers(this.movers());
     driven.putHere([...this.loads.fromOthers(id)].flatMap((load) => this.rigs.get(load)?.meshes ?? []));
+    driven.people = this.others();
     if (!driven.start((radius) => this.around(driven, walker, radius))) {
       this.endRide(walker);
       return false;
@@ -989,6 +990,11 @@ export class WalkPlay implements SharedDriving {
     walker.ride(driven.yaw());
     this.sinceAim = Infinity;
     return true;
+  }
+
+  /** Where the other people in the walk stand. */
+  private others(): readonly THREE.Vector3[] {
+    return (this.host.people?.() ?? []).map(({ feet }) => feet);
   }
 
   /** Step down beside it, wherever there is room to stand. False when there is none. */
@@ -1073,7 +1079,7 @@ export class WalkPlay implements SharedDriving {
     const rig = this.rig(id);
     if (!rig) return false;
     const near = (radius: number) => this.around(driven, walker, radius);
-    driven.people = (this.host.people?.() ?? []).map(({ feet }) => feet);
+    driven.people = this.others();
     driven.guard = this.guardOf(driven, rig);
     const straight = this.straight(driven);
     const was = this.play.valuesOf(id);
