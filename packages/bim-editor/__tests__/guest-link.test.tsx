@@ -33,7 +33,7 @@ afterAll(() => {
 
 test('the link opens the branch and view the owner is in, and the panel says who is on it and what they miss', async () => {
   const link = port()
-  link.copy.mockResolvedValue({ ...made, guests: 2, linkedModels: 1, direct: true, leftOut: { kinds: { 'acme.thing': 4 }, fileParts: 3, pictures: 2, sounds: 1 } })
+  link.copy.mockResolvedValue({ ...made, guests: 2, linkedModels: 1, direct: true, leftOut: { kinds: { 'acme.thing': 4 }, fileParts: 3, pictures: 2, sounds: 1, lamps: 0 } })
   render(<Panel link={link} branch="play-1" view="view-lobby" />)
   await settled()
   expect(screen.getByTestId('meet-invite')).toHaveTextContent(/for two hours, without an account/)
