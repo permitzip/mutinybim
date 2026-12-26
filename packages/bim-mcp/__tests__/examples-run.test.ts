@@ -1193,6 +1193,45 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("effective-device-load converts the selected connection type and refuses an incomplete catalog", async () => {
+    const changed = withUpgradePolicy(() => true, () => executeCommand(freshShowcase(), {
+      type: "set_parameters", id: "rec-105", scope: "instance", values: { connection_type: "E.600" },
+    }));
+    if (!changed.ok) throw new Error(changed.error.message);
+    const panel = changed.model.elements["lp-1"];
+    if (panel?.kind !== "part") throw new Error("Missing Showcase panel");
+    // A parameter named load is not evidence of a device's apparent power.
+    const start = { ...changed.model, elements: {
+      ...changed.model.elements, [panel.id]: { ...panel, values: { ...panel.values, load: 89 } },
+    } };
+    const source = `import { defineScript, electrical, units } from "@permitzip/bim-script";
+      export default defineScript({
+        kind: "layout",
+        reads: { kinds: ["part", "part_type", "service_link", "service_catalog"] },
+        parameters: {},
+        run(ctx) {
+          const load = electrical.deviceLoadVa(ctx, "rec-105");
+          ctx.report("Load", {
+            kind: load?.kind,
+            kva: load === null ? null : units.in_(load, "kVA"),
+            panel: electrical.deviceLoadVa(ctx, "lp-1"),
+          });
+        },
+      });`;
+    const demo = await runExample(source, { repoRoot: REPO_ROOT, start });
+    expect(demo.steps).toBe(0);
+    expect(demo.report?.[0]?.value).toEqual({ kind: "power_apparent", kva: 0.6, panel: null });
+    const partial = source.replace(', "service_catalog"', "");
+    await expect(runExample(partial, { repoRoot: REPO_ROOT, start })).rejects.toThrow(/service_catalog/);
+  }, 120_000);
+
+  it("effective-device-load reads the same VA as the Showcase circuit without edits", async () => {
+    const demo = await runExample(KIT_EXAMPLE_SOURCES["effective-device-load"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(demo.steps).toBe(0);
+    expect(demo.report?.[0]?.value).toEqual({ device: "rec-105", needsVa: 180, circuitId: "ckt-lp-rec", memberVa: 180 });
+  }, 120_000);
   it("typed-detail-lengths keeps both zeroes in the saved endpoints", async () => {
     const { model } = await run("typed-detail-lengths");
     expect(model.elements["length-150"]).toMatchObject({ shape: "line", points: [{ x: 0, y: 0 }, { x: 150, y: 0 }] });

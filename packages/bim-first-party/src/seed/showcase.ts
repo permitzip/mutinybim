@@ -5664,6 +5664,36 @@ function buildShowcase(modelId: string): ModelState {
       ],
       leaders: [{ to: pt(3.2 * FT, 6.2 * FT), elbow: pt(-1.2 * FT, 13.5 * FT) }],
     },
+    // The R-01 exercise starts at the device rating. Select a connection type in Properties to update this row.
+    ...[600, 720].map((loadVa): Command => ({
+      type: "save_catalog_entry",
+      entry: { type: "connection_type", designator: "E." + loadVa, description: "Demo receptacle " + loadVa + " VA",
+        connection: "Receptacle", loadVa, voltage: 120, poles: 1, loadClass: "receptacle", continuous: false, comments: "" },
+    })),
+    {
+      type: "create_view", viewId: "view-device-load", name: "R-01 circuit load", viewType: "schedule",
+      props: { discipline: "electrical", scheduleV2: {
+        name: "RECEPTACLE LOAD CHECK",
+        source: { kind: "classes", classes: ["mep.electrical_device"], includeSubclasses: true },
+        columns: [
+          { kind: "field", id: "mark", path: "mark", heading: "DEVICE" },
+          { kind: "field", id: "circuit", path: "circuit", heading: "CIRCUIT" },
+          { kind: "field", id: "load", path: "load", heading: "LOAD" },
+        ],
+        filters: [{ path: "mark", op: "contains", value: "R-01" }],
+        sort: [], groups: [], grandTotals: false, itemize: true, presentation: { kind: "list" },
+        display: { textSizeMm: 3, emptyText: "NONE" },
+      } },
+    },
+    { type: "place_viewport", viewportId: "vp-device-load", sheetId: "sheet-e001", viewId: "view-device-load", center: { x: 150, y: 370 } },
+    {
+      type: "create_text_note", itemId: "note-device-load", ownerId: "sheet-e001", at: { x: 410, y: 360 }, width: 290,
+      paragraphs: [
+        { runs: [{ text: "SHOWCASE   /   DEVICE LOAD", bold: true }] },
+        { runs: [{ text: "Select R-01 on the Level 1 power plan. In Electrical properties, choose connection type E.600, then E.720, then None." }] },
+        { runs: [{ text: "Compare Needs with the live row at left and the effective-device-load script. The load returns to 180 VA when cleared." }] },
+      ],
+    },
     // Standard Electrical General Notes & Demolition Notes from the shared @permitzip/bim-library catalog placed on Sheet E-001
     {
       type: "create_text_note",

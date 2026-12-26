@@ -3626,6 +3626,13 @@ export default defineScript({
     topics: ["lighting", "IES", "LM-63", "fixture", "source", "aiming", "evidence"],
   },
   {
+    name: "electrical.deviceLoadVa",
+    summary: "Read a device's effective circuit load as a power_apparent Measure, including its connection type. Convert with units.in_ to VA or kVA. Uses the first power connector as Properties does, falling back to connector VA when uncircuited. Returns null when no load is known. For motor table loads under a specific code edition, use the electrical.loads read. Read part, part_type, service_link and service_catalog.",
+    signature: "deviceLoadVa(ctx: ScriptContext, partId: string): Measure | null",
+    example: kitExampleSource("effective-device-load"),
+    topics: ["device load", "circuit load", "effective load", "power connector load", "connection type", "receptacle", "VA", "Needs"],
+  },
+  {
     name: "electrical.setLuminaireIes",
     summary: "Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: \"luminaire\", \"emergency_heads\" or \"exit_sign\", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type. For a checked result, supply emergencyMode, emergencyLumens or emergencyBallastFactor, emergencyRuntimeMin at connected load and emergencyEndFactor (minimum fraction maintained). Inferred sources and typical output are previews only.",
     signature: "setLuminaireIes(ctx: ScriptContext, target: string | PlacedPart | readonly (string | PlacedPart)[], spec: LuminaireIesSpec): void",
