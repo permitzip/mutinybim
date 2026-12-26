@@ -44,6 +44,7 @@ describe("e15-forms-from-addon", () => {
     expect(formScheduleKinds().filter(isBoundFormKind)).toEqual(["panel", "switchboard", ...rooftop, "architecture.layout_points"]);
     // Moved verbatim: a schedule made before the move starts from the same template.
     expect(builtinFormTemplate("panel")).toBe(PANEL_TEMPLATE);
+    expect(() => builtinFormTemplate("architecture.unknown")).toThrow("No add-on loaded here makes");
     expect(PANEL_TEMPLATE.name).toBe("Panelboard (two-column)");
     expect(PANEL_TEMPLATE.body.layout).toBe("slots");
     expect(PANEL_TEMPLATE.body.columns.map((c) => c.heading)).toEqual(["CKT", "DESCRIPTION", "NOTES", "WIRE", "TYPE", "BKR", "P"]);
