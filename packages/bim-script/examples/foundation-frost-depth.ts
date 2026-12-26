@@ -13,6 +13,11 @@
  *    an exception for the inside pad, and sill bolts by R403.1.6, in plates
  *    cut to 16 ft, each bolt checked where it stands to ACI 318-19 and the NDS.
  * 6. What a bank close to the south wall, and twice the shear, would show.
+ * 7. The same bolts with nothing said of their strength: placed is not checked.
+ * 8. A hold-down followed from its strap to the footing, with a cast-in anchor
+ *    and then with an adhesive one too short for the load.
+ * 9. Insulation in place of depth where the frost goes deeper (IRC R403.3),
+ *    and the foundation's height over the street gutter (R403.1.7.3).
  *
  * Every depth and source is a SAMPLE, not a design. Nothing is moved.
  *
@@ -118,7 +123,56 @@ export default defineScript({
     ctx.report("6. With a bank by the south wall and twice the shear", {
       slopes: wrong.footings.filter((f) => f.slope.status !== "not_applicable").map((f) => `${f.mark}: ${f.slope.status}. ${f.slope.why}`), bolt: said(wrong),
     });
-    structural.foundationDepth(ctx, final);
+
+    // 7. Spacing alone. The bolts read "not_checked", and so does the review.
+    const { design: _design, loads: _loads, ...layout } = anchors(250);
+    structural.foundationDepth(ctx, { ...final, anchors: layout });
+    const placed = structural.foundationDepthOf(ctx, review);
+    ctx.report("7. Bolts placed, with no strength stated", { everythingChecked: placed.complete, bolts: `${placed.bolts.filter((b) => b.strength === "not_checked").length} of ${placed.bolts.length} not checked`, findings: placed.findings.filter((f) => f.code === "strength-unchecked").map((f) => f.message) });
+
+    // 8. A hold-down at the south wall's west end. Every strength is typed, at the load level its own source gives.
+    type HoldDown = NonNullable<FoundationDepthSpec["holdDowns"]>[number];
+    const steel = { fcPsi: 3000, fyPsi: 36_000, fuPsi: 58_000, ductile: true };
+    const hold = (anchor: NonNullable<HoldDown["anchor"]>): HoldDown => ({
+      id: "HD1", wall: south, end: "start", offsetIn: 6,
+      strength: { tensionLb: 2500, alongLb: 0, acrossLb: 0, sustainedLb: 0, combination: "SAMPLE: 0.9D + 1.0W", source: "SAMPLE: the lateral design" },
+      service: { tensionLb: 1500, compressionLb: 2800, combination: "SAMPLE: 0.6D + 0.6W", source: "SAMPLE: the lateral design" },
+      device: { product: "SAMPLE strap", capacityLb: 2400, level: "service", source: "SAMPLE: the maker's report" },
+      post: { size: "(2) 2x6", capacityLb: 2300, level: "service", source: "SAMPLE: its nailing", alongIn: 3, acrossIn: 5.5, fcPerpPsi: 625, plateSource: "SAMPLE: stamped lumber grade" },
+      anchor, footing: { capacityLb: 2600, level: "service", source: "SAMPLE: the footing's own uplift check" },
+    });
+    const path = (anchor: NonNullable<HoldDown["anchor"]>) => {
+      structural.foundationDepth(ctx, { ...final, holdDowns: [hold(anchor)] });
+      const h = structural.foundationDepthOf(ctx, review).holdDowns[0];
+      return h ? { result: h.status, links: h.links.map((l) => `${l.label} (${l.name}): ${l.status}${l.ratio === null ? "" : `, ${l.ratio.toFixed(2)} of its strength`}`), liftsFooting: `${h.toFooting.strengthLb ?? "?"} lb factored, ${h.toFooting.serviceLb ?? "?"} lb service` } : "not read";
+    };
+    ctx.report("8. A hold-down on an adhesive anchor 6 in deep", path({
+      diameterIn: 0.625, embedIn: 6,
+      design: {
+        ...steel, kind: "adhesive", aggregateIn: 0.75, installation: { concreteAgeDays: 28, direction: "down", source: "SAMPLE: site record" },
+        report: { name: "SAMPLE adhesive", number: "SAMPLE-0000", standard: "ACI 355.4", expires: "2028-01-31", checkedOn: "2026-12-26", category: "1", seismic: false, cracked: true, criticalEdgeIn: 12, bond: { crackedPsi: 500, uncrackedPsi: 1000, conditions: "SAMPLE: dry hole" }, least: { spacingIn: 3, edgeIn: 2.5, thicknessIn: 8 } },
+      },
+    }));
+    const cast: NonNullable<HoldDown["anchor"]> = { diameterIn: 0.625, embedIn: 14, design: { ...steel, kind: "headed", headAreaIn2: 0.671 } };
+    ctx.report("8. The same on a cast-in bolt 14 in deep", path(cast));
+
+    // 9. Insulation instead of depth, and the gutter.
+    const said9 = "SAMPLE: the engineer's reading";
+    structural.foundationDepth(ctx, {
+      ...final, holdDowns: [hold(cast)], frost: { depthIn: 42, status: "confirmed", source: "SAMPLE: a colder site" },
+      footings: [...strips.map((id) => ({ id, place: "exterior" as const, exception: { kind: "insulated_shallow" as const, source: "SAMPLE: IRC 2021 R403.3" } })), ...final.footings.slice(strips.length)],
+      insulation: {
+        design: "irc", airFreezingIndex: { value: 1500, source: "SAMPLE: climate record" }, heated: { monthlyMeanF: 68, source: "SAMPLE: the owner" }, unheatedSpaces: { any: false, source: "SAMPLE: no garage or porch" },
+        required: { verticalR: 5, wallR: 0, cornerR: 0, aIn: 0, bIn: 0, cIn: 0, depthIn: 14, source: said9 }, provided: { verticalR: 4, wallR: 0, cornerR: 0, aIn: 0, bIn: 0, cIn: 0, material: "XPS", standard: "ASTM C578 Type IV", longTermR: true, source: "SAMPLE: its label" },
+        drainage: { gradeFallsAway: true, groupISoil: true, source: "SAMPLE: soil report 0000" }, termites: { veryHeavy: false, source: "SAMPLE: the building official" },
+      },
+      drainage: { to: "street_gutter", at: { xIn: (X0 + 14) * 12, yIn: (Y0 - 40) * 12 }, elevationIn: -30, source: "SAMPLE: site survey" },
+    });
+    const cold = structural.foundationDepthOf(ctx, review);
+    ctx.report("9. Insulation in place of depth, one R short", { insulation: cold.insulation?.items.filter((i) => i.status !== "met").map((i) => `${i.label}: ${i.status}. ${i.why}`), footings: cold.footings.map((f) => `${f.mark}: frost ${f.frost.status}`), overGutter: `${cold.drainage?.status}: ${cold.drainage?.footings.map((f) => `${inches(f.top)} where ${inches(f.needed)} is asked for`)[0]}` });
+
+    // The review as it stands: step 5, with the hold-down that passes.
+    structural.foundationDepth(ctx, { ...final, holdDowns: [hold(cast)], insulation: undefined, drainage: undefined });
     ctx.label(`Foundation depth: ${r.footings.length} footings and ${r.bolts.length} sill bolts. SAMPLE depths, not for construction.`);
   },
 });

@@ -165,6 +165,8 @@ export function foundationDepthSheet(model: ModelState, request: CalcSheetBuildR
   const read = el ? foundationDepthOf(model.elements, el, units) : null;
   if (!el || !read) return { refused: "Pick a foundation depth review for this block." };
   const s = read.settings;
+  const show = request.options?.["show"] ?? "all";
+  if (show !== "all" && show !== "depths" && show !== "anchorage") return { refused: "options.show is \"depths\", \"anchorage\" or left out for the whole review." };
   const say = (mm: number) => lengthText(mm, units);
   const short = read.footings.some((f) => f.frost.status === "short" || f.minimum.status === "short"), near = read.footings.some((f) => f.slope.status === "short"), weak = read.bolts.some((b) => b.checks.some((c) => c.status === "over"));
   const cell = (c: DepthCheck) => (c.requiredMm === null || c.status === "excepted" ? WORD[c.status] : `${say(c.requiredMm)}, ${WORD[c.status]}`);
@@ -187,23 +189,28 @@ export function foundationDepthSheet(model: ModelState, request: CalcSheetBuildR
       { section: "Not covered", note: FOUNDATION_DEPTH_NOT_CHECKED },
     ],
     sections: [
-      { title: "Site", headers: ["Item", "Stated"], rows: [
-        ["Frost depth", s?.frost ? `${say(s.frost.depthIn * 25.4)}, ${s.frost.status === "confirmed" ? "confirmed" : "FOR INFORMATION ONLY"}: ${print(s.frost.source)}` : "NOT STATED"],
-        ["Least depth", minimum], ["Jurisdiction", s?.jurisdiction ? print(s.jurisdiction) : "NOT STATED"], ["Geotechnical report", s?.geotechnical ? print(s.geotechnical) : "NOT STATED"],
-        ["Ground", !s?.grade ? "stated by footing" : "surfaces" in s.grade ? `${s.grade.surfaces.length === 2 ? "the lower of two surfaces" : "one surface"}: ${print(s.grade.surfaces.join(", "))}` : `${say(s.grade.elevationIn * 25.4)}: ${print(s.grade.source)}`],
-      ] },
-      { title: "Footings", headers: ["Mark", "Where", "Bottom", "Lowest ground", "Depth", "Frost", "Least depth", "Slopes"], rows: read.footings.length ? read.footings.map((f) => [
-        print(f.mark), f.place, say(f.bottomMm), f.lowestGradeMm === null ? "NOT KNOWN" : say(f.lowestGradeMm), f.coverMm === null ? "NOT KNOWN" : say(f.coverMm), cell(f.frost), cell(f.minimum), SLOPE_WORD[f.slope.status],
-      ]) : [["-", "-", "-", "-", "-", "-", "-", "-"]] },
-      ...(read.footings.some((f) => f.frost.status === "excepted") ? [{ title: "Exceptions to frost depth", headers: ["Mark", "Reason and source"], rows: read.footings.filter((f) => f.frost.status === "excepted").map((f) => [print(f.mark), print(f.frost.why)]) }] : []),
-      ...(s?.anchors ? [{ title: "Sill bolts", headers: ["Wall", "Plate", "Bolts", "Widest gap", "Note"], rows: read.plates.length ? read.plates.map((p) => [print(p.wallId), say(p.lengthMm), String(p.bolts), p.bolts > 1 ? say(p.widestGapMm) : "-", p.why ? print(p.why) : `${fineLengthText(s.anchors ? s.anchors.diameterIn * 25.4 : 0, units)} bolts, ${say(s.anchors ? s.anchors.embedIn * 25.4 : 0)} embedment${placed ? ". STRENGTH NOT CHECKED" : ""}`]) : [["-", "-", "-", "-", "NOT LAID OUT"]] }] : []),
-      ...(c ? [{ title: "Bolt rule", headers: ["Item", "Value"], rows: [["Spacing, at most", say(c.spacingIn * 25.4)], ["End distance", `${fineLengthText(c.endMinIn * 25.4, units)} to ${fineLengthText(c.endMaxIn * 25.4, units)}`], ["Bolts in a plate, at least", String(c.perPiece)], ["Source", print(c.source)]] }] : []),
-      ...(s?.anchors?.design ? [{ title: "Sill bolt strength, the governing bolt of each wall", headers: ["Wall", "Check", "Demand", "Strength", "Result", "Clause"], rows: boltRows(read).length ? boltRows(read) : [["-", "NOT CHECKED", "-", "-", "-", "-"]] }] : []),
-      ...(read.holdDowns.length ? [{ title: "Hold-downs, from the wall to the footing", headers: ["Mark", "Link", "Name", "Load", "Strength", "Result", "Why"], rows: read.holdDowns.flatMap((h) => h.links.map((l, i) => [i === 0 ? print(h.id) : "", l.label, print(l.name), lb(l.demandLb), lb(l.capacityLb), `${l.ratio === null ? "" : `${l.ratio.toFixed(2)} `}${RESULT[l.status]}`, print(l.why)])) }] : []),
-      ...(read.stepped.length ? [{ title: "Braced wall lines on a stepped foundation (IRC R602.11.2)", headers: ["Line", "Item", "Result", "Reading"], rows: read.stepped.flatMap((l) => (l.items.length ? l.items.map((i, k) => [k === 0 ? print(l.line) : "", i.label, RESULT[i.status], print(i.why)]) : [[print(l.line), "-", RESULT[l.status], print(l.why)]])) }] : []),
-      ...(read.insulation ? [{ title: "Frost-protected shallow foundation (IRC R403.3)", headers: ["Item", "Result", "Reading"], rows: read.insulation.items.map((i) => [i.label, RESULT[i.status], print(i.why)]) }] : []),
-      ...(read.drainage ? [{ title: `Foundation over the ${s?.drainage?.to.replace("_", " ") ?? "gutter"} (IRC R403.1.7.3)`, headers: ["Footing", "Top", "Asked for", "Result"], rows: read.drainage.rows.length ? read.drainage.rows.map((r) => [print(read.footings.find((f) => f.id === r.footingId)?.mark ?? r.footingId), r.topMm === null ? "NOT KNOWN" : say(r.topMm), say(r.neededMm), r.topMm === null ? "NOT CHECKED" : r.topMm >= r.neededMm - 0.5 ? "ok" : read.drainage?.status === "excepted" ? "accepted" : "LOW"]) : [["-", "-", "-", "NOT CHECKED"]] }] : []),
-      ...(read.footings.some((f) => f.slope.worst || f.slope.status === "excepted") ? [{ title: "Slopes near a footing (IRC R403.1.7)", headers: ["Mark", "Reading"], rows: read.footings.filter((f) => f.slope.worst).map((f) => [print(f.mark), print(f.slope.why)]) }] : []),
+      ...(show === "anchorage" ? [] : [
+        { title: "Site", headers: ["Item", "Stated"], rows: [
+          ["Frost depth", s?.frost ? `${say(s.frost.depthIn * 25.4)}, ${s.frost.status === "confirmed" ? "confirmed" : "FOR INFORMATION ONLY"}: ${print(s.frost.source)}` : "NOT STATED"],
+          ["Least depth", minimum], ["Jurisdiction", s?.jurisdiction ? print(s.jurisdiction) : "NOT STATED"], ["Geotechnical report", s?.geotechnical ? print(s.geotechnical) : "NOT STATED"],
+          ["Ground", !s?.grade ? "stated by footing" : "surfaces" in s.grade ? `${s.grade.surfaces.length === 2 ? "the lower of two surfaces" : "one surface"}: ${print(s.grade.surfaces.join(", "))}` : `${say(s.grade.elevationIn * 25.4)}: ${print(s.grade.source)}`],
+        ] },
+        { title: "Footings", headers: ["Mark", "Where", "Bottom", "Lowest ground", "Depth", "Frost", "Least depth", "Slopes"], rows: read.footings.length ? read.footings.map((f) => [
+          print(f.mark), f.place, say(f.bottomMm), f.lowestGradeMm === null ? "NOT KNOWN" : say(f.lowestGradeMm), f.coverMm === null ? "NOT KNOWN" : say(f.coverMm), cell(f.frost), cell(f.minimum), SLOPE_WORD[f.slope.status],
+        ]) : [["-", "-", "-", "-", "-", "-", "-", "-"]] },
+        ...(read.footings.some((f) => f.frost.status === "excepted") ? [{ title: "Exceptions to frost depth", headers: ["Mark", "Reason and source"], rows: read.footings.filter((f) => f.frost.status === "excepted").map((f) => [print(f.mark), print(f.frost.why)]) }] : []),
+        ...(read.insulation ? [{ title: "Frost-protected shallow foundation (IRC R403.3)", headers: ["Item", "Result", "Reading"], rows: read.insulation.items.map((i) => [i.label, RESULT[i.status], print(i.why)]) }] : []),
+        ...(read.drainage ? [{ title: `Foundation over the ${s?.drainage?.to.replace("_", " ") ?? "gutter"} (IRC R403.1.7.3)`, headers: ["Footing", "Top", "Asked for", "Result"], rows: read.drainage.rows.length ? read.drainage.rows.map((r) => [print(read.footings.find((f) => f.id === r.footingId)?.mark ?? r.footingId), r.topMm === null ? "NOT KNOWN" : say(r.topMm), say(r.neededMm), r.topMm === null ? "NOT CHECKED" : r.topMm >= r.neededMm - 0.5 ? "ok" : read.drainage?.status === "excepted" ? "accepted" : "LOW"]) : [["-", "-", "-", "NOT CHECKED"]] }] : []),
+        ...(read.footings.some((f) => f.slope.worst || f.slope.status === "excepted") ? [{ title: "Slopes near a footing (IRC R403.1.7)", headers: ["Mark", "Reading"], rows: read.footings.filter((f) => f.slope.worst).map((f) => [print(f.mark), print(f.slope.why)]) }] : []),
+      ]),
+      ...(show === "depths" ? [] : [
+        ...(s?.anchors ? [{ title: "Sill bolts", headers: ["Wall", "Plate", "Bolts", "Widest gap", "Note"], rows: read.plates.length ? read.plates.map((p) => [print(p.wallId), say(p.lengthMm), String(p.bolts), p.bolts > 1 ? say(p.widestGapMm) : "-", p.why ? print(p.why) : `${fineLengthText(s.anchors ? s.anchors.diameterIn * 25.4 : 0, units)} bolts, ${say(s.anchors ? s.anchors.embedIn * 25.4 : 0)} embedment${placed ? ". STRENGTH NOT CHECKED" : ""}`]) : [["-", "-", "-", "-", "NOT LAID OUT"]] }] : []),
+        ...(c ? [{ title: "Bolt rule", headers: ["Item", "Value"], rows: [["Spacing, at most", say(c.spacingIn * 25.4)], ["End distance", `${fineLengthText(c.endMinIn * 25.4, units)} to ${fineLengthText(c.endMaxIn * 25.4, units)}`], ["Bolts in a plate, at least", String(c.perPiece)], ["Source", print(c.source)]] }] : []),
+        ...(s?.anchors?.design ? [{ title: "Sill bolt strength, the governing bolt of each wall", headers: ["Wall", "Check", "Demand", "Strength", "Result", "Clause"], rows: boltRows(read).length ? boltRows(read) : [["-", "NOT CHECKED", "-", "-", "-", "-"]] }] : []),
+        ...(read.holdDowns.length ? [{ title: "Hold-downs, from the wall to the footing", headers: ["Mark", "Link", "Name", "Load", "Strength", "Result", "Why"], rows: read.holdDowns.flatMap((h) => h.links.map((l) => [print(h.id), l.label, print(l.name), lb(l.demandLb), lb(l.capacityLb), `${l.ratio === null ? "" : `${l.ratio.toFixed(2)} `}${RESULT[l.status]}`, print(l.why)])) }] : []),
+        ...(read.stepped.length ? [{ title: "Braced wall lines on a stepped foundation (IRC R602.11.2)", headers: ["Line", "Item", "Result", "Reading"], rows: read.stepped.flatMap((l) => (l.items.length ? l.items.map((i) => [print(l.line), i.label, RESULT[i.status], print(i.why)]) : [[print(l.line), "-", RESULT[l.status], print(l.why)]])) }] : []),
+      ]),
+      // What is open is said under either part.
       { title: "Open items", headers: ["Severity", "Item"], rows: read.findings.length ? read.findings.slice(0, 30).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },
     ],
     result: { key: "footings", label: "Footings reviewed (a schedule, not a finding of compliance)" },

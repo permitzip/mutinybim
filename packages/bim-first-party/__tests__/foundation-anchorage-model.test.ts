@@ -346,10 +346,13 @@ describe("the foundation over the street gutter, IRC 2021 R403.1.7.3", () => {
     expect(inches(ok.drainage!.footings[0]!.needed)).toBeCloseTo(119.92, 1);
     const low = await look({ elevationIn: 95.2 });
     expect(low.drainage?.status).toBe("short");
-    expect(low.complete).toBe(false);
+    // Checked, and it fails: complete says only the first.
+    expect(low.complete).toBe(true);
     expect(low.findings.find((x) => x.code === "foundation-low")?.severity).toBe("error");
     expect((await look({ elevationIn: 95.2, alternate: "official's letter" })).drainage?.status).toBe("excepted");
-    expect((await look({ surface: "nowhere" })).drainage?.status).toBe("not_checked");
+    const lost = await look({ surface: "nowhere" });
+    expect(lost.drainage?.status).toBe("not_checked");
+    expect(lost.complete).toBe(false);
     expect(codes((await review(base, () => ground)).info)).toContain("no-drainage-point");
   });
 });

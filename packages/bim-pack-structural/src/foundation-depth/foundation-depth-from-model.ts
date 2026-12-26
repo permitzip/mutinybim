@@ -366,7 +366,7 @@ function build(elements: Elements, el: BimElement, units: UnitSystem): Foundatio
   return {
     id: el.id, settings: s, code, footings, plates: anchors.plates, bolts: anchors.bolts, criteria: anchors.criteria, joints: anchors.joints, unreviewed, holdDowns, stepped, insulation: s.insulation || insulated ? insulation : null, drainage, findings,
     complete: !problems.length && footings.length === s.footings.length && footings.every((f) => f.frost.status !== "not_checked" && f.minimum.status !== "not_checked") && !unreviewed.length && !anchors.open
-      && holdDowns.every((h) => h.status === "met") && stepped.every((l) => l.status === "met" || l.status === "not_applicable") && (!drainage || drainage.status === "met" || drainage.status === "excepted"),
+      && holdDowns.every((h) => h.links.length > 0 && h.links.every((l) => l.status !== "not_checked")) && stepped.every((l) => l.status !== "not_checked" && l.items.every((i) => i.status !== "not_checked")) && drainage?.status !== "not_checked",
     dependsOn: [...deps],
   };
 }

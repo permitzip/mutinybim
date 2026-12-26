@@ -80,7 +80,7 @@ export function checkHoldDown(h: HoldDownSpec, force: HoldDownForces, base: Hold
     else {
       // The post stands at the plate's end, so the short-bearing factor is left out.
       const b = plateBearing({ plateWidthIn: p.acrossIn, plateEndIn: 0, washer: undefined, fcPerpPsi: p.fcPerpPsi, cm: 1, ct: 1, source: p.plateSource ?? "stated", upliftLb: 0, downLb: down, post: { alongIn: p.alongIn, acrossIn: p.acrossIn, toPlateEndIn: 0 } })[0];
-      if (b) links.push({ key: "post_bearing", label: "Post pressing on the plate", name: p.size, status: b.status, demandLb: down, capacityLb: b.capacity, ratio: b.ratio, why: `${b.why} Dry, untreated-temperature use.` });
+      if (b) links.push({ key: "post_bearing", label: "Post pressing on the plate", name: p.size, status: b.status, demandLb: down, capacityLb: b.capacity, ratio: b.ratio, why: `${b.why} For dry use at normal temperatures.` });
     }
   } else if (down === null) open("post_bearing", "Post pressing on the plate", h.post?.size ?? "not named", "State service.compressionLb, the load when it reverses, and 0 where there is none.");
 

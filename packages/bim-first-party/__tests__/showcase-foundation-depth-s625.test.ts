@@ -2,7 +2,8 @@
  * @jest-environment node
  *
  * Showcase S-625: S-624's footings measured against sloping ground, and its
- * sill bolts. The sheet prints clean and nothing is left unchecked.
+ * sill bolts and hold-downs. The sheet prints clean, nothing is left
+ * unchecked, and one hold-down anchor fails on purpose.
  */
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { FOUNDATION_DEPTH_IDS, FOUNDATION_DEPTH_SHEET_ID_S618 } from "../src/seed/showcase-foundation-depth";
@@ -49,13 +50,31 @@ describe("Showcase S-625", () => {
   it("passes every bolt under its stated load", () => {
     expect(read.bolts.every((b) => b.checks.length > 0 && b.checks.every((c) => c.status === "met"))).toBe(true);
   });
+  it("follows two hold-downs to the footing, and fails the second at its adhesive anchor", () => {
+    const [one, two] = read.holdDowns;
+    expect(one).toMatchObject({ id: "HD1", status: "met", links: { length: 5 } });
+    expect(two!.links.filter((l) => l.status !== "met").map((l) => `${l.key} ${l.status}`)).toEqual(["anchor over"]);
+    // The stem is 7.99 in thick to 6 in of bond. cNa = 10 (0.625) sqrt(1000 / 1100) = 5.96 in, both ways along the wall and 4 in to each face.
+    // ANa = (3 + 5.96) x 8, half way to the bolt 6 in off; ANa0 = 4 x 5.96^2; Nba = 500 pi 0.625 x 6 = 5,890 lb; edge 0.7 + 0.3 (4 / 5.96) = 0.90; phi 0.65.
+    const cNa = 6.25 * Math.sqrt(1000 / 1100), byHand = 0.65 * (((3 + cNa) * 8) / (4 * cNa ** 2)) * (0.7 + (0.3 * 4) / cNa) * 500 * Math.PI * 0.625 * 6;
+    const got = two!.checks.find((c) => c.key === "tension_bond")!.capacity!;
+    expect(Math.abs(got - byHand) / byHand).toBeLessThan(0.002);
+  });
+  it("stands high enough over the gutter, and shows what insulation a deeper frost depth would take", () => {
+    expect(read.drainage?.status).toBe("met");
+    // At (18, -40) ft the ground is 3 ft down the bank from -6 in: -42 in. The south wall's far end is 43.86 ft off: -42 + 12 + 10.53 = -19.47 in.
+    expect(read.drainage!.pointMm! / 25.4).toBeCloseTo(-42, 6);
+    expect(read.drainage!.rows.find((r) => r.footingId === "s617-f-south")!.neededMm / 25.4).toBeCloseTo(-19.47, 1);
+    const other = withModelStatePacks(model, () => foundationDepthOf(model.elements, model.elements[FOUNDATION_DEPTH_IDS.insulated]!)!);
+    expect(other).toMatchObject({ complete: true, insulation: { status: "met" }, footings: [{ frost: { status: "met", requiredMm: 14 * 25.4 } }] });
+  });
   it("puts every bolt in the stem wall", () => {
     expect(read.bolts.length).toBeGreaterThan(8);
     expect(read.bolts.every((b) => b.intoId?.startsWith("s617-s-"))).toBe(true);
   });
   it("gives a guest where the bolts are and none of the site's words", () => {
     const guest = withModelStatePacks(model, () => playCopy(model)).model.elements[FOUNDATION_DEPTH_IDS.review]!;
-    expect(readDrawnBolts(guest)).toHaveLength(read.bolts.length);
+    expect(readDrawnBolts(guest)).toHaveLength(read.bolts.length + read.holdDowns.length);
     expect(guest.kind === "component" && Object.keys(guest.values ?? {})).toEqual([FOUNDATION_BOLTS_DRAWN_KEY]);
   });
   it("moves a guest's bolts when a door is cut in the wall", () => {
@@ -70,10 +89,10 @@ describe("Showcase S-625", () => {
       expect(kept && drawn(kept.model)).toEqual(fresh);
     });
   });
-  it("has no check against it but the framing at the bay and the wing wall, which meet a corner at an angle", () => {
+  it("has no check against it but the hold-down that fails on purpose, and the framing at the bay and the wing wall, which meet a corner at an angle", () => {
     const alone: ModelState = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id, e]) => id.startsWith("s617-") || id.startsWith("s618-") || e.kind === "level" || e.kind === "determination")) };
     const found = withModelStatePacks(alone, () => { const e = new LintEngine(); e.build(alone, []); return e.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule.startsWith("struct.") && f.elementIds.some((id) => id.startsWith("s61"))); });
-    expect(found.filter((f) => !(f.rule === "struct.wall_framing_review" && f.message.includes("with no corner or tee assembly"))).map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
-    expect(found).toHaveLength(3);
+    expect(found.filter((f) => !(f.rule === "struct.wall_framing_review" && f.message.includes("with no corner or tee assembly"))).map((f) => `${f.rule}: ${f.message}`)).toEqual(["struct.foundation_depth_short: Hold-down HD2: anchor doesn't pass, 1.72 of its strength."]);
+    expect(found).toHaveLength(4);
   });
 });
