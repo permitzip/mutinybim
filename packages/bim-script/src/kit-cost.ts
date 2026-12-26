@@ -34,7 +34,9 @@ import {
   type PricingIntegrityAudit,
   type QuantityDelta,
   type QuantityDeltaEvidence,
+  roomWallFinishes,
   type ReaderParty,
+  type RoomWallFinishTakeoff,
   type TakeoffTotal,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -42,6 +44,7 @@ import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@per
 import { ScriptRunError, type ScriptContext } from "./context";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf, workingSlice } from "./working";
 import type { ScriptVersionDelta } from "./slice";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
 export type {
   AssemblyPattern,
@@ -90,6 +93,17 @@ export type {
   QuantityDelta,
   QuantityDeltaEvidence,
   QuantityContributor,
+  FaceMaterialSource,
+  RoomFaceHeightSource,
+  RoomFaceMaterial,
+  RoomFaceMaterialProblem,
+  RoomFaceNotMeasured,
+  RoomFaceOpening,
+  RoomFinishTotal,
+  RoomNotRead,
+  RoomWallFace,
+  RoomWallFinishes,
+  RoomWallFinishTakeoff,
   TakeoffTotal,
 } from "@permitzip/bim-kernel";
 export type { MoneyAmount } from "@permitzip/bim-units";
@@ -132,6 +146,12 @@ export interface VersionDelta {
   /** `sha256:<hex>` of the lines without contributors, as a change order signs them. */
   readonly digest: string;
 }
+/** Which rooms `cost.roomWallFinishes` measures. */
+export interface RoomWallFinishesSpec {
+  /** Space ids. Default: every room in the model. */
+  readonly spaceIds?: readonly string[];
+}
+const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ spaceIds: true });
 
 /**
  * Unified 5D cost, bid-leveling & pricing-integrity kit for scripts and agents.
@@ -144,6 +164,16 @@ export const cost = {
   /** Apply a declared repeating pattern to one face, separately from model totals. */
   repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff {
     return onWorking(ctx, "cost.repeatingAssembly", (model) => repeatingAssemblyTakeoff(model.elements, faceId, pattern));
+  },
+  /**
+   * The finish each wall shows to a room, with its area before and after openings, in m². The side comes from where the
+   * room is, the material from the wall's own assignments, and the height from the wall, cut at a ceiling only where the
+   * model states one. Whatever can't be told is named, never assumed. Reads only. Needs the complete model.
+   */
+  roomWallFinishes(ctx: ScriptContext, spec: RoomWallFinishesSpec = {}): RoomWallFinishTakeoff {
+    assertKnownOptions(spec, ROOM_WALL_FINISHES_OPTIONS, "cost.roomWallFinishes");
+    if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomWallFinishes: spaceIds must be a list of space ids.");
+    return onCompleteWorking(ctx, "cost.roomWallFinishes", (model) => roomWallFinishes(model, spec));
   },
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
