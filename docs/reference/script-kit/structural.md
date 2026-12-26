@@ -5883,7 +5883,7 @@ export default defineScript({
 
 ## structural.steelFloor
 
-Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). Outlines need edges square or parallel to the joists: rectangles, L-shapes and turned plans. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination.
+Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). Outlines need edges square or parallel to the joists: rectangles, L-shapes and turned plans. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; placed puts loads on part of the floor (an area in psf, even or falling along a line; a line in plf; a point in lb) and cases repeats the checks under other loads, keeping the worst. separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination.
 
 ```ts
 steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string
@@ -6735,7 +6735,7 @@ export default defineScript({
 
 ## structural.steelRoof
 
-Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source. Valleys, non-convex roofs, trusses and rafter ties are reported as not framed. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.
+Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. Valleys, non-convex roofs, trusses and rafter ties are reported as not framed. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.
 
 ```ts
 steelRoof(ctx: ScriptContext, spec: SteelRoofSpec): string
@@ -6762,7 +6762,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  * 5. Uplift: the wall clips stay open until both their strengths are stated,
  *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
  *    makes that stale.
- * 6. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
  *    be saved.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
@@ -6874,7 +6876,19 @@ export default defineScript({
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
     ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
 
-    // 6. A roof with a valley.
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
     const v = at(1260);
     const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
     const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
@@ -6882,7 +6896,7 @@ export default defineScript({
     const valley = structural.steelRoofOf(ctx, ellSet);
     let saved = "";
     try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("6. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
     // It frames nothing that could be built, so it is not left in the model.
     ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
     ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
@@ -6921,7 +6935,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  * 5. Uplift: the wall clips stay open until both their strengths are stated,
  *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
  *    makes that stale.
- * 6. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
  *    be saved.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
@@ -7033,7 +7049,19 @@ export default defineScript({
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
     ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
 
-    // 6. A roof with a valley.
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
     const v = at(1260);
     const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
     const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
@@ -7041,7 +7069,7 @@ export default defineScript({
     const valley = structural.steelRoofOf(ctx, ellSet);
     let saved = "";
     try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("6. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
     // It frames nothing that could be built, so it is not left in the model.
     ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
     ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
@@ -7080,7 +7108,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  * 5. Uplift: the wall clips stay open until both their strengths are stated,
  *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
  *    makes that stale.
- * 6. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
  *    be saved.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
@@ -7192,7 +7222,19 @@ export default defineScript({
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
     ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
 
-    // 6. A roof with a valley.
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
     const v = at(1260);
     const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
     const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
@@ -7200,7 +7242,7 @@ export default defineScript({
     const valley = structural.steelRoofOf(ctx, ellSet);
     let saved = "";
     try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("6. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
     // It frames nothing that could be built, so it is not left in the model.
     ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
     ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
@@ -7239,7 +7281,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  * 5. Uplift: the wall clips stay open until both their strengths are stated,
  *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
  *    makes that stale.
- * 6. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
  *    be saved.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
@@ -7351,7 +7395,19 @@ export default defineScript({
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
     ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
 
-    // 6. A roof with a valley.
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
     const v = at(1260);
     const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
     const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
@@ -7359,7 +7415,7 @@ export default defineScript({
     const valley = structural.steelRoofOf(ctx, ellSet);
     let saved = "";
     try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("6. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
     // It frames nothing that could be built, so it is not left in the model.
     ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
     ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
@@ -7398,7 +7454,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  * 5. Uplift: the wall clips stay open until both their strengths are stated,
  *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
  *    makes that stale.
- * 6. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
  *    be saved.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
@@ -7510,7 +7568,19 @@ export default defineScript({
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
     ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
 
-    // 6. A roof with a valley.
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
     const v = at(1260);
     const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
     const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
@@ -7518,7 +7588,7 @@ export default defineScript({
     const valley = structural.steelRoofOf(ctx, ellSet);
     let saved = "";
     try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("6. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
     // It frames nothing that could be built, so it is not left in the model.
     ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
     ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
@@ -7557,7 +7627,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  * 5. Uplift: the wall clips stay open until both their strengths are stated,
  *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
  *    makes that stale.
- * 6. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
  *    be saved.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
@@ -7669,7 +7741,19 @@ export default defineScript({
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
     ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
 
-    // 6. A roof with a valley.
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
     const v = at(1260);
     const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
     const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
@@ -7677,7 +7761,7 @@ export default defineScript({
     const valley = structural.steelRoofOf(ctx, ellSet);
     let saved = "";
     try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("6. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
     // It frames nothing that could be built, so it is not left in the model.
     ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
     ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);

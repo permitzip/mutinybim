@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementsOfKind, type BimElement } from "@permitzip/bim-kernel";
+import { cfsLoadCaseSchema, cfsPlacedLoadSchema } from "./cfs-deck-loads";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { jsonParameters, partKeys, readJson, writeJson, type JsonField } from "../json-parts";
@@ -97,10 +98,21 @@ const design = z.strictObject({
   connections: z.partialRecord(z.enum(CFS_CONNECTIONS), connection).default({}),
   /** Loads on one member besides the floor's or roof's own, by member key: along it, and at places from its start. */
   members: z.record(z.string().max(80), z.strictObject({ uniformPlf: z.number().finite().nonnegative().max(1e5).default(0), points: z.array(z.strictObject({ atMm: z.number().finite().nonnegative().max(100_000), loadLb: z.number().finite().nonnegative().max(1e6) })).max(8).default([]), source: words })).default({}),
+  /** Loads on part of the floor or roof, placed on plan: equipment, a partition, a drift, a pond. */
+  placed: z.array(cfsPlacedLoadSchema).max(16).optional(),
+  /** The same framing under other loads, each checked as well: snow on one side only. */
+  cases: z.array(cfsLoadCaseSchema).max(6).optional(),
   /** Where each thing this doesn't work out is worked out instead. */
   separately: z.partialRecord(z.enum(CFS_DECK_ITEMS), words).default({}),
   acceptedFor: z.string().max(16).optional(),
   acceptedDespite: z.string().trim().min(10).max(300).optional(),
+}).superRefine((d, ctx) => {
+  const say = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+  const cases = new Set((d.cases ?? []).map((c) => c.id));
+  if (cases.size !== (d.cases ?? []).length) say("cases", "names two cases alike");
+  if (new Set((d.placed ?? []).map((l) => l.id)).size !== (d.placed ?? []).length) say("placed", "names two loads alike");
+  for (const l of d.placed ?? []) for (const c of l.cases ?? []) if (!cases.has(c)) say("placed", `load ${l.id} acts in ${c}, which is not a stated case`);
+  if (d.service) for (const c of d.cases ?? []) for (const x of [c.everywhere, ...Object.values(c.planes)]) if (x && !x.service) say("cases", `case ${c.id} needs its service loads too, as the first loads have`);
 });
 export type CfsDeckDesign = z.output<typeof design>;
 
@@ -129,7 +141,7 @@ function fieldsOf(kind: CfsDeckKind): Fields {
     : { key: `${at}_layout`, max: 2400, label: `${name} layout`, property: "Layout", schema: roofLayout, description: LAYOUT_TEXT.roof } satisfies JsonField<CfsRoofLayout>;
   return {
     layout,
-    design: { key: `${at}_design`, max: 4800, label: `${name} loads`, property: "DesignLoads", schema: design, description: "JSON: the method, material, loads on plan, bracing and connection strengths the framing is checked for, each with its source, and where the rest is worked out (separately). Anything left out is reported as not checked." },
+    design: { key: `${at}_design`, max: 8000, label: `${name} loads`, property: "DesignLoads", schema: design, description: "JSON: the method, material, loads on plan, bracing and connection strengths the framing is checked for, each with its source, and where the rest is worked out (separately). Anything left out is reported as not checked." },
     products: { key: `${at}_products`, max: 3200, label: `${name} products`, property: "Products", schema: z.array(cfsProductSchema).max(20), description: "JSON list of makers' products, typed from their own documents, as on steel wall framing. A selected product's geometry and strength are used throughout." },
     machine: { key: `${at}_roll_former`, max: 1200, label: `${name} roll former`, property: "RollFormer", schema: cfsRollFormerSchema, description: "JSON: what a stated roll forming machine makes, from its own document, as on steel wall framing." },
     saved: { key: `${at}_saved`, max: 400, label: `${name} saved as parts`, property: "SavedAsParts", schema: savedRecord, description: "JSON written when the framing is saved as parts: what it was worked out from, and how many parts." },

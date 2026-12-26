@@ -4,6 +4,7 @@ import { insidePolygon } from "../wood-floor/floor-framing-members";
 import { selectedProduct } from "./cfs-catalog";
 import { checkCfsMember, type CfsCheck } from "./cfs-member";
 import type { DeckArea } from "./cfs-deck-from-model";
+import { placeOnMembers, type CfsLoadCase, type CfsOnPlan, type CfsPlacedLoad, type LoadedLine, type LoadedRegion } from "./cfs-deck-loads";
 import { unit, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport } from "./cfs-deck-members";
 import type { CfsConnectionKind, CfsDeckDesign, CfsDeckItemKind, CfsDeckSettings } from "./cfs-deck-settings";
 import { checkCfsBeam, placeReactions, type CfsPointLoad, type CfsSpansParsed, type CfsStripLoad } from "./cfs-spans";
@@ -92,38 +93,48 @@ const ringAt = (ring: readonly Vec2[], d: Vec2, c: Vec2, t: number): number[] =>
   return (tp <= t) === (tq <= t) ? [] : [dot(p, c) + ((t - tp) / (tq - tp)) * (dot(q, c) - dot(p, c))];
 });
 
-/** The width of deck each member carries, piece by piece along it, and what lies just past its ends. */
-export function cfsDeckStrips(members: readonly CfsDeckMember[], area: DeckArea): ReadonlyMap<string, { readonly strips: readonly Strip[]; readonly ends: readonly [Strip | null, Strip | null] }> {
-  const out = new Map<string, { strips: Strip[]; ends: [Strip | null, Strip | null] }>();
+interface DeckLine extends LoadedLine { readonly b: Beam }
+interface Region extends LoadedRegion { readonly rings: readonly (readonly Vec2[])[]; readonly lines: readonly DeckLine[] }
+/** The floor, or each roof plane, with the members its deck lies on, in a frame that runs along them. */
+function regionsOf(members: readonly CfsDeckMember[], area: DeckArea): Region[] {
   const takers = beamsOf(members).filter((b) => TAKES.has(b.role));
-  for (const region of area.regions) {
+  return area.regions.flatMap((region): Region[] => {
     const own = takers.filter((b) => (b.first.facetId ?? "floor") === region.id);
     const [some] = own;
-    if (!some) continue;
+    if (!some) return [];
     const d = unit(some.a, some.b);
     const c = { x: -d.y, y: d.x };
-    const lines = own.map((b) => ({ b, at: dot(b.a, c), t0: Math.min(dot(b.a, d), dot(b.b, d)), t1: Math.max(dot(b.a, d), dot(b.b, d)) }));
+    const lines = own.map((b) => ({ b, key: b.key, at: dot(b.a, c), t0: Math.min(dot(b.a, d), dot(b.b, d)), t1: Math.max(dot(b.a, d), dot(b.b, d)) }));
     const rings = [region.outline, ...region.openings];
-    const marks = [...rings.flatMap((ring) => ring.map((p) => dot(p, d))), ...lines.flatMap((l) => [l.t0, l.t1])];
     const inside = (at: number, t: number): boolean => { const p = { x: c.x * at + d.x * t, y: c.y * at + d.y * t }; return insidePolygon(region.outline, p) && !region.openings.some((o) => insidePolygon(o, p)); };
     /** Deck to one side at a place along the member: half way to the next one, or all of it to an edge or an opening. */
-    const side = (at: number, t: number, way: 1 | -1, skip: object | null): number => {
+    const side = ({ at, key }: LoadedLine, t: number, way: 1 | -1): number => {
       if (!inside(at + way, t)) return 0;
       const edge = Math.min(...rings.flatMap((ring) => ringAt(ring, d, c, t)).map((x) => (x - at) * way).filter((x) => x > 0));
-      const next = Math.min(...lines.filter((l) => l !== skip && t > l.t0 && t < l.t1).map((l) => (l.at - at) * way).filter((x) => x > 1));
+      const next = Math.min(...lines.filter((l) => l.key !== key && t > l.t0 && t < l.t1).map((l) => (l.at - at) * way).filter((x) => x > 1));
       return Math.min(edge, next / 2 < edge && next <= edge + 1 ? next / 2 : edge);
     };
-    const width = (at: number, t: number, skip: object | null) => side(at, t, 1, skip) + side(at, t, -1, skip);
+    return [{ outline: region.outline, d, c, rings, lines, inside, side }];
+  });
+}
+
+/** The width of deck each member carries, piece by piece along it, and what lies just past its ends. */
+export function cfsDeckStrips(members: readonly CfsDeckMember[], area: DeckArea): ReadonlyMap<string, { readonly strips: readonly Strip[]; readonly ends: readonly [Strip | null, Strip | null] }> { return stripsOf(regionsOf(members, area)); }
+function stripsOf(regions: readonly Region[]): ReadonlyMap<string, { readonly strips: readonly Strip[]; readonly ends: readonly [Strip | null, Strip | null] }> {
+  const out = new Map<string, { strips: Strip[]; ends: [Strip | null, Strip | null] }>();
+  for (const { d, c, rings, lines, inside, side } of regions) {
+    const marks = [...rings.flatMap((ring) => ring.map((p) => dot(p, d))), ...lines.flatMap((l) => [l.t0, l.t1])];
+    const width = (l: DeckLine, t: number) => side(l, t, 1) + side(l, t, -1);
     for (const l of lines) {
       const cuts = [...new Set([l.t0, l.t1, ...marks.filter((t) => t > l.t0 + 1 && t < l.t1 - 1)])].sort((a, b) => a - b).filter((t, i, all) => i === 0 || t - (all[i - 1] ?? 0) > 0.5);
       const strips: Strip[] = [];
       // An edge within 1 mm of the member's own end makes no piece of its own, so the width is read further in than that.
-      const taper = (t0: number, t1: number) => Math.abs(width(l.at, t0 + 2, l) - width(l.at, t1 - 2, l)) > 5;
+      const taper = (t0: number, t1: number) => Math.abs(width(l, t0 + 2) - width(l, t1 - 2)) > 5;
       const fine = cuts.slice(1).flatMap((t1, i): [number, number][] => { const t0 = cuts[i] ?? t1; return t1 - t0 > 100 && taper(t0, t1) ? [0, 1, 2].map((n) => [t0 + ((t1 - t0) * n) / 3, t0 + ((t1 - t0) * (n + 1)) / 3]) : [[t0, t1]]; });
       fine.forEach(([t0, t1]) => {
         const e = Math.min(2, (t1 - t0) / 4);
         // A width that tapers, as beside a hip, is taken in thirds, each at its wider end.
-        const widthMm = Math.max(width(l.at, t0 + e, l), width(l.at, t1 - e, l));
+        const widthMm = Math.max(width(l, t0 + e), width(l, t1 - e));
         const last = strips[strips.length - 1];
         if (last && Math.abs(last.widthMm - widthMm) < 0.5) strips[strips.length - 1] = { ...last, to: t1 - l.t0 };
         else strips.push({ from: t0 - l.t0, to: t1 - l.t0, widthMm });
@@ -158,159 +169,189 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
     return { rows: [], items: members.length ? items : [], coverage: members.map((m) => ({ key: m.key, role: m.role, by: "item" as const, where: "no loads are stated" })), engineering: "none", orphans: [], supportLoads: [] };
   }
   const orphans = Object.keys(d.members).filter((k) => !beams.some((b) => b.key === k));
-  const strips = cfsDeckStrips(members, area);
-  const landed = new Map<string, Landing[]>();
-  const land = (key: string, x: Landing) => void landed.set(key, [...(landed.get(key) ?? []), x]);
-  const below = new Map<string, { most: number; up: number; places: number; steady: number }>();
-  const joints = new Map<CfsConnectionKind, { most: number; up: number; keys: Set<string>; at: string }>();
-  const psf: Five = [d.steadyPsf, d.patternPsf, d.service?.steadyPsf ?? 0, d.service?.patternPsf ?? 0, d.uplift?.netPsf ?? 0];
-  const strength = (designation: string) => { const p = selectedProduct(s.products, designation); return { designation, fyKsi: p?.fyKsi ?? d.fyKsi, fuKsi: p?.fuKsi ?? d.fuKsi, ...(p?.dimensions ? { dimensions: { ...p.dimensions, source: p.source } } : {}), materialSource: p ? `${p.maker}${p.productId ? ` ${p.productId}` : ""}, ${p.source}`.slice(0, 200) : d.materialSource }; };
-  const single: CfsDeckRow[] = [];
+  const regions = regionsOf(members, area);
+  const strips = stripsOf(regions);
   const checked = new Map<string, Pick<CfsDeckRow, "checks" | "status" | "why">>();
+  const strength = (designation: string) => { const p = selectedProduct(s.products, designation); return { designation, fyKsi: p?.fyKsi ?? d.fyKsi, fuKsi: p?.fuKsi ?? d.fuKsi, ...(p?.dimensions ? { dimensions: { ...p.dimensions, source: p.source } } : {}), materialSource: p ? `${p.maker}${p.productId ? ` ${p.productId}` : ""}, ${p.source}`.slice(0, 200) : d.materialSource }; };
+  const placed = (d.placed ?? []).map((load) => ({ load, ...placeOnMembers(load, regions) }));
 
-  const carrierOf = (id: string, p: Vec2): Beam | null => {
-    const near = beams.filter((b) => (b.role === "header" && (id === `H-${b.first.openingId}` || id.startsWith(`${b.first.openingId}-header`))) || (b.role === "trimmer" && b.key.startsWith(id)) || (b.role === "girder" && b.first.carrierId === id) || (CARRIES.has(b.role) && (b.key === id || b.key.replace(/-\d+$/, "") === id)) || (b.role === "post" && (b.key === id || `${b.first.carrierId}:post` === id)))
-      .map((b) => { const u = unit(b.a, b.b); const t = Math.max(0, Math.min(b.planMm, dot({ x: p.x - b.a.x, y: p.y - b.a.y }, u))); return { b, off: Math.hypot(b.a.x + u.x * t - p.x, b.a.y + u.y * t - p.y) }; })
-      .sort((x, y) => x.off - y.off);
-    return near[0]?.b ?? null;
-  };
+  /** The whole framing under one set of loads: the first ones, or a load case. */
+  const pass = (given: CfsLoadCase | null): Pass => {
+    const landed = new Map<string, Landing[]>();
+    const land = (key: string, x: Landing) => void landed.set(key, [...(landed.get(key) ?? []), x]);
+    const below = new Map<string, { most: number; up: number; places: number; steady: number }>();
+    const joints = new Map<CfsConnectionKind, { most: number; up: number; keys: Set<string>; at: string }>();
+    const everywhere: CfsOnPlan = given?.everywhere ?? d;
+    // Wind lifts it the same way in each, so it is worked out once, with the first loads.
+    const up = given ? 0 : (d.uplift?.netPsf ?? 0);
+    const psfOf = (b: Beam): Five => { const x = given?.planes[b.first.facetId ?? ""] ?? everywhere; return [x.steadyPsf, x.patternPsf, x.service?.steadyPsf ?? 0, x.service?.patternPsf ?? 0, up]; };
+    const acting = placed.filter(({ load }) => !load.cases || (given !== null && load.cases.includes(given.id)));
+    const single: Single[] = [];
 
-  const work = (b: Beam): void => {
-    const u = unit(b.a, b.b);
-    const own = strips.get(b.key);
-    const extra = d.members[b.key];
-    const base = { target: b.key, designation: b.first.designation, members: b.plies.map((m) => m.key), governs: b.key };
-    const open = (why: string, reactions: CfsDeckRow["reactions"] = []): void => void single.push({ ...base, spansFt: [], checks: [], status: "not_checked", why, reactions });
-    // Two walls that meet under a hip are one place it bears.
-    const rest = [...b.supports].sort((x, y) => x.atMm - y.atMm).reduce<CfsDeckSupport[]>((all, x) => {
-      const last = all[all.length - 1];
-      return last && x.atMm - last.atMm < IN ? [...all.slice(0, -1), { ...last, id: `${last.id} + ${x.id}` }] : [...all, x];
-    }, []);
-    const [lowest, highest] = [rest[0], rest[rest.length - 1]];
-    if (!lowest || !highest || rest.length < 2 || highest.atMm - lowest.atMm < 1) return open("It is not carried at both ends.");
-    // Along the member itself, feet, from its first stretch past a support or from the support.
-    const over = (x: CfsDeckSupport, past: number) => past > x.bearingMm / 2 + STUB;
-    const [stub0, stub1] = [over(lowest, lowest.atMm), over(highest, b.planMm - highest.atMm)];
-    const [from, to] = [stub0 ? 0 : lowest.atMm, stub1 ? b.planMm : highest.atMm];
-    const ft = (mm: number) => round(((Math.max(from, Math.min(to, mm)) - from) * b.k) / FT);
-    const at = rest.map((x) => ft(x.atMm));
-    const snap = (mm: number) => { const x = ft(mm); return at.find((y) => Math.abs(y - x) < 0.02) ?? x; };
-    const points: { atFt: number; lb: Five }[] = [];
-    // Vertical loads: what is square to the member bends it. Wind is square to the roof already.
-    const down = (v: Five, f: number): Five => [v[0] * f, v[1] * f, v[2] * f, v[3] * f, v[4]];
-    const add = (mm: number, lb: Five) => void points.push({ atFt: snap(mm), lb: down(lb, 1 / b.k) });
-    const lifted: CfsPointLoad[] = [];
-    for (const x of landed.get(b.key) ?? []) { add(x.atMm, x.lb); if (x.lift < -0.5) lifted.push({ atFt: snap(x.atMm), loadLb: x.lift / b.k }); }
-    for (const x of extra?.points ?? []) add(x.atMm, [x.loadLb, 0, x.loadLb, 0, 0]);
-    const lines: { from: number; to: number; plf: Five }[] = [];
-    const share = (widthMm: number): Five => { const g = by(psf, widthMm / FT); return [g[0] / b.k ** 2, g[1] / b.k ** 2, g[2] / b.k ** 2, g[3] / b.k ** 2, g[4]]; };
-    const area_ = (x: Strip, mm: number) => add(mm, down(by(psf, (x.widthMm * (x.to - x.from)) / FT ** 2), 1));
-    for (const x of own?.strips ?? []) {
-      const [f0, f1] = [ft(x.from), ft(x.to)];
-      if (f1 - f0 > 0.005) lines.push({ from: f0, to: f1, plf: share(x.widthMm) });
-      // Deck over the bearing itself goes straight down.
-      if (x.from < from) area_({ ...x, to: Math.min(from, x.to) }, from);
-      if (x.to > to) area_({ ...x, from: Math.max(to, x.from) }, to);
-    }
-    if (own?.ends[0]) area_(own.ends[0], from);
-    if (own?.ends[1]) area_(own.ends[1], to);
-    const uniform = extra?.uniformPlf ?? 0;
-    if (uniform) lines.push({ from: 0, to: ft(to), plf: [uniform / b.k ** 2, 0, uniform / b.k ** 2, 0, 0] });
-
-    // The reactions, case by case: what goes on to the members and walls below.
-    const breaks = [...(stub0 ? [0] : []), ...at, ...(stub1 ? [ft(to)] : [])].map((x) => x * 12);
-    const spots = at.map((x) => x * 12);
-    if (breaks.length > 7) return open("It runs over more than six spans. Cut it, or check it apart.");
-    const case_ = (n: 0 | 1 | 2 | 3 | 4) => ({ steadyPlf: 0, patternPlf: 0, points: points.map((p) => ({ atFt: p.atFt, loadLb: p.lb[n] })).filter((p) => p.loadLb !== 0), strips: lines.map((x) => ({ fromFt: x.from, toFt: x.to, steadyPlf: x.plf[n], patternPlf: 0 })) });
-    const reach = (n: 0 | 2 | 4) => placeReactions(breaks, spots, case_(n), 1).map((x) => x.most);
-    const live = (n: 1 | 3) => { const c = case_(n); return placeReactions(breaks, spots, { ...c, points: [], patternPoints: c.points, strips: c.strips.map((x) => ({ ...x, steadyPlf: 0, patternPlf: x.steadyPlf })) }, 1); };
-    const [r0, r1, r2, r3, r4] = [reach(0), live(1), reach(2), live(3), reach(4)];
-    const rLift = lifted.length ? placeReactions(breaks, spots, { steadyPlf: 0, patternPlf: 0, points: lifted }, 1).map((x) => x.most) : [];
-    // Square to the member, over its cosine, is the load that goes down.
-    const reactions = rest.map((x, i) => {
-      const lb: Five = [(r0[i] ?? 0) * 1000 * b.k, (r1[i]?.most ?? 0) * 1000 * b.k, (r2[i] ?? 0) * 1000 * b.k, (r3[i]?.most ?? 0) * 1000 * b.k, (r4[i] ?? 0) * 1000];
-      const lift = ((r1[i]?.least ?? 0) + Math.min(0, rLift[i] ?? 0)) * 1000 * b.k;
-      const least = lb[0] + lift;
-      const pull = Math.max(0, lb[4], -least);
-      const p = { x: b.a.x + u.x * x.atMm, y: b.a.y + u.y * x.atMm };
-      const carrier = carrierOf(x.id, p);
-      if (carrier && carrier.role !== "post") land(carrier.key, { atMm: dot({ x: p.x - carrier.a.x, y: p.y - carrier.a.y }, unit(carrier.a, carrier.b)), lb, lift });
-      else if (carrier) land(carrier.key, { atMm: 0, lb, lift });
-      else { const w = below.get(x.id); below.set(x.id, { most: Math.max(w?.most ?? 0, lb[0] + lb[1]), up: Math.max(w?.up ?? 0, pull), places: (w?.places ?? 0) + 1, steady: (w?.steady ?? 0) + lb[0] }); }
-      const kind = connectionOf(b, x, carrier);
-      if (kind && (x.end !== "seat" || pull > 0.5)) {
-        const j = joints.get(kind) ?? { most: 0, up: 0, keys: new Set<string>(), at: b.key };
-        const most = x.end === "seat" ? 0 : lb[0] + lb[1];
-        joints.set(kind, { most: Math.max(j.most, most), up: Math.max(j.up, pull), keys: j.keys.add(b.key), at: most > j.most ? b.key : j.at });
-      }
-      return { id: x.id, mostLb: lb[0] + lb[1], leastLb: least, upliftLb: pull };
-    });
-
-    const loaded = reactions.some((r) => r.mostLb > 0.5 || r.upliftLb > 0.5);
-    if (codeReason) return open(codeReason, reactions);
-    if (!loaded) return open("No member and no load lands on it. State what it carries, or that it carries nothing, in the design's own loads.", reactions);
-    if (rest.some((x) => x.end === "unstated")) return open("The length it bears on is not known.", reactions);
-    const spansFt = at.slice(1).map((x, i) => round(x - (at[i] ?? 0)));
-    const bracing = CARRIES.has(b.role) ? d.carrierBracing : d.bracing;
-    const whole = Math.max(...breaks.slice(1).map((x, i) => x - (breaks[i] ?? 0)));
-    const [top, bottom] = [bracing?.topIn ?? whole, bracing?.bottomIn ?? whole];
-    const input: CfsSpansParsed = {
-      ...strength(b.first.designation), count: b.plies.length === 2 ? 2 : 1, method: d.method, spansFt, ...(stub0 ? { leftOverhangFt: at[0] } : {}), ...(stub1 ? { rightOverhangFt: round(ft(to) - (at[at.length - 1] ?? 0)) } : {}),
-      bearingIn: rest.map((x) => Math.max(x.bearingMm, 1) / IN), steadyPlf: 0, patternPlf: 0, points: [], combination: d.combination, loadSource: d.loadSource,
-      ...(d.service ? { service: { steadyPlf: 0, patternPlf: 0, points: case_(2).points, spanOver: d.service.spanOver, source: d.service.source } } : {}),
-      braces: { topIn: top, bottomIn: bottom, source: bracing?.source ?? "none counted: the whole member" }, freeEndHeld: bracing?.freeEndHeld ?? false,
+    const carrierOf = (id: string, p: Vec2): Beam | null => {
+      const near = beams.filter((b) => (b.role === "header" && (id === `H-${b.first.openingId}` || id.startsWith(`${b.first.openingId}-header`))) || (b.role === "trimmer" && b.key.startsWith(id)) || (b.role === "girder" && b.first.carrierId === id) || (CARRIES.has(b.role) && (b.key === id || b.key.replace(/-\d+$/, "") === id)) || (b.role === "post" && (b.key === id || `${b.first.carrierId}:post` === id)))
+        .map((b) => { const u = unit(b.a, b.b); const t = Math.max(0, Math.min(b.planMm, dot({ x: p.x - b.a.x, y: p.y - b.a.y }, u))); return { b, off: Math.hypot(b.a.x + u.x * t - p.x, b.a.y + u.y * t - p.y) }; })
+        .sort((x, y) => x.off - y.off);
+      return near[0]?.b ?? null;
     };
-    const strip = (n: 0 | 2): CfsStripLoad[] => lines.map((x) => ({ fromFt: x.from, toFt: x.to, steadyPlf: x.plf[n], patternPlf: x.plf[n === 0 ? 1 : 3] }));
-    const hung = rest.map((x) => x.end === "hung");
-    const lowLb = Math.max(...reactions.slice(0, -1).map((r) => r.mostLb), 0);
-    const live0: CfsPointLoad[] = case_(1).points;
-    const ask = { input: { ...input, points: case_(0).points }, framed: { hung, upliftElsewhere: true, patternPoints: live0, servicePatternPoints: case_(3).points, strips: strip(0), serviceStrips: strip(2) }, up: d.uplift ? case_(4) : null, lifted, lowLb, k: b.k };
-    const memoKey = JSON.stringify(ask, (_k, v: unknown) => (typeof v === "number" ? Math.round(v * 100) / 100 : v));
-    const known = checked.get(memoKey);
-    if (known) return void single.push({ ...base, spansFt, reactions, ...known });
-    const r = checkCfsBeam(ask.input, ask.framed);
-    if ("refused" in r) return open(r.refused, reactions);
-    const checks: CfsCheck[] = [...r.checks];
-    if (b.k > 1 + 1e-6 && lowLb > 0) checks.push(...alongSlope(input, Math.max(...spansFt), top, bottom, whole, lowLb * (Math.sqrt(b.k ** 2 - 1) / b.k), Math.max(r.momentsLbFt.sagging, r.momentsLbFt.hogging)));
-    if (ask.up && d.uplift && d.uplift.netPsf > 0) {
-      const { service: _service, ...bare } = input;
-      const lift = checkCfsBeam({ ...bare, points: ask.up.points.map((p) => ({ ...p, loadLb: -p.loadLb })), combination: d.uplift.combination, loadSource: d.uplift.source }, { hung: rest.map(() => true), upliftElsewhere: true, strips: ask.up.strips.map((x) => ({ ...x, steadyPlf: -x.steadyPlf })) });
-      if ("refused" in lift) checks.push({ key: "uplift", label: "Net uplift", status: "unsupported", demand: null, capacity: null, unit: "1", ratio: null, clause: "-", how: lift.refused });
-      else checks.push(...lift.checks.filter((c) => c.key !== "deflection").map((c) => ({ ...c, key: `uplift_${c.key}`, label: `${c.label}, net uplift` })));
-    }
-    if (lifted.length && rest.length > 2) checks.push({ key: "lifts", label: "Lift from the members on it", status: "not_checked", demand: null, capacity: null, unit: "lbf", ratio: null, clause: "-", how: "With only some spans loaded, a member that lands on it lifts it, and this runs over more than two supports. Cut that member at its inner support, or check this one apart." });
-    else if (lifted.length) {
-      // On two supports the worst is every lift at once or none: the member is checked both ways.
-      const lift = checkCfsBeam({ ...ask.input, points: [...ask.input.points, ...lifted] }, ask.framed);
-      if (!("refused" in lift)) for (const c of lift.checks) {
-        const was = checks.findIndex((x) => x.key === c.key);
-        if (was < 0 || (c.ratio ?? 0) > (checks[was]?.ratio ?? 0)) checks.splice(was < 0 ? checks.length : was, was < 0 ? 0 : 1, { ...c, label: `${c.label}, with members on it lifting` });
-      }
-    }
-    const result = { checks, ...verdict(checks) };
-    checked.set(memoKey, result);
-    single.push({ ...base, spansFt, reactions, ...result });
-  };
-  for (const roles of ORDER) for (const b of beams) if (roles.includes(b.role)) work(b);
 
-  for (const b of beams.filter((x) => x.role === "post")) {
-    const total = (landed.get(b.key) ?? []).reduce((sum, x) => plus(sum, x.lb), FIVE);
-    const lb = total[0] + total[1];
-    const base = { target: b.key, designation: b.first.designation, members: b.plies.map((m) => m.key), governs: b.key, spansFt: [round(b.first.lengthMm / FT)], reactions: [{ id: "foot", mostLb: lb, leastLb: total[0], upliftLb: total[4] }] };
-    below.set(b.key, { most: lb, up: total[4], places: 1, steady: total[0] });
-    joints.set("post_ends", { most: Math.max(joints.get("post_ends")?.most ?? 0, lb), up: Math.max(joints.get("post_ends")?.up ?? 0, total[4]), keys: (joints.get("post_ends")?.keys ?? new Set<string>()).add(b.key), at: b.key });
-    if (codeReason || lb <= 0) { single.push({ ...base, checks: [], status: "not_checked", why: codeReason ?? "No load lands on it." }); continue; }
-    const long = b.first.lengthMm / IN;
-    const stated = d.connections.post_ends;
-    // A pair is worth its two halves, each braced by nothing: S240-15 B1.3.2.
-    const r = checkCfsMember({ ...strength(b.first.designation), count: b.plies.length === 2 ? 2 : 1, method: d.method, lengthFt: long / 12, lyIn: long, ltIn: long, bracingSource: "none counted: the whole height", flangeBraced: false, axialLb: lb, uniformPlf: 0, momentLbFt: 0, combination: d.combination, loadSource: "taken down from the members on it", end: { kind: "connector", source: stated?.source ?? "stated apart" } });
-    if ("refused" in r) { single.push({ ...base, checks: [], status: "not_checked", why: r.refused }); continue; }
-    // Its ends are a connection of their own, below.
-    const checks = r.checks.filter((c) => c.key !== "end" && c.key !== "end_axial" && c.key !== "top");
-    single.push({ ...base, checks, ...verdict(checks) });
-  }
+    const work = (b: Beam): void => {
+      const u = unit(b.a, b.b);
+      const own = strips.get(b.key);
+      const psf = psfOf(b);
+      const extra = d.members[b.key];
+      const base = { target: b.key, designation: b.first.designation, members: b.plies.map((m) => m.key), governs: b.key };
+      const open = (why: string, reactions: CfsDeckRow["reactions"] = [], idle = false): void => void single.push({ ...base, spansFt: [], checks: [], status: "not_checked", why, reactions, idle });
+      // Two walls that meet under a hip are one place it bears.
+      const rest = [...b.supports].sort((x, y) => x.atMm - y.atMm).reduce<CfsDeckSupport[]>((all, x) => {
+        const last = all[all.length - 1];
+        return last && x.atMm - last.atMm < IN ? [...all.slice(0, -1), { ...last, id: `${last.id} + ${x.id}` }] : [...all, x];
+      }, []);
+      const [lowest, highest] = [rest[0], rest[rest.length - 1]];
+      if (!lowest || !highest || rest.length < 2 || highest.atMm - lowest.atMm < 1) return open("It is not carried at both ends.");
+      // Along the member itself, feet, from its first stretch past a support or from the support.
+      const over = (x: CfsDeckSupport, past: number) => past > x.bearingMm / 2 + STUB;
+      const [stub0, stub1] = [over(lowest, lowest.atMm), over(highest, b.planMm - highest.atMm)];
+      const [from, to] = [stub0 ? 0 : lowest.atMm, stub1 ? b.planMm : highest.atMm];
+      const ft = (mm: number) => round(((Math.max(from, Math.min(to, mm)) - from) * b.k) / FT);
+      const at = rest.map((x) => ft(x.atMm));
+      const snap = (mm: number) => { const x = ft(mm); return at.find((y) => Math.abs(y - x) < 0.02) ?? x; };
+      const points: { atFt: number; lb: Five }[] = [];
+      // Vertical loads: what is square to the member bends it. Wind is square to the roof already.
+      const down = (v: Five, f: number): Five => [v[0] * f, v[1] * f, v[2] * f, v[3] * f, v[4]];
+      const add = (mm: number, lb: Five) => void points.push({ atFt: snap(mm), lb: down(lb, 1 / b.k) });
+      const lifted: CfsPointLoad[] = [];
+      for (const x of landed.get(b.key) ?? []) { add(x.atMm, x.lb); if (x.lift < -0.5) lifted.push({ atFt: snap(x.atMm), loadLb: x.lift / b.k }); }
+      for (const x of extra?.points ?? []) add(x.atMm, [x.loadLb, 0, x.loadLb, 0, 0]);
+      const lines: { from: number; to: number; plf: Five }[] = [];
+      const share = (widthMm: number): Five => { const g = by(psf, widthMm / FT); return [g[0] / b.k ** 2, g[1] / b.k ** 2, g[2] / b.k ** 2, g[3] / b.k ** 2, g[4]]; };
+      const area_ = (x: Strip, mm: number) => add(mm, down(by(psf, (x.widthMm * (x.to - x.from)) / FT ** 2), 1));
+      for (const x of own?.strips ?? []) {
+        const [f0, f1] = [ft(x.from), ft(x.to)];
+        if (f1 - f0 > 0.005) lines.push({ from: f0, to: f1, plf: share(x.widthMm) });
+        // Deck over the bearing itself goes straight down.
+        if (x.from < from) area_({ ...x, to: Math.min(from, x.to) }, from);
+        if (x.to > to) area_({ ...x, from: Math.max(to, x.from) }, to);
+      }
+      if (own?.ends[0]) area_(own.ends[0], from);
+      if (own?.ends[1]) area_(own.ends[1], to);
+      for (const { on } of acting) {
+        const mine = on.get(b.key);
+        // Measured from the member's low end across the deck's own frame, which may be either end of it.
+        const flip = regionDir(regions, b) < 0;
+        const from0 = (mm: number) => (flip ? b.planMm - mm : mm);
+        for (const x of mine?.points ?? []) add(from0(x.atMm), [...x.lb, 0]);
+        for (const x of mine?.strips ?? []) {
+          const [m0, m1] = [Math.min(from0(x.from), from0(x.to)), Math.max(from0(x.from), from0(x.to))];
+          const [f0, f1] = [ft(m0), ft(m1)];
+          if (f1 - f0 > 0.005) lines.push({ from: f0, to: f1, plf: by([...x.plf, 0], 1 / b.k ** 2) });
+          // On the bearing itself, straight down.
+          if (m0 < from) add(from, by([...x.plf, 0], (Math.min(from, m1) - m0) / FT));
+          if (m1 > to) add(to, by([...x.plf, 0], (m1 - Math.max(to, m0)) / FT));
+        }
+      }
+      const uniform = extra?.uniformPlf ?? 0;
+      if (uniform) lines.push({ from: 0, to: ft(to), plf: [uniform / b.k ** 2, 0, uniform / b.k ** 2, 0, 0] });
+
+      // The reactions, case by case: what goes on to the members and walls below.
+      const breaks = [...(stub0 ? [0] : []), ...at, ...(stub1 ? [ft(to)] : [])].map((x) => x * 12);
+      const spots = at.map((x) => x * 12);
+      if (breaks.length > 7) return open("It runs over more than six spans. Cut it, or check it apart.");
+      const case_ = (n: 0 | 1 | 2 | 3 | 4) => ({ steadyPlf: 0, patternPlf: 0, points: points.map((p) => ({ atFt: p.atFt, loadLb: p.lb[n] })).filter((p) => p.loadLb !== 0), strips: lines.map((x) => ({ fromFt: x.from, toFt: x.to, steadyPlf: x.plf[n], patternPlf: 0 })) });
+      const reach = (n: 0 | 2 | 4) => placeReactions(breaks, spots, case_(n), 1).map((x) => x.most);
+      const live = (n: 1 | 3) => { const c = case_(n); return placeReactions(breaks, spots, { ...c, points: [], patternPoints: c.points, strips: c.strips.map((x) => ({ ...x, steadyPlf: 0, patternPlf: x.steadyPlf })) }, 1); };
+      const [r0, r1, r2, r3, r4] = [reach(0), live(1), reach(2), live(3), reach(4)];
+      const rLift = lifted.length ? placeReactions(breaks, spots, { steadyPlf: 0, patternPlf: 0, points: lifted }, 1).map((x) => x.most) : [];
+      // Square to the member, over its cosine, is the load that goes down.
+      const reactions = rest.map((x, i) => {
+        const lb: Five = [(r0[i] ?? 0) * 1000 * b.k, (r1[i]?.most ?? 0) * 1000 * b.k, (r2[i] ?? 0) * 1000 * b.k, (r3[i]?.most ?? 0) * 1000 * b.k, (r4[i] ?? 0) * 1000];
+        const lift = ((r1[i]?.least ?? 0) + Math.min(0, rLift[i] ?? 0)) * 1000 * b.k;
+        const least = lb[0] + lift;
+        const pull = Math.max(0, lb[4], -least);
+        const p = { x: b.a.x + u.x * x.atMm, y: b.a.y + u.y * x.atMm };
+        const carrier = carrierOf(x.id, p);
+        if (carrier && carrier.role !== "post") land(carrier.key, { atMm: dot({ x: p.x - carrier.a.x, y: p.y - carrier.a.y }, unit(carrier.a, carrier.b)), lb, lift });
+        else if (carrier) land(carrier.key, { atMm: 0, lb, lift });
+        else { const w = below.get(x.id); below.set(x.id, { most: Math.max(w?.most ?? 0, lb[0] + lb[1]), up: Math.max(w?.up ?? 0, pull), places: (w?.places ?? 0) + 1, steady: (w?.steady ?? 0) + lb[0] }); }
+        const kind = connectionOf(b, x, carrier);
+        if (kind && (x.end !== "seat" || pull > 0.5)) {
+          const j = joints.get(kind) ?? { most: 0, up: 0, keys: new Set<string>(), at: b.key };
+          const most = x.end === "seat" ? 0 : lb[0] + lb[1];
+          joints.set(kind, { most: Math.max(j.most, most), up: Math.max(j.up, pull), keys: j.keys.add(b.key), at: most > j.most ? b.key : j.at });
+        }
+        return { id: x.id, mostLb: lb[0] + lb[1], leastLb: least, upliftLb: pull };
+      });
+
+      const loaded = reactions.some((r) => r.mostLb > 0.5 || r.upliftLb > 0.5);
+      if (codeReason) return open(codeReason, reactions);
+      if (!loaded) return open("No member and no load lands on it. State what it carries, or that it carries nothing, in the design's own loads.", reactions, true);
+      if (rest.some((x) => x.end === "unstated")) return open("The length it bears on is not known.", reactions);
+      const spansFt = at.slice(1).map((x, i) => round(x - (at[i] ?? 0)));
+      const bracing = CARRIES.has(b.role) ? d.carrierBracing : d.bracing;
+      const whole = Math.max(...breaks.slice(1).map((x, i) => x - (breaks[i] ?? 0)));
+      const [top, bottom] = [bracing?.topIn ?? whole, bracing?.bottomIn ?? whole];
+      const input: CfsSpansParsed = {
+        ...strength(b.first.designation), count: b.plies.length === 2 ? 2 : 1, method: d.method, spansFt, ...(stub0 ? { leftOverhangFt: at[0] } : {}), ...(stub1 ? { rightOverhangFt: round(ft(to) - (at[at.length - 1] ?? 0)) } : {}),
+        bearingIn: rest.map((x) => Math.max(x.bearingMm, 1) / IN), steadyPlf: 0, patternPlf: 0, points: [], combination: d.combination, loadSource: d.loadSource,
+        ...(d.service ? { service: { steadyPlf: 0, patternPlf: 0, points: case_(2).points, spanOver: d.service.spanOver, source: d.service.source } } : {}),
+        braces: { topIn: top, bottomIn: bottom, source: bracing?.source ?? "none counted: the whole member" }, freeEndHeld: bracing?.freeEndHeld ?? false,
+      };
+      const strip = (n: 0 | 2): CfsStripLoad[] => lines.map((x) => ({ fromFt: x.from, toFt: x.to, steadyPlf: x.plf[n], patternPlf: x.plf[n === 0 ? 1 : 3] }));
+      const hung = rest.map((x) => x.end === "hung");
+      const lowLb = Math.max(...reactions.slice(0, -1).map((r) => r.mostLb), 0);
+      const live0: CfsPointLoad[] = case_(1).points;
+      const ask = { input: { ...input, points: case_(0).points }, framed: { hung, upliftElsewhere: true, patternPoints: live0, servicePatternPoints: case_(3).points, strips: strip(0), serviceStrips: strip(2) }, up: d.uplift && !given ? case_(4) : null, lifted, lowLb, k: b.k };
+      const memoKey = JSON.stringify(ask, (_k, v: unknown) => (typeof v === "number" ? Math.round(v * 100) / 100 : v));
+      const known = checked.get(memoKey);
+      if (known) return void single.push({ ...base, spansFt, reactions, ...known });
+      const r = checkCfsBeam(ask.input, ask.framed);
+      if ("refused" in r) return open(r.refused, reactions);
+      const checks: CfsCheck[] = [...r.checks];
+      if (b.k > 1 + 1e-6 && lowLb > 0) checks.push(...alongSlope(input, Math.max(...spansFt), top, bottom, whole, lowLb * (Math.sqrt(b.k ** 2 - 1) / b.k), Math.max(r.momentsLbFt.sagging, r.momentsLbFt.hogging)));
+      if (ask.up && d.uplift && d.uplift.netPsf > 0) {
+        const { service: _service, ...bare } = input;
+        const lift = checkCfsBeam({ ...bare, points: ask.up.points.map((p) => ({ ...p, loadLb: -p.loadLb })), combination: d.uplift.combination, loadSource: d.uplift.source }, { hung: rest.map(() => true), upliftElsewhere: true, strips: ask.up.strips.map((x) => ({ ...x, steadyPlf: -x.steadyPlf })) });
+        if ("refused" in lift) checks.push({ key: "uplift", label: "Net uplift", status: "unsupported", demand: null, capacity: null, unit: "1", ratio: null, clause: "-", how: lift.refused });
+        else checks.push(...lift.checks.filter((c) => c.key !== "deflection").map((c) => ({ ...c, key: `uplift_${c.key}`, label: `${c.label}, net uplift` })));
+      }
+      if (lifted.length && rest.length > 2) checks.push({ key: "lifts", label: "Lift from the members on it", status: "not_checked", demand: null, capacity: null, unit: "lbf", ratio: null, clause: "-", how: "With only some spans loaded, a member that lands on it lifts it, and this runs over more than two supports. Cut that member at its inner support, or check this one apart." });
+      else if (lifted.length) {
+        // On two supports the worst is every lift at once or none: the member is checked both ways.
+        const lift = checkCfsBeam({ ...ask.input, points: [...ask.input.points, ...lifted] }, ask.framed);
+        if (!("refused" in lift)) for (const c of lift.checks) {
+          const was = checks.findIndex((x) => x.key === c.key);
+          if (was < 0 || (c.ratio ?? 0) > (checks[was]?.ratio ?? 0)) checks.splice(was < 0 ? checks.length : was, was < 0 ? 0 : 1, { ...c, label: `${c.label}, with members on it lifting` });
+        }
+      }
+      const result = { checks, ...verdict(checks) };
+      checked.set(memoKey, result);
+      single.push({ ...base, spansFt, reactions, ...result });
+    };
+    for (const roles of ORDER) for (const b of beams) if (roles.includes(b.role)) work(b);
+
+    for (const b of beams.filter((x) => x.role === "post")) {
+      const total = (landed.get(b.key) ?? []).reduce((sum, x) => plus(sum, x.lb), FIVE);
+      const lb = total[0] + total[1];
+      const base = { target: b.key, designation: b.first.designation, members: b.plies.map((m) => m.key), governs: b.key, spansFt: [round(b.first.lengthMm / FT)], reactions: [{ id: "foot", mostLb: lb, leastLb: total[0], upliftLb: total[4] }] };
+      below.set(b.key, { most: lb, up: total[4], places: 1, steady: total[0] });
+      joints.set("post_ends", { most: Math.max(joints.get("post_ends")?.most ?? 0, lb), up: Math.max(joints.get("post_ends")?.up ?? 0, total[4]), keys: (joints.get("post_ends")?.keys ?? new Set<string>()).add(b.key), at: b.key });
+      if (codeReason || lb <= 0) { single.push({ ...base, checks: [], status: "not_checked", why: codeReason ?? "No load lands on it.", idle: !codeReason }); continue; }
+      const long = b.first.lengthMm / IN;
+      const stated = d.connections.post_ends;
+      // A pair is worth its two halves, each braced by nothing: S240-15 B1.3.2.
+      const r = checkCfsMember({ ...strength(b.first.designation), count: b.plies.length === 2 ? 2 : 1, method: d.method, lengthFt: long / 12, lyIn: long, ltIn: long, bracingSource: "none counted: the whole height", flangeBraced: false, axialLb: lb, uniformPlf: 0, momentLbFt: 0, combination: d.combination, loadSource: "taken down from the members on it", end: { kind: "connector", source: stated?.source ?? "stated apart" } });
+      if ("refused" in r) { single.push({ ...base, checks: [], status: "not_checked", why: r.refused }); continue; }
+      // Its ends are a connection of their own, below.
+      const checks = r.checks.filter((c) => c.key !== "end" && c.key !== "end_axial" && c.key !== "top");
+      single.push({ ...base, checks, ...verdict(checks) });
+    }
+
+    return { given, single, below, joints };
+  };
+  const { single, below, joints } = together([pass(null), ...(d.cases ?? []).map(pass)]);
 
   const rows = grouped(single, beams);
+  rows.push(...loadRows(d, placed, area));
   for (const [kind, j] of joints) rows.push(connectionRow(kind, j, d, codeReason));
   const inRow = new Map(rows.filter((r) => !r.target.startsWith("Connection: ")).flatMap((r) => r.members.map((k): [string, string] => [k, r.target])));
   const coverage = members.map((m): CfsDeckCoverage => {
@@ -322,6 +363,56 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
   const supportLoads = [...below].map(([id, w]) => ({ id, mostLb: w.most, upliftLb: w.up, places: w.places, steadyLb: w.steady })).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   const engineering = rows.some((r) => r.status === "over") ? "over" : !rows.length || rows.some((r) => r.status !== "ok") || items.some((i) => i.status === "open") ? "open" : "complete";
   return { rows, items, coverage, engineering, orphans, supportLoads };
+}
+
+type Single = CfsDeckRow & { readonly idle?: boolean };
+interface Below { readonly most: number; readonly up: number; readonly places: number; readonly steady: number }
+interface Joint { readonly most: number; readonly up: number; readonly keys: Set<string>; readonly at: string }
+interface Pass { readonly given: CfsLoadCase | null; readonly single: readonly Single[]; readonly below: ReadonlyMap<string, Below>; readonly joints: ReadonlyMap<CfsConnectionKind, Joint> }
+
+const regionDir = (regions: readonly Region[], b: Beam): number => { const r = regions.find((x) => x.lines.some((l) => l.key === b.key)); return r ? dot({ x: b.b.x - b.a.x, y: b.b.y - b.a.y }, r.d) : 1; };
+const RANK = { over: 3, not_checked: 2, unsupported: 2, ok: 1 } as const;
+
+/** Every load case at once: each check, reaction and connection from the case that is worst for it. */
+function together(passes: readonly Pass[]): Pass {
+  const [first, ...rest] = passes;
+  if (!first || !rest.length) return first ?? { given: null, single: [], below: new Map(), joints: new Map() };
+  const rows = new Map<string, Single>();
+  const below = new Map<string, Below>();
+  const joints = new Map<CfsConnectionKind, Joint>();
+  for (const p of passes) {
+    for (const own of p.single) {
+      const named: Single = p.given ? { ...own, checks: own.checks.map((c) => ({ ...c, label: `${c.label} (${p.given?.label ?? ""})` })) } : own;
+      const had = rows.get(own.target);
+      // A member a case puts nothing on is judged by the others.
+      if (!had || (had.idle && !own.idle)) { rows.set(own.target, named); continue; }
+      if (own.idle) continue;
+      const checks = [...had.checks];
+      for (const c of named.checks) {
+        const i = checks.findIndex((x) => x.key === c.key);
+        const was = checks[i];
+        if (!was) checks.push(c);
+        else if (RANK[c.status] > RANK[was.status] || (RANK[c.status] === RANK[was.status] && (c.ratio ?? 0) > (was.ratio ?? 0))) checks[i] = c;
+      }
+      const reactions = had.reactions.map((x, i) => { const y = own.reactions[i]; return y ? { ...x, mostLb: Math.max(x.mostLb, y.mostLb), leastLb: Math.min(x.leastLb, y.leastLb), upliftLb: Math.max(x.upliftLb, y.upliftLb) } : x; });
+      // One that a case leaves unchecked altogether is unchecked.
+      const bare = [had, named].find((x) => x.status === "not_checked" && !x.checks.length);
+      rows.set(own.target, { ...had, checks: bare ? [] : checks, reactions, ...(bare ? { status: bare.status, why: bare.why } : verdict(checks)) });
+    }
+    for (const [id, x] of p.below) { const y = below.get(id); below.set(id, { most: Math.max(x.most, y?.most ?? 0), up: Math.max(x.up, y?.up ?? 0), places: Math.max(x.places, y?.places ?? 0), steady: Math.max(x.steady, y?.steady ?? 0) }); }
+    for (const [kind, x] of p.joints) { const y = joints.get(kind); joints.set(kind, { most: Math.max(x.most, y?.most ?? 0), up: Math.max(x.up, y?.up ?? 0), keys: new Set([...(y?.keys ?? []), ...x.keys]), at: !y || x.most > y.most ? x.at : y.at }); }
+  }
+  return { given: null, single: [...rows.values()], below, joints };
+}
+
+/** Loads and cases that don't fit this framing: a load off the deck, a roof plane it doesn't have. */
+function loadRows(d: CfsDeckDesign, placed: readonly { readonly load: CfsPlacedLoad; readonly placedLb: number; readonly missedLb: number }[], area: DeckArea): CfsDeckRow[] {
+  const row = (target: string, why: string): CfsDeckRow => ({ target, designation: "-", members: [], governs: target, spansFt: [], checks: [], status: "not_checked", why, reactions: [] });
+  const planes = new Set(area.regions.map((r) => r.id));
+  return [
+    ...placed.filter((p) => p.missedLb > Math.max(1, 0.02 * (p.placedLb + p.missedLb))).map((p) => row(`Load ${p.load.id}`, `${Math.round(p.missedLb)} lb of its ${Math.round(p.placedLb + p.missedLb)} lb lies off the deck, over an opening or past every member, and is on nothing. Move it, or say where that part goes.`)),
+    ...(d.cases ?? []).flatMap((c) => Object.keys(c.planes).filter((k) => !planes.has(k)).map((k) => row(`Load case ${c.id}`, `It names roof plane ${k}, and this has ${[...planes].join(", ")}.`))),
+  ];
 }
 
 function verdict(checks: readonly CfsCheck[]): Pick<CfsDeckRow, "status" | "why"> {
@@ -408,7 +499,7 @@ function itemsOf(s: CfsDeckSettings, d: CfsDeckDesign | null, members: readonly 
     ["diaphragm", floor ? "The deck, and the floor as a diaphragm" : "The deck, and the roof as a diaphragm", "the deck's span, its screws, chords and collectors are not worked out", []],
     ["built_up", "Twist of members loaded off their shear center, and ties between pairs", "a pair counts only while its two halves share the load, and twist is not worked out", []],
     ...(floor ? [["vibration", "Floor vibration", "not worked out", []] as [CfsDeckItemKind, string, string, string[]]] : [["uplift", "Net uplift", "state the net uplift (uplift), or where it is worked out", []] as [CfsDeckItemKind, string, string, string[]]]),
-    ["other_loads", floor ? "Walls, equipment and other loads on the floor" : "Drift, unbalanced snow, ponding and equipment", "only the loads stated here are taken", []],
+    ["other_loads", floor ? "Walls, equipment and other loads on the floor" : "Drift, unbalanced snow, ponding and equipment", `${d?.placed?.length || d?.cases?.length ? `${d.placed?.length ?? 0} placed loads and ${d.cases?.length ?? 0} load cases are taken. Say in separately.other_loads that nothing else acts, or where it is worked out` : "only the loads stated here are taken: place others on plan (placed, cases)"}`, []],
   ];
   return list.map(([item, label, open, own]): CfsDeckItem => {
     if (item === "uplift" && d?.uplift) return { item, label, status: "worked_out", why: `${d.uplift.netPsf} psf square to the roof, ${d.uplift.source}, to each wall`, members: own };

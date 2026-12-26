@@ -69,6 +69,11 @@ const ROOF: Design = {
   },
   separately: elsewhere(["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads"]),
 };
+/** Snow on one side of the gable, and a drift in that case that falls to nothing 8 ft from the west end. */
+const SNOW: Partial<Design> = {
+  cases: [{ id: "UNB", label: "unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 30, service: { patternPsf: 30 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SYN }],
+  placed: [{ id: "DRIFT", area: [GABLE(0, -12), GABLE(96, -12), GABLE(96, 300), GABLE(0, 300)], pattern: 15, service: { pattern: 15 }, taper: { from: GABLE(0, 0), to: GABLE(96, 0) }, cases: ["UNB"], source: SYN }],
+};
 const STRAP = { widthIn: 1.5, mils: 43 } as const;
 const posts = (atIn: readonly number[]) => atIn.map((v) => v * IN);
 
@@ -78,7 +83,7 @@ export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: Cf
     girders: [{ id: "G1", ...RECT(168, 96), size: "1000S250-97", plies: 2, postsMm: posts([2, 64, 128, 190]), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
   } },
   ell: { kind: "floor", hostId: STEEL_DECKS.ell.host, design: FLOOR, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [...STEEL_DECKS.ell.supports], bridging: { ...STRAP, rowsMm: [73 * IN, 218 * IN] }, coating: "G60" } },
-  gable: { kind: "roof", hostId: STEEL_DECKS.gable.host, design: ROOF, layout: {
+  gable: { kind: "roof", hostId: STEEL_DECKS.gable.host, design: { ...ROOF, ...SNOW }, layout: {
     rafter: "800S162-54", spacingMm: 24 * IN, supports: [...STEEL_DECKS.gable.supports], blockingAtSupports: true, bridging: { ...STRAP, rowsMm: [61 * IN, 108 * IN] }, coating: "G60",
     ridge: { size: "1200S250-97", plies: 2, postsMm: posts([2.75, 120, 240, 357.25]), post: "600S250-97", postPlies: 2, postBaseMm: 0 },
   } },
@@ -205,7 +210,7 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
       "2. A STEEL RAFTER IS NEVER NOTCHED OVER THE WALL. IT STAYS WHOLE AND A CONNECTION CARRIES IT, DOWN AND UP, AT THE STRENGTH THE ENGINEER STATES.",
       "3. THE RIDGE CARRIES THE RAFTERS TO ITS POSTS, SO THEY DO NOT PUSH THE WALLS OUT. A GABLE WITHOUT SUCH A RIDGE IS REPORTED, NOT FRAMED.",
       "4. LOADS ARE ON PLAN. EACH RAFTER IS CHECKED BY AISI S100-16 FOR WHAT BENDS IT, FOR WHAT RUNS ALONG IT, AND FOR THE STATED NET UPLIFT WITH ITS OTHER FLANGE IN COMPRESSION.",
-      "5. DRIFT, UNBALANCED SNOW AND THE DECK AS A DIAPHRAGM ARE NOT WORKED OUT HERE.",
+      "5. EACH CHECK KEEPS THE WORSE OF EVEN SNOW AND SNOW ON ONE SIDE WITH A DRIFT AT THE WEST END. THE ENGINEER STATES HOW MUCH. THE DECK AS A DIAPHRAGM IS NOT WORKED OUT HERE.",
     ]),
 
     plan(h0, "Steel Roof Framing Plan, Hip", "Level 1", four(HIP, -36, -36, 396, 324), 64),
