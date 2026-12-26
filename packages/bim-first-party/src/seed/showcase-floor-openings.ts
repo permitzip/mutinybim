@@ -14,7 +14,8 @@ const FT = 304.8;
 const IN = 25.4;
 const X0 = 1_060_000;
 const Y0 = 820_000;
-const HEIGHT = 134 * IN; // To the joists' underside: 12 ft less the 3/4 in. deck and the 2x10s.
+const JOIST = 9.25 * IN;
+const HEIGHT = 144 * IN - 0.75 * IN - JOIST; // To the joists' underside: 12 ft less the 3/4 in. deck and the 2x10s.
 /** Inches along the joists, feet across them. */
 const at = (xIn: number, yFt: number) => ({ x: X0 + xIn * IN, y: Y0 + yFt * FT });
 
@@ -62,16 +63,16 @@ export function showcaseFloorOpenings(): readonly Command[] {
   const show = { groupDisplay: { [FLOOR_OPENINGS_GROUP]: "show" as const }, discipline: "structure" };
   const sheetId = FLOOR_OPENINGS_SHEET;
   return [
-    ...names.map((side): Command => ({
-      type: "create_element", elementId: w[side], levelId: "L1", kind: "wall",
-      placement: { kind: "line", start: at(...sides[side].from), end: at(...sides[side].to) }, size: { thicknessMm: thick(side), heightMm: HEIGHT },
-    } as Command)),
-    { type: "create_hosted", elementId: ids.window, kind: "opening", openingType: "window", hostId: w.east, s: 2.5 * FT, side: 1, mark: "W1", size: { widthMm: 3 * FT, heightMm: 4 * FT }, values: { [OPENING_SILL_KEY]: 36 * IN } } as Command,
     {
       type: "create_element", elementId: ids.floor, levelId: "L2", kind: "slab",
       placement: { kind: "area", outline: [at(0, 0), at(228, 0), at(210, 12), at(0, 12)], holes: [[at(18, 4), at(114, 4), at(114, 7), at(18, 7)]] },
       size: { thicknessMm: 0.75 * IN }, values: { mark: "S628 DECK" },
     } as Command,
+    ...names.map((side): Command => ({
+      type: "create_element", elementId: w[side], levelId: "L1", kind: "wall",
+      placement: { kind: "line", start: at(...sides[side].from), end: at(...sides[side].to) }, size: { thicknessMm: thick(side) }, topSurface: { to: "structure", elementId: ids.floor, offsetMm: -JOIST },
+    } as Command)),
+    { type: "create_hosted", elementId: ids.window, kind: "opening", openingType: "window", hostId: w.east, s: 2.5 * FT, side: 1, mark: "W1", size: { widthMm: 3 * FT, heightMm: 4 * FT }, values: { [OPENING_SILL_KEY]: 36 * IN } } as Command,
     ...names.map((side): Command => {
       const [a, b] = [at(...sides[side].from), at(...sides[side].to)];
       return {
