@@ -12384,7 +12384,7 @@ export default defineScript({
     ctx.report("Circuit 3 off", outcome.changed);
     if (outcome.changed.length !== 1 || outcome.changed[0]?.part !== powerDoor.id) throw new Error("Only the door should have lost its power.");
     // The same with the things people use: the door stays shut without its circuit, and opens with it.
-    const played = use.play(ctx, [{ element: panel, use: "electrical:way:wired-door", to: "Off" }, { element: powerDoor }, { element: panel, use: "electrical:way:wired-door", to: "On" }, { element: powerDoor, wait: 2 }]);
+    const played = use.play(ctx, [{ element: panel, use: "way:3", to: "Off" }, { element: powerDoor }, { element: panel, use: "way:3", to: "On" }, { element: powerDoor, wait: 2 }]);
     ctx.report("Tried in order", played);
     if (played.stopped.length !== 1 || played.events.length !== 3) throw new Error("The door should have opened only once its circuit was back on.");
     ctx.label("Place a wired room: press W in 3D, then E at the switch, the panel or the door");
@@ -13414,6 +13414,75 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "S-101", name: "LEVEL 1 FRAMING PLAN", discipline: "structure" });
     documents.place(ctx, sheet, plan, { x: units.mm(400), y: units.mm(300) });
     ctx.report(`${numbered.length} numbered and ${lettered.length} lettered grid lines dimensioned on ${plan}`, { plan, sheet, bottom, bays: BAYS, overallFt: east });
+  },
+});
+```
+
+## One-page site summary for Parcel B-1 (G-011)
+
+Prints zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state. The unverified FAR limit marks the zoning block, the pro forma amounts are withheld, carbon reads not estimated, and Print Proof checks the page.
+
+Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-summary-sheet.ts`](../../packages/bim-script/examples/site-summary-sheet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A one-page site summary for Parcel B-1: zoning fit, yield, cost and carbon, each figure
+ * with its source and state, as on Showcase sheet G-011. Every zoning control is stated with
+ * its source. Floors outside the parcel prevent a parcel FAR comparison. The pro forma
+ * assumptions are PLACEHOLDERS. They stay in the script. The
+ * amounts print as "withheld" unless you turn showAmounts on. Carbon reads "not estimated".
+ * The page gives no verdict. Print Proof then checks the page and gives its print hash.
+ * It reads the model's first parcel; on a model with none, the zoning block says so.
+ *
+ * npm run example -- site-summary-sheet
+ */
+import { defineScript, documents, type ProFormaInput, type SiteSummarySheetSpec } from "@permitzip/bim-script";
+
+const TABLE = "Synthetic C-2 zoning table (made-up figures)";
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+
+const sources: SiteSummarySheetSpec["sources"] = {
+  far: { source: "FAR limit stored on the parcel, not yet checked against the code" },
+  impervious: { source: `${TABLE}, impervious coverage`, verified: true },
+  openSpace: { source: `${TABLE}, open space`, verified: true },
+  parking: { source: `${TABLE}, parking ratio`, verified: true },
+  ada: { source: "2010 ADA 208.2 table", verified: true },
+  setbacks: { source: `${TABLE}, yards`, verified: true },
+  easements: { source: "Synthetic plat easements (made up)", verified: true },
+};
+
+// PLACEHOLDER assumptions, for illustration only. Replace every figure with your own.
+const proForma: ProFormaInput = {
+  currency: "USD",
+  columns: "none",
+  capRate: 0.06,
+  vacancy: 0.05,
+  opex: { shareOfIncome: 0.35 },
+  softCostShare: 0.25,
+  land: usd(2_500_000),
+  uses: {
+    residential: { label: "Residential", hardCost: { amount: usd(190), per: "ft2" }, rent: { amount: usd(2_400), per: "unit", period: "month" }, units: 24 },
+    parking_garage: { label: "Structured parking", hardCost: { amount: usd(24_000), per: "stall" }, rent: { amount: usd(80), per: "stall", period: "month" } },
+    office_space: { label: "Office", hardCost: { amount: usd(240), per: "ft2" }, rent: { amount: usd(36), per: "ft2", period: "year" } },
+  },
+  ignore: ["struct.roof_ordinary", "corridor"],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
+  },
+  run(ctx, { showAmounts }) {
+    ctx.label("One-page site summary for Parcel B-1");
+    ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
+    const page = documents.siteSummarySheet(ctx, { number: "G-011A", name: "SITE SUMMARY (SCRIPT)", sources, proForma, showAmounts });
+    ctx.report("Blocks", page.blocks.map((b) => ({ block: b.name, state: b.state, rows: b.rows.map((r) => `${r.label}: ${r.value} (${r.state})`) })));
+    const proof = documents.proofSheet(ctx, page.sheetId);
+    ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof.counts);
+    ctx.report(`Sheet ${proof.sheetNumber} print hash`, proof.printHash);
   },
 });
 ```

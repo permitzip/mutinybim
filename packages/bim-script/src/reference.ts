@@ -2066,6 +2066,49 @@ export interface ProofSheetReport {
   /** sha384: of the native drawing as it prints. Not the model revision, linked backgrounds or host picture bytes. */
   readonly printHash: string;
 }
+/** The zoning controls a site summary lists, in print order. */
+export type SiteSummaryControl = "far" | "impervious" | "openSpace" | "parking" | "ada" | "setbacks" | "easements";
+/** Where a control's limit comes from. Only verified: true prints as checked. */
+export interface SiteSummarySource { readonly source: string; readonly verified?: boolean }
+/** computed: worked from the model and stated inputs. not_set: an input is missing, so no figure. unverified: a figure whose source is not checked. withheld: worked but not printed. not_estimated: no read exists. */
+export type SiteSummaryState = "computed" | "not_set" | "unverified" | "withheld" | "not_estimated";
+export interface SiteSummaryRow {
+  readonly key: string; readonly label: string;
+  /** A zoning control's limit; null elsewhere or when none is set. */
+  readonly limit: string | null;
+  /** The figure as printed, or the state in words when there is none. */
+  readonly value: string;
+  readonly result: "meets" | "does_not_meet" | null; readonly source: string; readonly state: SiteSummaryState;
+}
+export interface SiteSummaryBlock {
+  readonly name: "zoning" | "yield" | "cost" | "carbon"; readonly title: string;
+  /** not_set if any row is not set, else unverified, not_estimated or withheld if any row is, else computed. */
+  readonly state: SiteSummaryState; readonly rows: readonly SiteSummaryRow[]; readonly notes: readonly string[];
+}
+export interface SiteSummary {
+  readonly schema: "site-summary/1";
+  readonly basis: { readonly modelId: string; readonly revision: number };
+  readonly parcel: { readonly id: string; readonly name: string; readonly district: string } | null;
+  /** Zoning, yield, cost and carbon, in that order. */
+  readonly blocks: readonly SiteSummaryBlock[];
+  /** No verdict, the model revision the figures were read at, and where the print hash comes from. */
+  readonly footer: readonly string[];
+}
+export interface SiteSummarySheetSpec {
+  /** The new sheet's number, like "G-011". */
+  readonly number: string;
+  /** Default "SITE SUMMARY". */
+  readonly name?: string; readonly id?: string;
+  /** The parcel zone; default the model's first parcel. */
+  readonly parcelId?: string;
+  /** Where each zoning control's limit comes from. A control without one prints as unverified. */
+  readonly sources?: Partial<Record<SiteSummaryControl, SiteSummarySource>>;
+  /** Assumptions for cost.proForma, never stored; without them the cost block reads not set. */
+  readonly proForma?: ProFormaInput;
+  /** Set true to save amounts in visible sheet notes. By default the sheet withholds them. */
+  readonly showAmounts?: boolean;
+}
+export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string };
 export type SourceCandidateStatus = "available" | "read-only" | "missing" | "disconnected" | "wrong" | "not-checked";
 export type SourceMountStatus = SourceCandidateStatus | "ambiguous";
 export interface SourceCandidateWitness { readonly id: string; readonly status: SourceCandidateStatus }
@@ -6678,10 +6721,13 @@ export interface InsertDisconnectSpec {
   readonly offset?: { readonly x?: Measure | number; readonly y?: Measure | number }; readonly height?: Measure | number;
   /** The panel that feeds it, when the equipment has no circuit yet, and the breaker positions there. */
   readonly sourceId?: string; readonly positions?: readonly number[];
+  /** Amps the switch must carry. An existing circuit keeps its breaker; with sourceId and no circuit yet, also the new breaker. */
   readonly ratingA?: number; readonly downstreamLinkId?: string;
 }
 export interface InsertDisconnectResult {
   readonly disconnectId: string; readonly mark: string; readonly typeId: string; readonly upstreamLinkId: string | null; readonly downstreamLinkId: string;
+  /** The unit moved off a shared circuit, or the switch's fuses or breaker differ from the rating. */
+  readonly notes: readonly string[];
 }
 /** outfall: the outfall or sewer manhole's id or mark; omit it to check every outfall. */
 /** Fall per horizontal run. The source identifies the design detail or the adopted criterion. */
