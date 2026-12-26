@@ -47,6 +47,32 @@ export const PLACEMENT_FIELD_PROVIDER: FieldProvider = {
   id: "placement",
   fields: [
     {
+      path: "placement",
+      label: "Placement",
+      classes: PART_CLASSES,
+      valueType: "choice",
+      choices: [PLACEMENT_PLACED, PLACEMENT_PLANNED],
+      writer: locked(PLACE_IT),
+      group: "Location",
+      description: "Placed: drawn in the model. Not placed yet: it exists (circuits, schedules, one-line) but nobody has drawn it.",
+      read: (el) => placementText(el),
+    },
+    {
+      path: "planned_level",
+      label: "Planned level",
+      classes: PART_CLASSES,
+      valueType: "text",
+      writer: locked(PLACE_IT),
+      deps: { elementKinds: ["level"] },
+      group: "Location",
+      description: "The level a part that isn't placed yet will probably go on.",
+      read: (el, ctx) => {
+        if (el.kind !== "part" || el.planned?.levelHint === undefined) return null;
+        const level = ctx.elements[el.planned.levelHint];
+        return level?.kind === "level" ? textOrNull(level.name) : null;
+      },
+    },
+    {
       ...productField, path: "part_type_id", label: "Part type ID", valueType: "text",
       read: (el, ctx) => el.kind === "part" && ctx.elements[el.typeId]?.kind === "part_type" ? el.typeId : null,
     },
@@ -71,32 +97,6 @@ export const PLACEMENT_FIELD_PROVIDER: FieldProvider = {
       read: (el, ctx) => {
         const t = el.kind === "part" && ctx.elements[el.typeId];
         return t && t.kind === "part_type" ? productValues(t.definition.typeValues).weeks : null;
-      },
-    },
-    {
-      path: "placement",
-      label: "Placement",
-      classes: PART_CLASSES,
-      valueType: "choice",
-      choices: [PLACEMENT_PLACED, PLACEMENT_PLANNED],
-      writer: locked(PLACE_IT),
-      group: "Location",
-      description: "Placed: drawn in the model. Not placed yet: it exists (circuits, schedules, one-line) but nobody has drawn it.",
-      read: (el) => placementText(el),
-    },
-    {
-      path: "planned_level",
-      label: "Planned level",
-      classes: PART_CLASSES,
-      valueType: "text",
-      writer: locked(PLACE_IT),
-      deps: { elementKinds: ["level"] },
-      group: "Location",
-      description: "The level a part that isn't placed yet will probably go on.",
-      read: (el, ctx) => {
-        if (el.kind !== "part" || el.planned?.levelHint === undefined) return null;
-        const level = ctx.elements[el.planned.levelHint];
-        return level?.kind === "level" ? textOrNull(level.name) : null;
       },
     },
   ],
