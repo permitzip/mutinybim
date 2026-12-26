@@ -23,8 +23,8 @@ export function showcaseWoodHouseStatus(): readonly Command[] {
   return [
     { type: "create_sheet", sheetId, number: "S-629", name: "WOOD HOUSE STATUS AND TAKEOFF", discipline: "structure", group: "Structural", sortOrder: 367.999996 },
     ...houses.flatMap(({ key, name, subjectId }, i) => [
-      { type: "add_field_block", itemId: `calc-s629-${key}-status`, sheetId, at: { x: 24 + 390 * i, y: 24 }, textSize: 2, block: { template: "Wood structure status: every stage of a house, done and open", subjectId, title: `${name}'S HOUSE, STAGE BY STAGE (SYNTHETIC)`, calc: { template: WOOD_HOUSE_STATUS_SHEET_ID } } } as Command,
-      { type: "add_field_block", itemId: `calc-s629-${key}-takeoff`, sheetId, at: { x: 204 + 390 * i, y: 24 }, textSize: 2, block: { template: "Wood material takeoff: lumber, sheathing, connectors, anchors and fire blocking", subjectId, title: `WHAT ${name}'S HOUSE IS BUILT FROM (SYNTHETIC)`, calc: { template: WOOD_TAKEOFF_SHEET_ID } } } as Command,
+      { type: "add_field_block", itemId: `calc-s629-${key}-status`, sheetId, at: { x: 24 + 390 * i, y: 24 }, textSize: 1.8, block: { template: "Wood structure status: every stage of a house, done and open", subjectId, title: `${name}'S HOUSE, STAGE BY STAGE (SYNTHETIC)`, calc: { template: WOOD_HOUSE_STATUS_SHEET_ID } } } as Command,
+      { type: "add_field_block", itemId: `calc-s629-${key}-takeoff`, sheetId, at: { x: 204 + 390 * i, y: 24 }, textSize: 1.8, block: { template: "Wood material takeoff: lumber, sheathing, connectors, anchors and fire blocking", subjectId, title: `WHAT ${name}'S HOUSE IS BUILT FROM (SYNTHETIC)`, calc: { template: WOOD_TAKEOFF_SHEET_ID } } } as Command,
     ]),
     {
       type: "create_text_note", itemId: "note-s629-basis", ownerId: sheetId, at: { x: 24, y: 480 }, width: 400, textSize: 3.2,
