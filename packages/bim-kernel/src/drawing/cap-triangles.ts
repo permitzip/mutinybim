@@ -34,12 +34,19 @@ export function cleanRing2(points: readonly Vec2[]): Vec2[] {
   return out;
 }
 
+/** Corners this close (mm) are one place: a floor turned off the grid leaves corners that should line up a rounding error apart. */
+const NEAR_MM = 1e-6;
+
 function inTriangle2(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
   return cross2(a, b, p) >= -1e-9 && cross2(b, c, p) >= -1e-9 && cross2(c, a, p) >= -1e-9;
 }
 
-/** Corners this close (mm) are one place: a floor turned off the grid leaves corners that should line up a rounding error apart. */
-const NEAR_MM = 1e-6;
+/** `inTriangle2`, or within `NEAR_MM` of it. */
+function nearTriangle2(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
+  const inside = (u: Vec2, v: Vec2) => cross2(u, v, p) >= -NEAR_MM * Math.hypot(v.x - u.x, v.y - u.y);
+  return inside(a, b) && inside(b, c) && inside(c, a);
+}
+
 const near2 = (a: Vec2, b: Vec2): boolean => Math.abs(a.x - b.x) <= NEAR_MM && Math.abs(a.y - b.y) <= NEAR_MM;
 
 /** Whether an edge stops the straight cut from `p` to `q`: crosses it, or has a corner on it. */
@@ -98,7 +105,7 @@ export function mergeHolesIntoRing(outerRaw: readonly Vec2[], holesRaw: readonly
       return best;
     };
     // The cut runs left, so of the holes still to come only those that start level with this one can be in its way.
-    const level = left.slice(n).filter((h) => (h[0] as Vec2).x <= from.x);
+    const level = left.slice(n).filter((h) => (h[0] as Vec2).x <= from.x + NEAR_MM);
     const inSight = (p: Vec2) => !stops(p, ring) && !level.some((h) => stops(p, h));
     let at = nearest();
     while (at !== undefined && !(facing(at) && inSight(ring[at] as Vec2))) {
@@ -116,11 +123,34 @@ const MANY_CORNERS = 64;
 
 /**
  * Triangles of a ring (one from `mergeHolesIntoRing` included) as index triples into it, counter-clockwise; ear
- * clipping, falling back to a fan. It always cuts the first corner it can. A corner it can't cut stays that way until
- * a neighbour or the point in its way goes, so it isn't looked at again before then: a wall with dozens of round holes
- * has thousands of corners, and looking at them all for every triangle took most of the time.
+ * clipping, falling back to a fan. A triangle cut a rounding error past a corner in line with it leaves a ring that
+ * crosses itself, so if they don't add up to the ring they are cut again with such corners in the way.
  */
 export function triangulatePolygon2(points: readonly Vec2[]): number[] {
+  const exact = clipEars(points, inTriangle2);
+  const ring = Math.abs(signedArea2(points));
+  const off = (triangles: readonly number[]) => Math.abs(areaOf(points, triangles) - ring) > 1e-6 * ring;
+  if (!off(exact)) return exact;
+  const near = clipEars(points, nearTriangle2);
+  return off(near) ? exact : near;
+}
+
+/** The area triangles cover, counting twice what two of them do. */
+function areaOf(points: readonly Vec2[], triangles: readonly number[]): number {
+  let twice = 0;
+  for (let t = 0; t + 2 < triangles.length; t += 3) {
+    twice += Math.abs(cross2(points[triangles[t] as number] as Vec2, points[triangles[t + 1] as number] as Vec2, points[triangles[t + 2] as number] as Vec2));
+  }
+  return twice / 2;
+}
+
+/**
+ * One pass of ear clipping. `inEar` says whether a point is in a triangle's way. It always cuts the first corner it
+ * can. A corner it can't cut stays that way until a neighbour or the point in its way goes, so it isn't looked at
+ * again before then: a wall with dozens of round holes has thousands of corners, and looking at them all for every
+ * triangle took most of the time.
+ */
+function clipEars(points: readonly Vec2[], inEar: typeof inTriangle2): number[] {
   const n = points.length;
   if (n < 3) return [];
   // Corners go by their place in the counter-clockwise ring from here on.
@@ -165,7 +195,7 @@ export function triangulatePolygon2(points: readonly Vec2[]): number[] {
         continue;
       }
       if (q.x < minX || q.y < minY || q.y > maxY || gone[j] || near(q, a) || near(q, b) || near(q, c)) continue;
-      if (inTriangle2(q, a, b, c)) return j;
+      if (inEar(q, a, b, c)) return j;
     }
     return -1;
   };
@@ -219,10 +249,6 @@ export interface CoveredFace {
 export function coverFace(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[]): CoveredFace | null {
   const points = mergeHolesIntoRing(outline, holes);
   const triangles = triangulatePolygon2(points);
-  let covered = 0;
-  for (let t = 0; t < triangles.length; t += 3) {
-    covered += Math.abs(signedArea2([points[triangles[t] as number] as Vec2, points[triangles[t + 1] as number] as Vec2, points[triangles[t + 2] as number] as Vec2]));
-  }
   const area = holes.reduce((sum, h) => sum - Math.abs(signedArea2(h)), Math.abs(signedArea2(outline)));
-  return triangles.length > 0 && Math.abs(covered - area) <= 1e-6 * area ? { points, triangles } : null;
+  return triangles.length > 0 && Math.abs(areaOf(points, triangles) - area) <= 1e-6 * area ? { points, triangles } : null;
 }

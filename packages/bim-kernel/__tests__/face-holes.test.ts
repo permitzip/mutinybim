@@ -77,6 +77,25 @@ describe("a face with two or more holes", () => {
     }
   });
 
+  it.each([
+    ["square holes at 45 degrees", 4, 45, 6, 2, 750],
+    ["8-sided holes at 120 degrees", 8, 120, 6, 5, 1000],
+    ["a row of 6-sided holes at 90 degrees", 6, 90, 3, 1, 750],
+  ])("fills a turned floor with a grid of %s", (_, sides, deg, across, up, marginMm) => {
+    const pitch = up === 1 ? 1000 : 2000;
+    const [cos, sin] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    const turned = (x: number, y: number): Vec2 => ({ x: x * cos - y * sin, y: x * sin + y * cos });
+    const [w, h] = [2 * marginMm + (across - 1) * pitch, 2 * marginMm + (up - 1) * pitch];
+    const holes = Array.from({ length: across * up }, (_h, i) => {
+      const [x, y] = [marginMm + pitch * Math.floor(i / up), marginMm + pitch * (i % up)];
+      return Array.from({ length: sides }, (_c, k) => turned((x / 1000 + 0.25 * Math.cos((2 * Math.PI * k) / sides)) * 1000, (y / 1000 + 0.25 * Math.sin((2 * Math.PI * k) / sides)) * 1000));
+    });
+    const face = coverFace(rect(0, 0, w, h).map((p) => turned(p.x, p.y)), holes)!;
+    expect(face).not.toBeNull();
+    // A regular polygon of n sides and radius r covers n r2 sin(2 pi / n) / 2.
+    expectFilled(trianglesOf(face.points, face.triangles), holes, w * h - (holes.length * sides * 250 ** 2 * Math.sin((2 * Math.PI) / sides)) / 2);
+  });
+
   it("fills round a hole that touches the edge, as an older record can hold", () => {
     const holes = [rect(4000, 4000, 1000, 1000), rect(0, 7000, 500, 600)];
     const face = coverFace(FACE, holes)!;
