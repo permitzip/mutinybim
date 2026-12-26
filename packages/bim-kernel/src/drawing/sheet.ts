@@ -1,4 +1,5 @@
 import type { TitleBlockFitRecord } from "./title-block-fit";
+import type { DimensionStyle } from "../annotation/annotations";
 import type { SheetImage } from "../annotation/figures";
 import { lengthText, unitSystemOf } from "../display-units";
 import { elementValues, recordsOfKinds } from "../store";
@@ -7,6 +8,7 @@ import { clipSegment, type ReferencePlan } from "../reference";
 import type { LinkedReferenceModel } from "../reference-geometry/index-geometry";
 import type { TextBlock } from "../annotation/text-note";
 import type { BimElement, ElementId, ModelState, Vec2 } from "../types";
+import type { DrawingItem } from "../documents";
 import { headlineKindValue, storedField } from "../kinds";
 import { elementKindTable } from "../registry/element-kind-point";
 import type { PlanGraphic } from "../registry/kind-row-faces";
@@ -54,7 +56,51 @@ export interface PrimitiveStyle {
 interface PrimitiveOwner {
   readonly noteId?: string;
   readonly clipId?: string;
+  readonly source?: PrimitiveSource;
 }
+
+/**
+ * What a primitive draws, for a writer that keeps the drawing's structure (a CAD file's layers, dimensions and
+ * viewports). Set only on scenes asked for with `traceSources`. The screen and the PDF never ask, so nothing they
+ * draw, cache or hash changes.
+ */
+export interface PrimitiveSource {
+  /** The model element this draws. */
+  readonly elementId?: string;
+  /** The placed annotation this belongs to: a dimension, tag, note, callout or drafted line. */
+  readonly item?: DrawingItem["shape"];
+  /** The sheet viewport this was drawn through. Absent on a view drawn alone and on what sits on the sheet itself. */
+  readonly viewportId?: string;
+  /** The one dimension this is part of. Every primitive of that dimension holds the same object. */
+  readonly dimension?: DimensionSpan | CurvedDimension;
+}
+
+/** One linear or aligned dimension as measured, in paper mm: its two points, a point on its line, and what it says. */
+export interface DimensionSpan {
+  /** Follow the endpoints when edited, instead of measuring along a fixed axis. */
+  readonly aligned?: boolean;
+  readonly a: Vec2;
+  readonly b: Vec2;
+  /** Where the dimension line meets the second extension line. */
+  readonly lineAt: Vec2;
+  /** The direction it measures along, a unit vector on paper. */
+  readonly axis: Vec2;
+  readonly label: string;
+  /** What the label adds around the measured number. Absent when someone typed over the number. */
+  readonly around?: { readonly before: string; readonly after: string };
+  readonly textAt: Vec2;
+  /** How it is written: `DimensionStyle`, as this dimension resolved it. */
+  readonly style: DimensionStyle;
+}
+
+/** A radius or diameter runs from the centre to the rim. An angle or arc also has a second ray. */
+export type CurvedDimension = Pick<DimensionSpan, "label" | "around" | "style" | "textAt"> & {
+  readonly center: Vec2;
+  readonly rim: Vec2;
+} & (
+  | { readonly kind: "radial" | "diameter" }
+  | { readonly kind: "angular" | "arc_length"; readonly end: Vec2; readonly lineAt: Vec2 }
+);
 
 /** Paper-space clip region (mm) for a viewport's model geometry. */
 export interface SheetClipRegion {

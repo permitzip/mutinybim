@@ -788,6 +788,18 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
       viewId: vtr.viewId,
       center: { x: 605, y: 165 },
     },
+    {
+      type: "create_text_note",
+      itemId: "note-p501-dwg",
+      ownerId: "sheet-p501",
+      at: { x: 60, y: 40 },
+      width: 250,
+      textSize: 3,
+      paragraphs: [
+        { runs: [{ text: "EXPORT THIS SHEET TO DWG", bold: true }] },
+        { runs: [{ text: "Run export-sheet-dwg to save it as a DWG. The details open full size behind viewports to scale, and their dimensions still measure." }] },
+      ],
+    },
   ]);
 
   return m;

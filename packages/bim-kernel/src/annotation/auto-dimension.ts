@@ -2,9 +2,7 @@ import type { BatchCommand } from "../commands/batch";
 import type { ViewCommand } from "../commands/views";
 import { paperLengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { resolveViewElement } from "../documents";
-import { modelToPaper, turnedFrame, viewCropAndWindow, viewScale } from "../drawing/views";
-import { viewRotationDeg } from "../drawing/north";
-import { siteOf } from "../site";
+import { viewCropAndWindow, viewScale } from "../drawing/views";
 import type { ModelState, Vec2, ViewElement } from "../types";
 import { DIMENSION_MAX_OFFSET_MM, anchorInView, dimensionChainLimitProblem, type AnchorRef, type DimSpec } from "./annotations";
 import { gridBubbleEndpoints } from "./callouts";
@@ -25,7 +23,7 @@ import { derivedId } from "../derived-id";
  * follows that end when the line moves or is stretched.
  */
 
-/** The side of a drawing a chain sits on, as printed (paper top is up). */
+/** The side of the view before it turns on the sheet. A chain turns with its view. */
 export type AutoDimensionSide = "top" | "bottom" | "left" | "right";
 export const AUTO_DIMENSION_SIDES: readonly AutoDimensionSide[] = ["top", "bottom", "left", "right"];
 
@@ -223,12 +221,11 @@ function normalOf(direction: "horizontal" | "vertical"): Vec2 {
   return { x: -axis.y, y: axis.x };
 }
 
-/** View frame (model mm) to paper mm, turned as the view prints; the origin is arbitrary (only differences are used). */
+/** Place strings in view axes at paper scale. The renderer turns points and
+ * offsets together, so a rotation here would turn the offsets twice. */
 function paperOf(model: ModelState, rawView: ViewElement): (p: Vec2) => Vec2 {
-  const view = resolveViewElement(model.elements, rawView);
-  const { window } = viewCropAndWindow(model, view);
-  const frame = turnedFrame({ x: 0, y: 0 }, window, viewScale(view), viewRotationDeg(siteOf(model), view));
-  return (p) => modelToPaper(frame, p);
+  const scale = viewScale(resolveViewElement(model.elements, rawView));
+  return (p) => ({ x: p.x / scale, y: -p.y / scale });
 }
 
 function viewWindowCentre(model: ModelState, rawView: ViewElement): Vec2 {

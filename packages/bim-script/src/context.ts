@@ -58,6 +58,7 @@ import { deterministicId, seededRandom, type RunSeed } from "./determinism";
 import {
   MAX_SCRIPT_ANALYSES,
   MAX_SCRIPT_EXPORTS,
+  cadZipIssue,
   pdfExportIssue,
   MAX_SCRIPT_RENDERS,
   MAX_SCRIPT_REPORT_BYTES,
@@ -896,6 +897,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const render = parsed?.data;
       const issue = renderExportIssue({ target, scope: cleanScope, ...(render ? { render } : {}) }, exportsList.filter((r) => r.render).length);
       if (issue) throw new ScriptRunError(issue);
+      const zipIssue = cadZipIssue({ ...request, target });
+      if (zipIssue) throw new ScriptRunError(zipIssue.message);
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
       exportsList.push({
         target,
@@ -908,6 +911,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.upAxis !== undefined ? { upAxis: request.upAxis } : {}),
         ...(request.version !== undefined ? { version: request.version } : {}),
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
+        ...(request.zip === true ? { zip: true } : {}),
         ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
         ...(render ? { render } : {}),
       });

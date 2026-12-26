@@ -2,8 +2,10 @@ import {
   BOX_EDGE_ANCHORS,
   PLACEMENT_ANCHORS_FEATURE,
   anchorInView,
+  dimensionPaperAxis,
   dimensionPoints,
   defaultTagStyleFor,
+  drawDimension,
   elementBodyInView,
   elementsOfKind,
   hostAreaOutlinesInView,
@@ -331,14 +333,14 @@ export function tagPreviewText(model: ModelState, spec: TagSpec): string | null 
 /**
  * A dimension from two paper points, snapped where they land on something: a
  * horizontal or vertical linear dimension when the drag is nearly square to
- * the paper, otherwise aligned. Points it snapped follow their element.
+ * the view axes, otherwise aligned. Snapped points follow their element.
  */
-export function dimensionFromDrag(a: { at: Vec2; snap: SnapPoint | null }, b: { at: Vec2; snap: SnapPoint | null }): { dim: DimSpec; paper: [Vec2, Vec2] } {
+export function dimensionFromDrag(a: { at: Vec2; snap: SnapPoint | null }, b: { at: Vec2; snap: SnapPoint | null }, toStored: (p: Vec2) => Vec2 = p => p): { dim: DimSpec; paper: [Vec2, Vec2] } {
   const pa = a.snap?.at ?? a.at
   const pb = b.snap?.at ?? b.at
-  const dx = pb.x - pa.x
-  const dy = pb.y - pa.y
-  const angle = Math.abs((Math.atan2(dy, dx) * 180) / Math.PI) % 180
+  const start = toStored(pa)
+  const end = toStored(pb)
+  const angle = Math.abs((Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI) % 180
   const square = angle < 4 || angle > 176 ? 'horizontal' : Math.abs(angle - 90) < 4 ? 'vertical' : null
   const refs = [a.snap?.ref ?? null, b.snap?.ref ?? null]
   const dim: DimSpec = {
@@ -664,8 +666,19 @@ export function snapToGraphics(
   return null
 }
 
+/** The preview and the saved move use the same offset, perpendicular to the printed line. */
+export function movedDimension(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2, from: Vec2, to: Vec2): DimSpec | null {
+  const spec = item.dim
+  if (!spec || (spec.kind !== 'linear' && spec.kind !== 'aligned')) return null
+  const [a, b] = dimensionPoints(model, view, item).points
+  if (!a || !b) return null
+  const axis = dimensionPaperAxis(spec, toPaper(a), toPaper(b), toPaper)
+  const delta = (to.y - from.y) * axis.x - (to.x - from.x) * axis.y
+  return { ...spec, offsetMm: Math.round((spec.offsetMm + delta) * 10) / 10 }
+}
+
 /** Paper box for selecting a tag or a dimension. */
-export function annotationBox(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2): { x: number; y: number; w: number; h: number } | null {
+export function annotationBox(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2, scale = 1): { x: number; y: number; w: number; h: number } | null {
   if (item.tag && item.points[0]) {
     const b = tagItemBox(model, view, item, toPaper)
     return b ? { x: b.min.x, y: b.min.y, w: b.max.x - b.min.x, h: b.max.y - b.min.y } : null
@@ -675,41 +688,33 @@ export function annotationBox(model: ModelState, view: ViewElement | null, item:
     if (pts.length === 0) return null
     const spec = item.dim
     const [p0, p1] = pts
+    // Use the kernel's printed label boxes, including overrides and labels moved clear of an arc or slope.
+    const labels = drawDimension({ model, view, toPaper, scale, prims: [] }, item)
+    let bounds = pts
+    let pad = Math.max(4, Math.abs(spec.offsetMm) + 3)
     if (p0 && p1 && (spec.kind === 'linear' || spec.kind === 'aligned')) {
-      const dx = p1.x - p0.x
-      const dy = p1.y - p0.y
-      const dist = Math.hypot(dx, dy) || 1
-      const axis = spec.kind === 'aligned' ? { x: dx / dist, y: dy / dist } : spec.direction === 'vertical' ? { x: 0, y: 1 } : { x: 1, y: 0 }
+      // Keep the hit band around the dimension line, excluding the long witness lines.
+      const axis = dimensionPaperAxis(spec, p0, p1, toPaper)
       const n = { x: -axis.y, y: axis.x }
-      const lineAt = (p: Vec2) => {
+      bounds = pts.map(p => {
         const along = (p.x - p0.x) * axis.x + (p.y - p0.y) * axis.y
         return { x: p0.x + axis.x * along + n.x * spec.offsetMm, y: p0.y + axis.y * along + n.y * spec.offsetMm }
-      }
-      const a2 = lineAt(p0)
-      const b2 = lineAt(p1)
-      const mid = { x: (a2.x + b2.x) / 2, y: (a2.y + b2.y) / 2 }
-      const vertical = Math.abs(axis.x) < 0.3
-      const side = n.x * (spec.offsetMm >= 0 ? 1 : -1) >= 0 ? 1 : -1
-      // Tight band around the actual dimension line + its text label so clicking the dimension
-      // selects it immediately without creating a giant invisible box over surrounding geometry.
-      const labelHalfW = Math.max(8, ((spec.prefix?.length ?? 0) + (spec.suffix?.length ?? 0) + 6) * 1.4)
-      const xs = [a2.x, b2.x, ...(vertical ? [mid.x + side * (labelHalfW * 1.6)] : [mid.x - labelHalfW, mid.x + labelHalfW])]
-      const ys = [a2.y, b2.y, ...(vertical ? [mid.y - 3, mid.y + 3] : [mid.y - 5.5, mid.y + 2.5])]
-      const minX = Math.min(...xs) - 2
-      const maxX = Math.max(...xs) + 2
-      const minY = Math.min(...ys) - 2
-      const maxY = Math.max(...ys) + 2
-      return { x: minX, y: minY, w: Math.max(4, maxX - minX), h: Math.max(4, maxY - minY) }
+      })
+      pad = 2
     }
-    const xs = pts.map((p) => p.x)
-    const ys = pts.map((p) => p.y)
-    const pad = Math.max(4, Math.abs(spec.offsetMm) + 3)
-    return {
-      x: Math.min(...xs) - pad,
-      y: Math.min(...ys) - pad,
-      w: Math.max(...xs) - Math.min(...xs) + pad * 2,
-      h: Math.max(...ys) - Math.min(...ys) + pad * 2,
+    const xs = bounds.map(p => p.x)
+    const ys = bounds.map(p => p.y)
+    let x = Math.min(...xs) - pad
+    let y = Math.min(...ys) - pad
+    let right = Math.max(...xs) + pad
+    let bottom = Math.max(...ys) + pad
+    for (const label of labels) {
+      x = Math.min(x, label.min.x)
+      y = Math.min(y, label.min.y)
+      right = Math.max(right, label.max.x)
+      bottom = Math.max(bottom, label.max.y)
     }
+    return { x, y, w: right - x, h: bottom - y }
   }
   return null
 }

@@ -9,7 +9,7 @@ import type { SheetTitle } from '../../contracts/building-model/sheet-title'
 import { toast } from 'sonner'
 import { escapeLeavesField, leftFieldHint } from '../escape-step'
 import { CircleHelp, Scan, ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, TableProperties, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
-import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, DEFAULT_PLAN_SCALE, paperSizeText, unitSystemOf, type UnitSystem, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints,  tagLines,
+import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, DEFAULT_PLAN_SCALE, paperSizeText, unitSystemOf, type UnitSystem, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints,  tagLines,
   tagLinkedDetail,
   formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, gridHeadKey, layoutGridHeads, visibleViewLevelElements, withGridHeadOffset, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
@@ -66,6 +66,7 @@ import {
   annotationBox,
   buildGraphicsSnapIndex,
   dimensionFromDrag,
+  movedDimension,
   nearestSnap,
   nudgeEdits,
   nudgePaperStep,
@@ -627,6 +628,14 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
   const toStored = useCallback((p: Vec2) => (drawFrame ? paperToModel(drawFrame, p) : p), [drawFrame])
   /** The view the drawing tools annotate (the one opened on the sheet, or the open drawing); null on the sheet itself. */
   const annotatedView = active ? active.view : openView
+  // Resolve dimension labels once per drawing, outside pointer and hover updates.
+  const dimensionBoxes = useMemo(() => {
+    const boxes = new Map<string, ReturnType<typeof annotationBox>>()
+    for (const item of items) {
+      if (item.dim) boxes.set(item.id, annotationBox(model, annotatedView, item, toPaperPoint, drawFrame?.scale ?? 1))
+    }
+    return boxes
+  }, [items, model, annotatedView, toPaperPoint, drawFrame])
   /** Paper-mm hit-test box for any drawn item, including expanded structured table blocks and live legends (`scene.itemBounds`). */
   const itemHitBox = useCallback(
     (item: DrawingItem): { x: number; y: number; w: number; h: number } | null => {
@@ -638,9 +647,10 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
         const pt = item.points[0] ? toPaperPoint(item.points[0]) : null
         return pt ? { x: pt.x, y: pt.y, w: 152.4, h: 30 } : null
       }
-      return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint, unitSystemOf(model))
+      if (item.dim) return dimensionBoxes.get(item.id) ?? null
+      return item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint, unitSystemOf(model))
     },
-    [drawn.scene, blocks, model, annotatedView, toPaperPoint],
+    [drawn.scene, blocks, model, annotatedView, toPaperPoint, dimensionBoxes],
   )
   /** Ortho and polar steps start from the working angle as it reads on paper (0 on a sheet or a plan turned to it). */
   const trackBaseDeg = useMemo(() => paperWorkingAngleDeg(model, annotatedView ?? null), [model, annotatedView])
@@ -2070,17 +2080,9 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
         }
       }
       if (lone && lone.dim) {
-        const spec = lone.dim
-        const paper = dimensionPoints(model, annotatedView, lone).points.map(toPaperPoint)
-        const [p0, p1] = paper
-        if (p0 && p1 && (spec.kind === 'linear' || spec.kind === 'aligned')) {
-          const dx = p1.x - p0.x
-          const dy = p1.y - p0.y
-          const dist = Math.hypot(dx, dy) || 1
-          const axis = spec.kind === 'aligned' ? { x: dx / dist, y: dy / dist } : spec.direction === 'vertical' ? { x: 0, y: 1 } : { x: 1, y: 0 }
-          const n = { x: -axis.y, y: axis.x }
-          const deltaOffset = (d.to.x - d.from.x) * n.x + (d.to.y - d.from.y) * n.y
-          send({ type: 'update_drawing_item', itemId: lone.id, dim: { ...spec, offsetMm: Math.round((spec.offsetMm + deltaOffset) * 10) / 10 } }, 'move the dimension')
+        const dim = movedDimension(model, annotatedView, lone, toPaperPoint, d.from, d.to)
+        if (dim) {
+          send({ type: 'update_drawing_item', itemId: lone.id, dim }, 'move the dimension')
           return
         }
       }
@@ -2130,7 +2132,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
       if (Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) < MIN_DRAG_MM) return
       if (d.shape === 'dimension' && annotatedView) {
         // Snapped ends follow what they landed on; a nearly square drag becomes a horizontal or vertical dimension.
-        const made = dimensionFromDrag({ at: d.a, snap: nearestSnap(snaps, d.a, snapReach) }, { at: d.b, snap: nearestSnap(snaps, d.b, snapReach) })
+        const made = dimensionFromDrag({ at: d.a, snap: nearestSnap(snaps, d.a, snapReach) }, { at: d.b, snap: nearestSnap(snaps, d.b, snapReach) }, toStored)
         const id = newId('dim')
         if (send({ type: 'add_drawing_item', itemId: id, ownerId, shape: 'dimension', points: made.paper.map(toStored), dim: made.dim }, 'add a dimension')) setSelection({ kind: 'item', id })
         return
@@ -2328,17 +2330,9 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
     if (drag?.kind === 'items-move' && drag.started && drag.ids.length === 1) {
       const item = items.find((i) => i.id === drag.ids[0])
       if (!item?.dim) return []
-      const spec = item.dim
-      const paper = dimensionPoints(model, annotatedView, item).points.map(toPaperPoint)
-      const [p0, p1] = paper
-      if (!p0 || !p1 || (spec.kind !== 'linear' && spec.kind !== 'aligned')) return []
-      const dx = p1.x - p0.x
-      const dy = p1.y - p0.y
-      const dist = Math.hypot(dx, dy) || 1
-      const axis = spec.kind === 'aligned' ? { x: dx / dist, y: dy / dist } : spec.direction === 'vertical' ? { x: 0, y: 1 } : { x: 1, y: 0 }
-      const n = { x: -axis.y, y: axis.x }
-      const deltaOffset = (drag.to.x - drag.from.x) * n.x + (drag.to.y - drag.from.y) * n.y
-      const previewItem: DrawingItem = { ...item, dim: { ...spec, offsetMm: Math.round((spec.offsetMm + deltaOffset) * 10) / 10 } }
+      const dim = movedDimension(model, annotatedView, item, toPaperPoint, drag.from, drag.to)
+      if (!dim) return []
+      const previewItem: DrawingItem = { ...item, dim }
       const prims: Primitive[] = []
       drawDimension({ model, view: annotatedView, toPaper: toPaperPoint, scale: drawFrame ? drawFrame.scale : 1, prims }, previewItem)
       return prims

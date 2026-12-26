@@ -1,4 +1,5 @@
 import type { TextBlock } from "../annotation/text-note";
+import { addSource } from "./primitive-source";
 import type { Primitive, SheetItemBox, SheetScene } from "./sheet";
 import {
   pushTableFillRect,
@@ -681,6 +682,8 @@ export interface ExpandStructuredTableOptions {
   readonly obstacles?: readonly SheetObstacleRect[];
   /** Optional per-item shared `SheetTableGraphics` overrides (from `FieldBlockSpec.graphics`). */
   readonly graphicsByItemId?: Readonly<Record<string, SheetTableGraphics>>;
+  /** Say on each table's primitives which viewport it is in (`SheetDrawOptions.traceSources`). */
+  readonly traceSources?: boolean;
 }
 
 /**
@@ -745,7 +748,9 @@ export function expandStructuredTableBlocks(scene: SheetScene, opts: ExpandStruc
       itemId: block.itemId,
       ...(itemGraphics ? { graphics: itemGraphics } : {}),
     });
+    const from = addedPrimitives.length;
     addedPrimitives.push(...rendered.primitives);
+    if (opts.traceSources) addSource(addedPrimitives, from, { item: "field_block", ...(block.viewportId ? { viewportId: block.viewportId } : {}) });
     nextBounds[block.itemId] = {
       x: block.origin.x,
       y: block.origin.y,

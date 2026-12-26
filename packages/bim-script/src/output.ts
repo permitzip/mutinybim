@@ -78,10 +78,12 @@ export interface ScriptExportRequest {
   readonly unit?: "m" | "mm" | "in" | "ft";
   /** Up-axis for OBJ exports (`"y"` default, or `"z"`). */
   readonly upAxis?: "y" | "z";
-  /** AutoCAD release version for DWG/DXF exports (`"AC1015"` R2000 | `"AC1018"` R2004 default | `"AC1024"` R2010 | `"AC1032"` R2018). */
+  /** File version for DWG/DXF exports (`"AC1015"` R2000 | `"AC1018"` R2004 default | `"AC1024"` R2010 | `"AC1032"` R2018). */
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   /** CAD export mode for model/level/elements scopes: `"3d"` (default) or `"2d"` (flat XY plan projection). */
   readonly mode?: "3d" | "2d";
+  /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
+  readonly zip?: boolean;
   /** Fraction used for ideal-loads dehumidification in an epJSON export. */
   readonly indoorRelativeHumidity?: number;
   /**
@@ -105,8 +107,25 @@ export const MAX_SCRIPT_EXPORTS = 6;
 /** Bound the combined page work across all PDF files in a run. */
 export const MAX_SCRIPT_PDF_SHEETS = 32;
 
-export function pdfExportIssue(requests: readonly Pick<ScriptExportRequest, "target" | "scope">[]): string | null {
-  let total = 0;
+/** A ZIP can include original images. Only an explicit boolean may opt in. */
+export function cadZipIssue({ zip, target, scope, render }: Pick<ScriptExportRequest, "target" | "scope" | "render"> & { readonly zip?: unknown }) {
+  if (zip === undefined || zip === false) return null;
+  if (zip !== true) return { kind: "invalid_zip_flag", message: "Use true or false for zip." } as const;
+  if (render || (target !== "dwg" && target !== "dxf") || (scope.kind !== "sheet" && scope.kind !== "view")) {
+    return { kind: "unsupported_zip_scope", message: "Use zip with a DWG or DXF sheet or view." } as const;
+  }
+  return null;
+}
+
+/** Ordinary sheets and the PDF pages of CAD drawings share the same printer. */
+export function printLimitIssue(pages: number) {
+  return pages > MAX_SCRIPT_PDF_SHEETS
+    ? { kind: "pdf_page_limit", pages, limit: MAX_SCRIPT_PDF_SHEETS, message: `Print at most ${MAX_SCRIPT_PDF_SHEETS} PDF sheets per run, including CAD references. Split the set across runs.` } as const
+    : null;
+}
+
+export function pdfExportIssue(requests: readonly Pick<ScriptExportRequest, "target" | "scope">[], companionPages = 0): string | null {
+  let total = companionPages;
   for (const { target, scope } of requests) {
     if (scope.kind === "sheets") {
       if (target !== "pdf") return "A sheet set requires PDF format.";
@@ -118,7 +137,7 @@ export function pdfExportIssue(requests: readonly Pick<ScriptExportRequest, "tar
       total += ids.length;
     } else if (target === "pdf" && scope.kind === "sheet") total++;
   }
-  return total > MAX_SCRIPT_PDF_SHEETS ? `Print at most ${MAX_SCRIPT_PDF_SHEETS} PDF sheets per run. Split the set across runs.` : null;
+  return printLimitIssue(total)?.message ?? null;
 }
 
 /** At most this many host-executed external simulation / analysis requests in one script output. */
@@ -280,6 +299,7 @@ const exportRequestSchema = z
     upAxis: z.enum(["y", "z"]).optional(),
     version: z.enum(["AC1015", "AC1018", "AC1024", "AC1032"]).optional(),
     mode: z.enum(["3d", "2d"]).optional(),
+    zip: z.boolean().optional(),
     indoorRelativeHumidity: z.number().gt(0).lt(1).optional(),
     render: presentationRenderSchema.optional(),
   })
@@ -289,6 +309,8 @@ const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).super
   if (issue) ctx.addIssue({ code: "custom", message: issue });
   let count = 0;
   requests.forEach((request, index) => {
+    const zipIssue = cadZipIssue(request);
+    if (zipIssue) ctx.addIssue({ code: "custom", path: [index, "zip"], message: zipIssue.message });
     const message = renderExportIssue(request, count);
     if (message) ctx.addIssue({ code: "custom", path: [index, "render"], message });
     if (request.render) count++;
