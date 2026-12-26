@@ -233,6 +233,7 @@ import { showcaseLumberOrder } from "./showcase-lumber-order";
 import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
 import { showcaseComplexFraming, showcaseComplexFramingSheets } from "./showcase-complex-framing";
 import { showcaseWoodPanels, showcaseWoodPanelsSheets } from "./showcase-wood-panels";
+import { showcaseWoodPieces, showcaseWoodPiecesSheets } from "./showcase-wood-pieces";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
@@ -8642,6 +8643,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-646 to S-648: roofs of two pitches, a curved and a sloped floor, and a raked wall with a dormer on the rafters.
   m = runCmds(m, showcaseComplexFraming());
   m = runCmds(m, showcaseComplexFramingSheets(m));
+  // S-652 and S-653: a hip roof's pieces drawn to cut, and every schedule of S-613's house in one register.
+  m = runCmds(m, showcaseWoodPieces());
+  m = runCmds(m, showcaseWoodPiecesSheets(m));
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.

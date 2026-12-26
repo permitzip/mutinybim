@@ -232,6 +232,10 @@ describe("the space under a stair (R302.7)", () => {
     expect(await said({ linings: [board(["walls", "underside"], { thicknessIn: 0.375 })] })).toMatchObject({ status: "input", text: expect.stringMatching(/3\/8" \(9.5 mm\) thick, under the 1\/2"/) });
     expect(await said({ linings: [board(["walls", "underside"], { material: "other", text: "plywood" })] })).toMatchObject({ status: "input", text: expect.stringMatching(/lined with plywood/) });
     expect(await said({ linings: [board(["walls", "underside"])] })).toMatchObject({ status: "met" });
+    // How the board goes up is recorded, and what is left out is named; neither changes what R302.7 asks.
+    const detail = async (over: object) => read(await restate({ spaces: [under({ linings: [board(["walls", "underside"], over)] })] }, closet)).underStairs[0]!.covers[0]!.detail;
+    expect(await detail({})).toBe("not stated: fasteners, joints, finish");
+    expect(await detail({ joints: "taped" })).toBe("joints: taped; not stated: fasteners, finish");
     expect(await said({ soffits: true, linings: [board(["walls", "underside"])] })).toMatchObject({ status: "input", text: expect.stringMatching(/soffits, nothing/) });
     expect(await said({ amended: { text: "5/8 in Type X", thicknessIn: 0.625, source }, linings: [board(["walls", "underside"])] })).toMatchObject({ status: "input", text: expect.stringMatching(/under the 5\/8"/) });
     // It is never called a rating.

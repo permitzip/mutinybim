@@ -3,6 +3,9 @@
     "struct.wood_panels_open",
     "struct.wood_purchase_open"
   ],
+  "packages/bim-first-party/__tests__/wood-pieces-model.test.ts": [
+    "struct.wood_fabrication_open"
+  ],
   "packages/bim-first-party/__tests__/lumber-order-model.test.ts": [
     "struct.lumber_order_open"
   ],

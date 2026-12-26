@@ -22,7 +22,10 @@ const lining = z.strictObject({
   covers: z.array(z.enum(UNDER_STAIR_SURFACES)).min(1).max(3),
   material: z.enum(["gypsum_board", "other"]), text: z.string().trim().min(3).max(120).optional(), thicknessIn: z.number().positive().max(4),
   /** The face it is on: toward the space under the stair, or the other one. */
-  side: z.enum(["enclosed", "outer"]), source,
+  side: z.enum(["enclosed", "outer"]),
+  /** How the board goes up, as the drawings say it. R302.7 doesn't ask for these, so one left out is said to be missing, not failed. */
+  fasteners: z.string().trim().min(3).max(120).optional(), joints: z.string().trim().min(3).max(120).optional(), finish: z.string().trim().min(3).max(120).optional(),
+  source,
 });
 export const underStair = z.strictObject({
   kind: z.literal("under_stair"), stair: ident,
@@ -94,7 +97,7 @@ export function underStairFaces(shape: StairShape, walls: readonly FaceWall[], s
   });
 }
 
-export interface UnderStairCover { readonly surface: UnderStairSurface; readonly areaMm2: number | null; readonly by: string | null; readonly problem: string | null }
+export interface UnderStairCover { readonly surface: UnderStairSurface; readonly areaMm2: number | null; readonly by: string | null; readonly problem: string | null; /** Fasteners, joints and finish as stated, and which aren't. */ readonly detail: string }
 export interface UnderStairRead {
   readonly stair: string;
   readonly applies: boolean;
@@ -110,6 +113,14 @@ function thick(v: number, units?: UnitSystem): string {
   return units === "metric" ? metric : units ? sold : `${sold} (${metric})`;
 }
 
+/** What is stated of how a surface's board goes up, and what isn't. */
+export function liningDetail(said: StatedUnderStair, surface: UnderStairSurface): string {
+  const l = (said.linings ?? []).find((x) => x.covers.includes(surface));
+  const parts = [["fasteners", l?.fasteners], ["joints", l?.joints], ["finish", l?.finish]] as const;
+  const missing = parts.filter(([, v]) => !v).map(([k]) => k);
+  return [...parts.flatMap(([k, v]) => (v ? [`${k}: ${v}`] : [])), ...(missing.length ? [`not stated: ${missing.join(", ")}`] : [])].join("; ");
+}
+
 /** What R302.7 asks of an enclosed, accessed space, surface by surface, against what is stated to line it. */
 export function underStairCovers(said: StatedUnderStair, shape: StairShape, faces: readonly UnderStairFace[], size: string | null, within?: readonly Vec2[]): { readonly requiredIn: number; readonly covers: UnderStairCover[] } {
   const requiredIn = said.amended?.thicknessIn ?? MODEL_CODE_IN;
@@ -117,13 +128,14 @@ export function underStairCovers(said: StatedUnderStair, shape: StairShape, face
   return {
     requiredIn,
     covers: surfaces.map((surface) => {
+      const detail = liningDetail(said, surface);
       const areaMm2 = surface === "walls" ? faces.reduce((t, f) => t + f.areaMm2, 0) : surface === "underside" ? undersideArea(shape, size, within) : null;
       const on = (said.linings ?? []).filter((l) => l.covers.includes(surface));
       const good = on.find((l) => l.side === "enclosed" && l.material === "gypsum_board" && l.thicknessIn >= requiredIn - 1e-6);
-      if (good) return { surface, areaMm2, by: `${thick(good.thicknessIn)} gypsum board on the enclosed side (${good.source})`, problem: null };
+      if (good) return { surface, areaMm2, by: `${thick(good.thicknessIn)} gypsum board on the enclosed side (${good.source})`, problem: null, detail };
       const l = on[0];
       const problem = !l ? "nothing is stated to cover it" : l.side !== "enclosed" ? "its lining is on the outer side, not the enclosed one" : l.material !== "gypsum_board" ? `it is lined with ${l.text ?? "another material"}, not gypsum board` : `its gypsum board is ${thick(l.thicknessIn)} thick, under the ${thick(requiredIn)} asked for`;
-      return { surface, areaMm2, by: null, problem };
+      return { surface, areaMm2, by: null, problem, detail };
     }),
   };
 }

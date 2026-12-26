@@ -44,7 +44,7 @@ export interface FireBlockingInfo {
   readonly blocks: readonly { readonly id: string; readonly key: string; readonly place: string; readonly wall: string; /** The stair, for a block between its stringers. */ readonly stair?: string; readonly size: string; readonly length: Measure; readonly height: Measure }[];
   readonly cutList: readonly { readonly size: string; readonly length: Measure; readonly count: number }[];
   /** Each stated space under a stair: whether R302.7 applies, the wall faces that look into it, and what covers each surface. */
-  readonly underStairs: readonly { readonly stair: string; readonly applies: boolean; readonly boardInches: number; readonly walls: readonly { readonly wall: string; readonly faces: string; readonly area: Measure; readonly access: readonly string[] }[]; readonly surfaces: readonly { readonly surface: string; readonly area: Measure | null; readonly coveredBy: string | null; readonly problem: string | null }[] }[];
+  readonly underStairs: readonly { readonly stair: string; readonly applies: boolean; readonly boardInches: number; readonly walls: readonly { readonly wall: string; readonly faces: string; readonly area: Measure; readonly access: readonly string[] }[]; readonly surfaces: readonly { readonly surface: string; readonly area: Measure | null; readonly coveredBy: string | null; readonly problem: string | null; /** Fasteners, joints and finish as stated, and which aren't. */ readonly detail: string }[] }[];
   /** The space round each chimney at a floor or ceiling, and the noncombustible material stated for it. */
   readonly chimneyRings: readonly { readonly place: string; readonly area: Measure; readonly material: string }[];
   /** Laid out beside the joists where the engineer decided "block" at a floor's draftstop place (R302.12). */
@@ -88,7 +88,7 @@ function info(ctx: ScriptContext, el: BimElement): FireBlockingInfo {
     cutList: fireBlockCuts(r.blocks).map((c) => ({ size: c.size, length: mm(c.lengthMm), count: c.count })),
     underStairs: r.underStairs.map((u) => ({
       stair: u.stair, applies: u.applies, boardInches: u.requiredIn, walls: u.faces.map((f) => ({ wall: f.wall, faces: f.faces, area: m2(f.areaMm2), access: f.access })),
-      surfaces: u.covers.map((c) => ({ surface: c.surface, area: c.areaMm2 === null ? null : m2(c.areaMm2), coveredBy: c.by, problem: c.problem })),
+      surfaces: u.covers.map((c) => ({ surface: c.surface, area: c.areaMm2 === null ? null : m2(c.areaMm2), coveredBy: c.by, problem: c.problem, detail: c.detail })),
     })),
     chimneyRings: r.chimneyRings.map((c) => ({ place: c.place, area: m2(c.areaMm2), material: c.material })),
     draftstops: r.draftstops.map((d) => ({ place: d.place, length: mm(d.lengthMm), height: mm(d.top - d.under) })),

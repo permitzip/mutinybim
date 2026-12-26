@@ -86,7 +86,7 @@ export default defineScript({
     // Lined on the side stated, or with nothing stated yet.
     const underStair = (sideLined?: "enclosed" | "outer"): NonNullable<FireBlockingSpec["spaces"]>[number] => ({
       kind: "under_stair", stair, space: "accessed", outline: box(7, 9.5, 12, 12.5), source: SAMPLE,
-      linings: sideLined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: sideLined, source: SAMPLE }] : [],
+      linings: sideLined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: sideLined, fasteners: "1 1/4 in screws at 12 in (sample)", joints: "taped, one coat", finish: "none", source: SAMPLE }] : [],
     });
     const base = { framing: [...walls, floor, roof], dwelling: { kind: "two_family", source: SAMPLE }, material: { kind: "lumber_2x", source: SAMPLE }, amendments: { text: "none", source: SAMPLE } } as const;
     const id = structural.fireBlocking(ctx, { ...base, spaces: [...spaces(24), underStair()] });

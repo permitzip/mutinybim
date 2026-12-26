@@ -164,6 +164,7 @@ export * from "./wood-order";
 export * from "./lumber-order";
 export * from "./wood-panels";
 export * from "./wood-purchase";
+export * from "./wood-fabrication";
 export * from "./wood-engineering";
 export * from "./wood-house";
 export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";

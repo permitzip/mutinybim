@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+import type { Command, ModelState } from "@permitzip/bim-kernel";
+import {
+  issueOf, WOOD_FABRICATION_CATEGORY, WOOD_FABRICATION_CLASS, WOOD_FABRICATION_SHEET_ID, WOOD_SCHEDULES_SHEET_ID, woodFabricationIssueValues, woodFabricationOf, woodFabricationValues,
+} from "@permitzip/bim-pack-structural";
+import { COMPLEX_FRAMING_IDS } from "./showcase-complex-framing";
+import { RESIDENTIAL_DESIGN_IDS } from "./showcase-residential-design";
+
+/**
+ * S-652 and S-653: the pieces to cut. S-652 lists and draws S-651's hip roof,
+ * issued as revision A, each angle from where the piece stands
+ * (structural.woodPieces). S-653 is one register of S-613's house: members,
+ * connections, anchors, walls, sheathing, fire blocking and services
+ * (structural.woodSchedulesOf), each read from the set that owns it.
+ */
+const FT = 304.8;
+const at = (xFt: number, yFt: number) => ({ x: 1_300_000 + xFt * FT, y: 960_000 + yFt * FT });
+export const WOOD_PIECES_SHEET_S652 = "sheet-s652-wood-pieces";
+export const WOOD_SCHEDULES_SHEET_S653 = "sheet-s653-wood-schedules";
+export const WOOD_PIECES_GROUP = "group-s652-pieces";
+export const WOOD_PIECES_IDS = { roof: "s652-pieces", house: "s653-pieces", drawing: "view-s652-pieces" } as const;
+const ids = WOOD_PIECES_IDS;
+const house = RESIDENTIAL_DESIGN_IDS;
+const ok = <T>(r: { readonly values: T } | { readonly refused: string }): T => { if ("refused" in r) throw new Error(`S-652: ${r.refused}`); return r.values; };
+const present = (v: Readonly<Record<string, string | null>>): Record<string, string> => Object.fromEntries(Object.entries(v).flatMap(([k, x]) => (x === null ? [] : [[k, x]])));
+
+export function showcaseWoodPieces(): readonly Command[] {
+  const record = (elementId: string, xFt: number, framing: string[], roles: string[]): Command => ({
+    type: "create_element", elementId, levelId: "L1", kind: "component", category: WOOD_FABRICATION_CATEGORY, classId: WOOD_FABRICATION_CLASS, placement: { kind: "point", position: at(xFt, 0), rotationDeg: 0 }, size: { widthMm: 300, depthMm: 300 },
+    values: present(ok(woodFabricationValues({ framing, draw: { roles, widthIn: 15 } }))),
+  } as Command);
+  return [
+    record(ids.roof, 0, [COMPLEX_FRAMING_IDS.hip], ["rafter", "jack_rafter", "hip_rafter"]),
+    record(ids.house, 60, [...house.wallFraming, house.floorFraming], ["header"]),
+    { type: "create_group", groupId: WOOD_PIECES_GROUP, name: "S-652 Wood pieces", description: "Piece drawings of synthetic framing; shown only on S-652.", defaultVisibility: "hide" },
+    { type: "assign_elements_to_group", groupId: WOOD_PIECES_GROUP, ids: [ids.roof, ids.house] },
+  ];
+}
+
+/** Run after showcaseWoodPieces: the issue records the pieces as they are then. */
+export function showcaseWoodPiecesSheets(model: ModelState): readonly Command[] {
+  const el = model.elements[ids.roof];
+  const read = el && woodFabricationOf(model.elements, el);
+  if (!read) throw new Error("S-652: the hip roof's pieces can't be read.");
+  const block = (itemId: string, sheetId: string, x: number, subjectId: string, title: string, template: string): Command =>
+    ({ type: "add_field_block", itemId, sheetId, at: { x, y: 24 }, textSize: 1.8, block: { template: title, subjectId, title, calc: { template } } } as Command);
+  const note = (itemId: string, sheetId: string, x: number, y: number, width: number, title: string, lines: readonly string[]): Command => ({
+    type: "create_text_note", itemId, ownerId: sheetId, at: { x, y }, width, textSize: 2.1, paragraphs: [{ runs: [{ text: title, bold: true }] }, ...lines.map((text) => ({ runs: [{ text }] }))],
+  } as Command);
+  return [
+    { type: "set_element_values", elementIds: [ids.roof], values: ok(woodFabricationIssueValues(issueOf(read, { revision: "A", date: "2026-12-26", note: "SYNTHETIC issue" }))) } as Command,
+    {
+      type: "create_view", viewId: ids.drawing, name: "Hip Roof Pieces", viewType: "floor_plan", crop: { min: at(-0.5, -37), max: at(31, 1) },
+      props: { groupDisplay: { [WOOD_PIECES_GROUP]: "show" }, hiddenElementIds: [ids.house], level: "Level 1", discipline: "structure", scale: 24, detailLevel: "medium" },
+    } as Command,
+    { type: "create_sheet", sheetId: WOOD_PIECES_SHEET_S652, number: "S-652", name: "WOOD PIECE DRAWINGS", discipline: "structure", group: "Structural", sortOrder: 367.99999892 },
+    { type: "place_viewport", viewportId: "vp-s652-pieces", sheetId: WOOD_PIECES_SHEET_S652, viewId: ids.drawing, center: { x: 224, y: 266 } },
+    block("calc-s652-pieces", WOOD_PIECES_SHEET_S652, 440, ids.roof, "S-651'S HIP ROOF: PIECES TO CUT (SYNTHETIC)", WOOD_FABRICATION_SHEET_ID),
+    { type: "create_sheet", sheetId: WOOD_SCHEDULES_SHEET_S653, number: "S-653", name: "WOOD SCHEDULES", discipline: "structure", group: "Structural", sortOrder: 367.99999894 },
+    block("calc-s653-schedules", WOOD_SCHEDULES_SHEET_S653, 24, ids.house, "S-613'S HOUSE: EVERY SCHEDULE IN ONE REGISTER (SYNTHETIC)", WOOD_SCHEDULES_SHEET_ID),
+    note("note-s653-basis", WOOD_SCHEDULES_SHEET_S653, 440, 24, 220, "HOW TO READ THIS REGISTER", [
+      "1. EVERY ROW IS READ FROM THE SET THAT OWNS IT, SO IT MATCHES THAT SET'S OWN SHEET.",
+      "2. DESIGN IS WHAT ITS SAVED CHECK SAYS NOW. NO DESIGN MEANS NOBODY HAS CHECKED IT.",
+      "3. CHANGED MEANS THE MODEL MOVED ON SINCE IT WAS RECORDED.",
+      "SYNTHETIC. NOT FOR CONSTRUCTION.",
+    ]),
+  ];
+}

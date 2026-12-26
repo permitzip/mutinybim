@@ -54,7 +54,7 @@ export const concealedSpaces = (chimneyIn = 24, lined = true): ConcealedSpace[] 
   { kind: "stringers", stair: ids.stair, count: 3, size: "2x12", underside: "closed", source: SYN },
   {
     kind: "under_stair", stair: ids.stair, space: "accessed", outline: stated(STAIR.closet + CLOSET_WALL / 2, STAIR.y0, STAIR.to, STAIR.y1), source: SYN,
-    linings: lined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: "enclosed", source: SYN }] : [],
+    linings: lined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: "enclosed", fasteners: "1 1/4 in screws at 12 in (synthetic)", joints: "taped, one coat", source: SYN }] : [],
   },
 ];
 export const concealedSpacesValues = (chimneyIn = 24, lined = true): Record<string, string> => {
