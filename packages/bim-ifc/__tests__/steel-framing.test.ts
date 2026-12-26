@@ -4,12 +4,12 @@
  * Steel framing in an IFC file: unsaved framing carries the bodies the model draws, at the height it draws them, and
  * saved members are joists, rafters, tracks and posts instead of unnamed proxies, and come back as those.
  */
-import { danglingReferences, exportIfc, importIfc, readIfcSource, readStep } from "@permitzip/bim-ifc";
+import { danglingReferences, exportIfc, importIfc, readIfcSource, readStep } from "../src";
 import { landImport, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { building, structural } from "@permitzip/bim-script";
-import { cfsSolids, cfsWallOf, savedCfsDeckPartIds } from "../src";
-import { pieceZ } from "../src/cfs/cfs-deck-members";
-import { edit, empty, floor, ft, inch, read, roof, shed } from "./fixtures/steel-deck";
+import { cfsSolids, cfsWallOf, savedCfsDeckPartIds } from "@permitzip/bim-pack-structural";
+import { pieceZ } from "../../bim-pack-structural/src/cfs/cfs-deck-members";
+import { edit, empty, floor, ft, inch, read, roof, shed } from "../../bim-pack-structural/__tests__/fixtures/steel-deck";
 
 const host = { model: { ...empty(), modelId: "h" }, referenceId: "ref", sourceKey: "s", sourceId: "v1", label: "Round trip", disciplines: ["structure"] };
 const write = (model: ModelState) => {
