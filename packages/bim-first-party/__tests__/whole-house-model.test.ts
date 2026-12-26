@@ -68,7 +68,7 @@ it("counts again what the change needs", () => {
 });
 
 it("agrees with the model it leaves", () => {
-  const status = woodHouseStatus(house.elements, houseSetsOf(house.elements, lumberOrders(house.elements)[0]!), house.settings.units);
+  const status = woodHouseStatus(house.elements, houseSetsOf(house.elements, lumberOrders(house.elements)[0]!), "imperial");
   const row = (stage: string) => status.rows.filter((r) => r.stage === stage).map((r) => r.state);
   expect(row("fabrication")).toContain("stale");
   expect(row("connections")).toContain("stale");

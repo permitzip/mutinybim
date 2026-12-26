@@ -102,8 +102,8 @@ describe("Showcase S-615 to S-618: the house", () => {
     expect(pairs("struct.framing_cut_limits")).toEqual([`${ids.floorFraming} + ${ids.runs.duct}-s1`, `${ids.runs.drain}-s1 + ${ids.wallFraming[1]}`]);
     expect(pairs("struct.floor_framing_clash")).toEqual([`${ids.floorFraming} + ${ids.wallFraming[3]}`, `${ids.floorFraming} + ${ids.wallFraming[2]}`].sort());
     expect(pairs("struct.roof_framing_clash")).toEqual([`${ids.roofFraming} + ${ids.wallFraming[7]}`, `${ids.roofFraming} + ${ids.wallFraming[6]}`].sort());
-    // The shared clash rule no longer lists runs in the framing: what is left of it is two pipes through a wall drawn as one solid.
-    expect([...new Set(found.map((f) => f.rule))].sort()).toEqual(["clash-hard", "struct.floor_framing_clash", "struct.framing_cut_limits", "struct.roof_framing_clash"]);
+    // The framing speaks for a run through a framed wall, so the shared clash rule doesn't name the wall's solid again.
+    expect([...new Set(found.map((f) => f.rule))].sort()).toEqual(["struct.floor_framing_clash", "struct.framing_cut_limits", "struct.roof_framing_clash"]);
     expect(found.filter((f) => f.rule === "struct.roof_framing_clash").every((f) => f.message.includes("(post, 6x6)"))).toBe(true);
   });
 });
@@ -163,7 +163,9 @@ describe("the sheets", () => {
     const total = lateral(model).capacity.length;
     for (const show of ["checks", "governing"]) {
       const t = section(show);
-      expect(t.rows.slice(0, 5).map((r) => r[6])).toEqual(["refused", "refused", "refused", "refused", "ok"]);
+      expect(t.rows.slice(0, 7).map((r) => r[6])).toEqual(["refused", "refused", "refused", "refused", "not_stated", "not_stated", "ok"]);
+      // The stair hole's ties: their force is worked out, and nobody has stated what the ties can take.
+      expect(t.rows.slice(4, 6).map((r) => [r[0], r[4]])).toEqual([["opening tie", "-"], ["opening tie", "-"]]);
       expect(t.rows.slice(0, 4).map((r) => r[3])).toEqual(Array(4).fill("not worked out"));
       expect(t.title).toContain(`${total - t.rows.length} more pass`);
     }
