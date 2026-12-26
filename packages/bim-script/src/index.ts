@@ -96,6 +96,7 @@ export type { LateralSystemInfo, LateralSystemSpec } from "./kit-lateral";
 export type { ConnectorPointInfo, ConnectorSetInfo, ConnectorSetSpec } from "./kit-connectors";
 export type { LumberGroupInfo, LumberOrderInfo, LumberOrderSpec } from "./kit-lumber-order";
 export type { WoodPieceInfo, WoodPiecesInfo, WoodPiecesSpec, WoodSchedulesInfo } from "./kit-wood-fabrication";
+export type { TrussReactionsSpec, WoodEngineeringInfo, WoodEngineeringSpec } from "./kit-wood-engineering";
 export type { WoodPanelsInfo, WoodPanelsSpec, WoodPricesSpec, WoodPurchaseInfo, WoodPurchaseSpec } from "./kit-wood-purchase";
 export type { WoodHouseOptions, WoodHouseStatusInfo, WoodTakeoffInfo } from "./kit-wood-house";
 export type { WoodProductCatalogInfo, WoodProductCatalogSpec, WoodProductChangeInfo, WoodProductComparisonInfo, WoodProductFilter, WoodProductInfo } from "./kit-wood-products";

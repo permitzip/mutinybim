@@ -1271,9 +1271,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "connection", "ledger", "deck ledger", "bolt", "nail", "toe-nail", "lag screw", "bearing", "post", "beam", "NDS", "allowable stress design", "residential", "net section", "row tear-out", "struct.wood_connection", "struct.wood_connected_member", "struct.wood_bearing"],
   },
   {
+    name: "wood-engineering-checks",
+    title: "Wood engineering checks kept in the model: a joist at its pipes, bolts off centre, a truss and a rafter pair",
+    builds: "Checks a 2x10 joist on what a drain leaves of it and saves the check; a second pipe puts it out of date. Finds the worst of four bolts loaded beside their centre. Works out a king-post truss's member forces, incomplete with no plate values, and hands its reactions to a truss in the model. Checks a rafter pair at a ridge board with its rafter tie and collar tie. SAMPLE values; not for construction.",
+    topics: ["structural", "wood", "hole", "notch", "net section", "joist", "bolt group", "off centre", "truss analysis", "reactions", "rafter tie", "collar tie", "sloped rafter", "NDS", "residential", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_truss_analysis", "struct.wood_sloped_member"],
+  },
+  {
     name: "wood-anchors",
     title: "Anchors in concrete under wood framing: sill bolts, a hold-down and a post base (ACI 318-19)",
-    builds: "Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Shows what it names as not checked: a seismic load in Seismic Design Category D, a hooked bolt's pullout, and ASD loads. Report only. Sample values; not for construction.",
+    builds: "Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Then a hooked bolt pulled up, a load beside the anchor's middle and a seismic load in Seismic Design Category D, each with what it needs stated. Shows what it names as not checked without that, and ASD loads. Report only. Sample values; not for construction.",
     topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "ACI 318", "residential", "struct.wood_anchorage"],
   },
   {

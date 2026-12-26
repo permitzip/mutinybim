@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
-import type { Check } from "../aci-concrete";
 import { measure, say } from "../calc-words";
 import { beamStabilityFactor, effectiveLength } from "../wood-beam";
 import { SAMPLE_MEMBER_VALUES as SAMPLE_SAWN_VALUES } from "../wood-member/wood-member-calc";
@@ -84,7 +83,7 @@ export const woodCutSectionInputSchema = z.strictObject({
   ...serviceShape,
 }).superRefine((v, ctx) => {
   for (const p of serviceProblems(v, "sawn_lumber", ["cm_fb", "cm_fv", "cm_e"])) ctx.addIssue({ code: "custom", path: [p.path], message: p.message });
-  if (v.supports_in.some((s, i) => s > v.length_in + 1e-6 || (i > 0 && s <= (v.supports_in[i - 1] ?? 0)))) ctx.addIssue({ code: "custom", path: ["supports_in"], message: "Give the supports in order, on the member" });
+  if (v.supports_in.some((s, i) => s > v.length_in + 1e-6 || (i > 0 && s <= (v.supports_in[i - 1] ?? 0)))) ctx.addIssue({ code: "custom", path: ["supports_in"], message: "Give the supports in order, in inches from the member's own end and on it" });
   v.cuts.forEach((c, i) => {
     if (c.at_in > v.length_in) ctx.addIssue({ code: "custom", path: ["cuts", i, "at_in"], message: `${c.id} is past the member's end` });
     if (c.kind === "notch" && c.place === "end" && c.past_support_in === undefined) ctx.addIssue({ code: "custom", path: ["cuts", i, "past_support_in"], message: `State how far ${c.id} runs past the support's inner edge (0 when it stops there)` });
@@ -116,8 +115,8 @@ export const tensionNotchShear = (fv: number, b: number, d: number, dn: number):
 /** At an end, on the compression face, Eq. 3.4-5 (2018): `e` from the support's inner edge to the notch's end. */
 export const compressionNotchShear = (fv: number, b: number, d: number, dn: number, e: number): number => (2 / 3) * fv * b * (e > dn ? dn : d - ((d - dn) / dn) * e);
 
-export interface CutRow { readonly id: string; readonly atIn: number; readonly solidIn: number; readonly netSx: number; readonly momentLbIn: number; readonly shearLb: number; readonly governs: string; readonly utilisation: number }
-export interface WoodCutSectionResult { readonly section: MemberSection; readonly rows: readonly CutRow[] }
+export interface CutStrengthRow { readonly id: string; readonly atIn: number; readonly solidIn: number; readonly netSx: number; readonly momentLbIn: number; readonly shearLb: number; readonly governs: string; readonly utilisation: number }
+export interface WoodCutSectionResult { readonly section: MemberSection; readonly rows: readonly CutStrengthRow[] }
 
 const extent = (c: Cut): readonly [number, number] => [c.at_in - c.length_in / 2, c.at_in + c.length_in / 2];
 const band = (c: Cut, d: number): readonly [number, number] => (c.kind === "hole" ? [c.from_bottom_in, c.from_bottom_in + c.height_in] : c.edge === "bottom" ? [0, c.depth_in] : [d - c.depth_in, d]);
@@ -152,7 +151,7 @@ export function woodCutSection(i: WoodCutSectionParsed): Worked<WoodCutSectionRe
   const open: string[] = [];
   const barred: { message: string; cite: ReturnType<typeof nds>[] }[] = [];
   const notes: string[] = [];
-  const rows: CutRow[] = [];
+  const rows: CutStrengthRow[] = [];
   const inch = (v: number) => measure(v, "in", 2);
   const lb = (v: number) => measure(v, "lb", 0);
   const psi = (v: number) => measure(v, "psi", 0);
@@ -233,7 +232,7 @@ export function woodCutSection(i: WoodCutSectionParsed): Worked<WoodCutSectionRe
     detail: { section, rows },
   };
 }
-const rowMoment = (rows: readonly CutRow[], id: string): number => rows.find((r) => r.id === id)?.momentLbIn ?? 0;
+const rowMoment = (rows: readonly CutStrengthRow[], id: string): number => rows.find((r) => r.id === id)?.momentLbIn ?? 0;
 
 export const WOOD_CUT_SECTION_NOTICE = "A design aid, not a finding of NDS compliance. Compare the loads, every stated value and each result with the project's own calculations before relying on it.";
 export const WOOD_CUT_SECTION_NOT_CHECKED = "Not checked: splitting and the rise in stress beside a hole or in a notch's corner (the NDS gives no method for either), deflection, bearing at the supports, and the uncut member. A notch in glulam or composite lumber, and any hole in an engineered product, is the maker's to allow.";

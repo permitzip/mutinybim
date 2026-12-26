@@ -1,4 +1,7 @@
 {
+  "packages/bim-first-party/__tests__/wood-engineering-model.test.ts": [
+    "struct.wood_engineering_review"
+  ],
   "packages/bim-first-party/__tests__/wood-panels-purchase-model.test.ts": [
     "struct.wood_panels_open",
     "struct.wood_purchase_open"
