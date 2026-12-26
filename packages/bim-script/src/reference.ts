@@ -12089,6 +12089,11 @@ export function prepareDiscoveryCatalog(): void {
 
 /** The kit as TypeScript declarations (`declare module "@permitzip/bim-script"`), the commands generated from the kernel's schemas. */
 export function kitDeclarations(): string {
+  return kitDeclarationBlocks().join("\n");
+}
+
+/** Preserve declaration order while letting discovery scan one block at a time. */
+export function kitDeclarationBlocks(): string[] {
   const commands = scriptCommands().map(commandDeclaration);
   const groups = new Map<string, KitEntry[]>();
   const top: KitEntry[] = [];
@@ -12097,7 +12102,9 @@ export function kitDeclarations(): string {
     if (dot < 0) top.push(e);
     else {
       const ns = e.name.slice(0, dot);
-      groups.set(ns, [...(groups.get(ns) ?? []), e]);
+      const group = groups.get(ns);
+      if (group) group.push(e);
+      else groups.set(ns, [e]);
     }
   }
   const ctx = groups.get("ctx") ?? [];
@@ -12116,7 +12123,7 @@ export function kitDeclarations(): string {
     ...namespaces.map(([ns, entries]) => `export const ${ns}: {\n${entries.map(member).join("\n")}\n};`),
     "}",
     "",
-  ].join("\n");
+  ];
 }
 
 /** The reference as plain markdown, for agents and people outside a host app. */
