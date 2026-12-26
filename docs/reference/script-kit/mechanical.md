@@ -1680,7 +1680,7 @@ Search phrases: duct fabrication cut list, unfold rectangular duct into flat bla
  *
  * Run it: `npm run example -- duct-flat-patterns`.
  */
-import { building, defineScript, documents, measureIn, mechanical, routes, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, mechanical, routes, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
@@ -1712,12 +1712,12 @@ export default defineScript({
     });
     ctx.report("Cut list", report.rows.map((r) => ({
       mark: r.mark, qty: r.qty, piece: r.piece, size: r.size, gauge: r.gauge,
-      lengthIn: Number(measureIn(r.length, "in").toFixed(3)),
-      blankIn: `${measureIn(r.blankWidth, "in").toFixed(3)} x ${measureIn(r.blankLength, "in").toFixed(3)}`,
-      areaFt2: Number(measureIn(r.area, "ft2").toFixed(2)),
-      weightLb: Number(measureIn(r.weight, "lb").toFixed(2)),
+      lengthIn: Number(units.in_(r.length, "in").toFixed(3)),
+      blankIn: `${units.in_(r.blankWidth, "in").toFixed(3)} x ${units.in_(r.blankLength, "in").toFixed(3)}`,
+      areaFt2: Number(units.in_(r.area, "ft2").toFixed(2)),
+      weightLb: Number(units.in_(r.weight, "lb").toFixed(2)),
     })));
-    ctx.report("Totals", { blanks: report.totals.blanks, sheetFt2: Number(measureIn(report.totals.area, "ft2").toFixed(1)), weightLb: Number(measureIn(report.totals.weight, "lb").toFixed(1)) });
+    ctx.report("Totals", { blanks: report.totals.blanks, sheetFt2: Number(units.in_(report.totals.area, "ft2").toFixed(1)), weightLb: Number(units.in_(report.totals.weight, "lb").toFixed(1)) });
     ctx.report("No blank", report.notLaidOut);
     ctx.report("How it is measured", report.basis);
 
@@ -1764,7 +1764,7 @@ Topics: mechanical, fabrication, sheet metal, cut list, flat pattern, save, mech
  *
  * Run it: `npm run example -- duct-flat-patterns`.
  */
-import { building, defineScript, documents, measureIn, mechanical, routes, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, mechanical, routes, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
@@ -1796,12 +1796,12 @@ export default defineScript({
     });
     ctx.report("Cut list", report.rows.map((r) => ({
       mark: r.mark, qty: r.qty, piece: r.piece, size: r.size, gauge: r.gauge,
-      lengthIn: Number(measureIn(r.length, "in").toFixed(3)),
-      blankIn: `${measureIn(r.blankWidth, "in").toFixed(3)} x ${measureIn(r.blankLength, "in").toFixed(3)}`,
-      areaFt2: Number(measureIn(r.area, "ft2").toFixed(2)),
-      weightLb: Number(measureIn(r.weight, "lb").toFixed(2)),
+      lengthIn: Number(units.in_(r.length, "in").toFixed(3)),
+      blankIn: `${units.in_(r.blankWidth, "in").toFixed(3)} x ${units.in_(r.blankLength, "in").toFixed(3)}`,
+      areaFt2: Number(units.in_(r.area, "ft2").toFixed(2)),
+      weightLb: Number(units.in_(r.weight, "lb").toFixed(2)),
     })));
-    ctx.report("Totals", { blanks: report.totals.blanks, sheetFt2: Number(measureIn(report.totals.area, "ft2").toFixed(1)), weightLb: Number(measureIn(report.totals.weight, "lb").toFixed(1)) });
+    ctx.report("Totals", { blanks: report.totals.blanks, sheetFt2: Number(units.in_(report.totals.area, "ft2").toFixed(1)), weightLb: Number(units.in_(report.totals.weight, "lb").toFixed(1)) });
     ctx.report("No blank", report.notLaidOut);
     ctx.report("How it is measured", report.basis);
 
@@ -1850,7 +1850,7 @@ Search phrases: export duct for plasma cutter, DXF for duct fabrication machine,
  *
  * Run it: `npm run example -- duct-flat-patterns`.
  */
-import { building, defineScript, documents, measureIn, mechanical, routes, units } from "@permitzip/bim-script";
+import { building, defineScript, documents, mechanical, routes, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
@@ -1882,12 +1882,12 @@ export default defineScript({
     });
     ctx.report("Cut list", report.rows.map((r) => ({
       mark: r.mark, qty: r.qty, piece: r.piece, size: r.size, gauge: r.gauge,
-      lengthIn: Number(measureIn(r.length, "in").toFixed(3)),
-      blankIn: `${measureIn(r.blankWidth, "in").toFixed(3)} x ${measureIn(r.blankLength, "in").toFixed(3)}`,
-      areaFt2: Number(measureIn(r.area, "ft2").toFixed(2)),
-      weightLb: Number(measureIn(r.weight, "lb").toFixed(2)),
+      lengthIn: Number(units.in_(r.length, "in").toFixed(3)),
+      blankIn: `${units.in_(r.blankWidth, "in").toFixed(3)} x ${units.in_(r.blankLength, "in").toFixed(3)}`,
+      areaFt2: Number(units.in_(r.area, "ft2").toFixed(2)),
+      weightLb: Number(units.in_(r.weight, "lb").toFixed(2)),
     })));
-    ctx.report("Totals", { blanks: report.totals.blanks, sheetFt2: Number(measureIn(report.totals.area, "ft2").toFixed(1)), weightLb: Number(measureIn(report.totals.weight, "lb").toFixed(1)) });
+    ctx.report("Totals", { blanks: report.totals.blanks, sheetFt2: Number(units.in_(report.totals.area, "ft2").toFixed(1)), weightLb: Number(units.in_(report.totals.weight, "lb").toFixed(1)) });
     ctx.report("No blank", report.notLaidOut);
     ctx.report("How it is measured", report.basis);
 
