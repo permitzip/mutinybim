@@ -220,3 +220,18 @@ it("requires the union of covers to fill the opening, including the area beyond 
   expect(check(left, slab("right", "L2", rect(15.6, 4, 17, 7), 3))).toMatchObject({ covered: false });
   expect(check(left, slab("right", "L2", rect(15.5, 4, 17, 7), 3))).toMatchObject({ hazard: false, covered: true, coverIds: ["left", "right"] });
 });
+
+it("credits an inset rail's continuous return at a corner but not separated ends", () => {
+  const run = (...guards: Command[]) => read(build([
+    level("ground", 0), level("L2", 12), slab("deck", "L2", rect(0, 0, 20, 12), 6), ...guards,
+  ]), { ids: ["deck"] }).edges.filter(e => e.edge === 1);
+  const x = 127 / FT, y = 61 / FT;
+  const right = railing("front", "L2", [x, y], [20, y], 42);
+  const left = railing("side", "L2", [x, 4], [x, y + 0.25], 42);
+  expect(run(right, left)).toEqual([expect.objectContaining({ lengthMm: 127, guard: "none" })]);
+  const bend = {
+    ...railing("corner", "L2", [x, 12], [20, y], 42),
+    values: { "architecture.railing_height_mm": 42 * IN, "architecture.railing_style": "glass", "architecture.railing_path": "127,3658;127,61;6096,61" },
+  } as Command;
+  expect(run(bend)).toEqual([]);
+});

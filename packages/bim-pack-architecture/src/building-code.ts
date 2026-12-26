@@ -453,6 +453,8 @@ export function scanEdgeStations(scene: CodeScene, e: EdgeSpec): EdgeStation[] {
     const a = e.walk(0), b = e.walk(len);
     return { minTop: Math.min(a, b), maxTop: Math.max(a, b) };
   })();
+  const returns: { at: number; start: boolean; corner: Vec2; solid: CodeSolid }[] = [];
+  const depth = (p: Vec2) => (e.a.x - p.x) * e.out.x + (e.a.y - p.y) * e.out.y;
   const project = (p: Vec2) => (p.x - e.a.x) * ux + (p.y - e.a.y) * uy;
   const split = (s: number) => { if (s > 0 && s < len) cuts.push(s); };
   for (const solid of scene.near({
@@ -460,7 +462,21 @@ export function scanEdgeStations(scene: CodeScene, e: EdgeSpec): EdgeStation[] {
     max: { x: Math.max(e.a.x, e.b.x) + e.bandMm, y: Math.max(e.a.y, e.b.y) + e.bandMm, z: range.maxTop + 3 * e.requiredMm },
   })) {
     if (e.self.has(solid.id)) continue;
-    for (const v of solid.guardPath ?? []) split(project(v));
+    const path = solid.guardPath ?? [];
+    for (const v of path) split(project(v));
+    // At a corner an inset rail can turn continuously onto the adjacent edge.
+    // Only credit the same physical bend, never two separate near-miss ends.
+    for (let i = 1; i < path.length - 1; i++) {
+      const prev = path[i - 1], v = path[i], next = path[i + 1];
+      if (!prev || !v || !next || depth(v) < 0 || depth(v) > e.bandMm) continue;
+      const at = project(v);
+      if (at < 0 || at > len || Math.min(at, len - at) > e.bandMm) continue;
+      const start = at < len / 2;
+      const wraps = (arm: Vec2, back: Vec2) =>
+        (project(arm) - at) * (start ? 1 : -1) > e.bandMm && Math.abs(depth(arm) - depth(v)) < 1 &&
+        Math.abs(project(back) - at) < 1 && depth(back) > e.bandMm;
+      if (wraps(prev, next) || wraps(next, prev)) returns.push({ at, start, corner: v, solid });
+    }
     const wall = solid.wall;
     if (!wall) continue;
     const a = project(wall.start);
@@ -515,6 +531,16 @@ export function scanEdgeStations(scene: CodeScene, e: EdgeSpec): EdgeStation[] {
       if (top - w > best) {
         best = top - w;
         bestIds = ids;
+      }
+    }
+    for (const bend of returns) {
+      if (bend.start ? s > bend.at : s < bend.at) continue;
+      const { solid, corner } = bend;
+      for (const span of spansAt(scene, corner.x, corner.y, w - e.maxGapMm, w + e.requiredMm * 3, item => item.id === solid.id)) {
+        if (span.lo <= w + e.maxGapMm && span.hi - w > best) {
+          best = span.hi - w;
+          bestIds = [solid.id];
+        }
       }
     }
     stations.push({ ...station, state: best <= 25 ? "missing" : best < e.requiredMm - EPS ? "low" : "ok", guardMm: best, guardIds: bestIds });
