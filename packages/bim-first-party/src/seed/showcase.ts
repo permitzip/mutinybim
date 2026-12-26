@@ -236,6 +236,7 @@ import { showcaseFloorFraming, showcaseFloorFramingSheet } from "./showcase-floo
 import { showcaseRoofFraming, showcaseRoofFramingSheet } from "./showcase-roof-framing";
 import { showcaseGravityTransfer, showcaseGravityTransferSheet } from "./showcase-gravity-transfer";
 import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
+import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
@@ -321,6 +322,7 @@ import { FOUNDATION_TYPES_GROUP, showcaseFoundationTypes } from "./showcase-foun
 import { showcaseStemWalls, STEM_WALLS_GROUP } from "./showcase-stem-walls";
 import { showcaseGridHeads } from "./showcase-grid-heads";
 import { showcaseFurniturePlans } from "./showcase-furniture-plans";
+import { showcaseWallFinishNote, showcaseWallFinishViews } from "./showcase-room-wall-finishes";
 import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-symbols";
 import { showcaseOwnSectionMembers, showcaseOwnSectionSheet } from "./showcase-own-sections";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
@@ -8648,6 +8650,11 @@ function buildShowcase(modelId: string): ModelState {
   // S-612: a two-story wood house's lateral load path: shear walls, diaphragms, chords, hold-downs and footing reactions.
   m = runCmds(m, showcaseLateral());
   m = runCmds(m, showcaseLateralSheet());
+  // S-613, S-614: a small house's shear walls and diaphragm by SDPWS 2021, its wood connectors and its fire blocking.
+  m = runCmds(m, showcaseResidentialDesign());
+  m = runCmds(m, showcaseResidentialConnectors(m));
+  m = runCmds(m, showcaseResidentialChoices(m));
+  m = runCmds(m, showcaseResidentialDesignSheets());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
@@ -8780,6 +8787,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseGridHeads());
   // A-1104: furniture and casework footprints on an architectural and a plumbing plan of one synthetic room.
   m = runCmds(m, showcaseFurniturePlans());
+  // A-1106: the finish each wall shows office 219, measured with and without openings.
+  m = runCmds(m, showcaseWallFinishViews());
+  m = runCmds(m, showcaseWallFinishNote(m));
   m = runCmds(m, showcasePlanSymbols(m));
   // S-528 and S-529: a pad footing, base plate and anchor rods designed by struct.pad_footing_assembly under a W and under a rectangular HSS column, applied in place, with stored calc records and calc sheets.
   m = runCmds(m, showcasePadFootingMembers());

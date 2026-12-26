@@ -1362,6 +1362,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "diaphragm", "torsion", "collector", "chord", "overturning", "hold-down", "wind", "seismic", "discontinuity", "multi-story", "residential"],
   },
   {
+    name: "residential-wood-design",
+    title: "Residential wood design: SDPWS shear walls, connectors and fire blocking",
+    builds: "Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.",
+    topics: ["structural", "wood", "SDPWS", "shear wall", "diaphragm", "wood structural panel", "drift", "deflection", "connector", "joist hanger", "hold-down", "hardware", "fire blocking", "fireblocking", "draftstopping", "IRC", "R302.11", "code of record", "stale", "residential"],
+  },
+  {
     name: "wood-header-check",
     title: "Wood header size check (NDS 2018)",
     builds: "Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade.",
@@ -1916,6 +1922,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, and the slab's holes as corners and area. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
+  },
+  {
+    name: "room-wall-finishes",
+    title: "Measure net wall area by room finish",
+    builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
+    topics: ["wall finish", "tile", "paint", "room finish", "net area", "quantity takeoff", "interior", "shared wall", "room wall finishes", "net wall area", "A-1106", "paint quantity", "finish areas", "opening deduction", "room side"],
   },
   {
     name: "room-body",
