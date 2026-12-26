@@ -321,6 +321,11 @@ const linkedSurfaceElementSchema = z.object({
   ]),
   hull: z.array(z.number().finite()).max(512).optional(),
   trianglesMm: z.array(z.number().finite()).min(9).max(2048 * 9).refine(v => v.length % 9 === 0).optional(),
+  straight: z.object({
+    from: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]), to: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),
+    shape: z.enum(["round", "rect"]), widthMm: z.number().finite().positive(), heightMm: z.number().finite().positive(),
+    side: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).optional(),
+  }).optional(),
   wallCuts: z.array(z.object({ zMm: z.number().finite(), segments: z.array(z.number().finite()).max(8192) })).max(64).optional(),
   // What the linked file states, as the host read it. Absent from indexes built before a host read them.
   number: z.string().max(200).optional(),

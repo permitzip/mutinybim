@@ -9,9 +9,10 @@ import type { LinkedSurfaceElement } from "@permitzip/bim-kernel";
 import { MESH_OUTLINE_MAX_TRIANGLES, meshPlanOutline } from "@permitzip/bim-kernel/mesh-outline";
 import { OccurrenceFaces } from "./faces";
 import { Elevations, type Probe } from "./elevations";
+import { fitStraightBody, MAX_STRAIGHT_VERTICES } from "./straight-body";
 import { readStated, type StatedFacts } from "./stated";
 
-type Indexed = Pick<LinkedSurfaceElement, "globalId" | "ifcClass" | "box" | "trianglesMm" | "footprint" | "footprintHoles" | "footprintSource"> & StatedFacts;
+type Indexed = Pick<LinkedSurfaceElement, "globalId" | "ifcClass" | "box" | "straight" | "trianglesMm" | "footprint" | "footprintHoles" | "footprintSource"> & StatedFacts;
 
 const [input, dx, dy, dz, degrees, probes] = process.argv.slice(2);
 if (!input) throw new Error("Expected a hosted reference.");
@@ -23,6 +24,7 @@ await model.ready;
 try {
   const categories = new Map<number, string>();
   const surfaceClass = /^IFC(?:ROOF|SLAB(?:STANDARDCASE|ELEMENTEDCASE)?|COVERING)$/;
+  const runClass = /^IFC(?:PIPE|DUCT|CABLE|CABLECARRIER|FLOW)SEGMENT$/;
   let unmeasured = 0;
   for (const [name, ids] of Object.entries(model.getItemsOfCategories([/^IFC/i]))) {
     const category = name.toUpperCase();
@@ -47,8 +49,10 @@ try {
     const faces = remaining && surfaceClass.test(ifcClass) && ifcClass !== "IFCCOVERING"
       ? new OccurrenceFaces(remaining) : undefined;
     const room = ifcClass === "IFCSPACE" && outlineBudget > 0 ? new OccurrenceFaces(Math.min(outlineBudget, MESH_OUTLINE_MAX_TRIANGLES * 9)) : undefined;
+    // A run's corners, kept only while they are few enough to be one plain length.
+    let corners: number[] | null = runClass.test(ifcClass) ? [] : null;
     for (const { positions, transform, indices } of model.getItemsGeometry([id])[0] ?? []) {
-      if (!positions) { faces?.add(); room?.add(); if (measure) samples?.incomplete(); continue; }
+      if (!positions) { corners = null; faces?.add(); room?.add(); if (measure) samples?.incomplete(); continue; }
       const world = (measure || ((faces || room) && positions.length <= 2048 * 9)) && positions.length <= 3_000_000 ? new Float64Array(positions.length) : undefined;
       if (measure && !world) samples?.incomplete();
       for (let j = 0; j < positions.length; j += 3) {
@@ -59,6 +63,7 @@ try {
         point.set(c * x - s * y + Number(dx), s * x + c * y + Number(dy), z + Number(dz));
         bounds.expandByPoint(point.multiplyScalar(1000));
         if (world) point.toArray(world, j);
+        if (corners) { corners.push(point.x, point.y, point.z); if (corners.length > MAX_STRAIGHT_VERTICES * 6) corners = null; }
       }
       faces?.add(world, indices);
       room?.add(world, indices);
@@ -75,9 +80,10 @@ try {
       outlineBudget -= body?.length ?? 0;
       const plan = body ? meshPlanOutline(body) : null;
       const flat = (ring: readonly { x: number; y: number }[]) => ring.flatMap(p => [p.x, p.y]);
+      const straight = corners ? fitStraightBody(corners) : null;
       kept.push({ id, ifcClass });
       elements.push({
-        globalId, ifcClass, box, ...(trianglesMm ? { trianglesMm } : {}),
+        globalId, ifcClass, box, ...(straight ? { straight } : {}), ...(trianglesMm ? { trianglesMm } : {}),
         ...(plan ? { footprint: flat(plan.outline), footprintSource: "mesh", ...(plan.holes.length ? { footprintHoles: plan.holes.map(flat) } : {}) } : {}),
       });
     }

@@ -513,6 +513,27 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("wood-service-coordination"),
   },
   {
+    name: "structural.suggestNetworkRoutes",
+    summary: "Ways to take whole connected services past wood framing, for a person to choose from: mains with their branches and taps, risers, drains, vents, ducts and conduit, one system or several trades in one change. Name runs or systems in `of`; a run brings everything joined to it up to the equipment. It reads what they meet and what each member allows, then tries steps of the kernel's own edits (a level part up or down, a main to the side, a riser in plan, a length dropped or lifted, the piece between two branches routed another way) on copies of the model, and reads the whole network again after each: the framing by structural.serviceContacts, the clearance you state to everything else, the model's clash rules and routing zones, each joint, each drain's fall and direction, vents that rise, equipment that stays, and rated walls. Clear ways come back ranked with the length, fittings and holes they add and why; the nearest misses say what stops them; limits says how much was tried, so none is called the best possible. Changes nothing, and never moves a member. Needs reads: { all: true }.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "route", "reroute", "network", "system", "branch", "riser", "main", "vent", "sanitary", "storm", "drain", "slope", "multi-trade", "alternative", "routing"],
+    signature: "suggestNetworkRoutes(ctx: ScriptContext, spec: NetworkRoutesSpec): NetworkRouteSuggestions",
+    example: kitExampleSource("wood-network-routes"),
+  },
+  {
+    name: "structural.useNetworkRoute",
+    summary: "Make a way from structural.suggestNetworkRoutes, every run and trade in it together, as edits in this script's preview for a person to approve, then read the whole network again. Refused, with nothing changed, when the services, the framing or anything near has changed since, or when it is no longer clear. Give it the suggestions and the way the person picked.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "route", "reroute", "network", "apply", "stale", "multi-trade"],
+    signature: "useNetworkRoute(ctx: ScriptContext, from: Pick<NetworkRouteSuggestions, \"spec\" | \"basis\">, candidate: Pick<NetworkRouteCandidate, \"commands\" | \"rank\">): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[]; readonly notes: readonly string[] }",
+    example: kitExampleSource("wood-network-routes"),
+  },
+  {
+    name: "structural.linkedServiceContacts",
+    summary: "Every meeting of a linked IFC file's pipes, ducts, conduits, fittings and units with this model's wood framing and placed trusses, in the classes structural.serviceContacts uses. A straight run is read by its own axis and size, fitted to its faces, with the file's units and the link's shift and turn applied; a bend, a fitting or a unit is known by the box round it, so where that box reaches a member the answer is insufficient, never a clash. Each contact names the link, the GlobalId and the IFC class. Pass an earlier answer's basis as `since`, and stale says what has changed: the file's version, the link's placement or the framing. Read only: nothing linked is copied into the model. Needs reads: { all: true, linked: true }.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "IFC", "linked model", "GlobalId", "revision", "stale", "transform"],
+    signature: "linkedServiceContacts(ctx: ScriptContext, options?: LinkedServiceContactsOptions): LinkedServiceContactsInfo",
+    example: kitExampleSource("wood-network-routes"),
+  },
+  {
     name: "structural.wallBracing",
     summary: "Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath? }, each with its source; stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction?, connection? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb? }], named by a wall's construction, say how a panel is built: each item is compared with Table R602.10.4 or the method's figure, a header and posts drawn in a wall framing set are read from it, and a portal frame or alternate panel with an item missing or short does not count. Example: residential-portal-frames. connection { bottom, top, support, lapNails16d, source } says how a wall's panels join the floor or roof (R602.10.8) and what is under them (R602.10.9): each stated item is checked, a panel with one short does not count, and a wall without it says those are not verified. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.",
     topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "CS-WSP", "let-in bracing", "gypsum board", "wind", "seismic design category", "IRC", "IRC 2021", "R602.10", "residential"],
@@ -3377,6 +3398,8 @@ export interface HoleRuleSpec {
   readonly spacing: Measure;
   /** An I-joist's flange depth. Without it no hole in an I-joist is judged. */
   readonly flange?: Measure;
+  /** An I-joist's web thickness. With the flange it gives the joist's real outline: a run in the recess beside the web is then clear of it. */
+  readonly web?: Measure;
   /** Where the whole hole must lie: shares (0 to 1) of the depth from the bottom, and of the member's length. */
   readonly zone?: { readonly depthFrom?: number; readonly depthTo?: number; readonly spanFrom?: number; readonly spanTo?: number };
   /** The maker's document, and its revision. */
@@ -3472,6 +3495,103 @@ export interface ServiceRouteSuggestions {
   readonly clearance: Measure;
 }
 export interface WallPanelFloorJoint { readonly to: "floor"; readonly joists: "perpendicular" | "parallel"; readonly member: "rim_or_band" | "joist_in_line" | "blocking" | "none"; readonly blocking?: { readonly wholeLength: boolean; readonly fullDepth: boolean; readonly spacingIn?: number }; /** Fastened by Table R602.3(1). */ readonly platesByTable: boolean }
+export interface NetworkRoutesSpec {
+  /** Runs, fittings or systems, by id or system name, one or several. A run brings everything joined to it in its own system, up to the equipment. */
+  readonly of: string | readonly string[];
+  /** Clear space from the services' outside to a member they don't cut, a truss's members, and anything else. No default: it is the project's to set. */
+  readonly clearance: Measure;
+  /** Drains: the least fall allowed. Default: each system's own slope rule for the pipe's size. */
+  readonly minSlope?: Slope;
+  /** How far anything may move, to either side or up or down. Default 4 ft. */
+  readonly reach?: Measure;
+  /** Ways to give back, 1 to 8. Default 3. */
+  readonly maxRoutes?: number;
+  /** Copies of the model built and measured at most, 5 to 400. Default 80. A limit on the search. */
+  readonly maxTries?: number;
+  /** Maker's hole rows to use in place of the ones the framing states. */
+  readonly holeRules?: readonly HoleRuleSpec[];
+}
+export interface NetworkInfo {
+  readonly system: string;
+  readonly name: string;
+  readonly gravity: boolean;
+  readonly runs: number;
+  readonly risers: number;
+  readonly fittings: number;
+  readonly flexible: number;
+  /** Parts it is joined to: they stay where they are. */
+  readonly equipment: readonly string[];
+  readonly openEnds: number;
+  readonly length: Measure;
+}
+export interface NetworkRouteCandidate {
+  /** 1 leaves the fewest of the meetings there were besides the framing, then adds the least length (to the half foot), then the fewest fittings, then takes the fewest steps, then moves things the least. Null when it isn't clear. */
+  readonly rank: number | null;
+  /** Each step, in the order it is made. */
+  readonly changes: readonly string[];
+  /** Why it stands where it does in the order. */
+  readonly because: string;
+  readonly addedLength: Measure;
+  readonly addedFittings: number;
+  /** Members passed through a permitted hole in, and how many more that is than now. */
+  readonly holes: number;
+  readonly addedHoles: number;
+  /** The flattest drain afterwards, inches per foot. Null without one. */
+  readonly leastSlopeInPerFt: number | null;
+  /** Why it isn't clear, one sentence each. */
+  readonly reasons: readonly string[];
+  readonly contacts: readonly ServiceContactInfo[];
+  /** What it leaves for another trade, or leaves as it was. */
+  readonly notes: readonly string[];
+  /** The kernel's own edits, in order. useNetworkRoute replays them; don't change them. */
+  readonly commands: readonly EditCommand[];
+}
+export interface NetworkRouteSuggestions {
+  /** not_needed: clear where it is. found: at least one clear way. none_found: this search found none, which doesn't show that none exists. */
+  readonly status: "not_needed" | "found" | "none_found";
+  readonly message: string;
+  readonly networks: readonly NetworkInfo[];
+  /** What it meets now. */
+  readonly conflicts: readonly { readonly elements: readonly string[]; readonly text: string }[];
+  /** What the members in its way allow. */
+  readonly allowed: readonly { readonly member: string; readonly allows: string }[];
+  readonly suggestions: readonly NetworkRouteCandidate[];
+  /** The nearest misses, with what stops each. */
+  readonly rejected: readonly NetworkRouteCandidate[];
+  /** What bounded this search, and what it can't do. */
+  readonly limits: readonly string[];
+  /** What was read: the networks, the framing and everything else near. A way is refused once any of it has changed. */
+  readonly basis: string;
+  readonly spec: NetworkRoutesSpec;
+}
+/** One meeting of a linked file's service with this model's framing. */
+export interface LinkedServiceContactInfo extends Omit<ServiceContactInfo, "service" | "system"> {
+  /** The link it comes from, and its own id in that file. Both stay the same from one version of the file to the next. */
+  readonly linkedModel: string;
+  readonly globalId: string;
+  readonly name: string;
+  readonly ifcClass: string;
+}
+export interface LinkedServiceContactsOptions {
+  readonly hosts?: readonly string[];
+  /** Only these linked models, by id. Default: every one the host gave this script. */
+  readonly linkedModels?: readonly string[];
+  readonly clearance?: Measure;
+  readonly holeRules?: readonly HoleRuleSpec[];
+  /** An earlier answer's basis: stale then says what has changed since. */
+  readonly since?: LinkedContactsBasis;
+}
+/** What an answer was read from: each link's revision (its file version and its placement here) and each host's own members. */
+export interface LinkedContactsBasis { readonly links: Readonly<Record<string, string>>; readonly hosts: Readonly<Record<string, string>> }
+export interface LinkedServiceContactsInfo {
+  readonly contacts: readonly LinkedServiceContactInfo[];
+  /** Each link read: its revision, its pipes, ducts, conduits, fittings and units, and how many of them were measured by their own shape. */
+  readonly links: readonly { readonly linkedModel: string; readonly label: string; readonly revision: string | null; readonly services: number; readonly measured: number; readonly near: number }[];
+  readonly notChecked: readonly string[];
+  readonly basis: LinkedContactsBasis;
+  /** What has changed since the basis given, in words. Empty when nothing has, or when none was given. */
+  readonly stale: readonly string[];
+}
 export interface WallBracingSpec {
   readonly basis: {
     readonly dwelling: { readonly kind: "detached" | "townhouse"; readonly source: string };
@@ -5203,6 +5323,8 @@ export interface LinkedModelElement {
   readonly kind: string;
   readonly box: readonly [number, number, number, number, number, number];
   readonly hull?: readonly number[];
+  /** A straight pipe, duct or conduit's own axis and outside size in model mm, where the host could fit one to its faces. */
+  readonly straight?: { readonly from: readonly [number, number, number]; readonly to: readonly [number, number, number]; readonly shape: "round" | "rect"; readonly widthMm: number; readonly heightMm: number; readonly side?: readonly [number, number, number] };
   /** Storey name in the linked file. */
   readonly storey?: string | null;
   /** What the linked file states, when the host read it: a room's number, the type's name, IsExternal, ThermalTransmittance in W/(m²·K), solar heat gain 0 to 1, the wall an opening sits in, a room's occupancy. */

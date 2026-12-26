@@ -18,6 +18,7 @@ import {
   wallBodyProfile,
   wallSpan,
   flexPoints,
+  type LinkedStraightBody,
   flexRings,
   hostVoidsOf,
   planHostHoles,
@@ -127,7 +128,7 @@ export function placedFloor(elements: Elements, el: { readonly placement?: { rea
 }
 
 /** A ring of a run's cross-section at `center`, facing along `along`; `across` is the width axis of one that stands plumb. */
-function ring(center: RunPoint, along: RunPoint, size: RunSize, across: RunPoint = { x: 1, y: 0, z: 0 }): P3[] {
+function ring(center: RunPoint, along: RunPoint, size: RunSize, across: RunPoint = { x: 1, y: 0, z: 0 }, sides = ROUND_SIDES): P3[] {
   const t = scale3(along, 1 / Math.max(len3(along), 1e-9));
   const w = widthAxisFor(t, across);
   let h = cross3(t, w);
@@ -145,11 +146,38 @@ function ring(center: RunPoint, along: RunPoint, size: RunSize, across: RunPoint
     ];
   }
   const out: P3[] = [];
-  for (let i = 0; i < ROUND_SIDES; i++) {
-    const a = (2 * Math.PI * i) / ROUND_SIDES;
+  for (let i = 0; i < sides; i++) {
+    const a = (2 * Math.PI * i) / sides;
     out.push(add3(center, add3(scale3(w, Math.cos(a) * hw), scale3(h, Math.sin(a) * hh))));
   }
   return out;
+}
+
+/** Sides of `roundRunSolid`, and how far outside the true circle its corners stand, as a share of the radius. */
+const FINE_SIDES = 64;
+export const FINE_ROUND_EXCESS = 1 / Math.cos(Math.PI / FINE_SIDES) - 1;
+/**
+ * A straight round run as one solid whose flats touch the true circle from outside, so a gap read from it is never
+ * too big and is short by at most `FINE_ROUND_EXCESS` of the radius. Null for a flexible run or one with flat sides.
+ */
+export function roundRunSolid(elements: Elements, el: Extract<BimElement, { kind: "run_segment" }>): Convex | null {
+  const outer = clashSize(el.size, el.insulation);
+  if (el.flex || (outer.shape !== "round" && outer.shape !== "pipe")) return null;
+  const z = levelElevation(elements, el.levelId), across = sizeWidth(outer) * (1 + FINE_ROUND_EXCESS);
+  const a = { ...el.start, z: el.start.z + z }, b = { ...el.end, z: el.end.z + z };
+  const along = sub3(b, a), size: RunSize = { shape: "round", diameter: across };
+  return len3(along) < 1e-6 ? null : loftConvex(ring(a, along, size, undefined, FINE_SIDES), ring(b, along, size, undefined, FINE_SIDES));
+}
+
+/** A linked file's straight run as one solid, from the axis and outside size the host fitted to its faces. */
+export function linkedStraightSolid(body: LinkedStraightBody): Convex | null {
+  const at = ([x, y, z]: readonly [number, number, number]) => ({ x, y, z }), a = at(body.from), b = at(body.to), along = sub3(b, a), long = len3(along);
+  if (long < 1e-6) return null;
+  if (body.shape === "round") { const size: RunSize = { shape: "round", diameter: body.widthMm }; return loftConvex(ring(a, along, size), ring(b, along, size)); }
+  if (!body.side) return null;
+  const side = at(body.side), up = scale3(cross3(along, side), 1 / long);
+  const corners = (p: RunPoint): P3[] => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i = 0, j = 0]) => add3(p, add3(scale3(side, (i * body.widthMm) / 2), scale3(up, (j * body.heightMm) / 2))));
+  return loftConvex(corners(a), corners(b));
 }
 
 /** Loft the same consecutive sections used in the kernel's flex and fitting

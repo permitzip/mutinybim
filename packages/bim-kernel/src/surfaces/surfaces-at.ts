@@ -34,6 +34,19 @@ import { faceHoldsUp, surfaceFaceKinds, surfaceFaceRow, type FacePair, type Surf
  * comes from the space index.
  */
 
+/** A straight pipe, duct or conduit of a linked file, fitted to its own faces by the host. Host mm. */
+export interface LinkedStraightBody {
+  readonly from: readonly [number, number, number];
+  readonly to: readonly [number, number, number];
+  readonly shape: "round" | "rect";
+  /** The outside diameter, or the section along `side`. */
+  readonly widthMm: number;
+  /** The outside diameter again, or the section the other way. */
+  readonly heightMm: number;
+  /** A rectangular section's width direction. */
+  readonly side?: readonly [number, number, number];
+}
+
 /** A linked model's element as the host indexes it (bim-lint `LinkedElement` fits as is). */
 export interface LinkedSurfaceElement {
   readonly globalId: string;
@@ -48,6 +61,8 @@ export interface LinkedSurfaceElement {
   readonly hull?: readonly number[];
   /** All faces of this occurrence in the host frame, nine coordinates per triangle. Missing means bounds only. */
   readonly trianglesMm?: readonly number[];
+  /** A service run's own axis and outside size, where its faces are one straight prism. Missing means its bounds are all that is known. */
+  readonly straight?: LinkedStraightBody;
   /** Host-mm exterior segments [x1,y1,x2,y2,...] at a known plan cut. */
   readonly wallCuts?: readonly { readonly zMm: number; readonly segments: readonly number[] }[];
   // What the linked file states about this occurrence. Every field below is

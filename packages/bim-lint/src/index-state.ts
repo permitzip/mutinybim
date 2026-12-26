@@ -1,7 +1,7 @@
-import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2 } from "@permitzip/bim-kernel";
+import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type LinkedStraightBody, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2 } from "@permitzip/bim-kernel";
 import { clearanceReach } from "./clearance-reach";
 import { aabbOfPoints, boxConvex, p3, prismConvex, type Aabb, type Convex, type PairMeasure } from "./geometry/convex";
-import { convexHull2, elementName, elementShape, hasFlatSides, levelElevation, placedFloor, type BodyRole } from "./shapes";
+import { convexHull2, elementName, elementShape, hasFlatSides, levelElevation, linkedStraightSolid, placedFloor, type BodyRole } from "./shapes";
 import { UniformGrid } from "./spatial/grid";
 import { finish, type Steps } from "./turns";
 import type { LinkedElement, LinkedKind, LinkedModelIndex, LinkedRef } from "./types";
@@ -32,6 +32,8 @@ export interface BodyRecord {
   readonly linked: LinkedRef | null;
   readonly linkedKind: LinkedKind | null;
   readonly trianglesMm?: readonly number[];
+  /** A linked service's own axis and outside size, where the host could fit one. */
+  readonly straight?: LinkedStraightBody;
   readonly kind: BodyKind;
   readonly box: Aabb;
   /** A duct or pipe running (nearly) plumb: a riser through a floor is expected, not a clash with the slab. */
@@ -130,6 +132,7 @@ class Body implements BodyRecord {
     readonly plumb: boolean,
     readonly layer: string | null,
     readonly trianglesMm?: readonly number[],
+    readonly straight?: LinkedStraightBody,
   ) {}
 
   pieces(): readonly Convex[] {
@@ -314,6 +317,7 @@ export class IndexState {
       this.plumbOf[slot] === 1,
       this.layerNames[this.layerOf[slot] ?? 0] ?? null,
       linkedEl?.trianglesMm,
+      linkedEl?.straight,
     );
   }
 
@@ -433,7 +437,8 @@ export class IndexState {
       const e = this.linkedModels[m]?.elements[this.linkedIdxOf[slot] ?? 0];
       if (e) {
         const [x0, y0, z0, x1, y1, z1] = e.box;
-        pieces = e.hull && e.hull.length >= 6 ? [prismConvex(convexHull2(hullOf(e)), z0, z1)] : [boxConvex({ min: p3(x0, y0, z0), max: p3(x1, y1, z1) })];
+        const straight = e.straight ? linkedStraightSolid(e.straight) : null;
+        pieces = straight ? [straight] : e.hull && e.hull.length >= 6 ? [prismConvex(convexHull2(hullOf(e)), z0, z1)] : [boxConvex({ min: p3(x0, y0, z0), max: p3(x1, y1, z1) })];
       }
     } else {
       const id = this.keyOf[slot];
