@@ -21,6 +21,7 @@ import { GLOBAL_PARTITION } from "../partition";
 import { KNOWN_MATERIAL_LAYER_FUNCTIONS, type BimElement, type ElementId, type MaterialLayer, type ParamValue } from "../types";
 import { MaterialLookNotes, importedLook, namedLookKey, sameLook, type ImportMaterial } from "./material-look";
 import type { ImportMaterialLayer, ImportMaterialLayers, ImportProduct } from "./types";
+import { storedField, storedFields } from "../stored-record";
 
 /**
  * An imported wall, slab or roof keeps the material layer build-up its file gives it (IFC import roadmap step 12b).
@@ -86,8 +87,7 @@ function withMaterial(own: BimElement, id: string): BimElement {
 }
 
 function thicknessOf(el: BimElement): number | null {
-  const r = el as unknown as { readonly thickness?: unknown; readonly thicknessMm?: unknown };
-  const t = el.kind === "wall" || el.kind === "slab" ? r.thickness : r.thicknessMm;
+  const t = el.kind === "wall" || el.kind === "slab" ? el.thickness : storedField(el, "thicknessMm");
   return typeof t === "number" && Number.isFinite(t) && t > 0 ? t : null;
 }
 
@@ -378,7 +378,7 @@ export class ImportLayerPlanner {
     while (this.indexedRecords < records.length) {
       const r = records[this.indexedRecords++]!;
       if (r.kind !== "service_catalog") continue;
-      const entry = r.entry as unknown as Readonly<Record<string, unknown>>;
+      const entry = storedFields(r.entry);
       if (entry.type === PROJECT_MATERIAL_ENTRY_TYPE && typeof entry.name === "string" && typeof entry.id === "string" && entry.name !== UNNAMED_MATERIAL) {
         const def = materialDefOfEntry(entry);
         if (def) indexMaterial(out, entry.name.trim().toLowerCase(), def);
@@ -438,5 +438,5 @@ export class ImportLayerPlanner {
 }
 
 function catalogRecord(id: ElementId, entry: object): ServiceCatalogElement {
-  return { id, version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, kind: "service_catalog", trade: "general", entry } as unknown as ServiceCatalogElement;
+  return { id, version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, kind: "service_catalog", trade: "general", entry } as ServiceCatalogElement;
 }
