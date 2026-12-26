@@ -22,6 +22,8 @@ export interface SiteSummaryZoningRead {
     readonly hasParcelArea: boolean;
     /** Every parking bay has a nonempty outline wholly inside this parcel. */
     readonly parkingWithinParcel: boolean;
+    readonly floorsWithinParcel: boolean;
+    readonly coverageWithinParcel: boolean;
     readonly imperviousExceedsParcel: boolean;
     readonly openSpaceAreaConflict: boolean;
     readonly zoningDistrict: string | null;
@@ -175,15 +177,16 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const { imperviousBreakdown: imp, openSpace: os, parking: pk, setbacks: sb } = read;
   const hasFloors = read.totalGfaSqFt > 0;
   const inParcel = basis.parkingWithinParcel;
-  const parkingKnown = inParcel && basis.parkingRatioPer1000Sf !== null && (hasFloors || basis.parkingRatioPer1000Sf === 0);
+  const outside = hasFloors && !basis.floorsWithinParcel;
+  const parkingKnown = inParcel && (!outside || basis.parkingRatioPer1000Sf === 0) && basis.parkingRatioPer1000Sf !== null && (hasFloors || basis.parkingRatioPer1000Sf === 0);
   // A missing zoning ratio does not change the number of stalls drawn.
   const adaKnown = inParcel && pk.providedTotal > 0;
   const setbackParts = [["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt]].filter((p): p is [string, number] => typeof p[1] === "number");
   const crossing = sb.encroachments.length;
   const rows: SiteSummaryRow[] = [
     control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
-      hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources),
-    control("impervious", "Impervious coverage", basis.maxImperviousPct === null ? null : `max ${pct(basis.maxImperviousPct)}`, pct(imp.imperviousPct), imp.passImpervious, sources, !inParcel || basis.imperviousExceedsParcel),
+      hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),
+    control("impervious", "Impervious coverage", basis.maxImperviousPct === null ? null : `max ${pct(basis.maxImperviousPct)}`, pct(imp.imperviousPct), imp.passImpervious, sources, outside || !inParcel || !basis.coverageWithinParcel || basis.imperviousExceedsParcel),
     control("openSpace", "Open space", basis.minOpenSpacePct === null ? null : `min ${pct(basis.minOpenSpacePct)}`, pct(os.openSpacePct), os.passOpenSpace, sources, basis.openSpaceAreaConflict),
     control("parking", "Parking stalls", parkingKnown ? `${num(pk.requiredTotal)} required` : null,
       inParcel ? `${num(pk.providedTotal)} provided` : "Not verified for this parcel", pk.passParking, sources),
@@ -191,10 +194,10 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
       inParcel ? `${num(pk.providedAda)} (${num(pk.providedAdaVan)} van) provided` : "Not verified for this parcel", pk.passAda, sources),
     control("setbacks", "Setbacks", setbackParts.length ? setbackParts.map(([side, ft]) => `${side} ${num(ft)} ft`).join(", ") : null,
       !basis.setbacksChecked ? "Not checked" : crossing === 0 ? "no footprint crosses" : `${num(crossing)} footprint${crossing === 1 ? "" : "s"} cross`,
-      basis.setbacksChecked ? sb.passSetbacks : null, sources),
+      basis.setbacksChecked ? sb.passSetbacks : null, sources, outside),
     control("easements", "Easements", read.easements.length ? `${num(read.easements.length)} drawn` : null,
       !basis.easementsChecked ? "Not checked" : read.passEasements ? "no footprint overlaps" : "a footprint overlaps",
-      basis.easementsChecked ? read.passEasements : null, sources),
+      basis.easementsChecked ? read.passEasements : null, sources, outside),
   ];
   const notes: string[] = [];
   const missing = rows.filter((r) => r.state === "not_set").map((r) => r.label);
@@ -204,6 +207,7 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
     const target = pk.adaAtParkingTarget;
     notes.push(`Planning for ${num(pk.requiredTotal)} stalls in one facility would require ${num(target.ada)} accessible stalls including ${num(target.van)} van.`);
   }
+  if (outside) notes.push("Floor area extends outside this parcel or has no verified boundary. Check the scope before using floor totals.");
   if (!inParcel) notes.push("A parking bay has no usable outline or extends outside this parcel. Check its location before comparing parking or coverage.");
   if (basis.imperviousExceedsParcel) notes.push(`Impervious areas sum to ${pct(imp.imperviousPct)} of the parcel. Check overlaps and boundaries before comparing coverage.`);
   if (basis.openSpaceAreaConflict) notes.push("Open space cannot be verified from the area totals. Check overlaps and boundaries.");
@@ -277,7 +281,7 @@ function carbonBlock(): SiteSummaryBlock {
 export function siteSummary(input: SiteSummaryInput): SiteSummary {
   const read = input.zoning;
   const pf = input.proForma ?? null;
-  const wholeModel = !!read && (read.controlBasis?.parcelCount !== 1 || !read.controlBasis.parkingWithinParcel);
+  const wholeModel = !!read && (read.controlBasis?.parcelCount !== 1 || !read.controlBasis.parkingWithinParcel || !read.controlBasis.floorsWithinParcel);
   const footer = [
     "No verdict. Go or no-go is the reader's call: this page lines up the facts.",
     `Figures read at model revision ${input.basis.revision}. Run the script again after a change to refresh them.`,

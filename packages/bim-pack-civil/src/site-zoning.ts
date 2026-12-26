@@ -307,7 +307,9 @@ export interface BuildingFootprintSummary {
   readonly areaSqFt: number;
 }
 
-export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
+export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, parcel?: readonly Vec2[] | null): {
+  readonly floorsWithinParcel: boolean;
+  readonly footprintWithinParcel: boolean;
   readonly groundFootprints: readonly BuildingFootprintSummary[];
   readonly buildingFootprintSqFt: number;
   readonly totalGfaSqFt: number;
@@ -324,6 +326,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
   const groundFootprints: BuildingFootprintSummary[] = [];
   let groundSlabSqFt = 0;
   let allSlabSqFt = 0;
+  // Scope the same contributors that supply GFA without a second model scan.
+  let floorsWithinParcel = !!parcel;
+  let footprintWithinParcel = !!parcel;
 
   for (const slab of slabs) {
     if (!isFloorAreaSlab(model.elements, slab)) continue;
@@ -336,6 +341,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
     const areaSqFt = outlineAreaMm2(slab.outline) / SQMM_PER_SQFT;
     if (areaSqFt <= 1) continue;
     allSlabSqFt += areaSqFt;
+    if (floorsWithinParcel && parcel && !containsOutline(parcel, slab.outline)) floorsWithinParcel = false;
     const slabLevel = slab.partition?.level;
     const isGroundSlab =
       !groundLevel ||
@@ -366,7 +372,13 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
     const sf = areaMm2 / SQMM_PER_SQFT;
     if (sf > 1) {
       roomAllSqFt += sf;
-      if (!groundLevelId || sp.levelId === groundLevelId) {
+      const onGround = !groundLevelId || sp.levelId === groundLevelId;
+      if ((!allSlabSqFt || (onGround && !groundSlabSqFt)) && parcel &&
+          (sp.bounds.kind !== "outline" || !containsOutline(parcel, sp.bounds.outline))) {
+        if (!allSlabSqFt) floorsWithinParcel = false;
+        if (onGround && !groundSlabSqFt) footprintWithinParcel = false;
+      }
+      if (onGround) {
         roomGroundSqFt += sf;
         if (groundFootprints.length === 0 && sp.bounds.kind === "outline") {
           groundFootprints.push({
@@ -392,6 +404,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
       roomAllSqFt += sf;
       const lvlName = rm.partition?.level;
       const isGround = !groundLevel || !lvlName || lvlName.toLowerCase() === groundLevel.name.toLowerCase();
+      if ((!allSlabSqFt || (isGround && !groundSlabSqFt)) && parcel &&
+          (!rm.outline || rm.outline.length < 3 || !containsOutline(parcel, rm.outline))) {
+        if (!allSlabSqFt) floorsWithinParcel = false;
+        if (isGround && !groundSlabSqFt) footprintWithinParcel = false;
+      }
       if (isGround) {
         roomGroundSqFt += sf;
         if (groundFootprints.length === 0 && Array.isArray(rm.outline) && rm.outline.length >= 3) {
@@ -411,6 +428,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
   const totalGfaSqFt = allSlabSqFt > 0 ? allSlabSqFt : roomAllSqFt;
 
   return {
+    floorsWithinParcel,
+    footprintWithinParcel,
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
     totalGfaSqFt: round(totalGfaSqFt, 1),
@@ -481,6 +500,8 @@ export interface SiteStatisticsResult {
     readonly hasParcelArea: boolean;
     /** Every parking bay has a nonempty outline wholly inside this parcel. */
     readonly parkingWithinParcel: boolean;
+    readonly floorsWithinParcel: boolean;
+    readonly coverageWithinParcel: boolean;
     readonly imperviousExceedsParcel: boolean;
     readonly openSpaceAreaConflict: boolean;
     readonly zoningDistrict: string | null;
@@ -615,7 +636,7 @@ export function evaluateSiteStatistics(
     }
   }
 
-  const building = discoverBuildingGeometry(model);
+  const building = discoverBuildingGeometry(model, parcelOutline);
 
   // Parking bays
   const bays: SiteParkingBaySummary[] = [];
@@ -656,21 +677,25 @@ export function evaluateSiteStatistics(
   }
 
   // Pavement areas & sidewalks
+  let coverageWithinParcel = building.footprintWithinParcel && building.floorsWithinParcel && parkingWithinParcel;
   let drivePavementSqFt = 0;
   let dumpsterPadSqFt = 0;
   let sidewalkSqFt = 0;
 
   for (const z of zones) {
     const out = zoneOutlineOf(z);
+    const pavement = isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.pavementArea);
+    if (!pavement && !isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.sidewalk)) continue;
+    const sf = out ? outlineAreaMm2(out) / SQMM_PER_SQFT : 0;
+    if (!out || !parcelOutline || !(sf > 0) || !containsOutline(parcelOutline, out)) coverageWithinParcel = false;
     if (!out) continue;
-    const sf = outlineAreaMm2(out) / SQMM_PER_SQFT;
-    if (isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.pavementArea)) {
+    if (pavement) {
       const role = strVal(z.values, SITE_LAYOUT_PARAM.pavementRole) ?? "drive_aisle";
       const loading = Math.max(0, Math.round(numVal(z.values, SITE_LAYOUT_PARAM.loadingSpaceCount) ?? 0));
       providedLoading += loading;
       if (role === "dumpster_pad") dumpsterPadSqFt += sf;
       else drivePavementSqFt += sf;
-    } else if (isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.sidewalk)) {
+    } else {
       sidewalkSqFt += sf;
     }
   }
@@ -678,6 +703,8 @@ export function evaluateSiteStatistics(
   // Count placed dumpster enclosure parts (12' x 12' = 144 SF pad each if no explicit dumpster_pad zone)
   const dumpsterParts = parts.filter((p) => p.classId === SITE_LAYOUT_CLASS.dumpsterEnclosure);
   if (dumpsterPadSqFt === 0 && dumpsterParts.length > 0) {
+    // A count-based allowance has no traced pad to locate on a particular parcel.
+    coverageWithinParcel = false;
     dumpsterPadSqFt = dumpsterParts.length * 144;
   }
 
@@ -687,10 +714,13 @@ export function evaluateSiteStatistics(
 
   // Open space vs. non-open space
   let dedicatedOpenSpaceSqFt = 0;
+  let openSpaceOutsideParcel = false;
   for (const z of zones) {
     if (!isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.openSpace) && !isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.landscapeBed)) continue;
     const out = zoneOutlineOf(z);
-    if (out) dedicatedOpenSpaceSqFt += outlineAreaMm2(out) / SQMM_PER_SQFT;
+    const areaSqFt = out ? outlineAreaMm2(out) / SQMM_PER_SQFT : 0;
+    dedicatedOpenSpaceSqFt += areaSqFt;
+    if (!out || !parcelOutline || !(areaSqFt > 0) || !containsOutline(parcelOutline, out)) openSpaceOutsideParcel = true;
   }
   const derivedPerviousSqFt = Math.max(0, parcelAreaSqFt - totalImperviousSqFt);
   const qualifyingOpenSpaceSqFt = dedicatedOpenSpaceSqFt > 0 ? Math.min(parcelAreaSqFt, dedicatedOpenSpaceSqFt) : derivedPerviousSqFt;
@@ -817,15 +847,17 @@ export function evaluateSiteStatistics(
       ...stated,
       parcelCount: parcelZones.length,
       hasParcelArea: parcelAreaSqFt > 0,
+      floorsWithinParcel: building.floorsWithinParcel,
+      coverageWithinParcel,
       parkingWithinParcel,
       // Check the sums before rounding or clamping. Where open space is inferred
       // by subtraction, an oversized impervious area invalidates that read too.
       imperviousExceedsParcel: totalImperviousSqFt > parcelAreaSqFt + 1e-6,
-      openSpaceAreaConflict: dedicatedOpenSpaceSqFt > 0
+      openSpaceAreaConflict: openSpaceOutsideParcel || (dedicatedOpenSpaceSqFt > 0
         ? dedicatedOpenSpaceSqFt > parcelAreaSqFt + 1e-6
-        : !parkingWithinParcel || totalImperviousSqFt > parcelAreaSqFt + 1e-6,
-      setbacksChecked: hasFootprints && checkedEnvelopes > 0 && checkedEnvelopes === setbackZones.length,
-      easementsChecked: hasFootprints && easements.length > 0 && easements.every((e) => e.areaSqFt > 0 && e.easementType !== "temporary_construction"),
+        : !coverageWithinParcel || totalImperviousSqFt > parcelAreaSqFt + 1e-6),
+      setbacksChecked: building.footprintWithinParcel && hasFootprints && checkedEnvelopes > 0 && checkedEnvelopes === setbackZones.length,
+      easementsChecked: building.footprintWithinParcel && hasFootprints && easements.length > 0 && easements.every((e) => e.areaSqFt > 0 && e.easementType !== "temporary_construction"),
     },
     parcelId: parcel?.id ?? null,
     parcelName: parcel?.name ?? "Site Parcel",

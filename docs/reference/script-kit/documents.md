@@ -4324,8 +4324,8 @@ Search phrases: site summary sheet, go no-go page, one page site summary, zoning
 /**
  * A one-page site summary for Parcel B-1: zoning fit, yield, cost and carbon, each figure
  * with its source and state, as on Showcase sheet G-011. Every zoning control is stated with
- * its source; the FAR limit is not yet checked against the code, so the zoning block prints
- * as unverified. The pro forma assumptions are PLACEHOLDERS that stay in this script; the
+ * its source. Floors outside the parcel prevent a parcel FAR comparison. The pro forma
+ * assumptions are PLACEHOLDERS. They stay in the script. The
  * amounts print as "withheld" unless you turn showAmounts on. Carbon reads "not estimated".
  * The page gives no verdict. Print Proof then checks the page and gives its print hash.
  * It reads the model's first parcel; on a model with none, the zoning block says so.

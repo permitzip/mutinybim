@@ -3,8 +3,8 @@
  * @jest-environment node
  *
  * Showcase sheet G-011: Parcel B-1's one-page site summary. The sheet prints
- * the four blocks the reads give on the shipped Showcase: zoning unverified
- * (the FAR limit's source is not checked), cost withheld, carbon not
+ * the four blocks the reads give on the shipped Showcase: zoning not set
+ * (the demo floors extend beyond this parcel), cost withheld, carbon not
  * estimated. It prints cleanly and its print hash is stable.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -21,13 +21,15 @@ describe("Showcase G-011: site summary", () => {
   it("prints the four blocks the reads give on the finished Showcase", () => {
     const summary = showcaseSiteSummaryOf(model);
     expect(summary.blocks.map((b) => [b.name, b.state])).toEqual([
-      ["zoning", "unverified"], ["yield", "computed"], ["cost", "withheld"], ["carbon", "not_estimated"],
+      ["zoning", "not_set"], ["yield", "computed"], ["cost", "withheld"], ["carbon", "not_estimated"],
     ]);
     const zoning = summary.blocks[0]!;
-    expect(zoning.rows.filter((r) => r.state === "unverified").map((r) => r.key)).toEqual(["far", "impervious"]);
+    expect(zoning.rows.filter((r) => r.state === "unverified").map((r) => r.key)).toEqual(["far", "impervious", "setbacks", "easements"]);
     expect(zoning.rows.find((r) => r.key === "impervious")).toMatchObject({ result: null, value: "Check model areas against parcel" });
     expect(zoning.notes.some((note) => note.includes("Impervious areas sum to"))).toBe(true);
-    expect(zoning.rows.find((r) => r.key === "far")).toMatchObject({ limit: "max 0.65", result: "does_not_meet" });
+    expect(zoning.rows.find((r) => r.key === "far")).toMatchObject({ limit: "max 0.65", result: null, value: "Check model areas against parcel" });
+    expect(zoning.rows.find((r) => r.key === "parking")).toMatchObject({ limit: null, result: null, state: "not_set" });
+    expect(summary.blocks[1]?.title).toBe("Yield (whole model)");
     expect(summary.blocks[2]!.rows.every((r) => r.value === "Withheld")).toBe(true);
     expect(model.elements[SITE_SUMMARY_SHEET]).toMatchObject({ kind: "sheet", number: "G-011" });
     const text = (buildSheetSceneFor(model, SITE_SUMMARY_SHEET, { projectName: "Showcase" }).textBlocks ?? [])

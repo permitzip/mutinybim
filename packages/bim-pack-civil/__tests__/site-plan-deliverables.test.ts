@@ -181,7 +181,7 @@ describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
     expect(calc).toMatchObject({ ok: true, run: { detail: {
       parcelId: "parcel-2",
       controlBasis: {
-        parcelCount: 2, hasParcelArea: true, parkingWithinParcel: false, zoningDistrict: null, maxFar: null, maxImperviousPct: null,
+        parcelCount: 2, hasParcelArea: true, parkingWithinParcel: false, floorsWithinParcel: false, zoningDistrict: null, maxFar: null, maxImperviousPct: null,
         minOpenSpacePct: null, parkingRatioPer1000Sf: null,
       },
       // Existing preliminary consumers still get their customary assumptions.
@@ -189,9 +189,20 @@ describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
     } } });
     const explicit = evaluateSiteStatistics(m, { parcelId: "parcel-1", parkingRatioPer1000Sf: 0 });
     expect(explicit.controlBasis).toMatchObject({
-      parcelCount: 2, parkingWithinParcel: true, zoningDistrict: "C-2", maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 0,
+      parcelCount: 2, parkingWithinParcel: true, floorsWithinParcel: true, zoningDistrict: "C-2", maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 0,
     });
     expect(explicit.parking.requiredTotal).toBe(0);
+    expect(explicit.providedFar).toBe(0.16); // 4,800 sf on 30,000 sf
+    expect(explicit.controlBasis.openSpaceAreaConflict).toBe(false);
+  });
+
+  test.each([SITE_LAYOUT_CLASS.pavementArea, SITE_LAYOUT_CLASS.sidewalk])("withholds coverage for offsite %s", (purpose) => {
+    const m = runCmds(baseSiteModel(), [{
+      type: "create_zone", zoneId: "offsite", name: "Offsite", purpose,
+      outline: { levelId: "L1", outline: [pt(210, 0), pt(260, 0), pt(260, 40), pt(210, 40)] },
+    }]);
+    expect(evaluateSiteStatistics(m).controlBasis.coverageWithinParcel).toBe(false);
+    expect(evaluateSiteStatistics(baseSiteModel()).controlBasis.coverageWithinParcel).toBe(true);
   });
 
   test("setback distances alone do not establish that a footprint check ran", () => {

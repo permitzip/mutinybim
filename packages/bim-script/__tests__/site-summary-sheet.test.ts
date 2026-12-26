@@ -42,7 +42,7 @@ it("refuses a site summary that runs off the page before adding the sheet, then 
 describe("parking on a parcel summary", () => {
   const FT = 304.8;
   const square = (x0: number) => [{ x: x0 * FT, y: 0 }, { x: (x0 + 100) * FT, y: 0 }, { x: (x0 + 100) * FT, y: 100 * FT }, { x: x0 * FT, y: 100 * FT }];
-  const summaryOf = async (layout: "empty" | "both" | "outside" | "unlocated" | "notched" | "inside") => {
+  const summaryOf = async (layout: "empty" | "both" | "outside" | "unlocated" | "notched" | "inside", greenX?: number) => {
     const packs = PackSet.create([CIVIL_PACK]);
     const model: ModelState = { modelId: `site-summary-lots-${layout}`, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
     bindModelPacks(model.modelId, packs);
@@ -55,7 +55,12 @@ describe("parking on a parcel summary", () => {
           [0, 0], [18, 0], [18, 15], [22, 15], [22, 0], [100, 0], [100, 100], [0, 100],
         ].map(([x, y]) => ({ x: x! * FT, y: y! * FT })) : square(0);
         ctx.edit({ type: "create_zone", zoneId: "lot-a", name: "Lot A", purpose: SITE_LAYOUT_CLASS.parcel, outline: { levelId, outline: lot } });
-        ctx.edit({ type: "set_element_values", elementIds: ["lot-a"], values: { [SITE_LAYOUT_PARAM.parkingRatioPer1000Sf]: 0 } } as never);
+        ctx.edit({ type: "set_element_values", elementIds: ["lot-a"], values: { [SITE_LAYOUT_PARAM.parkingRatioPer1000Sf]: 0, [SITE_LAYOUT_PARAM.minOpenSpacePct]: 20, [SITE_LAYOUT_PARAM.maxImperviousPct]: 75 } } as never);
+        if (greenX !== undefined) {
+          // 50 × 40 ft is exactly 20% of the 100 × 100 ft lot, but only when it belongs to this lot.
+          const outline = ([[0, 0], [50, 0], [50, 40], [0, 40]] as const).map(([x, y]) => ({ x: (greenX + x) * FT, y: (10 + y) * FT }));
+          ctx.edit({ type: "create_zone", zoneId: "green", name: "Lawn", purpose: SITE_LAYOUT_CLASS.openSpace, outline: { levelId, outline } });
+        }
         if (layout === "both") {
           ctx.edit({ type: "create_zone", zoneId: "lot-b", name: "Lot B", purpose: SITE_LAYOUT_CLASS.parcel, outline: { levelId, outline: square(200) } });
         }
@@ -89,6 +94,13 @@ describe("parking on a parcel summary", () => {
     expect(page.blocks[1]?.title).toBe("Yield (whole model)");
     expect(page.blocks[1]?.rows.find((row) => row.key === "stalls")?.value).toBe("7");
     expect(page.blocks[2]?.title).toBe("Cost (whole model)");
+  });
+
+  it("only compares dedicated open space inside the parcel", async () => {
+    const result = async (x: number) => (await summaryOf("empty", x)).blocks[0]?.rows.find((row) => row.key === "openSpace")?.result;
+    expect(await result(10)).toBe("meets");
+    expect(await result(210)).toBeNull();
+    expect(await result(70)).toBeNull();
   });
 
   it("counts a bay wholly inside one parcel", async () => {

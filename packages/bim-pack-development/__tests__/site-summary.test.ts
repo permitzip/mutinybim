@@ -17,7 +17,7 @@ function zoning(over: Partial<SiteSummaryZoningRead> = {}): SiteSummaryZoningRea
   return {
     parcelId: "parcel-1", parcelName: "Lot 7", zoningDistrict: "R-4",
     controlBasis: {
-      parcelCount: 1, hasParcelArea: true, parkingWithinParcel: true, zoningDistrict: "R-4", maxFar: 2,
+      parcelCount: 1, hasParcelArea: true, parkingWithinParcel: true, floorsWithinParcel: true, coverageWithinParcel: true, zoningDistrict: "R-4", maxFar: 2,
       maxImperviousPct: 70, minOpenSpacePct: 20, parkingRatioPer1000Sf: 1.2,
       setbacksChecked: true, easementsChecked: true,
       imperviousExceedsParcel: false, openSpaceAreaConflict: false,
@@ -46,6 +46,18 @@ function proForma(over: Partial<ProFormaReport["total"]> = {}, warnings = 0): Pr
 const block = (blocks: readonly SiteSummaryBlock[], name: SiteSummaryBlock["name"]) => blocks.find((b) => b.name === name)!;
 
 describe("site summary blocks", () => {
+  it("keeps the gross area in yield without judging a parcel by offsite floors", () => {
+    const read = zoning();
+    const s = siteSummary({ basis: BASIS, zoning: { ...read, controlBasis: { ...read.controlBasis, floorsWithinParcel: false } } });
+    const rows = block(s.blocks, "zoning").rows;
+    for (const key of ["far", "impervious", "parking", "setbacks", "easements"]) {
+      expect(rows.find((r) => r.key === key)?.result).toBeNull();
+    }
+    expect(rows.find((r) => r.key === "ada")?.result).toBe("meets");
+    expect(block(s.blocks, "yield").title).toBe("Yield (whole model)");
+    expect(block(s.blocks, "yield").rows[0]?.value).toBe("30,000 sf");
+  });
+
   it("lists every control with limit, value, result and source; verified ones are computed", () => {
     const s = siteSummary({
       basis: BASIS, zoning: zoning(), proForma: proForma(), showAmounts: true,

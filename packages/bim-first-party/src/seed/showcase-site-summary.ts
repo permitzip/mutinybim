@@ -8,7 +8,7 @@ import { schematicProForma, siteSummary, siteSummaryNoteCommands, type ProFormaI
  * reads behind `documents.siteSummarySheet`: the civil site statistics for zoning
  * fit and yield, and a schematic pro forma for cost. The pro forma's amounts are
  * withheld, as on G-901. Carbon reads "not estimated". The FAR limit's source is
- * left unverified, so the zoning block prints as unverified. No verdict.
+ * unverified. The model includes floors beyond the parcel. No verdict.
  */
 export const SITE_SUMMARY_SHEET = "sheet-g011";
 export const SITE_SUMMARY_PARCEL = "civil-parcel-1";
