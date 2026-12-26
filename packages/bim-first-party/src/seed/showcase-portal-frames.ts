@@ -11,7 +11,7 @@ import { WALL_BRACING_CATEGORY, WALL_BRACING_CLASS, WALL_BRACING_SHEET_ID, wallB
  */
 const FT = 304.8;
 const IN = 25.4;
-const X0 = 980_000;
+const X0 = 1_030_000;
 const Y0 = 820_000;
 const at = (xFt: number, yFt: number) => ({ x: X0 + xFt * FT, y: Y0 + yFt * FT });
 const SYN = "Synthetic Showcase value";
