@@ -197,6 +197,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Element classes | 15 |
 | Element kinds | 5 |
 | Field providers | 1 |
+| Form schedules | 1 |
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
@@ -225,9 +226,9 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Block dependencies | 14 |
 | Bodies by class | 19 |
 | Calculation sheets | 16 |
-| Calculations | 34 |
+| Calculations | 37 |
 | Catalog record types | 1 |
-| Commands | 5 |
+| Commands | 6 |
 | Derived-zone rules | 1 |
 | Element classes | 31 |
 | Element kinds | 3 |
