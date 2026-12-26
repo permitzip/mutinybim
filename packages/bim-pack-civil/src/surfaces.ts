@@ -1,5 +1,6 @@
 import { qty, to, unitAllowed, type Quantity, type UnitFor } from "@permitzip/bim-units";
 import type { BimElement, ElementId, ElementKindItem, KindSolidShape, PlanGraphic, PlanGraphicsContext, SurfaceBoundsMm, SurfaceEvaluator, SurfaceProfilePiece, SurfaceSlope, Tilt, Vec2 } from "@permitzip/bim-kernel";
+import { organizationOf, phaseDemolishedOf } from "@permitzip/bim-kernel";
 import { CIVIL_CLASS } from "./ids";
 import { CIVIL_MATERIAL } from "./materials";
 import { extractGradingContours } from "./contours";
@@ -211,6 +212,15 @@ export function readGradingSurfaces(elements: Readonly<Record<string, BimElement
     else problems.push(decoded.reason);
   }
   return { surfaces, problems };
+}
+
+/** The surfaces left once the work is done, for checks of the finished design. One demolished
+ * in some phase (an open cut, a stockpile) is temporary ground, whatever its role. */
+export function finishedGradingSurfaces(elements: Readonly<Record<string, BimElement>>): readonly GradingSurface[] {
+  return readGradingSurfaces(elements).surfaces.filter((s) => {
+    const el = elements[s.id];
+    return el?.phaseDemolished === undefined || phaseDemolishedOf(organizationOf({ elements, connections: [] }), el) === null;
+  });
 }
 
 interface PointMm {

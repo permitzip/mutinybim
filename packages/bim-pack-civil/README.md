@@ -47,6 +47,11 @@ A surface named like "Existing" or "EG" is marked existing; "Proposed", "FG", "f
 "design" is marked proposed. Pass `roles` to say so yourself. Anything else stays unassigned
 until you do.
 
+**Temporary ground.** Save an open cut or a stockpile as a proposed surface, then set the phase
+it is dug in and the phase it is filled in (`building.setPhases` in a script, or the
+`set_element_phases` command). Plans of its own phase draw it. Checks of the finished design
+(pipe cover, storm rims, slopes, accessible stalls and pad drainage) leave it out.
+
 **Volume.** `civil.surface_cut_fill` (and `cutFillBetween`) reports cut, fill and net in cubic
 yards and cubic metres, plus the overlap area. Net is fill minus cut: positive is material to
 haul in, negative is material to haul off.
