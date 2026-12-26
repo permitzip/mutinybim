@@ -74,9 +74,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-load-criteria", title: "Read Structural project load criteria", fixture: "showcase",
     builds: "Reads the saved Structural Project gravity criteria by stable model level ID, including classification evidence, source, and explicit unset versus zero values. The records are not applied to model loads or analysis.",
     topics: ["structural", "structural load criteria", "gravity", "superimposed dead load", "floor live load", "roof live load", "snow load", "equipment allowance", "level id", "psf", "unset", "zero", "source", "ctx.read", "MCP"] },
-  { name: "equipment-curb", title: "Stand a water heater on a curb over a slab",
-    builds: "Two water heaters on a floor slab: DEMO-WH-1 on the slab, DEMO-WH-2 on an 18 in. stand (equipment.place with onSlab and curb), then equipment.setHost lowers the stand to 12 in. and takes DEMO-WH-1 off the slab. States how high a unit stands; not what holds it up.",
-    topics: ["curb", "stand", "equipment stand", "water heater", "raised equipment", "onSlab", "setHost", "set_part_host", "slab host", "seat on slab"] },
+  { name: "equipment-curb", title: "Stand equipment on a curb over a slab or a roof",
+    builds: "Two water heaters on a floor slab: DEMO-WH-1 on the slab, DEMO-WH-2 on an 18 in. stand (equipment.place with onSlab and curb), then equipment.setHost lowers the stand to 12 in. and takes DEMO-WH-1 off the slab. DEMO-RTU-1 stands on a 14 in. curb over a flat roof and DEMO-RTU-2 on a pitched one, each seated at the roof's top where its origin is. States how high a unit stands; not what holds it up.",
+    topics: ["curb", "stand", "equipment stand", "water heater", "raised equipment", "onSlab", "setHost", "set_part_host", "slab host", "seat on slab", "roof curb", "rooftop unit", "stand on a roof", "pitched roof"] },
   { name: "structural-equipment-weight", title: "Check a rooftop unit weight with curb and net concrete fill", fixture: "showcase",
     builds: "Reads the Showcase RTU base weight. Reports a hold for unknown fill and a weight-only scenario with synthetic curb, accessories and uniform fill over net area.",
     topics: ["structural", "equipment weight", "RTU", "curb", "concrete fill", "gravity", "read only"] },
@@ -362,6 +362,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "unit-drop-to-fitting", title: "Rectangular drop straight out of a unit",
     builds: "Places two synthetic rooftop units, each with a 24\" x 12\" supply opening on its underside, over a plenum box with the same opening on top (the second pair turned 30°), and joins each pair connector to connector with routes.along and points: []. The plumb piece takes its width from the openings it joins, so its section covers both. routes.section reads which way the piece lies as drawn and parts.connectorAt reads the opening's width direction as placed; the script stops if they differ.",
     topics: ["rooftop unit", "rtu", "drop", "riser", "vertical duct", "plumb duct", "rectangular duct", "connector to connector", "unit to fitting", "plenum box", "duct orientation", "section orientation", "width axis", "widthAxis", "quarter turn", "rotated 90 degrees", "turned unit", "routes.section", "parts.connectorAt", "points: []"] },
+  { name: "stacked-run-tags", title: "Tag pipes that share a plan axis",
+    builds: "Separates two stacked pipes by 3 mm on paper and attaches each size leader to its own displayed line. Both pipes keep their original coordinates.",
+    topics: ["stacked pipes", "pipe size tag", "tag leader", "anchorT", "offsetStackedRuns", "stackedRunSpacingMm"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
     builds: "Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
     topics: ["pipe", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
@@ -651,6 +654,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Native and IFC interchange witness",
     builds: "One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.",
     topics: ["IFC4", "interchange", "shared coordinates", "opening geometry", "wall", "door", "window"],
+  },
+  {
+    name: "bill-of-materials",
+    title: "Bill of materials by product type",
+    builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
+    topics: ["bill of materials", "bom", "procurement", "long lead", "lead time", "cut sheet", "submittal", "product type", "schedule"],
   },
   {
     name: "procurement-only-ledger",
@@ -2151,6 +2160,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["building code", "ibc", "stairs", "riser", "guard", "parking garage", "clear height", "openness", "vehicle barrier", "code check"],
   },
   {
+    name: "fall-hazards",
+    title: "Fall-hazard review of slab and roof edges",
+    builds: "A small upper floor with a railing, a low parapet, an open edge, an open floor opening and a rooftop unit near the edge. Reports the unguarded runs, the opening and the unit nearby against a guard height and drop the script supplies. With the showcase option it reads the Showcase main building's floor, terrace and east roof instead and builds nothing.",
+    topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review"],
+  },
+  {
     name: "prestressed-double-tee",
     title: "Prestressed double tee check",
     builds: "A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee.",
@@ -2183,7 +2198,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "path-of-travel",
     title: "Path of travel from every seat of a full dining room",
-    builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.",
+    builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand, a wall base round the room and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.",
     topics: ["path of travel", "egress", "exit access", "travel distance", "accessible route", "wheelchair", "aisle", "occupied seating", "restaurant", "dining room", "furniture", "door clear width", "pinch point", "circulation"],
   },
   {
