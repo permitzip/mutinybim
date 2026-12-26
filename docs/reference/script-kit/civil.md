@@ -9,6 +9,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.importLandXml`](#civilimportlandxml): Imports LandXML 1.2 TIN surfaces into the model as `civil.grading_surface` elements (`civil.import_landxml_surfaces`).
 - [`civil.featureLine`](#civilfeatureline): Authors a 3D grading feature line (`civil.feature_line`) with absolute elevations, grade-from-previous vertices, or surface-relative offsets.
 - [`civil.spotElevation`](#civilspotelevation): Places a spot elevation (`civil.spot_elevation`): finished grade, meet existing or top of curb, with its elevation, where it came from (survey shot or design) and a label (FG, ME or TC by default).
+- [`civil.bucketCut`](#civilbucketcut): Cuts one bucket bite out of a proposed grading surface (`civil.bucket_cut`): a rectangle square to the model axes, tapering from its rim to `depth` at its centre, so it holds width × length × depth / 3.
 - [`civil.terrainWallContact`](#civilterrainwallcontact): Declares which terrain must reach the left or right face of a straight wall, between two plan points along it.
 - [`civil.terrainWallFindings`](#civilterrainwallfindings): Checks one saved terrain-to-wall contact with a length tolerance.
 - [`civil.buildGradingSurface`](#civilbuildgradingsurface): Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing; returns its element id.
@@ -120,6 +121,38 @@ export default defineScript({
   run(ctx) {
     const tc = civil.spotElevation(ctx, { id: "spot-tc-1", role: "top_of_curb", basis: "design", level: "L1", x: units.ft(0), y: units.ft(0), elevation: units.ft(100.5) });
     ctx.report("Spot", { tc });
+  },
+});
+```
+
+</details>
+
+## civil.bucketCut
+
+Cuts one bucket bite out of a proposed grading surface (`civil.bucket_cut`): a rectangle square to the model axes, tapering from its rim to `depth` at its centre, so it holds width × length × depth / 3. The surface keeps each bite, and `ctx.read("civil.grading_surfaces")` totals them in `haul`: in-place and loose cubic metres, kilograms and truck loads, from the site figures you give. Refused when part of the bite has no ground, or when it passes over a pipe, a pipe fitting or a part that takes a pipe, however deep. Cables, ducts and foundations are not checked. This is a quantity, not a check of soil, shoring or a machine.
+
+```ts
+bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
+```
+
+Topics: civil, excavate, dig, bucket, cut, trench, earthwork, haul, truck loads, swell, terrain, grading
+
+Search phrases: excavate a pad, cut dirt, trips of soil
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["civil.grading_surface", "run_segment", "run_fitting", "part"] },
+  parameters: {},
+  run(ctx) {
+    const corner = (x: number, y: number) => ({ x: units.m(x), y: units.m(y), elevation: units.m(6) });
+    const pad = civil.buildGradingSurface(ctx, { id: "gs-pad", name: "Pad", role: "proposed", level: "L1", spotPoints: [corner(500, 500), corner(520, 500), corner(520, 520), corner(500, 520)] });
+    const haul = { swellLow: 1.1, swellHigh: 1.35, bankKgPerM3: 1600, payloadKg: 9000, bodyM3: 5 };
+    for (const x of [506, 507.5, 509]) civil.bucketCut(ctx, { surfaceId: pad, at: { x: units.m(x), y: units.m(510) }, width: units.m(2), length: units.m(3), depth: units.m(0.5), label: "North pad", haul });
+    ctx.report("Haul", ctx.read("civil.grading_surfaces"));
   },
 });
 ```

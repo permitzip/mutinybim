@@ -18766,6 +18766,61 @@ export default defineScript({
 });
 ```
 
+## Bucket cuts in a pad, with truck loads
+
+Builds a proposed pad, cuts four bucket bites out of it, totals the in-place and loose volume and the truck loads, and prints the pad's contours on a civil plan (C-112).
+
+Run it: `npm run example -- civil-bucket-cut`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/civil-bucket-cut.ts`](../../packages/bim-script/examples/civil-bucket-cut.ts).
+
+```ts
+/**
+ * Four bucket bites taken out of a proposed pad, with their truck loads.
+ *
+ * Each bite is 6 ft by 9 ft and tapers to 4.5 ft deep at its centre, so it
+ * holds 3 cubic yards in place. The pad's contours show the cuts on sheet
+ * C-112, and the report totals what was hauled. A bite over a pipe, or over
+ * missing ground, stops the script.
+ *
+ * Run it: `npm run example -- civil-bucket-cut`.
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+
+export default defineScript({
+  kind: "layout",
+  // The cut stops at pipes, so the script has to read all of them.
+  reads: { levels: true, kinds: ["civil.grading_surface", "run_segment", "run_fitting", "part"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Cut four bucket bites out of a pad and total the truck loads on C-112." });
+    ctx.label("Cut four bucket bites out of a proposed pad and report the haul");
+    const level = building.level(ctx, { id: "bucket-demo-site", name: "Bucket cut site", elevation: ft(0) });
+
+    // A synthetic pad 400 ft east of the model origin, falling 1 ft to the south.
+    const corner = (x: number, y: number, elevation: number) => ({ x: ft(x), y: ft(y), elevation: ft(elevation) });
+    const pad = civil.buildGradingSurface(ctx, {
+      id: "gs-bucket-demo", name: "Bucket demo pad", role: "proposed", level,
+      spotPoints: [corner(400, 0, 100), corner(440, 0, 100), corner(440, 30, 101), corner(400, 30, 101)],
+    });
+
+    // Made-up site figures. Use your own soil's and your own truck's.
+    const haul = { swellLow: 1.2, swellHigh: 1.35, bankKgPerM3: 1780, payloadKg: 10000, bodyM3: 7.6 };
+    for (const x of [411, 417, 423, 429]) {
+      civil.bucketCut(ctx, { surfaceId: pad, at: { x: ft(x), y: ft(15) }, width: ft(6), length: ft(9), depth: ft(4.5), label: "Footing pad", haul });
+    }
+    ctx.report("Haul", ctx.read("civil.grading_surfaces"));
+
+    const sheet = documents.sheet(ctx, { number: "C-112", name: "Bucket Cuts", discipline: "civil", group: "Civil" });
+    const plan = documents.planView(ctx, {
+      level, name: "Pad after four bucket bites", scale: 48, discipline: "civil",
+      crop: { from: { x: ft(396), y: ft(-4) }, to: { x: ft(444), y: ft(34) } },
+    });
+    documents.place(ctx, sheet, plan, { x: units.mm(400), y: units.mm(285) });
+  },
+});
+```
+
 ## Concrete footings and columns (ACI 318-19)
 
 Checks a precast parking garage's spread footings F9 and F16, wall footing WF4 and 34 x 34 in. precast column with struct.spread_footing, struct.wall_footing and struct.rc_column: soil bearing, punching and one-way shear, flexure and minimum steel, bar spacing and development, and the column's P-M strength by strain compatibility, each with its ACI 318-19 clause. Report only. Set showcase to check Showcase footing F2B from its gravity load path.

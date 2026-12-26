@@ -1247,6 +1247,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "spot elevation", "grading", "tin", "top of curb", "survey", "site plan"],
   },
   {
+    name: "civil-bucket-cut",
+    title: "Bucket cuts in a pad, with truck loads",
+    builds: "Builds a proposed pad, cuts four bucket bites out of it, totals the in-place and loose volume and the truck loads, and prints the pad's contours on a civil plan (C-112).",
+    topics: ["civil", "excavation", "bucket", "earthwork", "haul", "truck loads", "grading", "tin"],
+  },
+  {
     name: "concrete-foundation-design",
     title: "Concrete footings and columns (ACI 318-19)",
     builds: "Checks a precast parking garage's spread footings F9 and F16, wall footing WF4 and 34 x 34 in. precast column with struct.spread_footing, struct.wall_footing and struct.rc_column: soil bearing, punching and one-way shear, flexure and minimum steel, bar spacing and development, and the column's P-M strength by strain compatibility, each with its ACI 318-19 clause. Report only. Set showcase to check Showcase footing F2B from its gravity load path.",

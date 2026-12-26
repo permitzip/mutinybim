@@ -6,7 +6,8 @@ import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpe
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { levelOf } from "./levels";
-import { onWorking } from "./working";
+import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { onWorking, sliceOf } from "./working";
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -383,6 +384,34 @@ export interface CivilSpotElevationSpec {
   readonly level?: string;
 }
 
+export interface CivilBucketCutSpec {
+  /** A grading surface with the role `proposed`. */
+  readonly surfaceId: string;
+  /** Centre of the bite. */
+  readonly at: PlanPoint;
+  /** Along model x. */
+  readonly width: Measure | number;
+  /** Along model y. */
+  readonly length: Measure | number;
+  /** At the centre, tapering to zero at the rim. */
+  readonly depth: Measure | number;
+  /** Your name for this work. Haul totals are grouped by it. */
+  readonly label: string;
+  /** Leave it out only while New construction is the active phase. */
+  readonly phaseId?: string;
+  /** Your site's figures. None are assumed. */
+  readonly haul: {
+    /** Loose volume per in-place volume, 1 to 2. */
+    readonly swellLow: number;
+    readonly swellHigh: number;
+    /** Density in place. */
+    readonly bankKgPerM3: number;
+    /** What one truck carries, by weight and by volume. */
+    readonly payloadKg: number;
+    readonly bodyM3: number;
+  };
+}
+
 export interface CivilBuildGradingSurfaceSpec {
   readonly id?: string;
   readonly name: string;
@@ -743,6 +772,24 @@ export const civil = {
       ...(levelId !== undefined ? { levelId } : {}),
     } as unknown as Command);
     return id;
+  },
+
+  /** Cuts one bucket bite out of a proposed grading surface (`civil.bucket_cut`). Refused over missing ground, a pipe, a pipe fitting or a part that takes a pipe. */
+  bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void {
+    const slice = sliceOf(ctx);
+    const unread = slice ? ["run_segment", "run_fitting", "part"].filter((kind) => !sliceHoldsAll(slice, kind)) : [];
+    if (unread.length > 0) throw new ScriptReadError(`civil.bucketCut stops at pipes, and this script doesn't read them all. Add ${unread.map((kind) => `"${kind}"`).join(", ")} to reads.kinds.`);
+    if (slice?.areaOnly) throw new ScriptReadError("civil.bucketCut stops at pipes, and only one level or zone was read. Run the script again without a level or zone.");
+    const ground = onWorking(ctx, "civil.bucketCut", (model) => model.elements[spec.surfaceId]);
+    if (!ground) throw new ScriptRunError(`There's no grading surface ${spec.surfaceId} in what this script reads.`);
+    ctx.edit({
+      type: "civil.bucket_cut",
+      surfaceId: spec.surfaceId, expectedVersion: ground.version, label: spec.label,
+      ...(spec.phaseId !== undefined ? { phaseId: spec.phaseId } : {}),
+      eastMm: lengthMm(spec.at.x, "Bucket cut x"), northMm: lengthMm(spec.at.y, "Bucket cut y"),
+      widthMm: lengthMm(spec.width, "Bucket cut width"), lengthMm: lengthMm(spec.length, "Bucket cut length"), depthMm: lengthMm(spec.depth, "Bucket cut depth"),
+      haul: spec.haul,
+    });
   },
 
   /** Names the terrain expected at one face of a wall, between two plan points along it. */

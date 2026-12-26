@@ -5718,6 +5718,14 @@ export default defineScript({
     topics: ["civil", "spot elevation", "grading", "tin", "survey", "top of curb", "finished grade"],
   },
   {
+    name: "civil.bucketCut",
+    summary: "Cuts one bucket bite out of a proposed grading surface (`civil.bucket_cut`): a rectangle square to the model axes, tapering from its rim to `depth` at its centre, so it holds width × length × depth / 3. The surface keeps each bite, and `ctx.read(\"civil.grading_surfaces\")` totals them in `haul`: in-place and loose cubic metres, kilograms and truck loads, from the site figures you give. Refused when part of the bite has no ground, or when it passes over a pipe, a pipe fitting or a part that takes a pipe, however deep. Cables, ducts and foundations are not checked. This is a quantity, not a check of soil, shoring or a machine.",
+    signature: "bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void",
+    example: layout(`    const corner = (x: number, y: number) => ({ x: units.m(x), y: units.m(y), elevation: units.m(6) });\n    const pad = civil.buildGradingSurface(ctx, { id: "gs-pad", name: "Pad", role: "proposed", level: "L1", spotPoints: [corner(500, 500), corner(520, 500), corner(520, 520), corner(500, 520)] });\n    const haul = { swellLow: 1.1, swellHigh: 1.35, bankKgPerM3: 1600, payloadKg: 9000, bodyM3: 5 };\n    for (const x of [506, 507.5, 509]) civil.bucketCut(ctx, { surfaceId: pad, at: { x: units.m(x), y: units.m(510) }, width: units.m(2), length: units.m(3), depth: units.m(0.5), label: "North pad", haul });\n    ctx.report("Haul", ctx.read("civil.grading_surfaces"));`, '{ levels: true, kinds: ["civil.grading_surface", "run_segment", "run_fitting", "part"] }'),
+    topics: ["civil", "excavate", "dig", "bucket", "cut", "trench", "earthwork", "haul", "truck loads", "swell", "terrain", "grading"],
+    searchPhrases: ["excavate a pad", "cut dirt", "trips of soil"],
+  },
+  {
     name: "civil.terrainWallContact",
     summary: "Declares which terrain must reach the left or right face of a straight wall, between two plan points along it. The points stay where they are in plan when the wall is later lengthened, moved or turned end for end. Supply an open design feature line with its own elevations, drawn within 5 mm of that face, to also check grade along it.",
     signature: "terrainWallContact(ctx: ScriptContext, spec: CivilTerrainWallContactSpec): string",
