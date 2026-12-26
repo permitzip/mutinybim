@@ -4,7 +4,7 @@ import { elementsOfKind, unitSystemOf, type BimElement, lengthText, quantityText
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
-import { areaBoth, fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
+import { fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
 import { assemblyName } from "./listed-assemblies";
 import { boardText } from "./under-stair";
 import { FIRE_BLOCKING_CLASS, FIRE_BLOCKS_DRAWN_KEY, FIREBLOCK_MATERIALS, isFireBlocking, readDrawnBlocks } from "./fire-blocking-settings";
@@ -122,12 +122,12 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
       { title: "Places", headers: ["Place", "Section", "Closed by", "Status", "Spaces"], rows: read.places.slice(0, 60).map((p) => [print(p.text), p.section, p.closure === "rated" ? "rated assembly" : p.closure === "lining" ? "gypsum board" : p.closure, p.status === "input" ? "TO DECIDE" : p.status, p.spaces ? String(p.spaces) : "-"]) },
       { title: "Fire block cut list", headers: ["Size", "Length", "Count"], rows: read.blocks.length ? fireBlockCuts(read.blocks).map((r) => [r.size, lengthText(r.lengthMm, units), String(r.count)]) : [["-", read.materialFaceMm2 ? `${quantityText(units, "area", read.materialFaceMm2 / 1e6)} of material` : "none", "-"]] },
       ...(read.underStairs.some((u) => u.applies) ? [{ title: "Lining under stairs, on the enclosed side (IRC R302.7; not fireblocking, not a rating)", headers: ["Surface", "Where", "Area", "Covered by"], rows: read.underStairs.filter((u) => u.applies).flatMap((u) => u.covers.map((c) => [
-        print(`${u.stair}: ${c.surface}`), c.surface === "walls" ? print(u.faces.map((f) => `${f.wall}, ${f.faces} face`).join("; ") || "none in the model") : c.surface === "underside" ? "stringers and landing" : "as built", c.areaMm2 === null ? "NOT MEASURED" : areaBoth(c.areaMm2), c.by ? print(c.by) : `TO DECIDE: ${print(c.problem ?? "")}`,
+        print(`${u.stair}: ${c.surface}`), c.surface === "walls" ? print(u.faces.map((f) => `${f.wall}, ${f.faces} face`).join("; ") || "none in the model") : c.surface === "underside" ? "stringers and landing" : "as built", c.areaMm2 === null ? "NOT MEASURED" : quantityText(units, "area", c.areaMm2 / 1e6), c.by ? print(c.by) : `TO DECIDE: ${print(c.problem ?? "")}`,
       ])) }] : []),
       ...(read.settings.assemblies.length ? [{ title: "Listed assemblies supplied (hours are the listing's, as stated)", headers: ["For", "Assembly", "Permits", "Limits", "Compared by"], rows: read.settings.assemblies.map((a) => [
         print(a.covers.join(", ")), print(assemblyName(a)), print(`${a.permits.host.replace(/_/g, " ")}${a.permits.penetrant ? `, ${a.permits.penetrant.what} to ${a.permits.penetrant.maxIn} in` : ""}${a.permits.annularIn ? `, gap ${a.permits.annularIn.min} to ${a.permits.annularIn.max} in` : ""}`), print(a.limits), a.matched ? print(`${a.matched.text} (${a.matched.source})`) : "NOT COMPARED",
       ]) }] : []),
-      ...(read.chimneyRings.length ? [{ title: "Noncombustible fireblocking round chimneys (never lumber)", headers: ["Place", "Material", "Area"], rows: read.chimneyRings.map((r) => [print(r.place), print(r.material), r.areaMm2 ? areaBoth(r.areaMm2) : "NO OPENING FRAMED"]) }] : []),
+      ...(read.chimneyRings.length ? [{ title: "Noncombustible fireblocking round chimneys (never lumber)", headers: ["Place", "Material", "Area"], rows: read.chimneyRings.map((r) => [print(r.place), print(r.material), r.areaMm2 ? quantityText(units, "area", r.areaMm2 / 1e6) : "NO OPENING FRAMED"]) }] : []),
       ...(read.draftstops.length ? [{ title: "Draftstops (1/2 in gypsum board, 3/8 in wood structural panel or another R302.12.1 material, fastened to the framing)", headers: ["Draftstop", "Floor framing", "Length", "Height"], rows: read.draftstops.map((d, i) => [`D${i + 1}`, print(d.place.split("/")[0] ?? ""), lengthText(d.lengthMm, units), lengthText(d.top - d.under, units)]) }] : []),
       { title: "Findings", headers: ["Severity", "Finding"], rows: read.findings.length ? read.findings.slice(0, 40).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },
     ],

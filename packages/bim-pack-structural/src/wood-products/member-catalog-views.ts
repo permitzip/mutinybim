@@ -28,16 +28,16 @@ export function memberCatalogUses(elements: Elements, catalogId: string): Member
 
 /** What a value set states, in words: the design values, or an I-joist's resistances. */
 export function memberValueWords(set: MemberValueSet): string {
-  if (set.family === "i_joist") return `${set.depth_in} in. deep: Mr ${set.moment_ftlb} ft-lb, Vr ${set.shear_lb} lb, EI ${set.ei_lb_in2} lb-in2, K ${set.shear_stiffness_lb} lb; end reaction ${set.end_reactions.map((r) => `${r.lb} lb on ${r.bearing_in} in.${r.web_stiffeners ? " with stiffeners" : ""}`).join(", ")}`;
+  if (set.family === "i_joist") return `Depth (in.) ${set.depth_in}: Mr ${set.moment_ftlb} ft-lb, Vr ${set.shear_lb} lb, EI ${set.ei_lb_in2} lb-in2, K ${set.shear_stiffness_lb} lb; end reaction ${set.end_reactions.map((r) => `${r.lb} lb on bearing (in.) ${r.bearing_in}${r.web_stiffeners ? " with stiffeners" : ""}`).join(", ")}`;
   if (set.family === "glulam") return `Fbx+ ${set.fbx_pos_psi}, ${set.fbx_neg_psi === undefined ? "Fbx- not given" : `Fbx- ${set.fbx_neg_psi}`}, Fvx ${set.fvx_psi}, Fc-perp,x ${set.fc_perp_x_psi}, Ex ${set.ex_psi}, Ex,min ${set.ex_min_psi} psi`;
   return `Fb ${set.fb_psi}, Fv ${set.fv_psi}, Fc ${set.fc_psi}, Fc-perp ${set.fc_perp_psi}, E ${set.e_psi}, Emin ${set.emin_psi} psi`;
 }
 const sizeWords = (set: MemberValueSet): string =>
-  set.family === "sawn_lumber" ? Object.keys(set.size_factors).join(", ") : set.family === "glulam" ? "as ordered" : set.family === "i_joist" ? `${set.depth_in} x ${set.flange_width_in} in.` : `${set.thicknesses_in.join(", ")} in. by ${Object.keys(set.volume_factors).join(", ")} in.`;
+  set.family === "sawn_lumber" ? Object.keys(set.size_factors).join(", ") : set.family === "glulam" ? "as ordered" : set.family === "i_joist" ? `${set.depth_in} x ${set.flange_width_in}` : `${set.thicknesses_in.join(", ")} by ${Object.keys(set.volume_factors).join(", ")}`;
 const holeRow = (name: string, t: HoleTable, r: HoleTable["rows"][number]): string[] => [
   print(name), r.depthIn === undefined ? "all" : `${r.depthIn}`, r.shape, r.shape === "rectangular" ? `${r.maxHeightIn} high x ${r.maxWidthIn ?? "?"}` : `${r.maxHeightIn}`,
-  `${r.minFromSupportIn}, ${t.measuredFrom.replace("_", " ")} to ${t.measuredTo.replace("_", " ")}`, r.maxSpanFt === undefined ? "any" : `${r.maxSpanFt} ft`,
-  [t.minSpacing.inches === undefined ? "" : `${t.minSpacing.inches} in.`, t.minSpacing.timesLarger === undefined ? "" : `${t.minSpacing.timesLarger} x the larger hole`].filter(Boolean).join(" and "), print(r.zone ?? "-"),
+  `${r.minFromSupportIn}, ${t.measuredFrom.replace("_", " ")} to ${t.measuredTo.replace("_", " ")}`, r.maxSpanFt === undefined ? "any" : `${r.maxSpanFt}`,
+  [t.minSpacing.inches === undefined ? "" : `${t.minSpacing.inches}`, t.minSpacing.timesLarger === undefined ? "" : `${t.minSpacing.timesLarger} x the larger hole`].filter(Boolean).join(" and "), print(r.zone ?? "-"),
 ];
 
 export const MEMBER_CATALOG_SHEET_ID = "struct.wood_member_catalog";
@@ -62,11 +62,11 @@ export function memberCatalogSheetSpec(model: ModelState, request: CalcSheetBuil
       { section: "Use", note: "A design uses a copy of a record. A new revision changes no saved design: it marks each one that used the older record." },
     ],
     sections: [
-      { title: "Records (as entered)", headers: ["Record", "Family", "Values", "Sizes", "Limitations", "Table", "Compared"], rows: records.map(([name, r]) => {
+      { title: "Records (as entered)", headers: ["Record", "Family", "Values", "Sizes, in.", "Limitations", "Table", "Compared"], rows: records.map(([name, r]) => {
         const set = adoptedValues(el.id, catalog, name);
         return [print(name), r.values.family.replace("_", " "), set ? print(memberValueWords(set)) : "-", set ? print(sizeWords(set)) : "-", print((r.limitations ?? []).join("; ") || "none stated"), print(r.table), r.verification.status === "compared_with_document" ? r.verification.on : "NOT COMPARED"];
       }) },
-      ...(holes.length ? [{ title: "Holes the maker allows, in. (as entered)", headers: ["Record", "Depth", "Shape", "Largest", "From a support", "Span up to", "Between holes", "Zone"], rows: holes }] : []),
+      ...(holes.length ? [{ title: "Holes the maker allows, in. (as entered)", headers: ["Record", "Depth", "Shape", "Largest", "From a support", "Span up to, ft", "Between holes", "Zone"], rows: holes }] : []),
       { title: "Saved designs that used it", headers: ["Design", "Member", "Record", "Design status", "Against this catalog"], rows: uses.length ? uses.map((u) => [u.design, print(u.member), print(u.record), u.issue?.stale ? `STALE, was ${u.status}` : u.status, print(u.issue?.message ?? "same as the record")]) : [["none", "-", "-", "-", "-"]] },
     ],
     result: { key: "records", label: "Records entered (a transcription, not a rating by this program)" },
