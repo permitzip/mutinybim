@@ -5,8 +5,12 @@ import { defineScript, documents, runScript, sliceModel } from "@permitzip/bim-s
 import { PDFDocument } from "pdf-lib";
 import { encodePng } from "../src/render/encode";
 import { exportScriptRequests, type ExportArtifactToPersist } from "../src/scripts/export-files";
-import { printPdfsHere } from "../src/scripts/print-pdf";
+import { ViewRenderers } from "../src/render/views";
 import { readZip } from "../testing/render-files";
+
+// Exercise the same process boundary that a hosted export sends each PDF page across.
+const renderers = new ViewRenderers();
+afterAll(() => renderers.close());
 
 it.each(["dwg", "dxf"])("opens a packaged %s with two placements of one picture and just the selected PDF page", async format => {
   const png = encodePng(Uint8Array.of(255, 0, 0, 0, 255, 0), 2, 1);
@@ -43,7 +47,7 @@ it.each(["dwg", "dxf"])("opens a packaged %s with two placements of one picture 
   const [file] = await exportScriptRequests(model, [...output.exports, { ...request, fileName: "P".repeat(100) + "-S-1.01" }], {
     pdfPrinter: (model, jobs, options) => {
       expect(jobs).toHaveLength(2);
-      return printPdfsHere(model, jobs, options);
+      return renderers.print(model, jobs, options);
     },
     persist: async artifact => { saved.push(artifact); },
   });
@@ -72,7 +76,7 @@ it.each(["dwg", "dxf"])("opens a packaged %s with two placements of one picture 
   expect(pdf?.xScale).toBeCloseTo(25.4);
   expect(pdf?.yScale).toBeCloseTo(25.4);
   expect([pdf?.definition?.file, pdf?.insertPoint.x]).toEqual(["Site-reference-2.pdf", 130]);
-});
+}, 120_000);
 
 it("rejects a string flag before a script can include pictures by mistake", async () => {
   const model: ModelState = { modelId: "flags", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };

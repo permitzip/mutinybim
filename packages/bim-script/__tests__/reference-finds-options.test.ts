@@ -116,6 +116,14 @@ describe("reference-finds-options", () => {
     expect(model?.example).toContain(".find(");
   });
 
+  it.each(["DWG sheet", "DWG with images", "DXF with PDF", "CAD ZIP"])('"%s" finds the sheet exporter in the first three results', (query) => {
+    expect(names(searchReference(query, 3))).toContain("documents.exportModel");
+  });
+
+  it("keeps the CAD link recipe first when the user asks to link a drawing", () => {
+    expect(searchReference("link CAD")[0]?.name).toBe("CAD link");
+  });
+
   // #802: the IFC recipe said "a script can't write or read a file" while documents.exportModel wrote IFC.
   it.each(["IFC export", "export ifc", "ifc 4.3"])('"%s" finds the IFC export entry: a script call, IFC 4.3 only', (query) => {
     const hit = searchReference(query)[0];

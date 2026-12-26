@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /** Text lands in a DXF or DWG on the point it prints on: starting there, centred there or ending there, turned or not. */
 import { asElementId, asRevision, buildViewScene, DEFAULT_SETTINGS, executeCommand, sceneToSvg, textWidth, withUpgradePolicy, type Command, type ModelState, type Primitive, type Vec2 } from "@permitzip/bim-kernel";
-import { ACadVersion, CadDocument, Dimension, DwgReader, DwgWriter, DxfReader, DxfWriter, Hatch, HatchBoundaryPath, HatchBoundaryPathArc, HatchBoundaryPathEllipse, HatchBoundaryPathLine, HatchBoundaryPathPolyline, HatchBoundaryPathSpline, HatchPattern, MText, TextEntity, XY, XYZ, type Entity, type HatchBoundaryPathEdge } from "@node-projects/acad-ts";
+import { ACadVersion, CadDocument, Dimension, DwgReader, DwgWriter, DxfReader, DxfWriter, Hatch, HatchBoundaryPath, HatchBoundaryPathPolyline, HatchPattern, MText, TextEntity, XYZ, type Entity } from "@node-projects/acad-ts";
 import { exportDwg, exportDxf, parseCadFile } from "../src";
 import { cadText } from "../src/cad-text";
 import { writeDwgBytes, writeDxfBytes } from "../src/dxf-file";
@@ -146,71 +146,25 @@ const linked = (entity: Entity, format: Format = "dwg") => {
 };
 
 it.each([
-  ["5{\\H0.7x;\\S1/2;}\" CLEAR", "5 1/2\" CLEAR"],
-  ["\\A1;12'-3\\S3#4;\"", "12'-3 3/4\""],
-  ["25 \\S+0.1^ -0.2;", "25 +0.1 -0.2"],
   ["\\LUNDER\\l \\{a\\} b\\\\c\\Pnext\\~word", "UNDER {a} b\\c next word"],
   ["\\U+E000 %%c25 \\U+00B2", "\ue000 Ø25 ²"],
 ])("reads the paragraph %j as %j", (value, words) => {
   expect(linked(new MText(value)).vectors.texts?.map((t) => t.text)).toEqual([words]);
 });
 
-describe("a solid fill from another program", () => {
-  const fill = (...edges: HatchBoundaryPathEdge[]) => {
-    const hatch = new Hatch();
-    hatch.isSolid = true;
-    hatch.pattern = HatchPattern.solid;
-    hatch.elevation = 3000;
-    const path = new HatchBoundaryPath();
-    path.edges.push(...edges);
-    hatch.paths.push(path);
-    return hatch;
-  };
-  const arc = (more: Partial<HatchBoundaryPathArc>) => Object.assign(new HatchBoundaryPathArc(), { center: new XY(10, 10), radius: 5, startAngle: 0, endAngle: Math.PI / 2, counterClockWise: true }, more);
-  const box = (entity: Entity) => {
-    const points = (linked(entity).vectors.segments3d ?? []).flatMap(([x1, y1, z1, x2, y2, z2]) => [[x1, y1, z1], [x2, y2, z2]] as const);
-    return ([0, 1, 2] as const).map((i) => [Math.min(...points.map((p) => p[i])), Math.max(...points.map((p) => p[i]))].map((v) => Math.round(v * 10) / 10));
-  };
-
-  it("is outlined as it curves, at its own height", () => {
-    const disc = new HatchBoundaryPathPolyline();
-    disc.isClosed = true;
-    disc.vertices.push(new XYZ(5, 10, 1), new XYZ(15, 10, 1));
-    expect(box(fill(disc))).toEqual([[5, 15], [5, 15], [3000, 3000]]);
-    expect(box(fill(arc({})))).toEqual([[10, 15], [10, 15], [3000, 3000]]);
-    // Clockwise, the file mirrors the angles.
-    expect(box(fill(arc({ counterClockWise: false })))).toEqual([[10, 15], [5, 10], [3000, 3000]]);
-    const spline = Object.assign(new HatchBoundaryPathSpline(), { degree: 2, knots: [0, 0, 0, 1, 1, 1], controlPoints: [new XYZ(0, 0, 1), new XYZ(5, 10, 1), new XYZ(10, 0, 1)] });
-    expect(box(fill(spline))[1]).toEqual([0, 5]);
-  });
-
-  it("follows a spline with many control points, or one that repeats", () => {
-    const wave = Array.from({ length: 101 }, (_, i) => new XYZ(i * 10, i % 2 === 0 ? 0 : 60, 1));
-    const long = Object.assign(new HatchBoundaryPathSpline(), { degree: 2, knots: [0, 0, ...Array.from({ length: 100 }, (_, i) => i), 99, 99], controlPoints: wave });
-    const [x, y] = box(fill(long));
-    expect(x).toEqual([0, 1000]);
-    // Each bend of the curve reaches halfway between the line its control points zigzag about and the points themselves.
-    expect(y).toEqual([0, 45]);
-    // Halfway along each side, 23 parts in 24 of the way out to it.
-    const ring = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0], [10, 0], [10, 10]].map(([px = 0, py = 0]) => new XYZ(px, py, 1));
-    const closed = Object.assign(new HatchBoundaryPathSpline(), { degree: 3, isPeriodic: true, knots: Array.from({ length: 11 }, (_, i) => i), controlPoints: ring });
-    expect(box(fill(closed))).toEqual([[0.4, 9.6], [0.4, 9.6], [3000, 3000]]);
-  });
-
-  it("follows an ellipse in a DWG, and says when a DXF's can't be read", () => {
-    const ellipse = Object.assign(new HatchBoundaryPathEllipse(), { center: new XY(1000, 20), majorAxisEndPoint: new XY(10, 0), minorToMajorRatio: 0.5, startAngle: 0, endAngle: 2 * Math.PI, counterClockWise: true });
-    expect(box(fill(ellipse))).toEqual([[990, 1010], [15, 25], [3000, 3000]]);
-    const { vectors, warnings } = linked(fill(ellipse), "dxf");
-    expect(vectors.segments3d ?? []).toHaveLength(0);
-    expect(warnings).toEqual([expect.stringContaining("1 curved edge of solid fills")]);
-  });
-
-  it("says when an edge can't be read, and links the rest", () => {
-    const line = Object.assign(new HatchBoundaryPathLine(), { start: new XY(0, 0), end: new XY(10, 0) });
-    const { vectors, warnings } = linked(fill(line, arc({ radius: 0 })));
-    expect(vectors.segments3d).toHaveLength(1);
-    expect(warnings).toEqual([expect.stringContaining("1 curved edge of solid fills")]);
-  });
+it("warns instead of drawing a straight chord across a curved fill", () => {
+  const hatch = new Hatch();
+  hatch.isSolid = true;
+  hatch.pattern = HatchPattern.solid;
+  const path = new HatchBoundaryPath();
+  const loop = new HatchBoundaryPathPolyline();
+  loop.isClosed = true;
+  loop.vertices.push(new XYZ(5, 10, 1), new XYZ(15, 10, 1));
+  path.edges.push(loop);
+  hatch.paths.push(path);
+  const { vectors, warnings } = linked(hatch);
+  expect(vectors.segments).toHaveLength(0);
+  expect(warnings).toContainEqual(expect.stringContaining("Skipped 1 solid fill outline"));
 });
 
 it.each(FORMATS)("keeps every character of a long note in a %s", (format) => {

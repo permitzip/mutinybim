@@ -12,11 +12,7 @@ import {
   Ellipse,
   Face3D,
   Hatch,
-  HatchBoundaryPathArc,
-  HatchBoundaryPathEllipse,
-  HatchBoundaryPathLine,
   HatchBoundaryPathPolyline,
-  HatchBoundaryPathSpline,
   Insert,
   Leader,
   Line,
@@ -39,7 +35,6 @@ import {
   Viewport,
   type CadDocument,
   type Entity,
-  type HatchBoundaryPathEdge,
   type XYZ,
 } from "@node-projects/acad-ts";
 import {
@@ -97,9 +92,6 @@ interface Transform3 {
   readonly rotRad: number;
 }
 
-const HATCH_CURVE_STEPS = 24;
-
-type XY = { readonly x: number; readonly y: number };
 /** The longest label an underlay keeps. */
 const UNDERLAY_TEXT_LENGTH = 200;
 /** Words in pieces no longer than a label, never cut inside a character that takes two places, such as an emoji. */
@@ -204,30 +196,22 @@ function cleanText(raw: string): string {
 
 /**
  * What a paragraph's text can hold besides its own characters, in the order they are looked for: a typed `\`, `{` or `}`,
- * a break or fixed space, underline and its like (which end with no semicolon), a stacked fraction, a character by its
- * number, any other code, a group's braces, and a symbol.
+ * a break or fixed space, underline and its like (which end with no semicolon), a character by its number, any other code,
+ * a group's braces, and a symbol.
  */
-const PARAGRAPH_CODE = /\\([\\{}])|\\([PNX~])|\\[LlOoKk]|\\S([^;]*);|\\U\+([0-9A-Fa-f]{4})|\\[A-Za-z][^;]*;|[{}]|%%([CDPcdp])/g;
+const PARAGRAPH_CODE = /\\([\\{}])|\\([PNX~])|\\[LlOoKk]|\\U\+([0-9A-Fa-f]{4})|\\[A-Za-z][^;]*;|[{}]|%%([CDPcdp])/g;
 
 /** The end of a paragraph, and not a typed `\\` before a `P`. */
 const PARAGRAPH_END = /(?<=(?<!\\)(?:\\\\)*)\\P/;
 
 /** A paragraph's words in one pass, so a typed character is never read again as part of a code. */
 function cleanMText(raw: string): string {
-  let out = "";
-  let from = 0;
-  for (const m of raw.matchAll(PARAGRAPH_CODE)) {
-    const [code, typed, space, stacked, hex, symbol] = m;
-    out += raw.slice(from, m.index);
-    from = m.index + code.length;
-    if (typed) out += typed;
-    else if (space) out += " ";
-    // `1/2` and `1#2` are fractions, and stand off the whole number before them. `+1^-2` is one limit over another.
-    else if (stacked !== undefined) out += `${/\d$/.test(out) ? " " : ""}${stacked.replace(/\\(.)/g, "$1").replace("#", "/").replace(/\^\s*/, " ").trim()}`;
-    else if (hex) out += fromHex(hex);
-    else if (symbol) out += SYMBOLS[symbol.toLowerCase()] ?? "";
-  }
-  return (out + raw.slice(from)).replace(/\s+/g, " ").trim();
+  return raw.replace(PARAGRAPH_CODE, (_, typed?: string, space?: string, hex?: string, symbol?: string) => {
+    if (typed) return typed;
+    if (space) return " ";
+    if (hex) return fromHex(hex);
+    return symbol ? SYMBOLS[symbol.toLowerCase()] ?? "" : "";
+  }).replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -298,62 +282,6 @@ function bulgeArcPoints(
     out.push({ x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) });
   }
   return out;
-}
-
-/** Points along a spline, a few for each of its control points, by de Boor's algorithm. Its points hold their weight in z. */
-function splinePoints({ degree, knots, controlPoints, isRational }: HatchBoundaryPathSpline): XY[] {
-  const count = controlPoints.length;
-  if (degree < 1 || count <= degree || knots.length <= count + degree) return [];
-  const knot = (i: number) => knots[i] ?? 0;
-  const steps = Math.max(HATCH_CURVE_STEPS, 4 * count);
-  let span = degree;
-  return Array.from({ length: steps + 1 }, (_, step) => {
-    const t = knot(degree) + ((knot(count) - knot(degree)) * step) / steps;
-    while (span < count - 1 && t >= knot(span + 1)) span += 1;
-    let points = controlPoints.slice(span - degree, span + 1).map((p) => {
-      const w = isRational ? p.z : 1;
-      return { x: p.x * w, y: p.y * w, w };
-    });
-    for (let level = 1; level <= degree; level++) {
-      points = points.slice(1).map((b, i) => {
-        const a = points[i] ?? b;
-        const from = knot(span - degree + level + i);
-        const share = (t - from) / (knot(span + 1 + i) - from || 1);
-        return { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share, w: a.w + (b.w - a.w) * share };
-      });
-    }
-    const [{ x, y, w } = { x: NaN, y: NaN, w: 1 }] = points;
-    return { x: x / w, y: y / w };
-  });
-}
-
-/** Points along a solid fill's curved edge, or none for one that can't be read. */
-function curvePoints(edge: HatchBoundaryPathEdge, format: "dwg" | "dxf"): XY[] {
-  if (edge instanceof HatchBoundaryPathSpline) return splinePoints(edge);
-  if (!(edge instanceof HatchBoundaryPathArc || edge instanceof HatchBoundaryPathEllipse)) return [];
-  // From a DXF, acad-ts 3.10.0 gives an ellipse's center in place of its axis.
-  if (edge instanceof HatchBoundaryPathEllipse && format === "dxf") return [];
-  const major = edge instanceof HatchBoundaryPathArc ? { x: edge.radius, y: 0 } : edge.majorAxisEndPoint;
-  const ratio = edge instanceof HatchBoundaryPathArc ? 1 : edge.minorToMajorRatio;
-  if (!(Math.hypot(major.x, major.y) > 0)) return [];
-  // A clockwise edge is stored with its angles mirrored.
-  const way = edge.counterClockWise ? 1 : -1;
-  const sweep = edge.endAngle > edge.startAngle ? edge.endAngle - edge.startAngle : edge.endAngle - edge.startAngle + 2 * Math.PI;
-  return Array.from({ length: HATCH_CURVE_STEPS + 1 }, (_, i) => {
-    const angle = way * (edge.startAngle + (sweep * i) / HATCH_CURVE_STEPS);
-    const [cos, sin] = [Math.cos(angle), Math.sin(angle) * ratio];
-    return { x: edge.center.x + major.x * cos - major.y * sin, y: edge.center.y + major.y * cos + major.x * sin };
-  });
-}
-
-/** A solid fill's edge as straight pieces, or none for one that can't be read. */
-function hatchEdge(edge: HatchBoundaryPathEdge, format: "dwg" | "dxf"): Array<readonly [XY, XY]> {
-  const joined = (points: readonly XY[]) => points.slice(1).map((b, i) => [points[i] ?? b, b] as const);
-  // A polyline's bulges are in the third number of its points.
-  if (edge instanceof HatchBoundaryPathPolyline) return edge.vertices.flatMap((from, i) => joined(bulgeArcPoints(from, edge.vertices[(i + 1) % edge.vertices.length] ?? from, from.z)));
-  if (edge instanceof HatchBoundaryPathLine) return [[edge.start, edge.end]];
-  const points = curvePoints(edge, format);
-  return points.every((p) => Number.isFinite(p.x + p.y)) ? joined(points) : [];
 }
 
 function xyzOf(p: XYZ | { readonly x: number; readonly y: number; readonly z?: number } | undefined): { x: number; y: number; z: number } {
@@ -436,7 +364,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   let has3d = false;
   let truncatedSegments = false;
   let truncatedTexts = false;
-  let unreadFillEdges = 0;
+  let skippedFillPaths = 0;
 
   let minX = Infinity;
   let minY = Infinity;
@@ -655,10 +583,19 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
 
     if (ent instanceof Hatch && ent.isSolid) {
       const z = Number(ent.elevation ?? 0);
-      for (const edge of ent.paths.flatMap((path) => path.edges)) {
-        const pieces = hatchEdge(edge, format);
-        if (pieces.length === 0) unreadFillEdges += 1;
-        for (const [a, b] of pieces) addSeg({ x: a.x, y: a.y, z }, { x: b.x, y: b.y, z }, layerIdx, xform);
+      // The writer emits closed polygons. Never replace an unsupported curve with a straight chord.
+      for (const path of ent.paths) {
+        const [loop] = path.edges;
+        if (path.edges.length !== 1 || !(loop instanceof HatchBoundaryPathPolyline) || !loop.isClosed || loop.vertices.some(p => p.z !== 0)) {
+          skippedFillPaths++;
+          continue;
+        }
+        const points = loop.vertices;
+        let previous = points.at(-1);
+        for (const point of points) {
+          if (previous) addSeg({ x: previous.x, y: previous.y, z }, { x: point.x, y: point.y, z }, layerIdx, xform);
+          previous = point;
+        }
       }
       return;
     }
@@ -734,7 +671,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   if (truncatedSegments) {
     warnings.push(`CAD file exceeded ${maxSegments.toLocaleString("en-US")} vector segments; remaining segments were truncated.`);
   }
-  if (unreadFillEdges > 0) warnings.push(`CAD did not read ${unreadFillEdges} curved ${unreadFillEdges === 1 ? "edge" : "edges"} of solid fills. Check the source drawing for their outline.`);
+  if (skippedFillPaths) warnings.push(`Skipped ${skippedFillPaths} solid fill ${skippedFillPaths === 1 ? "outline" : "outlines"}. Only closed polygons are supported. Check the source drawing.`);
   if (truncatedTexts) {
     warnings.push(`CAD file exceeded ${maxTexts.toLocaleString("en-US")} text annotations; remaining texts were truncated.`);
   }

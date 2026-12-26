@@ -23069,7 +23069,7 @@ export default defineScript({
 });
 ```
 
-## Export a sheet to DWG
+## Export a sheet to DWG or DXF
 
 Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF. Turn on zip to try G-075 with its logo, title block picture and cropped PDF page. Extract the files together.
 
