@@ -1080,7 +1080,7 @@ export default defineScript({
   },
   {
     name: "routes.align",
-    summary: "Align parallel run segments, parts, or walls to a reference element's centerline (`axis: \"center\"`, default), X/Y coordinate (`\"x\" | \"y\"`), or elevation (`\"elevation\"`). Runs move via `drag_run` so connected fittings follow cleanly.",
+    summary: "Align parallel run segments, parts, or walls to a reference element's centerline (`axis: \"center\"`, default), X/Y coordinate (`\"x\" | \"y\"`), or elevation (`\"elevation\"`). A level is a reference for `axis: \"elevation\"` only. Heights are compared from the project's zero, so the reference and the elements may be on different levels. Runs move via `drag_run` so connected fittings follow cleanly.",
     signature: "align(ctx: ScriptContext, opts: AlignElementsOptions): void",
     example: route(`    const ref = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "copper"), system: { id: "dcw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(10), y: units.ft(0) }] });\n    const target = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "copper"), system: { id: "dcw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(14), y: units.ft(2) }, { x: units.ft(24), y: units.ft(2) }] });\n    routes.align(ctx, { referenceId: ref.segment(1), elementIds: [target.segment(1)], axis: "center" });`),
     topics: ["align", "al", "centerline", "elevation", "line up", "parallel", "pipe", "duct", "part", "wall"],
@@ -4016,14 +4016,14 @@ export default defineScript({
   },
   {
     name: "markups.renderSheet",
-    summary: "Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or open markups (the crop takes in their notes).",
+    summary: "Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, each with its note printed beside it in black, optionally auto-cropped around specific markup ids or a status. Focusing on resolved or all markups includes resolved notes in the crop and image unless includeResolvedMarkups is false.",
     signature: "renderSheet(ctx: ScriptContext, sheetRef: string, opts?: RenderSheetMarkupOptions): ScriptRenderRequest",
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 150, y: 140 }, { x: 300, y: 140 }] });\n    markups.renderSheet(ctx, "M-101", { focusStatus: "open" });`),
     topics: ["markups", "redlines", "render sheet", "sheet image", "png", "vision", "inspect markups"],
   },
   {
     name: "markups.renderAllMarkedSheets",
-    summary: "Finds every sheet with open review markups and queues full-sheet + zoomed-crop PNG images in one call (up to 6 images), returning the sheet summary.",
+    summary: "Finds sheets with matching review markups (open by default) and queues full-sheet and close-up PNG images within the six-image limit. Set status to resolved or all to show resolved notes too.",
     signature: "renderAllMarkedSheets(ctx: ScriptContext, opts?: RenderAllMarkedSheetsOptions): { readonly sheets: readonly MarkedSheetSummary[]; readonly queuedRenders: readonly ScriptRenderRequest[] }",
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 140, y: 150 }, { x: 280, y: 150 }] });\n    const res = markups.renderAllMarkedSheets(ctx);\n    ctx.report("Marked sheets", res.sheets);`),
     topics: ["markups", "redlines", "all marked sheets", "grab markups", "render images", "revision"],
@@ -5958,10 +5958,10 @@ export default defineScript({
   },
   {
     name: "civil.siteStatistics",
-    summary: "Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`).",
+    summary: "Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`). Use `parcelId` to select the parcel for its boundary and limits. Omit it for the first parcel. A missing ID gives CHECK. Building and parking totals still cover the model. An option wins over the parcel's own limit. A limit nobody set falls back to a built-in value, which isn't the site's zoning: a warning names it, `status` stays CHECK, and `detail.limits` gives each limit's source (`option`, `parcel` or `built_in`). With no parcel, or one with no area, FAR and the percentages can't be measured, so `status` stays CHECK whatever the limits. See the zoning-limit-sources example.",
     signature: "siteStatistics(ctx: ScriptContext, options?: CivilSiteStatisticsSpec): RunResult",
     example: layout(`    const st = civil.siteStatistics(ctx, { iteLandUseCode: "710" });\n    ctx.report("Site statistics", st);`, '{ levels: true, kinds: ["zone", "slab", "room", "space", "part"], calc: ["civil.site_statistics"] }'),
-    topics: ["civil", "site statistics", "zoning", "far", "impervious", "open space", "ada parking", "ite trip generation", "metes and bounds"],
+    topics: ["civil", "site statistics", "zoning", "far", "impervious", "open space", "ada parking", "ite trip generation", "metes and bounds", "zoning limits", "limit not set", "built-in limit"],
   },
   {
     name: "civil.escTakeoff",
@@ -6030,10 +6030,10 @@ export default defineScript({
   },
   {
     name: "branches.list",
-    summary: "Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell. Where the host also supplies automated checks, read `proposal.checks` for counts, clash and validation findings, and Print Proof on changed sheets. Check `proposal.checks.sheets` for the sheet numbers proofed across all batches and `proposal.checks.complete` for partial checks. The target branch can require complete checks with no errors on the latest revision. An approved proposal can still be open. See Pull requests or Merges in the editor for decisions.",
+    summary: "Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell. Where the host also supplies automated checks, read `proposal.checks` for counts, clash and validation findings, and Print Proof on changed sheets. Check `proposal.checks.sheets` for the sheet numbers proofed across all batches and `proposal.checks.complete` for partial checks. The target branch can require complete checks with no errors on the latest revision. An approved proposal can still be open. See Pull requests or Merges in the editor for decisions. To find a branch by name, ignore case and repeated spaces to list candidates. Verify the intended branch before using its id to make changes.",
     signature: "list(ctx: ScriptContext): readonly SliceBranchInfo[]",
-    example: layout(`    const all = branches.list(ctx);\n    ctx.report("Hosted branches", {\n      pendingMerge: all.filter((b) => b.proposal).map((b) => ({ name: b.name, id: b.proposal?.id, state: b.proposal?.state, checks: b.proposal?.checks?.words ?? "Not available" })),\n      open: all.filter((b) => b.state === "open" && !b.proposal).map((b) => b.name),\n      ended: all.filter((b) => b.state === "merged" || b.state === "closed").map((b) => ({ name: b.name, state: b.state })),\n    });`, "{}"),
-    searchPhrases: ["merge proposed awaiting approval", "pending merge proposal", "did my branch merge", "branch disappeared", "lost branch", "which branches wait for approval", "branch proposal status", "merge proposal checks", "proof all changed sheets", "review changed sheets", "checks on changed sheets", "print proof on a pull request", "checks on a merge proposal", "ci on a pull request", "automated checks before review", "what did the merge checks find", "pull request checks"],
+    example: layout(`    const all = branches.list(ctx);\n    const normalize = (name: string) => name.trim().toLowerCase().replace(/\\s+/g, " ");\n    const wanted = normalize("North wing");\n    ctx.report("Hosted branches", {\n      candidates: all.filter((b) => b.state === "open" && normalize(b.name) === wanted).map((b) => ({ id: b.id, name: b.name })),\n      pendingMerge: all.filter((b) => b.proposal).map((b) => ({ name: b.name, id: b.proposal?.id, state: b.proposal?.state, checks: b.proposal?.checks?.words ?? "Not available" })),\n      open: all.filter((b) => b.state === "open" && !b.proposal).map((b) => b.name),\n      ended: all.filter((b) => b.state === "merged" || b.state === "closed").map((b) => ({ name: b.name, state: b.state })),\n    });`, "{}"),
+    searchPhrases: ["find branch by name", "branch name spacing", "branch not found", "merge proposed awaiting approval", "pending merge proposal", "did my branch merge", "branch disappeared", "lost branch", "which branches wait for approval", "branch proposal status", "merge proposal checks", "proof all changed sheets", "review changed sheets", "checks on changed sheets", "print proof on a pull request", "checks on a merge proposal", "ci on a pull request", "automated checks before review", "what did the merge checks find", "pull request checks"],
     topics: ["branch", "branches", "list branches", "hosted branch", "merge proposal", "awaiting approval", "merged", "closed", "proposal checks", "pull request", "ci"],
   },
   {
