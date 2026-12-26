@@ -7703,8 +7703,8 @@ export default defineScript({
     const detail = drafting.view(ctx, { name: "Pipe plan offset correction", scale: 24, discipline: "plumbing" });
     const a = point(0, 0), b = point(k, 0), c = point(dx, dy);
     drafting.line(ctx, { view: detail, from: a, to: c, lineStyle: "hidden" });
-    drafting.line(ctx, { view: detail, from: a, to: b, lineStyle: "wide" });
-    drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide" });
+    drafting.line(ctx, { view: detail, from: a, to: b, lineStyle: "wide", colour: "#1d4ed8" });
+    drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide", colour: "#1d4ed8" });
     drafting.note(ctx, { view: detail, at: point(0, dy + 700),
       text: "DASHED: REFUSED DIRECT LEG. SOLID: LEVEL PLAN OFFSET WITH A 45 DEGREE ELBOW." });
     if (rise) drafting.note(ctx, { view: detail, at: point(0, dy + 950),
@@ -9758,7 +9758,7 @@ export default defineScript({
       const far = FIRST + BEHIND * Math.ceil(pallets / ACROSS) + 2000;
       building.floor(ctx, { level, points: [from(-4000, -6000), from(far, -6000), from(far, 6000), from(-4000, 6000)].map(plan), thickness: mm(150) });
     } else {
-      const floors = ctx.model.ofKind("slab").filter((slab) => [found.id, found.name].includes(slab.levelId ?? slab.placement?.levelId ?? slab.partition.level));
+      const floors = ctx.model.ofKind("slab").filter((slab) => [found.id, found.name].includes(slab.placement?.levelId ?? slab.partition?.level ?? ""));
       const off = [{ x, y }, ...spots].filter((p) => !floors.some((slab) => inside(p.x, p.y, slab.outline))).length;
       if (off > 0) ctx.report("No floor there", `${off} of the ${spots.length + 1} places are not on a floor of ${found.name}. The truck stops where a floor ends, so check x and y.`);
     }

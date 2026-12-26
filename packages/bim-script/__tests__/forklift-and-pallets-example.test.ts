@@ -16,7 +16,7 @@ const apply = (model: ModelState, commands: readonly Command[]) => commands.redu
   return result.model;
 }, model);
 /** What a host fills in for whatever nobody says. */
-const DEFAULTS = Object.fromEntries(Object.entries(example.manifest.parameters).flatMap(([name, { default: value }]) => (value === undefined ? [] : [[name, value]])));
+const DEFAULTS = Object.fromEntries(Object.entries(example.manifest.parameters).flatMap(([name, p]) => ("default" in p && p.default !== undefined ? [[name, p.default]] : [])));
 const run = async (model: ModelState, said: Record<string, string | number> = {}) => {
   const values = { ...DEFAULTS, ...said };
   const out = await runScript(example, { slice: sliceModel(model, example.manifest.reads, [], SERVER_FEATURES), values, scriptHash: "sha256:forklift" });
