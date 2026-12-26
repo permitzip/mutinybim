@@ -153,6 +153,7 @@ import { audienceDatesShowcaseCommands } from "./audience-dates-showcase";
 import { showcaseProjectTemplatePlate } from "./showcase-project-templates";
 import { showcaseIntakeBriefs } from "./showcase-project-intake";
 import { actionReviewShowcaseCommands } from "./action-review-showcase";
+import { assistantChangeReviewShowcaseCommands } from "./assistant-change-review-showcase";
 import { approvalConsequencesShowcaseCommands } from "./approval-consequences-showcase";
 import { branchCloseShowcaseCommands } from "./branch-close-showcase";
 import { branchMergeIntoShowcaseCommands } from "./branch-merge-into-showcase";
@@ -8311,6 +8312,7 @@ function buildShowcase(modelId: string): ModelState {
     ...showcaseDeliverableMatrix(m),
     ...showcaseAssetBasisPlate(),
     ...actionReviewShowcaseCommands(),
+    ...assistantChangeReviewShowcaseCommands(),
     ...approvalConsequencesShowcaseCommands(),
     ...branchCloseShowcaseCommands(),
     ...branchMergeIntoShowcaseCommands(),

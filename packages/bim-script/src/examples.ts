@@ -431,6 +431,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
     topics: ["discipline", "intake board", "portable brief", "evidence", "missing items"],
   },
+  { name: "keep-some-changes", title: "Keep some of a proposal's changes", fixture: "showcase",
+    builds: "Stages the Showcase phone room proposal in memory: keeping door D108 without its new partition is refused, naming the partition; keeping three independent edits passes; keeping all is the same as applying it. Saves nothing.",
+    topics: ["review", "proposal", "keep", "drop", "partial apply", "partialApplyPlan", "dependency", "hosted door", "assistant changes"] },
   {
     name: "blocking-input",
     title: "Ask for the input every option waits on",
