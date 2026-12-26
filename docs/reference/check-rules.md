@@ -89,7 +89,7 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `clearance-intrusion` | error | 3 | `default`, `coordination`, `issue` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
 | `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
-| `duct-ceiling-clearance` | warning | 2 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step comes within the clearance of a duct's top |
+| `duct-ceiling-clearance` | warning | 3 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
 
 ## coordination
@@ -215,6 +215,9 @@ From an add-on.
 | `struct.gravity_transfer_path` | error | 1 | `default`, `issue` | limits: Geometric bearing and the engineer's stated loads only. It sizes nothing and checks no capacity, connection or code requirement. | Gravity load that reaches no support: a member end or bearing wall over nothing, a loop in the supports, a framing set counted twice, or no stated load |
 | `struct.gravity_transfer_review` | warning | 1 | `default`, `issue` | limits: Geometric bearing and the engineer's stated loads only; it states nothing about strength. | Gravity load path to review: a concentrated load on a wall or over an opening, a wall or post on floor framing, a reaction left to another analysis, or a stale review |
 | `struct.gravity_transfer_coordination` | error | 1 | `default`, `coordination`, `issue` | limits: Posts on the path (a storey of height above each base) and the posts and supports the path proposes (a storey below the load). Services only: framing clashes are the framing checks'. Nothing is moved. | A duct, pipe or equipment through a post on the gravity load path, or through a post the path needs |
+| `struct.lateral_load_path` | error | 1 | `default`, `issue` | limits: Statics on the engineer's stated story forces, with the capacities the engineer states. It computes no wind or seismic force, and looks up no capacity, connector or coefficient. | Lateral force that reaches no footing, a shear wall demand over its stated capacity, or a lateral system with no confirmed loading standard |
+| `struct.lateral_review` | warning | 1 | `default`, `issue` | limits: The lateral system's own findings; it states nothing about strength beyond the stated capacities. | Lateral load path to review: a chord needing a post and tie, a missing hold-down, an unchecked demand, an uncounted segment or a stale review |
+| `struct.lateral_coordination` | error | 1 | `default`, `coordination`, `issue` | limits: Each segment end that takes tension, as a double 2x end post from the segment's base to its top. Services only. Nothing is moved. | A duct, pipe or equipment through a shear wall's chord and hold-down |
 | `struct.footing_outline_invalid` | error | 1 | `default`, `issue` | none | Footing with an outline that can't be used |
 | `struct.footing_butt_inactive` | warning | 1 | `default`, `issue` | none | Strip footing whose link to a pad no longer applies |
 | `struct.beam_section_unresolved` | warning | 1 | `default`, `coordination`, `issue` | none | Beam section isn't in the steel catalogue |
