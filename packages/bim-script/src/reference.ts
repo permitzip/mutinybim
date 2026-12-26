@@ -353,7 +353,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.wallBracing",
-    summary: "Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath? }, each with its source; stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb? }], named by a wall's construction, say how a panel is built: each item is compared with Table R602.10.4 or the method's figure, a header and posts drawn in a wall framing set are read from it, and a portal frame or alternate panel with an item missing or short does not count. Example: residential-portal-frames. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.",
+    summary: "Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath? }, each with its source; stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb?, details? }], named by a wall's construction, say how a panel is built, and details { header, studs, strap, holdDowns, bolts, support } the rest its figure asks: jack and king studs and what they were read for, the strap's face and lengths, each hold-down's post and anchor, bolt embedment, and what the panel stands on. Each item is compared with Table R602.10.4 or the method's figure. Header, posts, jacks and kings are read from a wall framing set, and the footing and its bars from the footing drawn, where the model has them: a stated item that says otherwise is not met. An anchor needs its own calculation, or a connection of a connector set. A portal frame or alternate panel with any item missing, short or contradicted does not count. Panel connections (R602.10.8) and support (R602.10.9) are not checked here. Example: residential-portal-frames. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.",
     topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "CS-WSP", "let-in bracing", "gypsum board", "wind", "seismic design category", "IRC", "IRC 2021", "R602.10", "residential"],
     signature: "wallBracing(ctx: ScriptContext, spec: WallBracingSpec): string",
     example: kitExampleSource("residential-wall-bracing"),
@@ -2753,10 +2753,12 @@ export interface WallBracingSpec {
         /** ABW: Table R602.10.6.1. PFH: Figure R602.10.6.2. The force it asks for at a wall height, and the device's allowable load. */
         readonly holdDown?: { readonly needLb: number; readonly wallFt: number; readonly haveLb: number; readonly source: string };
         /** PFH, PFG and CS-PF: Table R602.10.6.4, for an opening, a wall and a pony wall, and the strap's allowable load. */
-        readonly strap?: { readonly needLb: number; readonly openingFt: number; readonly wallFt: number; readonly ponyFt: number; readonly haveLb: number; readonly source: string };
-        /** That it is built to its figure, which is not checked. */
-        readonly figure?: { readonly text: string; readonly source: string };
+        readonly strap?: { readonly needLb: number; readonly openingFt: number; readonly wallFt: number; readonly ponyFt: number; readonly haveLb: number; readonly source: string;
+          /** The wind and studs the force was read for. A panel doesn't count without them. */
+          readonly mph?: number; readonly exposure?: "B" | "C" | "D"; readonly studs?: "2x4" | "2x6" };
       };
+      /** The id of the construction it is built to. */
+      readonly construction?: string;
     }[];
     /** Table R602.10.3(1) before adjustment, and the line spacing it was read for. */
     readonly wind?: { readonly ft: number; readonly spacingFt: number; readonly source: string };
@@ -2767,15 +2769,43 @@ export interface WallBracingSpec {
     readonly gypsumInside: boolean; readonly blocked: boolean; readonly holdDown800?: boolean; readonly gypsumAt4In?: boolean;
     readonly ends?: { readonly as: "panel_each_side" | "hold_down"; readonly source: string };
   }[];
+  /** How panels are built. A portal frame or alternate panel counts only with every item its figure asks for. */
+  readonly constructions?: readonly {
+    readonly id: string; readonly source: string;
+    readonly sheathing?: { readonly material: string; readonly thicknessIn: number; readonly faces: 1 | 2; readonly overHeader?: boolean; readonly wholeLine?: boolean };
+    readonly fasteners?: { readonly name: string; readonly eightPenny: boolean; readonly edgeIn: number; readonly fieldIn: number; readonly headerGridIn?: number };
+    readonly header?: { readonly material: "wood" | "steel"; readonly widthIn: number; readonly depthIn: number; readonly overPanels: boolean; readonly kingNails: number; readonly topPlateRows: number; readonly topPlateIn: number };
+    readonly posts?: { readonly size: string; readonly atOpening: number; readonly atEnd: number };
+    readonly bolts?: { readonly count: number; readonly diameterIn: number; readonly washer: { readonly widthIn: number; readonly lengthIn: number; readonly thicknessIn: number }; readonly fromEndIn?: number };
+    readonly foundation?: { readonly on: string; readonly continuous: boolean; readonly widthIn: number; readonly depthIn: number; readonly topBar: number; readonly bottomBar: number; readonly lapIn: number };
+    /** PFH beside one end of an opening only: the hold-down at the far post. */
+    readonly smallHoldDownLb?: number;
+    readonly details?: {
+      /** The header and its studs as read from Tables R602.7(1) and R602.7.5, or designed, and what they were read for. */
+      readonly header?: { readonly by: "table" | "design"; readonly widthIn: number; readonly depthIn: number; readonly spanFt: number; readonly jacks: number; readonly kings: number; readonly mph: number; readonly exposure: "B" | "C" | "D"; readonly source: string };
+      /** Each side of the opening, as built. */
+      readonly studs?: { readonly jacks: number; readonly kings: number; readonly bearing: "jacks" | "framing_anchor" };
+      readonly strap?: { readonly face: "opposite_sheathing" | "same_as_sheathing"; readonly joins: "header_to_jack" | "other"; readonly eachSideOfOpening: boolean; readonly onHeaderIn: number; readonly onJackIn: number; /** What its maker asks at least. */ readonly least: { readonly onHeaderIn: number; readonly onJackIn: number; readonly source: string } };
+      /** anchor: its allowable tension from a calculation, with the edge distance and embedment that used and those detailed, or a connection of a connector set. farAnchor: under the far post of a single PFH portal. */
+      readonly holdDowns?: { readonly at: "both_ends" | "one_end"; readonly on: "end_posts" | "other_studs"; readonly device: "embedded_strap" | "bolted"; readonly leastPostIn: number; readonly anchor?: PanelAnchor; readonly farAnchor?: PanelAnchor };
+      readonly bolts?: { readonly embedIn: number; readonly inPlate: "middle_third" | "outside_middle_third" };
+      /** floor: how a CS-PF panel over a raised wood floor is tied down to it. No other portal frame may stand on one. */
+      readonly support?: { readonly on: "foundation" | "raised_floor"; readonly offset: "none" | "cantilever" | "setback"; readonly floor?: { readonly lapIn?: number; readonly lapNailIn?: number; readonly anchors?: { readonly count: number; readonly eachWayLb: number; readonly source: string }; readonly solePlateNailed: boolean } };
+    };
+  }[];
   readonly id?: string;
 }
+type PanelAnchor = { readonly allowableLb: number; readonly calcEdgeIn: number; readonly calcEmbedIn: number; readonly edgeIn: number; readonly embedIn: number; readonly source: string } | { readonly connectors: string; readonly connection: string };
 export interface WallBracingLineInfo {
   readonly id: string; readonly level: string; readonly direction: "x" | "y"; readonly length: Measure; readonly spacing: Measure | null;
   readonly status: "ok" | "short" | "not_worked_out"; readonly required: Measure | null; readonly governs: "wind" | "seismic" | "minimum" | null; readonly provided: Measure;
   readonly wind: Measure | null; readonly seismic: Measure | null;
   /** The adjustment factors used, as "what: factor". */
   readonly factors: { readonly wind: readonly string[]; readonly seismic: readonly string[] };
-  readonly panels: readonly { readonly wall: string; readonly method: string; readonly length: Measure; readonly countsFor: Measure; readonly counted: boolean; readonly why: string | null; /** Methods of R602.10.6: the least length by Table R602.10.5. */ readonly least: Measure | null }[];
+  readonly panels: readonly { readonly wall: string; readonly method: string; readonly length: Measure; readonly countsFor: Measure; readonly counted: boolean; readonly why: string | null; /** Methods of R602.10.6: the least length by Table R602.10.5. */ readonly least: Measure | null;
+    /** How it is built, item by item, and whether the model or the engineer says so. */
+    readonly construction: readonly { readonly item: string; readonly need: string; readonly have: string | null; readonly from: "model" | "stated" | null; readonly status: "met" | "not_met" | "missing"; readonly clause: string }[];
+    readonly known: { readonly geometry: string; readonly detailing: string; readonly capacity: string; readonly byEngineer: readonly string[]; readonly notVerified: readonly string[] } }[];
 }
 export interface WallBracingInfo {
   readonly id: string;
