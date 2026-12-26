@@ -65,14 +65,16 @@ export const WOOD_TAKEOFF_SHEET: CalcSheetTemplateRow = { id: WOOD_TAKEOFF_SHEET
 const READS = ["wall", "slab", "beam", "column", "architecture.roof", "architecture.stair", "ceiling", "component", "opening", "part", "part_type", "determination", "struct.wood_design_record", "run_segment", "run_fitting"];
 const dependency = (id: string, read: (elements: Elements, sets: readonly string[]) => { readonly dependsOn: readonly string[] }): BlockDependencyDef => ({
   id,
-  collect(elements, subject, out) {
+  // Only this sheet reads the whole house. Any other block about the same set keeps that set's own row.
+  collect(elements, subject, out, opts) {
+    if (opts?.calc !== id) return false;
     const el = elements[subject];
     if (!isHouseSubject(el)) return false;
     for (const d of read(elements, houseSetsOf(elements, el)).dependsOn) { const e = elements[d]; if (e) out.add(e.id); }
     return true;
   },
   // A set, record or run added later can change a row without being named by one yet.
-  couldRead: (elements, subject, candidate) => isHouseSubject(elements[subject]) && READS.includes(candidate.kind),
+  couldRead: (elements, subject, candidate, opts) => opts?.calc === id && isHouseSubject(elements[subject]) && READS.includes(candidate.kind),
 });
 export const WOOD_HOUSE_STATUS_BLOCK_DEPENDENCY = dependency(WOOD_HOUSE_STATUS_SHEET_ID, woodHouseStatus);
 export const WOOD_TAKEOFF_BLOCK_DEPENDENCY = dependency(WOOD_TAKEOFF_SHEET_ID, woodTakeoffOf);

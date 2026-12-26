@@ -4043,7 +4043,8 @@ export function sheetDependsOn(
       }
       // An element that joins what the block reads has no id to list yet: the block's own dependency rows say.
       const subjectId = item.block.subjectId;
-      if (subjectId !== undefined) for (const row of blockRows) if (row.couldRead) newReads.push((el) => row.couldRead?.(model.elements, subjectId, el) === true);
+      const calc = item.block.calc?.template;
+      if (subjectId !== undefined) for (const row of blockRows) if (row.couldRead) newReads.push((el) => row.couldRead?.(model.elements, subjectId, el, calc === undefined ? undefined : { calc }) === true);
     }
   }
   if (includeMarkups) {

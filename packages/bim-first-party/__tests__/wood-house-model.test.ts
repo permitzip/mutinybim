@@ -6,8 +6,8 @@
  * nothing is counted twice or written as zero.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, elementsOfKind, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, GRAPH_DETERMINATIONS_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { framingSetsByWall, HOUSE_STAGES, lumberOrderOf, lumberOrders, woodDesignRecords, woodHouseStatus, woodTakeoffOf, WOOD_HOUSE_STATUS_BLOCK_DEPENDENCY, woodHouseStatusSheet, woodTakeoffSheet } from "@permitzip/bim-pack-structural";
+import { buildSheetBaseScene, DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, elementsOfKind, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, GRAPH_DETERMINATIONS_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { framingSetsByWall, HOUSE_STAGES, lumberOrderOf, lumberOrders, woodDesignRecords, woodHouseStatus, woodTakeoffOf, WOOD_HOUSE_STATUS_SHEET_ID, woodHouseStatusSheet, woodTakeoffSheet } from "@permitzip/bim-pack-structural";
 import { defineScript, runScript, sliceModel, type ScriptContext } from "@permitzip/bim-script";
 import example from "../../bim-script/examples/wood-house-status";
 import designExample from "../../bim-script/examples/wood-header-stud-design";
@@ -111,11 +111,21 @@ describe("on a sheet", () => {
     expect(JSON.stringify(woodTakeoffSheet(room.model, { subjectId: order(), options: {} }))).toMatch(/sq ft/);
     expect(JSON.stringify(woodTakeoffSheet(metric, { subjectId: order(), options: {} }))).toMatch(/"m2"/);
   });
-  it("redraws for what it was read from, and for what could be added", () => {
-    const { elements } = room.model;
-    const out = new Set<string>();
-    expect(WOOD_HOUSE_STATUS_BLOCK_DEPENDENCY.collect(elements, order(), out as never)).toBe(true);
-    for (const id of setsIn(room.model)) expect(out.has(id)).toBe(true);
-    expect(WOOD_HOUSE_STATUS_BLOCK_DEPENDENCY.couldRead?.(elements, order(), { kind: "run_segment" } as never)).toBe(true);
+  it("redraws for a part of the house its own subject never names", () => {
+    const wall = setsIn(room.model)[0]!;
+    const sheet = (id: string, calc: string) => [
+      { type: "create_sheet", sheetId: id, number: id, name: id, discipline: "structure" },
+      { type: "add_field_block", itemId: `${id}-block`, sheetId: id, at: { x: 24, y: 24 }, textSize: 1.8, block: { template: "x", subjectId: wall, calc: { template: calc } } },
+    ];
+    const drawn = withUpgradePolicy(() => true, () => executeCommand(room.model, { type: "batch_edits", commands: [...sheet("S1", WOOD_HOUSE_STATUS_SHEET_ID)] } as Parameters<typeof executeCommand>[1]));
+    if (!drawn.ok) throw new Error(drawn.error.message);
+    const model = drawn.model;
+    const text = (m: ModelState, id: string) => JSON.stringify(buildSheetBaseScene(m, id as Parameters<typeof buildSheetBaseScene>[1], { projectName: "P" }).primitives);
+    expect(text(model, "S1")).not.toMatch(/No lumber order/);
+    const order = lumberOrders(model.elements)[0]!.id;
+    const without: ModelState = { ...model, revision: (model.revision + 1) as Revision, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => id !== order)) };
+    expect(text(without, "S1")).toMatch(/No lumber order/);
+    // Put back, it is an element the drawing could not have named.
+    expect(text({ ...model, revision: (model.revision + 2) as Revision }, "S1")).not.toMatch(/No lumber order/);
   });
 });
