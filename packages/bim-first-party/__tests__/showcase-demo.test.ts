@@ -293,6 +293,24 @@ describe("createShowcaseDemoModel", () => {
     expect(existingSheetSvg).not.toContain("atan2(1, -1)");
   });
 
+  it("shows the M-101 VAV dogleg with 400 mm clear to the supply trunk", () => {
+    const viewport = model.elements["vp-vav-detail"];
+    expect(viewport?.kind === "viewport" && viewport.sheetId).toBe("sheet-m101");
+    const path = [1, 2, 3].map((n) => model.elements[`detail-path-1-s${n}`]);
+    expect(path.map((s) => s?.kind === "run_segment" && s.end)).toEqual([
+      { x: -22050, y: -29197.6, z: 3200 },
+      { x: -22450, y: -29597.6, z: 3200 },
+      { x: -22450, y: -29847.6, z: 3200 },
+    ]);
+    for (const n of [1, 2, 3]) {
+      const fitting = model.elements[`detail-path-1-f${n}`];
+      expect(fitting?.kind).toBe("run_fitting");
+      expect(fitting).not.toHaveProperty("insulation");
+    }
+    const tap = model.elements["detail-path-1-f3"];
+    expect(tap?.kind === "run_fitting" && tap.host?.segmentId).toBe("detail-trunk-s1");
+  });
+
   it("shows on P-001 a short branch continued into its main with one shortest piece and a tee", () => {
     const branch = model.elements["p001-takeoff-branch-s1"];
     const piece = model.elements["p001-takeoff-join-s1"];

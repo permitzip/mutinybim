@@ -521,6 +521,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - from: { elementId: string; port: string }[]
 - into: string | "nearest"
+- points?: { x: number; y: number; elevationMm?: number }[]
 - idPrefix: string
 - pumped?: boolean
 
