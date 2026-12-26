@@ -39,24 +39,32 @@ it("refuses a site summary that runs off the page before adding the sheet, then 
 });
 
 /** Mike's replay: two disjoint 100 × 100 ft lots, lot A chosen, a seven-stall parking bay drawn only on lot B. */
-it("never reports another lot's parking as the chosen lot's", async () => {
+describe("parking on a parcel summary", () => {
   const FT = 304.8;
   const square = (x0: number) => [{ x: x0 * FT, y: 0 }, { x: (x0 + 100) * FT, y: 0 }, { x: (x0 + 100) * FT, y: 100 * FT }, { x: x0 * FT, y: 100 * FT }];
-  const summaryOf = async (withLotB: boolean) => {
+  const summaryOf = async (layout: "empty" | "both" | "outside" | "unlocated" | "notched" | "inside") => {
     const packs = PackSet.create([CIVIL_PACK]);
-    const model: ModelState = { modelId: `site-summary-lots-${withLotB}`, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const model: ModelState = { modelId: `site-summary-lots-${layout}`, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
     bindModelPacks(model.modelId, packs);
     const script = defineScript({
       kind: "layout", reads: { all: true }, parameters: {},
       run(ctx) {
         const levelId = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
-        ctx.edit({ type: "create_zone", zoneId: "lot-a", name: "Lot A", purpose: SITE_LAYOUT_CLASS.parcel, outline: { levelId, outline: square(0) } });
+        // Every bay vertex and its centre lie inside this lot, but the lower edge crosses the notch.
+        const lot = layout === "notched" ? [
+          [0, 0], [18, 0], [18, 15], [22, 15], [22, 0], [100, 0], [100, 100], [0, 100],
+        ].map(([x, y]) => ({ x: x! * FT, y: y! * FT })) : square(0);
+        ctx.edit({ type: "create_zone", zoneId: "lot-a", name: "Lot A", purpose: SITE_LAYOUT_CLASS.parcel, outline: { levelId, outline: lot } });
         ctx.edit({ type: "set_element_values", elementIds: ["lot-a"], values: { [SITE_LAYOUT_PARAM.parkingRatioPer1000Sf]: 0 } } as never);
-        if (withLotB) {
+        if (layout === "both") {
           ctx.edit({ type: "create_zone", zoneId: "lot-b", name: "Lot B", purpose: SITE_LAYOUT_CLASS.parcel, outline: { levelId, outline: square(200) } });
+        }
+        if (layout !== "empty") {
+          const x = layout === "outside" || layout === "both" ? 210 : 10;
+          const outline = [{ x: x * FT, y: 10 * FT }, { x: (x + 50) * FT, y: 10 * FT }, { x: (x + 50) * FT, y: 30 * FT }, { x: x * FT, y: 30 * FT }];
           ctx.edit({
             type: "create_zone", zoneId: "bay-b", name: "Bay B", purpose: SITE_LAYOUT_CLASS.parkingBay,
-            outline: { levelId, outline: [{ x: 210 * FT, y: 10 * FT }, { x: 260 * FT, y: 10 * FT }, { x: 260 * FT, y: 30 * FT }, { x: 210 * FT, y: 30 * FT }] },
+            ...(layout === "unlocated" ? {} : { outline: { levelId, outline } }),
           });
           ctx.edit({ type: "set_element_values", elementIds: ["bay-b"], values: { [SITE_LAYOUT_PARAM.stallCount]: 7 } } as never);
         }
@@ -65,25 +73,46 @@ it("never reports another lot's parking as the chosen lot's", async () => {
         ctx.report("summary", { parcel: page.parcel, blocks: page.blocks });
       },
     });
-    const result = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), scriptHash: `sha256:site-summary-lots-${withLotB}`, values: {}, packs });
+    const result = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), scriptHash: `sha256:site-summary-lots-${layout}`, values: {}, packs });
     if (result.kind !== "edits") throw new Error(`Expected a summary sheet, got ${result.kind}`);
     return result.report?.find((r) => r.label === "summary")?.value as { parcel: { id: string } | null; blocks: readonly { name: string; title: string; state: string; rows: readonly { key: string; value: string; result: string | null; state: string }[]; notes: readonly string[] }[] };
   };
 
-  // Lot A alone: its parking comparison is worked, with no stalls drawn on it.
-  const alone = await summaryOf(false);
-  const aloneParking = alone.blocks.find((b) => b.name === "zoning")?.rows.find((r) => r.key === "parking");
-  expect(aloneParking).toMatchObject({ value: "0 provided" });
+  it.each(["outside", "notched", "unlocated"] as const)("withholds comparisons for a bay that is %s", async (layout) => {
+    const page = await summaryOf(layout);
+    const zoning = page.blocks[0]!;
+    for (const key of ["parking", "ada", "impervious", "openSpace"]) {
+      expect(zoning.rows.find((row) => row.key === key)?.result).toBeNull();
+    }
+    expect(zoning.rows.find((row) => row.key === "parking")?.value).not.toContain("7");
+    expect(zoning.notes.join(" ")).toContain("parking bay");
+    expect(page.blocks[1]?.title).toBe("Yield (whole model)");
+    expect(page.blocks[1]?.rows.find((row) => row.key === "stalls")?.value).toBe("7");
+    expect(page.blocks[2]?.title).toBe("Cost (whole model)");
+  });
 
-  // With lot B's bay drawn, lot A's sheet makes no parking claim: the civil read counts stalls across the model.
-  const both = await summaryOf(true);
-  expect(both.parcel?.id).toBe("lot-a");
-  const zoning = both.blocks.find((b) => b.name === "zoning");
-  expect(zoning).toMatchObject({ state: "not_set", rows: [] });
-  expect(zoning?.notes.join(" ")).toContain("Multiple parcels");
-  const yieldBlock = both.blocks.find((b) => b.name === "yield");
-  expect(yieldBlock?.title).toBe("Yield (whole model)");
-  for (const block of both.blocks.filter((b) => !b.title.includes("whole model"))) {
-    for (const row of block.rows) expect(row.value).not.toMatch(/\b7\b/);
-  }
+  it("counts a bay wholly inside one parcel", async () => {
+    const page = await summaryOf("inside");
+    expect(page.blocks[0]?.rows.find((r) => r.key === "parking")).toMatchObject({ value: "7 provided", result: "meets" });
+    expect(page.blocks[1]?.title).toBe("Yield");
+  });
+
+  it("never reports another lot's parking as the chosen lot's", async () => {
+    // Lot A alone: its parking comparison is worked, with no stalls drawn on it.
+    const alone = await summaryOf("empty");
+    const aloneParking = alone.blocks.find((b) => b.name === "zoning")?.rows.find((r) => r.key === "parking");
+    expect(aloneParking).toMatchObject({ value: "0 provided" });
+
+    // With lot B's bay drawn, lot A's sheet makes no parking claim: the civil read counts stalls across the model.
+    const both = await summaryOf("both");
+    expect(both.parcel?.id).toBe("lot-a");
+    const zoning = both.blocks.find((b) => b.name === "zoning");
+    expect(zoning).toMatchObject({ state: "not_set", rows: [] });
+    expect(zoning?.notes.join(" ")).toContain("Multiple parcels");
+    const yieldBlock = both.blocks.find((b) => b.name === "yield");
+    expect(yieldBlock?.title).toBe("Yield (whole model)");
+    for (const block of both.blocks.filter((b) => !b.title.includes("whole model"))) {
+      for (const row of block.rows) expect(row.value).not.toMatch(/\b7\b/);
+    }
+  });
 });

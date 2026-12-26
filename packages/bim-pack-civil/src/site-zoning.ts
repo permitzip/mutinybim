@@ -14,6 +14,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { CIVIL_PACK_ID } from "./ids";
+import { containsOutline } from "./site-containment";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
 
 import { type CivilCitation as Citation } from "./citations";
@@ -478,6 +479,8 @@ export interface SiteStatisticsResult {
   readonly controlBasis: {
     readonly parcelCount: number;
     readonly hasParcelArea: boolean;
+    /** Every parking bay has a nonempty outline wholly inside this parcel. */
+    readonly parkingWithinParcel: boolean;
     readonly imperviousExceedsParcel: boolean;
     readonly openSpaceAreaConflict: boolean;
     readonly zoningDistrict: string | null;
@@ -614,6 +617,9 @@ export function evaluateSiteStatistics(
 
   // Parking bays
   const bays: SiteParkingBaySummary[] = [];
+  // The preliminary totals remain model-wide. A parcel comparison also
+  // needs evidence that every parking bay lies inside this boundary.
+  let parkingWithinParcel = parcelAreaSqFt > 0;
   let parkingBayAreaSqFt = 0;
   let providedTotal = 0;
   let providedAda = 0;
@@ -624,6 +630,7 @@ export function evaluateSiteStatistics(
     if (!isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.parkingBay)) continue;
     const out = zoneOutlineOf(z);
     const areaSqFt = out ? outlineAreaMm2(out) / SQMM_PER_SQFT : 0;
+    if (!out || !parcelOutline || !(areaSqFt > 0) || !containsOutline(parcelOutline, out)) parkingWithinParcel = false;
     parkingBayAreaSqFt += areaSqFt;
     const stallType = strVal(z.values, SITE_LAYOUT_PARAM.stallType) ?? "standard";
     const total = Math.max(0, Math.round(numVal(z.values, SITE_LAYOUT_PARAM.stallCount) ?? 0));
@@ -806,10 +813,13 @@ export function evaluateSiteStatistics(
       ...stated,
       parcelCount: parcelZones.length,
       hasParcelArea: parcelAreaSqFt > 0,
+      parkingWithinParcel,
       // Check the sums before rounding or clamping. Where open space is inferred
       // by subtraction, an oversized impervious area invalidates that read too.
       imperviousExceedsParcel: totalImperviousSqFt > parcelAreaSqFt + 1e-6,
-      openSpaceAreaConflict: (dedicatedOpenSpaceSqFt > 0 ? dedicatedOpenSpaceSqFt : totalImperviousSqFt) > parcelAreaSqFt + 1e-6,
+      openSpaceAreaConflict: dedicatedOpenSpaceSqFt > 0
+        ? dedicatedOpenSpaceSqFt > parcelAreaSqFt + 1e-6
+        : !parkingWithinParcel || totalImperviousSqFt > parcelAreaSqFt + 1e-6,
       setbacksChecked: hasFootprints && checkedEnvelopes > 0 && checkedEnvelopes === setbackZones.length,
       easementsChecked: hasFootprints && easements.length > 0 && easements.every((e) => e.areaSqFt > 0 && e.easementType !== "temporary_construction"),
     },

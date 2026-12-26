@@ -181,7 +181,7 @@ describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
     expect(calc).toMatchObject({ ok: true, run: { detail: {
       parcelId: "parcel-2",
       controlBasis: {
-        parcelCount: 2, hasParcelArea: true, zoningDistrict: null, maxFar: null, maxImperviousPct: null,
+        parcelCount: 2, hasParcelArea: true, parkingWithinParcel: false, zoningDistrict: null, maxFar: null, maxImperviousPct: null,
         minOpenSpacePct: null, parkingRatioPer1000Sf: null,
       },
       // Existing preliminary consumers still get their customary assumptions.
@@ -189,7 +189,7 @@ describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
     } } });
     const explicit = evaluateSiteStatistics(m, { parcelId: "parcel-1", parkingRatioPer1000Sf: 0 });
     expect(explicit.controlBasis).toMatchObject({
-      parcelCount: 2, zoningDistrict: "C-2", maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 0,
+      parcelCount: 2, parkingWithinParcel: true, zoningDistrict: "C-2", maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 0,
     });
     expect(explicit.parking.requiredTotal).toBe(0);
   });

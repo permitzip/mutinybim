@@ -17,7 +17,7 @@ function zoning(over: Partial<SiteSummaryZoningRead> = {}): SiteSummaryZoningRea
   return {
     parcelId: "parcel-1", parcelName: "Lot 7", zoningDistrict: "R-4",
     controlBasis: {
-      parcelCount: 1, hasParcelArea: true, zoningDistrict: "R-4", maxFar: 2,
+      parcelCount: 1, hasParcelArea: true, parkingWithinParcel: true, zoningDistrict: "R-4", maxFar: 2,
       maxImperviousPct: 70, minOpenSpacePct: 20, parkingRatioPer1000Sf: 1.2,
       setbacksChecked: true, easementsChecked: true,
       imperviousExceedsParcel: false, openSpaceAreaConflict: false,
