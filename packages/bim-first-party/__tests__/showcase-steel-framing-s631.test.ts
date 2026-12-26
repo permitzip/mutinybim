@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-615: a room framed in cold-formed steel with one wood wall. The
+ * Showcase S-631: a room framed in cold-formed steel with one wood wall. The
  * members follow the walls and openings, corners between steel and wood don't
  * lap, strength is checked only under the recorded AISI editions, an
  * acceptance goes stale, and a guest gets boxes only.
@@ -13,7 +13,7 @@ import { CFS_WALL_CATEGORY, CFS_WALL_CLASS, cfsSolids, cfsWallOf, cfsWallValues,
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { STEEL_FRAMING_IDS, STEEL_FRAMING_SHEET } from "../src/seed/showcase-steel-framing";
 
-const model = createShowcaseDemoModel("showcase-s615");
+const model = createShowcaseDemoModel("showcase-s631");
 const ids = STEEL_FRAMING_IDS;
 const [south, , east] = ids.steel;
 const el = (m: ModelState, id: string): BimElement => { const e = m.elements[id]; if (!e) throw new Error(`${id} missing`); return e; };
@@ -32,7 +32,7 @@ const change = (m: ModelState, edit: (s: CfsWallSettingsInput) => CfsWallSetting
 };
 const without = (id: string) => run(model, { type: "delete_elements", ids: [id], policy: "disconnect" } as Command);
 
-describe("Showcase S-615", () => {
+describe("Showcase S-631", () => {
   it("frames every steel wall completely and checks every member", () => {
     for (const id of ids.steel) expect(steel(model, id)).toMatchObject({ complete: true, code: { ok: true } });
     const r = steel(model);
@@ -42,7 +42,7 @@ describe("Showcase S-615", () => {
     expect([r.engineering, r.unresolved]).toEqual(["complete", []]);
     expect([steel(model, east).engineering, steel(model, east).unresolved.length]).toEqual(["open", 2]);
     expect(r.items.filter((i) => i.status === "worked_out")).toHaveLength(6);
-    for (const t of ["Common studs", "End studs", "Bridging as bracing", "Header at S615-D1, as assembled", "Jacks at S615-D1", "Kings at S615-D1", "Header at S615-N1, as assembled", "Jacks at S615-N1", "Kings at S615-N1"]) expect(r.design.map((d) => d.target)).toContain(t);
+    for (const t of ["Common studs", "End studs", "Bridging as bracing", "Header at S631-D1, as assembled", "Jacks at S631-D1", "Kings at S631-D1", "Header at S631-N1, as assembled", "Jacks at S631-N1", "Kings at S631-N1"]) expect(r.design.map((d) => d.target)).toContain(t);
     expect(lint(model).filter((f) => f.severity === "error").map((f) => f.message)).toEqual([]);
   });
 

@@ -7,8 +7,8 @@ import { CFS_DECK_SHEET_ID, CFS_FLOOR_CATEGORY, CFS_FLOOR_CLASS, CFS_ROOF_CATEGO
  *
  * S-626 a 28 ft x 16 ft floor with a stair hole, over a girder on posts. S-627 an L-shaped floor turned 30 degrees, its
  * joists hung on a flush W10x33. S-629 a 6 in 12 gable on a ridge beam. S-630 a 6 in 12 hip, and a 3 in 12 shed with a
- * skylight. Checked to AISI S100-16 under the records S-615 makes. Every load, strength and product is invented. Far from
- * the campus, north of S-615.
+ * skylight. Checked to AISI S100-16 under the records S-631 makes. Every load, strength and product is invented. Far from
+ * the campus, north of S-631.
  */
 
 const IN = 25.4;
@@ -89,7 +89,7 @@ export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: Cf
   shed: { kind: "roof", hostId: STEEL_DECKS.shed.host, design: ROOF, layout: { rafter: "1000S162-54", spacingMm: 16 * IN, supports: [...STEEL_DECKS.shed.supports], headerPlies: 2, trimmerPlies: 2, bridging: { ...STRAP, rowsMm: [58 * IN, 105 * IN] }, coating: "G60" } },
 };
 
-/** The floors, roofs, supports and framing sets. Run after S-615, whose AISI records the checks read. */
+/** The floors, roofs, supports and framing sets. Run after S-631, whose AISI records the checks read. */
 export function showcaseSteelDecks(): readonly Command[] {
   const wall = (elementId: string, p: Place, [x0, y0, x1, y1]: readonly [number, number, number, number], heightIn: number): Command => ({
     type: "create_element", elementId, levelId: "L1", kind: "wall", placement: { kind: "line", start: p(x0, y0), end: p(x1, y1) }, size: { thicknessMm: 5.5 * IN, heightMm: heightIn * IN },
