@@ -152,7 +152,7 @@ export function showcaseWoodEngineeringSheets(model: ModelState): readonly Comma
   const cases = by as Record<string, WoodTrussData["bearings"][number]["cases"]>;
   const linked = withFeed(el, { truss: ids.trussType, set: LOAD_SET, bearings: { A: "L", C: "R" } });
   if ("refused" in linked) throw new Error(`S-644: ${linked.refused}`);
-  const show = { groupDisplay: { [WOOD_ENGINEERING_GROUP]: "show" as const, [SERVICE_COORDINATION_GROUP]: "show" as const }, detailLevel: "medium" as const };
+  const show = { discipline: "structure", groupDisplay: { [WOOD_ENGINEERING_GROUP]: "show" as const, [SERVICE_COORDINATION_GROUP]: "show" as const }, detailLevel: "medium" as const };
   const sheet = (sheetId: string, number: string, name: string, sortOrder: number): Command => ({ type: "create_sheet", sheetId, number, name, discipline: "structure", group: "Structural", sortOrder } as Command);
   const block = (itemId: string, sheetId: string, x: number, y: number, subjectId: string, title: string, template: string = WOOD_ENGINEERING_SHEET_ID, options?: object): Command =>
     ({ type: "add_field_block", itemId, sheetId, at: { x, y }, textSize: 1.8, block: { template: title, subjectId, title, calc: { template, ...(options ? { options } : {}) } } } as Command);
