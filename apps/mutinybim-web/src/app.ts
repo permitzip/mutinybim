@@ -1865,7 +1865,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       // Before the model's own file is set aside: this never throws, so the files go even if that fails.
       await fileStore.removeStored(model.id, stored);
       try { await models.remove(model.id); }
-      finally { await pictures?.remove(model.id); }
+      finally {
+        // The row is gone. A cache failure must also leave any model file error intact.
+        try { await pictures?.remove(model.id); }
+        catch (err) {
+          console.error("[mutinybim-web] model picture cleanup failed", { modelId: model.id, code: errorCode(err) });
+        }
+      }
       console.log("[mutinybim-web] model deleted", { modelId: model.id, userId: user.id, files: stored.length });
       return redirect(res, `/models?deleted=${encodeURIComponent(model.name)}`);
     }

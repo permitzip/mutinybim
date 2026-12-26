@@ -9,7 +9,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { buildViewScene, builtinCategoryRegistry, documentIndex, sheetsByNumber, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, buildViewScene, builtinCategoryRegistry, DEFAULT_SETTINGS, documentIndex, executeCommand, sheetsByNumber, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { savedDrawingsHere, ViewRenderers, type ModelPictureKind } from "@permitzip/bim-mcp";
 import { modelPicture } from "../src/render/model-picture";
 import { loadSolidEngine } from "../src/render/solid-engine";
@@ -70,6 +70,44 @@ it("passes over a floor plan with nothing in it", () => {
   // A model with only that plan and its sheets shows its first sheet.
   const [first] = sheetsByNumber(documentIndex(model).sheets);
   expect(JSON.stringify(modelPicture(withOnly([], true, [bare]), ALL, 640).scene.primitives)).toContain(`"${first?.number}"`);
+});
+
+function smallPlan(...edits: Command[]): ModelState {
+  const commands: Command[] = [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_view", viewId: "plan", name: "Site", viewType: "floor_plan",
+      crop: { min: { x: 0, y: 0 }, max: { x: 10000, y: 10000 } }, props: { level: "Level 1", scale: 100 } },
+    { type: "create_sheet", sheetId: "s", number: "G-001", name: "Fallback" },
+    ...edits,
+  ];
+  let model: ModelState = { modelId: "small-plan", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  for (const command of commands) {
+    const done = withUpgradePolicy(() => true, () => executeCommand(model, command));
+    if (!done.ok) throw new Error(done.error.message);
+    model = { ...done.model, revision: asRevision(model.revision + 1) };
+  }
+  return model;
+}
+
+it.each([{ x: 2000, y: 1000 }, { x: 1000, y: 2000 }])("draws a plan containing only a short line to %j", async (to) => {
+  const model = smallPlan({ type: "add_drawing_item", itemId: "line", ownerId: "plan", shape: "line", points: [{ x: 1000, y: 1000 }, to] });
+  sameDrawing(model, "plan");
+  const { image } = await savedDrawingsHere.image(model, { kind: "model", choices: ALL, maxPx: 640 }, { categories: builtinCategoryRegistry() });
+  expect(Math.min(image.widthPx, image.heightPx)).toBeGreaterThan(0);
+  expect(Math.max(image.widthPx, image.heightPx)).toBeLessThanOrEqual(640);
+});
+
+it("chooses an embedded aerial alone ahead of a sheet only where the crop shows it", () => {
+  const uri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const site = (min: number) => smallPlan(
+    { type: "set_site_visual_context", imageryDrape: { uri, rotationDeg: 45, boundsMm: { minX: min, minY: min, maxX: min + 1600, maxY: min + 1600 } } },
+    { type: "set_view_properties", viewId: "plan", props: { siteImagery: { show: true } } },
+  );
+  expect(modelPicture(site(4000), ALL, 640).scene.images?.[0]?.uri).toBe(uri);
+  // Its bounding box overlaps the corner, but the turned square misses it.
+  const outside = site(10200);
+  expect(buildViewScene(outside, "plan").scene.images).toHaveLength(1);
+  expect(modelPicture(outside, ALL, 640).scene).toEqual(modelPicture(outside, ["sheet"], 640).scene);
 });
 
 it("follows the order it is given", () => {

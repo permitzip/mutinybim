@@ -72,7 +72,7 @@ export class ModelPictures {
 
   /**
    * The picture kept for a model, or null when it has none yet. One that is
-   * missing or older than the model's last save is drawn for the next time.
+   * missing or no newer than the model's last save is drawn for the next time.
    * The caller has checked that the reader may open the model.
    */
   async read(modelId: string): Promise<ModelPicture | null> {
@@ -83,7 +83,8 @@ export class ModelPictures {
     // A model being edited is drawn when its edits pause, unless it has nothing to show meanwhile.
     // `ctime`, not `mtime`: a save is written beside the old one and only then takes its place.
     const due = this.due.get(modelId);
-    const wanted = !info || (!due && saved !== null && info.mtimeMs < saved.ctimeMs);
+    // At equal timestamps the drawing may have started just before the save.
+    const wanted = !info || (!due && saved !== null && info.mtimeMs <= saved.ctimeMs);
     if (wanted && this.current?.modelId !== modelId) {
       const now = Date.now();
       // Asking again never costs a model its place among the others.

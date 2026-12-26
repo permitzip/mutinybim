@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { buildSheetSceneFor, buildViewScene, compareViews, documentIndex, projectModelForAudience, sheetsByNumber, type ModelState, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, clipPolygonToPieces, compareViews, decomposePolygonConvex, documentIndex, projectModelForAudience, sheetsByNumber, type ModelState, type Primitive, type SheetImage, type SheetScene } from "@permitzip/bim-kernel";
 import { padBox, unionBoxes, type PaperBox } from "./scene-image";
 
 /** The drawings a model's picture can be, in the words of the model: a view type, or a sheet. */
@@ -44,6 +44,8 @@ export function modelPicture(source: ModelState, choices: readonly ModelPictureK
       const { scene } = buildViewScene(model, view.id);
       const ink = inkOf(scene.primitives);
       if (ink) return framed(scene, ink, maxPx);
+      // An aerial may be all this plan shows. Keep the plan frame and its credit.
+      if (scene.images?.some(visibleAerial)) return framed(scene, { min: { x: 0, y: 0 }, max: scene.paper }, maxPx);
     }
   }
   const scene = { ...BLANK, revision: model.revision };
@@ -52,7 +54,9 @@ export function modelPicture(source: ModelState, choices: readonly ModelPictureK
 
 function framed(scene: SheetScene, box: PaperBox, maxPx: number): ModelPicture {
   const long = Math.max(box.max.x - box.min.x, box.max.y - box.min.y);
-  const region = padBox(box, long * 0.02);
+  // The rasterizer requires at least 1 mm in both directions after clipping
+  // to the paper. A short horizontal or vertical line has no extent on one axis.
+  const region = padBox(box, Math.max(1, long * 0.02));
   return { scene, region, penScale: Math.max(1, (THIN_PX * long) / maxPx / THIN_MM) };
 }
 
@@ -64,6 +68,16 @@ function inkOf(primitives: readonly Primitive[]): PaperBox | null {
     if (box) ink = ink ? unionBoxes([ink, box]) : box;
   }
   return ink;
+}
+
+/** Only embedded pictures can stand alone here. A turned image's bounding
+ * box can overlap the crop even when all its pixels lie outside it. */
+function visibleAerial({ uri, at, size, corners, clip }: SheetImage): boolean {
+  if (!uri?.startsWith("data:image/")) return false;
+  if (!clip) return true;
+  const { tl, tr, bl } = corners ?? { tl: at, tr: { x: at.x + size.x, y: at.y }, bl: { x: at.x, y: at.y + size.y } };
+  const br = { x: tr.x + bl.x - tl.x, y: tr.y + bl.y - tl.y };
+  return clipPolygonToPieces([tl, tr, br, bl], decomposePolygonConvex(clip)).length > 0;
 }
 
 function boxOf(p: Primitive): PaperBox | null {

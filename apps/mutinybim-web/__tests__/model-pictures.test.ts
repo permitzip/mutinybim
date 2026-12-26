@@ -169,6 +169,26 @@ describe("drawing and keeping a picture", () => {
     expect(draws).toEqual(["rev 1", "rev 2"]);
   });
 
+  it("refreshes a picture dated exactly at the last save after a restart", async () => {
+    const first = make();
+    expect(await text(first)).toBeNull();
+    await until(async () => await kept() === "rev 1");
+    await first.close();
+    revision = 2;
+    await save();
+    const restarted = make();
+    // Simulate a tie without relying on the filesystem's clock resolution.
+    const fs = jest.requireActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const saved = await fs.stat(path.join(dir, `${ID}.json`));
+    const png = await fs.stat(path.join(dir, "model-pictures", `${ID}.png`));
+    const stamp = jest.spyOn(fs, "stat").mockResolvedValueOnce(Object.assign(png, { mtimeMs: saved.ctimeMs }));
+    try {
+      expect(await text(restarted)).toBe("rev 1");
+      expect(stamp.mock.calls[0]?.[0]).toBe(path.join(dir, "model-pictures", `${ID}.png`));
+    } finally { stamp.mockRestore(); }
+    await until(async () => await kept() === "rev 2");
+  });
+
   it("keeps the last picture when drawing fails, and leaves the model alone for a while", async () => {
     let broken = false;
     let tries = 0;
@@ -331,6 +351,24 @@ describe("who gets a picture", () => {
     await post(`/models/${model}/delete`, {}, viewer.cookie);
     expect((await opens(viewer.cookie)).status).toBe(404);
     expect(existsSync(file)).toBe(false);
+  });
+
+  it("still confirms deletion when picture cleanup fails", async () => {
+    await start();
+    const owner = await signUp("owner");
+    const made = await post("/models", { name: "Warehouse", start: "blank" }, owner.cookie);
+    const model = /\/m\/([a-z0-9-]+)/.exec(made.headers.get("location") ?? "")?.[1] ?? "";
+    const picture = `/models/${model}/picture`;
+    await until(async () => (await get(picture, owner.cookie)).status === 200);
+    const fault = Object.assign(new Error("permission denied"), { code: "EACCES" });
+    jest.spyOn(ModelPictures.prototype, "remove").mockRejectedValueOnce(fault);
+    const response = await post(`/models/${model}/delete`, {}, owner.cookie);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/models?deleted=Warehouse");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("model picture"), { modelId: model, code: "EACCES" });
+    expect(await kept(model)).toBe(PNG.toString());
+    expect((await get(picture, owner.cookie)).status).toBe(404);
+    expect((await get(`/models/${model}/files`, owner.cookie)).status).toBe(404);
   });
 
   it("is due after a model is made, forked or saved", async () => {
