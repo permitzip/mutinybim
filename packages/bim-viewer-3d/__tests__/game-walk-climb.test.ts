@@ -293,6 +293,57 @@ describe("ladders", () => {
       expect(foot()).toBeGreaterThan(0.8);
     } finally { walk.stop(); }
   });
+
+  it.each([false, true])("climbs up and down a ladder with a controller as with the keys, sprinting: %s", (sprint) => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "getGamepads");
+    const buttons = Array.from({ length: 11 }, () => ({ pressed: false }));
+    const pad = { connected: true, mapping: "standard", axes: [0, 0, 0, 0], buttons };
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [pad] });
+    const focus = jest.spyOn(document, "hasFocus").mockReturnValue(true);
+    const climb = (way: (code: string, down: boolean) => void) => {
+      const feet: number[] = [];
+      // Up from the floor, then back down a little.
+      let at = rig(ladder(6, -1.8));
+      const go = (code: string, seconds: number) => {
+        way(code, true);
+        at.run(seconds);
+        way(code, false);
+        expect(at.walk.isClimbing()).toBe(true);
+        feet.push(at.foot());
+        // Letting go hangs on.
+        at.run(0.2);
+        expect(at.foot()).toBe(feet.at(-1));
+      };
+      at.run(0.1);
+      if (sprint) way("ShiftLeft", true);
+      go("KeyW", 2);
+      go("KeyS", 0.3);
+      way("ShiftLeft", false);
+      at.walk.stop();
+      // Over the edge of the landing, and on down the ladder with the same push.
+      at = rig(tower(), 3.6, -3, true);
+      at.run(0.1);
+      if (sprint) way("ShiftLeft", true);
+      go("KeyW", 1.1);
+      way("ShiftLeft", false);
+      at.walk.stop();
+      return feet;
+    };
+    try {
+      const byKeys = climb((code, down) => (down ? press : release)(code));
+      const [up, back, over] = byKeys;
+      expect(back).toBeLessThan(up! - 0.2);
+      expect(over).toBeLessThan(3.6 - 0.9);
+      expect(climb((code, down) => {
+        if (code === "ShiftLeft") buttons[10]!.pressed = down;
+        else pad.axes[1] = down ? (code === "KeyW" ? -1 : 1) : 0;
+      })).toEqual(byKeys.map((foot) => expect.closeTo(foot, 9)));
+    } finally {
+      focus.mockRestore();
+      if (original) Object.defineProperty(navigator, "getGamepads", original);
+      else Reflect.deleteProperty(navigator, "getGamepads");
+    }
+  });
 });
 
 it("looks for something to climb with few rays, and none while nobody pushes forward", () => {

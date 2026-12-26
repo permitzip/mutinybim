@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { GameWalkController } from "../src/game-walk";
 
-import { GAME_WALK_HELP, walkKeyOf } from "../src/walk-keys";
+import { GAME_WALK_HELP, walkKeyOf, walkTouchEvent } from "../src/walk-keys";
 
 it("describes the same movement and flight keys in every walk HUD", () => {
   const keys = GAME_WALK_HELP.move.split(" ")[0]!;
@@ -32,6 +32,103 @@ describe("laptop controls in grounded Walk", () => {
   afterEach(() => {
     walk.stop();
     jest.clearAllMocks();
+  });
+
+  it("releases mouse drag when focus enters a text field", () => {
+    const field = document.createElement("textarea");
+    document.body.append(field);
+    try {
+      canvas.dispatchEvent(new MouseEvent("mousedown", { button: 0 }));
+      field.focus();
+      document.dispatchEvent(new MouseEvent("mousemove", { clientX: 40 }));
+      expect(walk.pose()?.yaw).toBe(0);
+    } finally { field.remove(); }
+  });
+
+  const finger = (type: string, pointerId: number, clientX: number) => {
+    canvas.dispatchEvent(Object.assign(new Event(type), { pointerType: "touch", pointerId, clientX, clientY: 100 }));
+  };
+
+  it("settles an interrupted pinch immediately when typing starts", () => {
+    const field = document.createElement("input");
+    document.body.append(field);
+    try {
+      finger("pointerdown", 1, 70);
+      finger("pointerdown", 2, 200);
+      finger("pointermove", 2, 260);
+      field.focus();
+      finger("pointermove", 1, 190);
+      finger("pointermove", 2, 300);
+      expect(walk.pose()?.yaw).toBe(0);
+      expect(lens.mock.calls.map(([, settle]) => settle)).toEqual([false, true]);
+    } finally { field.remove(); }
+  });
+
+  it.each(["touch", "keyboard"])("keeps HUD and physical W independent when releasing %s first", (first) => {
+    const physical = (type: string) => window.dispatchEvent(new KeyboardEvent(type, { code: "KeyW" }));
+    physical("keydown");
+    window.dispatchEvent(walkTouchEvent("keydown", "KeyW", 12));
+    window.dispatchEvent(walkTouchEvent("keydown", "KeyW", 13));
+    window.dispatchEvent(walkTouchEvent("keyup", "KeyW", 12));
+    expect(walk.steering().throttle).toBe(1);
+    if (first === "touch") window.dispatchEvent(walkTouchEvent("keyup", "KeyW", 13));
+    else physical("keyup");
+    expect(walk.steering().throttle).toBe(1);
+    if (first === "touch") physical("keyup");
+    else window.dispatchEvent(walkTouchEvent("keyup", "KeyW", 13));
+    expect(walk.steering().throttle).toBe(0);
+  });
+
+  it("counts one pinch when canvas pointers and a native gesture report the same scale", () => {
+    finger("pointerdown", 1, 100);
+    finger("pointerdown", 2, 200);
+    gesture("gesturestart", 1);
+    finger("pointermove", 1, 0);
+    finger("pointerup", 2, 200);
+    gesture("gesturechange", 2);
+    gesture("gestureend", 2);
+    expect(camera.fov).toBeCloseTo(32.20423);
+    expect(lens.mock.calls.map(([, settle]) => settle)).toEqual([false, true]);
+  });
+
+  it("ignores a late gesture after focus interrupts a pinch", () => {
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 1.5);
+    window.dispatchEvent(new Event("blur"));
+    gesture("gesturechange", 2);
+    gesture("gestureend", 2);
+    expect(lens.mock.calls.map(([, settle]) => settle)).toEqual([false, true]);
+  });
+
+  it("a canvas pinch magnifies without turning", () => {
+    finger("pointerdown", 1, 100);
+    finger("pointerdown", 2, 200);
+    finger("pointermove", 1, 0);
+    expect(walk.pose()?.yaw).toBe(0);
+    expect(camera.fov).toBeCloseTo(32.20423);
+    finger("pointerup", 2, 200);
+    expect(lens).toHaveBeenLastCalledWith(camera.fov, true);
+  });
+
+  it("resumes a swipe from the remaining finger after a pinch", () => {
+    finger("pointerdown", 1, 100);
+    finger("pointerdown", 2, 200);
+    finger("pointermove", 2, 240);
+    finger("pointerup", 1, 100);
+    expect(walk.pose()?.yaw).toBe(0);
+    finger("pointermove", 2, 260);
+    expect(walk.pose()?.yaw).toBeLessThan(0);
+  });
+
+  it("a cancelled pinch leaves no stale distance for the next swipe", () => {
+    finger("pointerdown", 1, 100);
+    finger("pointerdown", 2, 200);
+    finger("pointermove", 2, 250);
+    finger("pointercancel", 2, 250);
+    expect(lens.mock.calls.map(([, settle]) => settle)).toEqual([false, true]);
+    finger("pointermove", 1, 130);
+    expect(walk.pose()?.yaw).toBeLessThan(0);
+    expect(lens).toHaveBeenCalledTimes(2);
   });
 
   it("pinching changes only the lens, reverses cleanly and settles once on exit", () => {

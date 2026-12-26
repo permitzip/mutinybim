@@ -6,7 +6,8 @@ import { isInstancedMesh } from "./scene-objects";
 import type { HandHold } from "./walk-grip";
 import { clearAhead, findHold, findLedge, GUARD_M, handhold, HOLD_DISTANCE_M, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Standing } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
-import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, type WalkKey } from "./walk-keys";
+import { WalkGamepad } from "./walk-gamepad";
+import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, walkKeySource, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
 import type { CameraModeClaim } from "./viewer";
 
@@ -99,6 +100,9 @@ function edgeRate(offset: number, size: number): number {
   const depth = 1 - Math.min(offset, size - offset) / band;
   return 720 * Math.sign(offset - size / 2) * THREE.MathUtils.clamp(depth, 0, 1);
 }
+
+/** A look stick pushed all the way turns the view as a pointer moving this many pixels a second does: 120° a second by default. */
+const PAD_LOOK_RATE = 950;
 
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(82);
 const MAX_STEP_DELTA_SEC = 0.1;
@@ -465,7 +469,7 @@ export class GameWalkController {
   private active = false;
   private pointerLocked = false;
   private crouched = false;
-  private sprinting = false;
+  private readonly sprintKeys = new Set<string>();
   private flying = false;
   private airborne = false;
   private verticalSpeed = 0;
@@ -476,6 +480,7 @@ export class GameWalkController {
   private reducedMotion: MediaQueryList | null = null;
   private spaceHeld = false;
   private lastSpaceAt = -Infinity;
+  private lastSpacePad: symbol | undefined;
   private readonly takeoff = new THREE.Vector3();
   private climb: Climb | null = null;
   private riding = false;
@@ -513,6 +518,8 @@ export class GameWalkController {
   private eyeSpeed = 0;
   private readonly velocity = new THREE.Vector3();
   private readonly heldKeys = new Set<WalkKey>();
+  private readonly directionSources = new Map<string, WalkKey>();
+  private readonly pad = new WalkGamepad();
 
   private readonly scratchEuler = new THREE.Euler(0, 0, 0, "YXZ");
   private readonly scratchForward = new THREE.Vector3();
@@ -549,9 +556,21 @@ export class GameWalkController {
     this.config = { ...this.config, eyeHeightM, crouchEyeHeightM };
   }
 
-  /** This person is moving themselves: a direction, jump or fly key is down. */
+  /** This person is moving themselves: a direction, jump or fly key is down, or a controller's stick or button. */
   isSteering(): boolean {
-    return this.heldKeys.size > 0 || this.spaceHeld;
+    const { right, forward, jump } = this.pad.held;
+    return this.heldKeys.size > 0 || this.spaceHeld || right !== 0 || forward !== 0 || jump;
+  }
+
+  /** With Shift, or a controller's left stick pressed in. */
+  private get sprinting(): boolean {
+    return this.config.abilities.sprint && (this.sprintKeys.size > 0 || this.pad.held.sprint);
+  }
+
+  /** Pushing this way, with a key or a stick. */
+  private pushes(way: "forward" | "back"): boolean {
+    const { forward } = this.pad.held;
+    return this.heldKeys.has(way) || (way === "forward" ? forward > 0 : forward < 0);
   }
 
   /** Stand exactly where someone else stands, seeing what they see. Walking goes on from there once nobody calls this for a frame. */
@@ -776,10 +795,15 @@ export class GameWalkController {
     return this.riding;
   }
 
-  /** What the held keys ask of whatever the walker rides. */
+  /** What the held keys and stick ask of whatever the walker rides. */
   steering(): { readonly throttle: number; readonly steer: number; readonly brake: boolean } {
     const held = (key: WalkKey) => Number(this.heldKeys.has(key));
-    return { throttle: held("forward") - held("back"), steer: held("left") - held("right"), brake: this.spaceHeld };
+    const { right, forward, jump } = this.pad.held;
+    return {
+      throttle: THREE.MathUtils.clamp(held("forward") - held("back") + forward, -1, 1),
+      steer: THREE.MathUtils.clamp(held("left") - held("right") - right, -1, 1),
+      brake: this.spaceHeld || jump,
+    };
   }
 
   /** The seat moved: the eyes are here now, and turned by this much with it. */
@@ -894,9 +918,8 @@ export class GameWalkController {
     this.edge.set(0, 0);
     this.resetAir();
     this.crouched = false;
-    this.sprinting = false;
     this.draggingLook = false;
-    this.heldKeys.clear();
+    this.releaseKeys();
     this.velocity.set(0, 0, 0);
     this.sprintPace = 0;
     this.eyeSpeed = 0;
@@ -980,14 +1003,17 @@ export class GameWalkController {
     }
   }
 
-  private pressSpace(at: number): void {
+  private pressSpace(at: number, pad?: symbol): void {
     const camera = this.camera;
     if (!camera || this.spaceHeld) return;
-    this.spaceHeld = true;
+    this.spaceHeld = pad === undefined;
     if (this.riding) return;
     const { fly, jump } = this.config.abilities;
-    const toggle = fly && at - this.lastSpaceAt <= DOUBLE_TAP_MS;
+    // Both taps must come from the same controller or both from the keyboard.
+    // A controller can send its button press as Space too.
+    const toggle = fly && pad === this.lastSpacePad && at - this.lastSpaceAt <= DOUBLE_TAP_MS;
     this.lastSpaceAt = toggle ? -Infinity : at;
+    this.lastSpacePad = pad;
     if (this.climb && !toggle) {
       if ("hold" in this.climb) this.letGo();
       return;
@@ -1066,8 +1092,7 @@ export class GameWalkController {
     this.active = false;
     this.resetAir();
     this.onFlight = null;
-    this.heldKeys.clear();
-    this.sprinting = false;
+    this.releaseKeys();
     this.draggingLook = false;
     this.velocity.set(0, 0, 0);
 
@@ -1116,8 +1141,25 @@ export class GameWalkController {
 
   /** Touch controls use the same movement and look paths as keyboard and mouse. */
   holdDirection(key: WalkKey, pressed: boolean): void {
-    if (pressed && this.active) this.heldKeys.add(key);
-    else this.heldKeys.delete(key);
+    this.setDirection(key, pressed, key);
+  }
+
+  /** Keep a direction until its last physical key or touch control lets go. */
+  private setDirection(key: WalkKey, pressed: boolean, source: string): void {
+    if (pressed && this.active) {
+      this.directionSources.set(source, key);
+      this.heldKeys.add(key);
+    } else {
+      this.directionSources.delete(source);
+      for (const held of this.directionSources.values()) if (held === key) return;
+      this.heldKeys.delete(key);
+    }
+  }
+
+  private releaseKeys(): void {
+    this.heldKeys.clear();
+    this.directionSources.clear();
+    this.sprintKeys.clear();
   }
 
   setCrouch(crouched: boolean): void {
@@ -1141,7 +1183,10 @@ export class GameWalkController {
     const { camera } = this;
     let moved = false;
 
-    this.applyLookDelta(this.edge.x * dt, this.edge.y * dt);
+    const pressed = this.pad.sample();
+    if (pressed !== undefined) this.pressSpace(performance.now(), pressed);
+    const { lookX, lookY } = this.pad.held;
+    this.applyLookDelta((this.edge.x + lookX * PAD_LOOK_RATE) * dt, (this.edge.y + lookY * PAD_LOOK_RATE) * dt);
     if (this.lookDirty) {
       this.scratchEuler.set(this.pitch, this.yaw, 0, "YXZ");
       camera.quaternion.setFromEuler(this.scratchEuler);
@@ -1177,7 +1222,7 @@ export class GameWalkController {
 
     // In flight, forward follows the camera. Strafing stays level, and the
     // vertical keys can override pitch for precise adjustments beside equipment.
-    const lift = this.flying ? Number(this.spaceHeld) - Number(this.heldKeys.has("down")) : 0;
+    const lift = this.flying ? Number(this.spaceHeld || this.pad.held.jump) - Number(this.heldKeys.has("down")) : 0;
     if (this.flying && !lift) this.scratchForward.set(0, 0, -1).applyQuaternion(camera.quaternion);
     else this.scratchForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.scratchRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -1187,6 +1232,7 @@ export class GameWalkController {
     if (this.heldKeys.has("back")) this.scratchDesiredVel.sub(this.scratchForward);
     if (this.heldKeys.has("right")) this.scratchDesiredVel.add(this.scratchRight);
     if (this.heldKeys.has("left")) this.scratchDesiredVel.sub(this.scratchRight);
+    this.scratchDesiredVel.addScaledVector(this.scratchForward, this.pad.held.forward).addScaledVector(this.scratchRight, this.pad.held.right);
 
     const stoop = this.flying ? 0 : this.stoop();
     const sprinting = this.sprinting && (this.flying || !this.crouched) && stoop < 0.1 && this.scratchDesiredVel.lengthSq() > 0;
@@ -1199,7 +1245,8 @@ export class GameWalkController {
       this.velocity.set(0, 0, 0);
     }
     if (this.scratchDesiredVel.lengthSq() > 0) {
-      this.scratchDesiredVel.normalize().multiplyScalar(speed);
+      // A key or a full push of the stick goes at full speed, a lighter push slower, and both together no faster.
+      this.scratchDesiredVel.clampLength(0, 1).multiplyScalar(speed);
     }
 
     const moveAlpha = 1 - Math.exp(-dt * MOVE_SMOOTH_RATE);
@@ -1359,7 +1406,7 @@ export class GameWalkController {
 
   /** Pushing forward in the air: a ledge to pull up onto. Pushing forward anywhere: a ladder. Pushing over an edge: a ladder down it. */
   private reachForClimb(position: THREE.Vector3, atEdge: boolean): void {
-    const forward = this.heldKeys.has("forward");
+    const forward = this.pushes("forward");
     if (!forward && !atEdge) return;
     const dir = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
     if (forward && this.airborne) {
@@ -1397,7 +1444,7 @@ export class GameWalkController {
     if (!hold) return;
     const nearer = Math.max(0, hold.distance - HOLD_DISTANCE_M);
     at.set(at.x + dir.x * nearer - dir.z * hold.aside, this.footY - 0.9, at.z + dir.z * nearer + dir.x * hold.aside);
-    this.climbDown = this.heldKeys.has("forward");
+    this.climbDown = this.pushes("forward");
     this.glide(position, at, 0.6, { hold: { ...hold, distance: hold.distance - nearer }, dir });
   }
 
@@ -1433,9 +1480,9 @@ export class GameWalkController {
 
   /** Forward climbs, back climbs down, and neither hangs on. */
   private stepHold(position: THREE.Vector3, { hold, dir }: Extract<Climb, { hold: unknown }>, colliders: readonly THREE.Object3D[], dt: number): void {
-    const forward = this.heldKeys.has("forward");
+    const forward = this.pushes("forward");
     if (!forward) this.climbDown = false;
-    const want = Number(forward) * (this.climbDown ? -1 : 1) - Number(this.heldKeys.has("back"));
+    const want = Number(forward) * (this.climbDown ? -1 : 1) - Number(this.pushes("back"));
     if (want === 0) return;
     const travel = this.config.ladderSpeedMps * (this.sprinting ? 1.8 : 1) * Math.min(3, this.speedScale) * dt;
     if (want > 0) {
@@ -1514,12 +1561,21 @@ export class GameWalkController {
 
   private bindEvents(onLens?: (fovDeg: number, settle: boolean) => void): void {
     const dom = this.domElement;
+    let lensTimer: ReturnType<typeof setTimeout> | undefined;
+    const settleLens = () => {
+      if (lensTimer === undefined) return;
+      clearTimeout(lensTimer);
+      lensTimer = undefined;
+      if (this.camera) onLens?.(this.camera.fov, true);
+    };
+    let gestureScale: number | undefined;
     let dragged = false;
-    let steering: { id: number; x: number; y: number } | undefined;
+    const touches = new Map<number, { x: number; y: number }>();
     let hoverReady = this.config.cursorMode !== "visible";
     const pauseHover = () => { hoverReady = false; this.edge.set(0, 0); };
 
     if (typeof window !== "undefined") {
+      this.cleanupListeners.push(this.pad.listen());
       const onKeyDown = (e: KeyboardEvent) => {
         if (!this.active) return;
         if (isTyping(e.target)) return;
@@ -1539,7 +1595,7 @@ export class GameWalkController {
           return;
         }
         if (GAME_WALK_ACTIONS.sprint.includes(e.code)) {
-          this.sprinting = this.config.abilities.sprint;
+          if (!e.repeat) this.sprintKeys.add(e.code);
           return;
         }
         if (e.code === GAME_WALK_ACTIONS.crouch && !e.repeat) {
@@ -1550,37 +1606,39 @@ export class GameWalkController {
         const dir = movementKeyFromCode(e.code);
         if (dir && (dir !== "down" || this.flying)) {
           e.preventDefault();
-          this.holdDirection(dir, true);
+          if (!e.repeat) this.setDirection(dir, true, walkKeySource(e));
         }
       };
 
       const onKeyUp = (e: KeyboardEvent) => {
         if (!this.active) return;
         if (e.code === GAME_WALK_ACTIONS.jump) this.spaceHeld = false;
-        if (GAME_WALK_ACTIONS.sprint.includes(e.code)) {
-          this.sprinting = false;
-          return;
-        }
+        if (this.sprintKeys.delete(e.code)) return;
         const dir = movementKeyFromCode(e.code);
         if (dir) {
-          this.holdDirection(dir, false);
+          this.setDirection(dir, false, walkKeySource(e));
         }
       };
 
       const onBlur = () => {
-        steering = undefined;
+        touches.clear();
+        gestureScale = undefined;
+        settleLens();
         pauseHover();
         this.spaceHeld = false;
         this.lastSpaceAt = -Infinity;
-        this.heldKeys.clear();
-        this.sprinting = false;
+        this.releaseKeys();
         this.draggingLook = false;
+        this.pad.release();
       };
 
+      const onFocus = (e: FocusEvent) => { if (isTyping(e.target)) onBlur(); };
+      window.addEventListener("focusin", onFocus, { capture: true });
       window.addEventListener("keydown", onKeyDown);
       window.addEventListener("keyup", onKeyUp);
       window.addEventListener("blur", onBlur);
       this.cleanupListeners.push(() => {
+        window.removeEventListener("focusin", onFocus, { capture: true });
         window.removeEventListener("keydown", onKeyDown);
         window.removeEventListener("keyup", onKeyUp);
         window.removeEventListener("blur", onBlur);
@@ -1597,7 +1655,7 @@ export class GameWalkController {
       };
 
       const onMouseMove = (e: MouseEvent) => {
-        if (!this.active) return;
+        if (!this.active || isTyping(document.activeElement)) return;
         if (this.pointerLocked) {
           this.applyLookDelta(e.movementX, e.movementY);
         } else if (this.draggingLook) {
@@ -1663,13 +1721,6 @@ export class GameWalkController {
       };
 
       const sources = new WheelSourceTracker();
-      let lensTimer: ReturnType<typeof setTimeout> | undefined;
-      const settleLens = () => {
-        if (lensTimer === undefined) return;
-        clearTimeout(lensTimer);
-        lensTimer = undefined;
-        if (this.camera) onLens?.(this.camera.fov, true);
-      };
       // A pinch changes focal length, leaving the eye, direction and pace alone.
       const magnify = (factor: number) => {
         if (!this.camera || !onLens || !Number.isFinite(factor) || factor <= 0 || factor === 1) return;
@@ -1692,11 +1743,19 @@ export class GameWalkController {
         }
       };
       // Safari reports cumulative pinch scale rather than Ctrl-wheel deltas.
-      let gestureScale = 1;
       const onGesture = (e: Event) => {
         e.preventDefault();
-        if (e.type === "gesturestart") gestureScale = 1;
-        if (e.type === "gestureend") return settleLens();
+        // A touchscreen may report both streams. Track the canvas fingers
+        // directly and reserve cumulative gestures for a pinch without them.
+        if (e.type === "gesturestart") {
+          gestureScale = touches.size >= 2 || isTyping(document.activeElement) ? undefined : 1;
+          return;
+        }
+        if (gestureScale === undefined) return;
+        if (e.type === "gestureend") {
+          gestureScale = undefined;
+          return settleLens();
+        }
         if (e.type !== "gesturechange" || !("scale" in e)) return;
         const scale = e.scale;
         if (typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) return;
@@ -1706,22 +1765,28 @@ export class GameWalkController {
       const gestures = ["gesturestart", "gesturechange", "gestureend"];
       for (const type of gestures) dom.addEventListener(type, onGesture, { passive: false });
 
-      // The movement button can own the primary touch. Steer with the first
-      // touch that starts on this canvas, using its implicit touch capture.
+      // A movement button can own the primary pointer. Count only fingers on the canvas.
       const beginSwipe = (e: PointerEvent) => {
-        if (e.pointerType !== "touch" || steering) return;
+        if (e.pointerType !== "touch") return;
         pauseHover();
-        steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touches.size >= 2) gestureScale = undefined;
+      };
+      const span = () => {
+        const [a, b] = touches.values();
+        return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
       };
       const swipe = (e: PointerEvent) => {
-        if (!steering || e.pointerId !== steering.id) return;
-        // Touch movementX/Y may be zero even when the finger moves.
-        this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
-        steering.x = e.clientX;
-        steering.y = e.clientY;
+        const finger = touches.get(e.pointerId);
+        if (!finger) return;
+        const before = touches.size === 2 ? span() : 0;
+        if (touches.size === 1) this.applyLookDelta(e.clientX - finger.x, e.clientY - finger.y);
+        finger.x = e.clientX;
+        finger.y = e.clientY;
+        if (before) magnify(span() / before);
       };
       const endSwipe = (e: PointerEvent) => {
-        if (e.pointerId === steering?.id) steering = undefined;
+        if (touches.delete(e.pointerId) && touches.size === 1) settleLens();
       };
       const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
       dom.addEventListener("pointerdown", beginSwipe);

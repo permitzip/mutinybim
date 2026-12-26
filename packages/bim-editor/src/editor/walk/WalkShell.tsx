@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import type { UnitSystem } from '@permitzip/bim-kernel'
 import { WALK_LETTERS, WALK_LIGHT_KEY } from '@permitzip/bim-kernel/walk-keys'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
+import { walkTouchEvent } from '@permitzip/bim-viewer-3d/walk-keys'
 import { clientOnly } from '../../client-only'
 import { Button } from '../../ui/button'
 import { cn } from '../../ui/cn'
@@ -143,7 +144,6 @@ const TOUCH_KEYS = [
 const TOUCH_LIGHT = { code: WALK_LIGHT_KEY.code, label: 'Light', at: 'col-start-1 row-start-3' } as const
 
 function TouchKeys({ light }: { readonly light: boolean }) {
-  const press = (type: 'keydown' | 'keyup', code: string) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }))
   return (
     <div className="absolute bottom-20 left-3 z-20 hidden grid-cols-3 gap-1.5 select-none pointer-coarse:grid" data-testid="walk-touch-keys">
       {[...TOUCH_KEYS, ...(light ? [TOUCH_LIGHT] : [])].map(({ code, label, at, ...rest }) => (
@@ -152,9 +152,9 @@ function TouchKeys({ light }: { readonly light: boolean }) {
           onPointerDown={(e) => {
             e.preventDefault()
             e.currentTarget.setPointerCapture?.(e.pointerId)
-            press('keydown', code)
+            window.dispatchEvent(walkTouchEvent('keydown', code, e.pointerId))
           }}
-          onLostPointerCapture={() => press('keyup', code)}>
+          onLostPointerCapture={(e) => { window.dispatchEvent(walkTouchEvent('keyup', code, e.pointerId)) }}>
           {'icon' in rest ? <rest.icon /> : label}
         </Button>
       ))}

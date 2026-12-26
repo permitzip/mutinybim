@@ -23,6 +23,16 @@ const WALK_KEYS: ReadonlyMap<string, WalkKey> = new Map(
   Object.entries(primary).map(([direction, code]) => [code, direction as WalkKey] as const),
 );
 
+/** Keep the normal key route for shortcuts while distinguishing each finger from the keyboard. */
+export function walkTouchEvent(type: "keydown" | "keyup", code: string, pointerId: number): KeyboardEvent {
+  return Object.assign(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }), { walkPointerId: pointerId });
+}
+
+export function walkKeySource(event: KeyboardEvent): string {
+  return "walkPointerId" in event && typeof event.walkPointerId === "number"
+    ? `touch:${event.walkPointerId}:${event.code}` : event.code;
+}
+
 /** The key that starts a walk: the one that then walks forward, so holding it walks at once. */
 export const WALK_START_CODE = primary.forward;
 

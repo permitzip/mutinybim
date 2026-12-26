@@ -34,6 +34,17 @@ A person describes what they want, and their agent writes a script. So:
 - What the building's engineering says is true in the game: a breaker turns off
   its own circuit, and a door swings the way its schedule says.
 
+## A game controller works too
+
+Walk takes any controller the browser reports in its standard layout. The left
+stick moves, slower with a lighter push, and pressing it in sprints. The right
+stick looks around. The bottom face button does what Space does: jump, rise or
+brake. Using things, crouching and everything else stay on the keyboard.
+
+A controller has to be let go of before it takes over, so nothing held from
+before moves anyone. That goes for the start of a walk, coming back from
+another window, and typing.
+
 ## Ask this before you call it done
 
 1. Can two people and a guest do it together, while talking?
