@@ -23,6 +23,8 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Residential wood structures](RESIDENTIAL-WOOD.md): a wood house from framing to
   lumber list, and what is refused. Its [coverage](RESIDENTIAL-WOOD-COVERAGE.md)
   has a row for each capability
+- [Cold-formed steel framing coverage](STEEL-FRAMING-COVERAGE.md): what is
+  checked, to which edition, and what is refused
 - [Writing an add-on](ADD-ON-CONTRACT.md) and [your first add-on](YOUR-FIRST-ADD-ON.md)
 - [Charts](CHARTS.md): how a chart follows the model, and adding a source or an axis system
 - [Performance](PERFORMANCE.md): the budgets and how they are measured
