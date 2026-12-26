@@ -829,8 +829,12 @@ export class LintEngine {
         const { subject: said, ...rest } = f;
         const subject = said?.trim();
         const id = findingId(f.rule, elementIds, linked ?? [], subject);
-        if (found.has(id)) return;
-        found.set(id, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
+        // Public ids use GlobalIds. Two linked files can contain the same GlobalId.
+        const key = linked?.length
+          ? JSON.stringify([id, linked.map(ref => JSON.stringify([ref.modelId, ref.globalId])).sort()])
+          : id;
+        if (found.has(key)) return;
+        found.set(key, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
       },
     };
   }
