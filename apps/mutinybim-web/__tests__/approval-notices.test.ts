@@ -3,6 +3,7 @@ import "@testing-library/jest-dom";
 import { createElement } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ApprovalNotices } from "../client/ApprovalNotices";
+import { Approvals } from "../client/approvals";
 
 const request = { assistant: "Example assistant", modelId: "hall", modelName: "Hall", title: "Repaint the lobby", askedAt: 1 };
 const OUTDATED = "A later change touched the same items, so this request can't be approved any more. Nothing was saved.";
@@ -19,7 +20,7 @@ function serve(waiting: () => unknown) {
   }) as never;
   return posted;
 }
-const show = () => render(createElement(ApprovalNotices, { modelId: "hall", modelName: "Hall", onSignedOut: jest.fn() }));
+const show = (approvals = new Approvals()) => render(createElement(ApprovalNotices, { approvals, modelId: "hall", modelName: "Hall", onSignedOut: jest.fn() }));
 
 afterEach(() => { globalThis.fetch = original; });
 
@@ -50,6 +51,23 @@ test("a request the model has moved past says why, and can only be dismissed", a
   fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
   await waitFor(() => expect(screen.queryByTestId("approval-notices")).toBeNull());
   expect(posted).toEqual(["/approvals/old decision=decline"]);
+});
+
+test("the meeting and the bar share one list, and one rule for what may be approved outside the review page", async () => {
+  serve(() => ({ waiting: [
+    { ...request, id: "plain", href: "/approvals/plain" },
+    { ...request, id: "plan", href: "/approvals/plan", hasPlan: true },
+    { ...request, id: "old", href: "/approvals/old", outdated: OUTDATED },
+  ] }));
+  const approvals = new Approvals();
+  show(approvals);
+  await screen.findAllByTestId("approval-notice");
+  expect(approvals.waiting().map(({ id, here }) => [id, here])).toEqual([["plain", true], ["plan", false], ["old", false]]);
+  const list = approvals.waiting();
+  approvals.refresh();
+  await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+  // Nothing new, so nothing is drawn again.
+  expect(approvals.waiting()).toBe(list);
 });
 
 test("an answer this page can't read is a problem, never an empty list", async () => {

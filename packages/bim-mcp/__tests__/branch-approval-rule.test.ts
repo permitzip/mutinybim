@@ -20,6 +20,7 @@ const MERGE_REVIEWS: MergeApprovalSource = {
   proposalFor: async () => null,
 };
 type Body = Record<string, unknown>;
+const SEND_NOW = "unchanged now. That only asks them";
 
 function bodyOf(result: unknown): Body {
   const text = ((result as { content?: { text?: string }[] }).content ?? [])[0]?.text ?? "";
@@ -61,6 +62,8 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     // The local server has no per-copy identities. Supply a synthetic rights-aware
     // lineage response, or exercise the unmodified unsupported server response.
     const withModel: typeof local.withModel = (extra, args, work) => local.withModel(extra, args, async (session) => {
+      // Somebody in a meeting waits for whatever is previewed with a request.
+      session.reportAsk = async () => true;
       if (args.branch === "main" && !session.branch() && copyRole !== "unsupported") {
         const model = session.model.bind(session);
         session.model = () => withdrawn ? { ...model(), settings: { ...model().settings, branchApprovals: "each_step" } } : model();
@@ -110,6 +113,7 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
 
     const protectedByDefault = await preview(levels("initial-protected", 1, 60000), { branch: "Architect A" });
     expect(protectedByDefault).not.toHaveProperty("lands_without_approval");
+    expect(await preview(levels("initial-protected", 1, 60000), { branch: "Architect A", request: "r" })).toMatchObject({ next: expect.stringContaining(SEND_NOW) });
     const enable = await preview(script('branches.setApprovals(ctx, { approvals: "none" }); ctx.label("Library");'), { branch: "main" });
     expect(enable).toMatchObject({ approval: "ask_every_time" });
     expect(await applyCounting(enable)).toMatchObject({ asked: true, result: { status: "saved" } });
@@ -145,6 +149,19 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     const mainLanded = await applyCounting(onMain);
     expect(mainLanded).toMatchObject({ asked: true, result: { status: "saved" } });
     expect(mainLanded.result).not.toHaveProperty("approved_by");
+  }, 240_000);
+
+  it("tells an assistant to send a requested change at once only where that is sure to ask", async () => {
+    const next = async (branch: string) => (await preview(levels("asked", 1, 70000), { branch, request: "r" })).next;
+    expect(await next("main")).toContain(SEND_NOW);
+    expect(await next("Architect A")).not.toContain(SEND_NOW);
+    // The rule can't be read, so it may be on.
+    copyRole = "unsupported";
+    try {
+      expect(await next("Architect A")).not.toContain(SEND_NOW);
+    } finally {
+      copyRole = "proposal";
+    }
   }, 240_000);
 
   it("lands field-block sheet edits without a card; real lock and sign-off steps still ask", async () => {
