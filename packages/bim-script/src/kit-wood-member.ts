@@ -43,10 +43,14 @@ export interface PathMemberDesignInfo extends WoodMemberCheckInfo {
 }
 
 /** The engineer's own inputs for a member on the path: everything the calc takes except what the framing, the path and the Codes of Record give. */
-export type PathMemberDesignSpec = {
+export type PathMemberDesignSpec = PathDesignInputs & {
   readonly transfer: string;
   /** "pack:<wall>/<pack>", "jack:<wall>/<opening>/start", "king:<wall>/<opening>/end", "stud:<wall>", "post:<id>" or "beam:<id>"; structural.pathMembers lists them. */
   readonly member: string;
+};
+/** The same inputs for every pack: counts are the plies to try. */
+export type StudPackDesignSpec = PathDesignInputs & { readonly counts?: readonly number[] };
+export type PathDesignInputs = {
   /** Columns in a wall: pressure square to the wall, by case, spread over the width the framing gives the member. */
   readonly side_pressure?: readonly { readonly case: LoadCase; readonly psf: number }[];
   /** Beams: the bearing length at every support, or one per support in order. */
@@ -185,7 +189,7 @@ export const woodMembers = {
    * fewest plies that pass under that load (struct.wood_beam_column). Give the column inputs as for designPathMember;
    * they apply to every pack. Proposes only: structural.setStudPacks puts them in.
    */
-  proposeStudPacks(ctx: ScriptContext, transfer: string, spec: Omit<PathMemberDesignSpec, "transfer" | "member"> & { readonly counts?: readonly number[] }): readonly StudPackProposal[] {
+  proposeStudPacks(ctx: ScriptContext, transfer: string, spec: StudPackDesignSpec): readonly StudPackProposal[] {
     const call = "structural.proposeStudPacks";
     const elements = elementsOf(ctx);
     const units = unitsOf(ctx);
@@ -193,7 +197,7 @@ export const woodMembers = {
     const read = gravityTransferOf(elements, el, units) ?? fail(call, `${transfer} is not a gravity transfer set.`);
     const sets = framingSetsByWall(elements);
     const codes = codesOf(ctx);
-    const { counts, side_pressure, transfer: _t, member: _m, ...mine } = spec as PathMemberDesignSpec & { readonly counts?: readonly number[] };
+    const { counts, side_pressure, transfer: _t, member: _m, ...mine } = spec;
     const used = new Map<string, number>();
     return read.result.proposals.filter((p) => p.kind === "post" && elements[p.in]?.kind === "wall").map((p): StudPackProposal => {
       const wall = elements[p.in];

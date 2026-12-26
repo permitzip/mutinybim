@@ -5,3 +5,4 @@ export { framingMemberId, framingSetsByWall, wallFramingOf, type PlacedMember, t
 export { planWallFramingSave, planWallFramingUnsave, savedFramingPartIds, type WallFramingSavePlan } from "./wall-framing-save";
 export { WALL_FRAMING_BODY, WALL_FRAMING_PLAN_GRAPHICS } from "./wall-framing-views";
 export { WALL_FRAMING_ERRORS_RULE_ID, WALL_FRAMING_REVIEW_RULE_ID } from "./wall-framing-checks";
+export { beamPocketValue, fixtureBackingValue, plateSpliceValue, readBeamPockets, readFixtureBacking, readPlateSplices, type BeamPocket, type CornerDetail, type FixtureBacking, type FramingDetails, type PlateSplices, type TeeDetail } from "./wall-framing-details";

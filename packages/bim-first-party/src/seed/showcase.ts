@@ -229,6 +229,8 @@ import { showcaseGravityTransfer, showcaseGravityTransferSheet } from "./showcas
 import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
 import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
+import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
+import { showcaseFloorOpenings } from "./showcase-floor-openings";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
 import { showcaseWoodProducts, showcaseWoodProductsDesign, showcaseWoodProductsSheet } from "./showcase-wood-products";
 import { showcasePortalFrames } from "./showcase-portal-frames";
@@ -8615,6 +8617,12 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWoodProducts());
   m = runCmds(m, showcaseWoodProductsDesign(m));
   m = runCmds(m, showcaseWoodProductsSheet(m));
+  // S-625: a house with crossing gables and a tied garage, framed as the whole-house setup proposes.
+  m = runCmds(m, showcaseHouseSetup());
+  m = runCmds(m, showcaseHouseSetupFraming(m));
+  m = runCmds(m, showcaseHouseSetupSheet(m));
+  // S-628: a cantilevered floor with a stair opening and an angled edge, on walls with their details stated.
+  m = runCmds(m, showcaseFloorOpenings());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.

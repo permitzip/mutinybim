@@ -8,7 +8,7 @@ import { alternatePanel, type AlternateMethod, type AlternatePanelInput } from "
 const source = "test source";
 const stated = {
   headerFt: 8, garageDoor: true, roofCoveringPsf: 3,
-  holdDown: { needLb: 3000, wallFt: 12, haveLb: 3500, source }, strap: { needLb: 1000, openingFt: 18, wallFt: 12, ponyFt: 4, haveLb: 1200, source },
+  holdDown: { needLb: 3600, wallFt: 12, haveLb: 4000, source }, strap: { needLb: 1000, openingFt: 18, wallFt: 12, ponyFt: 4, haveLb: 1200, source },
 };
 type Over = { -readonly [K in keyof AlternatePanelInput]?: AlternatePanelInput[K] } & { sdc?: "B" | "D1"; mph?: number; exposure?: "B" | "D"; supports?: "roof" | "roof_1_floor" | "roof_2_floors"; say?: object };
 const panel = (method: AlternateMethod, lengthIn: number, o: Over = {}) => {
@@ -63,6 +63,22 @@ describe("where a method isn't allowed", () => {
   it("a pier with no opening beside it is only not a portal panel", () => { expect(panel("PFH", 48, { beside: [] })).toMatchObject({ counted: false, problem: null }); expect(panel("ABW", 48, { beside: [] }).counted).toBe(true); });
 });
 
+describe("a reading below what the code starts at is refused", () => {
+  const { holdDown, strap } = stated;
+  // Table R602.10.6.1: 1,800 lb for one story to 10 ft, 2,000 at 11 ft and so 1,900 at 10.5 ft; 3,000 lb under a story.
+  const abw = (needLb: number, wallHeightFt: number, supports: "roof" | "roof_1_floor" = "roof") => panel("ABW", 60, { wallHeightFt, supports, say: { holdDown: { ...holdDown, needLb, haveLb: 9000 } } });
+  it("alternate panels by story and height", () => {
+    expect(abw(1799, 9).why).toMatch(/asks for 1800 lb/);
+    expect(abw(1800, 9).counted).toBe(true);
+    expect(abw(1899, 10.5).why).toMatch(/asks for 1900 lb/);
+    expect(abw(2999, 9, "roof_1_floor").why).toMatch(/asks for 3000 lb/);
+  });
+  it("a portal frame's 3,500 lb hold-down and 1,000 lb strap", () => {
+    expect(panel("PFH", 24, { say: { holdDown: { ...holdDown, needLb: 3499 } } }).why).toMatch(/asks for 3500 lb/);
+    expect(panel("PFH", 24, { say: { strap: { ...strap, needLb: 999 } } }).why).toMatch(/starts at 1000 lb/);
+  });
+});
+
 describe("the forces the engineer read", () => {
   it("asks for each one missing, and counts nothing until then", () => {
     const missing = (m: AlternateMethod, key: string) => panel(m, 48, { say: { [key]: undefined } });
@@ -71,7 +87,7 @@ describe("the forces the engineer read", () => {
   it("refuses a weaker device, and a force read for a smaller wall, opening or pony wall", () => {
     const strap = stated.strap, holdDown = stated.holdDown;
     const why = (say: object, m: AlternateMethod = "PFH") => panel(m, 48, { say }).why;
-    expect(why({ holdDown: { ...holdDown, haveLb: 2999 } })).toMatch(/carries 2999 lb and Figure R602.10.6.2 asks for 3000/);
+    expect(why({ holdDown: { ...holdDown, haveLb: 3599 } })).toMatch(/carries 3599 lb and Figure R602.10.6.2 asks for 3600/);
     expect(why({ holdDown: { ...holdDown, wallFt: 8 } }, "ABW")).toMatch(/read for a 8 ft wall/);
     expect(why({ strap: { ...strap, haveLb: 999 } })).toMatch(/strap carries 999 lb/);
     for (const past of [{ openingFt: 15 }, { wallFt: 8 }, { ponyFt: 0.5 }]) expect(why({ strap: { ...strap, ...past } })).toMatch(/Read Table R602.10.6.4 again/);
