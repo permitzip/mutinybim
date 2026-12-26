@@ -4,7 +4,7 @@ import { elementsOfKind, unitSystemOf, type BimElement, lengthText, quantityText
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
-import { fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
+import { areaBoth, fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
 import { assemblyName } from "./listed-assemblies";
 import { boardText } from "./under-stair";
 import { FIRE_BLOCKING_CLASS, FIRE_BLOCKS_DRAWN_KEY, FIREBLOCK_MATERIALS, isFireBlocking, readDrawnBlocks } from "./fire-blocking-settings";
