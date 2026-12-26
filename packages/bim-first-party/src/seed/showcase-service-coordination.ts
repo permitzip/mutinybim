@@ -30,6 +30,8 @@ export const SERVICE_COORDINATION_IDS = {
   runs: { hole: "s627-hole", low: "s627-low", around: "s627-around", vent: "s627-vent", flange: "s627-flange", square: "s627-square", open: "s627-open", post: "s627-post" },
   plan: "view-s627-plan", sections: ["view-s627-sec-1", "view-s627-sec-2", "view-s627-sec-3"],
 } as const;
+/** Its two loose ducts, which the building's air schematics leave out. */
+export const SERVICE_COORDINATION_AIR = [`sys-${SERVICE_COORDINATION_IDS.runs.vent}`, `sys-${SERVICE_COORDINATION_IDS.runs.square}`] as const;
 const ids = SERVICE_COORDINATION_IDS;
 export const I_JOIST = "SAMPLE 9-1/2 I-JOIST";
 /** The truss's seat above Level 1. */
