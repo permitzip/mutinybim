@@ -53,6 +53,27 @@ const loadsOf = (m: ModelState) => evaluateAnalyticalDesignDaySpaces({ model: m 
 const fenestrationOf = (m: ModelState) => Object.entries((compileModelToEpJson(m).epJson["FenestrationSurface:Detailed"] ?? {}) as Record<string, Record<string, unknown>>);
 
 describe("a storefront in a hole of the outside wall", () => {
+  it("keeps both panes when one storefront crosses two holes on the same face", () => {
+    const left = opening("west-hole", "south", "opening", 1500, 1000, 2000, 500);
+    const right = opening("east-hole", "south", "opening", 4000, 2000, 2000, 500);
+    const front = wall("front", at(1000), at(5000), CURTAIN, 2000, 500);
+    const both = model(undefined, left, right, front);
+    const report = extractThermalEnvelopeAndAssumptions(both);
+    expect(report.totals.glazingM2).toBeCloseTo(6);
+    expect(report.totals.netOpaqueWallM2).toBeCloseTo(54);
+    expect(loadsOf(both).components.glazingSolarW).toBeCloseTo(loadsOf(window).components.glazingSolarW, 6);
+    const panes = fenestrationOf(both);
+    expect(panes).toHaveLength(2);
+    expect(panes).toEqual(fenestrationOf(model(undefined, right, left, front)));
+    const spans = panes.map(([, pane]) => {
+      expect(pane.surface_type).toBe("Window");
+      const xs = [1, 2, 3, 4].map((i) => Number(pane[`vertex_${i}_x_coordinate`]));
+      return [Math.min(...xs), Math.max(...xs)];
+    });
+    expect(spans).toEqual(expect.arrayContaining([[1, 2], [3, 5]]));
+    expect(compileModelToEpJson(both).watchedElementIds).toEqual(expect.arrayContaining(["front", "east-hole", "west-hole"]));
+  });
+
   it("is one row of the envelope schedule at its own size and values", () => {
     const report = extractThermalEnvelopeAndAssumptions(inHole);
     const glass = report.assemblies.filter((a) => a.category === "Window / Glazing");

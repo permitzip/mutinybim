@@ -83,7 +83,7 @@ function wallHeights(wall: Wall): { readonly base: number; readonly top: number 
 
 function partsOfOpening(
   elements: Elements, host: Wall, opening: Opening, levels: readonly { readonly id: ElementId; readonly z: number }[],
-  isGlass: (wall: Wall) => boolean, wallAround: Map<ElementId, Wall>,
+  isGlass: (wall: Wall) => boolean, wallAround: Map<ElementId, Wall>, counts: Map<ElementId, number>,
 ): readonly OpeningPart[] | null {
   const line = hostLineOf(host, elements);
   const len = line ? Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y) : 0;
@@ -105,7 +105,6 @@ function partsOfOpening(
   const near = new Set(levels.filter((l) => l.z < hole.hi).flatMap((l) => joinLinesInBox(elements, l.id, box)));
   let free: Rect[] = [hole];
   const parts: OpeningPart[] = [];
-  const counts = new Map<ElementId, number>();
   const add = (element: BimElement, openingType: string, role: "fill" | "open", r: Rect, glassWall?: Wall): void => {
     const part = counts.get(element.id) ?? 0;
     counts.set(element.id, part + 1);
@@ -173,11 +172,14 @@ export function openingFills(elements: Elements, isGlass: (wall: Wall) => boolea
   const plain = elementsOfKind(elements, "opening").filter((o) => PLAIN_OPENING_TYPES.includes(o.openingType) && o.width > 0 && o.height > 0);
   if (plain.length === 0) return { partsOf, wallAround };
   const levels = elementsOfKind(elements, "level").map((l) => ({ id: l.id, z: l.elevationMm }));
+  // One wall can fill several holes. Number its rectangles across all holes in stable opening order
+  // so analytical faces and exports never drop a second pane as a duplicate of the first.
+  const counts = new Map<ElementId, number>();
   for (const opening of plain.sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0))) {
     const host = elements[opening.hostId];
     // A passage in a storefront is part of that storefront, read with it.
     if (host?.kind !== "wall" || isGlass(host)) continue;
-    const parts = partsOfOpening(elements, host, opening, levels, isGlass, wallAround);
+    const parts = partsOfOpening(elements, host, opening, levels, isGlass, wallAround, counts);
     if (parts) partsOf.set(opening.id, parts);
   }
   return { partsOf, wallAround };
