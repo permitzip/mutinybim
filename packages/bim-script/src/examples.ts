@@ -362,6 +362,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "unit-drop-to-fitting", title: "Rectangular drop straight out of a unit",
     builds: "Places two synthetic rooftop units, each with a 24\" x 12\" supply opening on its underside, over a plenum box with the same opening on top (the second pair turned 30°), and joins each pair connector to connector with routes.along and points: []. The plumb piece takes its width from the openings it joins, so its section covers both. routes.section reads which way the piece lies as drawn and parts.connectorAt reads the opening's width direction as placed; the script stops if they differ.",
     topics: ["rooftop unit", "rtu", "drop", "riser", "vertical duct", "plumb duct", "rectangular duct", "connector to connector", "unit to fitting", "plenum box", "duct orientation", "section orientation", "width axis", "widthAxis", "quarter turn", "rotated 90 degrees", "turned unit", "routes.section", "parts.connectorAt", "points: []"] },
+  { name: "stacked-run-tags", title: "Tag pipes that share a plan axis",
+    builds: "Separates two stacked pipes by 3 mm on paper and attaches each size leader to its own displayed line. Both pipes keep their original coordinates.",
+    topics: ["stacked pipes", "pipe size tag", "tag leader", "anchorT", "offsetStackedRuns", "stackedRunSpacingMm"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
     builds: "Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
     topics: ["pipe", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
@@ -651,6 +654,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Native and IFC interchange witness",
     builds: "One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.",
     topics: ["IFC4", "interchange", "shared coordinates", "opening geometry", "wall", "door", "window"],
+  },
+  {
+    name: "bill-of-materials",
+    title: "Bill of materials by product type",
+    builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
+    topics: ["bill of materials", "bom", "procurement", "long lead", "lead time", "cut sheet", "submittal", "product type", "schedule"],
   },
   {
     name: "procurement-only-ledger",
@@ -1353,6 +1362,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "diaphragm", "torsion", "collector", "chord", "overturning", "hold-down", "wind", "seismic", "discontinuity", "multi-story", "residential"],
   },
   {
+    name: "residential-wood-design",
+    title: "Residential wood design: SDPWS shear walls, connectors and fire blocking",
+    builds: "Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.",
+    topics: ["structural", "wood", "SDPWS", "shear wall", "diaphragm", "wood structural panel", "drift", "deflection", "connector", "joist hanger", "hold-down", "hardware", "fire blocking", "fireblocking", "draftstopping", "IRC", "R302.11", "code of record", "stale", "residential"],
+  },
+  {
     name: "wood-header-check",
     title: "Wood header size check (NDS 2018)",
     builds: "Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade.",
@@ -1909,6 +1924,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
   },
   {
+    name: "room-wall-finishes",
+    title: "Measure net wall area by room finish",
+    builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
+    topics: ["wall finish", "tile", "paint", "room finish", "net area", "quantity takeoff", "interior", "shared wall", "room wall finishes", "net wall area", "A-1106", "paint quantity", "finish areas", "opening deduction", "room side"],
+  },
+  {
     name: "room-body",
     title: "Read the height and floor offset of rooms brought in from an IFC file",
     builds: "Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.",
@@ -2109,6 +2130,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["building code", "ibc", "stairs", "riser", "guard", "parking garage", "clear height", "openness", "vehicle barrier", "code check"],
   },
   {
+    name: "fall-hazards",
+    title: "Fall-hazard review of slab and roof edges",
+    builds: "A small upper floor with a railing, a low parapet, an open edge, an open floor opening and a rooftop unit near the edge. Reports the unguarded runs, the opening and the unit nearby against a guard height and drop the script supplies. With the showcase option it reads the Showcase main building's floor, terrace and east roof instead and builds nothing.",
+    topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review"],
+  },
+  {
     name: "prestressed-double-tee",
     title: "Prestressed double tee check",
     builds: "A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee.",
@@ -2141,7 +2168,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "path-of-travel",
     title: "Path of travel from every seat of a full dining room",
-    builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.",
+    builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand, a wall base round the room and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.",
     topics: ["path of travel", "egress", "exit access", "travel distance", "accessible route", "wheelchair", "aisle", "occupied seating", "restaurant", "dining room", "furniture", "door clear width", "pinch point", "circulation"],
   },
   {

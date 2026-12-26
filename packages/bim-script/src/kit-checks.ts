@@ -80,6 +80,8 @@ import { floorFinishCoverage } from "./floor-finish-coverage";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
+import { readFallHazards, type FallHazardsSpec } from "./kit-fall-hazards";
+import type { FallHazardReport } from "@permitzip/bim-pack-architecture";
 import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
 import { RISK_BUCKETS, RISK_SOURCES, evaluateRiskReport, openQuestionsOf, type RiskFindingInput, type RiskReport, type RiskReportOptions, type RiskSource } from "./risk-report";
 export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
@@ -1513,6 +1515,15 @@ export const checks = {
    */
   buildingCode(ctx: ScriptContext, spec: BuildingCodeSpec = {}): BuildingCodeReport {
     return onCompleteWorking(ctx, "checks.buildingCode", (model) => evaluateBuildingCode(model, spec, (ids) => listCheckRules(model, { ids }), sliceOf(ctx)?.linkedSources));
+  },
+  /**
+   * A fall-hazard design review: unguarded slab and roof edges and openings where the drop is more
+   * than `minDrop` and nothing modelled reaches `guardHeight`, with parts near each run. Both are
+   * the person's to supply. Uses the guard rule's edge scan. Needs `reads: { all: true }`. Not a
+   * code compliance check or a safety certification.
+   */
+  fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport {
+    return onCompleteWorking(ctx, "checks.fallHazards", (model) => readFallHazards(model, spec));
   },
   /**
    * The check rules this model runs: each rule's id, what it flags (with its code clause), pack, version

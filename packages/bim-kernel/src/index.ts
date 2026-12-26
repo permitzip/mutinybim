@@ -61,6 +61,7 @@ export * from "./reference-display";
 export * from "./drawing/sheet";
 export * from "./drawing/svg";
 export * from "./documents";
+export * from "./section-cut";
 export * from "./documents/component-catalog";
 export * from "./documents/spec-census";
 export * from "./commands/views";

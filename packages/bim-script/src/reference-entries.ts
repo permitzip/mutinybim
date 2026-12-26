@@ -174,6 +174,27 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
 
 const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   {
+    name: "schedule.billOfMaterials",
+    summary: "Bill of materials by product type: one row per part type with placed parts, with its count, product (or \"Generic, not selected\"), cut sheet, selection basis, linked submittals and the lead time stored with parts.setLeadTime. longLeadOver flags a type whose stored lead time, with its source, is over it. Nothing is guessed; reads part, part_type and submittal.",
+    signature: "billOfMaterials(ctx: ScriptContext, options?: BillOfMaterialsReadOptions): BillOfMaterials",
+    topics: ["bill of materials", "bom", "procurement", "long lead", "lead time", "cut sheet", "submittal", "product type", "count", "quantities"],
+    example: kitExampleSource("bill-of-materials"),
+  },
+  {
+    name: "parts.setLeadTime",
+    summary: "Store a lead time on a part type in the model: weeks from order to delivery, where the figure came from (required: a lead time with no source is refused), and optionally its basis rung. Kept on the type as type values; every other value and the geometry are kept.",
+    signature: "setLeadTime(ctx: ScriptContext, partTypeRef: string, input: LeadTimeInput): { readonly typeId: string }",
+    topics: ["lead time", "long lead", "procurement", "bill of materials", "part type", "basis"],
+    example: kitExampleSource("bill-of-materials"),
+  },
+  {
+    name: "documents.billOfMaterialsSchedule",
+    summary: "Create a live bill of materials schedule view: one row per part type (family and type) with its count, product or \"Generic, not selected\", model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver. Prints the same rows as schedule.billOfMaterials. Returns the view id.",
+    signature: "billOfMaterialsSchedule(ctx: ScriptContext, input?: BillOfMaterialsReadOptions & { name?: string; id?: string }): string",
+    topics: ["bill of materials", "bom", "schedule", "cut sheet", "long lead", "procurement"],
+    example: kitExampleSource("bill-of-materials"),
+  },
+  {
     name: "cost.procurementPlanDigest",
     summary: "Pin a separately retained procurement plan before reviewing it. The digest does not approve spend or confirm a date.",
     signature: "procurementPlanDigest(plan: ProcurementPlan): string",
@@ -398,6 +419,13 @@ export default defineScript({
     signature: "repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff",
     topics: ["quantity takeoff", "buy quantity", "repeating assembly", "soffit slats", "slat pitch", "stock pieces", "waste allowance", "full modules", "lineal metres", "linear footage", "slatted ceiling", "baffle", "member spacing", "board intervals", "order quantity"],
     example: kitExampleSource("repeating-assembly"),
+  },
+  {
+    name: "cost.roomWallFinishes",
+    summary: "Measure the finish each wall shows a room, and how much of it: per room and wall face, the side of the wall the room is on, its material and which assignment it came from, height and what set it, gross area, openings and net area, in m². A wall between two rooms shows each its own face. Height is the wall's own body from the room's floor up, cut at a ceiling only where one is drawn or typed on the room (heightSource); it never uses the next storey or a usual height. An opening is taken off once, and only where it crosses that room's stretch of the wall. Nothing is guessed: two different faces with no exteriorSide give material null and side_not_stated (set it with rendering.setFaceMaterials); netM2 is null when an opening can't be placed; edges under a sloped or partial ceiling are listed in notMeasured. Separation lines are virtualMm and have no finish. Only rooms found from their walls (building.spaceInWalls) have wall edges; notRead names the others. Opening returns, trim and waste aren't included. Reads only. Needs reads: { all: true }.",
+    signature: "roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff",
+    topics: ["wall finish area", "room finish", "finish schedule", "paint area", "tile area", "wallcovering", "interior finish", "net wall area", "gross wall area", "which side of the wall", "wall face material", "room elevation area", "quantity takeoff"],
+    example: kitExampleSource("room-wall-finishes"),
   },
   {
     name: "cost.takeoff",
@@ -2345,7 +2373,7 @@ export default defineScript({
   },
   {
     name: "building.pathOfTravel",
-    summary: "Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point). Goes through door gaps (the body may narrow to `doorWidth` in a doorway) and round everything with a body between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor: walls cut at their doors, columns, furniture, casework, equipment, an add-on's bodies. `keepOut` zones are kept clear too: occupied seats, a queue, a parked cart. Each route is checked exactly: every straight piece keeps half the width clear of every body. Per start: reached (length, plan points, doors passed through, least clearance, and the narrowest width outside doorways with what bounds it either side), no_route (the start is inside a body, named), not_found (none found at the grid step: not a proof that none exists) or not_checked. With `limit`, withinLimit compares only this route’s length. Check clear and startMoved too. `unread` lists elements that should have a body the read could not take; while any is listed no route is called clear. `obstructedDoors` names anything standing in a doorway, the opening and half the width past each face (a cabinet, a unit mounted in front of the door). Use `area` to bound the route centreline, including endpoints. The grid may coarsen to fit the cell budget. A layout check, not a code determination. Reads the whole model: declare reads: { all: true }. Read-only.",
+    summary: "Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point). Goes through door gaps (the body may narrow to `doorWidth` in a doorway) and round everything with a body between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor: walls cut at their doors, columns, furniture, casework, equipment, an add-on's bodies. Each is read as its own plan shape in that band, inside corners and holes included: a wall base, curb or rail round a room blocks the strip it stands on, not the floor inside it. `keepOut` zones are kept clear too: occupied seats, a queue, a parked cart. Each route is checked exactly: every straight piece keeps half the width clear of every body. Per start: reached (length, plan points, doors passed through, least clearance, and the narrowest width outside doorways with what bounds it either side), no_route (the start is inside a body, named), not_found (none found at the grid step: not a proof that none exists) or not_checked (the start is outside the area, or inside an outline larger than its body). `approximate` names what was read larger than it is (a sloped or open body as its hull, a body with no height of its own, a `keepOut` zone with an inside corner): a route past those is clear, but a shorter one can exist. With `limit`, withinLimit compares only this route’s length. Check clear and startMoved too. `unread` lists elements that should have a body the read could not take; while any is listed no route is called clear. `obstructedDoors` names anything standing in a doorway, the opening and half the width past each face (a cabinet, a unit mounted in front of the door). Use `area` to bound the route centreline, including endpoints. The grid may coarsen to fit the cell budget. A layout check, not a code determination. Reads the whole model: declare reads: { all: true }. Read-only.",
     signature: "pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult",
     example: kitExampleSource("path-of-travel"),
     searchPhrases: ["route from every seat to the exit", "can everyone get out when the room is full", "egress path past the furniture", "travel distance to the exit door", "is there a 36 inch route to each table", "server path through the dining room", "accessible route width between tables", "narrowest point on the way out"],
@@ -3210,7 +3238,7 @@ export default defineScript({
   },
   {
     name: "documents.sectionView",
-    summary: "A vertical building section cut from `from` to `to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines` (e.g. `[\"architecture\"]` to filter which discipline plans print the section marker), `categoryOverrides` (e.g. `{ pipe: { detailLevel: \"fine\" } }`), `headExt`/`tailExt`, `splitGap`, explicit `crop`, and `levelLeftExtMm`/`levelRightExtMm`. Every level in the crop draws its line and head; hide one here with `documents.setView(ctx, view, { hideElements: [levelId] })`. `crop` is `{ from: { x, y }, to: { x, y } }` in the section's own frame, as lengths: x is the distance along the cut from `from` toward `to` (0 at `from`; negative is behind it), y is the elevation above project zero (model z, not above a level); either corner order. Example: `crop: { from: { x: units.ft(-2), y: units.ft(-1) }, to: { x: units.ft(32), y: units.ft(14) } }` shows 2 ft before the cut's start to 32 ft along it, from 1 ft below project zero to 14 ft above. Returns the view's id.",
+    summary: "A vertical building section cut from `from` to `to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines` (e.g. `[\"architecture\"]` to filter which discipline plans print the section marker), `categoryOverrides` (e.g. `{ pipe: { detailLevel: \"fine\" } }`), `headExt`/`tailExt`, `splitGap`, explicit `crop`, and `levelLeftExtMm`/`levelRightExtMm`. Every level in the crop draws its line and head; hide one here with `documents.setView(ctx, view, { hideElements: [levelId] })`. `crop` is `{ from: { x, y }, to: { x, y } }` in the section's own frame, as lengths: x is the distance along the cut from the end at the drawing's left (0 at `from`, or at `to` when `direction` is -1; negative is left of it), y is the elevation above project zero (model z, not above a level); either corner order. Example: `crop: { from: { x: units.ft(-2), y: units.ft(-1) }, to: { x: units.ft(32), y: units.ft(14) } }` shows 2 ft before the cut's start to 32 ft along it, from 1 ft below project zero to 14 ft above. Returns the view's id.",
     signature: "sectionView(ctx: ScriptContext, spec: VerticalViewSpec): string",
     example: layout(`${WALLS}\n    const sec = documents.sectionView(ctx, { name: "Building Section A-A", from: { x: units.ft(0), y: units.ft(10) }, to: { x: units.ft(30), y: units.ft(10) }, direction: 1, depth: units.ft(15), scale: 48, splitGap: true, showInDisciplines: ["architecture"], crop: { from: { x: units.ft(-2), y: units.ft(-1) }, to: { x: units.ft(32), y: units.ft(14) } } });\n    const sheet = documents.sheet(ctx, { number: "A-301", name: "Sections" });\n    documents.place(ctx, sheet, sec, { x: units.mm(400), y: units.mm(300) });`),
     topics: ["view", "section", "section cut", "building section", "section marker", "split gap", "level lines", "level heads", "hide level", "discipline filter", "section crop", "crop", "crop box"],
@@ -3373,10 +3401,10 @@ export default defineScript({
   },
   {
     name: "documents.tag",
-    summary: "For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: \"drawing_item\"`, `shape: \"tag\"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional segment attachment fraction (`anchorT`) / `anchorPoint` avoiding inline codes, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`\"center\"`, `\"top\"`, `\"bottom\"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.",
+    summary: "For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: \"drawing_item\"`, `shape: \"tag\"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional `anchorT` (fraction along a straight segment) or `anchorPoint`, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. In plan the leader follows the displayed run when `offsetStackedRuns` separates stacked runs. Omit `anchorT` for automatic placement clear of inline codes. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`\"center\"`, `\"top\"`, `\"bottom\"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.",
     signature: "tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: \"auto\" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string",
     example: layout(`${WALLS}\n${PLAN}\n    documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) }, showDetailRef: true });`),
-    topics: ["tag", "tags", "label", "mark", "annotate", "see detail", "leader anchor", "tag in 3d view", "isometric tag", "locked 3d view", "anchor3d"],
+    topics: ["tag", "tags", "label", "mark", "annotate", "see detail", "leader anchor", "plan tag", "stacked run tags", "tag leader", "pipe size tag", "anchorT", "tag in 3d view", "isometric tag", "locked 3d view", "anchor3d"],
   },
   {
     name: "documents.updateTag",
@@ -4586,6 +4614,14 @@ export default defineScript({
     signature: "buildingCode(ctx: ScriptContext, spec?: BuildingCodeSpec): BuildingCodeReport",
     example: kitExampleSource("building-code-review"),
     topics: ["building code", "code check", "ibc", "ibc 2021", "fbc", "stairs", "stair", "riser", "tread", "riser height", "tread depth", "uniformity", "stair width", "landing", "headroom", "flight rise", "guard", "guardrail", "guard height", "drop", "parking garage", "parking deck", "garage", "clear height", "vertical clearance", "vehicle barrier", "open parking garage", "openness", "ibc 1011", "ibc 1015", "ibc 406", "egress"],
+  },
+  {
+    name: "checks.fallHazards",
+    summary: "A fall-hazard design review of slabs and roofs: walks every outer edge and opening edge, measures the drop to the surface below (the highest floor, roof deck or stair within reach outward, else grade), and finds what stands at the edge (walls, parapets, railings within band of it, stacked from the walking surface up). Reports each unguarded run where the drop is more than minDrop and nothing reaches guardHeight: surface, level, edge or opening, from/to points (mm), length, drop, guard none or low (with its height and ids), and nearby parts (rooftop units, disconnects) and other openings within nearEquipment. Openings report size, drop, covered (something modelled fills it), guarded all/partly/none and a hazard flag. surfaces gives each slab or roof its guarded and unguarded length. A slab under a roof laid on it is skipped and the roof walked, with its sloped top. guardHeight and minDrop are required: no height is assumed. Tags FH-n and FO-n are for a plan. Uses the same edge scan as the guard rule in checks.buildingCode, so the two agree. Needs reads: { all: true }. Read-only. It is a design review of what is modelled, not a code compliance check, a site safety plan or a safety certification.",
+    signature: "fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport",
+    example: kitExampleSource("fall-hazards"),
+    searchPhrases: ["unguarded roof edges", "fall hazards near rooftop equipment"],
+    topics: ["fall hazard", "fall protection", "unguarded edge", "open edge", "leading edge", "slab edge", "roof edge", "parapet", "low parapet", "guard", "guardrail", "railing", "floor opening", "roof opening", "roof hatch", "skylight", "drop", "rooftop unit", "rtu", "safety review", "design for safety", "prevention through design", "constructability"],
   },
   {
     name: "checks.rules",
@@ -5864,6 +5900,13 @@ export default defineScript({
     signature: "inletCapacity(ctx: ScriptContext, spec: CivilInletCapacitySpec): RunResult",
     example: layout(`    const inlet = civil.inletCapacity(ctx, { placement: "on_grade", inletType: "combo", flowCfs: 2.5, longitudinalSlope: 0.02, crossSlope: 0.02, maxSpread: units.ft(8) });\n    ctx.report("Inlet capacity", inlet);`, "{ levels: true }"),
     topics: ["civil", "inlet", "hec-22", "gutter spread", "bypass", "grate", "curb opening", "sag"],
+  },
+  {
+    name: "civil.designStorm",
+    summary: "Builds a design storm hyetograph by alternating blocks from rainfall depths by duration, so every shorter duration inside it holds its published depth (`civil.design_storm`). Give `returnPeriodYr` for the pack's synthetic table, or the site's NOAA Atlas 14 `depths`. Returns the total depth, peak intensity and every block. A peak intensity held or tapered over the whole storm rains several times too much.",
+    signature: "designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult",
+    example: layout(`    const storm = civil.designStorm(ctx, { durationMin: 120, depths: [{ durationMin: 5, depth: units.in(0.4) }, { durationMin: 15, depth: units.in(0.8) }, { durationMin: 60, depth: units.in(1.4) }, { durationMin: 120, depth: units.mm(45) }] });\n    ctx.report("Design storm", storm);`, "{ levels: true }"),
+    topics: ["civil", "design storm", "hyetograph", "rainfall depth", "alternating block", "balanced storm", "noaa atlas 14", "idf", "swmm", "hydrology"],
   },
   {
     name: "civil.detentionRouting",
@@ -7521,7 +7564,7 @@ const authoredRecipes = defineRecipes([
       "Import existing terrain with `civil.importLandXml`, author proposed pads/curbs/swales/ADA routes with `civil.featureLine`, and triangulate breaklines into a proposed TIN with `civil.buildGradingSurface`.",
       "Compute prismoidal earthwork with topsoil strip and shrink/swell via `civil.earthwork`, inspect grading/ADA compliance via `civil.gradingDiagnostics`, and verify cover depth & utility crossings via `civil.siteDiagnostics`.",
       "Tie project zero to the vertical datum (`building.setSiteCrs` `projectBaseElevation`) and turn a civil plan into the grading plan with `civil.setSitePlanGraphics` (`mode: \"grading\", elevations: \"datum\"`). Supply `finishedFloorSlabId` for a verified finished floor.",
-      "Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, and `civil.detentionRouting`, then place differential H:V storm profiles (`documents.profileView`) and live inlet curves (`civil.placeInletChart`).",
+      "Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, and `civil.detentionRouting`, then place differential H:V storm profiles (`documents.profileView`) and live inlet curves (`civil.placeInletChart`).",
     ],
     uses: [
       "building.setSiteCrs",
@@ -7537,6 +7580,7 @@ const authoredRecipes = defineRecipes([
       "civil.stormHydraulics",
       "civil.hec22Hgl",
       "civil.inletCapacity",
+      "civil.designStorm",
       "civil.detentionRouting",
       "civil.placeInletChart",
       "documents.profileView",
