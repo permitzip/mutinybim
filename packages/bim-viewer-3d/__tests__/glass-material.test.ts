@@ -107,6 +107,30 @@ describe("a glass material", () => {
     expect(m.refused({ type: "delete_catalog_entry", entryType: "material", name: "project.bronze_glass" })).toMatch(/used by/);
   });
 
+  it.each(["window", "type"])("keeps a %s's glass valid through a catalog edit or rename", (target) => {
+    const m = model();
+    const base = { type: "material", id: "project.bronze_glass", name: "Bronze glass", color: "#6b4a2f" };
+    const glass = { ...base, category: "glazing" };
+    m.ok({ type: "save_catalog_entry", entry: glass });
+    if (target === "type") {
+      m.ok({ type: "create_element_type", typeId: "t", name: "Bronze", forKinds: ["opening"], values: { [GLASS]: base.id } });
+      m.ok({ type: "set_element_type", elementIds: ["win"], typeId: "t" });
+    } else set(m, "win", { [GLASS]: base.id });
+    const renamed = "project.new_glass";
+    const before = m.head.revision;
+    for (const entry of [base, { ...base, category: "wood" }]) {
+      expect(m.refused({ type: "save_catalog_entry", entry })).toMatch(/glazing/);
+      expect(m.refused({ type: "save_catalog_entry", replaces: base.id, entry: { ...entry, id: renamed } })).toMatch(/glazing/);
+    }
+    expect(m.head.revision).toBe(before);
+    expect(finishes(m, "win").glass).toEqual([base.id]);
+    const paint = { ...glass, color: "#7c5f4a" };
+    m.ok({ type: "save_catalog_entry", entry: paint });
+    expect(finishes(m, "win").glass).toEqual([base.id]);
+    m.ok({ type: "save_catalog_entry", replaces: base.id, entry: { ...paint, id: renamed } });
+    expect(finishes(m, "win").glass).toEqual([renamed]);
+  });
+
   it("refuses a material that isn't in the model or isn't glass, wherever it is written", () => {
     const m = model();
     const start = m.head;

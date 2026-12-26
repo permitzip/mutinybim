@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { MATERIAL_GLAZING_ID_KEY, type Command } from "@permitzip/bim-kernel";
+import { commandSchema, MATERIAL_GLAZING_ID_KEY, type Command } from "@permitzip/bim-kernel";
 import { BOTTOM_RAIL_KEY, mullionValues } from "@permitzip/bim-pack-architecture";
 
 const GROUP = "group-a1111-storefront";
@@ -183,7 +183,7 @@ export function showcaseWindowGlass(): readonly Command[] {
     ...(more.typeId ? { typeId: more.typeId } : {}), values: { "opening.sill_mm": 900, ...more.values },
   });
   return [
-    { type: "save_catalog_entry", entry: { type: "material", id: BRONZE_GLASS, name: "Bronze tinted glass", category: "glazing", color: "#6b4a2f", roughness: 0.05, opacity: 0.55 } } as unknown as Command,
+    commandSchema.parse({ type: "save_catalog_entry", entry: { type: "material", id: BRONZE_GLASS, name: "Bronze tinted glass", category: "glazing", color: "#6b4a2f", roughness: 0.05, opacity: 0.55 } }),
     { type: "create_element_type", typeId: ids.type, name: "Window with clear glass", forKinds: ["opening"], size: { widthMm: 1500, heightMm: 1500 }, values: glass("architecture.clear_glazing") },
     {
       type: "create_element", elementId: wallId, kind: "wall", levelId: "L1",
