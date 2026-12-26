@@ -11,7 +11,7 @@ export { CFS_BUILT_UP_COLUMN_CALC, CFS_HEADER_CALC, CFS_SHEAR_WALL_CALC, CFS_SPA
 export { cfsSpansSchema, checkCfsSpans, type CfsSpansInput, type CfsSpansResult } from "./cfs-spans";
 export { cfsBuiltUpColumnSchema, cfsHeaderSchema, checkBuiltUpColumn, checkCfsHeader, type CfsBuiltUpColumn, type CfsBuiltUpColumnInput, type CfsHeader, type CfsHeaderInput } from "./cfs-built-up";
 export { cfsTrackSchema, cfsUpliftSchema, checkCfsTrack, checkCfsUplift, type CfsTrackInput, type CfsTrackResult, type CfsUplift, type CfsUpliftInput } from "./cfs-track";
-export { cfsShearWallSchema, checkCfsShearWall, openingFactor, type CfsShearWallInput, type CfsShearWallResult } from "./cfs-shear-wall";
+export { cfsShearWallSchema, checkCfsShearWall, cfsOpeningFactor, type CfsShearWallInput, type CfsShearWallResult } from "./cfs-shear-wall";
 export { coldWorkYield, type ColdWork } from "./cfs-cold-work";
 export { plainStrongBending, twistFactor, weakAxisBending, weakSection, type CfsTwist } from "./cfs-weak-axis";
 export { solveBeam, solveFrame } from "./plane-frame";
