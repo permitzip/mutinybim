@@ -193,7 +193,7 @@ export function resolveGroundHeight(
   spatialIndex?: ColliderSpatialIndex,
 ): number | null {
   const useIndex = spatialIndex !== undefined && spatialIndex.size() > 0;
-  const active = useIndex ? spatialIndex.query(origin.x, origin.z, 0.35) : prepareColliders(colliders);
+  const active = useIndex ? spatialIndex.forRays(origin.x, origin.z, 0.35) : prepareColliders(colliders);
   if (active.length === 0) return null;
 
   const stepUp = Number.isFinite(maxStepUpM) && maxStepUpM > 0 ? maxStepUpM : DEFAULT_GAME_WALK_CONFIG.maxStepUpM;
@@ -365,7 +365,7 @@ function slideAtHeights(
   const radius = Number.isFinite(radiusM) && radiusM > 0 ? radiusM : DEFAULT_GAME_WALK_CONFIG.collisionRadiusM;
   const useIndex = spatialIndex !== undefined && spatialIndex.size() > 0;
   const active = useIndex
-    ? spatialIndex.query(origin.x, origin.z, moveLen + radius + 0.6)
+    ? spatialIndex.forRays(origin.x, origin.z, moveLen + radius + 0.6)
     : prepareColliders(colliders);
   if (active.length === 0) return horiz;
 
@@ -642,7 +642,7 @@ export class GameWalkController {
       ray.near = from;
       ray.far = Math.min(distance, from + LOOK_STRETCH_M);
       ray.ray.at((from + ray.far) / 2, middle);
-      const hits = ray.intersectObjects(this.spatialIndex.query(middle.x, middle.z, (ray.far - from) / 2), false);
+      const hits = ray.intersectObjects(this.spatialIndex.forRays(middle.x, middle.z, (ray.far - from) / 2), false);
       const hit = view?.planes.length ? firstKeptHit(hits, view.planes) : hits[0];
       if (hit) return interactionHit(hit);
     }
@@ -1011,7 +1011,7 @@ export class GameWalkController {
   /** Cast from the previous position to the new head or foot, including any slide in plan. */
   private verticalHit(position: THREE.Vector3, origin: number, dy: number, slide?: THREE.Vector3) {
     const dx = slide?.x ?? 0, dz = slide?.z ?? 0;
-    const active = this.spatialIndex.query(position.x - dx / 2, position.z - dz / 2, SOLE_RADIUS_M + Math.max(Math.abs(dx), Math.abs(dz)) / 2);
+    const active = this.spatialIndex.forRays(position.x - dx / 2, position.z - dz / 2, SOLE_RADIUS_M + Math.max(Math.abs(dx), Math.abs(dz)) / 2);
     const length = SWEEP_DIRECTION.set(dx, dy, dz).length();
     SWEEP_DIRECTION.normalize();
     SHARED_GROUND_ORIGIN.set(position.x - dx, origin, position.z - dz).addScaledVector(SWEEP_DIRECTION, -RAY_EPS);
@@ -1633,7 +1633,9 @@ export class GameWalkController {
     }
 
     if (dom) {
-      const onClick = () => {
+      const onClick = (e: MouseEvent) => {
+        // A finger looks by swiping and has no cursor to lock.
+        if ("pointerType" in e && e.pointerType === "touch") return;
         if (!this.active || this.pointerLocked || dragged || this.config.cursorMode === "visible") return;
         const lockFn = (dom as HTMLElement & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock;
         if (typeof lockFn === "function") {
@@ -1704,34 +1706,32 @@ export class GameWalkController {
       const gestures = ["gesturestart", "gesturechange", "gestureend"];
       for (const type of gestures) dom.addEventListener(type, onGesture, { passive: false });
 
-      if (this.config.cursorMode === "visible") {
-        // The movement button can own the primary touch. Steer with the first
-        // touch that starts on this canvas, using its implicit touch capture.
-        const beginSwipe = (e: PointerEvent) => {
-          if (e.pointerType !== "touch" || steering) return;
-          pauseHover();
-          steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
-        };
-        const swipe = (e: PointerEvent) => {
-          if (!steering || e.pointerId !== steering.id) return;
-          // Touch movementX/Y may be zero even when the finger moves.
-          this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
-          steering.x = e.clientX;
-          steering.y = e.clientY;
-        };
-        const endSwipe = (e: PointerEvent) => {
-          if (e.pointerId === steering?.id) steering = undefined;
-        };
-        const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
-        dom.addEventListener("pointerdown", beginSwipe);
-        dom.addEventListener("pointermove", swipe);
-        for (const type of ends) dom.addEventListener(type, endSwipe);
-        this.cleanupListeners.push(() => {
-          dom.removeEventListener("pointerdown", beginSwipe);
-          dom.removeEventListener("pointermove", swipe);
-          for (const type of ends) dom.removeEventListener(type, endSwipe);
-        });
-      }
+      // The movement button can own the primary touch. Steer with the first
+      // touch that starts on this canvas, using its implicit touch capture.
+      const beginSwipe = (e: PointerEvent) => {
+        if (e.pointerType !== "touch" || steering) return;
+        pauseHover();
+        steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      };
+      const swipe = (e: PointerEvent) => {
+        if (!steering || e.pointerId !== steering.id) return;
+        // Touch movementX/Y may be zero even when the finger moves.
+        this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
+        steering.x = e.clientX;
+        steering.y = e.clientY;
+      };
+      const endSwipe = (e: PointerEvent) => {
+        if (e.pointerId === steering?.id) steering = undefined;
+      };
+      const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+      dom.addEventListener("pointerdown", beginSwipe);
+      dom.addEventListener("pointermove", swipe);
+      for (const type of ends) dom.addEventListener(type, endSwipe);
+      this.cleanupListeners.push(() => {
+        dom.removeEventListener("pointerdown", beginSwipe);
+        dom.removeEventListener("pointermove", swipe);
+        for (const type of ends) dom.removeEventListener(type, endSwipe);
+      });
       dom.addEventListener("mouseleave", pauseHover);
       dom.addEventListener("click", onClick);
       dom.addEventListener("mousedown", onMouseDown);

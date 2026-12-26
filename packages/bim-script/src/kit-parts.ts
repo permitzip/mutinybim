@@ -1104,7 +1104,7 @@ export interface PartInteractionSpec {
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
-  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. `carry`: they carry the part in a game, and `grip` says how a hand holds it: one for one hand, two for both. */
+  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. `carry`: they carry the part in a game, and `grip` says how a hand holds it: one for one hand, two for both. `run`: it goes round its states while the part runs. `follow`: it stands in its last state while the part runs, and in its first while it doesn't. */
   readonly trigger: InteractionTrigger;
   /** The one body this is about. Absent: any of the part. */
   readonly body?: string;
@@ -1129,6 +1129,14 @@ export interface PartInteractionSpec {
   readonly signal?: string;
   /** Where a hand takes hold. Absent: worked out from the shape of the body that moves. */
   readonly grip?: PartGripSpec;
+  /** It moves only while the part's circuit is on (a door with a motor). Absent: it moves by hand. */
+  readonly needsSupply?: boolean;
+  /**
+   * What it turns on and off in the model's own links: its switch leg, or on a panel the circuit at `position` (without
+   * one, the main). `off` names the state that is off. Without it, a breaker or a switch is on where it starts and off
+   * anywhere else, and a thermostat calls anywhere but where it starts.
+   */
+  readonly turns?: { readonly off?: string; readonly position?: number };
 }
 
 function gripOf({ kind, at, out, along, free, thickness }: PartGripSpec): NonNullable<PartInteraction["grip"]> {

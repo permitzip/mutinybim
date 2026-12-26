@@ -205,14 +205,14 @@ describe("without a hub", () => {
     return { asks, sent, listen, later: (ms: number) => { now += ms; } };
   }
 
-  it("tells a guest that something is going on, and none of its words", () => {
+  it("tells a guest nothing of it", () => {
     const [host, guest] = [person("a"), person("g", { guest: true })];
     const { asks, sent, listen } = book([host, guest]);
     asks.act(host, { kind: "ask", text: "move the safe behind the hidden door" });
     const [ask] = listen("account-a");
     asks.handle("agent", "run-1", "account-a", { type: "ask_report", requestId: "r", id: ask?.id ?? "", state: "ready", change: "Move the safe" }, () => undefined);
     expect(sent.get("a")).toEqual([{ id: ask?.id, from: "a", state: "ready", text: "move the safe behind the hidden door", change: "Move the safe" }]);
-    expect(sent.get("g")).toEqual([{ id: ask?.id, from: "a", state: "ready" }]);
+    expect(sent.has("g")).toBe(false);
   });
 
   it("keeps people the server can't name apart from those it can", () => {

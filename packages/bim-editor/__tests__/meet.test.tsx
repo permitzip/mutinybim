@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { MeetingAct, MeetingEvent, MeetingServerMessage } from '@permitzip/bim-sync/meetings'
@@ -7,12 +7,13 @@ import { WalkControls } from '../src/editor/WalkControls'
 import { MeetButton } from '../src/editor/meet/MeetButton'
 import MeetPanel from '../src/editor/meet/MeetPanel'
 import { MeetRoom, type RoomState } from '../src/editor/meet/room'
+import type { GuestInvite } from '../src/editor/meet/use-guest-link'
 import { useMeet, type Meet, type MeetInput } from '../src/editor/meet/use-meet'
 
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { error: jest.fn() }) }))
 
 /** The editor around the meeting: a model connection, and Walk a frame after it is asked for. */
-function rig(first: Partial<MeetInput> = {}, mayAsk = true) {
+function rig(first: Partial<MeetInput> = {}, { mayAsk = true, invite = null }: { readonly mayAsk?: boolean; readonly invite?: GuestInvite | null } = {}) {
   const sent: MeetingAct[] = []
   const calls: string[] = []
   const followEnds: Array<(why: 'moved' | 'lost' | 'over') => void> = []
@@ -30,20 +31,20 @@ function rig(first: Partial<MeetInput> = {}, mayAsk = true) {
     followWalker: (id, ended) => { calls.push(`follow ${id}`); followEnds.push(ended); return () => { calls.push('stop') } },
     comeToWalker: (id, place) => { calls.push(`come ${id} at ${place}`) },
     hearWalker: () => null,
-    mayAsk: () => mayAsk,
-    askPlace: () => ({ at: { x: 1000, y: 2000, z: 0 }, facing: ['wall-1'] }),
   }
+  const asker = { mayAsk: () => mayAsk, askPlace: () => ({ at: { x: 1000, y: 2000, z: 0 }, facing: ['wall-1'] }) }
   const input: MeetInput = {
-    session, branch: null, online: true, denied: false, walking: false, joinOnOpen: false, onJoined: () => calls.push('joined'),
+    session, asker, branch: null, online: true, denied: false, walking: false, joinOnOpen: false, onJoined: () => calls.push('joined'),
     goWalk: (place) => { calls.push(`walk at ${place}`) }, ...first,
   }
   function Editor(props: MeetInput) {
     const meet = useMeet(props)
     const [open, setOpen] = useState(true)
+    const openPanel = useCallback(() => setOpen(true), [])
     return (
       <TooltipProvider>
         <MeetButton meet={meet} panelOpen={open} onTogglePanel={() => setOpen(!open)} />
-        {meet.room && <MeetPanel meet={meet} room={meet.room} link={() => 'https://bim.example/m/clinic?meet=1'} assistant={{ projectId: 'local', modelId: 'clinic~roof' }} open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} />}
+        {meet.room && <MeetPanel meet={meet} room={meet.room} {...(props.joinOnly ? {} : { link: () => 'https://bim.example/m/clinic?meet=1', assistant: { projectId: 'local', modelId: 'clinic~roof' } })} invite={invite} open={open} onOpen={openPanel} onClose={() => setOpen(false)} />}
         {props.walking && <WalkControls flying={false} onPoint={() => {}} />}
       </TooltipProvider>
     )
@@ -61,6 +62,8 @@ function rig(first: Partial<MeetInput> = {}, mayAsk = true) {
 
 const people = (...names: string[]) => names.map((id) => ({ id, actorId: id, name: id, muted: true, talking: false, voice: `voice-${id}` }))
 const state = (you: string, host: string, ...names: string[]): MeetingEvent => ({ kind: 'state', you, host, startedAt: 1, people: people(...names), canEnd: false })
+
+const inviting = () => ({ link: null, busy: false, copied: false, byHand: null, copy: jest.fn(), endsSoon: false, keep: jest.fn(), end: jest.fn(), refresh: jest.fn() }) satisfies GuestInvite
 
 async function inMeeting(you: string, host: string, ...names: string[]) {
   const r = rig()
@@ -217,10 +220,47 @@ test('someone whose access is taken away is told so and is out, not left waiting
   expect(r.calls.at(-1)).toBe('unshare')
 })
 
+test('a guest joins the meeting as soon as one is on, is told why when there is no place, and gets one with a click', async () => {
+  const r = rig({ joinOnly: true, joinOnOpen: true, asker: null })
+  expect(screen.queryByTestId('meet')).toBeNull()
+  r.status(3)
+  await waitFor(() => expect(r.sent).toEqual([{ kind: 'join', start: true }]))
+  r.event({ kind: 'refused', act: 'join', message: 'All 6 places for guests are taken.' })
+  expect(toast).toHaveBeenCalledWith('All 6 places for guests are taken.')
+  fireEvent.click(screen.getByTestId('meet'))
+  await waitFor(() => expect(r.sent).toHaveLength(2))
+  r.event({ ...state('sam', 'avery', 'avery', 'sam'), people: people('avery', 'sam').map((p) => (p.id === 'sam' ? { ...p, guest: true } : p)) } as MeetingEvent)
+  expect(screen.getByTestId('meet-people')).toHaveTextContent('sam (guest) (you)')
+  // Their link is not theirs to pass on, and nothing here is the host's.
+  expect(screen.queryByRole('button', { name: /Copy a link/ })).toBeNull()
+  expect(screen.queryByTestId('meet-invite')).toBeNull()
+  expect(screen.queryByTestId('meet-end')).toBeNull()
+  // Nor do they have an assistant here.
+  r.set({ walking: true })
+  expect(screen.queryByText('Ask your assistant')).toBeNull()
+  fireEvent.keyDown(document.body, { key: '/', code: 'Slash' })
+  expect(screen.queryByTestId('meet-ask')).toBeNull()
+})
+
+test('taking a guest out says the link lets nobody else in, and what to do about it', async () => {
+  const invite = inviting()
+  const r = rig({}, { invite })
+  fireEvent.click(screen.getByTestId('meet'))
+  await waitFor(() => expect(r.sent).toHaveLength(1))
+  r.event({ ...state('avery', 'avery', 'avery', 'sam'), people: people('avery', 'sam').map((p) => (p.id === 'sam' ? { ...p, guest: true } : p)) } as MeetingEvent)
+  expect(screen.getByTestId('meet-invite')).toHaveTextContent(/walk, play and talk in this building for two hours, without an account.*hidden ones too, and the names shown on parts.*No drawings, notes or files/)
+  fireEvent.click(screen.getByTestId('meet-invite-copy'))
+  expect(invite.copy).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Take sam out of the meeting' }))
+  expect(r.sent.at(-1)).toEqual({ kind: 'remove', id: 'sam' })
+  expect(toast).toHaveBeenCalledWith('Removed. The link no longer lets anyone in. Copy a new one to invite more people.')
+  expect(invite.refresh).toHaveBeenCalledTimes(1)
+})
+
 test('asks how people are heard in plain words, with everyone at full volume chosen first', () => {
   const chosen: boolean[] = []
   let now: RoomState = {
-    you: 'blake', host: 'avery', startedAt: 1, people: people('avery', 'blake'), canEnd: false, muted: true, noVoice: null,
+    you: 'blake', host: 'avery', startedAt: 1, people: people('avery', 'blake'), canEnd: false, muted: true, noVoice: null, direct: false,
     fading: false, chat: [], asks: [], unheard: null, soundBlocked: false, failed: [], notice: null, passing: null,
   }
   const listeners = new Set<() => void>()
@@ -229,8 +269,8 @@ test('asks how people are heard in plain words, with everyone at full volume cho
     snapshot: () => now,
     fadeVoices: (fading: boolean) => { chosen.push(fading); now = { ...now, fading }; for (const listen of listeners) listen() },
   } as unknown as MeetRoom
-  const meet: Meet = { available: true, people: 2, joining: false, room, walking: true, following: null, join: jest.fn(), follow: jest.fn(), stopFollowing: jest.fn(), askPlace: null }
-  render(<TooltipProvider><MeetPanel meet={meet} room={room} link={() => ''} assistant={{ projectId: 'local', modelId: 'clinic' }} open onOpen={() => undefined} onClose={() => undefined} /></TooltipProvider>)
+  const meet: Meet = { available: true, people: 2, joining: false, room, walking: true, canStart: true, turnedAway: null, following: null, join: jest.fn(), follow: jest.fn(), stopFollowing: jest.fn(), askPlace: null }
+  render(<TooltipProvider><MeetPanel meet={meet} room={room} link={() => ''} open onOpen={() => undefined} onClose={() => undefined} /></TooltipProvider>)
   const choice = screen.getByRole('radiogroup', { name: 'How you hear people' })
   const full = within(choice).getByRole('radio', { name: 'Everyone at full volume' })
   const fade = within(choice).getByRole('radio', { name: 'Voices fade with distance' })
@@ -255,6 +295,14 @@ test('says how people are heard only where there is voice', async () => {
 
 describe('asking your own assistant for a change', () => {
   const asks = (...list: Extract<MeetingEvent, { kind: 'asks' }>['asks']): MeetingEvent => ({ kind: 'asks', asks: list })
+  /** The part of the panel that shows requests loads with the first one. */
+  async function withAsks(...who: Parameters<typeof inMeeting>) {
+    const r = await inMeeting(...who)
+    r.event(asks({ id: 'first', from: who[1], state: 'working' }))
+    await screen.findByTestId('meet-asks')
+    r.event(asks())
+    return r
+  }
 
   test('/ asks from where they stand, says who hears it, and gives the keys back to the walk', async () => {
     const r = await inMeeting('a', 'a', 'a', 'b')
@@ -268,7 +316,7 @@ describe('asking your own assistant for a change', () => {
   })
 
   test('shows how each request is going, as text, and only its person can take it back', async () => {
-    const r = await inMeeting('a', 'a', 'a', 'b')
+    const r = await withAsks('a', 'a', 'a', 'b')
     r.event(asks({ id: '1', from: 'a', state: 'working', text: '<img src=x>' }, { id: '2', from: 'b', state: 'ready', text: 'a slide', change: 'Add a slide' }))
     const list = screen.getByTestId('meet-asks')
     expect(list).toHaveTextContent('Your assistant is working on it.“<img src=x>”')
@@ -277,15 +325,14 @@ describe('asking your own assistant for a change', () => {
     expect(within(list).getAllByRole('button')).toHaveLength(1)
     fireEvent.click(screen.getByLabelText('Take this request back'))
     expect(r.sent.at(-1)).toEqual({ kind: 'withdraw' })
-    // What a guest's page is sent: that it is going on, and no words.
-    r.event(asks({ id: '2', from: 'b', state: 'working' }))
+    r.event(asks({ id: '2', from: 'b', state: 'working', text: 'a slide' }))
     expect(screen.getByTestId('meet-asks')).toHaveTextContent("b's assistant is working on a change.")
     r.event(asks())
     expect(screen.queryByTestId('meet-asks')).toBeNull()
   })
 
   test('says when no assistant is listening, with the words that start one', async () => {
-    const r = await inMeeting('a', 'a', 'a')
+    const r = await withAsks('a', 'a', 'a')
     const writeText = jest.fn(() => Promise.resolve())
     Object.assign(navigator, { clipboard: { writeText } })
     jest.useFakeTimers()
@@ -316,7 +363,7 @@ describe('asking your own assistant for a change', () => {
   })
 
   test('the time an assistant has belongs to the request, not to the panel', async () => {
-    const r = await inMeeting('a', 'a', 'a')
+    const r = await withAsks('a', 'a', 'a')
     const waiting = (id: string) => r.event(asks({ id, from: 'a', state: 'waiting', text: 'a door' }))
     const pass = (ms: number) => act(() => { jest.advanceTimersByTime(ms) })
     const alone = "Your assistant isn't listening."
@@ -355,7 +402,7 @@ describe('asking your own assistant for a change', () => {
   })
 
   test("isn't offered to someone who can only look", async () => {
-    const r = rig({}, false)
+    const r = rig({}, { mayAsk: false })
     fireEvent.click(screen.getByTestId('meet'))
     await waitFor(() => expect(r.sent).toHaveLength(1))
     r.event(state('a', 'a', 'a'))

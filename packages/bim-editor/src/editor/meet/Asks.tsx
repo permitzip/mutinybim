@@ -1,7 +1,7 @@
 'use client'
 
 import { Bot, Send, X } from 'lucide-react'
-import { useState, type RefObject } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ASK_CHARS, type AskPlace, type MeetingAsk } from '@permitzip/bim-sync/meetings'
 import { Button } from '../../ui/button'
@@ -14,8 +14,27 @@ export interface AssistantTarget {
   readonly modelId: string
 }
 
+interface Props {
+  readonly state: RoomState
+  readonly room: MeetRoom
+  readonly assistant: AssistantTarget
+  /** Set while this person types what they want, with where they stood when they began. */
+  readonly asking: { readonly place: AskPlace | undefined } | null
+  readonly onAsked: () => void
+}
+
+/** What people in the meeting ask their own assistants for, and how each request is going. */
+export default function Asks({ state, room, assistant, asking, onAsked }: Props) {
+  return (
+    <>
+      {asking && <AskBox room={room} asking={asking} onClose={onAsked} />}
+      <AskLines state={state} room={room} prompt={() => listenPrompt(assistant)} />
+    </>
+  )
+}
+
 /** Each open request in the meeting on a line of its own. Its person can take theirs back. */
-export function AskLines({ state, room, prompt }: { readonly state: RoomState; readonly room: MeetRoom; readonly prompt: () => string }) {
+function AskLines({ state, room, prompt }: { readonly state: RoomState; readonly room: MeetRoom; readonly prompt: () => string }) {
   if (state.asks.length === 0) return null
   return (
     <ul className="flex flex-col gap-1.5 border-t pt-2" aria-live="polite" data-testid="meet-asks">
@@ -71,8 +90,12 @@ function othersLine(name: string, ask: MeetingAsk): string {
 }
 
 /** Where a person types what they want changed. It goes with the place they stood in when they opened it. */
-export function AskBox({ room, place, input, onClose }: { readonly room: MeetRoom; readonly place: AskPlace | undefined; readonly input: RefObject<HTMLInputElement | null>; readonly onClose: () => void }) {
+function AskBox({ room, asking, onClose }: { readonly room: MeetRoom; readonly asking: NonNullable<Props['asking']>; readonly onClose: () => void }) {
+  const { place } = asking
   const [text, setText] = useState('')
+  const input = useRef<HTMLInputElement | null>(null)
+  // Each time they press the key, also with the box already open.
+  useEffect(() => { input.current?.focus() }, [asking])
   return (
     <form className="flex flex-col gap-1 border-t pt-2" data-testid="meet-ask" onSubmit={(e) => {
       e.preventDefault()
@@ -96,7 +119,7 @@ export function AskBox({ room, place, input, onClose }: { readonly room: MeetRoo
 }
 
 /** What a person pastes into their assistant so it listens to them. */
-export function listenPrompt({ projectId, modelId }: AssistantTarget): string {
+function listenPrompt({ projectId, modelId }: AssistantTarget): string {
   return [
     "I'm in a meeting in a MutinyBIM model. Listen for the changes I ask for there.",
     `Call bim_model_summary with project_id ${JSON.stringify(projectId)}, model_id ${JSON.stringify(modelId)} and wait_for_requests: true. When it gives you a request, write a script for it, preview it with bim_run_script and pass the request's id as request. Show me the preview, and apply it only after I approve.`,

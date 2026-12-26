@@ -220,6 +220,17 @@ it.each([
   expect(searchReference(query)[0]?.name).toBe("games.save");
 });
 
+it("says how far voices carry in a game and in one of its places, in the script's units, and refuses distances the wrong way round", async () => {
+  const base = kitchen();
+  const heard = (hearing: GameSpec["hearing"], here: GameSpec["hearing"]) => run(base, (ctx) => { games.save(ctx, { ...spec, hearing, places: { hall: { ...at(3, 3), hearing: here } } }); });
+  const view = applied(base, await heard({ faintFrom: units.ft(200) }, { fullWithin: units.m(1), faintFrom: units.m(6) })).elements.dinner;
+  const saved = view?.kind === "view" ? view.props?.walkGame : undefined;
+  expect(saved?.hearing).toEqual({ faintFromMm: 60_960 });
+  expect(saved?.bindings.places?.hall?.hearing).toEqual({ fullWithinMm: 1000, faintFromMm: 6000 });
+  await expect(heard({ fullWithin: units.m(40) }, undefined)).rejects.toThrow(/hearing: faintFromMm must be greater than fullWithinMm: raise/);
+  await expect(heard(undefined, { quietest: 0 } as GameSpec["hearing"])).rejects.toThrow(/hall hearing.*quietest/);
+});
+
 it("saves a game for a crowd: several people in a role, a score and a counter each, and a key one carries for all", async () => {
   const base = kitchen();
   const crowd: GameSpec = {

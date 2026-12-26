@@ -128,17 +128,18 @@ export class AskBook {
     }
   }
 
-  /** Tell everyone in the meeting what is open. Also for when somebody joins or leaves. */
+  /** Tell everyone signed in to the meeting what is open. Also for when somebody joins or leaves. A request can name what a guest may not see, so they hear nothing of it. */
   show(): void {
     this.forgetOld();
-    const people = [...this.port.people()];
+    const people = [...this.port.people()].filter((p) => !p.guest);
     const asks = people.flatMap((p) => {
-      const ask = p.guest ? undefined : this.open.get(p.actorId);
+      const ask = this.open.get(p.actorId);
       return ask ? [{ ask, from: p.id }] : [];
     });
     if (asks.length === 0 && !this.shown) return;
     this.shown = asks.length > 0;
-    for (const { id, guest } of people) this.port.send(id, { kind: "asks", asks: asks.map(({ ask, from }) => seen(ask, from, guest === true)) });
+    const event = { kind: "asks", asks: asks.map(({ ask, from }) => seen(ask, from)) } as const;
+    for (const { id } of people) this.port.send(id, event);
   }
 
   /** What an assistant hasn't brought a change for yet, handed out once more. */
@@ -177,6 +178,6 @@ export class AskBook {
   }
 }
 
-function seen({ id, state, text, change }: Open, from: string, guest: boolean): MeetingAsk {
-  return { id, from, state, ...(guest ? {} : { text, ...(change ? { change } : {}) }) };
+function seen({ id, state, text, change }: Open, from: string): MeetingAsk {
+  return { id, from, state, text, ...(change ? { change } : {}) };
 }

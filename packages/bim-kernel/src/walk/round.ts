@@ -2,8 +2,8 @@ import { z } from "zod";
 import { sha384Digest } from "../authorship/sha384";
 import { isRegistryIdShape } from "../ids";
 import type { WalkGame } from "./game";
-import { WALK_RULES_MAX_WAITING } from "./rules";
-import { WALK_GAME_MAX_SECONDS, WALK_SCORE, walkSeatName } from "./words";
+import { WALK_RULES_MAX_WAITING, walkRuleAsksWhat } from "./rules";
+import { isKnownWord, WALK_GAME_MAX_SECONDS, WALK_SCORE, WALK_STATE_NAME_MAX_CHARS, WALK_USE_MAX_CHARS, walkSeatName, type WalkWhen } from "./words";
 
 /**
  * Where a play of a walk game stands, as plain data in small entries, so
@@ -34,13 +34,16 @@ export const WALK_STATE_MAX_ENTRIES = 2048;
 const seconds = z.number().min(0).max(WALK_GAME_MAX_SECONDS);
 const whole = z.number().int().min(-1e9).max(1e9);
 const flag = z.union([z.literal(0), z.literal(1)]);
-const who = z.string().min(1).max(48);
+const WHO_MAX_CHARS = 48;
+const who = z.string().min(1).max(WHO_MAX_CHARS);
+/** The longest an entry's name can be: its kind, a name of the game's, and someone's seat or something people use. */
+export const WALK_STATE_MAX_KEY_CHARS = 16 + WHO_MAX_CHARS + WALK_USE_MAX_CHARS;
 
-const word = z.string().max(80).optional();
+const word = z.string().max(WALK_STATE_NAME_MAX_CHARS).optional();
 const amount = z.number().optional();
 /** What set a rule off (`WalkHappening`), with where as three numbers. */
 const happening = z.object({
-  kind: z.string().min(1).max(40), role: word, part: word, interaction: word, state: word, place: word, counter: word, objective: word,
+  kind: z.string().min(1).max(40), role: word, part: word, interaction: z.string().max(WALK_USE_MAX_CHARS).optional(), state: word, place: word, counter: word, objective: word,
   value: amount, before: amount, seconds: amount, every: z.boolean().optional(), x: amount, y: amount, z: amount,
 });
 
@@ -69,7 +72,7 @@ export const WALK_STATE_ENTRIES = {
   rule: z.tuple([z.number().int().min(0).max(1e9), flag]),
   waits: z.tuple([who, z.number().min(0).max(2 * WALK_GAME_MAX_SECONDS), happening]),
   penalty: z.number().int().min(0).max(1e9),
-  part: z.union([z.string().max(80), z.number().min(-1e9).max(1e9)]),
+  part: z.union([z.string().max(WALK_STATE_NAME_MAX_CHARS), z.number().min(-1e9).max(1e9)]),
 } as const;
 type Entries = typeof WALK_STATE_ENTRIES;
 export type WalkStateKind = keyof Entries;
@@ -85,12 +88,17 @@ export function readWalkEntry<K extends WalkStateKind>(kind: K, value: unknown):
   return read.success ? (read.data as WalkStateOf<K>) : null;
 }
 
-export function walkStateKindOf(key: string): WalkStateKind | null {
-  const kind = key.split(":", 1)[0] ?? "";
-  return Object.hasOwn(WALK_STATE_ENTRIES, kind) ? (kind as WalkStateKind) : null;
+/**
+ * What `walkStateKey` made a name from; null for a kind this reader doesn't
+ * know. Only the last part can have a colon in it, as an add-on's id for
+ * something people use does.
+ */
+export function readWalkStateKey(key: string): { readonly kind: WalkStateKind; readonly name: string; readonly more: string } | null {
+  const [, kind = "", name = "", more = ""] = /^([^:]*)(?::([^:]*)(?::(.*))?)?$/su.exec(key) ?? [];
+  return Object.hasOwn(WALK_STATE_ENTRIES, kind) ? { kind: kind as WalkStateKind, name, more } : null;
 }
 
-const stateSchema = z.record(z.string().min(1).max(140), z.unknown());
+const stateSchema = z.record(z.string().min(1).max(WALK_STATE_MAX_KEY_CHARS), z.unknown());
 
 /** A state someone else sent, checked. Null when any entry this reader knows isn't what it should be; one it doesn't know is left out. */
 export function readWalkState(raw: unknown): WalkGameState | null {
@@ -98,7 +106,7 @@ export function readWalkState(raw: unknown): WalkGameState | null {
   if (!read.success || Object.keys(read.data).length > WALK_STATE_MAX_ENTRIES) return null;
   const out: Record<string, WalkStateValue> = {};
   for (const [key, value] of Object.entries(read.data)) {
-    const kind = walkStateKindOf(key);
+    const kind = readWalkStateKey(key)?.kind;
     if (!kind) continue;
     const entry = readWalkEntry(kind, value);
     if (entry === null) return null;
@@ -148,10 +156,36 @@ export interface WalkStateSize {
   readonly most: string;
 }
 
+const LONGEST_USE = "w".repeat(WALK_USE_MAX_CHARS);
+
+/** An add-on's own word, objective or thing to do: its kind starts with the add-on's name and a dot. */
+const isAdded = ({ kind }: { readonly kind: string }) => kind.includes(".");
+/** Using a part, as an objective or as something a role does. The kernel's own, so it was checked field by field. */
+const isUse = (is: { readonly kind: string }): is is { readonly kind: "use"; readonly part: string; readonly interaction: string } => is.kind === "use";
+
+/** What of each part a game moves by itself. An add-on's word may move anything, so with one of those each part counts once more, at its longest. */
+function movedUses(game: WalkGame): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, Set<string>>();
+  const moved = (part: string, use: string) => { out.set(part, (out.get(part) ?? new Set()).add(use)); };
+  for (const act of [...(game.rules ?? []).flatMap((r) => r.do), ...game.roles.flatMap((r) => r.does ?? []), ...(game.objectives ?? [])]) {
+    if (isUse(act)) moved(act.part, act.interaction);
+    else if (isAdded(act)) for (const part of Object.keys(game.bindings.parts ?? {})) moved(part, LONGEST_USE);
+    else if (act.kind === "set" && "interaction" in act && typeof act.interaction === "string" && typeof act.part === "string") moved(act.part, act.interaction);
+  }
+  return out;
+}
+
+/** What people use that a rule can be waiting because of. One that names none waits on any. */
+const usesHeard = (when: readonly WalkWhen[]): string[] => when.map((w) => {
+  if (!isKnownWord("when", w)) return LONGEST_USE;
+  if (w.kind === "used") return w.interaction ?? LONGEST_USE;
+  return "interaction" in w ? w.interaction : "";
+});
+
 /**
  * How big a play's state can get: every entry there could be, at its longest.
  * Each person is counted in four watched places at once, and each part with
- * one way of being used that the game moves.
+ * everything the game moves of it.
  */
 export function walkStateSize(game: WalkGame): WalkStateSize {
   const at = WALK_GAME_MAX_SECONDS - 0.01;
@@ -162,7 +196,7 @@ export function walkStateSize(game: WalkGame): WalkStateSize {
   const places = Object.keys(game.bindings.places ?? {}).sort((a, b) => b.length - a.length);
   const counters = (each: boolean) => [...((game.scoreEach ?? false) === each ? [WALK_SCORE] : []), ...(game.counters ?? []).filter((c) => (c.each ?? false) === each).map((c) => c.id)];
   const longest = (names: readonly string[]) => names.reduce((long, name) => (name.length > long.length ? name : long), "");
-  const word = "w".repeat(40);
+  const state = "w".repeat(WALK_STATE_NAME_MAX_CHARS);
 
   const sizes: { readonly what: string; readonly entries: number; readonly bytes: number }[] = [];
   const letters = (names: readonly string[]) => names.reduce((sum, name) => sum + name.length, 0);
@@ -184,13 +218,15 @@ export function walkStateSize(game: WalkGame): WalkStateSize {
   count("people and NPCs", "stats", game.roles.map((r) => r.id), [1e8, at, at, at]);
   const rules = game.rules ?? [];
   count("rules", "rule", rules.map((r) => r.id), [1_000_000, 0]);
-  const slow = rules.filter((r) => r.afterSeconds !== undefined).map((r) => r.id);
+  const slow = rules.filter((r) => r.afterSeconds !== undefined);
   if (slow.length > 0) {
-    const event = { kind: "used", role: longest(seats), part: longest(parts), interaction: word, state: word };
-    count("rules that wait (`afterSeconds`)", "waits", Array.from({ length: WALK_RULES_MAX_WAITING }, () => "1000000"), [longest(slow), at, event]);
+    const role = longest(seats);
+    const asks = slow.filter(walkRuleAsksWhat);
+    const event = asks.length > 0 ? { kind: "used", role, part: longest(parts), interaction: longest(asks.flatMap((r) => usesHeard(r.when))), state } : { kind: "counter", role };
+    count("rules that wait (`afterSeconds`)", "waits", Array.from({ length: WALK_RULES_MAX_WAITING }, () => "1000000"), [longest(slow.map((r) => r.id)), at, event]);
   }
   count("penalties", "penalty", (game.penalties ?? []).map((p) => p.id), 1_000_000);
-  count("parts", "part", parts, word, [word]);
+  for (const [part, uses] of movedUses(game)) count("parts the game moves", "part", [part], state, [...uses]);
 
   const by = new Map<string, number>();
   for (const { what, bytes } of sizes) by.set(what, (by.get(what) ?? 0) + bytes);
