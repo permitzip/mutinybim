@@ -575,6 +575,8 @@ export interface StormHydraulicsResult {
   readonly network: StormNetworkResult;
   readonly returnPeriodYr: number;
   readonly useIdf: boolean;
+  /** Rainfall table the intensities came from. Null when one constant intensity was used. */
+  readonly idfCurves: readonly Table2DColumn[] | null;
   readonly units: UnitSystem;
   readonly minFreeboardFt: number;
   readonly minVelocityFps: number;
@@ -1017,6 +1019,7 @@ export function solveStormHydraulics(elements: Elements, options: StormHydraulic
     network: net,
     returnPeriodYr,
     useIdf,
+    idfCurves: useIdf ? idfCurves : null,
     units,
     minFreeboardFt,
     minVelocityFps,

@@ -5859,6 +5859,13 @@ export default defineScript({
     topics: ["civil", "inlet", "hec-22", "gutter spread", "bypass", "grate", "curb opening", "sag"],
   },
   {
+    name: "civil.designStorm",
+    summary: "Builds a design storm hyetograph by alternating blocks from rainfall depths by duration, so every shorter duration inside it holds its published depth (`civil.design_storm`). Give `returnPeriodYr` for the pack's synthetic table, or the site's NOAA Atlas 14 `depths`. Returns the total depth, peak intensity and every block. A peak intensity held or tapered over the whole storm rains several times too much.",
+    signature: "designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult",
+    example: layout(`    const storm = civil.designStorm(ctx, { durationMin: 120, depths: [{ durationMin: 5, depth: units.in(0.4) }, { durationMin: 15, depth: units.in(0.8) }, { durationMin: 60, depth: units.in(1.4) }, { durationMin: 120, depth: units.mm(45) }] });\n    ctx.report("Design storm", storm);`, "{ levels: true }"),
+    topics: ["civil", "design storm", "hyetograph", "rainfall depth", "alternating block", "balanced storm", "noaa atlas 14", "idf", "swmm", "hydrology"],
+  },
+  {
     name: "civil.detentionRouting",
     summary: "Computes USDA NRCS TR-55 Curve Number runoff, unit hydrograph, and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`).",
     signature: "detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult",
@@ -7514,7 +7521,7 @@ const authoredRecipes = defineRecipes([
       "Import existing terrain with `civil.importLandXml`, author proposed pads/curbs/swales/ADA routes with `civil.featureLine`, and triangulate breaklines into a proposed TIN with `civil.buildGradingSurface`.",
       "Compute prismoidal earthwork with topsoil strip and shrink/swell via `civil.earthwork`, inspect grading/ADA compliance via `civil.gradingDiagnostics`, and verify cover depth & utility crossings via `civil.siteDiagnostics`.",
       "Tie project zero to the vertical datum (`building.setSiteCrs` `projectBaseElevation`) and turn a civil plan into the grading plan with `civil.setSitePlanGraphics` (`mode: \"grading\", elevations: \"datum\"`). Supply `finishedFloorSlabId` for a verified finished floor.",
-      "Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, and `civil.detentionRouting`, then place differential H:V storm profiles (`documents.profileView`) and live inlet curves (`civil.placeInletChart`).",
+      "Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, and `civil.detentionRouting`, then place differential H:V storm profiles (`documents.profileView`) and live inlet curves (`civil.placeInletChart`).",
     ],
     uses: [
       "building.setSiteCrs",
@@ -7530,6 +7537,7 @@ const authoredRecipes = defineRecipes([
       "civil.stormHydraulics",
       "civil.hec22Hgl",
       "civil.inletCapacity",
+      "civil.designStorm",
       "civil.detentionRouting",
       "civil.placeInletChart",
       "documents.profileView",
