@@ -551,6 +551,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s611-gravity-transfer", 4],
       ["group-s612-lateral", 4],
       ["group-s613-residential-design", 5],
+      ["group-s615-house", 5],
       ["group-s631-steel-framing", 4],
     ] as const) {
       // The Level 1 plan is checked against Level 1 walls: a two-story study's upper walls aren't compared with it.
@@ -562,8 +563,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         offCampus.push(wall.id);
       }
     }
-    // G-443's walk game is played in a shell north of the plan, and G-447's powered room stands further north.
-    for (const [groupId, count] of [["group-g443-walk-game", 1], ["group-g447-powered-room", 4]] as const) {
+    // G-443's walk game and G-448's chase are each played in a shell north of the plan, and G-447's powered room stands further north.
+    for (const [groupId, count] of [["group-g443-walk-game", 1], ["group-g447-powered-room", 4], ["group-g448-chase-game", 2]] as const) {
       const northWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
       expect(northWalls).toHaveLength(count);
       for (const wall of northWalls) {
@@ -590,6 +591,13 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       if (leaf?.kind !== "wall") throw new Error(`Missing G-914 imported leaf ${id}`);
       expect(Math.max(leaf.start.x, leaf.end.x) + leaf.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
       offCampus.push(leaf.id);
+    }
+    // G-451's door stands in its own two walls, drawn twice, far north of the building.
+    for (const id of ["hinge", "strike", "hinge-stopped", "strike-stopped"].map((name) => `showcase-moves-wall-${name}`)) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall") throw new Error(`Missing G-451 wall ${id}`);
+      expect(Math.min(wall.start.y, wall.end.y) - wall.thickness / 2).toBeGreaterThan(extents.max.y + searchRadiusMm);
+      offCampus.push(wall.id);
     }
     const wallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
