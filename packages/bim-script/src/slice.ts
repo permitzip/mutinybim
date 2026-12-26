@@ -358,7 +358,8 @@ export const modelSliceSchema = z.object({
   elements: z.record(z.string(), z.custom<BimElement>((v) => typeof v === "object" && v !== null && typeof (v as { kind?: unknown }).kind === "string")),
   connections: z.array(z.custom<Connection>((v) => typeof v === "object" && v !== null)),
   settings: z.custom<ModelSettings>((v) => typeof v === "object" && v !== null),
-  features: z.array(z.string().max(120)).max(500),
+  /** At least `MAX_PROTOCOL_FEATURES` (bim-sync): the slice carries what the model server advertises. */
+  features: z.array(z.string().max(120)).max(1000),
   sheetReads: z.union([z.literal("all"), z.array(z.string())]).optional(),
   addOns: z.array(scriptAddOnSchema).max(100).optional(),
   partLibrary: z
