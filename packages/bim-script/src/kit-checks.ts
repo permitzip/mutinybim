@@ -1312,6 +1312,11 @@ export interface RiskReportSpec extends RiskReportOptions {
   readonly clashes?: Omit<ClashCheckSpec, "ruleset" | "maxFindings">;
 }
 
+const RISK_CLASH_OPTIONS = knownOptionKeys<NonNullable<RiskReportSpec["clashes"]>>({
+  types: true, minSeverity: true, scope: true, level: true, ids: true, involving: true,
+  idPrefix: true, includeLinked: true, tolerance: true, softClearance: true, structureClearance: true,
+  skipRules: true, onlyRules: true, ruleParams: true,
+});
 const RISK_OPTIONS = knownOptionKeys<RiskReportSpec>({ sources: true, clashes: true, bucket: true, levels: true, rooms: true, units: true, maxBuckets: true });
 
 const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
@@ -1640,6 +1645,16 @@ export const checks = {
    */
   riskReport(ctx: ScriptContext, spec: RiskReportSpec = {}): RiskReport {
     assertKnownOptions(spec, RISK_OPTIONS, "checks.riskReport");
+    if (spec.clashes !== undefined) {
+      if (!spec.clashes || typeof spec.clashes !== "object" || Array.isArray(spec.clashes)) throw new ScriptBuildError("checks.riskReport: clashes must be an options object.");
+      assertKnownOptions(spec.clashes, RISK_CLASH_OPTIONS, "checks.riskReport clashes");
+    }
+    for (const name of ["levels", "rooms"] as const) {
+      const filter: unknown = spec[name];
+      if (filter !== undefined && (!Array.isArray(filter) || filter.some((id: unknown) => typeof id !== "string" || !id.trim()))) {
+        throw new ScriptBuildError(`checks.riskReport: ${name} must be a list of non-empty strings.`);
+      }
+    }
     const requested: unknown = spec.sources === undefined ? ["clashes", "questions:open"] : spec.sources;
     if (!Array.isArray(requested) || requested.length === 0) throw new ScriptBuildError(`checks.riskReport: sources is a list of ${RISK_SOURCES.map((s) => `"${s}"`).join(", ")}.`);
     const sources = new Set<RiskSource>();

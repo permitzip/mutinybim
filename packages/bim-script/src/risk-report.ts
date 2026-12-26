@@ -2,6 +2,7 @@ import { isNotChecked, type Finding } from "@permitzip/bim-lint";
 import {
   elementsOfKind,
   levelOf,
+  planUnionAreaMm2,
   pointInOutline,
   questionsWithStatus,
   roomOf,
@@ -110,7 +111,7 @@ const MM_PER_FT = 304.8;
 
 interface Located {
   readonly level: Level | null;
-  readonly room?: { readonly id: string; readonly name: string; readonly number: string; readonly outline: readonly Vec2[] };
+  readonly room?: RoomLike;
   readonly by?: RiskLocatedBy;
 }
 
@@ -124,33 +125,35 @@ interface Item {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function outlineAreaMm2(outline: readonly Vec2[]): number {
-  let sum = 0;
-  outline.forEach((a, i) => {
-    const b = outline[(i + 1) % outline.length] ?? a;
-    sum += a.x * b.y - b.x * a.y;
-  });
-  return Math.abs(sum) / 2;
+interface RoomLike {
+  readonly id: string;
+  readonly name: string;
+  readonly number: string;
+  readonly footprints: readonly { readonly outline: readonly Vec2[] }[];
 }
 
-type RoomLike = { readonly id: string; readonly name: string; readonly number: string; readonly outline: readonly Vec2[]; readonly levelId: string | null };
-
-/** Rooms and outlined spaces by level id, built once per report. */
-function roomsByLevel(elements: ModelState["elements"]): ReadonlyMap<string, readonly RoomLike[]> {
+/** Keep explicit spatial anchors even when a space has not yet been drawn.
+ * A space made from rooms uses their geometry only for its own bucket. */
+function roomsByLevel(elements: ModelState["elements"]) {
   const map = new Map<string, RoomLike[]>();
-  const add = (el: BimElement, row: Omit<RoomLike, "levelId">) => {
-    const levelId = levelOf(elements, el)?.id ?? null;
-    if (!levelId || row.outline.length < 3) return;
-    const list = map.get(levelId) ?? [];
-    list.push({ ...row, levelId });
-    map.set(levelId, list);
+  const byId = new Map<string, RoomLike>();
+  const add = (el: BimElement, row: RoomLike) => {
+    const level = levelOf(elements, el);
+    if (!level) return;
+    byId.set(row.id, row);
+    if (el.kind === "space" && el.bounds.kind === "rooms") return;
+    const list = map.get(level.id) ?? [];
+    list.push(row);
+    map.set(level.id, list);
   };
-  for (const r of elementsOfKind(elements, "room")) add(r, { id: r.id, name: r.name, number: r.number, outline: r.outline });
+  for (const r of elementsOfKind(elements, "room")) add(r, { id: r.id, name: r.name, number: r.number, footprints: [{ outline: r.outline }] });
   for (const s of elementsOfKind(elements, "space")) {
-    const outline = s.bounds.kind === "outline" || s.bounds.kind === "bounded" ? s.bounds.outline : null;
-    if (outline) add(s, { id: s.id, name: s.name ?? "", number: s.number ?? "", outline });
+    const bounds = s.bounds;
+    const footprints = bounds.kind === "outline" || bounds.kind === "bounded" ? [{ outline: bounds.outline }]
+      : bounds.kind === "rooms" ? bounds.roomIds.flatMap(id => byId.get(id)?.footprints ?? []) : [];
+    add(s, { id: s.id, name: s.name ?? "", number: s.number ?? "", footprints });
   }
-  return map;
+  return { rooms: map, byId };
 }
 
 /** Levels whose id or name is this, case aside. */
@@ -177,9 +180,9 @@ export function evaluateRiskReport(
   const units: UnitSystem = options.units ?? unitSystemOf(model);
   const mm2PerUnit = units === "metric" ? MM2_PER_M2 : MM2_PER_SF;
   const densityBase = units === "metric" ? 100 : 1000;
-  const rooms = roomsByLevel(elements);
+  const { rooms, byId } = roomsByLevel(elements);
 
-  const roomAtPoint = (level: Level, p: Vec2) => rooms.get(level.id)?.find((r) => pointInOutline(p, r.outline));
+  const roomAtPoint = (level: Level, p: Vec2) => rooms.get(level.id)?.find((r) => r.footprints.some(f => pointInOutline(p, f.outline)));
   const at = (level: Level | null, p: Vec2 | null, by: RiskLocatedBy): Located => {
     if (!level) return { level: null };
     const room = p ? roomAtPoint(level, p) : undefined;
@@ -190,10 +193,10 @@ export function evaluateRiskReport(
     for (const id of ids) {
       const el = elements[id];
       if (!el) continue;
-      const room = roomOf(elements, el);
-      const level = levelOf(elements, el);
+      const room = el.kind === "room" || el.kind === "space" ? el : roomOf(elements, el);
+      const level = el.kind === "level" ? el : levelOf(elements, el);
       if (room && level) {
-        const indexed = rooms.get(level.id)?.find((r) => r.id === room.id);
+        const indexed = byId.get(room.id);
         if (indexed) return { level, room: indexed, by: "element" };
       }
       if (!onLevel && level) onLevel = level;
@@ -210,7 +213,8 @@ export function evaluateRiskReport(
       if (seen.has(f.id)) { repeated++; continue; }
       seen.add(f.id);
       const named = f.at.level ? levelNamed(elements, f.at.level) : null;
-      const hasPoint = f.at.x_ft !== 0 || f.at.y_ft !== 0;
+      const hasPoint = Number.isFinite(f.at.x_ft) && Number.isFinite(f.at.y_ft)
+        && (f.at.hasPoint ?? (f.at.x_ft !== 0 || f.at.y_ft !== 0));
       const where = (named && hasPoint ? at(named, { x: f.at.x_ft * MM_PER_FT, y: f.at.y_ft * MM_PER_FT }, "point") : null)
         ?? byElements(f.elementIds)
         ?? (named ? { level: named, by: "level" as const } : { level: null });
@@ -240,7 +244,7 @@ export function evaluateRiskReport(
   const locatedBy: Record<RiskLocatedBy, number> = { point: 0, element: 0, level: 0 };
   let outside = 0;
 
-  interface Acc { key: string; level: Level; room?: RoomLike | Located["room"]; counts: Record<string, number>; categories: Record<string, number>; total: number; elements: Set<string>; findingIds: string[] }
+  interface Acc { key: string; level: Level; room?: RoomLike; counts: Record<string, number>; categories: Record<string, number>; total: number; elements: Set<string>; findingIds: string[] }
   const accs = new Map<string, Acc>();
   for (const item of items) {
     const { level, room, by } = item.where;
@@ -270,11 +274,11 @@ export function evaluateRiskReport(
   }
 
   const areaOf = (acc: Acc): number | null => {
-    if (acc.room) return round2(outlineAreaMm2(acc.room.outline) / mm2PerUnit);
-    // A level bucket in a room report is "on the level, in no room": no floor area to divide by.
-    if (bucketKind === "room") return null;
-    const onLevel = rooms.get(acc.level.id) ?? [];
-    return onLevel.length ? round2(onLevel.reduce((sum, r) => sum + outlineAreaMm2(r.outline), 0) / mm2PerUnit) : null;
+    const footprints = acc.room?.footprints ?? (bucketKind === "level"
+      ? rooms.get(acc.level.id)?.flatMap(r => r.footprints) : undefined);
+    if (!footprints?.length) return null;
+    const mm2 = planUnionAreaMm2(footprints);
+    return typeof mm2 === "number" && mm2 > 0 ? mm2 / mm2PerUnit : null;
   };
   const all: RiskBucket[] = [...accs.values()].map((acc) => {
     const area = areaOf(acc);
@@ -285,7 +289,7 @@ export function evaluateRiskReport(
     return {
       key: acc.key, levelId: acc.level.id, levelName: acc.level.name,
       ...(acc.room ? { roomId: acc.room.id, roomName: acc.room.name, roomNumber: acc.room.number } : {}),
-      area, counts: acc.counts, categories: acc.categories, total: acc.total, density,
+      area: area === null ? null : round2(area), counts: acc.counts, categories: acc.categories, total: acc.total, density,
       elementIds: ids.slice(0, MAX_IDS), elementCount: ids.length, findingIds: acc.findingIds,
     };
   });

@@ -105,6 +105,9 @@ it("refuses a source, bucket or option it does not know, in words", async () => 
   await expect(report(model, { sources: null as never })).rejects.toThrow(/sources is a list/);
   await expect(report(model, { maxBuckets: 1.5 })).rejects.toThrow(/whole number/);
   await expect(report(model, { bucket: "grid" as never })).rejects.toThrow(/bucket is "room" or "level"/);
+  await expect(report(model, { rooms: "east" as never })).rejects.toThrow(/rooms must be a list/);
+  await expect(report(model, { levels: [null as never] })).rejects.toThrow(/levels must be a list/);
+  await expect(report(model, { clashes: { maxFindings: 1 } as never })).rejects.toThrow(/maxFindings/);
   await expect(report(model, { zone: "A" } as never)).rejects.toThrow(/zone/);
 });
 
@@ -121,4 +124,42 @@ it("puts a finding with no point, element or level in the unlocated bucket, and 
   expect(r.buckets).toMatchObject([{ key: "level:L2", total: 1 }]);
   expect(r.locatedBy).toEqual({ point: 0, element: 0, level: 1 });
   expect(r.repeated).toBe(1);
+});
+
+it("uses a clash at the origin, keeps spatial anchors and counts the plan union once", async () => {
+  const empty: ModelState = { ...model, elements: {}, connections: [] };
+  const script = defineScript({
+    kind: "route", reads: READS, parameters: {},
+    run(ctx) {
+      const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+      const square = (x: number) => [at(x, -10), at(x + 20, -10), at(x + 20, 10), at(x, 10)];
+      const level = building.level(ctx, { id: "L", name: "Lobby", elevation: units.ft(0) });
+      building.room(ctx, { id: "west", number: "1", name: "West", level, outline: square(-10) });
+      building.room(ctx, { id: "east", number: "2", name: "East", level, outline: square(10) });
+      building.space(ctx, { id: "zone1", number: "3", name: "Zone 1", level, outline: square(-10) });
+      building.space(ctx, { id: "zone2", number: "4", name: "Zone 2", level, outline: square(20) });
+      for (const id of ["L", "east", "zone1"]) documents.addQuestion(ctx, {
+        id: "q-" + id, text: "Check " + id, askOf: "Architect", elementIds: [id],
+      });
+      const duct = { level, domain: "duct" as const, size: routes.rect(units.in(20), units.in(12)), height: units.ft(9) };
+      routes.along(ctx, { ...duct, system: { id: "s", kind: "supply_air" }, points: [at(-4, 0), at(40, 0)] });
+      routes.along(ctx, { ...duct, system: { id: "r", kind: "return_air" }, points: [at(0, -4), at(0, 40)] });
+    },
+  });
+  let built: ModelState | undefined;
+  const checked = checkScriptOutput(empty, await execute(empty, script), { features: SERVER_FEATURES, pictures: false, onAfterEdits(m) { built = m; } });
+  if (!checked.ok || !built) throw new Error("The spatial risk fixture did not build.");
+  const result = await report(built, { clashes: HARD, levels: ["Lobby"] });
+  expect(result.outside).toBe(0);
+  expect(result.locatedBy).toEqual({ point: 1, element: 3, level: 0 });
+  expect(result.buckets).toEqual(expect.arrayContaining([
+    expect.objectContaining({ key: "room:west", total: 1, counts: { clashes: 1, "questions:open": 0 } }),
+    expect.objectContaining({ key: "room:east", area: 400, findingIds: ["q-east"] }),
+    expect.objectContaining({ key: "room:zone1", area: 400, findingIds: ["q-zone1"] }),
+    expect.objectContaining({ key: "level:L", area: null, findingIds: ["q-L"] }),
+  ]));
+  const level = await report(built, { clashes: HARD, bucket: "level" });
+  expect(level.buckets).toMatchObject([{ key: "level:L", area: 1000, total: 4, density: { total: 4 } }]);
+  const absent = finding("missing", { at: { level: "Lobby", x_ft: 0, y_ft: 0, z_ft: 0 }, elementIds: ["east"] });
+  expect(evaluateRiskReport(built, [{ source: "ruleset:documents", findings: [absent] }], null).buckets[0]?.roomId).toBe("east");
 });
