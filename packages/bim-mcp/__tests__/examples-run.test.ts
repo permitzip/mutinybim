@@ -3123,7 +3123,9 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const { cadUnit, vectors } = parseCadFile(zip.get("SA1-S1.dxf") ?? new Uint8Array(), { format: "dxf" });
     expect({ cadUnit, width: vectors.bounds.maxX - vectors.bounds.minX, length: vectors.bounds.maxY - vectors.bounds.minY }).toEqual({ cadUnit: "in", width: expect.closeTo(73.25, 4), length: expect.closeTo(58.75, 4) });
     expect(vectors.texts?.[0]?.text).toBe("SA1-S1");
-    expect(new TextDecoder().decode(zip.get("cut-list.csv"))).toMatch(/SA1-S1,3,Straight joint,"24""x12""",56\.0000,24 ga G90,73\.2500,58\.7500/);
+    // Every cell is quoted, including the numeric columns. Inch marks are escaped as two quotes.
+    const cutList = new TextDecoder().decode(zip.get("cut-list.csv")).split("\r\n");
+    expect(cutList).toContain('"SA1-S1","3","Straight joint","24""x12""","56.0000","24 ga G90","73.2500","58.7500","29.785","89.354","33.567","100.702","SA1-S1.dxf"');
   }, 120_000);
 
   it("lined-return-elbow-sound: each elbow's attenuation, the unit noise in the office and the speech between offices, read from the ducts drawn", async () => {
