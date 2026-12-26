@@ -47,16 +47,6 @@
       "count": 2
     }
   },
-  "apps/mutinybim-web/src/ifc-elevations.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 15
-    }
-  },
-  "apps/mutinybim-web/src/ifc-faces.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
   "apps/mutinybim-web/src/ifc-plan-backgrounds.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -67,24 +57,6 @@
   },
   "apps/mutinybim-web/src/ifc-plan-package.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "apps/mutinybim-web/src/ifc-stated.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 12
-    }
-  },
-  "apps/mutinybim-web/src/ifc-surface-worker.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "apps/mutinybim-web/src/ifc-surfaces.ts": {
-    "no-restricted-syntax": {
       "count": 1
     }
   },
@@ -284,7 +256,7 @@
       "count": 4
     },
     "no-restricted-syntax": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/bim-editor/src/editor/architecture/MaterialFinishPanel.tsx": {
@@ -345,11 +317,6 @@
   "packages/bim-editor/src/editor/electrical/WireContextMenu.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    }
-  },
-  "packages/bim-editor/src/editor/electrical/photometrics-heatmap.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
     }
   },
   "packages/bim-editor/src/editor/equipment-list/requirements-schedule.ts": {
@@ -1226,7 +1193,7 @@
   },
   "packages/bim-kernel/src/drawing/inline-picture.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 17
+      "count": 2
     }
   },
   "packages/bim-kernel/src/drawing/issue-variants.ts": {
@@ -1286,7 +1253,7 @@
   },
   "packages/bim-kernel/src/drawing/projection.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
+      "count": 5
     }
   },
   "packages/bim-kernel/src/drawing/runs.ts": {
@@ -1304,7 +1271,7 @@
   },
   "packages/bim-kernel/src/drawing/sheet-proof.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 12
+      "count": 10
     }
   },
   "packages/bim-kernel/src/drawing/solids.ts": {
@@ -1595,11 +1562,6 @@
   "packages/bim-kernel/src/part-model/engine.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
-    }
-  },
-  "packages/bim-kernel/src/part-model/mat4.ts": {
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "packages/bim-kernel/src/part-model/mesh-file.ts": {
@@ -2084,6 +2046,34 @@
       "count": 7
     }
   },
+  "packages/bim-mcp/src/linked-ifc/elevations.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 15
+    }
+  },
+  "packages/bim-mcp/src/linked-ifc/faces.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    }
+  },
+  "packages/bim-mcp/src/linked-ifc/stated.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 12
+    }
+  },
+  "packages/bim-mcp/src/linked-ifc/surface-worker.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "packages/bim-mcp/src/linked-ifc/surfaces.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
   "packages/bim-mcp/src/local/host.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -2091,7 +2081,7 @@
   },
   "packages/bim-mcp/src/local/models.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/bim-mcp/src/machine/scripts.ts": {
@@ -2303,7 +2293,7 @@
   },
   "packages/bim-pack-civil/src/site-constraints.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/bim-pack-civil/src/site-plan-overlay.ts": {
@@ -2574,11 +2564,6 @@
       "count": 1
     }
   },
-  "packages/bim-pack-mechanical/src/calc/ventilation/multi-zone.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/bim-pack-mechanical/src/connections/adapter.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -2829,7 +2814,7 @@
   },
   "packages/bim-pack-thermal/src/epjson/annual-and-scenarios.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 12
+      "count": 8
     },
     "no-restricted-syntax": {
       "count": 1
@@ -2860,7 +2845,7 @@
   },
   "packages/bim-pack-thermal/src/epjson/hvac-topology.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 29
+      "count": 24
     },
     "no-restricted-syntax": {
       "count": 1
@@ -3199,11 +3184,6 @@
       "count": 1
     }
   },
-  "packages/bim-viewer-3d/src/game-walk.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    }
-  },
   "packages/bim-viewer-3d/src/hdri-environment.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -3229,7 +3209,7 @@
   },
   "packages/bim-viewer-3d/src/procedural-textures.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 19
+      "count": 1
     }
   },
   "packages/bim-viewer-3d/src/realistic-pipeline.ts": {
@@ -3247,7 +3227,7 @@
   },
   "packages/bim-viewer-3d/src/scene-lighting.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 19
+      "count": 17
     }
   },
   "packages/bim-viewer-3d/src/site-context.ts": {
@@ -3267,7 +3247,7 @@
   },
   "packages/bim-viewer-3d/src/viewer.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
+      "count": 4
     }
   },
   "services/bim-authority/src/server.ts": {
