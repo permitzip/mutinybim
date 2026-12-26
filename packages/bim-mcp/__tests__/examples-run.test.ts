@@ -1291,6 +1291,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("spot-elevation reports a duct midpoint and diffuser at +22 ft", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["spot-elevation"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    const expected = { kind: "length", value: expect.closeTo(6.7056) };
+    expect(result.report).toEqual([{ label: "Duct midpoint", value: expected }, { label: "Part insertion", value: expected }]);
+  });
+
   it("condensate-stack names CD-1 on a blank model and only lists it on a second run", async () => {
     const fresh = await run("condensate-stack");
     expect(fresh.report?.[0]?.value).toMatchObject([{ number: "CD-1", tag: '1-1/2"//CD//CD-1' }]);
@@ -2785,7 +2793,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
   }, 120_000);
 
   it("door-clearance-mep: a drain stack in front of an exterior door is an error; a pipe above the head and a sink beside it are clear", async () => {
-    type Out = { findings?: { severity: string; elements: string[]; message: string }[]; ibc?: string[]; landing60in?: string[]; linkedDoors?: number; parameters?: { name: string; value: unknown }[] };
+    type Out = { findings?: { severity: string; elements: string[]; message: string }[]; irc?: string[]; landing60in?: string[]; linkedDoors?: number; parameters?: { name: string; value: unknown }[] };
     const r = await run("door-clearance-mep");
     const out = (r.report?.find((x) => x.label === "Door clearance")?.value ?? {}) as Out;
     expect(r.label).toMatch(/^Door DC-1: [1-9]\d* clearance finding\(s\) on the drain stack and one on the low beam\. Overhead pipe, sink and the door's own hardware clear$/);
@@ -2798,9 +2806,9 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     for (const f of out.findings ?? []) {
       expect(f).toMatchObject({ severity: "error" });
       expect(f.elements).toContain(door?.id);
-      expect(f.message).toMatch(/Door DC-1 \(exterior\).*landing.*IRC R311\.3\/VRC 36 in\./);
+      expect(f.message).toMatch(/Door DC-1 \(exterior\).*landing.*assumed 2021 IBC 1010\.1\.5\/VCC 44 in\.; set code_basis/);
     }
-    expect(out.ibc?.join(" | ")).toMatch(/2021 IBC 1010\.1\.5\/VCC 44 in\./);
+    expect(out.irc?.join(" | ")).toMatch(/clear floor: IRC R311\.3\/VRC 36 in\./);
     expect(out.landing60in?.join(" | ")).toMatch(/60 in\. set/);
     expect(out.linkedDoors).toBe(0);
     expect(out.parameters?.map((p) => p.name)).toEqual(["code_basis", "landing_depth_in", "width_allowance_in"]);
