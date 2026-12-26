@@ -1,7 +1,7 @@
 import { fitWallCandidates, readScanCloud, scanCut, scanWallDeviation, writeLas12, type Command, type ScanCloud, type ScanLink, type WallFit } from "@permitzip/bim-kernel";
 
 /**
- * G-924: scan to walls (#2272, first slice). A made-up point cloud of one room, linked as a reference and read the
+ * G-928: scan to walls (#2272, first slice). A made-up point cloud of one room, linked as a reference and read the
  * way a script's run reads it: cut at 1.2 m, straight wall candidates fitted to the cut, and how far each candidate's
  * faces would sit from the scan. Nothing is placed: the sheet shows what the fit proposes.
  *
@@ -10,9 +10,9 @@ import { fitWallCandidates, readScanCloud, scanCut, scanWallDeviation, writeLas1
  * its middle, so the deviation table has a wall that isn't straight. `packages/bim-script/examples/fixtures/
  * scan-room-synthetic.las` is these points written by `writeLas12`; `showcase-scan.test.ts` fails when they disagree.
  */
-const SHEET = "sheet-g924-scan-to-walls";
-const CANDIDATES = "view-g924-scan-candidates";
-const DEVIATION = "view-g924-scan-deviation";
+const SHEET = "sheet-g928-scan-to-walls";
+const CANDIDATES = "view-g928-scan-candidates";
+const DEVIATION = "view-g928-scan-deviation";
 export const SCAN_SHOWCASE_SHEET = SHEET;
 export const SCAN_SHOWCASE_VIEWS = { candidates: CANDIDATES, deviation: DEVIATION } as const;
 /** The fixture's file name under packages/bim-script/examples/fixtures. */
@@ -168,7 +168,7 @@ function table(viewId: string, name: string, columns: readonly { key: string; la
   };
 }
 
-/** Sheet G-924: the synthetic scan's wall candidates and their deviation, as a script reads them. */
+/** Sheet G-928: the synthetic scan's wall candidates and their deviation, as a script reads them. */
 export function showcaseScanToWallsSheet(): Command[] {
   const cloud = showcaseScanCloud();
   const candidates = showcaseScanCandidates(cloud);
@@ -181,15 +181,15 @@ export function showcaseScanToWallsSheet(): Command[] {
       "Each candidate as if placed from the floor to 2.7 m. A scan point counts for the wall whose face it is nearest, floor and ceiling left out.",
       "RESULT compares the largest distance with the tolerance. The east wall bows 12 mm at its middle in the scan, so the straight wall fitted to it is beyond 10 mm; a stray point near a corner can tip another.",
     ]),
-    { type: "create_sheet", sheetId: SHEET, number: "G-924", name: "SCAN TO WALLS", discipline: "general", group: "General", sortOrder: 924, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "G-928", name: "SCAN TO WALLS", discipline: "general", group: "General", sortOrder: 928, titleBlock: "ansi_b_mutinybim" },
     {
-      type: "create_text_note", itemId: "note-g924-scan-to-walls", ownerId: SHEET, at: { x: 19, y: 21 }, width: 320, textSize: 2.5,
+      type: "create_text_note", itemId: "note-g928-scan-to-walls", ownerId: SHEET, at: { x: 19, y: 21 }, width: 320, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "A LINKED POINT CLOUD, FITTED BEFORE ANY WALL IS PLACED. THE CLOUD IS MADE UP, NOT A REAL SCAN.", bold: true }] },
         { runs: [{ text: "The link names the LAS file by its digest and keeps the unit (metres) and placement the person stated: the file says neither, so neither is guessed. A script reads the same with building.scanSlice, building.fitWalls and building.scanDeviation, and places the walls it accepts through the normal preview and approval." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g924-scan-candidates", sheetId: SHEET, viewId: CANDIDATES, center: { x: 150, y: 75 }, title: "none" },
-    { type: "place_viewport", viewportId: "vp-g924-scan-deviation", sheetId: SHEET, viewId: DEVIATION, center: { x: 150, y: 150 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g928-scan-candidates", sheetId: SHEET, viewId: CANDIDATES, center: { x: 150, y: 75 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g928-scan-deviation", sheetId: SHEET, viewId: DEVIATION, center: { x: 150, y: 150 }, title: "none" },
   ];
 }

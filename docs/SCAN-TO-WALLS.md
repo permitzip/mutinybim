@@ -3,7 +3,7 @@
 A first slice of scan to model (#2272). A point cloud is linked to a model as
 a reference. A script cuts it in plan, fits straight wall candidates, places
 the ones the person accepts and checks them against the scan. The Showcase
-shows it on sheet G-924.
+shows it on sheet G-928.
 
 ## What a link is
 

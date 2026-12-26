@@ -74,6 +74,8 @@ export interface WalkGameHost {
   readonly scene: THREE.Scene;
   readonly drawing: WalkPlayHost;
   readonly parts: WalkPlay;
+  /** Whether links at these elements are still being read. Some things a rule can work, such as breakers, appear only then. */
+  readingLinks?(ids: Iterable<string>): boolean;
   /** Hear what people use and what moves, once each. Returns what stops it. */
   hear(listener: (event: UseEvent) => void): () => void;
   readonly wardrobe?: Wardrobe | undefined;
@@ -91,6 +93,8 @@ export interface WalkGameHost {
   tell?(said: string, runs: boolean): void;
   /** Everyone else in the walk now. */
   others?(): Iterable<OtherWalker>;
+  /** Whether that one came in by a guest link; "" for this walker. */
+  guest?(connection: string): boolean;
 }
 
 export interface WalkGameControls {
@@ -181,6 +185,8 @@ export class WalkGameRun {
         host.resetParts();
       },
       send: (said, runs) => host.tell?.(said, runs),
+      guest: (connection) => host.guest?.(connection) ?? false,
+      ready: () => !host.readingLinks?.(this.names()),
     }, shortId(), shortId);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.looked);
     parts.allows = (id, useId) => !this.locked(id, useId, true);
@@ -289,6 +295,11 @@ export class WalkGameRun {
     this.host.stand({ x, y, z }, yaw);
   }
 
+  /** The elements the game names. */
+  names(): Iterable<string> {
+    return Object.values(this.game.bindings.parts ?? {}).filter((id) => id !== null);
+  }
+
   /** Why the walker can't use a part now, in the game's words. Null when they can. */
   refusal(partId: string, interactionId: string): string | null {
     return this.seat === null ? null : this.play?.refusal(this.seat, partId, interactionId) ?? null;
@@ -302,10 +313,11 @@ export class WalkGameRun {
   }
 
   end(): void {
-    if (!this.play) return;
+    const began = this.play !== null;
+    if (!began && !this.round.opening()) return;
     this.round.stop(performance.now());
     if (this.play) this.show();
-    else this.shut();
+    else if (began) this.shut();
   }
 
   private shut(): void {

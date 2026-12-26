@@ -1,5 +1,5 @@
 /** @jest-environment node */
-// G-924 (#2272): the Showcase's synthetic room scan, its fixture file, and the sheet the fit and deviation print on.
+// G-928 (#2272): the Showcase's synthetic room scan, its fixture file, and the sheet the fit and deviation print on.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -44,10 +44,10 @@ it("finds the bowed east wall beyond 10 mm and the west wall within", () => {
   expect(rows.find((r) => r.no === String(west + 1))?.status).toBe("Within 10 mm");
 });
 
-it("prints G-924 with both tables in the Showcase", () => {
+it("prints G-928 with both tables in the Showcase", () => {
   const model = copyOfShowcase("showcase-scan");
   const sheet = model.elements[SCAN_SHOWCASE_SHEET];
-  expect(sheet).toMatchObject({ kind: "sheet", number: "G-924" });
+  expect(sheet).toMatchObject({ kind: "sheet", number: "G-928" });
   expect(JSON.stringify(sheet)).toContain("SCAN TO WALLS");
   const svg = sceneToSvg(buildSheetSceneFor(model, SCAN_SHOWCASE_SHEET, { projectName: "Showcase" }));
   expect(svg).toContain("Beyond 10 mm");
