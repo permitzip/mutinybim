@@ -1267,6 +1267,7 @@ describe("createShowcaseDemoModel", () => {
       "E-203",
       "E-204",
       "E-205",
+      "G-011",
       "G-023",
       "G-024",
       "G-025",
@@ -1431,6 +1432,9 @@ describe("createShowcaseDemoModel", () => {
       "S-604",
       "S-605",
       "S-606",
+      "S-607",
+      "S-608",
+      "S-609",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -1941,6 +1945,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toEqual(expect.arrayContaining(["SF-6", "40 x 2 in. orifices at 4, 6 and 8 o'clock", "0.48 in. w.c.", "10 assumed, not confirmed", "GRAND TOTAL"]));
         expect(scene.primitives.filter((p) => p.kind === "circle").length).toBeGreaterThanOrEqual(40);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m406-fabric-duct")).toBe(true);
+      } else if (sh.number === "G-011") {
+        // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
+        expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
@@ -2215,6 +2223,8 @@ describe("createShowcaseDemoModel", () => {
         for (const issue of ["CROSS SLOPE EXCEEDED", "HIGH CENTRED", "FRONT OVERHANG STRIKE", "REAR OVERHANG STRIKE"]) {
           expect(plain).toContain(`STA 0+00.00 ft  /  ${issue}`);
         }
+        expect(plain).toContain("STA 0+11.81 ft  /  GRADE EXCEEDED");
+        expect(plain).toContain("880 mm trench");
         expect(plain).not.toContain("NOT EVALUATED");
       }
       if (sh.number === "C-001") {

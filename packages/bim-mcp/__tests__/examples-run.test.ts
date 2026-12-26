@@ -564,7 +564,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(section.findings?.every(f => f.elementIds.includes("cad-arch-sec-ew"))).toBe(true);
   }, 120_000);
 
-  it("civil-swept-terrain replays preset and custom grades plus four clearance cases without an edit", async () => {
+  it("civil-swept-terrain replays preset and custom grades plus five clearance cases without an edit", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["civil-swept-terrain"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
     });
@@ -579,6 +579,11 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "C-107 route B · custom yard truck", value: {
         vehicleId: "yard-18", vehicleSource: "custom", surfaceId: "gs-c107-ramp", maxGradePct: 10,
         status: "CONFLICT", peakGradePct: expect.closeTo(12, 6), firstConflictMm: 7800,
+      } },
+      { label: "C-108 trench · 5 ft request", value: {
+        planOnly: { status: "PASS", firstConflictMm: null },
+        defaultTerrain: { status: "CONFLICT", firstConflictMm: 3600 },
+        coarseTerrain: { status: "CONFLICT", firstConflictMm: 3600 },
       } },
     ]);
   }, 120_000);
@@ -1584,6 +1589,29 @@ describe("examples: every showcase script runs through the core tools", () => {
       briefDigest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
       program: [{ id: "sp-102", status: "met" }, { id: "sp-104", status: "met", shape: { area: { kind: "area", value: 50.958506 } } }],
     } }]);
+  }, 120_000);
+
+  it("site-summary-sheet prints Parcel B-1's four blocks on one sheet, withholds the amounts and proofs clean", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["site-summary-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [blocks, proof, hash] = result.report ?? [];
+    expect(blocks?.value).toMatchObject([
+      { block: "zoning", state: "not_set", rows: expect.arrayContaining([
+        "Floor area ratio: Check model areas against parcel (unverified)",
+        "Parking stalls: 42 provided (not_set)",
+        "Accessible stalls: 4 (1 van) provided (computed)",
+      ]) },
+      { block: "yield", state: "computed" },
+      { block: "cost", state: "withheld", rows: ["Total development cost: Withheld (withheld)", "Yield on cost: Withheld (withheld)", "Residual land value: Withheld (withheld)"] },
+      { block: "carbon", state: "not_estimated", rows: ["Embodied carbon, A1 to A3: Not estimated (not_estimated)"] },
+    ]);
+    expect(proof?.value).toMatchObject({ collision: 0, note_overhang: 0, title_block_overflow: 0 });
+    expect(String(hash?.value)).toMatch(/^sha384:/);
+    const sheet = ofKind(result.model, "sheet").find((el) => field<string>(el, "number") === "G-011A");
+    expect(sheet).toBeDefined();
+    // The amounts stay in the script: nothing in the model prints a dollar figure from this pro forma.
+    const notes = ofKind(result.model, "drawing_item").filter((el) => field<string>(el, "ownerId") === sheet!.id);
+    expect(notes).toHaveLength(7);
+    expect(JSON.stringify(notes)).not.toMatch(/\$\d/);
   }, 120_000);
 
   it("development-pro-forma works each stage from the drawn floors, units and stalls, and keeps the money out of the model", async () => {
