@@ -6,7 +6,7 @@ import { cleanPolygon, clipPolygonToConvex, uncoveredPolygonPieces } from "../dr
 import { elementTypeValue } from "../elements/types";
 import { hostLineOf, OPENING_SILL_KEY } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
-import { MATERIAL_ID_KEY } from "../materials/contract";
+import { GLAZING_CATEGORY, MATERIAL_ID_KEY } from "../materials/contract";
 import { layerSetIn, materialLayerSetCatalogue, materialIn } from "../materials/registry";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
@@ -967,8 +967,6 @@ function materialLayerSetIdOf(elements: Elements, el: BimElement | undefined): s
   }
   return typeof v === "string" && v.trim().length > 0 ? v : undefined;
 }
-
-const GLAZING_CATEGORY = "glazing";
 
 /**
  * Whether a wall is glass rather than an opaque wall, and why: its function
