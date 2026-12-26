@@ -319,11 +319,6 @@
       "count": 1
     }
   },
-  "packages/bim-editor/src/editor/electrical/photometrics-heatmap.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    }
-  },
   "packages/bim-editor/src/editor/equipment-list/requirements-schedule.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -1564,11 +1559,6 @@
       "count": 5
     }
   },
-  "packages/bim-kernel/src/part-model/mat4.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "packages/bim-kernel/src/part-model/mesh-file.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 33
@@ -2298,7 +2288,7 @@
   },
   "packages/bim-pack-civil/src/site-constraints.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/bim-pack-civil/src/site-plan-overlay.ts": {
@@ -2819,7 +2809,7 @@
   },
   "packages/bim-pack-thermal/src/epjson/annual-and-scenarios.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 12
+      "count": 8
     },
     "no-restricted-syntax": {
       "count": 1
@@ -3214,7 +3204,7 @@
   },
   "packages/bim-viewer-3d/src/procedural-textures.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 19
+      "count": 1
     }
   },
   "packages/bim-viewer-3d/src/realistic-pipeline.ts": {
@@ -3252,7 +3242,7 @@
   },
   "packages/bim-viewer-3d/src/viewer.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
+      "count": 4
     }
   },
   "services/bim-authority/src/server.ts": {
