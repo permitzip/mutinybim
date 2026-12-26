@@ -18,9 +18,9 @@ recorded.
 | Truss analysis | None | Not started | Members and plates aren't checked | See [Trusses](#trusses) |
 | Load combinations | `wood-member/load-combinations.ts`; `wood-member` | Complete | ASCE 7-16 and 7-22, 2.3.1, 2.4.1 and 2.4.5. No official copy of 7-22 was read; compare it | The two winds are separate cases, so an uplift never cancels a downward wind |
 | Several supports, overhangs, patterns | `beam-analysis.ts`; `beam-analysis`, `gravity-continuous` | Complete | Prismatic, on rigid or stated spring supports | Stiffness method, checked against closed-form answers |
-| Engineered wood | `member-material.ts`; `wood-member` | Partial | Holes and tapers aren't checked. All values are stated | No maker's table is in the code |
+| Engineered wood | `member-material.ts`; `wood-member` | Partial | A maker's hole table is read for one member, not checked against its holes yet. Tapers aren't checked. All values are stated | No maker's table is in the code |
 | NDS 2024 | `nds-cite.ts`, `nds-edition.ts`; `wood-design-calcs`, `wood-connection` | Partial | `struct.wood_beam` takes 2018 only and refuses 2024 | Each edition cites its own clauses. Neither stands in for the other |
-| Product library | Connectors only | Partial | Lumber and engineered wood products aren't in it | |
+| Product library | `wood-products/`; `wood-products`, `wood-products-model`, `showcase-wood-products-s626`. A catalog keeps lumber and engineered wood values with their document, revision and terms | Complete | Every value is entered by the project; none is in the code. A new revision marks each design that used it stale and changes none | A design keeps its own copy of a record, so a catalog edit can't change a finished calculation |
 
 ## Framing
 
@@ -37,10 +37,10 @@ recorded.
 
 | Capability | What there is, and its tests | Status | Limits | Decision and why |
 | --- | --- | --- | --- | --- |
-| Connectors | `connectors/`; `connectors` | Partial | The wood member at the connector isn't checked | |
-| Anchors in concrete | None for wood framing | Not started | | |
+| Connectors | `connectors/`, `struct.wood_connected_member`; `connectors`, `connector-model`, `wood-connected-member` | Partial | The wood member is checked where the engineer states it: net section, tear-out (Appendix E) and shear near the end. Load across the grain and an off-centre pull are named, not worked out | The worse of the product and the wood counts. A connection whose wood nobody stated is never called good on both sides |
+| Anchors in concrete | `struct.wood_anchorage`, `aci-anchors.ts`; `wood-anchorage`, `connector-model`, `showcase-wood-products-s626` | Partial | ACI 318-19, cast in, strength level. Incomplete, with the mode named: seismic design in SDC C to F (17.10), a hooked bolt's pullout, post-installed anchors, brittle steel, eccentric groups. The licensed text wasn't read: the clauses are from reproduced and secondary copies | It shares the pad footing assembly's equations. ASD loads are never converted |
 | Fire blocking | `fire-blocking/`; `fire-blocking`, `concealed-spaces` | Partial | Under-stair protection; no rating is ever stated | |
-| Services through framing | `framing-cuts/`; `framing-cuts` | Partial | Engineered wood, trusses, flexible runs, boxes | |
+| Services through framing | `framing-cuts/`; `framing-cuts` | Partial | Engineered wood (its maker's hole table can be read with `structural.woodHoleRules`), trusses, flexible runs, boxes | |
 | Route suggestions round framing | None | Not started | | |
 
 ## Trusses
