@@ -59,9 +59,9 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 
 | Capability | What there is, and its tests | Status | Limits |
 | --- | --- | --- | --- |
-| Screws | Shear, pull-out, pull-over, tear-out, spacing and combinations; `struct.cfs_screws`; `cfs-strength`, `cfs-connector` | Complete | The screw's own strength is stated. Equal sheets are outside the tested pull-over combination |
+| Screws | Shear, pull-out, pull-over, tear-out, spacing and combinations; `structural.steelScrews`; `cfs-strength`, `cfs-connector` | Complete | The screw's own strength is stated. Equal sheets are outside the tested pull-over combination |
 | Clips, hangers, straps, bridging, hold-downs, anchors | `struct.cfs_connector`, and `connections` on floors and roofs; `cfs-connector`, S-635 | Complete | A strength counts only inside its document's limits. The concrete, masonry or wood under it is named as a check to make |
-| The shared connector catalog | None yet | Not supported | It is on another branch (PR 126) |
+| The shared connector catalog | None | Not supported | A connector is typed in where it is used, not picked from a catalog |
 
 ## Model, drawings and exchange
 
@@ -71,6 +71,6 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 | Wood and steel on one host | `wall-material.ts`; `showcase-steel-framing-s631` | Complete | The second set is refused |
 | Plans, sections, 3D, schedules, cut lists, screws, waste | S-631 and S-635 to S-641 | Complete | No shop drawings and no machine files |
 | Services | Punchouts and passages are read with services; `cfs-wall-model` | Partial | A passage that isn't at a punchout is reported. Holes in joists are not placed |
-| IFC | Beams and members by role, trusses as assemblies; `cfs-ifc` | Complete | Another program's members come in as its own, not as this framing |
+| IFC | Beams and members by role, trusses as assemblies; `steel-framing` in `bim-ifc` | Complete | Another program's members come in as its own, not as this framing |
 | Guest copies | Drawn steel only; `cfs-guest-shapes` | Complete | Loads, strengths, products and sources are left out |
 | Speed | A set's design is kept until something it reads changes; `cfs-recompute` | Complete | 120 floors and 20,000 elements: 1.9 s first, then 0.11 to 0.16 s after an unrelated edit. One machine, one run |
