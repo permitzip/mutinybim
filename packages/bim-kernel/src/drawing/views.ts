@@ -1189,6 +1189,7 @@ function drawPlan(
           circle: partCircle,
           takenBoxes: takenPartBoxes,
           ...(coveringRuns ? { coveringRuns } : {}),
+          ...(runLines ? { runLines } : {}),
           skipClearances: true,
         },
       );
@@ -1242,6 +1243,7 @@ function drawPlan(
   // crossing breaks are applied uniformly on paper-space single-line primitives in `drawViewBody`).
   const runLayout = computeViewRunLayout(model, view, frame, display, shownAs, candidates, ceiling, floor, reached);
   p.runLayout = runLayout;
+  const runLines = marksShown ? planLineObstacles(model, view, p, frame, display, shownAs, candidates, runLayout) : undefined;
   const runOffsets = runLayout.offsets;
   const stackedCalloutsOn = view.props?.stackedRunCallout === true && runsLabeled && runLayout.groups.length > 0;
   const fittingOffsetOf = (f: RunFitting): Vec2 | undefined => runLayout.fittingOffsets.get(f.id);
@@ -4871,6 +4873,47 @@ export function planTagRunOffset(model: ModelState, rawView: ViewElement, id: st
   return layout.offsets.get(id) ?? layout.fittingOffsets.get(id) ?? null;
 }
 
+/** Build only at the first mark fit test. Scene and picker consume the same
+ * clipped, trimmed paths as the renderer, including stack and fitting shifts. */
+function planLineObstacles(
+  model: ModelState, view: ViewElement, p: Painter, frame: ViewFrame, display: Display,
+  shownAs: DisplayResolver, candidates: readonly BimElement[], layout: StackedRunLayout,
+): Pick<PartLabelIndex, "overlaps"> {
+  let index: PartLabelIndex | undefined;
+  const build = () => {
+    const lines = new PartLabelIndex(frame.scale);
+    const near = nearWindow(model, p);
+    const addLine = (a: Vec2, b: Vec2) => {
+      const segment = clipSegment(a, b, p.min, p.max);
+      if (!segment) return;
+      if (!p.clipPoly) lines.addSegment(...segment);
+      else for (const piece of clipSegmentToPolygon(...segment, p.clipPoly)) lines.addSegment(...piece);
+    };
+    for (const el of candidates) {
+      if (el.kind !== "run_segment" || !near(el) || leftOutOfDisciplineView(view, el) || !shownAs(el).visible) continue;
+      const look = elementLook(model, view, el);
+      const detail = look.detailLevel ?? display.detail;
+      if (!look.visible || !isSingleLineRun(el.domain, el.size, detail, look.singleLineBelowMm)) continue;
+      if (!el.flex && Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) < 0.01) continue;
+      const offset = layout.offsets.get(el.id);
+      const ends = layout.endpointOffsets.get(el.id);
+      drawRunSegment(model, el, addLine, null, frame.scale, {
+        detail, singleLineBelowMm: look.singleLineBelowMm, symbolScale: view.props?.symbolScale ?? 1,
+        ...(offset ? { displayOffset: offset } : {}),
+        ...(ends?.start ? { startDisplayOffset: ends.start } : {}),
+        ...(ends?.end ? { endDisplayOffset: ends.end } : {}),
+        fittingIsSingleLine: (f) => {
+          const style = elementLook(model, view, f);
+          return isSingleLineRun(f.domain, f.ports[0]?.size ?? el.size, style.detailLevel ?? display.detail, style.singleLineBelowMm);
+        },
+      });
+    }
+    return lines;
+  };
+  const gap = 0.5 * frame.scale;
+  return { overlaps: (box) => (index ??= build()).overlaps(grown(box, gap, gap)) };
+}
+
 /** Shared stacked-run 2D visual layout calculation so `drawView` and `planAutoPartMarks` stay byte-consistent. */
 function computeViewRunLayout(
   model: ModelState,
@@ -5049,6 +5092,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
     markParts.push({ el, planSymbol: look.planSymbol, detail: look.detailLevel ?? display.detail });
   });
   const runLayout = computeViewRunLayout(model, view, frame, display, shownAs, candidates, ceilingView, floor, reached);
+  const runLines = marksShown ? planLineObstacles(model, view, p, frame, display, shownAs, candidates, runLayout) : undefined;
   const runOffsets = runLayout.offsets;
   const stackedCalloutsOn = view.props?.stackedRunCallout === true && runsLabeled && runLayout.groups.length > 0;
   const showCodes = view.props?.showLineCodes !== false;
@@ -5126,6 +5170,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       takenBoxes: taken,
       markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
       ...(coveringRuns ? { coveringRuns } : {}),
+      ...(runLines ? { runLines } : {}),
       onMarkPlaced: (m) => {
         const at = toPaper(m.at);
         hits.push({

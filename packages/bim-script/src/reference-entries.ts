@@ -421,6 +421,13 @@ export default defineScript({
     example: kitExampleSource("repeating-assembly"),
   },
   {
+    name: "cost.roomWallFinishes",
+    summary: "Measure the finish each wall shows a room, and how much of it: per room and wall face, the side of the wall the room is on, its material and which assignment it came from, height and what set it, gross area, openings and net area, in m². A wall between two rooms shows each its own face. Height is the wall's own body from the room's floor up, cut at a ceiling only where one is drawn or typed on the room (heightSource); it never uses the next storey or a usual height. An opening is taken off once, and only where it crosses that room's stretch of the wall. Nothing is guessed: two different faces with no exteriorSide give material null and side_not_stated (set it with rendering.setFaceMaterials); netM2 is null when an opening can't be placed; edges under a sloped or partial ceiling are listed in notMeasured. Separation lines are virtualMm and have no finish. Only rooms found from their walls (building.spaceInWalls) have wall edges; notRead names the others. Opening returns, trim and waste aren't included. Reads only. Needs reads: { all: true }.",
+    signature: "roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff",
+    topics: ["wall finish area", "room finish", "finish schedule", "paint area", "tile area", "wallcovering", "interior finish", "net wall area", "gross wall area", "which side of the wall", "wall face material", "room elevation area", "quantity takeoff"],
+    example: kitExampleSource("room-wall-finishes"),
+  },
+  {
     name: "cost.takeoff",
     summary: "Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC). Electrical branch circuits also emit 3D Manhattan `qto.conductor_length` / `qto.ground_length` when explicit `lengthFt` is unset. Quantities only — never prices.",
     signature: "takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]",
@@ -7658,11 +7665,11 @@ const authoredRecipes = defineRecipes([
     steps: [
       "Use `bim_script_reference({ command: \"add_local_rule\" })` for the whole rule shape. The script's `reads` loads model records. The rule's `reads` names input keys such as `space.area`, `space.occupants` and `space.use`. Formulas write these as `{space.area}`; a `delivered` field takes the bare key.",
       "Input keys a rule can name: `space.area`, `space.occupants`, `space.use`, `space.ceiling_height`, `space.name`, `space.number`, a boundary quantity such as `space.qto.boundary.window_area` or `space.qto.boundary.door_count`, or `space.<parameter>`; `ceiling.height_at`, `ceiling.form`, `ceiling.slope`; `zone.name`, `zone.purpose`, `zone.<parameter>`; `class.<classId>` (how many of that class are in the room, in ea); `determination.<key>` and `model.<key>` (a recorded decision's value); `stage.current`. Any other key reads that parameter on the anchored element. In `delivered` only, `class.<classId>:<parameter>` totals the parameter over the room's instances. A key the model can't answer gives no value, and the requirement stays open.",
-      "Use `appliesAt.anchors` to name the exact room. Put your own project basis in `citation` and type every quantity in `parameters` or `produces` with its unit.",
+      "Use `appliesAt.anchors` to name the exact room, or the exact elements with their class in `applies.classes`. A rule with classes and no anchors checks every element of those classes, in a room or not. `ctx.decisions.why({ kind: \"rule\", id: ruleId })` lists each check the rule makes, met or not (see element-checks-listed). Put your own project basis in `citation` and type every quantity in `parameters` or `produces` with its unit.",
       "Find the derived requirement's id in `ctx.decisions.why(roomId).requirements.items`. After a named person confirms the check, use `set_requirement_state` with that id, `status: \"verified\"` and `by`. An override also needs the replacement value and the person's reason.",
     ],
     uses: ["building.space", "ctx.edit", "ctx.decisions.why", "ctx.note"],
-    topics: ["local rule", "rule reads", "input keys", "requirements", "requirement state", "verify requirement"],
+    topics: ["local rule", "rule reads", "input keys", "requirements", "requirement state", "verify requirement", "rule on a beam", "failed check"],
     example: layout(`    // Synthetic example. Use the actual target id and the person's confirmed review in a real model.
     const roomId = building.space(ctx, { level: "L1", number: "QA-1", name: "Demo room",
       outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(12), y: units.ft(0) },

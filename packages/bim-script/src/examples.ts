@@ -238,6 +238,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "w-beam-design-workflow", title: "W-beam sizing proposal",
     builds: "Creates one synthetic 20 ft beam, evaluates an explicit property-verified synthetic catalogue with struct.w_beam_design, and stages the selected section through the Structural add-on command for normal host approval. The command rechecks the selected result against the same explicit inputs. Values and evidence are fabricated and are not engineering data.",
     topics: ["structural", "steel", "W shape", "beam sizing", "automatic sizing", "candidate selection", "serviceability", "AISC 360-22", "explicit catalogue", "property verification", "approval", "ctx.calc"] },
+  { name: "element-checks-listed", title: "List a rule's checks on single elements",
+    builds: "Draws two beams that stand in no room, adds one local rule on both by id and class, records a synthetic demand to capacity ratio on each, and lists the rule's checks with ctx.decisions.why. The beam over the limit is listed as not met, as it is in the Checklist and the findings.",
+    topics: ["local rule", "checklist", "failed check", "beam check", "element rule", "appliesAt", "requirement", "demand capacity ratio", "findings", "why"] },
   { name: "beam-concrete-volume", title: "Beam concrete volume",
     builds: "Draws 18 x 30 in. and 14 x 24 in. cast-in-place beams, an IT42/24 inverted tee drawn as a plain beam that names its section, and a sketched beam with no size, then puts a beam concrete schedule (qto.volume on struct.beam, in cubic yards, with a total and a MEASURED FROM column) in the model and reads it back. The tee is measured by its catalogue section, not its box; the unsized beam's volume is blank, not zero.",
     topics: ["beam", "concrete volume", "cubic yards", "CY", "qto.volume", "beam schedule", "struct.beam", "cast-in-place", "CIP beam", "inverted tee", "plain beam", "takeoff", "measured from", "documents.schedule", "scheduleRows", "width x depth"] },
@@ -1362,6 +1365,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "diaphragm", "torsion", "collector", "chord", "overturning", "hold-down", "wind", "seismic", "discontinuity", "multi-story", "residential"],
   },
   {
+    name: "residential-wood-design",
+    title: "Residential wood design: SDPWS shear walls, connectors and fire blocking",
+    builds: "Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.",
+    topics: ["structural", "wood", "SDPWS", "shear wall", "diaphragm", "wood structural panel", "drift", "deflection", "connector", "joist hanger", "hold-down", "hardware", "fire blocking", "fireblocking", "draftstopping", "IRC", "R302.11", "code of record", "stale", "residential"],
+  },
+  {
     name: "wood-header-check",
     title: "Wood header size check (NDS 2018)",
     builds: "Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade.",
@@ -1916,6 +1925,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, and the slab's holes as corners and area. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
+  },
+  {
+    name: "room-wall-finishes",
+    title: "Measure net wall area by room finish",
+    builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
+    topics: ["wall finish", "tile", "paint", "room finish", "net area", "quantity takeoff", "interior", "shared wall", "room wall finishes", "net wall area", "A-1106", "paint quantity", "finish areas", "opening deduction", "room side"],
   },
   {
     name: "room-body",

@@ -1437,6 +1437,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Rooms below their level"]).toEqual(["imp.showcase-ifc-rooms.0rOoMsUnKeNlOuNgE00002"]);
   }, 120_000);
 
+  it("element-checks-listed lists the check on each beam, one met and one not, though neither is in a room", async () => {
+    const result = await run("element-checks-listed");
+    expect(result.report).toEqual([{
+      label: "Checks on the beams",
+      value: {
+        checks: [
+          { mark: "B-1", says: expect.stringContaining("has 0.82, at most 1") },
+          { mark: "B-2", says: expect.stringContaining("has 1.14, at most 1") },
+        ],
+        more: 0,
+      },
+    }]);
+  }, 120_000);
+
   it("beam-concrete-volume schedules plain beams' concrete: rectangles, a named section, and a blank for the unsized beam", async () => {
     const result = await run("beam-concrete-volume");
     expect(result.model.elements).toBeDefined();
