@@ -570,6 +570,17 @@ export function adaSlopeFindings(elements: Elements, options?: GradingCheckOptio
   return out;
 }
 
+/** How far out from the wall still counts as beside it, so a slab edge or curb doesn't hide the ground at its foot. */
+const WALLSIDE_MM = 300;
+
+/** The lowest ground beside the wall, or null when lower ground farther out (a swale, or a plain fall) carries water off. */
+function wallsideLowMm(groundAt: (outMm: number) => number | null, distMm: number): number | null {
+  const lowest = (outs: readonly number[]): number => Math.min(...outs.map((out) => groundAt(out) ?? Infinity));
+  const beside = lowest([1, WALLSIDE_MM / 3, (WALLSIDE_MM * 2) / 3, WALLSIDE_MM]);
+  const beyond = lowest([2, 3, 4, 5, 6, 7, 8].map((k) => (distMm * k) / 8).filter((out) => out > WALLSIDE_MM));
+  return Number.isFinite(beside) && beyond >= beside - 1 ? beside : null;
+}
+
 /** 5. Positive drainage check around every `building_pad` feature line against proposed grading TINs. */
 export function padDrainageFindings(elements: Elements, options?: GradingCheckOptions): GradingFinding[] {
   const units: UnitSystem = options?.units ?? "imperial";
@@ -630,7 +641,9 @@ export function padDrainageFindings(elements: Elements, options?: GradingCheckOp
             zOut = evaluator.elevationAt(ex + nx * dist, ey + ny * dist);
           }
           if (zOut === null) continue;
-          const riseTowardPadMm = zOut - zPad;
+          const lowMm = wallsideLowMm((out) => evaluator.elevationAt(ex + nx * out, ey + ny * out), dist);
+          // Ground can fall toward the wall without ever reaching the floor above it.
+          const riseTowardPadMm = zOut - (lowMm === null ? zPad : Math.min(zPad, lowMm));
           if (riseTowardPadMm > 1 && riseTowardPadMm > worstRiseMm) {
             worstRiseMm = riseTowardPadMm;
             worstDistMm = dist;
