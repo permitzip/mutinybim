@@ -30,9 +30,9 @@ registerOptInAddOns()
 import { AiError, providerName, readAiSettings } from './ai'
 import { askAboutModel } from './ask-model'
 import { ApprovalNotices } from './ApprovalNotices'
+import { Approvals } from './approvals'
 import { hostedPullRequests, hostedResponsibilities } from './merges'
-import { GuestLink } from './GuestLink'
-import { branchIdFromHref } from '@permitzip/bim-editor/contracts/building-model/branch-href'
+import { hostedGuestLink } from './guest-links'
 import { Reviews, type ActiveCopy, type ReviewComparisonSession } from './Reviews'
 
 interface PageData {
@@ -139,11 +139,14 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
   },
 } : {}
 const localHost = { ...editor, data: { ...editor.data, ...uploadPorts } }
+const approvals = new Approvals()
 const host = {
   ...localHost,
   data: {
     ...localHost.data,
     meetingRelay: meetingRelay(data.modelId),
+    ...(data.access === 'owner' ? { guestLink: hostedGuestLink(data.modelId) } : {}),
+    approvals,
     responsibilities: hostedResponsibilities(data.modelId, data.userId),
     ...(data.access === 'view' ? {} : { pullRequests: hostedPullRequests(data.modelId, data.userId) }),
   },
@@ -277,7 +280,7 @@ function HostedEditor() {
   const onSignedOut = useCallback(() => setSignedOut(true), [])
   if (signedOut) return <p role="alert" className="px-3 py-2 text-sm">You are signed out. Log in again and reopen this model.</p>
   return <>
-    <ApprovalNotices modelId={data.modelId} modelName={data.modelName} onSignedOut={onSignedOut} />
+    <ApprovalNotices approvals={approvals} modelId={data.modelId} modelName={data.modelName} onSignedOut={onSignedOut} />
     <EditorHostProvider host={host}>
       <BuildingModelSurface compareMergeItems projectId={data.modelId} projectName={data.modelName} projectNumber="" userId={data.userId} userName={data.displayName} initialView={initialView} initialSheetNumber={new URLSearchParams(location.search).get('sheet') ?? undefined}
         workspaceActions={<HostedBar activeCopy={activeCopy} onComparison={setComparison} />}
@@ -289,7 +292,6 @@ function HostedEditor() {
 }
 
 function HostedBar({ activeCopy, onComparison }: { readonly activeCopy: ActiveCopy; readonly onComparison: (session: ReviewComparisonSession | null) => void }) {
-  const { search } = host.router.useLocation()
   const [askOpen, setAskOpen] = useState(false)
   const close = useCallback(() => setAskOpen(false), [])
   return (
@@ -308,7 +310,6 @@ function HostedBar({ activeCopy, onComparison }: { readonly activeCopy: ActiveCo
           {data.quoteLabel && <DropdownMenuItem asChild><a href={`/quote?model=${encodeURIComponent(data.modelId)}`}>{data.quoteLabel}</a></DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
-      {data.access === 'owner' && !activeCopy && !branchIdFromHref(`?${search}`) && <GuestLink modelId={data.modelId} />}
       {data.access === 'view' && <Badge variant="secondary" title="The owner shared this model to view. Edits are refused.">View only</Badge>}
       {data.reviewsEnabled ? <Reviews onComparison={onComparison} activeCopy={activeCopy} router={host.router} modelId={data.modelId} modelName={data.modelName} userId={data.userId} onOpen={close} /> : null}
       <Button type="button" variant={askOpen ? 'outline' : 'default'} size="sm" onClick={() => setAskOpen((v) => !v)} aria-expanded={askOpen}>

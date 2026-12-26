@@ -1,21 +1,30 @@
 import * as THREE from "three";
 import {
   bindWalkGame,
-  type BoundWalkGame,
   DEFAULT_WALKER_BODY,
   DEFAULT_WALK_RADIUS_MM,
+  GAME_SOUND_RANGE,
+  heardFrom,
+  hearingAt,
+  hearingRange,
   WALK_LOCKED,
+  walkIsFor,
   WalkGamePlay,
   walkRoleOf,
   WalkRound,
   type BimElement,
+  type BoundWalkGame,
+  type Heard,
   type RunPoint,
   type UseEvent,
+  type ViewAtmosphere,
+  type WalkFoot,
   type WalkGame,
   type WalkGameEffect,
   type WalkGameStatus,
+  type WalkHearing,
 } from "@permitzip/bim-kernel";
-import { kernelToScene, MM, sceneToKernel } from "./coords";
+import { kernelToScene, MM, sceneToKernel, sceneToPoint } from "./coords";
 import type { Wardrobe } from "./walk-avatars";
 import { WalkBeacon } from "./walk-beacon";
 import { CarriedPart } from "./walk-carried";
@@ -23,7 +32,7 @@ import type { Held } from "./walk-grip";
 import { type WalkPartUse, type WalkPlay, type WalkPlayHost, type WalkPrompt } from "./walk-play";
 import { WalkSign } from "./walk-sign";
 import { WalkSounds } from "./walk-sounds";
-import { avatar, type OtherWalker, type WalkPose } from "./walk-together";
+import { avatar, listenerOf, type OtherWalker, type WalkPose } from "./walk-together";
 
 type Place = { readonly x: number; readonly y: number; readonly z: number };
 
@@ -39,8 +48,6 @@ const SIGN_AT_M = 1.7;
 const SPEECH_AT_M = 2.45;
 /** Words said this near are also written on the screen. */
 const HEARD_M = 12;
-/** A sound at a place is gone this far off. */
-const SOUND_REACH_M = 40;
 /** What is on the screen at once. The oldest goes first. */
 const MAX_SAID = 4;
 const MAX_SIGNS = 16;
@@ -70,6 +77,8 @@ export interface WalkGameHost {
   readonly scene: THREE.Scene;
   readonly drawing: WalkPlayHost;
   readonly parts: WalkPlay;
+  /** Whether links at these elements are still being read. Some things a rule can work, such as breakers, appear only then. */
+  readingLinks?(ids: Iterable<string>): boolean;
   /** Hear what people use and what moves, once each. Returns what stops it. */
   hear(listener: (event: UseEvent) => void): () => void;
   readonly wardrobe?: Wardrobe | undefined;
@@ -79,12 +88,20 @@ export interface WalkGameHost {
   resetParts(): void;
   /** Put the walker's feet here in the scene. `yaw` null: facing as they are. */
   stand(feet: Place, yaw: number | null): void;
+  /** Where the walker stands right now, `stand` included. Null when they don't. */
+  pose(): WalkPose | null;
   /** Dress the walker as this part type; null for what they chose themselves. */
   dress(typeId: string | null): void;
+  /** Light the view like this, over how it is saved. Null: as it was before the game. */
+  light(atmosphere: ViewAtmosphere | null): void;
+  /** Hold the light steady and change it slowly, for a gentle play. The host keeps every change slow enough not to flash. */
+  steady(on: boolean): void;
   /** Say something of this game to everyone in the walk. `runs`: as the one who plays it for them all. */
   tell?(said: string, runs: boolean): void;
   /** Everyone else in the walk now. */
   others?(): Iterable<OtherWalker>;
+  /** Whether that one came in by a guest link; "" for this walker. */
+  guest?(connection: string): boolean;
 }
 
 export interface WalkGameControls {
@@ -92,6 +109,8 @@ export interface WalkGameControls {
   readonly missing: readonly string[];
   /** Play in this role, with NPCs in the ones nobody takes. Null watches. It begins a round when there is none, or the last one is over. */
   begin(role: string | null): void;
+  /** Nothing sudden, loud or flashing on this screen. Everyone in the round chooses for themselves, at any time. */
+  gentle(on: boolean): void;
   /** Stop playing: watch while others in the walk play, else leave the game and go on walking. */
   end(): void;
   /** Someone changed the game. A round that is on goes on in the new one. Returns what `missing` says of it. */
@@ -101,6 +120,8 @@ export interface WalkGameControls {
 
 const standing = ({ parts, places, aisles }: BoundWalkGame) => JSON.stringify([[...parts], [...places], aisles]);
 const feetOf = (at: Place): RunPoint => ({ ...sceneToKernel(at), z: at.y / MM });
+/** Which way someone turned like this in the scene looks, in plan. */
+const facing = (yaw: number) => ({ x: -Math.sin(yaw), y: Math.cos(yaw) });
 /** Names a page or a round for as long as it lasts. Nothing is kept under it. */
 const shortId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => (byte % 36).toString(36)).join("");
 
@@ -125,14 +146,20 @@ export class WalkGameRun {
   private seatedIn = "";
   /** The play the NPCs are drawn for, as it stood. */
   private cast: { readonly play: WalkGamePlay; readonly revision: number } | null = null;
-  /** Where what the game names stood when the play was made. */
+  /** Where what the game names stood when the play was made. On every page in the round, whichever plays it. */
+  private bound: BoundWalkGame | null = null;
   private stands = "";
   /** Whose use of something is being heard now, when it is someone else's. */
   private hand: string | null = null;
   private readonly npcs = new Map<string, ReturnType<typeof avatar>>();
   private readonly beacons: WalkBeacon[] = [];
   private readonly carried = new Map<string, CarriedPart>();
-  private readonly feet = new Map<string, RunPoint>();
+  private readonly feet = new Map<string, WalkFoot>();
+  /** The game changed how the walk is lit. */
+  private lit = false;
+  private calm = false;
+  /** NPCs this person doesn't see now. */
+  private readonly unseen = new Set<string>();
   private readonly spare = new THREE.Vector3();
   private readonly toItem = new THREE.Vector3();
   private camera: THREE.Camera | null = null;
@@ -147,6 +174,8 @@ export class WalkGameRun {
   private readonly drawing: WalkPlayHost;
   private readonly parts: WalkPlay;
   private readonly unhear: () => void;
+  /** Gives up what the game's people wear, which is made and kept from when the game is here to play. */
+  private costumes: readonly (() => void)[] = [];
 
   constructor(private readonly host: WalkGameHost, private game: WalkGame, private readonly report: (view: WalkGameView | null) => void) {
     this.drawing = host.drawing;
@@ -162,8 +191,9 @@ export class WalkGameRun {
     this.round = new WalkRound(game, {
       fresh: () => {
         this.clear();
-        this.sounds = new WalkSounds();
+        this.sounds = new WalkSounds(this.calm);
         const bound = bindWalkGame(this.game, host.elements());
+        this.bound = bound;
         this.stands = standing(bound);
         return new WalkGamePlay(this.game, bound, { parts: parts.play });
       },
@@ -173,9 +203,20 @@ export class WalkGameRun {
         host.resetParts();
       },
       send: (said, runs) => host.tell?.(said, runs),
+      guest: (connection) => host.guest?.(connection) ?? false,
+      ready: () => !host.readingLinks?.(this.names()),
     }, shortId(), shortId);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.looked);
     parts.allows = (id, useId) => !this.locked(id, useId, true);
+    this.costumes = this.claimed(game);
+  }
+
+  private claimed({ roles }: WalkGame): (() => void)[] {
+    const { wardrobe } = this.host;
+    return [...new Set(roles.map((role) => role.avatar))].flatMap((worn) => {
+      const type = wardrobe?.wearable(worn);
+      return wardrobe && type ? [wardrobe.claim(type)] : [];
+    });
   }
 
   private get play(): WalkGamePlay | null {
@@ -201,7 +242,22 @@ export class WalkGameRun {
   /** Someone changed the game. A round that is on goes on in the new one. */
   change(game: WalkGame): void {
     this.game = game;
+    // The new game's first: most are the same.
+    const before = this.costumes;
+    this.costumes = this.claimed(game);
+    for (const giveUp of before) giveUp();
     this.round.change(game, performance.now());
+  }
+
+  /** This person's own choice: nobody else's game changes with it. */
+  gentle(on: boolean): void {
+    if (on === this.calm) return;
+    this.calm = on;
+    this.host.steady(on);
+    if (!this.play) return;
+    this.sounds?.dispose();
+    this.sounds = new WalkSounds(on);
+    if (this.lit) this.host.light(this.play.lighting(on));
   }
 
   /** What someone else in the walk says of this game. */
@@ -238,17 +294,19 @@ export class WalkGameRun {
     this.cast = { play, revision };
     const here = new Set<string>();
     for (const one of play.players()) {
+      if (!one.npc) continue;
       const npc = play.npc(one.id);
-      if (!npc) continue;
       here.add(one.id);
       if (this.npcs.has(one.id)) continue;
       const look = this.game.roles.find((r) => r.id === one.role)?.avatar;
-      const [x, y, z] = kernelToScene(npc.at.x, npc.at.y, npc.at.z);
+      const [x, y, z] = npc ? kernelToScene(npc.at.x, npc.at.y, npc.at.z) : [0, 0, 0];
       const body = avatar({
         id: `npc-${one.id}`, name: `NPC · ${one.name}`,
-        pose: { x, y, z, yaw: yawTo(npc.heading), pitch: 0, eyeHeight: NPC_EYE_M, ...(look !== undefined ? { avatar: look } : {}) },
+        pose: { x, y, z, yaw: npc ? yawTo(npc.heading) : 0, pitch: 0, eyeHeight: NPC_EYE_M, ...(look !== undefined ? { avatar: look } : {}) },
       }, 0, this.host.wardrobe);
       body.root.name = `${one.name} (NPC)`;
+      // Here already, so it is dressed when a rule brings it in.
+      body.root.visible = npc !== null;
       this.npcs.set(one.id, body);
       this.group.add(body.root);
     }
@@ -281,6 +339,11 @@ export class WalkGameRun {
     this.host.stand({ x, y, z }, yaw);
   }
 
+  /** The elements the game names. */
+  names(): Iterable<string> {
+    return Object.values(this.game.bindings.parts ?? {}).filter((id) => id !== null);
+  }
+
   /** Why the walker can't use a part now, in the game's words. Null when they can. */
   refusal(partId: string, interactionId: string): string | null {
     return this.seat === null ? null : this.play?.refusal(this.seat, partId, interactionId) ?? null;
@@ -294,10 +357,11 @@ export class WalkGameRun {
   }
 
   end(): void {
-    if (!this.play) return;
+    const began = this.play !== null;
+    if (!began && !this.round.opening()) return;
     this.round.stop(performance.now());
     if (this.play) this.show();
-    else this.shut();
+    else if (began) this.shut();
   }
 
   private shut(): void {
@@ -313,8 +377,8 @@ export class WalkGameRun {
     this.pose = pose;
     const was = this.play?.playing() ?? false;
     this.feet.clear();
-    if (pose) this.feet.set("", feetOf(pose));
-    for (const { connection, feet } of this.host.others?.() ?? []) this.feet.set(connection, feetOf(feet));
+    if (pose) this.feet.set("", { ...feetOf(pose), facing: facing(pose.yaw), air: pose.stance === "air" });
+    for (const { connection, feet, root } of this.host.others?.() ?? []) this.feet.set(connection, { ...feetOf(feet), facing: facing(root.rotation.y) });
     const effects = this.round.step(dt, this.feet, performance.now());
     const { play } = this;
     if (!play) {
@@ -323,8 +387,13 @@ export class WalkGameRun {
       return was;
     }
     this.draft(play);
-    for (const effect of effects) this.draw(effect);
+    const mine = effects.filter((effect) => walkIsFor(effect, this.calm));
+    const heard = ({ type }: WalkGameEffect) => type === "sound" || type === "say";
+    for (const effect of mine) if (!heard(effect)) this.draw(effect);
     this.sit(play);
+    // Heard from where the walker is once this moment has moved them. Another page's words and sounds come before its moves.
+    for (const effect of mine) if (heard(effect)) this.draw(effect);
+    this.sounds?.follow();
     const talking = this.said.length > 0 || this.signs.length > 0;
     if (this.hush(dt, camera)) this.shownSecond = -1;
     for (const [id, body] of this.npcs) this.pace(play, id, body, camera, dt);
@@ -352,7 +421,9 @@ export class WalkGameRun {
     }
     const near = play.reachable(seat);
     if (!near) return null;
-    const { center } = this.thing(near.partId);
+    const thing = this.thing(near.partId);
+    // One with nothing to see is taken from the spot it lies on.
+    const center = thing.drawn() ? thing.center : new THREE.Vector3(...kernelToScene(near.at.x, near.at.y, near.at.z));
     this.toItem.subVectors(center, camera.position);
     const depth = camera.getWorldDirection(this.spare).dot(this.toItem);
     if (depth <= 0 || this.toItem.addScaledVector(this.spare, -depth).length() > AIM_M) return null;
@@ -374,6 +445,15 @@ export class WalkGameRun {
     const { play, seat } = this;
     const carried = play && seat !== null ? play.carriedBy(seat) : null;
     return carried && pose && this.thing(carried.partId).carry(pose);
+  }
+
+  /** How far the game says voices carry to someone standing here. Undefined when it doesn't say, or the round is over. */
+  hearing(feet: Place): WalkHearing | undefined {
+    return this.play?.playing() ? this.carries(feet) : undefined;
+  }
+
+  private carries(feet: Place): WalkHearing | undefined {
+    return this.bound ? hearingAt(this.game, this.bound, sceneToPoint(feet)) : undefined;
   }
 
   /** Whether someone carried this part off, so it is not where the model has it. */
@@ -407,6 +487,9 @@ export class WalkGameRun {
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.looked);
     this.round.hide(true, performance.now());
     this.clear();
+    for (const giveUp of this.costumes) giveUp();
+    this.costumes = [];
+    if (this.calm) this.host.steady(false);
     this.host.dress(null);
     this.unhear();
     this.parts.allows = null;
@@ -425,6 +508,9 @@ export class WalkGameRun {
     this.signs = [];
     this.sounds?.dispose();
     this.sounds = null;
+    if (this.lit) this.host.light(null);
+    this.lit = false;
+    this.unseen.clear();
     for (const body of this.npcs.values()) body.dispose();
     this.npcs.clear();
     for (const beacon of this.beacons) beacon.dispose();
@@ -466,7 +552,14 @@ export class WalkGameRun {
     return this.camera ? this.camera.position.distanceTo(this.spare.set(at.x, at.y, at.z)) : 0;
   }
 
+  /** How a sound at a place in the model reaches the walker on this page, whoever's page plays the round. */
+  private reaches(at: RunPoint): Heard {
+    const pose = this.host.pose();
+    return pose ? heardFrom(listenerOf(pose), at, hearingRange(this.carries(pose), GAME_SOUND_RANGE)) : { volume: 1, balance: 0 };
+  }
+
   private speak(effect: Extract<WalkGameEffect, { type: "say" }>): void {
+    if (effect.role !== undefined && this.unseen.has(effect.role)) return;
     const speaker = effect.role === undefined ? undefined : this.npcs.get(effect.role);
     const at = effect.at ? kernelToScene(effect.at.x, effect.at.y, effect.at.z) : null;
     const where = at ? { x: at[0], y: at[1] + SIGN_AT_M, z: at[2] } : speaker ? speaker.root.position : null;
@@ -487,12 +580,22 @@ export class WalkGameRun {
         this.speak(effect);
         return;
       case "sound": {
-        const at = effect.at && kernelToScene(effect.at.x, effect.at.y, effect.at.z);
-        this.sounds?.play(effect.sound, at ? Math.max(0, 1 - this.away({ x: at[0], y: at[1], z: at[2] }) / SOUND_REACH_M) : 1);
+        const { at } = effect;
+        this.sounds?.play(effect.sound, at ? () => this.reaches(at) : null);
         return;
       }
       case "move":
         if (effect.role === this.seat) this.stand(effect.at, effect.turnDeg === undefined ? null : yawOf(effect.turnDeg));
+        else {
+          // There at once, not gliding across the room.
+          const body = this.npcs.get(effect.role)?.root;
+          body?.position.set(...kernelToScene(effect.at.x, effect.at.y, effect.at.z));
+          if (body && effect.turnDeg !== undefined) body.rotation.y = yawOf(effect.turnDeg);
+        }
+        return;
+      case "look":
+        this.host.light(effect.atmosphere);
+        this.lit = true;
         return;
       case "pick":
         this.thing(effect.partId).lift(this.group, this.yawOf(effect.role));
@@ -515,8 +618,11 @@ export class WalkGameRun {
   }
 
   private thing(partId: string): CarriedPart {
-    let thing = this.carried.get(partId);
-    if (!thing) this.carried.set(partId, (thing = new CarriedPart(this.drawing, partId)));
+    const known = this.carried.get(partId);
+    if (known) return known;
+    // Not drawn yet: ask again next time.
+    const thing = new CarriedPart(this.drawing, partId);
+    if (thing.drawn()) this.carried.set(partId, thing);
     return thing;
   }
 
@@ -534,10 +640,16 @@ export class WalkGameRun {
 
   private pace(play: WalkGamePlay, id: string, body: ReturnType<typeof avatar>, camera: THREE.Camera, dt: number): void {
     const npc = play.npc(id);
-    if (npc) {
-      const [x, y, z] = kernelToScene(npc.at.x, npc.at.y, npc.at.z);
-      body.target = { ...body.target, x, y, z, yaw: yawTo(npc.heading) };
+    if (!npc || !walkIsFor(npc, this.calm)) {
+      this.unseen.add(id);
+      body.hide();
+      body.dress(dt);
+      return;
     }
+    const [x, y, z] = kernelToScene(npc.at.x, npc.at.y, npc.at.z);
+    body.target = { ...body.target, x, y, z, yaw: yawTo(npc.heading) };
+    // Back in the game: there at once.
+    if (this.unseen.delete(id)) body.root.position.set(x, y, z);
     body.step(dt, camera);
   }
 
@@ -559,7 +671,7 @@ export class WalkGameRun {
 
   /** A marker on each thing the walker can do now: on the thing to fetch until they have it, then on where it goes. */
   private mark(play: WalkGamePlay, dt: number): void {
-    const { seat } = this;
+    const { seat, pose } = this;
     if (seat === null) return;
     let used = 0;
     for (const { at, radiusMm, sizeMm } of play.marks(seat)) {
@@ -572,7 +684,8 @@ export class WalkGameRun {
       used++;
       beacon.size(sizeMm ? Math.min(sizeMm.x, sizeMm.y) / 2 : radiusMm ?? DEFAULT_WALK_RADIUS_MM);
       beacon.group.position.set(...kernelToScene(at.x, at.y, at.z));
-      beacon.step(dt, 1.35);
+      const { x, z } = beacon.group.position;
+      beacon.step(dt, 1.35, pose ? Math.hypot(pose.x - x, pose.z - z) : undefined);
     }
     this.beacons.forEach((beacon, i) => { beacon.group.visible = i < used; });
   }
