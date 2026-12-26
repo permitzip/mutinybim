@@ -205,6 +205,19 @@ describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
     expect(evaluateSiteStatistics(baseSiteModel()).controlBasis.coverageWithinParcel).toBe(true);
   });
 
+  test("offsite ground slabs cannot substantiate setback or easement checks", () => {
+    const m = baseSiteModel();
+    expect(evaluateSiteStatistics(m).controlBasis).toMatchObject({ setbacksChecked: true, easementsChecked: true });
+    const outside = runCmds(m, [{
+      type: "create_element", elementId: "other-floor", levelId: "L1", kind: "slab", typeId: "type-slab-test",
+      placement: { kind: "area", outline: [pt(210, 10), pt(260, 10), pt(260, 40), pt(210, 40)] },
+      size: { thicknessMm: 150 },
+    }]);
+    expect(evaluateSiteStatistics(outside).controlBasis).toMatchObject({
+      floorsWithinParcel: false, coverageWithinParcel: false, setbacksChecked: false, easementsChecked: false,
+    });
+  });
+
   test("setback distances alone do not establish that a footprint check ran", () => {
     const model = runCmds(baseSiteModel(), [
       { type: "set_element_values", elementIds: ["parcel-1"], values: {

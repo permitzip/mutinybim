@@ -341,13 +341,18 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const areaSqFt = outlineAreaMm2(slab.outline) / SQMM_PER_SQFT;
     if (areaSqFt <= 1) continue;
     allSlabSqFt += areaSqFt;
-    if (floorsWithinParcel && parcel && !containsOutline(parcel, slab.outline)) floorsWithinParcel = false;
     const slabLevel = slab.partition?.level;
     const isGroundSlab =
       !groundLevel ||
       !slabLevel ||
       slabLevel === groundLevelId ||
       slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
+    // A previous upper floor can invalidate the floor total while the ground
+    // footprints still need checking. Clip each contributing slab at most once.
+    if (parcel && (floorsWithinParcel || (isGroundSlab && footprintWithinParcel)) && !containsOutline(parcel, slab.outline)) {
+      floorsWithinParcel = false;
+      if (isGroundSlab) footprintWithinParcel = false;
+    }
     if (isGroundSlab) {
       groundSlabSqFt += areaSqFt;
       groundFootprints.push({
