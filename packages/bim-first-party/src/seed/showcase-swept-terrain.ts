@@ -24,7 +24,7 @@ export function showcaseSweptTerrain(): readonly Command[] {
   const terrain = { surfaceId: "gs-c107-ramp", maxGradePct: 10 };
   // Two 4 x 4 ft pads between the routes, on the flat approach at project zero.
   const pad = (elementId: string, xMm: number, topMm: number): Command => ({
-    type: "create_element", elementId, kind: "slab", levelId: "L1",
+    type: "create_element", elementId, kind: "slab", levelId: "L1", typeId: "type-slab-civil-concrete",
     placement: { kind: "area", outline: [[0, 0], [1219, 0], [1219, 1219], [0, 1219]].map(([dx = 0, dy = 0]) => ({ x: xMm + dx, y: 399400 + dy })) },
     baseOffsetMm: topMm, size: { thicknessMm: 102 },
   });
