@@ -121,6 +121,18 @@ beforeAll(async () => {
 }, 60_000);
 const read = (m: ModelState) => wallBracingOf(m.elements, m.elements[id.set!]!, unitSystemOf(m))!;
 const restate = (over: Parameters<typeof spec>[0], m = house) => run(m, (ctx) => { structural.wallBracing(ctx, { ...spec(over), id: id.set! }); });
+describe("panel connections in the model", () => {
+  const joined = (over: object = {}) => ({ walls: [{ wall: id.south!, method: "WSP", connection: { source, bottom: { to: "foundation" as const, anchoredByCode: true }, top: { to: "roof" as const, rafters: "perpendicular" as const, heightIn: 9, blocking: "none" as const, platesByTable: true }, support: { on: "foundation" as const }, ...over } }] });
+  it("stated and met, a panel counts and says so; stated and short, it doesn't count", async () => {
+    const [ok, short] = [read(await restate({ south: joined() })), read(await restate({ south: joined({ bottom: { to: "foundation", anchoredByCode: false } }) }))];
+    const south = (r: typeof ok) => r.lines.find((l) => l.id === "S")!;
+    expect(south(ok).providedFt).toBeGreaterThan(0);
+    expect(south(ok).panels[0]!.standing.notVerified.join()).not.toMatch(/R602.10.8/);
+    expect(south(short).providedFt).toBe(0);
+    expect(short.findings.some((f) => f.code === "panel-details" && /anchorage to the foundation/.test(f.message))).toBe(true);
+    expect(read(house).lines[0]!.panels[0]!.standing.notVerified.join()).toMatch(/R602.10.8.*R602.10.9/);
+  });
+});
 const errors = (m: ModelState) => read(m).findings.filter((f) => f.severity === "error").map((f) => f.code);
 
 describe("a house's braced wall lines", () => {
