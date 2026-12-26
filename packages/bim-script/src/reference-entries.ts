@@ -3579,7 +3579,7 @@ export default defineScript({
   },
   {
     name: "workcells.checkSavedSlide",
-    summary: "Check the named motion of an aligned saved slider using its child ID only. An unresolved or misaligned relation produces no path. Unknown obstacle inventory still prevents a Clear result. No edits or physical motion are performed.",
+    summary: "Check the named motion of an aligned saved slider using its child ID only. An unresolved or misaligned relation produces no path. Clear means what it does in `checks.move`. No edits or physical motion are performed.",
     signature: "checkSavedSlide(ctx: ScriptContext, childId: string): Promise<SavedSliderRead>",
     example: workcellLayout(`    const r = await workcells.checkSavedSlide(ctx, "shuttle");
     const a = r.check?.state === "checked" ? r.check.answer : null;
@@ -3590,7 +3590,7 @@ export default defineScript({
   },
   {
     name: "checks.move",
-    summary: "Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A plain opening in a wall is a way through; a door or window fills its hole. Contact includes touching, with no clearance margin: any gap wider than coordinate rounding (under a nanometre within 100 km of the origin) reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.",
+    summary: "Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A plain opening in a wall is a way through; a door or window fills its hole. Contact includes touching, with no clearance margin: any gap wider than coordinate rounding (under a nanometre within 100 km of the origin) reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. An outer bound never witnesses contact. Clear needs every obstacle read, a host whose list of linked models is empty when the script starts, and no record that still names one; otherwise `$linked-inventory` keeps the answer not-proven. A model file opened with `mutiny mcp` has no such list, so a free move there stays not-proven. Views, decisions, control points and other records are never obstacles. Site context (nearby buildings, scattered trees and furnishings) is not checked, even for clear; `coverage` lists it.",
     signature: "move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): Promise<MoveAnswer>",
     example: workcellLayout(`    const answer = await checks.move(ctx,{partId:"pull-out",kind:"slide",localAxis:[1,0,0],from:units.mm(0),to:units.mm(2000)});\n    ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
       firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,

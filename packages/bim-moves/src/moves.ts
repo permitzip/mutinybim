@@ -1,5 +1,6 @@
 import { slideContactInterval, slideRoundoff } from "./slide-contact";
-import type { MoveLink } from "./linked-bounds";
+import { linkedMoveBounds, type MoveLink } from "./linked-bounds";
+import { modelNamesLink } from "./model-names-link";
 import {
   copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
   memberSectionOutline, readSlabEdgeThickenings, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
@@ -10,6 +11,7 @@ import { moveCeilingEnvelope, moveClassEnvelope, movePassageLining, moveStairOut
 import { moveParkedModeledPart } from "./move-parked-part";
 import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
 import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "@permitzip/bim-lint";
+import { bodilessRecord } from "./bodiless-record";
 
 /** Complete native model, one placed body; displacements from its parked pose in its own frame. */
 export interface StraightMove {
@@ -121,6 +123,8 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
       // explicit reference is not a silent skip of a bodiless physical kind.
       return {pieces:[],grade:"reference",reason:evidence.reason,residency:e};
     }
+    const bodiless=bodilessRecord(e,els);
+    if (bodiless) return {pieces:[],grade:"reference",reason:bodiless};
   }
   if (e.kind === "part") {
     const t=els[e.typeId];
@@ -281,6 +285,8 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
 function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
   const obstacleBodies: [string, Body][]=[];
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
+  // Check the same snapshot as the geometry, including changes made since the host read its registry.
+  if (!links.length && modelNamesLink(model, native)) links = linkedMoveBounds([]);
   // Multiple levels can share a display name. Never choose one by insertion order.
   const levels = native.filter(e => e.kind === "level");
   const elevations = new Map<string, number | null>();
@@ -315,8 +321,10 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     const e=model.elements[id], t=e?.kind==="part" ? model.elements[e.typeId] : undefined;
     return t?.kind==="part_type" && t.definition.visualAsset ? reason+"; render-asset-not-swept" : reason;
   };
-  const massing=native.filter(e=>e.kind==="site" && e.visualContext?.surroundingMassing?.length)
-    .map(e=>({id:e.id+"/context-massing",grade:"reference" as const,reason:"site-context-massing-not-swept"}));
+  const context=native.flatMap(e=>e.kind!=="site" ? [] : [
+    ...(e.visualContext?.surroundingMassing?.length ? [{id:e.id+"/context-massing",grade:"reference" as const,reason:"site-context-massing-not-swept"}] : []),
+    ...(e.visualContext?.scatterGroups?.some(g=>g.instances.length) ? [{id:e.id+"/context-scatter",grade:"reference" as const,reason:"site-context-scatter-not-swept"}] : []),
+  ]);
   const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)}];
   const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
     unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
@@ -379,7 +387,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   ];
   return {state:first!==undefined?"blocked":unresolved.length?"not-proven":"clear",contacts,unresolved,unresolvedEvidence,
     prefix:{distanceMm,includesLimit:limits.length===0,limits},
-    firstContactMm:first!==undefined && first<=uncertainty?first:null,clearBeforeMm:distanceMm,coverage:[...coverage,...massing],basis};
+    firstContactMm:first!==undefined && first<=uncertainty?first:null,clearBeforeMm:distanceMm,coverage:[...coverage,...context],basis};
 }
 
 
