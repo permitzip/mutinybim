@@ -608,7 +608,8 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
         if (high.sillMm <= 1 && Math.abs(at - low.centerMm) < (low.widthMm + high.widthMm) / 2) findings.push({ code: "opening-crosses", severity: "warning", incomplete: true, openingId: low.id, message: `Opening ${low.mark || low.id} runs up through the joint between the masonry and wall ${above.id}. Verify that detail.` });
       }
       for (const j of laid.joints) if (j.kind === "movement" && plateRuns?.some(([s, e]) => s < j.u0 && e > j.u1)) findings.push({ code: "above-joint", severity: "info", subject: `above:${j.key}`, message: `The plate of wall ${above.id} runs over the masonry's movement joint ${say((j.u0 + j.u1) / 2 - laid.startMm)} along. Say whether it is cut there or lets the joint move.` });
-      if (!l.anchors) findings.push({ code: "no-anchors", severity: "warning", subject: "above", message: `Wall ${above.id} stands on the masonry and no anchor bolts are stated.` });
+      // A plate is bolted down. A masonry wall up there has dowels, which are its own.
+      if (!l.anchors && !masonryWallIndex(elements).has(above.id)) findings.push({ code: "no-anchors", severity: "warning", subject: "above", message: `Wall ${above.id} stands on the masonry and no anchor bolts are stated.` });
     }
   }
 

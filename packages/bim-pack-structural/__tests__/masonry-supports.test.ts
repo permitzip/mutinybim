@@ -157,6 +157,8 @@ describe("masonry on masonry", () => {
     expect(check(r, name, "load_above")).toMatchObject({ demand: 1340, capacity: 900, status: "over" });
     const enough = await stack({ lowerDesign: { wall: { ...DESIGN.wall!, axialPlf: 1400, ductilityAxialPlf: 1700 } } });
     expect(row(read(enough.model, enough.low), `Load from wall ${enough.highWall}`).status).toBe("ok");
+    // Bolts are for a plate, and a masonry wall has none.
+    expect(r.findings.map((f) => f.code)).not.toContain("no-anchors");
     // The upper wall's loads are part of what an acceptance of the lower one remembers.
     const { model } = await run(s.model, (ctx) => { structural.masonryWall(ctx, { wallId: s.highWall, layout: { ...LAYOUT, supportId: s.lowWall, dowels: { size: 5, embedIn: 30, projectIn: 30 }, lapIn: 30 }, design: { ...DESIGN, wall: { ...DESIGN.wall!, axialPlf: 901 } } }); });
     expect(read(model, s.low).digest).not.toBe(r.digest);
