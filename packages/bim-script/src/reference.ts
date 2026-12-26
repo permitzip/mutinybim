@@ -3098,7 +3098,7 @@ export type DetailLevel = "coarse" | "medium" | "fine";
 export type View = "plan" | "front" | "side";
 /** A closed outline with any holes (parts.rect / circle / polygon). */
 export interface Profile { hole(inner: Profile): Profile; at(du: Length, dv: Length): Profile }
-export interface BodyOptions { cut?: boolean; show?: DetailLevel[]; material?: string; id?: string }
+export interface BodyOptions { cut?: boolean; show?: readonly DetailLevel[]; material?: string; id?: string }
 export type PathSegment = { straight: Length } | { bend: { radius: Length; angle: number; turn: "left" | "right" } };
 export interface SweepPath { on: View; at?: Length; start: [Length, Length]; heading: "right" | "left" | "up" | "down"; segments: PathSegment[] }
 export interface ImportedBodyRef { fileId: string; format: string; contentHash: string; mmPerUnit: number; upAxis?: "y" | "z" }
@@ -3307,23 +3307,101 @@ export type Mechanism = Pick<Extract<NonNullable<PartTypeDefinition["model"]>, {
 export type PartPosition = NonNullable<PartTypeDefinition["positions"]>[number];
 /** What an add-on's rule lets a part do (\`PartBuilder.behavior\`). \`kind\` is its \`<pack>.<name>\`. */
 export interface PartBehavior { readonly kind: string; readonly [field: string]: unknown }
+/** A point of a skin in the part's own frame. A plain number is millimetres. */
+export type SkinPoint = readonly [Length, Length, Length];
+
+export interface SkinRingFollow {
+  /** The body this ring follows (its \`mechanism\` id), or several and how much each counts, for the ring or point by point. Absent, or 0 of all: the nearest. */
+  readonly follow?: string | Readonly<Record<string, number | readonly number[]>>;
+  /** The surface breaks here instead of curving: a hem, a brim, a rim. */
+  readonly sharp?: boolean;
+}
+/** One ring of a skin patch: its points, or a circle (an ellipse with \`across\`). */
+export type PartSkinRing =
+  | ({ readonly points: readonly SkinPoint[] } & SkinRingFollow)
+  | ({ readonly at: SkinPoint; readonly radius: Length; readonly across?: Length; readonly facing?: readonly [number, number, number]; readonly toward?: readonly [number, number, number] } & SkinRingFollow);
+
+export interface PartSkinSpan {
+  readonly rings?: readonly [from: number, to: number];
+  readonly points?: readonly [from: number, to: number];
+}
+
+export interface PartSkinPatch {
+  /** Two or more, each with as many points: the surface runs from ring to ring. */
+  readonly rings: readonly PartSkinRing[];
+  /** Points round a ring given as a circle (8). */
+  readonly around?: number;
+  /** Each ring is a line from edge to edge instead of a loop, drawn from both sides. */
+  readonly sheet?: boolean;
+  /** Which ends get a flat lid; "joined": the last ring meets the first. Absent: each end no other patch carries on from. For a round end, close the last ring to a point (radius 0). */
+  readonly ends?: "open" | "closed" | "first" | "last" | "joined";
+  /** Faces left out, from one ring to another, one point round to another, or both: an opening, or somewhere another patch grows from. */
+  readonly holes?: readonly PartSkinSpan[];
+  readonly material?: string;
+  /** Another material from one ring to another, from one point round to another, or both. A later one wins. */
+  readonly materials?: readonly ({ readonly material: string } & PartSkinSpan)[];
+}
+
+/** A soft ball whose points follow \`body\`, most at the middle and not at all at its edge. */
+export interface PartSkinRegion {
+  readonly body: string;
+  readonly at: SkinPoint;
+  /** One radius, or one along each axis. */
+  readonly radius: Length | SkinPoint;
+  /** How much they follow at the middle, 0 to 1 (1). */
+  readonly strength?: number;
+}
+
+export interface PartSkinSpec extends Omit<BodyOptions, "cut"> {
+  readonly patches: readonly PartSkinPatch[];
+  /** The bodies it may follow. Absent: all of them. */
+  readonly follow?: readonly string[];
+  readonly regions?: readonly PartSkinRegion[];
+  /** Times each face is cut in four, 0 (flat faces) to 3 (2). */
+  readonly smooth?: number;
+  /** Drawn from inside too. */
+  readonly bothSides?: boolean;
+}
 /** How a part moves when a person wears it while walking (\`PartBuilder.avatar\`). */
 export interface PartAvatarSpec {
   /** The wearer's eyes above the part's base. Absent: 1650 mm. */
   readonly eyeHeight?: Length;
   /** An angle parameter that follows the wearer's look, up positive. */
   readonly look?: string;
+  /** An angle parameter that follows how far to the left of its body the wearer looks: the head turns first, and the body after it. */
+  readonly turn?: string;
   /** Colours of the hands the wearer sees in front of them, as materials: \`#ffd21f\` or one the model has. */
   readonly hands?: { readonly hand: string; readonly sleeve?: string };
   /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
   readonly motions?: readonly {
-    /** \`still\`: always, under the others. \`walk\`, \`crouch\`, \`air\` (a jump or a flight). \`use\`: over them all while the wearer reaches for something, so name only the arm. */
-    readonly when: "still" | "walk" | "crouch" | "air" | "use";
+    /** \`still\`: always, under the others. \`walk\`, \`crouch\`, \`air\` (a jump or a flight), \`sit\` (driving something with a seat). \`use\`: over them all while the wearer reaches for something, so name only the arm. */
+    readonly when: "still" | "walk" | "crouch" | "air" | "sit" | "use" | (string & {});
     readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
     /** One time round, by the clock. */
     readonly seconds?: number;
     /** One time round, by the ground covered. */
     readonly stride?: Length;
+    /** Points that stay where they landed while the wearer passes over them: a heel, the ball of a foot. The angles in \`with\` are altered to hold them. Needs \`stride\`. */
+    readonly plants?: readonly {
+      readonly body: string;
+      /** In the part's frame, as drawn. */
+      readonly at: SkinPoint;
+      /** When it lands and when it leaves, as shares of the way round; past 1 is the next time round. */
+      readonly from: number;
+      readonly to: number;
+      readonly with: readonly string[];
+    }[];
+  }[];
+  /** Its hands, so they close round what the wearer holds, such as a wheel: \`at\` is the hollow of the palm and \`back\` a point on the back of the hand, both as drawn, \`with\` the angles of that arm, and \`values\` how the fingers close. */
+  readonly holds?: readonly { readonly side: "left" | "right"; readonly body: string; readonly at: SkinPoint; readonly back?: SkinPoint; readonly with: readonly string[]; readonly values?: Readonly<Record<string, number>> }[];
+  /** Small movements over whatever else it does, each adding its difference from the part's own values: a breath, a blink, a tail that sways. */
+  readonly layers?: readonly {
+    readonly name?: string;
+    readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
+    /** One time round. */
+    readonly seconds: number;
+    /** Rests between, for some time from the first to the second, and starts and ends at rest by itself. Absent: it never stops. */
+    readonly rest?: readonly [least: number, most: number];
   }[];
 }
 /** One value a calculation returns (by key: "size_in", "velocity_fpm"). */
@@ -5194,6 +5272,8 @@ export type GameWhen =
   | { readonly kind: "pick"; readonly part: GamePart; readonly role?: string }
   | { readonly kind: "drop"; readonly part: GamePart; readonly role?: string; readonly place?: GameAt }
   | { readonly kind: "done"; readonly objective: string }
+  /** \`role\` (left out: anyone playing) came \`within\` this of the role \`other\`. Default 1.2 m. \`sees\`: and \`other\` can see them. Again only once they have parted. */
+  | { readonly kind: "near"; readonly other: string; readonly role?: string; readonly within?: Measure; readonly sees?: boolean }
   | GameAddedWord;
 /** What must hold. \`not\` turns it round. A role left out: whoever set the rule off, or anyone when nobody did. */
 export type GameIf =
@@ -5205,6 +5285,9 @@ export type GameIf =
   | { readonly kind: "role"; readonly role: string; readonly not?: boolean }
   | { readonly kind: "inside"; readonly place: GameAt; readonly role?: string; readonly not?: boolean }
   | { readonly kind: "done"; readonly objective: string; readonly not?: boolean }
+  | { readonly kind: "near"; readonly other: string; readonly role?: string; readonly within?: Measure; readonly sees?: boolean; readonly not?: boolean }
+  /** Whoever plays asked for a gentle game: nothing sudden, loud or flashing. */
+  | { readonly kind: "gentle"; readonly not?: boolean }
   | GameAddedWord;
 /** What happens. */
 export type GameDo =
@@ -5214,10 +5297,16 @@ export type GameDo =
   | { readonly kind: "count"; readonly counter: string; readonly by?: number; readonly to?: number }
   /** Words on the screen, or standing at a place. */
   | { readonly kind: "say"; readonly text: string; readonly seconds?: number; readonly place?: GameAt }
-  /** chime, bell, click, buzzer, alarm, cheer, or the https address of a sound. */
+  /** chime, bell, click, buzzer, alarm, cheer, creak, thud, whoosh, heartbeat, music_box, or the https address of a sound. */
   | { readonly kind: "sound"; readonly sound: string; readonly place?: GameAt }
   /** Put someone somewhere else at once. A role left out: whoever set the rule off. */
   | { readonly kind: "move"; readonly place: GameAt; readonly role?: string }
+  /** Or in front of a role and facing them, this far \`ahead\` (default 1.5 m), never past a wall. */
+  | { readonly kind: "move"; readonly before: string; readonly ahead?: Measure; readonly role?: string }
+  /** Take an \`npc: true\` role out of the game until something moves it. */
+  | { readonly kind: "away"; readonly role: string }
+  /** Change how the view is lit, for this play only. */
+  | { readonly kind: "look"; readonly atmosphere: ViewAtmosphere }
   /** End the game. Lost, unless \`won\`. */
   | { readonly kind: "end"; readonly won?: boolean }
   | GameAddedWord;
@@ -5236,6 +5325,23 @@ export type GameActivity =
   /** Set down what they carry, here or at a place. */
   | { readonly kind: "drop"; readonly place?: GameAt }
   | GameDo;
+/** Whom an NPC goes after. It leaves its round when it sees them, on or off the aisles, and goes back to it when it has lost them. */
+export interface GameChaseSpec {
+  /** Default: every role people can play. */
+  readonly roles?: readonly string[];
+  /** Default 12 m. Walls, columns, shut doors and the game's \`hides\` keep people out of sight. Furniture doesn't. */
+  readonly sees?: Measure;
+  /** How near it comes. Default 0.6 m. */
+  readonly near?: Measure;
+  /** Default: the role's own. A person walks 1.4 m a second and can run much faster. */
+  readonly speedPerSecond?: Measure;
+  /** How long it looks about where it last saw them. Default 4. */
+  readonly lookSeconds?: number;
+  /** Places it never goes into, such as a raised stage. It goes round them by the \`aisles\`, and leaves whoever is in one alone. */
+  readonly avoids?: readonly GameAt[];
+  /** It goes after someone only while these hold of them. */
+  readonly if?: readonly GameIf[];
+}
 export interface GameRoleSpec {
   /** What the rest of the game calls it: letters, digits, \`-\` and \`_\`. */
   readonly id: string;
@@ -5251,6 +5357,10 @@ export interface GameRoleSpec {
   /** How many people can play it at once, up to 32. They share its objectives. Default 1. */
   readonly many?: number;
   readonly does?: readonly GameActivity[];
+  /** Whom its NPC goes after. What happens when it reaches them is a rule's to say, with \`near\`. */
+  readonly chases?: GameChaseSpec;
+  /** Not in the game until a rule moves it in. Needs \`npc: true\`. */
+  readonly away?: boolean;
 }
 export interface GameItemSpec {
   readonly part: GamePart;
@@ -5315,6 +5425,11 @@ export interface GameLockSpec {
   /** What someone it refuses reads. Default: Locked. */
   readonly say?: string;
 }
+/** Nobody outside sees the people in this place while all of \`if\` hold: a cupboard while its door is shut. */
+export interface GameHideSpec {
+  readonly place: GameAt;
+  readonly if?: readonly GameIf[];
+}
 export interface GameCounterSpec {
   readonly id: string;
   /** Shown while playing. Default: kept quiet. */
@@ -5365,6 +5480,7 @@ export interface GameSpec {
   readonly objectives?: readonly GameObjectiveSpec[];
   readonly penalties?: readonly GamePenaltySpec[];
   readonly locks?: readonly GameLockSpec[];
+  readonly hides?: readonly GameHideSpec[];
   readonly rules?: readonly GameRuleSpec[];
   /** Lines NPCs walk along, joined where they meet or cross. Default: straight from place to place, through anything between. */
   readonly aisles?: readonly (readonly GamePlace[])[];
