@@ -64,7 +64,7 @@ function pieces(solid: Solid, finish: THREE.Material, axes: THREE.Matrix4): Piec
     geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry, finish);
     mesh.position.fromArray(solid.center);
-    return { mesh, bounds, closes: solid.group === "closing_panel" };
+    return { mesh, bounds, closes: solid.group === "closure" };
   });
 }
 

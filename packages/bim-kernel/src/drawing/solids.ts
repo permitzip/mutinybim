@@ -426,7 +426,7 @@ export function drawnSolid(solid: ElementSolid): ElementSolid {
 function solidOfParts(owner: string, parts: readonly ClassSolidPart[]): ElementSolid | null {
   const first = parts[0];
   if (!first) return null;
-  // A closing panel differs from what is round it in colour alone, which a drawing of lines doesn't show.
+  // A closure differs from what is round it in colour alone, which a drawing of lines doesn't show.
   const finishOf = (part: ClassSolidPart) => `${part.look === "glazing" ? "glazing" : "solid"}:${part.materialId ?? ""}`;
   const several = parts.some((part) => finishOf(part) !== finishOf(first));
   const pieces: Piece[] = [];

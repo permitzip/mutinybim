@@ -788,7 +788,7 @@ Round 15 wave 0. Shapes first; the lanes named build them, and until then each r
 own words. Every name is trade-neutral.
 
 - `kernel.class_solids` (lane A15): an add-on gives elements of its classes a 3D body (the
-  `KindSolidShape` forms, plus a see-through `glazing` look and `closing_panel` for a leaf, a garage door's section or a curtain), beside `kernel.class_plan_graphics`.
+  `KindSolidShape` forms, plus a see-through `glazing` look and `closure` for a leaf, a garage door's section or a curtain), beside `kernel.class_plan_graphics`.
 - `connect_into` (kernel command; lane K15 builds it, `routing/connect-into.ts`): `{ from:
   { elementId, port }[] (1–200; a part's connector id, or a run's start / end, as `connect_runs`
   names one), into: <run id> | "nearest", idPrefix }`. `planConnectInto(model, request)` answers
@@ -1244,7 +1244,7 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
-- 1.36.0 (Dec 26 2026), additive: a third look for a part of a class body, `closing_panel`, for what moves to
+- 1.36.0 (Dec 26 2026), additive: a third look for a part of a class body, `closure`, for what moves to
   close an opening: a door's leaf, a garage door's section, a shutter's curtain. With no finish of its own it is
   drawn in a plain light gray paint, so it stands out from the frame round it. Printed lines don't change.
 - 1.35.0 (Dec 24 2026), additive: a part model feature may be a `skin` (`PartFeature2`), one smooth

@@ -65,7 +65,7 @@ function wallWith(openingType: "door" | "window", extra: Record<string, unknown>
 describe("a15-door-window-bodies", () => {
   it("a door draws a frame and a closed leaf that fill the hole the wall leaves", () => {
     const solids = solidsOf(wallWith("door"), "o");
-    expect(solids.map((s) => s.group).sort()).toEqual(["closing_panel", "filler"]);
+    expect(solids.map((s) => s.group).sort()).toEqual(["closure", "filler"]);
     const pts = solids.flatMap(corners);
     // Exactly the void: 900 wide about 3000, floor to 2100, as deep as the 200 wall.
     expect(bounds(pts)).toEqual({ min: { x: 2550, y: -100, z: 0 }, max: { x: 3450, y: 100, z: 2100 } });
@@ -80,7 +80,7 @@ describe("a15-door-window-bodies", () => {
     ["SINGLE_SWING_LEFT", 1], ["DOUBLE_DOOR_SINGLE_SWING", 2], ["SLIDING_TO_LEFT", 8], ["FOLDING_TO_LEFT", 2], ["ROLLINGUP", 7], ["SWING_FIXED_LEFT", 1],
   ])("tells what moves in a %s door from the frame round it", (operation, boxes) => {
     const solids = solidsOf(wallWith("door", { values: { "architecture.door_operation": operation } }), "o");
-    const panels = corners(solids.find((s) => s.group === "closing_panel") as Solid);
+    const panels = corners(solids.find((s) => s.group === "closure") as Solid);
     expect(panels.length).toBe(boxes * 24);
     const frame = bounds(corners(solids.find((s) => s.group === "filler") as Solid)), leaf = bounds(panels);
     expect(frame).toMatchObject({ min: { x: 2550, z: 0 }, max: { x: 3450, z: 2100 } });
@@ -93,10 +93,10 @@ describe("a15-door-window-bodies", () => {
       visualStyle: "shaded", tieStep: 1, materials: new Map(), palette: new ViewerPalette(), finishOf: ({ materialId }: { materialId?: string }) => registeredMaterialById(materialId ?? "") ?? null,
     });
     const look = ({ color, metalness, map }: THREE.MeshStandardMaterial) => ({ color: `#${color.getHexString()}`, metalness, plain: map === null });
-    expect(look(viewer.material("closing_panel"))).toEqual({ color: "#b7b1a6", metalness: 0, plain: true });
+    expect(look(viewer.material("closure"))).toEqual({ color: "#b7b1a6", metalness: 0, plain: true });
     expect(look(viewer.material("filler"))).toMatchObject({ color: "#3c3a37" });
     const wood = { materialId: "architecture.wood_door" };
-    expect(look(viewer.material("closing_panel", undefined, wood))).toEqual(look(viewer.material("filler", undefined, wood)));
+    expect(look(viewer.material("closure", undefined, wood))).toEqual(look(viewer.material("filler", undefined, wood)));
   });
 
   it("prints a door in the lines it had before its leaf had a look of its own", () => {
@@ -119,7 +119,7 @@ describe("a15-door-window-bodies", () => {
     const solids = solidsOf(m, "o");
     expect(solids.filter((s) => hits(s, 3)).map((s) => s.group)).toEqual(["glazing"]);
     expect(solids.filter((s) => hits(s, 2.58))).toMatchObject([{ group: "filler", materialId: "architecture.wood_door" }]);
-    expect(solids.filter((s) => hits(s, 2.65))).toMatchObject([{ group: "closing_panel", materialId: "architecture.wood_door" }]);
+    expect(solids.filter((s) => hits(s, 2.65))).toMatchObject([{ group: "closure", materialId: "architecture.wood_door" }]);
     expect(solids.find((s) => s.group === "glazing")!.materialId).toBeUndefined();
   });
 

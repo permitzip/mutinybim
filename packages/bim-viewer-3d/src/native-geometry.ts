@@ -130,7 +130,7 @@ export type RenderGroup =
   /** What fills a host's void by its class body (frames, sills, louvre blades). */
   | "filler"
   /** What moves to close an opening: a leaf that swings, slides or folds, a section or curtain that lifts. */
-  | "closing_panel"
+  | "closure"
   /** A class body's `glazing` parts: see-through. */
   | "glazing";
 
@@ -1498,7 +1498,7 @@ function groupOfKindShape(shape: KindSolidShape): RenderGroup {
 }
 
 function groupOfClassPart(part: ClassSolidPart): RenderGroup {
-  if (part.look === "glazing" || part.look === "closing_panel") return part.look;
+  if (part.look === "glazing" || part.look === "closure") return part.look;
   // A part of a wall with its own finish is a frame in it (a storefront's bars), not the wall's face.
   if (part.shape.role === "architecture") return part.shape.category === "walls" && !part.materialId ? "wall" : "filler";
   return part.shape.role === "equipment" ? "equipment" : "pipe";
