@@ -6,6 +6,7 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`documents.billOfMaterialsSchedule`](#documentsbillofmaterialsschedule): Create a live bill of materials schedule view: one row per part type (family and type) with its count, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver.
 - [`documents.componentCatalogDigest`](#documentscomponentcatalogdigest): Pin one retained component catalog.
 - [`documents.reviewComponentRatings`](#documentsreviewcomponentratings): Compare exactly matching variant and measured conditions.
 - [`documents.censusSpecReferences`](#documentscensusspecreferences): Census section references in a spec_sheet against a table of contents with explicit coverage (complete, partial or stale) and freshness checks.
@@ -191,6 +192,68 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, optional `rules` (a load read's rules.id) for code demand factors, and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
 - [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
+
+## documents.billOfMaterialsSchedule
+
+Create a live bill of materials schedule view: one row per part type (family and type) with its count, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver. Prints the same rows as schedule.billOfMaterials. Returns the view id.
+
+```ts
+billOfMaterialsSchedule(ctx: ScriptContext, input?: BillOfMaterialsReadOptions & { name?: string; id?: string }): string
+```
+
+Topics: bill of materials, bom, schedule, cut sheet, long lead, procurement
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A bill of materials by product type, with long-lead flags and linked cut
+ * sheets. Two equipment types are placed: a switchboard with its
+ * manufacturer, model and a cut sheet reference, and a generic exhaust fan
+ * with no product chosen. A person enters the switchboard's lead time with
+ * where the figure came from (here a synthetic quote); the read and the
+ * schedule both flag it long-lead because it is over the 12 weeks the script
+ * gives. The fan reads "Generic, not selected" and has no lead time: none is
+ * guessed, and a lead time with no source is refused.
+ */
+import { building, defineScript, documents, equipment, parts, schedule, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "submittal"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: a bill of materials by product type with a long-lead flag from a stored lead time." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    const board = parts.part("Switchboard", { category: "electrical_equipment", type: "800 A, synthetic" });
+    board.box({ length: units.mm(1500), width: units.mm(600), height: units.mm(2200) });
+    board.param("manufacturer", { label: "Manufacturer", value: "Example Electric" });
+    board.param("model_number", { label: "Model / series", value: "SB-800" });
+    board.param("cut_sheet", { label: "Manufacturer literature", value: "cut-sheet:example-sb-800" });
+    const fan = parts.part("Exhaust fan", { category: "mechanical_equipment", type: "Generic, 500 cfm" });
+    fan.box({ length: units.mm(600), width: units.mm(600), height: units.mm(400) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.switchboard", definition: board.build() }, { typeId: "example.exhaust-fan", definition: fan.build() }] });
+
+    equipment.place(ctx, { level, type: "example.switchboard", at: { x: units.mm(0), y: units.mm(0) }, mark: "SB-1" });
+    equipment.place(ctx, { level, type: "example.switchboard", at: { x: units.mm(3000), y: units.mm(0) }, mark: "SB-2" });
+    equipment.place(ctx, { level, type: "example.exhaust-fan", at: { x: units.mm(0), y: units.mm(4000) }, mark: "EF-1" });
+
+    // Entered by a person, with its source. No source: refused.
+    parts.setLeadTime(ctx, "example.switchboard", { weeks: 30, source: "Synthetic quote Q-100 (example)", basis: "selected" });
+
+    const bom = schedule.billOfMaterials(ctx, { longLeadOver: { weeks: 12 } });
+    ctx.report("Bill of materials", bom.rows.map((r) => ({ type: r.label, quantity: r.quantity, product: r.product, cutSheet: r.cutSheet, leadTimeWeeks: r.leadTime?.weeks ?? null, longLead: r.longLead })));
+    ctx.report("Not selected", bom.notSelected);
+
+    const view = documents.billOfMaterialsSchedule(ctx, { name: "Bill of materials", longLeadOver: { weeks: 12 } });
+    ctx.report("Schedule", view);
+  },
+});
+```
+
+</details>
 
 ## documents.componentCatalogDigest
 
@@ -1630,7 +1693,7 @@ export default defineScript({
 
 ## documents.sectionView
 
-A vertical building section cut from `from` to `to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines` (e.g. `["architecture"]` to filter which discipline plans print the section marker), `categoryOverrides` (e.g. `{ pipe: { detailLevel: "fine" } }`), `headExt`/`tailExt`, `splitGap`, explicit `crop`, and `levelLeftExtMm`/`levelRightExtMm`. Every level in the crop draws its line and head; hide one here with `documents.setView(ctx, view, { hideElements: [levelId] })`. `crop` is `{ from: { x, y }, to: { x, y } }` in the section's own frame, as lengths: x is the distance along the cut from `from` toward `to` (0 at `from`; negative is behind it), y is the elevation above project zero (model z, not above a level); either corner order. Example: `crop: { from: { x: units.ft(-2), y: units.ft(-1) }, to: { x: units.ft(32), y: units.ft(14) } }` shows 2 ft before the cut's start to 32 ft along it, from 1 ft below project zero to 14 ft above. Returns the view's id.
+A vertical building section cut from `from` to `to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines` (e.g. `["architecture"]` to filter which discipline plans print the section marker), `categoryOverrides` (e.g. `{ pipe: { detailLevel: "fine" } }`), `headExt`/`tailExt`, `splitGap`, explicit `crop`, and `levelLeftExtMm`/`levelRightExtMm`. Every level in the crop draws its line and head; hide one here with `documents.setView(ctx, view, { hideElements: [levelId] })`. `crop` is `{ from: { x, y }, to: { x, y } }` in the section's own frame, as lengths: x is the distance along the cut from the end at the drawing's left (0 at `from`, or at `to` when `direction` is -1; negative is left of it), y is the elevation above project zero (model z, not above a level); either corner order. Example: `crop: { from: { x: units.ft(-2), y: units.ft(-1) }, to: { x: units.ft(32), y: units.ft(14) } }` shows 2 ft before the cut's start to 32 ft along it, from 1 ft below project zero to 14 ft above. Returns the view's id.
 
 ```ts
 sectionView(ctx: ScriptContext, spec: VerticalViewSpec): string
