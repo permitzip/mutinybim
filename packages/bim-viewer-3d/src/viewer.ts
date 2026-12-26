@@ -93,6 +93,7 @@ import { ClimbingHands } from "./walk-climbing";
 import { WalkUse, walkTargets, type WalkTarget } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
+import { WalkBehind, type WalkAim, type WalkSelf } from "./walk-behind";
 import { WalkCourseRun } from "./walk-course";
 import { WalkGameRun, type WalkGameControls, type WalkGameView } from "./walk-game";
 import { walkerAccent } from "./walk-colors";
@@ -250,8 +251,6 @@ const MARKER_SCREEN_SIZE = 0.028;
 const MARKER_PICK_SLACK_M = 0.5;
 /** A crop that starts at a floor keeps that floor: it is tested this far above. */
 const CROP_FLOOR_M = 0.1;
-/** How far away a spot can be pointed at. */
-const POINT_REACH_M = 200;
 const POINT_AGAIN_MS = 1000;
 
 /** A device symbol: a filled circle with two short bars (the plan mark for a receptacle or box). */
@@ -606,10 +605,12 @@ export class ModelViewer3D {
     material: (mesh) => this.material(mesh.group, undefined, mesh),
     textures: (mesh) => this.finishOf(mesh)?.textures,
   });
+  private readonly behind = new WalkBehind(this.avatars);
   /** What is painted on the model's materials. None until the first painted material is drawn. */
   private paintings?: PaintTextures;
   /** The open view sets the height people see from, so an avatar doesn't. */
   private walkEyesSet = false;
+  private walkStartBehind?: boolean;
   private paused = false;
   private contextLost = false;
   private readonly onContextLostHandler: (e: Event) => void;
@@ -1062,13 +1063,21 @@ export class ModelViewer3D {
       if (this.walkEffects.reading) this.inModel(() => this.walkEffects.step());
       if (this.walkPlay.step(delta, this.gameWalk, this.perspective)) this.renderDirty = true;
       if (this.walkUse?.step(delta)) this.renderDirty = true;
-      if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.gameRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
-      if (this.marks.step(this.perspective)) this.renderDirty = true;
       if (this.walkLighting?.step(delta)) this.renderDirty = true;
       if (this.lightingController?.openEyes(delta)) this.renderDirty = true;
+      if (this.behind.step(delta, this.gameWalk, this.perspective, this.walkPlay.riding(), this.walkUse?.pending)) this.renderDirty = true;
+      this.behind.place(this.perspective, this.renderDirty || this.redrawAsked ? this.gameWalk : undefined, this.renderer.clippingPlanes);
+      if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
+      if (this.behind.shown()) {
+        this.together?.frame(this.perspective);
+        this.courseRun?.frame(this.perspective);
+        this.gameRun?.frame(this.perspective);
+      }
+      // Marks sit where they do on the screen, so they go by the camera the frame is drawn from.
+      if (this.marks.step(this.perspective)) this.renderDirty = true;
     } else {
       this.stepWalk(delta);
       this.controls.update(delta);
@@ -1082,7 +1091,10 @@ export class ModelViewer3D {
     // A realistic view gets better with every frame, and a new link is toned over several frames. What moves in a walk said so above.
     const changing = this.renderDirty || this.redrawAsked || camMoved || Boolean(realisticFrame) || this.referenceMaterialFrames > 0;
     this.redrawAsked = false;
-    if (!this.pace.draws(changing)) return;
+    if (!this.pace.draws(changing)) {
+      if (this.gameWalkOn) this.behind.restore(this.perspective);
+      return;
+    }
     if (camMoved) {
       this.lastRenderedCamPos.copy(cam.position);
       this.lastRenderedCamQuat.copy(cam.quaternion);
@@ -1103,12 +1115,14 @@ export class ModelViewer3D {
     // Before any pass draws the scene (reflections included): CSM re-suppresses the sun if a re-apply this frame lit it.
     this.aimLights(cam, Boolean(realisticFrame));
     // In every pass of the frame or in none: three.js sets up each material again whenever the number of lights changes.
-    this.walkLighting?.show(this.gameWalkOn, cam);
+    this.walkLighting?.show(this.gameWalkOn, this.behind.eyesOf(cam));
     if (this.mode === "3d" && cam instanceof THREE.PerspectiveCamera && this.planarReflectionController.activePlaneCount() > 0) {
       this.planarReflectionController.render(this.renderer, this.scene, cam);
     }
     // Only the interactive frame sees people. Still captures and exports share this scene.
     this.walkUse?.show(true);
+    // The gloves in front of their eyes would hang in the air beside the hands they see now.
+    if (this.gameWalkOn && this.behind.shown() && this.walkUse) this.walkUse.hands.group.visible = false;
     if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = true;
     if (this.courseRun) this.courseRun.group.visible = true;
     if (this.gameRun) this.gameRun.group.visible = true;
@@ -1145,6 +1159,7 @@ export class ModelViewer3D {
       this.renderer.autoClear = true;
       this.renderer.clippingPlanes = planes;
     }
+    if (this.gameWalkOn) this.behind.restore(this.perspective);
     this.pace.drew();
     this.fpsWindow.push(delta);
     if (this.fpsWindow.length > 60) this.fpsWindow.shift();
@@ -4332,15 +4347,12 @@ export class ModelViewer3D {
     return () => { remove(); this.renderDirty = true; };
   }
 
-  /** "Look at this": mark the spot in the middle of the view, here and for everyone in the walk. False when nothing is near enough there. */
+  /** "Look at this": mark the spot the walker aims at, here and for everyone in the walk. False when nothing is near enough there. */
   pointInWalk(person: { readonly id: string; readonly name: string }): boolean {
     const now = performance.now();
     // As often as the server passes it on, so nobody points at something others don't see.
     if (!this.gameWalkOn || now - this.pointedAt < POINT_AGAIN_MS) return true;
-    const at = this.gameWalk.firstHit(this.perspective.getWorldDirection(new THREE.Vector3()), POINT_REACH_M, {
-      near: this.perspective.near,
-      planes: this.renderer.clippingPlanes,
-    })?.point;
+    const at = this.gameWalk.aimedAt(this.renderer.clippingPlanes);
     if (!at) return false;
     this.pointedAt = now;
     this.marks.place("you", { at: sceneToPoint(at), label: person.name }, walkerAccent(person.id));
@@ -4403,6 +4415,7 @@ export class ModelViewer3D {
   private finishGameWalk(): void {
     if (!this.gameWalkOn) return;
     this.gameWalkOn = false;
+    this.behind.stop();
     this.walkUse?.dispose();
     this.walkUse = undefined;
     this.courseRun?.dispose();
@@ -4436,6 +4449,7 @@ export class ModelViewer3D {
     this.setGameWalk(false);
     this.gameWalk = next;
     this.walkEyesSet = profile?.eyeHeightMm !== undefined;
+    this.walkStartBehind = profile?.startBehind;
   }
 
   /**
@@ -4488,6 +4502,7 @@ export class ModelViewer3D {
       this.lightingController?.setWalking(true);
       this.syncExposure();
       this.walkLighting?.start();
+      this.behind.start(this.walkStartBehind);
       this.renderDirty = true;
       for (const listener of this.gameWalkListeners) listener(true);
       return;
@@ -4499,6 +4514,29 @@ export class ModelViewer3D {
 
   gameWalking(): boolean {
     return this.gameWalkOn;
+  }
+
+  /** See the walk from behind the walker, themselves in the picture, or from their own eyes. */
+  setWalkBehind(on: boolean): void {
+    this.behind.set(on);
+  }
+
+  walkBehind(): boolean {
+    return this.behind.isOn();
+  }
+
+  onWalkBehindChange(listener: (on: boolean) => void): () => void {
+    return this.behind.onChange(listener);
+  }
+
+  /** Where in the picture the walker aims, told as it changes. */
+  onWalkAim(listener: (aim: WalkAim) => void): () => void {
+    return this.behind.onAim(listener);
+  }
+
+  /** Whose walk this is, so they see themselves in the colour and with the face others do. */
+  nameWalker(self: WalkSelf): void {
+    this.behind.name(self);
   }
 
   /** Only flight mode transitions, independent of position updates. */
@@ -5673,6 +5711,7 @@ export class ModelViewer3D {
     this.walkListeners.clear();
     this.walkSpeedListeners.clear();
     this.walkLighting.dispose();
+    this.behind.dispose();
     this.surfacePicker.dispose();
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
@@ -5871,7 +5910,7 @@ export const READS: ReadonlySet<string> = new Set([
   "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "litBy", "walkLight", "onWalkLightChange", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",
+  "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "isCameraAerial",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",

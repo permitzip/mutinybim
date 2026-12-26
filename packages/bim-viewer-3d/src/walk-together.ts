@@ -5,7 +5,7 @@ import { MM, sceneToKernel } from "./coords";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
-import type { Figure } from "./walk-figure";
+import { Reach, type Figure } from "./walk-figure";
 import type { WalkPerson } from "./walk-play";
 import { PersonFigure } from "./walk-person";
 
@@ -109,8 +109,8 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   root.rotation.y = person.pose.yaw;
   let pitch = person.pose.pitch;
   let eye = person.pose.eyeHeight;
-  let elapsed = Infinity;
-  let hold = 0;
+  const hand = new Reach();
+  let tagBase = figure.topM;
   let aboard = false;
   // How far they still are from the seat they are getting onto.
   const aside = new THREE.Vector3();
@@ -120,8 +120,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
     seen: now,
     root,
     reach(kind: WalkInteraction["kind"]) {
-      elapsed = 0;
-      hold = kind === "door" ? .60 : .32;
+      hand.begin(kind);
     },
     step(dt: number, camera: THREE.Camera, driver: ReturnType<SharedDriving["seatOf"]> = null) {
       const p = this.target;
@@ -154,17 +153,22 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       eye += (p.eyeHeight - eye) * alpha;
       // The pose stream carries aim, not a hand target. Blend the reach into
       // the stride without sending extra samples or moving the walker.
-      elapsed += dt;
-      const reach = elapsed >= hold + .33 ? 0 : THREE.MathUtils.smoothstep(elapsed, 0, .26)
-        * (1 - THREE.MathUtils.smoothstep(elapsed, hold, hold + .33));
+      const reach = hand.step(dt);
       figure.step({ seconds: dt, movedM: stride, pitch, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach });
+      tagBase = Math.max(figure.topM, driver ? driver.topM - root.position.y : 0);
+      root.visible = true;
+      this.frame(camera);
+    },
+    /** Hide a body that would overlap the walker or fill the drawn view. */
+    frame(camera: THREE.Camera) {
+      if (!root.visible) return;
       const distance = root.position.distanceTo(camera.position);
       // Never fill the screen when two people drop at exactly the same spot.
       root.visible = Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) > .48 || distance > 2.3;
       if (tag) {
         const h = THREE.MathUtils.clamp(distance * .032, .12, .68);
         // Over the roof of what they drive, where it can be read.
-        tag.sprite.position.y = Math.max(figure.topM, driver ? driver.topM - root.position.y : 0) + .2 + h * .6;
+        tag.sprite.position.y = tagBase + .2 + h * .6;
         tag.sprite.scale.set(h * tag.aspect, h, 1);
       }
     },
@@ -331,6 +335,11 @@ export class WalkTogether {
       else peer.step(dt, camera, this.driving?.seatOf(id));
     }
     return hadPeers;
+  }
+
+  /** Lay out the people for a different camera without publishing another pose. */
+  frame(camera: THREE.Camera): void {
+    for (const peer of this.peers.values()) peer.frame(camera);
   }
 
   /** The others, where they are drawn. */

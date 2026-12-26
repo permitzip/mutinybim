@@ -567,7 +567,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - viewId: string
 - name: string
 - camera?: { eye: { x: number; y: number; z: number }; target: { x: number; y: number; z: number }; up: { x: number; y: number; z: number }; fovDeg: number; orthoHeightMm: number }
-- walkProfile?: { eyeHeightMm?: number; bandsMm?: number[]; maxStepMm?: number; crouchEyeHeightMm?: number; radiusMm?: number; ledgeMm?: number; walkMmPerSec?: number; sprintMmPerSec?: number; crouchMmPerSec?: number; ladderMmPerSec?: number; jumpMmPerSec?: number; gravityMmPerSec2?: number; abilities?: { fly?: boolean; sprint?: boolean; jump?: boolean; climb?: boolean; changeSpeed?: boolean } }
+- walkProfile?: { eyeHeightMm?: number; bandsMm?: number[]; maxStepMm?: number; crouchEyeHeightMm?: number; radiusMm?: number; ledgeMm?: number; walkMmPerSec?: number; sprintMmPerSec?: number; crouchMmPerSec?: number; ladderMmPerSec?: number; jumpMmPerSec?: number; gravityMmPerSec2?: number; startBehind?: boolean; abilities?: { fly?: boolean; sprint?: boolean; jump?: boolean; climb?: boolean; changeSpeed?: boolean } }
 - walkCourse?: { version: 1; radiusMm: number; checkpoints: { x: number; y: number; z: number; label: string }[]; guide?: { name: string; speedMmPerSec: number; avatar?: string } }
 - lookFrom?: "south_west"|"south_east"|"north_west"|"north_east"|"south"|"north"|"east"|"west"|"top"
 - fovDeg?: number
@@ -1638,7 +1638,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - viewId: string
 - camera: { eye: { x: number; y: number; z: number }; target: { x: number; y: number; z: number }; up: { x: number; y: number; z: number }; fovDeg: number; orthoHeightMm: number }
 - projection?: "perspective"|"orthographic"
-- walkProfile?: { eyeHeightMm?: number; bandsMm?: number[]; maxStepMm?: number; crouchEyeHeightMm?: number; radiusMm?: number; ledgeMm?: number; walkMmPerSec?: number; sprintMmPerSec?: number; crouchMmPerSec?: number; ladderMmPerSec?: number; jumpMmPerSec?: number; gravityMmPerSec2?: number; abilities?: { fly?: boolean; sprint?: boolean; jump?: boolean; climb?: boolean; changeSpeed?: boolean } } | null
+- walkProfile?: { eyeHeightMm?: number; bandsMm?: number[]; maxStepMm?: number; crouchEyeHeightMm?: number; radiusMm?: number; ledgeMm?: number; walkMmPerSec?: number; sprintMmPerSec?: number; crouchMmPerSec?: number; ladderMmPerSec?: number; jumpMmPerSec?: number; gravityMmPerSec2?: number; startBehind?: boolean; abilities?: { fly?: boolean; sprint?: boolean; jump?: boolean; climb?: boolean; changeSpeed?: boolean } } | null
 - walkCourse?: { version: 1; radiusMm: number; checkpoints: { x: number; y: number; z: number; label: string }[]; guide?: { name: string; speedMmPerSec: number; avatar?: string } } | null
 
 ## set_active_group

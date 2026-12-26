@@ -93,6 +93,10 @@ export class WalkCourseRun {
     return true;
   }
 
+  frame(camera: THREE.Camera): void {
+    this.guide?.frame(camera);
+  }
+
   dispose() {
     this.group.removeFromParent();
     this.guide?.dispose();

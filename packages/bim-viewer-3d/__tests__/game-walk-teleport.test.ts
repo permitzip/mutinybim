@@ -8,6 +8,7 @@ import { DEFAULT_ATMOSPHERE_STATE } from "../src/atmosphere-controller";
 import { GameWalkController } from "../src/game-walk";
 import { WalkCompany } from "../src/walk-company";
 import { WalkAvatars } from "../src/walk-avatars";
+import { WalkBehind } from "../src/walk-behind";
 import { WalkMarks } from "../src/walk-marks";
 import { SiteContextRenderer } from "../src/site-context";
 import { ModelViewer3D } from "../src/viewer";
@@ -34,6 +35,7 @@ function viewerRig(floorMesh: THREE.Mesh) {
 
   const viewer = Object.create(ModelViewer3D.prototype) as ModelViewer3D;
   const walkPlay = { stop: jest.fn() };
+  const avatars = new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], material: () => new THREE.MeshBasicMaterial() });
   const fragments = { update: jest.fn(async () => {}) };
   Object.assign(viewer, {
     mode: "3d",
@@ -57,7 +59,8 @@ function viewerRig(floorMesh: THREE.Mesh) {
     walkPlay,
     walkEffects: { stop: () => false },
     gameWalkOn: false,
-    avatars: new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], material: () => new THREE.MeshBasicMaterial() }),
+    avatars,
+    behind: new WalkBehind(avatars),
     marks: new WalkMarks(),
     walkEyesSet: false,
     pendingTeleport: null,

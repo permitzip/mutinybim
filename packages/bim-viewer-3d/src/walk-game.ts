@@ -358,6 +358,12 @@ export class WalkGameRun {
     return was || talking;
   }
 
+  /** Only the drawing changes. What the walker hears and can use still goes by their eyes. */
+  frame(camera: THREE.Camera): void {
+    for (const body of this.npcs.values()) body.frame(camera);
+    for (const { sign } of this.signs) sign.frame(camera);
+  }
+
   /** The prompt for a part the walker faces, saying so when a lock keeps it shut. */
   prompted(prompt: WalkPrompt | null): WalkPrompt | null {
     if (!prompt || !this.locked(prompt.partId, prompt.interactionId, false)) return prompt;
