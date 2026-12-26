@@ -105,7 +105,8 @@ export interface AnnualEnergyReport {
   readonly unmetCoolingHours: number | null;
   readonly endUses: AnnualEndUseBreakdown;
   readonly monthlyKwh: TwelveMonthNumbers;
-  readonly peakDemandKw: number;
+  /** Facility electrical demand in kW. Null when no peak was reported. Analytical scenarios estimate it separately. */
+  readonly peakDemandKw: number | null;
   readonly estimatedAnnualEnergyCostUsd: number;
   readonly source: "energyplus_json" | "energyplus_csv" | "analytical_estimate";
   readonly warnings: readonly string[];
@@ -131,6 +132,24 @@ function finiteNum(v: unknown, fallback = 0): number {
     if (Number.isFinite(n)) return n;
   }
   return fallback;
+}
+
+function reportedPower(value: unknown): number | null {
+  const power = finiteNum(value, Number.NaN);
+  return power >= 0 ? power : null;
+}
+
+/** Only an electrical power column can supply a peak. kWh is energy, even on a peak tariff. */
+function monthlyElectricPeakKw(table: string, header: string, cell: string | undefined): number | null {
+  const unit = /\[(k?w)\]/i.exec(header)?.[1];
+  if (!unit) return null;
+  const label = header.replace(/\[k?w\]/i, "").trim();
+  // An end-use peak (e.g. fans) is not the peak of the whole facility.
+  const demand = label.replace(/\b(?:facility|electricity|electric|electrical)\b/gi, "").replace(/[: ]+/g, " ").trim();
+  if (!/^(?:peak(?: demand)?|demand)$/i.test(demand)) return null;
+  if (!/\belectric(?:ity|al)?\b/i.test(label) && !table.includes("MONTHLY ELECTRICITY")) return null;
+  const power = reportedPower(cell);
+  return power === null || unit.toLowerCase() === "kw" ? power : power / 1000;
 }
 
 function toTwelveMonths(values: readonly number[]): TwelveMonthNumbers {
@@ -288,7 +307,7 @@ export function parseAnnualEnergyResults(
   let totalSiteKwh = 0;
   let unmetHeatingHours: number | null = null;
   let unmetCoolingHours: number | null = null;
-  let peakDemandKw = 0;
+  let peakDemandKw: number | null = null;
   const monthly = new Array<number>(12).fill(0);
   let hasSummaryMonthly = false;
 
@@ -301,7 +320,8 @@ export function parseAnnualEnergyResults(
   let heatRejectionKwh = 0;
   let waterSystemsKwh = 0;
   let otherKwh = 0;
-  let electricityTotalKwh = 0;
+  let electricityTotalKwh: number | undefined;
+  let monthlyElectricityKwh = 0;
   let fuelTotalKwh = 0;
 
   let source: AnnualEnergyReport["source"] = tabularCsv || meterCsv ? "energyplus_csv" : "energyplus_json";
@@ -319,7 +339,7 @@ export function parseAnnualEnergyResults(
 
     unmetHeatingHours = reportedHours(summaryJson.unmetHeatingHours) ?? reportedHours(summaryJson.timeSetpointNotMetHeatingHours);
     unmetCoolingHours = reportedHours(summaryJson.unmetCoolingHours) ?? reportedHours(summaryJson.timeSetpointNotMetCoolingHours);
-    peakDemandKw = finiteNum(summaryJson.peakDemandKw ?? summaryJson.peakElectricDemandKw, 0);
+    peakDemandKw = reportedPower(summaryJson.peakDemandKw) ?? reportedPower(summaryJson.peakElectricDemandKw);
 
     if (Array.isArray(summaryJson.monthlyKwh)) {
       let sum = 0;
@@ -342,7 +362,8 @@ export function parseAnnualEnergyResults(
       heatRejectionKwh = finiteNum(eu.heatRejectionKwh ?? eu.heatRejection, 0);
       waterSystemsKwh = finiteNum(eu.waterSystemsKwh ?? eu.waterSystems, 0);
       otherKwh = finiteNum(eu.otherKwh ?? eu.other, 0);
-      electricityTotalKwh = finiteNum(eu.electricityTotalKwh ?? eu.electricity, 0);
+      const electricity = finiteNum(eu.electricityTotalKwh ?? eu.electricity, NaN);
+      if (Number.isFinite(electricity)) electricityTotalKwh = electricity;
       fuelTotalKwh = finiteNum(eu.fuelTotalKwh ?? eu.naturalGasKwh ?? eu.fuel, 0);
     }
   }
@@ -359,6 +380,10 @@ export function parseAnnualEnergyResults(
     let systemCoolingHours: number | null = null;
     const tabularMonthly = new Array<number>(12).fill(0);
     let hasTabularMonthly = false;
+    let monthlyPeakKw: number | null = null;
+    let demandReport = false;
+    const electricityMonths = new Set<number>();
+    let entireFacility: boolean | undefined;
 
     for (const rawLine of tabularCsv.split(/\r?\n/)) {
       const trimmed = rawLine.trim();
@@ -366,6 +391,24 @@ export function parseAnnualEnergyResults(
         continue;
       }
       const upper = trimmed.toUpperCase();
+      if (upper.startsWith("REPORT:")) {
+        demandReport = /^REPORT:,\s*DEMAND END USE COMPONENTS SUMMARY\s*,*$/.test(upper);
+        entireFacility = undefined;
+        section = "none";
+        headers = [];
+      }
+      if (upper.startsWith("FOR:")) {
+        entireFacility = /^FOR:,\s*ENTIRE FACILITY\s*,*$/.test(upper);
+        if (section === "monthly") {
+          // A single report can repeat its header for several scopes.
+          headers = [];
+          skipDuplicateMonthlyTable = false;
+          seenMonthsInTable = new Set<number>();
+        } else {
+          section = "none";
+        }
+        continue;
+      }
       if (upper.includes("SITE AND SOURCE ENERGY")) {
         section = "site_source";
         headers = [];
@@ -424,22 +467,37 @@ export function parseAnnualEnergyResults(
         const rowLabel = (cells[1] || cells[0] || "").toLowerCase();
         if (!rowLabel) continue;
 
-        let rowElec = 0;
+        // EnergyPlus gives both annual consumption and coincident demand the title
+        // "End Uses". Only the facility total in the demand report is a peak.
+        if (demandReport || headers.some((h) => /\[k?w\]$/i.test(h))) {
+          if (rowLabel === "total end uses") {
+            const col = headers.findIndex((h) => /^electricity\s*\[k?w\]$/i.test(h));
+            if (demandReport && entireFacility && col >= 0) {
+              const power = reportedPower(cells[col]);
+              if (power !== null) peakDemandKw ??= /\[w\]$/i.test(headers[col] ?? "") ? power / 1000 : power;
+            }
+            section = "none";
+          }
+          continue;
+        }
+
+        let rowElec: number | undefined;
         let rowFuel = 0;
         let rowOther = 0;
         for (let c = 2; c < Math.min(cells.length, headers.length); c += 1) {
           const h = headers[c] ?? "";
           const hLower = h.toLowerCase();
           if (isNonEnergyWaterColumn(h)) continue;
-          const kwh = finiteNum(cells[c], 0) * unitScaleToKwh(h);
-          if (hLower.includes("electricity")) rowElec += kwh;
+          const kwh = finiteNum(cells[c], NaN) * unitScaleToKwh(h);
+          if (!Number.isFinite(kwh)) continue;
+          if (hLower.includes("electricity")) rowElec = (rowElec ?? 0) + kwh;
           else if (hLower.includes("gas") || hLower.includes("fuel") || hLower.includes("propane") || hLower.includes("diesel")) rowFuel += kwh;
           else rowOther += kwh;
         }
-        const rowTotal = rowElec + rowFuel + rowOther;
+        const rowTotal = (rowElec ?? 0) + rowFuel + rowOther;
 
         if (rowLabel.startsWith("total end uses")) {
-          if (electricityTotalKwh === 0) electricityTotalKwh = rowElec;
+          electricityTotalKwh ??= rowElec;
           if (fuelTotalKwh === 0) fuelTotalKwh = rowFuel;
           if (totalSiteKwh === 0 && rowTotal > 0) totalSiteKwh = rowTotal;
           section = "none";
@@ -482,9 +540,12 @@ export function parseAnnualEnergyResults(
         if (/time setpoint not met during occupied heating/i.test(label)) unmetHeatingHours ??= hours;
         if (/time setpoint not met during occupied cooling/i.test(label)) unmetCoolingHours ??= hours;
       } else if (section === "monthly") {
+        // Bare monthly exports have no scope. Explicit zone rows must not
+        // displace a facility table with the same headers in the deduplication set.
+        if (entireFacility === false) continue;
         if (
           headers.length === 0 &&
-          cells.some((c) => /electricity|natural\s*gas|gas|fuel|district|facility|total|heating|cooling|lighting/i.test(c))
+          cells.some((c) => /electricity|natural\s*gas|gas|fuel|district|facility|total|heating|cooling|lighting|peak|demand/i.test(c))
         ) {
           headers = cells;
           const tableKey = `${monthlyTableTitle}|${headers.join("|").toLowerCase()}`;
@@ -503,13 +564,19 @@ export function parseAnnualEnergyResults(
             const h = headers[c] ?? "";
             if (isNonEnergyWaterColumn(h)) continue;
             if (/peak|demand|time|date/i.test(h)) {
-              if (/peak|demand/i.test(h) && /w|kw/i.test(h)) {
-                const kw = /\[w\]/i.test(h) ? finiteNum(cells[c], 0) / 1000 : finiteNum(cells[c], 0);
-                if (kw > peakDemandKw) peakDemandKw = kw;
-              }
+              const kw = monthlyElectricPeakKw(monthlyTableTitle, h, cells[c]);
+              if (kw !== null) monthlyPeakKw = Math.max(monthlyPeakKw ?? 0, kw);
               continue;
             }
-            sumMonth += finiteNum(cells[c], 0) * unitScaleToKwh(h);
+            if (/\[[kmg]?W\]/i.test(h)) continue;
+            const kwh = finiteNum(cells[c], NaN) * unitScaleToKwh(h);
+            if (!Number.isFinite(kwh)) continue;
+            if (/^electricity(?::facility)?\s*\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]$/i.test(h)) {
+              if (electricityMonths.has(mIdx)) continue;
+              electricityMonths.add(mIdx);
+              monthlyElectricityKwh += kwh;
+            }
+            sumMonth += kwh;
           }
           seenMonthsInTable.add(mIdx);
           if (sumMonth > 0) {
@@ -528,9 +595,11 @@ export function parseAnnualEnergyResults(
         monthly[i] = tabularMonthly[i]!;
       }
     }
+    peakDemandKw ??= monthlyPeakKw;
   }
 
   // 3. Parse EnergyPlus meter CSV (`eplusmtr.csv`)
+  const meterMonthly = new Map<number, number>();
   if (meterCsv) {
     const lines = meterCsv.split(/\r?\n/).filter((l) => l.trim().length > 0);
     if (lines.length >= 2) {
@@ -541,46 +610,41 @@ export function parseAnnualEnergyResults(
         warnings.push(`Skipped ${header} because it reports power. Supply meter energy in J or kWh.`);
         return "";
       });
-      const elecIdx = headers.findIndex((h) => /electricity:facility/i.test(h));
-      const gasIdx = headers.findIndex((h) => /naturalgas:facility|gas:facility/i.test(h));
-      const distCoolIdx = headers.findIndex((h) => /districtcooling:facility/i.test(h));
-      const distHeatIdx = headers.findIndex((h) => /districtheating.*:facility/i.test(h));
-
+      const elecIdx = headers.findIndex((h) => /^electricity:facility\b/i.test(h));
+      const gasIdx = headers.findIndex((h) => /^(?:natural)?gas:facility\b/i.test(h));
+      const distCoolIdx = headers.findIndex((h) => /^districtcooling:facility\b/i.test(h));
+      const distHeatIdx = headers.findIndex((h) => /^districtheating(?:water|steam)?:facility\b/i.test(h));
+      const kwh = (cells: readonly string[], i: number) =>
+        i < 0 ? 0 : finiteNum(cells[i], Number.NaN) * unitScaleToKwh(headers[i]!);
       let mtrElec = 0;
+      let hasMeterElectricity = false;
       let mtrGas = 0;
-      let mtrDist = 0;
-      const meterMonthly = new Array<number>(12).fill(0);
-      let hasMeterMonthly = false;
 
-      for (let r = 1; r < lines.length; r += 1) {
+      const hasFacility = [elecIdx, gasIdx, distCoolIdx, distHeatIdx].some((i) => i >= 0);
+      for (let r = 1; hasFacility && r < lines.length; r += 1) {
         const cells = splitCsvLine(lines[r]!);
         const dateCell = cells[0] ?? "";
         if (isDesignDayOrSizingTimestamp(dateCell)) continue;
         const mIdx = parseMonthIndexFromLabel(dateCell);
         if (mIdx === null) continue;
-        const eVal = elecIdx >= 0 ? finiteNum(cells[elecIdx], 0) * unitScaleToKwh(headers[elecIdx]!) : 0;
-        const gVal = gasIdx >= 0 ? finiteNum(cells[gasIdx], 0) * unitScaleToKwh(headers[gasIdx]!) : 0;
-        const dcVal = distCoolIdx >= 0 ? finiteNum(cells[distCoolIdx], 0) * unitScaleToKwh(headers[distCoolIdx]!) : 0;
-        const dhVal = distHeatIdx >= 0 ? finiteNum(cells[distHeatIdx], 0) * unitScaleToKwh(headers[distHeatIdx]!) : 0;
-        const mTotal = eVal + gVal + dcVal + dhVal;
-        meterMonthly[mIdx] = (meterMonthly[mIdx] ?? 0) + mTotal;
-        hasMeterMonthly = true;
+        // A blank cell is missing evidence. A numeric zero is a real reading.
+        const eVal = kwh(cells, elecIdx);
+        const gVal = kwh(cells, gasIdx);
+        const mTotal = eVal + gVal + kwh(cells, distCoolIdx) + kwh(cells, distHeatIdx);
+        if (!Number.isFinite(mTotal)) continue;
+        meterMonthly.set(mIdx, (meterMonthly.get(mIdx) ?? 0) + mTotal);
+        if (elecIdx >= 0) hasMeterElectricity = true;
         mtrElec += eVal;
         mtrGas += gVal;
-        mtrDist += dcVal + dhVal;
       }
 
-      // Replace prior summary/tabular monthly bins with authoritative meter CSV values (no double-counting).
-      if (hasMeterMonthly && [elecIdx, gasIdx, distCoolIdx, distHeatIdx].some((i) => i >= 0)) {
-        for (let i = 0; i < 12; i += 1) {
-          monthly[i] = meterMonthly[i]!;
-        }
+      // Overlay only the reported months. A partial CSV must not erase the rest of the profile.
+      for (const [month, kwh] of meterMonthly) monthly[month] = kwh;
+      if (meterMonthly.size < 12) {
+        warnings.push(`Incomplete facility meter data (${meterMonthly.size} of 12 months). Check the missing months before using this profile.`);
       }
-      if (electricityTotalKwh === 0 && mtrElec > 0) electricityTotalKwh = mtrElec;
+      if (hasMeterElectricity) electricityTotalKwh ??= mtrElec;
       if (fuelTotalKwh === 0 && mtrGas > 0) fuelTotalKwh = mtrGas;
-      if (totalSiteKwh === 0 && mtrElec + mtrGas + mtrDist > 0) {
-        totalSiteKwh = mtrElec + mtrGas + mtrDist;
-      }
     }
   }
 
@@ -601,18 +665,23 @@ export function parseAnnualEnergyResults(
   const monthlySum = monthly.reduce((a, b) => a + b, 0);
 
   if (totalSiteKwh <= 0) {
-    totalSiteKwh = endUseSum > 0 ? endUseSum : monthlySum;
+    // A few metered months cannot stand in for an annual end-use total.
+    const fullMeterYear = meterMonthly.size === 12 && monthlySum > 0;
+    totalSiteKwh = fullMeterYear || endUseSum <= 0 ? monthlySum : endUseSum;
   }
+  electricityTotalKwh ??= monthlyElectricityKwh;
   if (electricityTotalKwh === 0 && fuelTotalKwh === 0 && totalSiteKwh > 0) {
-    electricityTotalKwh = totalSiteKwh;
+    // District heat and cooling can account for the whole site. The fallback
+    // price below does not identify the energy source.
+    warnings.push("The cost estimate uses the electricity rate for all site energy. Check the energy sources and rates before using this estimate.");
   }
-  if (monthlySum <= 0 && totalSiteKwh > 0) {
+  if (monthlySum <= 0 && totalSiteKwh > 0 && meterMonthly.size === 0) {
+    warnings.push("Monthly energy was estimated by splitting the annual total evenly across 12 months.");
     const avg = totalSiteKwh / 12;
     for (let i = 0; i < 12; i += 1) monthly[i] = avg;
   }
-  if (peakDemandKw <= 0 && electricityTotalKwh > 0) {
-    // Estimate peak kW assuming ~3,200 equivalent full-load hours when demand summary is absent
-    peakDemandKw = (Math.max(...monthly, electricityTotalKwh / 12) / 730) * 2.1;
+  if (peakDemandKw === null) {
+    warnings.push("No peak electric demand was reported. Include facility demand in W or kW to check the peak.");
   }
 
   const totalSiteKbtu = totalSiteKwh * KWH_TO_KBTU;
@@ -643,7 +712,7 @@ export function parseAnnualEnergyResults(
       fuelTotalKwh: roundN(fuelTotalKwh, 2),
     },
     monthlyKwh: toTwelveMonths(monthly),
-    peakDemandKw: roundN(peakDemandKw, 2),
+    peakDemandKw: peakDemandKw === null ? null : roundN(peakDemandKw, 2),
     estimatedAnnualEnergyCostUsd: roundN(estimatedAnnualEnergyCostUsd, 2),
     source,
     warnings,
