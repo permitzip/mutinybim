@@ -2,11 +2,13 @@
 import { ensureFirstPartyAddOns } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { unfinishedProposalChecks, type MergeProposalChecks, type ProposalCheckRunner } from "@permitzip/bim-lint";
-import { proposalChecksApart, RenderJobError } from "@permitzip/bim-mcp";
+import { proposalChecksApart, RenderJobError, ShortOfMemoryError } from "@permitzip/bim-mcp";
 import { MergeRefusal } from "./hosted-pull-access";
 
 /** An open pull request asks every few seconds. Checks that crashed or ran out of time or memory don't start again for the same branch head before this. */
 export const CHECKS_RETRY_MS = 5 * 60_000;
+/** Checks that gave way because the machine was short of memory can go through sooner. */
+export const SHORT_RETRY_MS = 60_000;
 
 /**
  * Who runs the proposal checks of the hosted app: a process apart, so the
@@ -34,11 +36,12 @@ export function hostedChecks(runApart: ProposalCheckRunner = proposalChecksApart
       } catch (err) {
         stopping.signal.throwIfAborted();
         signal?.throwIfAborted();
+        const wait = err instanceof ShortOfMemoryError ? SHORT_RETRY_MS : CHECKS_RETRY_MS;
         // A RenderJobError's words are the server's own. Any other error can hold paths or parts of the model.
         const why = err instanceof RenderJobError ? err.message : "The process that runs them failed.";
         console.error("[mutinybim-web] the checks of a branch could not finish", { modelId: model.modelId, revision: model.revision, why });
-        const checks = unfinishedProposalChecks(model, `${why} The server tries again after ${CHECKS_RETRY_MS / 60_000} minutes, or as soon as the branch changes.`);
-        failed.set(model, { until: now() + CHECKS_RETRY_MS, input: asked, checks });
+        const checks = unfinishedProposalChecks(model, wait === SHORT_RETRY_MS ? why : `${why} The server tries again after ${wait / 60_000} minutes, or as soon as the branch changes.`);
+        failed.set(model, { until: now() + wait, input: asked, checks });
         return checks;
       }
     },

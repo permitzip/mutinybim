@@ -5,10 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import type { Command, ModelState } from "@permitzip/bim-kernel";
 import { mergeProposalChecks, type ProposalCheckRunner } from "@permitzip/bim-lint";
-import { RenderJobError } from "@permitzip/bim-mcp";
+import { RenderJobError, ShortOfMemoryError } from "@permitzip/bim-mcp";
 import type { PullRequestAction, PullRequestResult } from "@permitzip/bim-sync";
 import { openDb } from "../src/db";
-import { CHECKS_RETRY_MS, hostedChecks } from "../src/hosted-checks";
+import { CHECKS_RETRY_MS, hostedChecks, SHORT_RETRY_MS } from "../src/hosted-checks";
 import { mergeRequest } from "../src/hosted-merges";
 import { ModelStore } from "../src/models";
 
@@ -41,6 +41,19 @@ describe("checks that could not finish", () => {
     now = CHECKS_RETRY_MS;
     expect((await checks.run(model, { changedIds: ["a"] })).complete).toBe(true);
     expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  test("say to try again when the machine was short of memory, and can a minute later", async () => {
+    let now = 0;
+    const run = jest.fn<ReturnType<ProposalCheckRunner>, Parameters<ProposalCheckRunner>>()
+      .mockRejectedValueOnce(new ShortOfMemoryError("The server is short of memory, so it couldn't check the branch. Try again in a minute."))
+      .mockImplementation(here);
+    const checks = hostedChecks(run, () => now);
+    const refused = await checks.run(model, { changedIds: ["a"] });
+    expect(refused).toMatchObject({ complete: false, total: 0, checks: { clash: { ran: false }, validation: { ran: false }, sheet: { ran: false } } });
+    expect(refused.words).toBe("The checks could not finish. The server is short of memory, so it couldn't check the branch. Try again in a minute.");
+    now = SHORT_RETRY_MS;
+    expect((await checks.run(model, { changedIds: ["a"] })).complete).toBe(true);
   });
 
   test("never put another error's words in the log or the answer", async () => {

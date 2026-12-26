@@ -14,7 +14,7 @@ import type { AddressInfo } from "node:net";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { mergeProposalChecks, type ProposalCheckInput } from "@permitzip/bim-lint";
-import { PROPOSAL_CHECK_LIMITS, VIEW_RENDER_LIMITS, ViewRenderers } from "@permitzip/bim-mcp";
+import { ShortOfMemoryError, VIEW_RENDER_LIMITS, ViewRenderers } from "@permitzip/bim-mcp";
 import { starterModel } from "@permitzip/bim-mcp/local";
 import { loadSolidEngine } from "../src/render/solid-engine";
 
@@ -29,15 +29,15 @@ describe("with a stand-in for the process", () => {
   const children: ChildProcess[] = [];
 
   /** A process that does `then` once it holds the whole model. */
-  const pool = (then: string, limits: ConstructorParameters<typeof ViewRenderers>[0] = {}) => {
-    const made = new ViewRenderers({ ...PROPOSAL_CHECK_LIMITS, timeoutMs: 15_000, ...limits }, () => {
+  const pool = (then: string, limits: ConstructorParameters<typeof ViewRenderers>[0] = {}, available: () => number | null = () => null) => {
+    const made = new ViewRenderers({ checkTimeoutMs: 15_000, ...limits }, () => {
       const child = spawn(process.execPath, ["-e", `
         process.on("message", (m) => { if (m.draw) { ${then} } });
         process.on("disconnect", () => process.exit(0));
       `], { stdio: ["ignore", "ignore", "pipe", "ipc"], serialization: "advanced" });
       children.push(child);
       return child;
-    }, true);
+    }, available);
     pools.push(made);
     return made;
   };
@@ -53,7 +53,7 @@ describe("with a stand-in for the process", () => {
   it("rejects in words when the process crashes, is killed or runs late", async () => {
     await expect(pool("process.exit(3)").proposalChecks(small, input)).rejects.toThrow("stopped early (exit 3)");
     await expect(pool('process.kill(process.pid, "SIGKILL")').proposalChecks(small, input)).rejects.toThrow("SIGKILL");
-    await expect(pool("", { timeoutMs: 700 }).proposalChecks(small, input)).rejects.toThrow("Checking the branch ran past 0.7 s and was stopped");
+    await expect(pool("", { checkTimeoutMs: 700 }).proposalChecks(small, input)).rejects.toThrow("Checking the branch ran past 0.7 s and was stopped");
   });
 
   it("refuses an answer that isn't checks, or is about another revision", async () => {
@@ -64,7 +64,7 @@ describe("with a stand-in for the process", () => {
   });
 
   it("runs one at a time, however long the next one waits, and ends the process of a stopped run", async () => {
-    const checks = pool(`setTimeout(() => { ${done(small.revision)} }, 900)`, { timeoutMs: 1500 });
+    const checks = pool(`setTimeout(() => { ${done(small.revision)} }, 900)`, { checkTimeoutMs: 1500 });
     const all = [checks.proposalChecks(small, input), checks.proposalChecks(small, input), checks.proposalChecks(small, input)];
     await until(() => checks.stats().waiting === 2);
     expect(checks.stats().running).toBe(1);
@@ -91,16 +91,41 @@ describe("with a stand-in for the process", () => {
     }
   });
 
-  it("takes at most the memory of one renderer, beside the pictures' own", () => {
-    expect(PROPOSAL_CHECK_LIMITS.maxRunning).toBe(1);
-    expect(PROPOSAL_CHECK_LIMITS.memoryMb).toBeLessThanOrEqual(VIEW_RENDER_LIMITS.memoryMb);
+  it("adds no process to the pictures' and PDFs' own: checks and a print take turns, and a picture still draws", async () => {
+    const checks = pool("setTimeout(() => process.exit(3), 900)");
+    const branch = checks.proposalChecks(small, input).catch((err: Error) => err.message);
+    const set = checks.sheetDigests(small, { sheetIds: ["a"] } as Parameters<ViewRenderers["sheetDigests"]>[1], {} as Parameters<ViewRenderers["sheetDigests"]>[2]).catch((err: Error) => err.message);
+    await until(() => children.length === 1);
+    expect(checks.stats()).toMatchObject({ running: 1, waiting: 1 });
+    const picture = checks.render(small, [{ kind: "view", id: "view-1", label: "Plan" }] as unknown as Parameters<ViewRenderers["render"]>[1]).catch((err: Error) => err.message);
+    await until(() => children.length === 2);
+    expect(checks.stats()).toMatchObject({ running: VIEW_RENDER_LIMITS.maxRunning, waiting: 1 });
+    expect(await branch).toContain("stopped early");
+    await Promise.all([set, picture]);
+    expect(checks.stats()).toMatchObject({ running: 0, waiting: 0 });
+  });
+
+  it("doesn't start, or stops, while the machine is short of memory", async () => {
+    const { memoryMb, spareMb } = VIEW_RENDER_LIMITS;
+    let free = memoryMb + spareMb - 1;
+    const checks = pool("", {}, () => free);
+    await expect(checks.proposalChecks(small, input)).rejects.toThrow(ShortOfMemoryError);
+    expect(children).toHaveLength(0);
+
+    free = memoryMb + spareMb;
+    const run = checks.proposalChecks(small, input);
+    const refused = expect(run).rejects.toThrow("short of memory, so it couldn't check the branch");
+    await until(() => children.length === 1);
+    free = spareMb - 1;
+    await refused;
+    await until(() => children[0]!.signalCode === "SIGKILL");
   });
 });
 
 describe("the process itself", () => {
   let model: ModelState;
   let input: ProposalCheckInput;
-  const checks = new ViewRenderers({ ...PROPOSAL_CHECK_LIMITS, timeoutMs: 200_000 });
+  const checks = new ViewRenderers({ checkTimeoutMs: 200_000 }, undefined, () => null);
 
   beforeAll(async () => {
     await loadSolidEngine();
@@ -148,14 +173,14 @@ describe("the process itself", () => {
   it("is started with nothing of the model in its arguments", async () => {
     let args: readonly string[] = [];
     const { startRenderProcess } = await import("../src/render/thread");
-    const seen = new ViewRenderers({ ...PROPOSAL_CHECK_LIMITS, timeoutMs: 200_000 }, (heapMb) => {
+    const seen = new ViewRenderers({ checkTimeoutMs: 200_000 }, (heapMb) => {
       const child = startRenderProcess(heapMb);
       args = child.spawnargs;
       return child;
-    });
+    }, () => null);
     try {
       await seen.proposalChecks(model, { changedIds: ["level-1"], maxSheets: 0 });
-      expect(args.join(" ")).toContain(`--max-old-space-size=${PROPOSAL_CHECK_LIMITS.heapMb}`);
+      expect(args.join(" ")).toContain(`--max-old-space-size=${VIEW_RENDER_LIMITS.heapMb}`);
       expect(args.join(" ")).not.toMatch(/checks-apart|level-1/);
     } finally {
       seen.close();

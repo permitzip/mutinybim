@@ -16,7 +16,7 @@ import type { DrawOptions, DrawnImage, DrawnPdf, DrawnSet, DrawnSheetPdf, ImageD
 import { startRenderProcess } from "./thread";
 import type { RenderTask, ViewRenderAnswer, ViewRenderInput } from "./view-worker";
 import { viewStderr } from "./view-stderr";
-import { RenderJobError } from "./words";
+import { RenderJobError, ShortOfMemoryError } from "./words";
 
 /**
  * Sheets and views drawn for a server that has other people to answer: a
@@ -32,6 +32,11 @@ import { RenderJobError } from "./words";
  * longer than a tool call may, so it gets `printTimeoutMs`, more past
  * `printSheets` sheets, and one print at most draws at once, so pictures
  * always have a turn of their own.
+ *
+ * The automated checks of a merge proposal (`proposalChecks`) lay out every
+ * sheet a branch changed, which can take minutes. They count as a print, so
+ * they add no memory to that sum. They also give way when the machine runs
+ * short of it, whoever took it: checks can run again, the server can't.
  *
  * A renderer stays up between jobs, because loading the drawing code takes
  * longer than most pictures. It is replaced after `maxJobs`, when it has
@@ -55,31 +60,24 @@ export const VIEW_RENDER_LIMITS = {
   printSheets: 32,
   printSheetMs: 2_000,
   printMaxMs: 600_000,
+  /**
+   * The checks of one merge proposal, from their turn. A branch that brings a whole building (7,900 elements,
+   * 75 sheets) takes 70 to 105 s.
+   */
+  checkTimeoutMs: 600_000,
+  /** Memory the machine keeps free of checks: they don't start without this much beside their own, and stop below it. */
+  spareMb: 1024,
   /** JavaScript memory of one renderer. */
   heapMb: 1536,
   /** All memory of one renderer, native code included (watched on Linux). */
   memoryMb: 2048,
-  /** Scripts drawing at once (`maxPrinting` of them PDFs); and waiting. Any more are refused in words. */
+  /** Jobs drawing at once (`maxPrinting` of them PDFs or checks); and waiting. Any more are refused in words. */
   maxRunning: 2,
   maxPrinting: 1,
   maxQueued: 6,
   /** An idle renderer stays up this long. */
   idleMs: 120_000,
   maxJobs: 50,
-} as const;
-
-/**
- * The automated checks of a merge proposal, in a renderer of their own so that
- * pictures and PDFs never wait minutes behind them. Checks run one at a time
- * over the whole server. They lay out every sheet the branch changed: a branch
- * that brings a whole building (7,900 elements, 75 sheets) takes a minute or
- * more and 1.2 GB.
- */
-export const PROPOSAL_CHECK_LIMITS = {
-  timeoutMs: 600_000,
-  heapMb: 1536,
-  memoryMb: 2048,
-  maxRunning: 1,
 } as const;
 
 export type ViewRenderLimits = { readonly [K in keyof typeof VIEW_RENDER_LIMITS]: number };
@@ -158,12 +156,14 @@ const SET_CHECK = printWords("Checking how the sheets draw now", FEWER_SHEETS, S
 /** An issue isn't cancelled, so `stopped` is only for a host that asks for it. The tool adds "Not issued". */
 const SET_ISSUE = printWords("Drawing the set to issue", FEWER_SHEETS, "Drawing the set to issue was stopped. Nothing was written.", "Nothing was written.");
 
+/** Nothing about the branch was found out, so this never reads as a pass (`unfinishedProposalChecks`). */
+const SHORT_OF_MEMORY = "The server is short of memory, so it couldn't check the branch. Try again in a minute.";
 const CHECKS: JobWords = {
   drawing: "Checking the branch",
   smaller: "Propose the branch in smaller parts.",
   waited: (waitedMs, ms) => `The checks waited ${seconds(waitedMs)} of their ${seconds(ms)} for others and were stopped. Try again in a minute.`,
-  busy: (ms) => `The server was busy with other checks for ${seconds(ms)}. Try again in a minute.`,
-  full: (running, waiting) => `The server is running ${running} other checks and ${waiting} more are waiting, as many as it takes. Try again in a minute.`,
+  busy: (ms) => `The server was busy with other drawings for ${seconds(ms)}. Try again in a minute.`,
+  full: (running, waiting) => `The server is making ${running} other drawings and ${waiting} more are waiting, as many as it takes. Try again in a minute.`,
   stopped: "The checks were stopped.",
   nothing: "",
 };
@@ -188,6 +188,8 @@ interface Turn {
   readonly signal: AbortSignal | undefined;
   /** Waits for its turn however long that takes, and only then starts its time (`SetDrawOptions.approved`). */
   readonly approved?: boolean;
+  /** Gives way to everything else on the machine (`spareMb`), and nothing its renderer prints reaches the log: its words can name parts of a model. */
+  readonly checks?: boolean;
 }
 
 /** What a renderer is sent or may ask for besides the model. */
@@ -213,6 +215,17 @@ function residentMb(pid: number | undefined): number | null {
   }
 }
 
+/** Memory the whole machine still has to give, MB; null where the system doesn't say. */
+function availableMb(): number | null {
+  if (process.platform !== "linux") return null;
+  try {
+    const kb = /^MemAvailable:\s+(\d+) kB/m.exec(readFileSync("/proc/meminfo", "utf8"))?.[1];
+    return kb === undefined ? null : Number(kb) / 1024;
+  } catch {
+    return null;
+  }
+}
+
 /** An answer about one part of a task. */
 type PartAnswer = Extract<ViewRenderAnswer, { index: number }>;
 
@@ -226,8 +239,8 @@ export class ViewRenderers implements SavedDrawings {
   private running = 0;
   private printing = 0;
 
-  /** `start` begins one renderer (tests stand in for it). `quiet`: nothing a renderer prints reaches this server's log. */
-  constructor(limits: Partial<ViewRenderLimits> = {}, private readonly start: (heapMb: number) => ChildProcess = startRenderProcess, private readonly quiet = false) {
+  /** `start` begins one renderer and `available` reads the machine's free memory (tests stand in for both). */
+  constructor(limits: Partial<ViewRenderLimits> = {}, private readonly start: (heapMb: number) => ChildProcess = startRenderProcess, private readonly available: () => number | null = availableMb) {
     this.limits = { ...VIEW_RENDER_LIMITS, ...limits };
   }
 
@@ -330,14 +343,24 @@ export class ViewRenderers implements SavedDrawings {
     });
   }
 
-  /** The automated checks of a merge proposal (`mergeProposalChecks`). Its time starts with its turn, however long it waits for one. */
+  /**
+   * The automated checks of a merge proposal (`mergeProposalChecks`). Their time starts with their turn, however long
+   * they wait for one. Rejects in words when they can't finish: that is never a pass.
+   */
   async proposalChecks(model: ModelState, checks: ProposalCheckInput, opts: { readonly signal?: AbortSignal | undefined } = {}): Promise<MergeProposalChecks> {
-    return this.inTurn({ printing: false, timeoutMs: this.limits.timeoutMs, words: CHECKS, signal: opts.signal, approved: true }, async (turn) => {
-      const [answered] = await this.drawAll<unknown>(model, { checks }, 1, turn, (answer) => "checks" in answer ? answer.checks : undefined);
+    return this.inTurn({ printing: true, timeoutMs: this.limits.checkTimeoutMs, words: CHECKS, signal: opts.signal, approved: true, checks: true }, async (turn) => {
+      if (this.shortOf(this.limits.memoryMb + this.limits.spareMb)) throw new ShortOfMemoryError(SHORT_OF_MEMORY);
+      const [answered] = await this.drawAll<unknown>(model, { checks }, 1, turn, (answer) => "checks" in answer ? answer.checks : undefined).catch((err: unknown) => {
+        throw err instanceof RenderJobError && err.message === SHORT_OF_MEMORY ? new ShortOfMemoryError(SHORT_OF_MEMORY) : err;
+      });
       const read = mergeProposalChecksSchema.safeParse(answered);
       if (!read.success || read.data.revision !== model.revision) throw new RenderJobError("The process that runs the checks gave an answer this server can't read.");
       return read.data;
     });
+  }
+
+  private shortOf(mb: number): boolean {
+    return (this.available() ?? Infinity) < mb;
   }
 
   /** How long a set of this many sheets may take. */
@@ -441,9 +464,10 @@ export class ViewRenderers implements SavedDrawings {
   }
 
   /** Sends one task to a renderer and passes on each part it answers. Resolves with why it ended early, or null when it went through them all. */
-  private async draw(model: ModelState, task: RenderTask, { deadline, late, signal, words }: Admitted, onPart: (answer: PartAnswer) => void, { linked = [], images }: Beside = {}): Promise<string | null> {
+  private async draw(model: ModelState, task: RenderTask, { deadline, late, signal, words, checks = false }: Admitted, onPart: (answer: PartAnswer) => void, { linked = [], images }: Beside = {}): Promise<string | null> {
     const renderer = this.take();
     const { child } = renderer;
+    renderer.stderr.quiet(checks);
     const early = await new Promise<string | null>((resolve) => {
       let settled = false;
       const finish = (why: string | null) => {
@@ -473,6 +497,7 @@ export class ViewRenderers implements SavedDrawings {
       };
       const timer = setTimeout(() => finish(late), Math.max(0, deadline - Date.now()));
       const memory = setInterval(() => {
+        if (checks && this.shortOf(this.limits.spareMb)) return finish(SHORT_OF_MEMORY);
         if ((residentMb(child.pid) ?? 0) > this.limits.memoryMb) finish(`${words.drawing} used more than ${this.limits.memoryMb.toLocaleString("en-US")} MB of memory and was stopped. ${words.smaller}`);
       }, MEMORY_WATCH_MS);
       child.on("message", onMessage).on("close", onClose).on("error", onError);
@@ -549,7 +574,7 @@ export class ViewRenderers implements SavedDrawings {
       return warm;
     }
     const child = this.start(this.limits.heapMb);
-    const renderer: Renderer = { child, jobs: 1, stderr: viewStderr(child.stderr, this.limits.heapMb, this.quiet) };
+    const renderer: Renderer = { child, jobs: 1, stderr: viewStderr(child.stderr, this.limits.heapMb) };
     // One that ends while idle must not be handed the next job.
     renderer.child.on("exit", () => this.forget(renderer)).on("error", () => this.forget(renderer));
     return renderer;
@@ -625,9 +650,7 @@ export const savedDrawingsApart: SavedDrawings = {
   sheetDigests: (model, drawing, opts) => (shared ??= new ViewRenderers()).sheetDigests(model, drawing, opts),
 };
 
-let checkers: ViewRenderers | undefined;
-
-/** `mergeProposalChecks` in a process apart, within `PROPOSAL_CHECK_LIMITS`. Rejects in words when they can't finish: that is never a pass. */
+/** `mergeProposalChecks` in a process apart, with the same limits and renderers as `renderViewsApart`. */
 export function proposalChecksApart(model: ModelState, checks: ProposalCheckInput, signal?: AbortSignal): Promise<MergeProposalChecks> {
-  return (checkers ??= new ViewRenderers(PROPOSAL_CHECK_LIMITS, undefined, true)).proposalChecks(model, checks, { signal });
+  return (shared ??= new ViewRenderers()).proposalChecks(model, checks, { signal });
 }

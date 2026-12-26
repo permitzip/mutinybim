@@ -1115,30 +1115,31 @@ memory.
 ### A branch's checks
 
 The automated checks of a pull request or a proposed branch lay out every sheet
-the branch changes. One sheet can take seconds in one piece, so they run in a
-process of their own too (`proposalChecksApart` in the same file, started by
-`src/hosted-checks.ts`). A made-up branch that adds a whole building (7,800
-elements, 75 sheets) takes 70 to 95 s. In the web process, one request in ten
+the branch changes. One sheet can take seconds in one piece, so they run in the
+drawing processes above too (`proposalChecksApart` in the same file, started by
+`src/hosted-checks.ts`). A made-up branch that adds a whole building (7,900
+elements, 75 sheets) takes 70 to 105 s. In the web process, one request in ten
 waited 2 to 6 s meanwhile and the longest 8 to 23 s. With the checks apart,
 half of them take 15 ms or less. Comparing the branch with its parent is still
-the web process's own work, and holds it for up to 2.5 s on a branch that size.
+the web process's own work, and holds it for up to 3 s on a branch that size.
 
-- **Limits** (`PROPOSAL_CHECK_LIMITS`): one run at a time over the whole
-  server, 10 minutes, 1.5 GB of JavaScript heap and 2 GB in all. That made-up
-  branch takes 1.2 GB.
-- **Memory.** This process is beside those that draw pictures, so the worst
-  case is 6 GB of helpers and the web process's own 3 GB heap: more than the 8
-  GB machine has. It takes two heavy drawings and heavy checks at once. Linux
-  then ends a helper before the web process.
-- **Waiting.** The next branch waits for its turn, and that wait doesn't count
-  as its own time. People who ask about the same branch head share one run.
-- **When they can't finish** (a crash, a limit, add-ons that differ from the
-  server's) the answer says "The checks could not finish" and why. It never
-  counts as passed. They run again after 5 minutes, or as soon as the branch
-  changes.
+- **Memory.** Checks add nothing to the 4 GB above. They take the place of a
+  print, so one or the other runs, beside one picture at most. That made-up
+  branch takes 0.9 to 1.2 GB. They also give way: they don't start unless the machine has
+  3 GB free (2 GB for them and 1 GB to spare), and stop if less than 1 GB is
+  left, whatever took it. The answer is then "The server is short of memory,
+  so it couldn't check the branch. Try again in a minute."
+- **Time.** 10 minutes for one run (`checkTimeoutMs`), not counting its wait
+  for a turn. People who ask about the same branch head share one run. A PDF
+  asked for behind a very long check can run out of time waiting, as it can
+  behind a long set, and says so.
+- **When they can't finish** (short of memory, a crash, a limit, add-ons that
+  differ from the server's) the answer says "The checks could not finish" and
+  why. It never counts as passed. They can run again after a minute if memory
+  was short, otherwise after 5, or as soon as the branch changes.
 - **A save on the branch** stops the run and starts one for the new head. **A
-  restart** stops it as well. Nothing is saved, and whoever waits is refused or
-  loses the connection, so they ask again once the server is back.
+  restart** stops it as well. Nothing is saved, and whoever waits loses the
+  connection, so they ask again once the server is back.
 - **The log** gets the model's id, its revision and the reason, never what the
   process printed.
 
