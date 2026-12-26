@@ -41,6 +41,9 @@
     "struct.framing_cut_limits",
     "struct.framing_cut_review"
   ],
+  "packages/bim-first-party/__tests__/wood-products-model.test.ts": [
+    "struct.wood_member_catalog_review"
+  ],
   "packages/bim-lint/__tests__/annotation-lost-anchor.test.ts": [
     "annotation-lost-anchor"
   ],
