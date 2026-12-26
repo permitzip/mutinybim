@@ -30,7 +30,7 @@ export function runCfsMember(input: z.output<typeof cfsMemberSchema>): CalcOutpu
   const values: CalcValue[] = [
     { key: "passes", label: "Every check that applies is made and within its limit", value: r.passes, unit: null, cite: all },
     { key: "status", label: "Status", value: r.passes ? "passes" : r.checks.some((c) => c.status === "over") ? "fails" : "incomplete", unit: null, cite: all },
-    { key: "worst", label: "Largest ratio", value: r.worst === null ? "none" : Math.round(r.worst * 1000) / 1000, unit: r.worst === null ? null : "1", cite: governing ? cite(governing.clause) : all },
+    { key: "worst", label: "Largest ratio", value: r.worst === null ? "none" : Math.round(r.worst * 1000) / 1000, unit: r.worst === null ? null : "1", cite: citeChecks(governing ? [governing] : r.checks, cite) },
   ];
   for (const c of r.checks) {
     const digits = c.unit === "in" || c.unit === "1" ? 1000 : 1;
