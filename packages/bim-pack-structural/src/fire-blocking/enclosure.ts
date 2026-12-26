@@ -133,7 +133,8 @@ function readPiece(ring: Ring, k: number, all: readonly Ring[], shape: StairShap
     for (let i = 1; i < marks.length; i++) {
       const [t0, t1] = [marks[i - 1] ?? 0, marks[i] ?? 0];
       const mid = (t0 + t1) / 2;
-      if (t1 - t0 < 0.01 || spans.some(({ s }) => s[0] <= mid && s[1] >= mid)) continue;
+      // Under the tolerance it is no gap, and it doesn't open one space into the next either.
+      if (t1 - t0 <= GAP_MM + SAME || spans.some(({ s }) => s[0] <= mid && s[1] >= mid)) continue;
       const n = Math.max(4, Math.ceil((t1 - t0) / STEP_MM));
       const ds = (t1 - t0) / n;
       let [from, to, area, tall, beyond] = [NaN, NaN, 0, 0, false];

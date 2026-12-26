@@ -22618,7 +22618,15 @@ Run it: `npm run example -- residential-concealed-spaces`, or paste it to an ass
  *    enclosed side of its walls and the stair's underside it does.
  * 7. The chase stated as a 1 hour shaft. A note never settles it. A listed
  *    assembly does, once its design, hours and limits fit what is drawn. The
- *    SAMPLE listing here is made up and names no real design.
+ *    SAMPLE listing here is made up and names no real design. Its construction
+ *    is one of its limits: a listing silent on it, or edited since it was
+ *    compared, settles nothing.
+ * 8. What closes the closet in: read from its walls, with each gap over 1/2 in.
+ *    Outlined 2 ft past the wall at its low end, the open sides are named with
+ *    their lengths and nothing passes. A lining with a grille cut
+ *    in it, stopping 4 ft up, or with screws further apart than its stated
+ *    specification, says what is bare or wrong.
+ * 9. A masonry fireplace beside the framing: 4 in. at its back, 2 in. elsewhere.
  *
  * Fireblocking, draftstopping, a chimney's noncombustible closure, the lining
  * under a stair and a rated shaft are five different things here. No rating is
@@ -22666,7 +22674,8 @@ export default defineScript({
     const side = closetWall([7, 9.3125], [12, 9.3125]);
     closetWall([12.1875, 9.5], [12.1875, 12.5]);
     closetWall([7, 12.6875], [12, 12.6875]);
-    closetWall([6.8125, 9.5], [6.8125, 12.5], 2);
+    // Its low end's wall reaches the stair, 26 1/2 in. up there.
+    closetWall([6.8125, 9.5], [6.8125, 12.5], 26.5 / 12);
     building.door(ctx, { wall: side, along: ft(3.5), width: ft(2), height: ft(4), mark: "CS1" });
     const top = building.roof(ctx, { level: l2, points: [at(0, -1), at(24, -1), at(24, 17), at(0, 17)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(12) });
     const roof = structural.frameRoof(ctx, { roof: top, rafterSize: "2x8", spacing: inch(16), supports: [south, north], ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), inch(285)], postSize: "6x6", postBase: ft(9) } });
@@ -22682,22 +22691,23 @@ export default defineScript({
       { kind: "unit_separation", from: at(12, -3), to: at(12, 19), source: SAMPLE },
     ];
     // Lined on the side stated, or with nothing stated yet.
-    const underStair = (sideLined?: "enclosed" | "outer"): NonNullable<FireBlockingSpec["spaces"]>[number] => ({
-      kind: "under_stair", stair, space: "accessed", outline: box(7, 9.5, 12, 12.5), source: SAMPLE,
-      linings: sideLined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: sideLined, source: SAMPLE }] : [],
+    type Lining = NonNullable<Extract<NonNullable<FireBlockingSpec["spaces"]>[number], { kind: "under_stair" }>["linings"]>[number];
+    const underStair = (sideLined?: "enclosed" | "outer", lining: Partial<Lining> = {}, closetFrom = 7): NonNullable<FireBlockingSpec["spaces"]>[number] => ({
+      kind: "under_stair", stair, space: "accessed", outline: box(closetFrom, 9.5, 12, 12.5), source: SAMPLE,
+      linings: sideLined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: sideLined, source: SAMPLE, ...lining }] : [],
     });
     const base = { framing: [...walls, floor, roof], dwelling: { kind: "two_family", source: SAMPLE }, material: { kind: "lumber_2x", source: SAMPLE }, amendments: { text: "none", source: SAMPLE } } as const;
     const id = structural.fireBlocking(ctx, { ...base, spaces: [...spaces(24), underStair()] });
     const asked = structural.fireBlockingOf(ctx, id);
-    const openPlaces = asked.places.filter((p) => p.status === "input" && p.kind !== "under_stair");
+    const openPlaces = asked.places.filter((p) => p.status === "input" && p.kind !== "under_stair" && p.kind !== "under_stair_enclosure");
     ctx.report("3. What the set asks", openPlaces.map((p) => ({ at: p.at, section: p.section, closedBy: p.closure, text: p.text })));
 
     const decisions = openPlaces.map((p) => p.kind === "cornice"
       ? { at: p.at, do: "noted" as const, note: "2x blocking in the cornice on the units' line", source: SAMPLE }
       : { at: p.at, do: "block" as const, source: SAMPLE });
-    const state = (chimneyIn: number, more: { readonly lined?: "enclosed" | "outer"; readonly hour?: boolean; readonly assemblies?: FireBlockingSpec["assemblies"] } = {}) => {
+    const state = (chimneyIn: number, more: { readonly lined?: "enclosed" | "outer"; readonly hour?: boolean; readonly lining?: Partial<Lining>; readonly closetFrom?: number; readonly more?: FireBlockingSpec["spaces"]; readonly assemblies?: FireBlockingSpec["assemblies"] } = {}) => {
       const stated = spaces(chimneyIn).map((s) => (s.kind === "chase" && more.hour ? { ...s, rating: { text: "1 hour", source: SAMPLE } } : s));
-      structural.fireBlocking(ctx, { ...base, spaces: [...stated, underStair(more.lined ?? "enclosed")], decisions, ...(more.assemblies ? { assemblies: more.assemblies } : {}), id });
+      structural.fireBlocking(ctx, { ...base, spaces: [...stated, underStair(more.lined ?? "enclosed", more.lining, more.closetFrom), ...(more.more ?? [])], decisions, ...(more.assemblies ? { assemblies: more.assemblies } : {}), id });
       return structural.fireBlockingOf(ctx, id);
     };
     const inches = (m: { readonly value: number }) => `${Math.round((m.value / 0.0254) * 100) / 100} in`;
@@ -22713,12 +22723,26 @@ export default defineScript({
     ctx.report("6. The closet under the stair", { asked: under(asked), outerSide: under(state(24, { lined: "outer" })), enclosedSide: under(lined), faces: lined.underStairs });
     const chase = done.places.find((p) => p.kind === "chase");
     if (!chase) throw new Error("The set reads no chase.");
-    const listing = (hours: number): NonNullable<FireBlockingSpec["assemblies"]> => [{
+    const listing = (hours: number, built?: string): NonNullable<FireBlockingSpec["assemblies"]> => [{
       id: "SAMPLE-SHAFT", kind: "shaft", covers: [chase.at], design: "SAMPLE DESIGN 000", document: "SAMPLE listing, not a real one", standard: "UL 263", hours,
-      permits: { host: "wall_or_floor" }, limits: "SAMPLE limits", matched: { text: "SAMPLE comparison with this shaft", source: SAMPLE }, source: SAMPLE,
+      permits: { host: "wall_or_floor", ...(built ? { constructions: [built] } : {}) }, ...(built ? { built: { construction: built } } : {}), limits: "SAMPLE limits", // Each listing is compared for itself. One comparison kept for a changed listing reads as out of date.
+      matched: { text: `SAMPLE comparison with this shaft, ${hours} h, ${built ?? "no construction"}`, source: SAMPLE }, source: SAMPLE,
     }];
-    const rated = (assemblies?: FireBlockingSpec["assemblies"]) => state(24, { hour: true, ...(assemblies ? { assemblies } : {}) }).places.filter((p) => p.kind === "chase").map((p) => `${p.status}: ${p.text}`);
-    ctx.report("7. The chase as a 1 hour shaft", { noted: rated(), shortListing: rated(listing(0.5)), listingThatFits: rated(listing(1)) });
+    const rated = (assemblies?: FireBlockingSpec["assemblies"]) => {
+      const r = state(24, { hour: true, ...(assemblies ? { assemblies } : {}) });
+      return [...r.places.filter((p) => p.kind === "chase").map((p) => p.status), ...r.findings.filter((f) => f.code === "input-chase").map((f) => f.message)];
+    };
+    ctx.report("7. The chase as a 1 hour shaft", { noted: rated(), shortListing: rated(listing(0.5, "2x4 studs")), silentOnConstruction: rated(listing(1)), listingThatFits: rated(listing(1, "2x4 studs")), editedSince: rated(listing(1, "2x4 studs").map((a) => ({ ...a, limits: "SAMPLE limits, edited" }))) });
+    const enclosure = (r: ReturnType<typeof state>) => ({ enclosed: r.underStairs[0]?.enclosed, gaps: r.underStairs[0]?.gaps.map((g) => ({ kind: g.kind, side: g.side, short: inches(g.missing), length: inches(g.length) })) });
+    const problems = (lining: Partial<Lining>) => state(24, { lining }).underStairs[0]?.surfaces.flatMap((c) => (c.problem ? [`${c.surface}: ${c.problem}`] : []));
+    ctx.report("8. What closes the closet in, and what is wrong with a lining", {
+      asDrawn: enclosure(state(24)), outlinedPastItsWalls: enclosure(state(24, { closetFrom: 5 })),
+      grille: problems({ holes: [{ at: "walls", what: "return grille", width: inch(14), height: inch(20) }] }),
+      stopsAt4ft: problems({ top: ft(4) }),
+      screws: problems({ attachment: { fastener: "screw", spacingIn: 16, source: SAMPLE }, specification: { text: "SAMPLE specification", fastener: "screw", maxSpacingIn: 12, source: SAMPLE } }),
+    });
+    const hearth = (backIn: number) => state(24, { more: [{ kind: "fireplace", id: "F1", level: l1, build: "masonry", outline: box(20.5 - 10 / 12, 8 - 10 / 12, 20.5 + 10 / 12, 9 - backIn / 12), back: at(20.5, 9 - backIn / 12), top: ft(9.1), source: SAMPLE }] }).places.filter((p) => p.kind === "fireplace").map((p) => `${p.section} ${p.status}: ${p.text}`);
+    ctx.report("9. A masonry fireplace", { back4in: hearth(4), back3in: hearth(3) });
     state(24);
     ctx.label("Concealed spaces by IRC 2021 R302.11. SAMPLE statements, not for construction.");
   },

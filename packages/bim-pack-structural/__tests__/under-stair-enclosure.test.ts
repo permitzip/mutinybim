@@ -41,6 +41,11 @@ describe("the enclosure under a stair", () => {
     expect(foot.map((g) => [g.kind, g.side]).sort()).toEqual([["no_wall", "north"], ["no_wall", "south"]]);
     for (const g of foot) expect(Math.abs(g.lengthMm / IN - (61.5 - 14.62))).toBeLessThan(1);
   });
+  it("isn't opened into the next space by a sliver beside the wall between them, and is by more than the tolerance", () => {
+    const west = (short: number) => closet({ west: wall("west", [63.75, -18 + short], [63.75, 18], under(61.5)) });
+    for (const sliver of [0.004, 0.5]) expect([sliver, underStairRegions(shape, west(sliver), "2x12").map((r) => r.enclosed)]).toEqual([sliver, [false, true]]);
+    expect(underStairRegions(shape, west(0.6), "2x12").map((r) => r.enclosed)).toEqual([false]);
+  });
   it("with a wall left out, names the side, 44 in. of it, and 2141 sq in.", () => {
     const [g, ...more] = space(closet({ south: null })).gaps;
     expect(more).toEqual([]);
@@ -135,6 +140,11 @@ describe("what covers it, face by face", () => {
     expect(Math.abs(by.get("the south face of north over the board's top")! - 169)).toBeLessThan(12);
     expect(Math.abs(by.get("the west face of east over the board's top")! - 14.665 * 36)).toBeLessThan(25);
     expect(by.has("the east face of west over the board's top")).toBe(false);
+  });
+  it("says how a board is put up wrong even where the board is too thin as well", () => {
+    const [w] = cover([{ ...board({ thicknessIn: 0.375 }), attachment: { fastener: "screw", spacingIn: 16, source: "test" }, specification: { text: "Specification 09 29 00", fastener: "screw", maxSpacingIn: 12, source: "test" } } as ReturnType<typeof board>]);
+    expect(w!.problem).toMatch(/3\/8" .* thick, under the 1\/2"/);
+    expect(w!.problem).toMatch(/16" .* apart, over the 12"/);
   });
   it("counts a hole left in the lining, and not one that is made good", () => {
     const grille = { at: "walls" as const, what: "return grille", widthMm: 14 * IN, heightMm: 20 * IN };

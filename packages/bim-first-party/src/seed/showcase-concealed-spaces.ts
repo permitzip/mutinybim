@@ -13,6 +13,10 @@ import { SHOWCASE_DOWNLIGHT_6 } from "./showcase-parts";
  * a wood house. A closet under the stair, with a door into it, is lined by
  * R302.7. The statements are synthetic. Cornices and a rated chase are in the
  * example residential-concealed-spaces.
+ *
+ * A second set states the same bay wrong on purpose: more of the stair than its
+ * walls close in, thin board put up too sparsely, and a rated chase on a listing
+ * that has run out. It prints beside the first, with every one left to decide.
  */
 const FT = 304.8;
 const IN = 25.4;
@@ -34,7 +38,7 @@ export const CONCEALED_SPACES_IDS = {
   floor: "s623-floor", walls: { south: "s623-south", north: "s623-north" }, wallFraming: ["s623-framing-south", "s623-framing-north"], floorFraming: "s623-floor-framing",
   stair: "s623-stair", closet: { side: "s623-closet-side", end: "s623-closet-end", door: "s623-closet-door" },
   lights: ["s623-light-1", "s623-light-2"],
-  fireBlocking: "s623-fire-blocking", plan: "view-s623-plan", section: "view-s623-section",
+  fireBlocking: "s623-fire-blocking", wrong: "s623-fire-blocking-wrong", plan: "view-s623-plan", wrongPlan: "view-s623-wrong", section: "view-s623-section",
 } as const;
 const ids = CONCEALED_SPACES_IDS;
 /** The stair along the north wall: 21 risers from Level 1 to Level 2, 20 treads of 11 in. Its closet is under the high end. */
@@ -65,6 +69,31 @@ export const concealedSpacesValues = (chimneyIn = 24, lined = true): Record<stri
       { at: `chase:V1/${ids.floorFraming}`, do: "block", source: SYN },
     ],
     spaces: concealedSpaces(chimneyIn, lined),
+  });
+  if ("refused" in r) throw new Error(`S-623: ${r.refused}`);
+  return Object.fromEntries(Object.entries(r.values).flatMap(([k, v]) => (v === null ? [] : [[k, v]])));
+};
+
+/** The same bay, stated wrong. Board, not lumber, so no block is drawn twice. */
+export const wrongSpacesValues = (): Record<string, string> => {
+  const at = `chase:V1/${ids.floorFraming}`;
+  const r = fireBlockingValues({
+    scope: { framing: [...ids.wallFraming, ids.floorFraming], dwelling: { kind: "one_family", source: SYN }, material: { kind: "gypsum_1_2", source: "Synthetic specification: R302.11.1 item 5" }, amendments: { text: "none", source: "Synthetic: no local amendment" }, asOf: "2026-12-26" },
+    spaces: [
+      { kind: "stringers", stair: ids.stair, count: 3, size: "2x12", underside: "open", source: SYN },
+      {
+        kind: "under_stair", stair: ids.stair, space: "accessed", outline: stated(10, STAIR.y0, STAIR.to, STAIR.y1), source: SYN,
+        linings: [{
+          covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.375, side: "enclosed", source: SYN,
+          attachment: { fastener: "screw", spacingIn: 16, framingIn: 16, source: SYN }, specification: { text: "Synthetic specification 09 29 00", fastener: "screw", maxSpacingIn: 12, source: SYN },
+        }],
+      },
+      { kind: "chase", id: "V1", level: "L1", outline: stated(16, 2, 18, 4), rating: { text: "1 hour", source: SYN }, source: SYN },
+    ],
+    assemblies: [{
+      id: "SYN-SHAFT", kind: "shaft", covers: [at], design: "SYNTHETIC 000", document: "synthetic listing, not a real one", standard: "UL 263", hours: 1, permits: { host: "floor", constructions: ["2x10 joists"] }, built: { construction: "2x10 joists" },
+      limits: "synthetic limits", expires: "2026-06-30", matched: { text: "synthetic comparison", source: SYN, on: "2026-03-02" }, source: SYN,
+    }],
   });
   if ("refused" in r) throw new Error(`S-623: ${r.refused}`);
   return Object.fromEntries(Object.entries(r.values).flatMap(([k, v]) => (v === null ? [] : [[k, v]])));
@@ -105,14 +134,19 @@ export function showcaseConcealedSpaces(): readonly Command[] {
     })),
     // On Level 1, whose plan then draws the soffit and its blocks.
     record(ids.fireBlocking, "L1", FIRE_BLOCKING_CATEGORY, FIRE_BLOCKING_CLASS, -3, -3, concealedSpacesValues()),
+    // Inside its own plan's crop, which draws only what stands there.
+    record(ids.wrong, "L1", FIRE_BLOCKING_CATEGORY, FIRE_BLOCKING_CLASS, 8, 11, wrongSpacesValues()),
     { type: "create_group", groupId: CONCEALED_SPACES_GROUP, name: "S-623 Concealed Spaces", description: "One synthetic framed bay with a soffit, a chimney, a chase and a stair with a closet under it; shown only on S-623.", defaultVisibility: "hide" },
-    { type: "assign_elements_to_group", groupId: CONCEALED_SPACES_GROUP, ids: [ids.floor, south, north, ...ids.wallFraming, ids.floorFraming, ids.fireBlocking, ids.stair, ids.closet.side, ids.closet.end, "s623-closet-foot", ids.closet.door, ...ids.lights] },
-    { type: "create_view", viewId: ids.plan, name: "Concealed Spaces, Level 1", viewType: "floor_plan", crop: { min: at(-3, -3), max: at(W + 3, D + 3) }, props: { ...show, level: "Level 1", scale: 32, detailLevel: "medium" } } as Command,
+    { type: "assign_elements_to_group", groupId: CONCEALED_SPACES_GROUP, ids: [ids.floor, south, north, ...ids.wallFraming, ids.floorFraming, ids.fireBlocking, ids.wrong, ids.stair, ids.closet.side, ids.closet.end, "s623-closet-foot", ids.closet.door, ...ids.lights] },
+    { type: "create_view", viewId: ids.plan, name: "Concealed Spaces, Level 1", viewType: "floor_plan", crop: { min: at(-3, -3), max: at(W + 3, D + 3) }, props: { ...show, level: "Level 1", scale: 32, detailLevel: "medium", hiddenElementIds: [ids.wrong] } } as Command,
+    { type: "create_view", viewId: ids.wrongPlan, name: "The Same Stair, Stated Wrong", viewType: "floor_plan", crop: { min: at(6, 10), max: at(25, D + 1) }, props: { ...show, level: "Level 1", scale: 32, detailLevel: "medium", hiddenElementIds: [ids.fireBlocking] } } as Command,
     { type: "create_view", viewId: ids.section, name: "South Wall, Blocks Behind the Soffit", viewType: "section", crop: { min: { x: -2 * FT, y: -2 * FT }, max: { x: (W + 4) * FT, y: 15 * FT } }, props: { ...show, scale: 32, section: { start: at(-2, 1.2), end: at(W + 2, 1.2), depthMm: 2 * FT, direction: -1, referencingViewId: ids.plan } } } as Command,
     { type: "create_sheet", sheetId, number: "S-623", name: "CONCEALED SPACES", discipline: "structure", group: "Structural", sortOrder: 367.99995 },
     { type: "place_viewport", viewportId: "vp-s623-plan", sheetId, viewId: ids.plan, center: { x: 195, y: 160 } },
     { type: "place_viewport", viewportId: "vp-s623-section", sheetId, viewId: ids.section, center: { x: 195, y: 420 } },
+    { type: "place_viewport", viewportId: "vp-s623-wrong", sheetId, viewId: ids.wrongPlan, center: { x: 520, y: 400 } },
     { type: "add_field_block", itemId: "calc-s623-fire", sheetId, at: { x: 420, y: 24 }, textSize: 1.6, block: { template: "Fire blocking: places, blocks and what is left to decide", subjectId: ids.fireBlocking, title: "CONCEALED SPACES BY IRC 2021 R302.11 (SYNTHETIC)", calc: { template: FIRE_BLOCKING_SHEET_ID } } } as Command,
+    { type: "add_field_block", itemId: "calc-s623-wrong", sheetId, at: { x: 590, y: 24 }, textSize: 1.6, block: { template: "Fire blocking: places, blocks and what is left to decide", subjectId: ids.wrong, title: "THE SAME BAY, STATED WRONG ON PURPOSE (SYNTHETIC)", calc: { template: FIRE_BLOCKING_SHEET_ID } } } as Command,
     {
       type: "create_text_note", itemId: "note-s623-basis", ownerId: sheetId, at: { x: 420, y: 480 }, width: 300, textSize: 2.1,
       paragraphs: [{ runs: [{ text: "WHAT CLOSES WHAT", bold: true }] }, ...[
@@ -120,6 +154,7 @@ export function showcaseConcealedSpaces(): readonly Command[] {
         "2. THE CHIMNEY TAKES NONCOMBUSTIBLE MATERIAL, NEVER LUMBER. DRAW IT 26 IN. SQUARE AND THE FRAMING INSIDE ITS 2 IN. IS REPORTED.",
         "3. THE CLOSET UNDER THE STAIR HAS A DOOR, SO ITS INSIDE FACES ARE LINED WITH 1/2 IN. GYPSUM BOARD (R302.7). THE BLOCKS BETWEEN THE STRINGERS ARE A SEPARATE RULE.",
         "4. NOTHING HERE IS A FIRE-RESISTANCE RATING OR A LISTED PENETRATION FIRESTOP.",
+        "5. STATED WRONG: THE SPACE IS OUTLINED PAST ITS WALLS, SO EACH GAP IS NAMED; 3/8 IN. BOARD IS UNDER 1/2 IN.; SCREWS AT 16 IN. ARE OVER THE STATED 12 IN.; AND THE SHAFT'S LISTING HAS RUN OUT.",
         "SYNTHETIC. NOT FOR CONSTRUCTION.",
       ].map((text) => ({ runs: [{ text }] }))],
     } as Command,

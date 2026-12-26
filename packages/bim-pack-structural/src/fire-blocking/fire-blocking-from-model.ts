@@ -156,6 +156,8 @@ function frameOf(elements: Elements, read: WallFramingRead): Frame | null {
 }
 const world = (f: Frame, u: number, v: number): Vec2 => ({ x: f.origin.x + f.d.x * u + f.n.x * v, y: f.origin.y + f.d.y * u + f.n.y * v });
 
+/** Board by its name, for a material with no gypsum category. The reading only ever contradicts what is stated: it passes nothing by itself. */
+const GYPSUM_BOARD = /gypsum(?!\s+plaster)|drywall|plasterboard|\bGWB\b/i;
 /** What a wall's own layers put on each face, where the model says which way they run. Read as a material and a thickness: never as a rating. */
 function drawnFaces(elements: Elements, wall: BimElement & { kind: "wall" }): NonNullable<FaceWall["drawn"]> | null {
   const read = layerBandsMm(elements, wall, wall.thickness);
@@ -163,7 +165,7 @@ function drawnFaces(elements: Elements, wall: BimElement & { kind: "wall" }): No
   if (!read || !first || !last) return null;
   const ids = read.bands.map((b) => b.layer.materialId);
   const face = (bands: typeof read.bands): DrawnFace => {
-    const gyp = (id: string) => materialIn(elements, id)?.category === "gypsum";
+    const gyp = (id: string) => { const m = materialIn(elements, id); return m?.category === "gypsum" || GYPSUM_BOARD.test(m?.name ?? ""); };
     const [outer] = bands;
     if (!outer) return { gypsum: false, thicknessMm: 0, name: "nothing" };
     let t = 0;

@@ -194,12 +194,14 @@ export function underStairCovers(said: StatedUnderStair, shape: StairShape, face
       else { const l = on[0]; if (l) problems.push(wrong(l) ?? ""); bare.push({ what: surface === "underside" ? "the whole underside" : surface === "soffits" ? "the soffits" : "the walls", areaMm2 }); }
       for (const l of used) {
         for (const h of l.holes ?? []) if (h.at === surface && h.closed === undefined) bare.push({ what: `a hole in it, ${h.what}`, areaMm2: h.widthMm * h.heightMm });
-        problems.push(...readAttachment(l.attachment, l.specification).problems);
       }
+      // How each board is put up is its own question: one that is too thin still answers it.
+      const put = on.map((l) => readAttachment(l.attachment, l.specification));
+      problems.push(...put.flatMap((x) => x.problems));
       const told = [...new Set(problems)];
       const [first] = used;
       if (bare.length) told.push(on.length ? `bare: ${bare.map((b) => `${b.what}${b.areaMm2 === null ? "" : `, ${areaText(b.areaMm2)}`}`).join("; ")}` : "nothing is stated to cover it");
-      const attachment = first ? [...new Set([...used].map((l) => readAttachment(l.attachment, l.specification).text))].join("; ") : "-";
+      const attachment = [...new Set(put.map((x) => x.text))].join("; ") || "-";
       if (told.length || !first) return { surface, areaMm2, by: null, problem: told.join("; ") || "nothing is stated to cover it", bare, attachment };
       return { surface, areaMm2, by: `${thick(first.thicknessIn)} gypsum board on the enclosed side (${first.source})`, problem: null, bare, attachment };
     }),

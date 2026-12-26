@@ -297,8 +297,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.fireBlocking",
-    summary: "Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record. State framing (wall and floor framing set ids), dwelling, material (an R302.11.1 item) and local amendments, each with its source. It cuts 2x blocks where a wall's stud spaces run past a floor or ceiling, counts plates that already close a wall, and asks for a decision wherever the model can't settle it (dropped ceilings, parallel rows of studs, stairs, two-family cornices, draftstopping over 1,000 sq ft). Answer with decisions: { at (the place's key), do: block or noted, note, source }, and floors for draftstopping: deciding block at a floor's draftstop place lays the fewest draftstops out beside its joists, in about equal areas of 1,000 sq ft at most. State what the model doesn't draw in spaces: a soffit, a stair's stringers, a chimney, a chase, the line between two dwelling units, the space under a stair. Each is measured against the framing: stud spaces behind a soffit, blocks placed between stringers at the foot and head of each run, framing inside a chimney's clearance (R1003.18, or its listing's), the space round it at each floor, which takes noncombustible material and never lumber (R1003.19), and the cornices the units' line crosses. Nothing is moved or cut. Each place says what closes it: fireblocking, draftstopping, noncombustible, or rated. Under a stair, kind under_stair says whether the space is open, sealed or accessed by a door or panel (then R302.7 asks for 1/2 in. gypsum board on the enclosed side of its walls, the stair's underside and any soffits) and lists its linings; the wall faces and their areas are read from the model, and a door added or removed shows. Fireblocking never answers for that lining, and a lining is never read as a rating. A rated shaft, or a pipe or duct through a rated wall, stays unverified until assemblies lists a tested or listed assembly for it: its design, document, standard, hours, what it permits, its limits and who compared it. Each is checked against what is drawn, and a note never settles it. Example: residential-concealed-spaces. Structural blocking is counted apart, and no fire-resistance rating or penetration firestop is claimed. Give id to rewrite a set. Read component, wall, slab, ceiling, architecture.stair, part and determination.",
-    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "R302.7", "under stairs", "closet under stairs", "gypsum board", "listed assembly", "firestop", "rated shaft", "chimney clearance", "residential"],
+    summary: "Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record. State framing (wall and floor framing set ids), dwelling, material (an R302.11.1 item) and local amendments, each with its source. It cuts 2x blocks where a wall's stud spaces run past a floor or ceiling, counts plates that already close a wall, and asks for a decision wherever the model can't settle it (dropped ceilings, parallel rows of studs, stairs, two-family cornices, draftstopping over 1,000 sq ft). Answer with decisions: { at (the place's key), do: block or noted, note, source }, and floors for draftstopping: state each floor's draftstop material and thickness (1/2 in. gypsum board or 3/8 in. wood structural panel at least, R302.12.1). Deciding block at a floor's draftstop place lays the fewest draftstops out beside its joists, in about equal areas of 1,000 sq ft at most. State what the model doesn't draw in spaces: a soffit, a stair's stringers, a chimney, a chase, the line between two dwelling units, the space under a stair. Each is measured against the framing: stud spaces behind a soffit, blocks placed between stringers at the foot and head of each run, framing inside a chimney's clearance (R1003.18, or its listing's), the space round it at each floor, which takes noncombustible material and never lumber (R1003.19), and the cornices the units' line crosses. Nothing is moved or cut. Each place says what closes it: fireblocking, draftstopping, noncombustible, or rated. Under a stair, kind under_stair says whether the space is open, sealed or accessed by a door or panel (then R302.7 asks for 1/2 in. gypsum board on the enclosed side of its walls, the stair's underside and any soffits) and lists its linings; the wall faces and their areas are read from the model, and a door added or removed shows. The walls that close it in are read too: each gap over 1/2 in. (this check's own tolerance) is named with its side, length and area (no wall, a wall short of the stair or raised, a slot, wall ends that don't meet, a cased opening, a window), and an enclosed space with a door that nobody stated is reported. A lining may name its walls, its top, holes left in it, and how it is fastened: each face is checked for itself, bare pieces are named, and fastening is compared only with a specification you state and with R702.3.5. R302.7 asks nothing of the door, fasteners or joints. Kind fireplace checks framing against 2 in. at the front and sides and 4 in. at the back (R1001.11), or its listing. Fireblocking never answers for that lining, and a lining is never read as a rating. A rated shaft, or a pipe or duct through a rated wall, stays unverified until assemblies lists a tested or listed assembly for it: its design, document, standard, hours, what it permits, its limits and who compared it. A listing matches only when every limit is stated and met: the wall or floor construction, and for a penetration its material, size, gap, insulation and sleeve. State in built what the model can't show. One edited since it was compared, or past expires on the set's asOf day, is out of date. A note never settles it. Example: residential-concealed-spaces. Structural blocking is counted apart, and no fire-resistance rating or penetration firestop is claimed. Give id to rewrite a set. Read component, wall, slab, ceiling, architecture.stair, part and determination.",
+    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "R302.7", "R702.3.5", "R1001.11", "fireplace clearance", "enclosure gap", "under stairs", "closet under stairs", "gypsum board", "listed assembly", "firestop", "rated shaft", "chimney clearance", "residential"],
     signature: "fireBlocking(ctx: ScriptContext, spec: FireBlockingSpec): string",
     example: kitExampleSource("residential-wood-design"),
   },
@@ -2791,14 +2791,48 @@ export interface FireBlockingSpec {
   /** An IRC 2021 R302.11.1 material. Only lumber_2x is cut into members; the others are counted by area. */
   readonly material: { readonly kind: "lumber_2x" | "lumber_two_1x" | "wsp_23_32" | "particleboard_3_4" | "gypsum_1_2" | "cement_millboard_1_4" | "batts" | "cellulose"; readonly source: string };
   readonly amendments?: { readonly text: string; readonly source: string };
+  /** The day the set is issued for, YYYY-MM-DD: a listing's last day is checked against it. */
+  readonly asOf?: string;
   readonly decisions?: readonly { readonly at: string; readonly do: "block" | "noted"; readonly note?: string; readonly source: string }[];
   /** What draftstopping (R302.12) turns on, for a floor over 1,000 sq ft. */
-  readonly floors?: readonly { readonly framing: string; readonly members: "solid" | "open_web"; readonly ceiling: "direct" | "suspended"; readonly source: string }[];
+  readonly floors?: readonly { readonly framing: string; readonly members: "solid" | "open_web"; readonly ceiling: "direct" | "suspended"; readonly draftstop?: { readonly material: "gypsum_board" | "wood_structural_panel" | "other_approved"; readonly thicknessIn: number; readonly text?: string; readonly source: string }; readonly source: string }[];
   /** Concealed spaces the model doesn't draw. Heights are above the level's floor. */
   readonly spaces?: readonly FireBlockingSpace[];
+  /** Tested or listed assemblies someone supplies for a rated shaft's place or a service's id. Up to 20, one per place. */
+  readonly assemblies?: readonly ListedAssembly[];
   /** The level a new set stands on, whose plan draws its blocks and spaces. The highest of its framing's when left out. */
   readonly level?: string;
   readonly id?: string;
+}
+/** Every inch value is a plain number of inches. A limit left out is a problem, never a match. */
+export interface ListedAssembly {
+  readonly id: string; readonly kind: "shaft" | "penetration"; readonly covers: readonly string[];
+  readonly design: string; readonly document: string; readonly standard: "ASTM E119" | "UL 263" | "ASTM E814" | "UL 1479"; readonly hours: number;
+  /** A penetration's T rating, quoted as listed. */
+  readonly tHours?: number;
+  readonly permits: {
+    readonly host: "wall" | "floor" | "wall_or_floor"; readonly constructions?: readonly string[]; readonly hostThicknessMinIn?: number;
+    readonly penetrant?: { readonly what: string; readonly maxIn: number; readonly minIn?: number; readonly materials?: readonly string[] };
+    readonly annularIn?: { readonly min: number; readonly max: number }; readonly insulationIn?: { readonly min: number; readonly max: number }; readonly sleeve?: "required" | "not_permitted" | "either";
+  };
+  readonly limits: string; readonly builtAnnularIn?: number;
+  /** What stands in the building where the model doesn't say. */
+  readonly built?: { readonly construction?: string; readonly material?: string; readonly sizeIn?: number; readonly insulationIn?: number; readonly sleeve?: boolean };
+  readonly expires?: string;
+  /** Who compared it. Change the listing and this must be stated anew, or it reads as out of date. */
+  readonly matched?: { readonly text: string; readonly source: string; readonly on?: string };
+  readonly source: string;
+}
+export interface UnderStairLining {
+  readonly covers: readonly ("walls" | "underside" | "soffits")[]; readonly material: "gypsum_board" | "other"; readonly text?: string; readonly thicknessIn: number;
+  /** The face it is on: toward the space, or the other one. */
+  readonly side: "enclosed" | "outer";
+  /** Only these walls; all of them when left out. top: over the floor, where it stops short of the stair. */
+  readonly walls?: readonly string[]; readonly top?: Measure;
+  readonly holes?: readonly { readonly at: "walls" | "underside" | "soffits"; readonly what: string; readonly width: Measure; readonly height: Measure; readonly closed?: string }[];
+  readonly attachment?: { readonly fastener: "nail" | "screw"; readonly spacingIn: number; readonly framingIn?: number; readonly penetrationIn?: number; readonly joints?: "taped" | "untaped"; readonly edgesOnFraming?: boolean; readonly source: string };
+  readonly specification?: { readonly text: string; readonly fastener: "nail" | "screw"; readonly maxSpacingIn: number; readonly maxFramingIn?: number; readonly joints?: "taped"; readonly source: string };
+  readonly source: string;
 }
 type SpacePoint = { readonly x: Measure; readonly y: Measure };
 export type FireBlockingSpace =
@@ -2808,16 +2842,26 @@ export type FireBlockingSpace =
   /** listing: a factory-built chimney's, or a masonry one's listed lining: its clearance is then used. closure: what fills the space round it at floors and ceilings (R1003.19); listed_part is a factory-built chimney's own. */
   | { readonly kind: "chimney"; readonly id: string; readonly level: string; readonly build: "masonry" | "factory_built"; readonly stands: "interior" | "outside"; readonly outline: readonly SpacePoint[]; readonly top?: Measure;
       readonly listing?: { readonly text: string; readonly clearanceIn: number; readonly source: string }; readonly closure?: { readonly material: string; readonly noncombustible: true; readonly fastened: true; readonly support: "self_supporting" | "metal_strips" | "listed_part"; readonly source: string }; readonly source: string }
+  /** back: a point on its back face. Factory-built: its listing's clearance (R1004.1), and nothing is checked without one. */
+  | { readonly kind: "fireplace"; readonly id: string; readonly level: string; readonly build: "masonry" | "factory_built"; readonly outline: readonly SpacePoint[]; readonly back: SpacePoint; readonly top: Measure; readonly listing?: { readonly text: string; readonly clearanceIn: number; readonly source: string }; readonly source: string }
+  /** The space under a stair (R302.7). outline: the enclosed part, where a wall divides the space. */
+  | { readonly kind: "under_stair"; readonly stair: string; readonly space: "open" | "sealed" | "accessed"; readonly outline?: readonly SpacePoint[]; readonly soffits?: boolean; readonly linings?: readonly UnderStairLining[]; readonly amended?: { readonly text: string; readonly thicknessIn: number; readonly source: string }; readonly source: string }
   | { readonly kind: "chase"; readonly id: string; readonly level: string; readonly outline: readonly SpacePoint[]; readonly top?: Measure; readonly rating?: { readonly text: string; readonly source: string }; readonly source: string }
   /** The line between two dwelling units, from outside the roof to outside it (R302.11 item 6). */
   | { readonly kind: "unit_separation"; readonly from: SpacePoint; readonly to: SpacePoint; readonly source: string };
 export interface FireBlockingInfo {
   readonly id: string; readonly codeOfRecord: { readonly ok: boolean; readonly text: string }; readonly complete: boolean;
-  readonly places: readonly { readonly at: string; readonly kind: string; readonly closure: "fireblocking" | "draftstopping" | "noncombustible" | "rated"; readonly section: string; readonly status: "met" | "blocked" | "input" | "noted"; readonly text: string; readonly spaces: number }[];
+  readonly places: readonly { readonly at: string; readonly kind: string; readonly closure: "fireblocking" | "draftstopping" | "noncombustible" | "rated" | "lining"; readonly section: string; readonly status: "met" | "blocked" | "input" | "noted"; readonly text: string; readonly spaces: number }[];
   readonly blocks: readonly { readonly id: string; readonly key: string; readonly place: string; readonly wall: string; readonly size: string; readonly length: Measure }[];
   readonly cutList: readonly { readonly size: string; readonly length: Measure; readonly count: number }[];
-  /** Blocks between stated stringers: in the cut list, not placed or saved. */
-  readonly stringerBlocks: readonly { readonly place: string; readonly size: string; readonly length: Measure }[];
+  /** The space under each stair: its lining surface by surface (bare: what nothing suitable covers), and whether the walls close it in. */
+  readonly underStairs: readonly { readonly stair: string; readonly applies: boolean; readonly boardInches: number;
+    readonly walls: readonly { readonly wall: string; readonly faces: string; readonly area: Measure; readonly access: readonly string[] }[];
+    readonly surfaces: readonly { readonly surface: string; readonly area: Measure | null; readonly coveredBy: string | null; readonly problem: string | null; readonly bare: readonly { readonly what: string; readonly area: Measure | null }[]; readonly attachment: string }[];
+    readonly enclosed: boolean; readonly closedBy: readonly string[];
+    readonly gaps: readonly { readonly kind: "no_wall" | "short" | "raised" | "opening" | "window" | "slot" | "ends_apart"; readonly side: string; readonly length: Measure; readonly missing: Measure; readonly area: Measure | null; readonly ids: readonly string[] }[];
+    readonly doors: readonly { readonly id: string; readonly area: Measure }[] }[];
+  readonly assemblies: readonly { readonly id: string; readonly design: string; readonly outOfDate: readonly string[] }[];
   readonly chimneyRings: readonly { readonly place: string; readonly area: Measure; readonly material: string }[];
   /** Laid out beside the joists where the engineer decided "block" at a floor's draftstop place (R302.12). */
   readonly draftstops: readonly { readonly place: string; readonly length: Measure; readonly height: Measure }[];
