@@ -21,13 +21,15 @@ type SeedRunner = (model: ModelState, commands: readonly Command[]) => ModelStat
 
 // In line with A-1111 and A-1112, well past both.
 const placed = (x: number, y: number) => ({ x: 300_000 + x, y: 295_000 + y });
-const CORNERS = [placed(0, 0), placed(9000, 0), placed(9000, 6000), placed(0, 6000)];
+const CORNERS = [placed(0, 0), placed(9000, 0), placed(9000, 6000), placed(0, 6000)] as const;
 
 function walls(): readonly Command[] {
+  const [sw, se, ne, nw] = CORNERS;
+  const edges = [["south", sw, se], ["east", se, ne], ["north", ne, nw], ["west", nw, sw]] as const;
   return [
-    ...["south", "east", "north", "west"].map((side, i): Command => ({
+    ...edges.map(([side, start, end]): Command => ({
       type: "create_element", elementId: `a1114-${side}`, kind: "wall", levelId: "L1",
-      placement: { kind: "line", start: CORNERS[i]!, end: CORNERS[(i + 1) % 4]! },
+      placement: { kind: "line", start, end },
       size: { heightMm: 3600, thicknessMm: 300 },
       values: { "material.id": "architecture.brick_red", "architecture.is_external": true },
     })),
@@ -44,7 +46,7 @@ function walls(): readonly Command[] {
 
 /** What the energy tools read in the south wall, from a copy of `model` with the room drawn in it. */
 export function storefrontInWallStudy(model: ModelState, run: SeedRunner) {
-  const copy = run(model, [{ type: "create_space", spaces: [{ spaceId, levelId: "L1", number: "SF-101", name: "SHOP", ceilingHeightMm: 3600, outline: CORNERS }] }]);
+  const copy = run(model, [{ type: "create_space", spaces: [{ spaceId, levelId: "L1", number: "SF-101", name: "SHOP", ceilingHeightMm: 3600, outline: [...CORNERS] }] }]);
   const { spaces } = extractModelAnalyticalBoundaries(copy);
   const room = spaces.find((s) => s.spaceId === spaceId);
   const south = room?.surfaces.find((s) => s.sourceElementId === wallId);
@@ -59,12 +61,15 @@ const heat = (watts: number): string => `${Math.round(watts)} W (${Math.round(co
 
 export function showcaseStorefrontInWall(model: ModelState, run: SeedRunner): readonly Command[] {
   const built = walls();
-  const { south, empty, load } = storefrontInWallStudy(run(model, built), run);
+  const study = run(model, built);
+  const { south, empty, load } = storefrontInWallStudy(study, run);
+  const opening = study.elements[holeId];
+  if (opening?.kind !== "opening") throw new Error("Showcase A-1114: missing storefront opening WO-1.");
   const sum = (id: string): number => south.subSurfaces.reduce((t, s) => t + (s.elementId === id ? s.grossAreaM2 : 0), 0);
   const glass = south.subSurfaces.find((s): s is AnalyticalSubSurface => s.elementId === frontId);
   const hole = empty.find((o) => o.elementId === emptyId);
   if (!glass || !hole) throw new Error("Showcase A-1114: the south wall does not hold the storefront and the empty opening.");
-  const holeM2 = 4 * 2.7;
+  const holeM2 = convert(opening.width * opening.height, "mm2", "m2");
   const show = { discipline: "architecture", groupDisplay: { [STOREFRONT_GROUP]: "show" } } as const;
   const viewId = "view-a1114-3d";
   const planId = "view-a1114-plan";
