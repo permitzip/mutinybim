@@ -249,7 +249,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`stretch_to_side`](#stretch_to_side) | kernel |
 | [`struct.create_column_head_contact`](#structcreate_column_head_contact) | add-on |
 | [`struct.delete_pad_calc`](#structdelete_pad_calc) | add-on |
+| [`struct.delete_wood_design`](#structdelete_wood_design) | add-on |
 | [`struct.save_pad_calc`](#structsave_pad_calc) | add-on |
+| [`struct.save_wood_design`](#structsave_wood_design) | add-on |
+| [`struct.set_w_beam_section`](#structset_w_beam_section) | add-on |
 | [`supersede_determination`](#supersede_determination) | kernel |
 | [`swap_fitting`](#swap_fitting) | kernel |
 | [`sync_levels`](#sync_levels) | kernel |
@@ -317,7 +320,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - dim?: { kind: "linear"|"aligned"|"angular"|"radial"|"diameter"|"arc_length"|"spot_elevation"|"spot_coordinate"; direction?: "horizontal"|"vertical"; chain?: "continuous"|"baseline"; refs?: { elementId: string; anchor: "start"|"end"|"mid"|"center"|"insertion"|"edge_left"|"edge_right"|"edge_minx"|"edge_maxx"|"edge_miny"|"edge_maxy"; index?: number } | null[]; offsetMm: number; textOverride?: string; prefix?: string; suffix?: string; style?: { units?: "ft_in"|"ft"|"in"|"mm"|"m"; roundTo?: number; terminator?: "tick"|"arrow"|"dot"; textSizeMm?: number }; anchors3d?: { point: {…}; elementId?: string }[]; axis3d?: "x"|"y"|"z" }
 - tag?: { elementId: string; template: "auto"|"duct_size"|"duct_size_insulation"|"pipe_size"|"pipe_size_insulation"|"mark"|"air_terminal"|"equipment"|"fixture"|"fields"|"gas_pipe"|"name_number"; fields?: string[]; leader: boolean; leaderOverride?: boolean; mask?: boolean; textSizeMm?: number; styleId?: string; elbow?: "auto" | { x: number; y: number }; anchorT?: number; anchorPoint?: { x: number; y: number }; showDetailRef?: boolean; detailViewId?: string; anchor3d?: { x: number; y: number; z: number } }
 - callout?: { viewId: string; label?: string; boundary?: { x: number; y: number }[]; showLabel?: boolean }
-- lineStyle?: { weight?: "thin"|"medium"|"wide"|"heavy"; pattern?: "solid"|"dashed"|"hidden"|"center"|"phantom"|"dotted"; tone?: "ink"|"halftone"|"screened" }
+- lineStyle?: { weight?: "thin"|"medium"|"wide"|"heavy"; pattern?: "solid"|"dashed"|"hidden"|"center"|"phantom"|"dotted"; tone?: "ink"|"halftone"|"screened"; colour?: string }
 - closed?: boolean
 - ccw?: boolean
 - fill?: { pattern: "solid"|"diagonal"|"diagonal_reverse"|"crosshatch"|"horizontal"|"vertical"|"dots"|"concrete"|"earth"|"insulation_rigid"|"masonry"|"steel_section"|"gravel"|"sand"|"gypsum"|"wood_grain"|"metal_deck"|"roofing_membrane"|"acoustic"; spacingMm?: number; grey?: number; tone?: "ink"|"halftone"|"screened"; masking?: boolean; boundary?: boolean }
@@ -773,7 +776,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - uppercase?: boolean
 - background?: "transparent"|"opaque"
 - color?: string
-- defaultFor?: "part_mark"|"link_label"|"tag"|"dimension"|"note"|"space_label"[]
+- defaultFor?: "part_mark"|"link_label"|"tag"|"dimension"|"note"|"space_label"|"view_title"[]
 
 ## create_view
 
@@ -1514,6 +1517,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - fromMm?: number
 - toMm?: number
 - size: { shape: "rect"; width: number; height: number; openWallMm?: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc"|"ser"|"seu" }
+- keepMaterial?: boolean
 - transition?: { family: string; params?: object }
 - slideHosted?: boolean
 - retypeEnd?: { partId: string; typeId: string; partType?: { familyName: string; typeName: string; typeMark?: string; category: "mechanical_equipment"|"air_terminal"|"duct_accessory"|"pipe_accessory"|"plumbing_fixture"|"electrical_equipment"|"electrical_device"|"lighting_fixture"|"generic"; description?: string; hosting?: "free"|"wall_face"|"ceiling"|"floor"; typeParams: {…}[]; typeValues: object; instanceParams: {…}[]; connectors: {…}[]; geometry: {…} | {…} | {…} | {…}[]; symbol: {…} | {…} | {…} | {…} | {…} | {…}[]; tagFields: string[]; source: {…} | {…} | {…} | {…} | {…}; model?: {…} | {…} | {…}; visualAsset?: {…}; datumFrames?: {…}[]; clearances?: {…}[]; positions?: {…}[]; interactions?: {…}[]; behaviors?: {…}[]; materials?: {…}[]; sections?: {…}[]; sectionLinks?: {…}[]; schematic?: {…}; curves?: object; scheduleKey?: string } }
@@ -2111,6 +2115,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - id: string
 
+## struct.delete_wood_design
+
+- id: string
+
 ## struct.save_pad_calc
 
 - id: string
@@ -2135,6 +2143,29 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - savedAt: string
 - revision: string
 - modelRevision: string | null
+
+## struct.save_wood_design
+
+- id: string
+- framingId: string
+- openingId: string | null
+- member: "header"|"stud"|"floor_member"|"roof_member"
+- memberKey?: string
+- input: object
+- savedAt: string
+- revision: string
+
+## struct.set_w_beam_section
+
+- beam_id: string
+- designation: string
+- mode: "initial"|"reoptimize"|"manual_override"
+- run_key: string
+- catalogue_publication: string
+- catalogue_release: string
+- reason: string
+- design_input?: { beam_id: string; catalogue: { id: string; slot: string; name: string; columns: {…}[]; rows: number|string|null[][]; citation: {…}; stages?: string[] }; candidate_designations?: string[]; fy_ksi: number; e_ksi: number; unbraced_length_ft: number; c_b?: number; restraints: { support_rotation: "restrained"|"unrestrained"; segment_ends: "both_ends_lateral_or_twist_braced"|"other_or_unknown"; load_height: "shear_center"|"compression_flange"|"other_or_unknown"; bending_axis: "major"|"minor"; support_condition: "simple_span"|"other_or_unknown"; composite_action: "none"|"present_or_unknown"; other_actions: "none"|"present_or_unknown"; section_condition: "intact"|"modified_or_unknown"; web_transverse_stiffeners: "none"|"present" }; service_loads_complete: boolean; service_dead: { uniform_plf: number; point_loads?: {…}[] }; service_live: { uniform_plf: number; point_loads?: {…}[] }; service_equipment: { uniform_plf: number; point_loads?: {…}[] }; live_limit_denominator: number; total_limit_denominator: number; strength_self_weight_factor: number; design_basis: "LRFD"; mu_excluding_self_weight_kip_ft: number; vu_excluding_self_weight_kip: number } | { beam_id: string; catalogue: { id: string; slot: string; name: string; columns: {…}[]; rows: number|string|null[][]; citation: {…}; stages?: string[] }; candidate_designations?: string[]; fy_ksi: number; e_ksi: number; unbraced_length_ft: number; c_b?: number; restraints: { support_rotation: "restrained"|"unrestrained"; segment_ends: "both_ends_lateral_or_twist_braced"|"other_or_unknown"; load_height: "shear_center"|"compression_flange"|"other_or_unknown"; bending_axis: "major"|"minor"; support_condition: "simple_span"|"other_or_unknown"; composite_action: "none"|"present_or_unknown"; other_actions: "none"|"present_or_unknown"; section_condition: "intact"|"modified_or_unknown"; web_transverse_stiffeners: "none"|"present" }; service_loads_complete: boolean; service_dead: { uniform_plf: number; point_loads?: {…}[] }; service_live: { uniform_plf: number; point_loads?: {…}[] }; service_equipment: { uniform_plf: number; point_loads?: {…}[] }; live_limit_denominator: number; total_limit_denominator: number; strength_self_weight_factor: number; design_basis: "ASD"; ma_excluding_self_weight_kip_ft: number; va_excluding_self_weight_kip: number }
+- expected_current_section?: string | null
 
 ## supersede_determination
 
@@ -2217,7 +2248,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - dim?: { kind: "linear"|"aligned"|"angular"|"radial"|"diameter"|"arc_length"|"spot_elevation"|"spot_coordinate"; direction?: "horizontal"|"vertical"; chain?: "continuous"|"baseline"; refs?: { elementId: string; anchor: "start"|"end"|"mid"|"center"|"insertion"|"edge_left"|"edge_right"|"edge_minx"|"edge_maxx"|"edge_miny"|"edge_maxy"; index?: number } | null[]; offsetMm: number; textOverride?: string; prefix?: string; suffix?: string; style?: { units?: "ft_in"|"ft"|"in"|"mm"|"m"; roundTo?: number; terminator?: "tick"|"arrow"|"dot"; textSizeMm?: number }; anchors3d?: { point: {…}; elementId?: string }[]; axis3d?: "x"|"y"|"z" }
 - tag?: { elementId: string; template: "auto"|"duct_size"|"duct_size_insulation"|"pipe_size"|"pipe_size_insulation"|"mark"|"air_terminal"|"equipment"|"fixture"|"fields"|"gas_pipe"|"name_number"; fields?: string[]; leader: boolean; leaderOverride?: boolean; mask?: boolean; textSizeMm?: number; styleId?: string; elbow?: "auto" | { x: number; y: number }; anchorT?: number; anchorPoint?: { x: number; y: number }; showDetailRef?: boolean; detailViewId?: string; anchor3d?: { x: number; y: number; z: number } }
 - callout?: { viewId: string; label?: string; boundary?: { x: number; y: number }[]; showLabel?: boolean }
-- lineStyle?: { weight?: "thin"|"medium"|"wide"|"heavy"; pattern?: "solid"|"dashed"|"hidden"|"center"|"phantom"|"dotted"; tone?: "ink"|"halftone"|"screened" }
+- lineStyle?: { weight?: "thin"|"medium"|"wide"|"heavy"; pattern?: "solid"|"dashed"|"hidden"|"center"|"phantom"|"dotted"; tone?: "ink"|"halftone"|"screened"; colour?: string }
 - closed?: boolean
 - ccw?: boolean
 - fill?: { pattern: "solid"|"diagonal"|"diagonal_reverse"|"crosshatch"|"horizontal"|"vertical"|"dots"|"concrete"|"earth"|"insulation_rigid"|"masonry"|"steel_section"|"gravel"|"sand"|"gypsum"|"wood_grain"|"metal_deck"|"roofing_membrane"|"acoustic"; spacingMm?: number; grey?: number; tone?: "ink"|"halftone"|"screened"; masking?: boolean; boundary?: boolean }
@@ -2303,7 +2334,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - uppercase?: boolean
 - background?: "transparent"|"opaque"
 - color?: string | ""
-- defaultFor?: "part_mark"|"link_label"|"tag"|"dimension"|"note"|"space_label"[]
+- defaultFor?: "part_mark"|"link_label"|"tag"|"dimension"|"note"|"space_label"|"view_title"[]
 
 ## update_view_template
 
