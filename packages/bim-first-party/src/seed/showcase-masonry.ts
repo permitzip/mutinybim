@@ -12,11 +12,11 @@ import { FRAMING_KEYS, MASONRY_LINTEL_SCHEDULE_DEFINITION, MASONRY_LINTEL_STYLE_
  * loads. The north wall has a movement joint, bed joint wire, brick outside and
  * a short wall tied to it; its dowels and the east wall's bolts are worked out.
  *
- * 24 ft x 16 ft, far from the campus, beside S-631. Every load, strength and unit dimension is synthetic.
+ * 24 ft x 16 ft, far from the campus and from every other sheet's building. Every load, strength and unit dimension is synthetic.
  */
 const IN = 25.4;
 const FT = 304.8;
-const X0 = 950_000;
+const X0 = 1_200_000;
 const Y0 = 820_000;
 /** Outside to outside: the module less one joint, and half a wall. */
 const W = 287.625;
