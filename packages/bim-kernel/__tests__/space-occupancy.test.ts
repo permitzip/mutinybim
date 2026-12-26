@@ -131,6 +131,16 @@ describe("the table's count beside the design count", () => {
     expect(zero(bare)).toMatchObject({ relation: "unknown", unknownReason: expect.stringMatching(/no occupant density/) });
   });
 
+  it.each(["gym", "locker"])("keeps an unpinned %s reference distinct from a missing library row", (useId) => {
+    const use = { libraryId: "lib:a", useId };
+    const result = read(model(room("k", 20, 20, { use, occupants: 0 })), "k");
+    expect(result).toMatchObject({
+      relation: "unknown", tablePeople: null, designPeople: 0,
+      unknownReason: `The use "${useId}" has no pinned occupant-density record. Set the use again to check the table count.`,
+    });
+    expect(departsFromTable(result)).toBe(true);
+  });
+
   it("a zero density is a table count of 0, so any typed count is above it", () => {
     const zero = { ...GYM, occupantsPerM2: 0 };
     const m = model(room("z", 20, 20, { use: zero }), room("y", 20, 20, { use: zero, occupants: 2 }));

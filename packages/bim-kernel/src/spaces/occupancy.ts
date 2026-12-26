@@ -139,8 +139,9 @@ function densityOf(space: Space): OccupancyDensity | null {
 function noTableCount(space: Space, areaM2: number | null, row: OccupantDensityRow | null | undefined): string {
   const pinned = pinnedUse(space);
   if (!space.use) return "No use is set, so there is no table density to compare with.";
-  if (pinned?.occupantsPerM2 === undefined && !row) return `The use "${space.use.name ?? space.use.useId}" has no table row on file here, so its occupant density is unknown.`;
-  if (pinned?.occupantsPerM2 === undefined) return `The table gives no occupant density for "${pinned?.name ?? space.use.name ?? space.use.useId}", so there is no table count to compare with.`;
+  if (!pinned) return `The use "${space.use.name ?? space.use.useId}" has no pinned occupant-density record. Set the use again to check the table count.`;
+  if (pinned.occupantsPerM2 === undefined && !row) return `The use "${pinned.name}" has no table row on file here, so its occupant density is unknown.`;
+  if (pinned.occupantsPerM2 === undefined) return `The table gives no occupant density for "${pinned.name}", so there is no table count to compare with.`;
   if (areaM2 === null) return "The space isn't drawn yet, so its table count can't be worked out.";
   return "Its table count can't be worked out.";
 }
