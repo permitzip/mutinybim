@@ -406,6 +406,11 @@ function readFollow(id: string, target: string, elements: Elements, index: Usabl
   const handle = all.find((h) => (position !== undefined && h.positions?.includes(position)) || h.use === which);
   if (handle) return by(handle.node);
   const use = own.find((u) => u.id === which || (position !== undefined && u.turns?.position === position));
+  // Followers can be read before the handles are joined. Use the same ids as the walk, even for two handles in one place.
+  if (!use && all.length > 0 && !leftAlone(elements[asElementId(from)], elements)) {
+    const linked = withHandles(own, all, new Set(), undefined).find((u) => u.id === which);
+    if (linked?.works) return by(linked.works.node);
+  }
   return use ? byUse(use) : { unstated: [`${called(id)} follows "${which}" on ${called(from)}, which has nothing by that name or number.`] };
 }
 

@@ -292,6 +292,9 @@ describe("links in a model", () => {
       expect(after("lever")).toEqual([false, true]);
       follow("bell", "w1#2");
       expect([after("w1", "way:1"), after("w1", "way:2")]).toEqual([[true, true], [true, false]]);
+      follow("bell", "w1#way:2");
+      expect(effectLinksOf(m.head.elements).graph.unstated).toEqual([]);
+      expect([after("w1", "way:1"), after("w1", "way:2")]).toEqual([[true, true], [true, false]]);
       // What only runs, and has nothing to turn on it.
       follow("bell", "w2");
       expect(after("w1", "way:1")).toEqual([true, false]);
