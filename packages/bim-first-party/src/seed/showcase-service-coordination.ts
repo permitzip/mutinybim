@@ -32,6 +32,8 @@ export const SERVICE_COORDINATION_IDS = {
 } as const;
 /** Its two loose ducts, which the building's air schematics leave out. */
 export const SERVICE_COORDINATION_AIR = [`sys-${SERVICE_COORDINATION_IDS.runs.vent}`, `sys-${SERVICE_COORDINATION_IDS.runs.square}`] as const;
+/** Its loose water pipes, which the building's riser diagram leaves out. */
+export const SERVICE_COORDINATION_WATER = (({ hole, low, around, flange, open, post }) => [hole, low, around, flange, open, post].map((id) => `sys-${id}`))(SERVICE_COORDINATION_IDS.runs);
 const ids = SERVICE_COORDINATION_IDS;
 export const I_JOIST = "SAMPLE 9-1/2 I-JOIST";
 /** The truss's seat above Level 1. */
