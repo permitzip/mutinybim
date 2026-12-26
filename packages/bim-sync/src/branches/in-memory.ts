@@ -230,10 +230,22 @@ export class InMemoryBranchHost {
     };
     return {
       line: (branchId) => hostOf().line(branchId),
-      land: async ({ target, source, actor, plan, sourceRevision, targetHead, label }) => {
+      decided: async (branchId) => (await hostOf().servedLineage(branchId)).sequencer.decided(),
+      closeSource: async (source, revision, mayClose) => {
+        const host = hostOf();
+        const opened = await host.open(source.modelId);
+        if (!opened) return null;
+        return opened.sequencer.serialize(async () => {
+          if ((await opened.sequencer.head()).revision !== revision) return null;
+          // No await between checking the current fork and changing its state and pin.
+          if (!mayClose(host.registry.rowsNow(source.baseModelId))) return null;
+          return host.registry.close(source.modelId);
+        });
+      },
+      land: async ({ target, source, actor, plan, sourceRevision, targetHead, label, recheck }) => {
         const opened = await hostOf().open(target.modelId);
         if (!opened) return { ok: false, message: `Branch "${target.name}" can't be opened right now. Try again.` };
-        return sequencerLander({ sequencer: opened.sequencer, actor, branchModelId: source.modelId }).land({
+        return sequencerLander({ sequencer: opened.sequencer, actor, branchModelId: source.modelId, recheck }).land({
           writes: plan.writes,
           add: plan.addConnections,
           remove: plan.removeConnections,
