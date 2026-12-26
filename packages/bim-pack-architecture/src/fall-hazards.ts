@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLevel, planAreaCoverage, recordsOfKinds, type BimElement, type ModelState, type Slab, type Vec2 } from "@permitzip/bim-kernel";
+import { elementLevel, faceExtent, planAreaCoverage, recordsOfKinds, type BimElement, type ModelState, type Slab, type Vec2 } from "@permitzip/bim-kernel";
 import { convexHull2, pointsInBand, pointInPolygon, type Aabb } from "@permitzip/bim-lint";
 import { scanEdgeStations, type EdgeStation } from "./building-code";
 import { modelScene, ringEdges, slabRings, slabTop, type CodeScene, type RingEdge } from "./building-code-geometry";
-import { asRoof, roofFaceAt, ROOF_KIND, type RoofRecord } from "./kinds";
+import { asRoof, ROOF_KIND, ROOF_SURFACE_FACE_ROW } from "./kinds";
 
 /**
  * A fall-hazard design review: the open edges and openings of slabs and roofs
@@ -150,6 +150,8 @@ interface Surface {
   readonly kind: "slab" | "roof";
   readonly levelId: string | null;
   readonly rings: { readonly outline: readonly Vec2[]; readonly holes: readonly (readonly Vec2[])[] };
+  readonly minTop: number;
+  readonly maxTop: number;
   walk(p: Vec2): number;
 }
 
@@ -178,23 +180,6 @@ function ringArea(ring: readonly Vec2[]): number {
   return Math.abs(s / 2);
 }
 
-/** A point inside the outline and out of every hole: the centroid when it is, else the middle of the widest inside span across it. */
-function insidePoint(rings: Surface["rings"]): Vec2 | null {
-  const inside = (p: Vec2) => pointInPolygon(p.x, p.y, rings.outline) && !rings.holes.some((h) => pointInPolygon(p.x, p.y, h));
-  const n = rings.outline.length;
-  if (n < 3) return null;
-  const c = { x: rings.outline.reduce((s, p) => s + p.x, 0) / n, y: rings.outline.reduce((s, p) => s + p.y, 0) / n };
-  if (inside(c)) return c;
-  const b = bounds(rings.outline);
-  for (let i = 1; i < 16; i++) {
-    for (let j = 1; j < 16; j++) {
-      const p = { x: b.min.x + ((b.max.x - b.min.x) * i) / 16, y: b.min.y + ((b.max.y - b.min.y) * j) / 16 };
-      if (inside(p)) return p;
-    }
-  }
-  return null;
-}
-
 /** Plan distance from a segment to a box. */
 function segmentBoxDistance(a: Vec2, b: Vec2, box: { readonly min: Vec2; readonly max: Vec2 }): number {
   const pointBox = (p: Vec2) => Math.hypot(Math.max(box.min.x - p.x, 0, p.x - box.max.x), Math.max(box.min.y - p.y, 0, p.y - box.max.y));
@@ -204,10 +189,6 @@ function segmentBoxDistance(a: Vec2, b: Vec2, box: { readonly min: Vec2; readonl
   let best = Infinity;
   for (let i = 0; i <= n; i++) best = Math.min(best, pointBox({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n }));
   return best;
-}
-
-function levelOfRoof(model: ModelState, r: RoofRecord): string | null {
-  return model.elements[r.levelId]?.kind === "level" ? r.levelId : null;
 }
 
 /** The slabs and roofs to walk, each with why it was left out when it was. */
@@ -223,11 +204,7 @@ function surfaces(model: ModelState, spec: FallHazardSpec): { readonly list: Sur
       else if (el.kind !== "slab" && String(el.kind) !== ROOF_KIND) skipped.push({ id, reason: `A ${String(el.kind)}: only slabs and roofs are walked.` });
     }
   }
-  const roofs: { el: BimElement; roof: RoofRecord }[] = [];
-  for (const el of recordsOfKinds(elements, [ROOF_KIND])) {
-    const roof = asRoof(el);
-    if (roof) roofs.push({ el, roof });
-  }
+  const roofs: { surface: Surface; box: ReturnType<typeof bounds>; maxUnderside: number }[] = [];
   const list: Surface[] = [];
   const records = recordsOfKinds(elements, ["slab", ROOF_KIND]).filter((el) => !wanted || wanted.has(el.id)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const el of records) {
@@ -245,18 +222,7 @@ function surfaces(model: ModelState, spec: FallHazardSpec): { readonly list: Sur
         skipped.push({ id: el.id, reason: "Its outline can't be read." });
         continue;
       }
-      // A roof laid on the slab (a roof deck under its roofing) is the surface stood on: walk the roof instead.
-      const c = insidePoint(rings);
-      const over = c && roofs.find(({ roof }) => {
-        if (!pointInPolygon(c.x, c.y, roof.outline) || (roof.holes ?? []).some((h) => pointInPolygon(c.x, c.y, h))) return false;
-        const face = roofFaceAt(roof, elements, c);
-        return !!face && face.underside <= top + STAND_MM && face.top > top;
-      });
-      if (over) {
-        skipped.push({ id: el.id, reason: `Roof ${over.el.id} is laid on it: the roof's edges are walked.` });
-        continue;
-      }
-      list.push({ el, kind: "slab", levelId, rings, walk: () => top });
+      list.push({ el, kind: "slab", levelId, rings, minTop: top, maxTop: top, walk: () => top });
       continue;
     }
     const roof = asRoof(el);
@@ -264,18 +230,42 @@ function surfaces(model: ModelState, spec: FallHazardSpec): { readonly list: Sur
       skipped.push({ id: el.id, reason: "Its outline or level can't be read as a roof." });
       continue;
     }
-    const levelId = levelOfRoof(model, roof);
+    const levelId = elements[roof.levelId]?.kind === "level" ? roof.levelId : null;
     if (levels && (!levelId || !levels.has(levelId))) continue;
     if (!levelId) {
       skipped.push({ id: el.id, reason: "Its level is missing." });
       continue;
     }
-    list.push({
+    // Include interior ridges as well as the eaves, using the same cached facets as surface bindings.
+    const extent = faceExtent(ROOF_SURFACE_FACE_ROW, el, elements);
+    if (!extent) {
+      skipped.push({ id: el.id, reason: "Its roof elevations could not be read." });
+      continue;
+    }
+    const surface: Surface = {
       el, kind: "roof", levelId, rings: { outline: roof.outline, holes: roof.holes ?? [] },
-      walk: (p) => roofFaceAt(roof, elements, p)?.top ?? NaN,
-    });
+      minTop: extent.underside + roof.thicknessMm, maxTop: extent.top,
+      walk: (p) => ROOF_SURFACE_FACE_ROW.faceAt(el, elements, p)?.top ?? NaN,
+    };
+    roofs.push({ surface, box: bounds(roof.outline), maxUnderside: extent.top - roof.thicknessMm });
+    list.push(surface);
   }
-  return { list, skipped };
+  // Only a roof we will actually walk can replace a deck. Require contact and complete
+  // coverage of the deck material. Partial, perforated or unproven coverage keeps the deck.
+  const walked = list.filter(deck => {
+    if (deck.kind !== "slab" || !roofs.length) return true;
+    const { min, max } = bounds(deck.rings.outline);
+    const over = roofs.find(({ surface, box, maxUnderside }) => {
+      if (maxUnderside > deck.maxTop + STAND_MM || surface.minTop <= deck.maxTop) return false;
+      if (box.min.x > min.x || box.min.y > min.y || box.max.x < max.x || box.max.y < max.y) return false;
+      const coverage = planAreaCoverage(deck.rings, [], [surface.rings]);
+      return typeof coverage !== "string" && coverage.regions.length === 0;
+    });
+    if (!over) return true;
+    skipped.push({ id: deck.el.id, reason: `Roof ${over.surface.el.id} is laid on it: the roof's edges are walked.` });
+    return false;
+  });
+  return { list: walked, skipped };
 }
 
 /** Consecutive stations needing a guard that lack one, split where the state changes. */
@@ -295,18 +285,19 @@ function runsOf(stations: readonly EdgeStation[]): EdgeStation[][] {
   return runs;
 }
 
-function nearbyOf(scene: CodeScene, surface: Surface, from: Vec2, to: Vec2, z: number, nearMm: number): FallHazardNearby[] {
+function nearbyOf(scene: CodeScene, surface: Surface, from: Vec2, to: Vec2, nearMm: number): FallHazardNearby[] {
   const box: Aabb = {
-    min: { x: Math.min(from.x, to.x) - nearMm, y: Math.min(from.y, to.y) - nearMm, z: z - 300 },
-    max: { x: Math.max(from.x, to.x) + nearMm, y: Math.max(from.y, to.y) + nearMm, z: z + 600 },
+    min: { x: Math.min(from.x, to.x) - nearMm, y: Math.min(from.y, to.y) - nearMm, z: surface.minTop - 300 },
+    max: { x: Math.max(from.x, to.x) + nearMm, y: Math.max(from.y, to.y) + nearMm, z: surface.maxTop + 600 },
   };
   const out: FallHazardNearby[] = [];
   for (const solid of scene.near(box)) {
     if (solid.kind !== "part") continue;
     // Standing at the walking surface: not a footing under it, not a unit hung far above, not on another floor beside it.
-    if (solid.box.max.z < z - 300 || solid.box.min.z > z + 600) continue;
     const c = { x: (solid.box.min.x + solid.box.max.x) / 2, y: (solid.box.min.y + solid.box.max.y) / 2 };
     if (!pointInPolygon(c.x, c.y, surface.rings.outline)) continue;
+    const z = surface.walk(c);
+    if (!Number.isFinite(z) || solid.box.max.z < z - 300 || solid.box.min.z > z + 600) continue;
     const d = segmentBoxDistance(from, to, solid.box);
     if (d <= nearMm) out.push({ id: solid.id, kind: solid.kind, distanceMm: Math.round(d) });
   }
@@ -391,7 +382,7 @@ export function fallHazards(model: ModelState, spec: FallHazardSpec, provided?: 
           guard: low ? "low" : "none",
           ...(low ? { guardMm: Math.round(Math.min(...run.map((st) => st.guardMm))) } : {}),
           guardIds: [...new Set(run.flatMap((st) => st.guardIds))].sort(),
-          nearby: basis.nearMm !== undefined ? nearbyOf(scene, surface, from, to, z, basis.nearMm) : [],
+          nearby: basis.nearMm !== undefined ? nearbyOf(scene, surface, from, to, basis.nearMm) : [],
         });
       }
     }

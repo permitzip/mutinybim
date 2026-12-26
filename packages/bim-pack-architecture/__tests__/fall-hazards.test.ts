@@ -123,6 +123,46 @@ describe("fall hazards: unguarded edges and openings", () => {
     expect(r.openings[0]).toMatchObject({ guarded: "not_needed", hazard: false });
   });
 
+  it("keeps the exposed 40 m perimeter of a deck beneath a 2 m roof patch", () => {
+    const m = 1000 / FT;
+    const model = build([
+      level("L1", 0), level("R", 3 * m),
+      slab("ground", "L1", rect(-10, -10, 50, 50), 6),
+      slab("deck", "R", rect(0, 0, 10 * m, 10 * m), 4),
+      { type: "create_element", elementId: "patch", levelId: "R", kind: "architecture.roof",
+        placement: { kind: "area", outline: rect(4 * m, 4 * m, 6 * m, 6 * m) }, size: { thicknessMm: 250 } } as Command,
+    ]);
+    const r = read(model, { levelIds: ["R"] });
+    expect(r.checked).toEqual(["deck", "patch"]);
+    expect(r.summary).toMatchObject({ runs: 4, unguardedMm: 40000 });
+  });
+
+  it("keeps the deck when matching roof bounds conceal a cutout over solid decking", () => {
+    const model = build([
+      level("R", 12),
+      slab("deck", "R", rect(0, 0, 20, 20), 4),
+      { type: "create_element", elementId: "roof", levelId: "R", kind: "architecture.roof",
+        placement: { kind: "area", outline: rect(0, 0, 20, 20), holes: [rect(2, 2, 5, 5)] }, size: { thicknessMm: 250 } } as Command,
+    ]);
+    expect(read(model).checked).toEqual(["deck", "roof"]);
+  });
+
+  it("finds units at both ends of a sloping roof and rejects a unit at the wrong local height", () => {
+    const offset = 250 / FT;
+    const model = build([
+      level("L1", 0), level("R", 12), level("low", 12 + 6 / 6 + offset),
+      level("middle", 12 + 50 / 6 + offset), level("high", 12 + 94 / 6 + offset),
+      slab("ground", "L1", rect(-10, -10, 120, 50), 6),
+      { type: "create_element", elementId: "shed", levelId: "R", kind: "architecture.roof",
+        placement: { kind: "area", outline: rect(0, 0, 100, 20) }, size: { thicknessMm: 250 },
+        values: { "architecture.roof_form": "shed", "architecture.slope_direction_deg": 0, "architecture.slope_rise": 2 / 12 } } as Command,
+      unit("rtu-low", "low", 6, 2), unit("rtu-high", "high", 94, 2), unit("rtu-below", "middle", 94, 2),
+    ]);
+    const r = read(model, { ids: ["shed"], nearMm: 10 * FT });
+    const south = r.edges.find(e => e.from.y === 0 && e.to.y === 0);
+    expect(south?.nearby.map(n => n.id).sort()).toEqual(["rtu-high", "rtu-low"]);
+  });
+
   it("walks the roof laid on a deck and not the deck, and takes the roof's own top", () => {
     const model = build([
       level("L1", 0), level("R", 12),
@@ -134,6 +174,7 @@ describe("fall hazards: unguarded edges and openings", () => {
     ]);
     const r = read(model, { levelIds: ["R"] });
     expect(r.checked).toEqual(["roof"]);
+    expect(read(model, { ids: ["deck"] }).checked).toEqual(["deck"]);
     expect(r.skipped).toEqual([{ id: "deck", reason: expect.stringContaining("Roof roof is laid on it") }]);
     expect(r.edges).toHaveLength(4);
     const south = r.edges.find((e) => e.guardIds.includes("para-s"))!;
