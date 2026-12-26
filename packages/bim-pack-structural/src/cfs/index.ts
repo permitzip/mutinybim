@@ -32,3 +32,4 @@ export { type CfsDeckItem, type CfsDeckRow, type CfsDeckSupportLoad } from "./cf
 export { cfsDeckFasteners, type CfsDeckFastenerRow } from "./cfs-deck-fasteners";
 export { planCfsDeckSave, planCfsDeckUnsave, savedCfsDeckPartIds } from "./cfs-deck-save";
 export { CFS_DECK_SHEET_ID, cfsDeckTakeoff } from "./cfs-deck-views";
+export { CFS_DECK_FIELD_PROVIDER } from "./cfs-deck-fields";
