@@ -125,6 +125,29 @@ function afterEdits(before: ModelState, output: ScriptOutput): { after: ModelSta
 }
 
 describe("a part type edit touches its placed parts", () => {
+  it("does not count a stored rule change as moving the cabinet away from or into the beam", async () => {
+    const before = model(2200);
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        checks.configureRules(ctx, { rules: { "clash-hard": { enabled: false } } });
+      },
+    });
+    const slice = sliceModel(before, script.manifest.reads, [], serverProtocol().features);
+    const output = await withUpgradePolicy(() => true, () => runScript(script, { slice, values: {}, scriptHash: "sha256:rule-off" }));
+    const { after } = afterEdits(before, output);
+    const options = { scope: "all", types: ["hard"], compare: true } as const;
+    const off = evaluateClashReport(after, options, [], before);
+    expect(off).toMatchObject({ total: 0, turned_off: [{ rule: "clash-hard" }] });
+    expect(off.changes).toBeUndefined();
+    expect(off.warning).toContain("clash-hard did not run on the edited model");
+    const restored = evaluateClashReport(before, options, [], after);
+    expect(restored.total).toBe(1);
+    expect(restored.changes).toBeUndefined();
+    expect(restored.warning).toContain("clash-hard did not run on the input model");
+    expect(evaluateClashReport(before, options, [], before).changes).toMatchObject({ retained: 1, resolved: 0, introduced: 0 });
+  });
+
   it("reuses the duplicate index across previews and committed revisions without leaking draft heights", () => {
     const base = apply(model(), [{
       type: "place_part", partId: "above", typeId: TYPE_ID, levelId: "L1", position: { x: 1500, y: 1500 },

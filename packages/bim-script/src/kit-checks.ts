@@ -965,15 +965,19 @@ function* reportSteps(
   const original = yield* scopedClashSteps(before, options, scoped, input, linkedSources, beforeUnavailable);
   yield;
   // Losing coverage can make a finding disappear without fixing it. Ignore unrelated idle rules.
-  const coverageGap = (skipped: readonly RuleNotRun[], other: readonly Finding[], side: string) => {
-    if (!skipped.length) return;
+  const coverageGap = (state: ModelState, skipped: readonly RuleNotRun[], other: readonly Finding[], side: string) => {
+    // The availability list only covers enabled rules. Stored settings can differ across the edit.
+    const disabled = clashRulesTurnedOff(state, options);
+    if (!skipped.length && !disabled.length) return;
     const needed = new Set(options.onlyRules);
     for (const finding of other) needed.add(finding.rule);
+    const off = disabled.find(({ rule }) => needed.has(rule));
+    if (off) return `${off.rule} did not run on the ${side} model. The ${off.setBy} settings turned it off.`;
     const missing = skipped.find(({ rule }) => needed.has(rule));
     return missing ? `${missing.rule} did not run on the ${side} model. ${missing.reason}` : undefined;
   };
   const failed = notCheckedWords(original) ?? notCheckedWords(all)
-    ?? coverageGap(unavailable, original, "edited") ?? coverageGap(beforeUnavailable, all, "input");
+    ?? coverageGap(model, unavailable, original, "edited") ?? coverageGap(before, beforeUnavailable, all, "input");
   if (failed) {
     const report = summarize();
     return { ...report, warning: [report.warning, "Could not compare clashes.", failed].filter(Boolean).join(" ") };
