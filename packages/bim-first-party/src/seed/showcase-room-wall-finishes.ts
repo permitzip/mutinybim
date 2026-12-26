@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaText, lengthText, roomWallFinishes, unitSystemOf, type Command, type ModelState, type RoomWallFinishes } from "@permitzip/bim-kernel";
+import { convert } from "@permitzip/bim-units";
+import { roomWallFinishes, type Command, type ModelState, type RoomWallFinishes } from "@permitzip/bim-kernel";
 
 /**
  * A-1106: the finish each wall shows a room, and how much of it, for office 219 and the two halves its separation line
@@ -35,21 +36,21 @@ export function showcaseWallFinishViews(): readonly Command[] {
 
 /** The sheet's note, measured from the finished model. */
 export function showcaseWallFinishNote(model: ModelState): readonly Command[] {
-  const units = unitSystemOf(model);
+  // The note is a snapshot. Show both systems so it still reads correctly after a unit switch.
   const area = (m2: number | null): string => {
     if (m2 === null) throw new Error("A-1106 needs every wall face of office 219 measured");
-    return areaText(m2 * 1e6, units);
+    return `${m2.toFixed(2)} (${convert(m2, "m2", "ft2").toFixed(2)})`;
   };
   const { rooms } = roomWallFinishes(model, { spaceIds: WALL_FINISHES_ROOMS });
   if (rooms.length !== WALL_FINISHES_ROOMS.length || rooms.some((r) => r.notMeasured.length > 0)) throw new Error("A-1106 needs office 219 and both of its halves");
   const line = (room: RoomWallFinishes): string =>
-    `${room.number}: ${room.byMaterial.map((t) => `${(t.name ?? "finish not told").toUpperCase()} ${area(t.grossM2)} LESS OPENINGS ${area(t.netM2 === null ? null : t.grossM2 - t.netM2)} = ${area(t.netM2)}`).join("; ")}.${
-      room.virtualMm > 0 ? ` SEPARATION LINE ${lengthText(room.virtualMm, units)}, NO FINISH.` : ""}`;
+    `${room.number}: ${room.byMaterial.map((t) => `${(t.name ?? "finish not told").toUpperCase()} GROSS ${area(t.grossM2)}, OPENINGS ${area(t.netM2 === null ? null : t.grossM2 - t.netM2)}, NET ${area(t.netM2)}`).join("; ")}.${
+      room.virtualMm > 0 ? ` SEPARATION LINE ${convert(room.virtualMm, "mm", "m").toFixed(2)} (${convert(room.virtualMm, "mm", "ft").toFixed(2)}), NO FINISH.` : ""}`;
   const capped = rooms.flatMap((r) => r.faces).every((f) => f.heightSource === "room_ceiling_height");
   return [{
     type: "create_text_note", itemId: WALL_FINISHES_NOTE, ownerId: WALL_FINISHES_SHEET, at: { x: 75, y: 130 }, width: 640, textSize: 2.7,
     paragraphs: [
-      { runs: [{ text: "ROOM WALL FINISHES  /  OFFICE 219, MEASURED FROM THE MODEL AT SETUP", bold: true }] },
+      { runs: [{ text: "ROOM WALL FINISHES  /  OFFICE 219, MEASURED FROM THE MODEL AT SETUP. AREAS IN M² (SQ FT), SEPARATION LENGTH IN METRES (FEET). FIGURES ROUNDED INDIVIDUALLY.", bold: true }] },
       ...rooms.map((room, i) => ({ runs: [{ text: `${i + 1}. ${line(room)}` }] })),
       { runs: [{ text: `4. EACH WALL COUNTS ON THE SIDE FACING THE ROOM${capped ? ", UP TO THE CEILING HEIGHT SET ON THE ROOM" : ""}. 219A AND 219B ARE PARTS OF 219: DON'T ADD ALL THREE. THE WALL DOWN THE MIDDLE OF THE PLAN IS A STEM WALL BELOW THE FLOOR, SO IT HAS NO FACE HERE. OPENING RETURNS, TRIM AND WASTE ARE NOT INCLUDED.` }] },
       { runs: [{ text: "5. RUN ROOM-WALL-FINISHES WITH SHOWCASE = TRUE FOR THE CURRENT MODEL. WITH IT FALSE, THE SCRIPT DRAWS A WALL TILED ON ONE SIDE AND PAINTED ON THE OTHER." }] },

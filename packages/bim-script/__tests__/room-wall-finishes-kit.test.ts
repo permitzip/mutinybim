@@ -4,6 +4,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { cost, defineScript, runScript, sliceModel, type RoomWallFinishTakeoff, type RoomWallFinishesSpec, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
+import { searchReference } from "../src/reference";
 import example from "../examples/room-wall-finishes";
 
 installFirstPartyAddOns();
@@ -20,6 +21,12 @@ const reading = (spec?: unknown, reads: ScriptDefinition["manifest"]["reads"] = 
 const reported = <T>(out: ScriptOutput, at = 0): T => out.report?.[at]?.value as T;
 
 describe("cost.roomWallFinishes", () => {
+  it.each(["room wall finishes", "net wall area", "A-1106"])("finds the worked example for %s", (query) => {
+    const hits = searchReference(query, 3);
+    expect(hits).toContainEqual(expect.objectContaining({ kind: "example", name: "room-wall-finishes" }));
+    if (query !== "A-1106") expect(hits[0]?.name).toBe("cost.roomWallFinishes");
+  });
+
   it("runs its example: tile to the washroom, paint to the office, each with its share of the window", async () => {
     const out = await run(example);
     type Row = { side: string; openings: number };
