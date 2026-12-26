@@ -4,6 +4,7 @@ import { structuralLoadingStandardOfRecord } from "../governing-loading-standard
 import type { CaseForces, PostNode, SpanNode, Target } from "../gravity-transfer/transfer-engine";
 import { gravityTransferOf, type GravityTransferRead } from "../gravity-transfer/transfer-from-model";
 import { inputDigest } from "../json-parts";
+import { codeRecordIds } from "../code-record";
 import { ndsCodeOfRecordIds } from "../wood-design/nds-edition";
 import { lateralSystemOf, type LateralSystemRead } from "../lateral/lateral-from-model";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
@@ -11,6 +12,7 @@ import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { connectorChecks, gravityCombinations, loadFactorOf, type ConnectionPoint, type ConnectorCheck, type ConnectorDemand } from "./connector-design";
 import { isConnectorSet, readConnectorSettings, type ConnectorConnection, type ConnectorProduct, type ConnectorSettings } from "./connector-settings";
 import { copiedValuesIn } from "../wood-products/member-catalog";
+import { anchorageOf, type AnchorageRead } from "./anchorage-side";
 import { memberSideOf, type MemberSideRead } from "./member-side";
 
 /**
@@ -67,6 +69,8 @@ export interface ConnectorSetRead {
   readonly id: string;
   readonly settings: ConnectorSettings;
   readonly connections: readonly ConnectionRead[];
+  /** The anchors worked out under its connections and sills. */
+  readonly anchorages: readonly AnchorageRead[];
   /** Ends that hang and chords that lift, with no connection on them. */
   readonly unconnected: readonly string[];
   readonly findings: readonly ConnectorFinding[];
@@ -209,6 +213,9 @@ function signatureOf(c: ConnectorConnection, product: ConnectorProduct | null, p
   return inputDigest([product, c.service ?? null, c.fasteners ?? null, points.map((p) => [p.id, p.kind, r(p.widthIn), r(p.depthIn), p.to.kind, p.to.id, r(p.to.widthIn), p.hung, r(p.skewDeg), r(p.slopeDeg), p.demands.map((d) => [d.name, d.direction, Math.round(d.lb), d.basis, loadFactorOf(d.basis, d)])])]);
 }
 
+const anchoragesFor = (src: Source, connection: string, points: readonly PlacedPoint[]): AnchorageRead[] =>
+  (src.settings.anchorages ?? []).filter((a) => "connection" in a.at && a.at.connection === connection).map((a) => anchorageOf(src.elements, a, points, src.lateral));
+
 function readConnection(src: Source, c: ConnectorConnection, find: (f: ConnectorFinding) => void, setId: string): ProductSide {
   const { points: bare, lost } = pointsOf(src, c);
   const extra = stated(c);
@@ -229,6 +236,8 @@ function readConnection(src: Source, c: ConnectorConnection, find: (f: Connector
     find({ code: "product-lost", severity: "error", ids, message: `Connection ${c.id} uses ${c.product}, which is not in the library.` });
     return { ...base, checks: [], status: "incomplete", worst: null, choice: "none" };
   }
+  // Anchors worked out for this connection stand for a stated anchorage while they pass. Their own findings say when they don't.
+  const anchored = anchoragesFor(src, c.id, points).some((a) => a.status === "passes" && a.state === "current");
   const checks: (ConnectorCheck & { point: string })[] = [];
   const grouped = new Map<string, { code: string; severity: ConnectorFinding["severity"]; message: string; at: PlacedPoint; labels: string[]; ratio: number }>();
   let bad = lost.length > 0 || !points.length;
@@ -238,6 +247,7 @@ function readConnection(src: Source, c: ConnectorConnection, find: (f: Connector
     if (r.checks.some((k) => k.status !== "ok")) bad = true;
     const ratio = Math.max(0, ...r.checks.map((k) => k.ratio ?? 0));
     for (const i of r.issues) {
+      if (i.code === "anchorage-unverified" && anchored) continue;
       if (i.severity === "error" || i.code === "demand-missing" || i.code === "anchorage-unverified") bad = true;
       // One finding per connection and kind of problem, told at its worst place.
       const key = i.code === "over-capacity" ? i.code : `${i.code}|${i.message}`;
@@ -288,6 +298,16 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): Connect
 
   const connections = settings.connections.map((c) => withMember(elements, readConnection(src, c, find, el.id), settings, find, el.id));
   for (const m of settings.memberSides ?? []) if (!connections.some((c) => c.id === m.connection)) find({ code: "member-side-lost", severity: "error", ids: [el.id], message: `A wood member is stated for connection ${m.connection}, which is not in the set.` });
+  const anchorages = (settings.anchorages ?? []).map((a) => {
+    const c = "connection" in a.at ? connections.find((x) => "connection" in a.at && x.id === a.at.connection) : undefined;
+    const read = anchorageOf(elements, a, c?.points ?? [], src.lateral);
+    const at = c?.points[0] ? { at: c.points[0].at, z: c.points[0].z } : {};
+    const say = (code: string, severity: ConnectorFinding["severity"], message: string) => find({ code, severity, ids: [el.id], ...at, message: `Anchors ${a.id}: ${message}` });
+    for (const k of read.result?.checks ?? []) if (k.utilisation > 1 + 1e-9) say("anchorage-over", "error", `${k.label} is over, ${k.words}.`);
+    if (read.open.length) say("anchorage-incomplete", "warning", `not fully checked. ${read.open[0]}`);
+    if (read.state === "stale") say("anchorage-stale", "warning", "they were checked for other loads, anchors or concrete. Check them again.");
+    return read;
+  });
   const unchecked = connections.filter((c) => c.product && !c.memberSides.length).map((c) => c.id);
   if (unchecked.length) find({ code: "member-side-unchecked", severity: "info", ids: [el.id], message: `The wood member is not checked at ${unchecked.length === 1 ? "connection" : "connections"} ${unchecked.slice(0, 6).join(", ")}${unchecked.length > 6 ? ` and ${unchecked.length - 6} more` : ""}: only the product is. Check it with structural.connectionMember.` });
 
@@ -308,7 +328,8 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): Connect
   const std = structuralLoadingStandardOfRecord({ elements });
   const deps = new Set<string>([...(src.transfer ? [src.transfer.id, ...src.transfer.dependsOn] : []), ...(src.lateral ? [src.lateral.id, ...src.lateral.dependsOn] : []), ...elementsOfKind(elements, "determination").filter((d) => d.kind === "determination" && d.determination.key === std.determinationKey).map((d) => d.id),
     ...(settings.memberSides?.length ? [...ndsCodeOfRecordIds(elements), ...settings.memberSides.flatMap((m) => copiedValuesIn(m.member).flatMap((v) => (v.from ? [v.from.catalog] : [])))] : [])]);
-  return { id: el.id, settings, connections, unconnected: unconnected.map((p) => p.id), findings, complete: !findings.some((f) => f.severity === "error") && connections.every((c) => c.status === "ok" && c.memberSides.every((m) => m.status === "passes" && m.state !== "stale")), dependsOn: [...deps].filter((id) => id !== el.id && elements[id]).sort() };
+  if (anchorages.length) for (const id of codeRecordIds(elements, "aci318")) deps.add(id);
+  return { id: el.id, settings, connections, anchorages, unconnected: unconnected.map((p) => p.id), findings, complete: !findings.some((f) => f.severity === "error") && connections.every((c) => c.status === "ok" && c.memberSides.every((m) => m.status === "passes" && m.state !== "stale")) && anchorages.every((a) => a.status === "passes" && a.state !== "stale"), dependsOn: [...deps].filter((id) => id !== el.id && elements[id]).sort() };
 }
 
 /** Every member end, post and lifting chord the set's gravity transfer and lateral system give: where a connector can go, and the load there. */

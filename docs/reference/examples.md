@@ -19200,6 +19200,69 @@ export default defineScript({
 });
 ```
 
+## Anchors in concrete under wood framing: sill bolts, a hold-down and a post base (ACI 318-19)
+
+Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Shows what it names as not checked: a seismic load in Seismic Design Category D, a hooked bolt's pullout, and ASD loads. Report only. Sample values; not for construction.
+
+Run it: `npm run example -- wood-anchors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-anchors.ts`](../../packages/bim-script/examples/wood-anchors.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Cast-in anchors under wood framing, checked by ACI 318-19 Chapter 17
+ * (structural.checkWoodAnchorage).
+ *
+ * 1. The ACI 318 Code of Record. A model with none gets a SAMPLE one.
+ * 2. Four sill bolts on an 8 in. stem wall, pushed along the wall. The bolts
+ *    stand far enough apart to be checked one at a time.
+ * 3. A hold-down's rod in the end of the same wall, first 10 in. deep, where
+ *    it breaks the concrete out, then in a wider footing.
+ * 4. A post base's rod under uplift and shear at once.
+ * 5. What it can't check says so: a seismic load in Seismic Design Category D,
+ *    a hooked bolt pulled up, and a load given at ASD.
+ *
+ * Loads are strength level. Every size, property and load is a SAMPLE number.
+ *
+ * Run it: `npm run example -- wood-anchors`.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+const SAMPLE = "SAMPLE value for this example";
+const concrete = (thickness: number, along: [number, number], across: [number, number]) => ({ fc_psi: 3000, lambda: 1, cracked: true, thickness_in: thickness, edges_in: { along, across }, cover_in: 1.5, aggregate_in: 0.75, source: SAMPLE });
+const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, in_shear: 1, source: SAMPLE };
+const common = { seismic: { sdc: "B", source: SAMPLE }, concentric: true, load_level: "strength" };
+const wind = (loads: object) => [{ name: "0.9D + 1.0W", kind: "wind", source: SAMPLE, ...loads }];
+
+const SILL = { mark: "Sill bolts", ...common, concrete: concrete(24, [12, 12], [2.75, 5.25]), anchors: { ...rod, embedment_in: 7, along: { count: 4, spacing_in: 48 }, in_shear: 4 }, demands: wind({ along_lb: 6000 }) };
+const HOLD_DOWN = { mark: "Hold-down rod", ...common, concrete: concrete(24, [6, 200], [4, 4]), anchors: { ...rod, embedment_in: 10 }, demands: wind({ tension_lb: 5200 }) };
+const POST_BASE = { mark: "Post base", ...common, concrete: concrete(12, [12, 12], [12, 12]), anchors: { ...rod, embedment_in: 8 }, demands: wind({ tension_lb: 2500, across_lb: 900 }) };
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  notes: { publicNote: "Check SAMPLE sill bolts, a hold-down's rod and a post base's rod in concrete by ACI 318-19 Chapter 17, and name what is not checked." },
+  run(ctx) {
+    const recorded = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.aci318");
+    if (!recorded) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-aci318-sample", subject: { kind: "model" }, key: "code_of_record.structural.aci318", title: "Structural Code of Record: ACI 318-19 (SAMPLE)", value: "ACI 318-19",
+      inputs: [{ key: "instrument", value: "ACI 318" }, { key: "edition", value: "2019" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2019", confidence: "low",
+    });
+    const show = (spec: Readonly<Record<string, unknown>>) => { const r = structural.checkWoodAnchorage(ctx, spec); return { status: r.status, governing: r.governing, demandOverLimit: r.maxUtilisation, checks: r.checks.map((c) => `${c.label}: ${c.words}`), problems: r.problems }; };
+    ctx.report("2. Sill bolts along the wall", show(SILL));
+    ctx.report("3. Hold-down rod", { "in the 8 in. wall's end": show(HOLD_DOWN), "in a 24 in. wide footing": show({ ...HOLD_DOWN, concrete: concrete(24, [12, 200], [12, 12]) }) });
+    ctx.report("4. Post base", show(POST_BASE));
+    ctx.report("5. Not checked", {
+      "seismic, SDC D": show({ ...HOLD_DOWN, concrete: concrete(24, [12, 200], [12, 12]), seismic: { sdc: "D", source: SAMPLE }, demands: [{ ...HOLD_DOWN.demands[0], name: "0.9D + 1.0E", kind: "seismic" }] }).problems,
+      "a hooked bolt pulled up": show({ ...POST_BASE, anchors: { ...POST_BASE.anchors, type: "cast_in_hooked" } }).problems,
+      "ASD loads": show({ ...HOLD_DOWN, load_level: "asd" }).problems,
+    });
+    ctx.label("Anchors in concrete under wood framing by ACI 318-19. SAMPLE values, not for construction.");
+  },
+});
+```
+
 ## Wood floor framing with a stair hole, a girder and a joist design (NDS 2018)
 
 Frames a 16 ft x 12 ft upper floor in 2x10s at 16 in. from the engineer's inputs: two bearing walls, a 3-2x10 girder on 4x4 posts, doubled headers and trimmers round a 4 ft x 3 ft stair hole, tail joists, rims, bands and blocking over the girder. Reports the schedule, cut list and findings; designs joist J1 with struct.wood_floor_member under the NDS 2018 Code of Record (span and bearing from the framing, loads and sample design values stated); saves the design and the framing as parts and reads both back.
@@ -20673,7 +20736,7 @@ export default defineScript({
 
 ## Residential wood design: SDPWS shear walls, connectors and fire blocking
 
-Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes, with the wood at the hold-downs checked beside the product; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.
+Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes, with the wood at the hold-downs and the anchors in the footing checked beside the product; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.
 
 Run it: `npm run example -- residential-wood-design`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/residential-wood-design.ts`](../../packages/bim-script/examples/residential-wood-design.ts).
 
@@ -20687,7 +20750,8 @@ Run it: `npm run example -- residential-wood-design`, or paste it to an assistan
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -20697,7 +20761,8 @@ Run it: `npm run example -- residential-wood-design`, or paste it to an assistan
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
  *    choice (structural.chooseConnector). The wood at the hold-downs is
- *    checked beside the product (structural.connectionMember). Then a heavier
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
  *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
@@ -20732,7 +20797,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -20816,8 +20881,23 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
@@ -20834,7 +20914,7 @@ export default defineScript({
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {

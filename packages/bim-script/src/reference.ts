@@ -401,6 +401,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("wood-connections"),
   },
   {
+    name: "structural.checkWoodAnchorage",
+    summary: "Check the cast-in anchors under wood framing with struct.wood_anchorage (ACI 318-19 Chapter 17): sill bolts, a hold-down's rod or a post base. Give concrete (fc_psi, lambda, cracked, thickness_in, edges_in as { along: [a, b], across: [a, b] } from the outermost anchors, cover_in, aggregate_in, source), anchors (type, diameter_in, embedment_in, stress_area_in2, bearing_area_in2, fya_psi, futa_psi, ductile, torqued, along and across as { count, spacing_in }, in_shear, grout_pad, source), seismic ({ sdc, source }), concentric, load_level \"strength\" and demands (name, kind, tension_lb, along_lb, across_lb on the whole group, source). Checks steel, breakout, pullout and side-face blowout in tension; steel, breakout ahead and beside, and pryout in shear; the two together; spacing and edge distance. Needs the project's ACI 318 Code of Record, 2019. Seismic loads in SDC C to F, a hooked bolt's pullout, post-installed anchors, brittle steel and an eccentric group are named as not checked and the result is incomplete, with no single ratio. ASD loads are refused, never converted. Changes nothing.",
+    topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "side-face blowout", "embedment", "edge distance", "cracked", "ACI 318", "strength", "residential", "struct.wood_anchorage"],
+    signature: "checkWoodAnchorage(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
+    example: kitExampleSource("wood-anchors"),
+  },
+  {
+    name: "structural.connectorAnchorage",
+    summary: "State the cast-in anchors under a connection of a wood connector set, or under the sill of its lateral system's shear wall segments, and check them as structural.checkWoodAnchorage does. at is { connection } or { sill: [segment ids] }; anchorage is the anchors and concrete, without aci, load_level or demands. The loads are the set's: uplift and shear at the connection, or each segment's base shear along the sill. ACI 318 takes strength-level loads, so where the model's are ASD give demands at strength level, each with its source and none smaller than the model's own; kind names the kind of a connection's own stated loads. It is recorded with what it was checked for: a changed reaction, anchor, concrete or code edition makes it stale. While it passes and is current it stands for the connection's stated anchorage. anchorage: null takes it off. connectorsOf lists them under anchorages.",
+    topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "side-face blowout", "embedment", "edge distance", "cracked", "ACI 318", "strength", "residential", "struct.wood_anchorage"],
+    signature: "connectorAnchorage(ctx: ScriptContext, id: string, spec: ConnectorAnchorageSpec): ConnectorAnchorageInfo | null",
+    example: kitExampleSource("residential-wood-design"),
+  },
+  {
     name: "structural.connectionMember",
     summary: "State the wood member at one connection of a wood connector set and check it for its loads in one direction, as structural.checkWoodConnectedMember does. The loads, the NDS edition and the product's capacity under each load are read from the model, so leave out nds, method, demands and fastener. It is recorded with what it was checked for: a changed reaction, product, size or design value makes it stale, and calling again checks it anew. member: null takes it off. connectorsOf then gives each connection's memberSides and overall, the worse side: never ok unless the product and the wood were both checked for every load.",
     topics: ["structural", "wood", "connection", "net section", "row tear-out", "group tear-out", "Appendix E", "bolt", "lag screw", "hold-down", "hanger", "shear", "tension", "splitting", "edge distance", "NDS", "ASD", "LRFD", "struct.wood_connected_member", "residential"],
@@ -2832,6 +2846,37 @@ export interface ConnectorPointInfo {
   readonly noDemand: string | null;
 }
 export interface ConnectorOption { readonly productId: string; readonly model: string; readonly fits: boolean; readonly worst: number | null; readonly why: readonly string[]; readonly signature: string }
+/** The anchors and the concrete: struct.wood_anchorage's input without what the model gives. */
+export interface AnchorageSpec {
+  readonly concrete: { readonly fc_psi: number; readonly lambda: number; readonly cracked: boolean; readonly thickness_in: number; readonly edges_in: { readonly along: readonly [number, number]; readonly across: readonly [number, number] }; readonly cover_in: number; readonly aggregate_in: number; readonly source: string };
+  readonly anchors: {
+    readonly type: "cast_in_headed" | "cast_in_hooked" | "post_installed"; readonly diameter_in: number; readonly embedment_in: number;
+    /** Of one anchor. */
+    readonly stress_area_in2: number; readonly bearing_area_in2?: number; readonly fya_psi: number; readonly futa_psi: number; readonly ductile: boolean; readonly torqued: boolean;
+    readonly along?: { readonly count: number; readonly spacing_in?: number }; readonly across?: { readonly count: number; readonly spacing_in?: number };
+    /** How many take shear: fewer than all where the holes are oversized. */
+    readonly in_shear: number; readonly grout_pad?: boolean; readonly source: string;
+  };
+  readonly seismic: { readonly sdc: "A" | "B" | "C" | "D" | "E" | "F"; readonly source: string };
+  readonly concentric: boolean;
+}
+export interface ConnectorAnchorageSpec {
+  readonly id: string;
+  readonly at: { readonly connection: string } | { readonly sill: readonly string[] };
+  /** Null takes it off. */
+  readonly anchorage: AnchorageSpec | null;
+  readonly kind?: "gravity" | "wind" | "seismic";
+  /** Strength-level loads, where the model's are ASD. */
+  readonly demands?: readonly { readonly name: string; readonly kind: "gravity" | "wind" | "seismic"; readonly tension_lb?: number; readonly along_lb?: number; readonly across_lb?: number; readonly source: string }[];
+}
+export interface ConnectorAnchorageInfo {
+  readonly id: string; readonly connection: string | null; readonly segments: readonly string[];
+  readonly status: "passes" | "fails" | "incomplete"; readonly state: "unrecorded" | "current" | "stale";
+  readonly governing: string | null; readonly worst: number | null;
+  readonly checks: readonly { readonly label: string; readonly ratio: number | null; readonly words: string }[];
+  /** The modes that apply and are not checked, or what is missing. */
+  readonly open: readonly string[];
+}
 /** The wood member at a connection: struct.wood_connected_member's input without what the model gives. One of tension and shear. */
 export interface ConnectedMemberSpec {
   /** A sawn_lumber, lvl, psl, lsl or glulam value set, stated or from woodProductValues. */
@@ -2867,6 +2912,8 @@ export interface ConnectorSetInfo {
     /** The worse of the product and the wood member. Never ok unless both were checked for every load. */
     readonly overall: "ok" | "over" | "incomplete" | "not_chosen";
   }[];
+  /** The anchors worked out under its connections and its shear walls' sills. */
+  readonly anchorages: readonly ConnectorAnchorageInfo[];
   readonly unconnected: readonly string[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }

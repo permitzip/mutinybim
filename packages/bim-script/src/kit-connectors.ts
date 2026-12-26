@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement } from "@permitzip/bim-kernel";
 import {
+  type AnchorageRead, type AnchorageSetting, type AnchorageSpec,
   CONNECTOR_CATEGORY, CONNECTOR_CLASS, connectorOptions, connectorPoints, connectorSetOf, connectorSets, connectorSettingValues, highestLevelOf, isConnectorSet, isGravityTransfer, isLateralSystem, memberSideOf, readConnectorSettings, readTransferSettings,
   type ConnectedMemberSpec, type ConnectorConnection, type ConnectorDirection, type ConnectorOption, type ConnectorProduct, type ConnectorScope, type MemberSideRead, type PlacedPoint,
 } from "@permitzip/bim-pack-structural";
@@ -61,6 +62,29 @@ export interface ConnectionMemberInfo {
   readonly open: readonly string[];
 }
 
+export interface ConnectorAnchorageInfo {
+  readonly id: string;
+  /** The connection, or the shear wall segments whose sill it is. */
+  readonly connection: string | null;
+  readonly segments: readonly string[];
+  readonly status: "passes" | "fails" | "incomplete";
+  readonly state: "unrecorded" | "current" | "stale";
+  readonly governing: string | null;
+  readonly worst: number | null;
+  readonly checks: readonly { readonly label: string; readonly ratio: number | null; readonly words: string }[];
+  /** The modes that apply and are not checked, or what is missing. */
+  readonly open: readonly string[];
+}
+export interface ConnectorAnchorageSpec {
+  readonly id: string;
+  readonly at: { readonly connection: string } | { readonly sill: readonly string[] };
+  /** Null takes it off. */
+  readonly anchorage: AnchorageSpec | null;
+  readonly kind?: "gravity" | "wind" | "seismic";
+  /** Strength-level loads, where the model's are ASD. */
+  readonly demands?: readonly { readonly name: string; readonly kind: "gravity" | "wind" | "seismic"; readonly tension_lb?: number; readonly along_lb?: number; readonly across_lb?: number; readonly source: string }[];
+}
+
 export interface ConnectorSetInfo {
   readonly id: string;
   readonly complete: boolean;
@@ -73,6 +97,8 @@ export interface ConnectorSetInfo {
     /** The worse of the product and the wood member. Never ok unless both were checked for every load. */
     readonly overall: "ok" | "over" | "incomplete" | "not_chosen";
   }[];
+  /** The anchors worked out under its connections and its shear walls' sills. */
+  readonly anchorages: readonly ConnectorAnchorageInfo[];
   readonly unconnected: readonly string[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
@@ -84,6 +110,13 @@ const round = (v: number | null, d = 100) => (v === null ? null : Math.round(v *
 function setElement(ctx: ScriptContext, call: string, id: string): BimElement {
   const el = elementsOf(ctx)[id];
   return el && isConnectorSet(el) ? el : fail(call, `there is no wood connector set ${id}. Read components in the script's reads.`);
+}
+
+/** A set's values fill more fields than one edit takes, so only the changed ones are sent, a part at a time. */
+function store(ctx: ScriptContext, el: BimElement, values: Readonly<Record<string, string | null>>): void {
+  const now = el.kind === "component" ? el.values ?? {} : {};
+  const changed = Object.entries(values).filter(([k, v]) => (now[k] ?? null) !== v);
+  for (let i = 0; i < changed.length; i += 60) ctx.edit({ type: "set_element_values", elementIds: [el.id], values: Object.fromEntries(changed.slice(i, i + 60)) });
 }
 
 function pointInfo(p: PlacedPoint): ConnectorPointInfo {
@@ -102,10 +135,15 @@ const memberInfo = (m: MemberSideRead): ConnectionMemberInfo => ({
   governs: m.result?.governs ?? null, checks: (m.result?.checks ?? []).map((k) => ({ label: k.label, ratio: round(k.utilisation, 1000), words: k.words })), open: m.open,
 });
 
+const anchorageInfo = (a: AnchorageRead): ConnectorAnchorageInfo => ({
+  id: a.id, connection: a.connection, segments: a.segments, status: a.status, state: a.state, governing: a.result?.worst?.label ?? null, worst: round(a.result?.worst?.utilisation ?? null, 1000),
+  checks: (a.result?.checks ?? []).map((k) => ({ label: k.label, ratio: round(k.utilisation, 1000), words: k.words })), open: a.open,
+});
+
 function info(ctx: ScriptContext, el: BimElement): ConnectorSetInfo {
   const r = connectorSetOf(elementsOf(ctx), el, unitsOf(ctx)) ?? fail("structural.connectorsOf", `${el.id} is not a wood connector set.`);
   return {
-    id: r.id, complete: r.complete, unconnected: r.unconnected, findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message, ids: f.ids })),
+    id: r.id, complete: r.complete, anchorages: r.anchorages.map(anchorageInfo), unconnected: r.unconnected, findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message, ids: f.ids })),
     connections: r.connections.map((c) => ({
       id: c.id, product: c.productId, model: c.product?.model ?? null, places: c.points.map((p) => p.id), status: c.status, choice: c.choice, worst: round(c.worst),
       checks: c.checks.map((k) => ({ at: k.point, load: k.demand.name, direction: k.demand.direction, demandLb: Math.round(k.demand.lb), capacityLb: k.capacity, ratio: round(k.ratio), status: k.status, how: k.how })),
@@ -132,7 +170,7 @@ export const connectors = {
     const had = spec.id === undefined ? undefined : elements[spec.id];
     if (had) {
       if (!isConnectorSet(had)) fail(call, `${had.id} is a ${had.kind}, not a wood connector set.`);
-      ctx.edit({ type: "set_element_values", elementIds: [had.id], values: encoded.values });
+      store(ctx, had, encoded.values);
       return had.id;
     }
     const by = gtEl ?? latEl;
@@ -185,7 +223,7 @@ export const connectors = {
     if (problems.length) fail(call, `${id} can't be read: ${problems.join("; ")}.`);
     const encoded = connectorSettingValues({ ...settings, connections: settings.connections.map((c) => (c.id === choice.connection ? { ...c, product: choice.product, chosenFor: option.signature } : c)) });
     if ("refused" in encoded) return fail(call, encoded.refused);
-    ctx.edit({ type: "set_element_values", elementIds: [el.id], values: encoded.values });
+    store(ctx, el, encoded.values);
   },
 
   /**
@@ -208,7 +246,41 @@ export const connectors = {
     const read = stated ? memberSideOf(elementsOf(ctx), connection, stated) : null;
     const encoded = connectorSettingValues({ ...settings, memberSides: stated && read ? [...others, { ...stated, checkedFor: read.signature }] : others });
     if ("refused" in encoded) return fail(call, encoded.refused);
-    ctx.edit({ type: "set_element_values", elementIds: [el.id], values: encoded.values });
+    store(ctx, el, encoded.values);
     return read ? memberInfo({ ...read, state: "current" }) : null;
+  },
+
+  /**
+   * State the cast-in anchors under a connection, or under the sill of the lateral system's shear wall segments, and
+   * check them with struct.wood_anchorage. The edition is the project's ACI 318 Code of Record and the loads are the
+   * set's. ACI 318 takes strength-level loads: where the model's are ASD, give demands at strength level. It is recorded
+   * with what it was checked for, and a change makes it stale. A passing, current one stands for the connection's
+   * stated anchorage. A failing or incomplete one is stored and says so.
+   */
+  connectorAnchorage(ctx: ScriptContext, id: string, spec: ConnectorAnchorageSpec): ConnectorAnchorageInfo | null {
+    const call = "structural.connectorAnchorage";
+    assertKnownOptions(spec, knownOptionKeys<ConnectorAnchorageSpec>({ id: true, at: true, anchorage: true, kind: true, demands: true }), call);
+    const el = setElement(ctx, call, id);
+    const { settings, problems } = readConnectorSettings(el);
+    if (problems.length) fail(call, `${id} can't be read: ${problems.join("; ")}.`);
+    for (const k of ["aci", "load_level", "demands", "mark"]) if (spec.anchorage && k in spec.anchorage) fail(call, `leave ${k} out of anchorage: ${k === "demands" ? "give strength-level loads beside it" : "the model gives it"}.`);
+    const others = (settings.anchorages ?? []).filter((a) => a.id !== spec.id);
+    const zeros = { tension_lb: 0, along_lb: 0, across_lb: 0 };
+    const stated: AnchorageSetting | null = spec.anchorage === null ? null : {
+      id: spec.id, at: "sill" in spec.at ? { sill: [...spec.at.sill] } : { connection: spec.at.connection }, anchorage: { ...spec.anchorage },
+      ...(spec.kind ? { kind: spec.kind } : {}), ...(spec.demands ? { demands: spec.demands.map((d) => ({ ...zeros, ...d })) } : {}),
+    };
+    const units = unitsOf(ctx);
+    const save = (anchorages: readonly AnchorageSetting[]) => {
+      const encoded = connectorSettingValues({ ...settings, anchorages });
+      if ("refused" in encoded) return fail(call, encoded.refused);
+      store(ctx, setElement(ctx, call, id), encoded.values);
+      return connectorSetOf(elementsOf(ctx), setElement(ctx, call, id), units)?.anchorages.find((a) => a.id === spec.id);
+    };
+    if (!stated) { save(others); return null; }
+    // Read once as stated to learn what it is checked for, then record that.
+    const read = save([...others, stated]) ?? fail(call, `${spec.id} could not be read back.`);
+    save([...others, { ...stated, checkedFor: read.signature }]);
+    return anchorageInfo({ ...read, state: "current" });
   },
 };

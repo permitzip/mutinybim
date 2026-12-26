@@ -147,6 +147,8 @@ export { ANCHOR_GEOMETRY_RULE_ID, ANCHOR_REVIEW_RULE_ID } from "./anchorage-lint
 export * from "./wood-framing";
 export * from "./wood-design";
 export * from "./wood-connection";
+export * from "./wood-anchorage";
+export { codeRecordFor } from "./code-record";
 export * from "./wood-member";
 export { NDS_EDITIONS, ndsCiter, type NdsEdition } from "./wood-design/nds-cite";
 export * from "./wood-floor";
