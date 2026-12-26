@@ -226,7 +226,7 @@ export function showcaseHouseSheets(m: ModelState): readonly Command[] {
   const code = ndsCodeOfRecord(m.elements);
   if (!floor || !joist || !code.ok) throw new Error("S-615: no floor framing or NDS record");
   const input = {
-    material: "sawn_lumber", dead_plf: 13.33, live_plf: 53.33, load_source: "Synthetic: 10 psf dead, 40 psf live, 16 in. tributary width",
+    material: "sawn_lumber", dead_plf: 13.33, live_plf: 53.33, load_source: "Synthetic: 10 psf (0.479 kPa) dead, 40 psf (1.915 kPa) live, 16 in (406.4 mm) tributary width",
     fb_psi: SAMPLE_SAWN_VALUES.fb_psi, fv_psi: SAMPLE_SAWN_VALUES.fv_psi, fc_perp_psi: SAMPLE_SAWN_VALUES.fc_perp_psi, e_psi: SAMPLE_SAWN_VALUES.e_psi, emin_psi: SAMPLE_SAWN_VALUES.emin_psi,
     design_value_source: "SAMPLE numbers, not a real species or grade", size_factor: 1.1, repetitive_member: true, compression_edge: "continuously_braced", live_deflection_limit: 360, total_deflection_limit: 240,
   };
@@ -285,7 +285,7 @@ export function showcaseHouseSheets(m: ModelState): readonly Command[] {
     block("connectors", coordination, 290, 270, "Wood connector schedule and checks", ids.connectors, "WOOD CONNECTORS (SYNTHETIC PRODUCTS)", CONNECTOR_SHEET_ID),
     block("fire", coordination, 480, 24, "Fire blocking: places, blocks and what is left to decide", ids.fireBlocking, "FIRE BLOCKING BY IRC 2021 R302.11", FIRE_BLOCKING_SHEET_ID),
     note("coordination", coordination, 480, 260, 230, "WHAT THIS HOUSE LEAVES TO SETTLE", [
-      "1. PLUMBING: THE 4 IN. DRAIN TAKES TOO MUCH OF THE NORTH WALL'S STUDS. MECHANICAL: THE 8 IN. DUCT TAKES TOO MUCH OF NINE JOISTS. EACH TABLE ROW SAYS WHAT EITHER SIDE CAN DO; NOTHING IS CUT OR MOVED FOR THEM.",
+      "1. PLUMBING: THE 4 IN (102 MM) DRAIN TAKES TOO MUCH OF THE NORTH WALL'S STUDS. MECHANICAL: THE 8 IN (203 MM) DUCT TAKES TOO MUCH OF NINE JOISTS. EACH TABLE ROW SAYS WHAT EITHER SIDE CAN DO; NOTHING IS CUT OR MOVED FOR THEM.",
       "2. STRUCTURAL: THE GIRDER'S ENDS AND THE RIDGE'S END POSTS STAND IN THE END WALLS. OPEN THE STUDS AND PLATES FOR THEM, WITH A POST OR STUD PACK UNDER AND A TIE ACROSS THE PLATES.",
       "3. RAFTERS SEATED ON PLATES, HANGERS ON HEADERS AND PIPES IN HOLES WITHIN THE LIMITS ARE MEANT TO TOUCH AND ARE NOT LISTED.",
     ]),
