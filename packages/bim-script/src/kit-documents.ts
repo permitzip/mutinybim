@@ -320,7 +320,10 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
-import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
+import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
+import { cost } from "./kit-cost";
+import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
 import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type ConflictSpec, type ConflictTable } from "./conflicts";
@@ -331,6 +334,7 @@ import { underlayControlReview, type UnderlayControlReview, type UnderlayControl
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
+import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -1500,6 +1504,25 @@ export interface ProofSheetSpec {
   readonly maxFindings?: number;
 }
 
+/** `documents.siteSummarySheet`'s input. The pro forma assumptions are the script's own and are never stored. */
+export interface SiteSummarySheetSpec {
+  /** The new sheet's number, like "G-011". */
+  readonly number: string;
+  /** Default "SITE SUMMARY". */
+  readonly name?: string;
+  readonly id?: string;
+  /** The parcel zone; default the model's first parcel. */
+  readonly parcelId?: string;
+  /** Where each zoning control's limit comes from. Only `verified: true` prints as checked. */
+  readonly sources?: Partial<Record<SiteSummaryControl, SiteSummarySource>>;
+  /** Assumptions for `cost.proForma`; without them the cost block reads not set. */
+  readonly proForma?: ProFormaInput;
+  /** Print the cost amounts. Default false: the cost rows read "withheld". */
+  readonly showAmounts?: boolean;
+}
+/** The summary as printed, with the sheet it went on. */
+export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string };
+
 /** One checked page: its sheet and the hash of what it printed. A `proofSheet` report is one. */
 export interface PageProof {
   readonly sheetNumber: string;
@@ -1541,7 +1564,7 @@ export interface PlanViewSpec {
   readonly viewTop?: Measure;
   /** Plans: reference datum for `viewTop` (`"associated_level"`, `"level_above"` = Revit MEP default, or `"unlimited"`). */
   readonly viewTopRef?: "associated_level" | "level_above" | "unlimited";
-  /** Optional Project Browser folder/group label for organizing views. */
+  /** By discipline, "Plumbing / Domestic Water" nests under the matching Plumbing heading. Other labels stay top-level. */
   readonly browserGroup?: string;
   /** Optional numeric sort key for ordering views in the Project Browser. */
   readonly sortOrder?: number;
@@ -1617,7 +1640,7 @@ export interface ViewChanges {
   readonly viewTop?: Measure | null;
   /** Plans: reference datum for `viewTop` (`"associated_level"`, `"level_above"`, `"unlimited"`, or `null` to reset). */
   readonly viewTopRef?: "associated_level" | "level_above" | "unlimited" | null;
-  /** Optional Project Browser folder/group label (`null` clears). Changing only the folder or sort order preserves the placed viewport. */
+  /** By discipline, use "Discipline heading / Subfolder" under a matching heading or a plain label for a top-level folder. `null` clears. Changing only the folder or sort order preserves the placed viewport. */
   readonly browserGroup?: string | null;
   /** Optional numeric sort key for ordering views in the Project Browser (`null` clears). */
   readonly sortOrder?: number | null;
@@ -1767,7 +1790,7 @@ export interface SetDiagramSpec {
   readonly name?: string;
   /** Optional discipline (`null` clears). */
   readonly discipline?: string | null;
-  /** Optional Project Browser folder/group label (`null` clears). */
+  /** By discipline, use "Discipline heading / Subfolder" under a matching heading or a plain label for a top-level folder. `null` clears. */
   readonly browserGroup?: string | null;
   /** Optional numeric sort key (`null` clears). */
   readonly sortOrder?: number | null;
@@ -1799,13 +1822,13 @@ export interface VerticalViewSpec {
   readonly from: { readonly x: Measure; readonly y: Measure };
   /** End of the cut/view plane on plan. */
   readonly to: { readonly x: Measure; readonly y: Measure };
-  /** +1 looks to the left of from→to, -1 to the right (default +1). */
+  /** +1 looks to the left of from→to, so `from` is at the drawing's left. -1 looks to the right, so `to` is (default +1). */
   readonly direction?: 1 | -1;
   /** Far clip depth beyond the plane (default 20 ft). */
   readonly depth?: Measure;
   /**
    * Optional explicit crop, in the section's own frame: x is the distance along the cut from
-   * `from` toward `to` (0 at `from`), y is the elevation above project zero (model z). Either
+   * the end at the drawing's left (0 at `from`, or at `to` when `direction` is -1), y is the elevation above project zero (model z). Either
    * corner order: `{ from: { x: ft(-2), y: ft(-1) }, to: { x: ft(32), y: ft(14) } }`.
    */
   readonly crop?: { readonly from: { readonly x: Measure; readonly y: Measure }; readonly to: { readonly x: Measure; readonly y: Measure } };
@@ -2482,8 +2505,10 @@ export interface KeynoteListOptions {
   readonly tableId?: string;
   /** Optional table name shown in unresolved-key diagnostics (default matches `title`). */
   readonly tableName?: string;
-  /** Keynote dictionary rows; only keys carried by elements visible on this sheet's placed views are listed. */
+  /** Keynote dictionary rows in the order used for a complete list. */
   readonly keynotes: readonly { readonly key: string; readonly text: string; readonly group?: string }[];
+  /** List visible keys (default), visible keys in this dictionary, or the complete dictionary in row order. */
+  readonly keyScope?: "visible" | "visible_defined" | "all_defined";
   /** Callout badge shape beside each description (`"box"` | `"hex"` | `"circle"` | `"plain"`; default `"box"`). */
   readonly keyBadge?: KeynoteBadgeShape;
   /** Print group sub-header banners from `keynotes[].group` (default `true`). */
@@ -2508,6 +2533,8 @@ export interface UpdateKeynoteListOptions {
   readonly removeKeynotes?: readonly string[];
   /** Targeted patch: find-and-replace inside individual keynotes by `key`. */
   readonly keynoteReplace?: readonly { readonly key: string; readonly replace: readonly TextReplaceOp[] }[];
+  /** List visible keys (default), visible keys in this dictionary, or the complete dictionary in row order. */
+  readonly keyScope?: "visible" | "visible_defined" | "all_defined";
   readonly keyBadge?: KeynoteBadgeShape;
   readonly showGroups?: boolean;
   readonly showColumnHeaders?: boolean;
@@ -2751,6 +2778,10 @@ export interface ExportModelSpec {
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   /** CAD export mode for model/level/elements scopes: `"3d"` (default) or `"2d"` (flat XY plan projection). */
   readonly mode?: "3d" | "2d";
+  /** `layout-points-csv` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
+  readonly points?: LayoutPointSet | readonly LayoutPointRow[];
+  /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
+  readonly columns?: "northing_easting" | "easting_northing";
 }
 
 /** Where a linked CAD (`.dwg` / `.dxf`) or scaled vector PDF underlay sits in 3D model space. */
@@ -2964,6 +2995,15 @@ function requireConflictQuestions(ctx: ScriptContext): void {
 }
 
 export const documents = {
+  /**
+   * Named layout points on one level for a total station or layout tool: grid intersections (`A-3`), both ends of named
+   * walls (`<wall>-S`, `<wall>-E`) and the centre of every wall sleeve, each with its model position and its site
+   * coordinates in the saved survey system (null, with `basisProblem`, when the model has none). Export them with
+   * `documents.exportModel(ctx, { format: "layout-points-csv", points })`.
+   */
+  layoutPoints(ctx: ScriptContext, spec: LayoutPointsSpec): LayoutPointSet {
+    return layoutPoints(ctx, spec);
+  },
   /** Measure the drawn plan outlines named in a typed brief on this script's authorized slice. */
   measureDesignOption(ctx: ScriptContext, brief: DesignOptionBrief): DesignOptionEvidence {
     const records = Object.fromEntries(designOptionSelectedIds(brief).map((id) => [id, ctx.model.find(id)]));
@@ -3056,6 +3096,59 @@ export const documents = {
     });
   },
 
+  /**
+   * A one-page site summary on a new sheet: zoning fit, yield, cost and carbon, each figure with its source and
+   * state. Zoning and yield come from the civil site statistics of the parcel; cost from `cost.proForma` when the
+   * script gives its own assumptions, with the amounts withheld unless `showAmounts` is true; carbon always reads
+   * "not estimated". A control whose source is not stated as verified prints as unverified; a missing input prints
+   * as not set, never as a zero. The page gives no verdict. Needs `reads: { all: true }`.
+   */
+  siteSummarySheet(ctx: ScriptContext, spec: SiteSummarySheetSpec): SiteSummarySheet {
+    if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
+      throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts? }.');
+    }
+    const number = typeof spec.number === "string" ? spec.number.trim() : "";
+    if (!number) throw new ScriptRunError("documents.siteSummarySheet: give the sheet a number, like \"G-011\".");
+    const name = spec.name ?? "SITE SUMMARY";
+    nameFits("Sheet number", number, SHEET_NUMBER_MAX_CHARS);
+    nameFits("Sheet name", name, SHEET_NAME_MAX_CHARS);
+    if (spec.showAmounts !== undefined && typeof spec.showAmounts !== "boolean") throw new ScriptRunError("documents.siteSummarySheet: showAmounts is true or false.");
+    const sources: Partial<Record<SiteSummaryControl, SiteSummarySource>> = {};
+    for (const [key, value] of Object.entries(spec.sources ?? {})) {
+      if (!(SITE_SUMMARY_CONTROLS as readonly string[]).includes(key)) {
+        throw new ScriptRunError(`documents.siteSummarySheet: sources has no control "${key}". Known: ${SITE_SUMMARY_CONTROLS.join(", ")}.`);
+      }
+      const v = value as SiteSummarySource | undefined;
+      if (!v || typeof v.source !== "string" || !v.source.trim()) throw new ScriptRunError(`documents.siteSummarySheet: sources.${key} needs a source, like { source: "Zoning code 4.2, table B", verified: true }.`);
+      if (v.verified !== undefined && typeof v.verified !== "boolean") throw new ScriptRunError(`documents.siteSummarySheet: sources.${key}.verified is true or false.`);
+      sources[key as SiteSummaryControl] = { source: v.source.trim(), ...(v.verified === true ? { verified: true } : {}) };
+    }
+    const basis = onCompleteWorking(
+      ctx,
+      "documents.siteSummarySheet",
+      (model) => ({ modelId: model.modelId, revision: model.revision }),
+      "documents.siteSummarySheet reads the parcel, every floor and every stall: set reads: { all: true } and run the script again.",
+    );
+    const run = ctx.calc({ calc: "civil.site_statistics", inputs: spec.parcelId !== undefined ? { parcelId: spec.parcelId } : {} });
+    if (!run.ok) throw new ScriptRunError(`documents.siteSummarySheet: the site statistics did not run: ${run.reason}`);
+    const zoning = run.run.detail as SiteSummaryZoningRead;
+    if (spec.parcelId !== undefined && zoning.parcelId !== spec.parcelId) throw new ScriptRunError(`documents.siteSummarySheet: no parcel zone "${spec.parcelId}" in the model.`);
+    const proForma = spec.proForma ? cost.proForma(ctx, spec.proForma) : null;
+    const summary = siteSummary({ basis, zoning, sources, proForma, ...(spec.showAmounts !== undefined ? { showAmounts: spec.showAmounts } : {}) });
+    const sheetId = spec.id ?? ctx.id("sheet");
+    // A caller can catch a layout refusal and retry on the same sheet number.
+    let notes: readonly Command[];
+    try {
+      notes = siteSummaryNoteCommands(summary, sheetId, `${sheetId}-summary`);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new ScriptRunError(`documents.siteSummarySheet: ${error.message}`);
+    }
+    ctx.edit({ type: "create_sheet", sheetId, number, name, discipline: "general", group: "General" });
+    for (const command of notes) ctx.edit(command);
+    return { ...summary, sheetId, number };
+  },
+
   /** Merge one reviewed batch into the preceding page register. Unreviewed pages carry forward. */
   pageRevisionSet(previous: readonly PageProof[], reviewed: readonly PageProof[]): PageRevisionSet {
     const index = (pages: readonly PageProof[]) => {
@@ -3126,6 +3219,8 @@ export const documents = {
     ctx.edit({ type: "create_view", viewId, name: definition.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
   },
+  /** Creates a live bill of materials schedule: one row per part type, linked cut sheets, LONG LEAD against `longLeadOver`. */
+  billOfMaterialsSchedule,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");
@@ -5799,7 +5894,7 @@ export const documents = {
       ...(spec.textSizeMm !== undefined ? { textSizeMm: spec.textSizeMm } : {}),
     });
   },
-  /** Places a live sheet Keynote List (Plan Reference Notes table) onto a sheet; automatically lists only keys present on views placed on that sheet. */
+  /** Places a live sheet Keynote List (Plan Reference Notes table) onto a sheet. By default it lists the visible keys on that sheet. */
   keynoteList(
     ctx: ScriptContext,
     sheetRef: string,
@@ -5831,6 +5926,7 @@ export const documents = {
               ...(k.group !== undefined ? { group: k.group } : {}),
             })),
           },
+          ...(opts.keyScope !== undefined ? { keyScope: opts.keyScope } : {}),
           ...(opts.keyBadge !== undefined ? { keyBadge: opts.keyBadge } : {}),
           ...(opts.showGroups !== undefined ? { showGroups: opts.showGroups } : {}),
           ...(opts.showColumnHeaders !== undefined ? { showColumnHeaders: opts.showColumnHeaders } : {}),
@@ -5853,6 +5949,7 @@ export const documents = {
     const hasTableLayoutChange =
       changes.tableName !== undefined ||
       changes.keynotes !== undefined ||
+      changes.keyScope !== undefined ||
       changes.keyBadge !== undefined ||
       changes.showGroups !== undefined ||
       changes.showColumnHeaders !== undefined;
@@ -5880,6 +5977,7 @@ export const documents = {
     });
     const cur = existing.table!;
     if (cur.kind !== "keynotes") throw new Error(`Drawing item "${itemId}" is not a keynote list block.`);
+    const keyScope = changes.keyScope ?? cur.keyScope;
     const nextKeyBadge = changes.keyBadge !== undefined ? changes.keyBadge : cur.keyBadge;
     const nextShowGroups = changes.showGroups !== undefined ? changes.showGroups : cur.showGroups;
     const nextShowColumnHeaders = changes.showColumnHeaders !== undefined ? changes.showColumnHeaders : cur.showColumnHeaders;
@@ -5889,7 +5987,7 @@ export const documents = {
       text: k.text,
       ...(k.group !== undefined ? { group: k.group } : {}),
     }));
-    ctx.edit({
+    const setLayout = () => ctx.edit({
       type: "edit_field_block",
       itemId,
       ...(changes.title !== undefined ? { title: changes.title, template: changes.title } : {}),
@@ -5902,6 +6000,7 @@ export const documents = {
           name: changes.tableName ?? changes.title ?? cur.table.name,
           keynotes: baseKeynotes,
         },
+        ...(keyScope !== undefined ? { keyScope } : {}),
         ...(nextKeyBadge !== undefined ? { keyBadge: nextKeyBadge } : {}),
         ...(nextShowGroups !== undefined ? { showGroups: nextShowGroups } : {}),
         ...(nextShowColumnHeaders !== undefined ? { showColumnHeaders: nextShowColumnHeaders } : {}),
@@ -5909,7 +6008,10 @@ export const documents = {
       },
       ...(changes.graphics === null ? { graphics: null } : {}),
     });
-    if (hasKeynotePatch) {
+    if (!hasKeynotePatch) return setLayout();
+    // A script can catch a refused row edit. Keep its layout change out of that preview too.
+    withWorkingEdits(ctx, "documents.updateKeynoteList", () => {
+      setLayout();
       ctx.edit({
         type: "edit_field_block",
         itemId,
@@ -5919,7 +6021,7 @@ export const documents = {
           ...(changes.keynoteReplace ? { replace: changes.keynoteReplace } : {}),
         },
       });
-    }
+    });
   },
   /** Lists the reusable standard general-notes & specification sets available by discipline so scripts never rewrite boilerplate from scratch. */
   listStandardNoteSets(discipline?: string): readonly StandardNoteSetSummary[] {
@@ -6512,6 +6614,10 @@ export const documents = {
     if (target === "pdf" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("sheets" in spec.scope)))) {
       throw new ScriptRunError('PDF requires scope: { sheet: "M-101" } or scope: { sheets: ["M-101", "A-101"] }.');
     }
+    const isPointFile = target === "layout-points-csv";
+    if (isPointFile && spec.points === undefined) throw new ScriptRunError('A layout point file needs its points: documents.exportModel(ctx, { format: "layout-points-csv", points: documents.layoutPoints(ctx, { level, include }) }).');
+    if (!isPointFile && (spec.points !== undefined || spec.columns !== undefined)) throw new ScriptRunError('points and columns are for format "layout-points-csv" only.');
+    const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
     const req = onWorking(ctx, "documents.exportModel", (model): ScriptExportRequest => {
       let scope: ScriptExportRequest["scope"];
       let defaultLabel: string;
@@ -6609,6 +6715,8 @@ export const documents = {
         ...(spec.upAxis !== undefined ? { upAxis: spec.upAxis } : {}),
         ...(spec.version !== undefined ? { version: spec.version } : {}),
         ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
+        ...(points ? { points } : {}),
+        ...(spec.columns !== undefined ? { columns: spec.columns } : {}),
       };
     });
     ctx.export(req);

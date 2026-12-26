@@ -5,6 +5,7 @@ import type { ElementId } from "@permitzip/bim-kernel";
 import { compileModelToEpJson, type EpJsonCompileResult } from "../epjson/compiler";
 import { idealLoadsSystemName } from "../epjson/ideal-loads-report";
 import { validateEpJsonDocument } from "../epjson/schema-check";
+import { resolveWorkerWeather } from "./worker-weather";
 import { readHvacSystemResults, type HvacSystemResult } from "./hvac-readback";
 import { runSeries } from "./eso-series";
 import { readStagedUnitsResult, type StagedUnitsResult } from "./staged-unit-readback";
@@ -26,6 +27,7 @@ import {
   type ThermalSpaceLoadResult,
   type ThermalUnavailableField,
 } from "./types";
+import { weatherFingerprintFields } from "./worker-input";
 
 /**
  * Environment-agnostic WASM adapter for "EnergyPlus version 26.x" software
@@ -489,8 +491,11 @@ export class WasmThermalSolver implements ThermalSolver {
     return rt;
   }
 
-  async solve(request: ThermalSolveRequest): Promise<ThermalSolveResult> {
+  async solve(input: ThermalSolveRequest): Promise<ThermalSolveResult> {
     const startMs = Date.now();
+    const request = resolveWorkerWeather(input);
+    // The runtime can load asynchronously. Send the same weather that identified this run.
+    const epwText = request.epwText;
     let compiled: EpJsonCompileResult;
     try {
       compiled = compileModelToEpJson(request.model, solveCompileOptions(request));
@@ -500,6 +505,7 @@ export class WasmThermalSolver implements ThermalSolver {
     const inputFingerprint = computeThermalInputFingerprint(request.model, compiled.watchedElementIds, {
       engine: this.engine,
       epJsonDigest: compiled.digest,
+      ...weatherFingerprintFields(epwText),
     });
     const floorAreaBySpace = new Map<ElementId, number>(compiled.boundaries.spaces.map((s) => [s.spaceId, s.floorAreaM2]));
 
@@ -546,7 +552,7 @@ export class WasmThermalSolver implements ThermalSolver {
       const rawOutput = await runtime.run({
         epJson: compiled.epJson,
         epJsonText: compiled.jsonText,
-        ...(request.epwText !== undefined ? { epwText: request.epwText } : {}),
+        ...(epwText !== undefined ? { epwText } : {}),
         ...(request.signal ? { signal: request.signal } : {}),
       });
 
