@@ -5,17 +5,24 @@ import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from 
 import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
 import { framingSetsOf, isWoodOrderSubject } from "../wood-order/wood-order";
+import { isWoodTruss } from "./truss-contacts";
 import { CONTACT_LABELS, serviceContactsOf, type ServiceContact } from "./service-contacts";
 
-/** What each service cuts in the framing, on a sheet: for one framing set, or for the house a fire blocking set lists. */
+/** What each service cuts in the framing, on a sheet: for one framing set or placed wood truss, or for the house a fire blocking set lists. */
 export const FRAMING_CUTS_SHEET_ID = "struct.framing_cuts_schedule";
+type Elements = ModelState["elements"];
+/** The framing a block is about: one truss, or the sets its subject stands for. Null for anything else. */
+const hostsOf = (elements: Elements, id: string | undefined): readonly string[] | null => {
+  const el = id ? elements[id] : undefined;
+  return el && isWoodTruss(elements, el) ? [el.id] : isWoodOrderSubject(el) ? framingSetsOf(elements, el) : null;
+};
 /** Block options: `clearance_mm`, the clear space to compare an open web or a member beside a service with. */
 const optionsOf = (request: CalcSheetBuildRequest) => { const c = request.options?.clearance_mm; return typeof c === "number" && c >= 0 ? { clearanceMm: c } : {}; };
 export function framingCutsSheetSpec(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
-  const el = request.subjectId ? model.elements[request.subjectId] : undefined;
-  if (!isWoodOrderSubject(el)) return { refused: "Pick a wood framing set, or a house's fire blocking set, for this block." };
+  const hosts = hostsOf(model.elements, request.subjectId);
+  if (!hosts) return { refused: "Pick a wood framing set, a placed wood truss, or a house's fire blocking set, for this block." };
   const units = unitSystemOf(model);
-  const read = serviceContactsOf(model.elements, framingSetsOf(model.elements, el), units, optionsOf(request));
+  const read = serviceContactsOf(model.elements, hosts, units, optionsOf(request));
   const record = codeRecordFor(model.elements, "irc", "IRC cutting, boring and notching", [{ family: "irc", edition: "2021", rule: "IRC cutting, boring and notching" }]);
   // One row for each service in each framing set or truss, its worst meeting first.
   const rows = new Map<string, ServiceContact[]>();
@@ -36,15 +43,15 @@ export function framingCutsSheetSpec(model: ModelState, request: CalcSheetBuildR
     result: { key: "over", label: "Services prohibited or in a clash" },
   };
 }
-export const FRAMING_CUTS_SHEET: CalcSheetTemplateRow = { id: FRAMING_CUTS_SHEET_ID, label: "Services through wood framing: what each cuts, the limit and the options", discipline: "structure", subjectKinds: ["component"], build: (model, request) => framingCutsSheetSpec(model, request) };
+export const FRAMING_CUTS_SHEET: CalcSheetTemplateRow = { id: FRAMING_CUTS_SHEET_ID, label: "Services through wood framing: what each cuts, the limit and the options", discipline: "structure", subjectKinds: ["component", "part"], build: (model, request) => framingCutsSheetSpec(model, request) };
 export const FRAMING_CUTS_BLOCK_DEPENDENCY: BlockDependencyDef = {
   id: FRAMING_CUTS_SHEET_ID,
   collect(elements, id, out) {
-    if (!isWoodOrderSubject(elements[id])) return false;
-    const el = elements[id];
-    const read = el ? serviceContactsOf(elements, framingSetsOf(elements, el)) : null;
-    for (const dep of [...(read?.dependsOn ?? []), ...(read?.contacts.flatMap((c) => [c.serviceId, c.systemId, c.hostId]) ?? [])]) { const d = elements[dep]; if (d) out.add(d.id); }
+    const hosts = hostsOf(elements, id);
+    if (!hosts) return false;
+    const read = serviceContactsOf(elements, hosts);
+    for (const dep of [...read.dependsOn, ...read.contacts.flatMap((c) => [c.serviceId, c.systemId, c.hostId])]) { const d = elements[dep]; if (d) out.add(d.id); }
     return true;
   },
-  couldRead: (elements, id, candidate) => isWoodOrderSubject(elements[id]) && (candidate.kind === "determination" ? isCodeRecordOf(candidate, "irc") : ["wall", "slab", "beam", "architecture.roof", "component", "opening", "run_segment", "run_fitting", "part", "part_type", "system"].includes(candidate.kind)),
+  couldRead: (elements, id, candidate) => hostsOf(elements, id) !== null && (candidate.kind === "determination" ? isCodeRecordOf(candidate, "irc") : ["wall", "slab", "beam", "architecture.roof", "component", "opening", "run_segment", "run_fitting", "part", "part_type", "system"].includes(candidate.kind)),
 };

@@ -40,7 +40,7 @@ export interface ServiceRoutesSpec {
   readonly minSlope?: Slope;
   /** Bends to allow, 0 to 8. Default 6: down, across and back up takes four. A limit on the search, not a code limit. */
   readonly maxBends?: number;
-  /** Clear routes to give back, 1 to 12. Default 5. */
+  /** Clear routes to give back, 1 to 12. Default 5, and at most two of each kind of way. */
   readonly maxRoutes?: number;
   /** Maker's hole rows to use in place of the ones the framing states. */
   readonly holeRules?: readonly HoleRuleSpec[];
@@ -353,7 +353,8 @@ export const serviceRoutes = {
         const through: ServiceRouteThrough = holes ? "holes" : read.contacts.some((c) => c.supplier) ? "open_web" : (drain ? mid : Math.min(...shown.map((p) => p.z), lowest)) + h / 2 <= underside ? "below" : mid <= topside && mid >= underside ? "bay" : "clear";
         const out = { ...base_, through, holes, contacts: read.contacts.map(contactInfo), notes: read.notes };
         if (read.reasons.length) rejected.push({ ...out, rank: null, reasons: read.reasons.slice(0, 6) });
-        else clear.push({ ...out, rank: 0, reasons: [] });
+        // Two of a kind are enough to choose between: the rest are the same way, turned a little later.
+        else if (clear.filter((c) => c.through === through).length < 2) clear.push({ ...out, rank: 0, reasons: [] });
       }
       const mm = (m: Measure) => measureIn(m, "mm");
       clear.sort((a, b) => (Math.abs(mm(a.length) - mm(b.length)) > 0.1 ? mm(a.length) - mm(b.length) : a.bends - b.bends || a.holes - b.holes));

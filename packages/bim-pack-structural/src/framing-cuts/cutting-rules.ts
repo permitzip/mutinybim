@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { fineLengthText, type UnitSystem } from "@permitzip/bim-kernel";
 /**
  * What the 2021 IRC lets you cut out of a wood framing member (R602.6,
  * R602.6.1, R502.8.1, R502.8.2, R802.7.1, R802.7.2 and P2603.2.1; read on
@@ -51,6 +52,7 @@ const STUD_EDGE_IN = 5 / 8;
 const JOIST_EDGE_IN = 2;
 /** P2603.2.1: piping nearer an edge than this gets a steel shield plate. */
 export const SHIELD_EDGE_IN = 1.25;
+export const shieldEdgeWords = (units: UnitSystem): string => (units === "imperial" ? "1-1/4 in" : fineLengthText(SHIELD_EDGE_IN * 25.4, units));
 
 const hole = (depth: number, share: number, edge: number, want: number) => {
   const diameterIn = Math.min(depth * share, depth - 2 * edge);

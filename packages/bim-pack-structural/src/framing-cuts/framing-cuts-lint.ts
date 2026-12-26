@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { unitSystemOf, type BimElement, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
 import { aabbOfPoints, elementShape, penetration, type Aabb, type P3, type PairMeasure, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { shieldEdgeWords } from "./cutting-rules";
 import { FLOOR_PART_KEYS } from "../wood-floor/floor-framing-settings";
 import { FRAMING_PART_KEYS } from "../wood-framing/wall-framing-settings";
 import { ROOF_PART_KEYS } from "../wood-roof/roof-framing-settings";
@@ -48,7 +49,7 @@ function setMeetings(ctx: RuleContext, set: BimElement, units: UnitSystem): Read
     const plate = c.shieldPlate && !LIMITS.has(kind) && !REVIEW.has(kind);
     return {
       serviceId: g.runId, class: kind, shieldPlate: plate, member: c.member, at: c.at, what: `${c.role.replace(/_/g, " ")} ${c.member.split(":")[0]} (${c.size})`,
-      why: plate ? "under 1-1/4 in from its edge (IRC P2603.2.1): steel shield plate, unless cast iron or galvanized" : `${kind === "insufficient" ? `${CONTACT_LABELS.insufficient}: ` : ""}${c.why}${c.clause ? ` (IRC ${c.clause})` : ""}`,
+      why: plate ? `under ${shieldEdgeWords(units)} from its edge (IRC P2603.2.1): steel shield plate, unless cast iron or galvanized` : `${kind === "insufficient" ? `${CONTACT_LABELS.insufficient}: ` : ""}${c.why}${c.clause ? ` (IRC ${c.clause})` : ""}`,
       hint: g.options[0] ? `${g.options[0].text}. Nothing is moved or cut` : "read it with structural.serviceContacts",
     };
   }));

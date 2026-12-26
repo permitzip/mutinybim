@@ -62,6 +62,7 @@ it("a pipe cutting the joists' bottom edges gets a way through holes in their mi
   const m = await run(house, (ctx) => { ids.low = lay(ctx, "Low", routes.pipe(inch(1), "copper"), 6, 98.5); });
   const got = await suggest(m, ids.low!);
   expect({ s: got.status, why: got.message, r: got.rejected.map((r) => r.reasons) }).toMatchObject({ s: "found" });
+  for (const k of ["holes", "below"]) expect(got.suggestions.filter((s) => s.through === k).length).toBeLessThanOrEqual(2);
   expect(got.suggestions.map((s) => s.rank)).toEqual(got.suggestions.map((_, i) => i + 1));
   const kinds = new Set(got.suggestions.map((s) => s.through));
   expect(kinds).toEqual(new Set(["holes", "below"]));
