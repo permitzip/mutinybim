@@ -9757,8 +9757,8 @@ export interface ViewAtmosphere {
   readonly siteContext?: ViewSiteContextVisibility;
   /** How much daylight, sky and fill light is taken away, 0 to 1. Lamps and the flashlight stay. */
   readonly darkness?: number;
-  /** How far you can see, mm (500 to 1,000,000). null: clear air. */
-  readonly fog?: { readonly visibilityMm: number; readonly color?: string } | null;
+  /** How far you can see, mm (500 to 1,000,000). sky: true is haze that lies low, with the sky still above it. null: clear air. */
+  readonly fog?: { readonly visibilityMm: number; readonly color?: string; readonly sky?: boolean } | null;
   /** How far lamps dip as they flicker, 0 to 1. Never more than three flashes a second. */
   readonly flicker?: number;
   /** What a person may carry while walking (1 switches it). {} is an ordinary one, off. null: none. */

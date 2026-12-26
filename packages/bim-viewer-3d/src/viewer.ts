@@ -84,6 +84,7 @@ import { matchCamera, orthoZoomFor, type Projection, type ViewCamera } from "./p
 import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls, type ZoomAnchorQuery } from "./navigation";
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
+import { ShadowPace, walkPixelRatio } from "./walk-frame";
 import { WalkEffects } from "./walk-effects";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
@@ -574,6 +575,7 @@ export class ModelViewer3D {
       mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
       return mesh;
     },
+    shadowsFollow: () => this.shadowsFollow(),
     hide: (id) => this.hidePartForPreview(asElementId(id)),
     settled: () => {
       this.syncCropCaps();
@@ -582,6 +584,7 @@ export class ModelViewer3D {
   };
   /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
   private readonly walkPlay = new WalkPlay(this.walkPlayHost);
+  private readonly shadowPace = new ShadowPace();
   private readonly walkLighting = new WalkLighting(this.scene, {
     mood: () => this.litBy(),
     lamps: (levels) => this.lightingController?.setLampLevels(levels),
@@ -1060,12 +1063,14 @@ export class ModelViewer3D {
       if (this.company.step(this.gameWalk, this.together, delta)) this.renderDirty = true;
       if (this.gameWalk.step(delta)) this.renderDirty = true;
       if (this.walkEffects.reading) this.inModel(() => this.walkEffects.step());
-      if (this.walkPlay.step(delta, this.gameWalk, this.perspective)) this.renderDirty = true;
+      const moved = this.walkPlay.step(delta, this.gameWalk, this.perspective);
+      if (moved) this.renderDirty = true;
       if (this.walkUse?.step(delta)) this.renderDirty = true;
       if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.gameRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
+      this.followWithShadows(delta, moved);
       if (this.marks.step(this.perspective)) this.renderDirty = true;
       if (this.walkLighting?.step(delta)) this.renderDirty = true;
       if (this.lightingController?.openEyes(delta)) this.renderDirty = true;
@@ -1104,15 +1109,15 @@ export class ModelViewer3D {
     this.aimLights(cam, Boolean(realisticFrame));
     // In every pass of the frame or in none: three.js sets up each material again whenever the number of lights changes.
     this.walkLighting?.show(this.gameWalkOn, cam);
+    // Only the interactive frame sees people. Still captures and exports share this scene.
+    if (this.together) this.together.group.visible = true;
     if (this.mode === "3d" && cam instanceof THREE.PerspectiveCamera && this.planarReflectionController.activePlaneCount() > 0) {
       this.planarReflectionController.render(this.renderer, this.scene, cam);
     }
-    // Only the interactive frame sees people. Still captures and exports share this scene.
     this.walkUse?.show(true);
     if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = true;
     if (this.courseRun) this.courseRun.group.visible = true;
     if (this.gameRun) this.gameRun.group.visible = true;
-    if (this.together) this.together.group.visible = true;
     let handled = false;
     if (realisticFrame && this.activeBackend && this.realisticStyle) {
       handled = this.activeBackend.render({
@@ -1121,10 +1126,11 @@ export class ModelViewer3D {
         camera: cam,
         width,
         height: hPx,
-        pixelRatio: this.renderer.getPixelRatio(),
+        pixelRatio: this.gameWalkOn ? walkPixelRatio(this.renderer.getPixelRatio(), width, hPx) : this.renderer.getPixelRatio(),
         style: this.realisticStyle,
         quality: this.renderQuality,
         dirty: frameDirty,
+        walking: this.gameWalkOn,
       });
     }
     if (!handled) {
@@ -2728,6 +2734,22 @@ export class ModelViewer3D {
     if (lamps || sun) this.renderer.shadowMap.needsUpdate = true;
   }
 
+  /** Whether the sun's shadows go with what moves: only where cascades draw them, a few at a time. */
+  private shadowsFollow(): boolean {
+    return this.mode === "3d" && this.visualStyle === "realistic" && this.sunCsm?.isActive() === true;
+  }
+
+  /** One frame of a walk: people stand in the sun, and shadows keep up with them and with what they drive. */
+  private followWithShadows(seconds: number, moved: boolean): void {
+    const sun = this.shadowsFollow() ? this.sunCsm : null;
+    const walked = this.together?.castNear(this.perspective.position, sun ? (material) => sun.setupMaterial(material) : null) ?? false;
+    if (!sun) return;
+    const maps = this.shadowPace.step(seconds, moved || walked);
+    if (maps === 0) return;
+    sun.refresh(maps);
+    this.renderDirty = true;
+  }
+
   /**
    * Solids drawn many at a time cast and take shadows in a realistic picture
    * and in a walk, as the ones drawn alone do. A plain 3D view keeps the look
@@ -3005,7 +3027,10 @@ export class ModelViewer3D {
     if (s.materialId !== undefined) mesh.userData.materialId = s.materialId;
     if (modelEl && this.lastAuthored?.view) {
       const refl = resolveElementPlanarReflection(this.lastAuthored.view, modelEl);
-      if (refl.enabled) {
+      const painted = this.finishOf(s)?.textures?.paint?.roughness !== undefined;
+      // A painting shows how smooth it is only where materials are drawn as they are.
+      if (refl.enabled && (!painted || this.visualStyle === "realistic")) {
+        mesh.userData.planarReflectionPainted = painted;
         mesh.userData.planarReflection = true;
         mesh.userData.planarReflectionOpacity = refl.opacity;
       }
@@ -3226,6 +3251,8 @@ export class ModelViewer3D {
       }
       this.carryControlState(enabled);
       void this.refreshOrbitFallback();
+      // A realistic view opened from a plan was given its style while the plan still showed: its sky and sun start here.
+      if (this.visualStyle === "realistic") this.syncRealisticPipeline();
     }
     this.applyClipping();
     this.syncCropCaps();
@@ -5865,7 +5892,7 @@ function shownInScene(object: THREE.Object3D): boolean {
 
 /** What only reads the viewer, or runs inside every frame. A call to anything else draws the picture again. */
 export const READS: ReadonlySet<string> = new Set([
-  "requestRedraw", "tick", "aimLights", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "requestRedraw", "tick", "aimLights", "shadowsFollow", "followWithShadows", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",

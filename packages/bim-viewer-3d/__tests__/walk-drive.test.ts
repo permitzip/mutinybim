@@ -85,7 +85,7 @@ function block(size: readonly [number, number, number], at: readonly [number, nu
 type Key = "W" | "A" | "S" | "D" | "R" | "F" | "T" | "Space";
 
 /** The truck at the origin, its front toward -z, and a person at its left side facing it. */
-function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: PartDrive; /** Drive this in place of the truck. */ readonly type?: PartTypeDefinition; /** The walker's eyes at the start. */ readonly at?: readonly [number, number, number]; readonly mount?: "on_side"; readonly floor?: readonly [number, number]; /** This many more of them, far away. */ readonly parked?: number; readonly people?: readonly THREE.Vector3[]; readonly uses?: readonly Usable[]; /** What other parts draw that goes along with it. */ readonly riders?: () => WalkRider[] } = {}) {
+function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: PartDrive; /** Drive this in place of the truck. */ readonly type?: PartTypeDefinition; /** The walker's eyes at the start. */ readonly at?: readonly [number, number, number]; readonly mount?: "on_side"; readonly floor?: readonly [number, number]; /** This many more of them, far away. */ readonly parked?: number; readonly people?: readonly THREE.Vector3[]; readonly uses?: readonly Usable[]; /** What other parts draw that goes along with it. */ readonly riders?: () => WalkRider[]; readonly shadowsFollow?: boolean } = {}) {
   // One walk has the keys at a time.
   stopAll();
   let model: ModelState = { modelId: "walk-drive", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -121,6 +121,7 @@ function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: P
     people: () => (place.people ?? []).map((feet, i) => ({ connection: `person-${i}`, feet })),
     ...(place.uses ? { usesOf: (id: string) => (id === "truck" ? place.uses ?? [] : []) } : {}),
     settled,
+    shadowsFollow: () => place.shadowsFollow === true,
     ...(place.riders ? { riders: (id) => (id === "truck" ? place.riders?.() ?? [] : []) } : {}),
   });
   const camera = new THREE.PerspectiveCamera();
@@ -459,6 +460,14 @@ describe("driving a part while walking", () => {
     tick(3, "Space");
     expect(settled).toHaveBeenCalledTimes(2);
     expect(casting()).toEqual(casting().map(() => true));
+  });
+
+  it("keeps its shadow as it rolls where shadows follow what moves", () => {
+    const { play, tick, use } = yard([], { shadowsFollow: true });
+    use();
+    tick(0.1);
+    tick(1, "W");
+    expect(play.root.children.map((mesh) => mesh.castShadow)).not.toContain(false);
   });
 
   it("moves nothing, and asks for no drawing, while it stands still with someone in it", () => {

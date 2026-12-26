@@ -48,7 +48,7 @@ export function nameTag(name: string, accent: THREE.Color) {
   ctx.fillText(name, 56, 39, canvas.width - 80);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false }));
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false, fog: false }));
   tag.raycast = () => {};
   return { sprite: tag, aspect: canvas.width / canvas.height };
 }
@@ -87,6 +87,14 @@ export interface OtherWalker {
 /** A type that couldn't be drawn yet (its shapes are still loading) is tried again this often. */
 const DRESS_AGAIN_SECONDS = 1;
 
+/** People this near cast a shadow that goes with them. Further off, one is a few pixels. */
+const SHADOW_REACH_M = 40;
+/** A shadow is drawn again once its person has gone this far, metres, or turned this much, radians. */
+const SHADOW_STEP = 0.02;
+
+/** A walker's name, held at a size that reads however far off they are: metres tall for each metre away, and the least and most. */
+const TAG_SIZE = { perMetre: 0.032, least: 0.12, most: 2.4 } as const;
+
 /** Someone else in the walk, in what they wear. Local forward is -Z, just like the walk camera. A frame costs one matrix per body of it. */
 export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   const color = walkerAccent(person.id);
@@ -115,10 +123,28 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   // How far they still are from the seat they are getting onto.
   const aside = new THREE.Vector3();
   const seat = new THREE.Vector3();
+  // Where their shadow was last drawn, and how they faced. NaN: they have none.
+  const shadowAt = new THREE.Vector4(NaN, 0, 0, 0);
   return {
     target: person.pose,
     seen: now,
     root,
+    get casting() { return !Number.isNaN(shadowAt.x); },
+    /** Stand in the sun as the model does, lit by `lit` (null: no sun follows people). True when the shadow they cast is out of date. */
+    cast(eye: THREE.Vector3, lit: ((material: THREE.Material) => void) | null): boolean {
+      const { x, y, z } = root.position, turn = root.rotation.y;
+      const casts = lit !== null && root.position.distanceTo(eye) < SHADOW_REACH_M;
+      figure.root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.castShadow = casts;
+        o.receiveShadow = lit !== null;
+        if (lit && o.material instanceof THREE.MeshStandardMaterial) lit(o.material);
+      });
+      const had = !Number.isNaN(shadowAt.x);
+      if (casts === had && (!casts || Math.max(Math.hypot(x - shadowAt.x, y - shadowAt.y, z - shadowAt.z), Math.abs(turn - shadowAt.w)) < SHADOW_STEP)) return false;
+      shadowAt.set(casts ? x : NaN, y, z, turn);
+      return true;
+    },
     reach(kind: WalkInteraction["kind"]) {
       elapsed = 0;
       hold = kind === "door" ? .60 : .32;
@@ -162,7 +188,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       // Never fill the screen when two people drop at exactly the same spot.
       root.visible = Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) > .48 || distance > 2.3;
       if (tag) {
-        const h = THREE.MathUtils.clamp(distance * .032, .12, .68);
+        const h = THREE.MathUtils.clamp(distance * TAG_SIZE.perMetre, TAG_SIZE.least, TAG_SIZE.most);
         // Over the roof of what they drive, where it can be read.
         tag.sprite.position.y = Math.max(figure.topM, driver ? driver.topM - root.position.y : 0) + .2 + h * .6;
         tag.sprite.scale.set(h * tag.aspect, h, 1);
@@ -183,6 +209,7 @@ export const listenerOf = (pose: WalkPose): SoundListener => ({ at: headOf(pose)
 
 /** Session-only objects live outside all authored/pick/collision roots. */
 export class WalkTogether {
+  private lostShadow = false;
   private readonly peers = new Map<string, ReturnType<typeof avatar>>();
   private last: WalkPose | null = null;
   private lastSentSeq = -1;
@@ -223,6 +250,7 @@ export class WalkTogether {
     const peer = this.peers.get(connection);
     if (!person) {
       if (!peer) return;
+      if (peer.casting) this.lostShadow = true;
       peer.dispose();
       this.peers.delete(connection);
       this.driving?.left(connection);
@@ -331,6 +359,18 @@ export class WalkTogether {
       else peer.step(dt, camera, this.driving?.seatOf(id));
     }
     return hadPeers;
+  }
+
+  /**
+   * After `step`: light the others by the sun the model has, through `lit`, and
+   * have those near the eye cast a shadow. Null where no sun follows people.
+   * True when a shadow is out of date. Grows with the people in the walk.
+   */
+  castNear(eye: THREE.Vector3, lit: ((material: THREE.Material) => void) | null): boolean {
+    let stale = this.lostShadow;
+    this.lostShadow = false;
+    for (const peer of this.peers.values()) stale = peer.cast(eye, lit) || stale;
+    return stale;
   }
 
   /** The others, where they are drawn. */

@@ -4,6 +4,7 @@ export { createShowcaseDemoModel, showcaseInUnits } from "./showcase";
 export { RECORDED_UNITS } from "./showcase-unit-energy";
 export { RECORDED_CO2_DAY, RECORDED_CO2_UNITS, SHOWCASE_CO2_RUN } from "./showcase-co2-control";
 export { adoptShowcaseTemplate, buildShowcaseTemplate, copyOfShowcase, prepareShowcaseCopies, type ShowcaseTemplate } from "./showcase-copy";
+export { RED_OXIDE_STEEL, WINTER_LIGHT, winterBlocks, winterPines, winterSite, winterSiteOffice, type WinterSiteBounds, type WinterSiteOptions } from "./winter-site";
 export { showcaseVehicleType } from "./showcase-site-vehicles";
 export { SHOWCASE_OUTLINE } from "./showcase-outline";
 export { starterOutlineOf, type StarterOutline } from "./starter-outline";

@@ -170,6 +170,8 @@ export interface WalkPlayHost {
   riders?(id: string, restore: (() => void)[]): readonly WalkRider[];
   /** Hide the part's still drawing. Returns what brings it back; empty when nothing of it is showing. */
   hide(id: string): readonly (() => void)[];
+  /** Whether shadows are drawn again while things move, and not only once they settle. */
+  shadowsFollow?(): boolean;
   /** A part came to rest somewhere new, or its drawing was swapped. */
   settled(): void;
 }
@@ -355,7 +357,7 @@ class Rig {
     });
   }
 
-  /** A shadow is drawn again only when something settles, so what is rolling has none. */
+  /** Where a shadow is drawn again only when something settles, what is rolling has none. */
   castShadows(on: boolean): void {
     for (const mesh of this.meshes) mesh.castShadow = on;
   }
@@ -710,7 +712,7 @@ export class WalkPlay implements SharedDriving {
       const rolling = moved || turned;
       if (rolling !== peer.rolling) {
         peer.rolling = rolling;
-        rig.castShadows(!rolling);
+        rig.castShadows(!rolling || this.host.shadowsFollow?.() === true);
         this.host.settled();
       }
       peer.first = false;
@@ -950,7 +952,7 @@ export class WalkPlay implements SharedDriving {
     const rolling = driven.state.speedMmPerSec !== 0 || turned;
     if (rolling !== ride.rolling) {
       ride.rolling = rolling;
-      rig.castShadows(!rolling);
+      rig.castShadows(!rolling || this.host.shadowsFollow?.() === true);
       this.host.settled();
     }
     const boarding = ride.aboard < 1;
