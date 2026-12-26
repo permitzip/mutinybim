@@ -5,6 +5,7 @@ import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 export type { ExitMeasurement, ExitWidthSpec, ExitWidthRow, ExitWidthReport } from "@permitzip/bim-pack-architecture";
 import { evaluateExitWidth, type ExitWidthReport, type ExitWidthSpec } from "@permitzip/bim-pack-architecture";
 import {
+  checkOpenSpaceBoundaries, type OpenSpaceBoundariesSpec, type OpenSpaceBoundary, type OpenSpaceBoundariesResult,
   asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE,
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
   type InsulationPenetrationResult, type InsulationPenetrationSpec,
@@ -82,6 +83,7 @@ import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } 
 import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
 export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
 
+export type { OpenSpaceBoundariesSpec, OpenSpaceBoundary, OpenSpaceBoundariesResult };
 export type { FloorFinishCoverage, FloorFinishCoverageSpec } from "./floor-finish-coverage";
 export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResult, InsulationPenetrationSpec };
 
@@ -1310,6 +1312,15 @@ export const checks = {
         linkedMoveBounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete));
       return checkStraightMove(model, { partId: spec.partId, kind: spec.kind, localAxis: spec.localAxis,
         fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm") }, links);
+    });
+  },
+  /** Ask about an unmarked split only when all saved dividers and floor cuts are visible. */
+  openSpaceBoundaries(ctx: ScriptContext, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult {
+    return onUneditedInput(ctx, "checks.openSpaceBoundaries", (model, slice) => {
+      if (!model || !slice?.complete || slice.reads.all !== true || slice.linkedSources?.length) {
+        return { status: "not_verified", reason: "Use reads.all on a complete native model without linked references before staging edits." };
+      }
+      return checkOpenSpaceBoundaries(model, spec);
     });
   },
   /** Attach the current sprinkler evidence tag to every dependent code note. */

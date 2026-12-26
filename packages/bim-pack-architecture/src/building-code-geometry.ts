@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { inspectPlanRings, elementsOfKind, flatSlabTopOffsetMm, openingSillMm, recordsOfKinds, slabIsSloped, type BimElement, type ModelState, type Slab, type Vec2 } from "@permitzip/bim-kernel";
+import { inspectPlanRings, elementsOfKind, flatSlabTopOffsetMm, openingSillMm, recordsOfKinds, slabIsSloped, unloadedMeshBoundsMm, type BimElement, type ModelState, type Slab, type Vec2 } from "@permitzip/bim-kernel";
 import { elementShape, loftConvex, pointInPolygon, prismConvex, verticalSpan, type Aabb, type BodyRecord, type Convex, type P3 } from "@permitzip/bim-lint";
-import { asStair, stairGeometry, stairLayout, STAIR_KIND, type StairLayout, type StairRecord } from "./kinds";
+import { asStair, ROOF_KIND, stairGeometry, stairLayout, STAIR_KIND, type StairLayout, type StairRecord } from "./kinds";
 import { asRailing, railingSpec, RAILING_KIND } from "./railing";
+import { SWEEP_KIND } from "./sweep";
 
 /**
  * The model as the building-code checks read it: solids they can probe with
@@ -67,6 +68,9 @@ const CELL_MM = 3000;
 
 /** Kernel kinds the lint index builds a body for, which the code checks read. */
 const SHAPED_KINDS = ["wall", "column", "beam", "slab", "part", "run_segment", "run_fitting", "opening"] as const;
+
+/** Bodies the code probes leave out. A check for the absence of solids has to see them too. */
+const ABSENCE_KINDS = [...SHAPED_KINDS, ROOF_KIND, SWEEP_KIND] as const;
 
 /** A simple plan bucket grid for solids the lint index doesn't hold. */
 class PlanGrid {
@@ -217,19 +221,20 @@ function withHoles(solid: CodeSolid, el: BimElement | undefined, holes: Map<stri
 }
 
 /** Stairs and railings: the add-on solids the lint index holds no body for. */
-function addOnSolids(elements: Elements): PlanGrid {
+function addOnSolids(elements: Elements, onSkipped?: (el: BimElement) => void): PlanGrid {
   const grid = new PlanGrid();
   for (const el of recordsOfKinds(elements, [STAIR_KIND, RAILING_KIND])) {
     const kind = String(el.kind);
     const solid = kind === STAIR_KIND ? stairSolid(elements, el) : kind === RAILING_KIND ? railingSolid(elements, el) : null;
     if (solid) grid.add(solid);
+    else onSkipped?.(el);
   }
   return grid;
 }
 
-function sceneOf(model: ModelState, kernelNear: (box: Aabb) => readonly CodeSolid[]): CodeScene {
+function sceneOf(model: ModelState, kernelNear: (box: Aabb) => readonly CodeSolid[], onSkipped?: (el: BimElement) => void): CodeScene {
   const levels = levelsOf(model.elements);
-  const extras = addOnSolids(model.elements);
+  const extras = addOnSolids(model.elements, onSkipped);
   return {
     model,
     levels,
@@ -238,26 +243,33 @@ function sceneOf(model: ModelState, kernelNear: (box: Aabb) => readonly CodeSoli
   };
 }
 
-/** The whole model as a scene, for a script's read. */
-export function modelScene(model: ModelState): CodeScene {
+/** A script checking for an absence of solids can inspect bodies skipped by the index. */
+export function modelScene(model: ModelState, onSkipped?: (el: BimElement) => void): CodeScene {
   const elements = model.elements;
   const holes = wallHoles(elements);
   const levelZ = new Map<string, number>();
   for (const l of levelsOf(elements)) levelZ.set(l.name.trim().toLowerCase(), l.elevationMm);
   const grid = new PlanGrid();
-  for (const el of recordsOfKinds(elements, SHAPED_KINDS)) {
+  for (const el of recordsOfKinds(elements, onSkipped ? ABSENCE_KINDS : SHAPED_KINDS)) {
     let shape;
     try {
       shape = elementShape(elements, el, (name) => levelZ.get(name.trim().toLowerCase()) ?? null);
     } catch {
       shape = null;
     }
-    if (!shape) continue;
+    if (!shape) {
+      // For absence checks only, keep the recorded enclosure of an unloaded
+      // mesh as uncertainty in its own neighbourhood, never as a solid.
+      const box = onSkipped && el.kind === "part" && unloadedMeshBoundsMm(model, el);
+      if (box) grid.add({ id: el.id, kind: el.kind, box, pieces: () => [] });
+      else onSkipped?.(el);
+      continue;
+    }
     const pieces = shape.pieces;
     let cached: readonly Convex[] | null = null;
     grid.add(withHoles({ id: el.id, kind: el.kind, box: shape.box, pieces: () => (cached ??= safePieces(pieces)) }, el, holes));
   }
-  return sceneOf(model, (box) => grid.query(box));
+  return sceneOf(model, (box) => grid.query(box), onSkipped);
 }
 
 /** A lint run's scene: the engine's own index for kernel bodies and linked obstacles. */

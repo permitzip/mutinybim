@@ -25716,6 +25716,34 @@ export default defineScript({
 });
 ```
 
+## Review an open room boundary
+
+Checks two saved spaces on Showcase A-101. The wall with a door explains the split, so no question is raised.
+
+Run it: `npm run example -- room-split --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-split.ts`](../../packages/bim-script/examples/room-split.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * npm run example -- room-split --showcase
+ * On Showcase A-101 a wall with a door divides spaces 103 and 104.
+ * Expect no question. Two unmarked adjoining 3 m squares on a continuous
+ * slab would give one informational question with a 3 m crossing.
+ */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Review the split", checks.openSpaceBoundaries(ctx, {
+      slabId: "slab-l1-main", spaceIds: ["sp-103", "sp-104"],
+    }));
+  },
+});
+```
+
 ## Walls whose top stops short of the slab or roof over them
 
 Ties three partitions to Level 2, 10 in. under it: reports the 2 in. slot under an 8 in. slab and the 10 in. slot under a flat roof, leaves the wall under a double tee alone, then attaches both tops to the structure above.

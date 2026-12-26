@@ -4470,6 +4470,21 @@ export interface SheetContentLibrarySummary {
   readonly subtitle: string;
   readonly assemblyId?: string;
 }
+export interface OpenSpaceBoundariesSpec {
+  readonly slabId: string;
+  readonly spaceIds: readonly string[];
+}
+export interface OpenSpaceBoundary {
+  readonly id: string;
+  readonly subjects: readonly string[];
+  readonly severity: "info";
+  readonly words: string;
+  readonly width: Measure;
+  readonly at: PlanPoint;
+}
+export type OpenSpaceBoundariesResult =
+  | { readonly status: "not_verified"; readonly reason: string }
+  | { readonly status: "checked"; readonly slabId: string; readonly levelId: string; readonly findings: readonly OpenSpaceBoundary[] };
 export interface FloorFinishCoverageSpec {
   readonly target: { readonly roomId: string } | {
     readonly zone: { readonly levelId: string; readonly outline: readonly PlanPoint[]; readonly offset?: Measure };

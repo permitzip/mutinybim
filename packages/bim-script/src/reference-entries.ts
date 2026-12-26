@@ -4476,6 +4476,13 @@ export default defineScript({
     topics: ["exit width", "egress width", "stair factors", "occupant scenarios", "per exit cap", "credited width", "verified rise and run"],
   },
   {
+    name: "checks.openSpaceBoundaries",
+    summary: "Ask whether two adjacent rooms or spaces share an intentional split. Use reads.all before edits. Name a flat floor slab at the level datum and 2 to 8 native room IDs or independently outlined occupied space IDs on that level. In the final phase, look for a continuous shared edge at least 600 mm wide with floor extending 300 mm into each side. Check native solids up to 2 m above the floor. A floor slab ending up to 200 mm above the datum counts as floor. Exclude walls including doors, separation lines, explicit edge overrides, stair openings, voids and nearby obstructions. Returns one info question per pair with its widest crossing and midpoint. This review filter does not establish accessibility. Incomplete or unsupported evidence returns not_verified. So does a slab that ends short of an otherwise open shared edge. Makes no edits.",
+    signature: "openSpaceBoundaries(ctx: ScriptContext, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult",
+    example: kitExampleSource("room-split"),
+    topics: ["open walkable boundary", "shared room boundary", "intentional split", "rooms without a wall", "open plan spaces", "adjacent rooms", "space divider", "room split", "space separator", "stair void"],
+  },
+  {
     name: "checks.floorFinishCoverage",
     summary: "Find gaps in a floor finish before staging edits. Give target { roomId } for a saved room or closed space, or { zone: { levelId, outline, offset? } } for an open plan. List only known finish pieces from one phase in finishIds. Supports flat arch.slab finish slabs and floor_finish components with a saved top area on the same level and plane. The zone offset defaults to zero above its level. No slab selection, phase filtering or box fallback. Supply implicitly closed PlanPoint rings for the zone and optional exclusions such as a stair opening. The check preserves saved holes, counts overlaps once, and reports disjoint uncovered polygons and areas. Pass if total uncovered area is within tolerance (default 1 mm² for numerical noise), fail otherwise. The area tolerance never changes the floor plane. Missing reads, slopes, hosted cuts or invalid geometry return not_verified with a reason. Read the IDs, all levels and registered cutter kinds. Limit 64 finish IDs, 64 exclusions, 512 corners in total, 2048 sweep lines and 128 gap pieces.",
     signature: "floorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageSpec): FloorFinishCoverage",

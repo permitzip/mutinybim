@@ -9,6 +9,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.sprinklered`](#checkssprinklered): Read the model sprinklered decision and inherit its evidence state on dependent code notes.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
+- [`checks.openSpaceBoundaries`](#checksopenspaceboundaries): Ask whether two adjacent rooms or spaces share an intentional split.
 - [`checks.floorFinishCoverage`](#checksfloorfinishcoverage): Find gaps in a floor finish before staging edits.
 - [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
 - [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
@@ -173,6 +174,42 @@ export default defineScript({
     });
     ctx.report("Station 0 exit widths", review);
     ctx.label("Review two stair exits with one unverified riser");
+  },
+});
+```
+
+</details>
+
+## checks.openSpaceBoundaries
+
+Ask whether two adjacent rooms or spaces share an intentional split. Use reads.all before edits. Name a flat floor slab at the level datum and 2 to 8 native room IDs or independently outlined occupied space IDs on that level. In the final phase, look for a continuous shared edge at least 600 mm wide with floor extending 300 mm into each side. Check native solids up to 2 m above the floor. A floor slab ending up to 200 mm above the datum counts as floor. Exclude walls including doors, separation lines, explicit edge overrides, stair openings, voids and nearby obstructions. Returns one info question per pair with its widest crossing and midpoint. This review filter does not establish accessibility. Incomplete or unsupported evidence returns not_verified. So does a slab that ends short of an otherwise open shared edge. Makes no edits.
+
+```ts
+openSpaceBoundaries(ctx: ScriptContext, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult
+```
+
+Topics: open walkable boundary, shared room boundary, intentional split, rooms without a wall, open plan spaces, adjacent rooms, space divider, room split, space separator, stair void
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * npm run example -- room-split --showcase
+ * On Showcase A-101 a wall with a door divides spaces 103 and 104.
+ * Expect no question. Two unmarked adjoining 3 m squares on a continuous
+ * slab would give one informational question with a 3 m crossing.
+ */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Review the split", checks.openSpaceBoundaries(ctx, {
+      slabId: "slab-l1-main", spaceIds: ["sp-103", "sp-104"],
+    }));
   },
 });
 ```
