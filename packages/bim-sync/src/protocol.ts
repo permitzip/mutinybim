@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { actorSchema, commandRequestSchema, driveControlValuesSchema, driveFloorSchema, drivePoseSchema, interestSchema, type BimElement, type Connection, type Interest } from "@permitzip/bim-kernel";
+import { actorSchema, commandRequestSchema, driveControlValuesSchema, driveFloorSchema, drivePoseSchema, interestSchema, WALK_USE_MAX_CHARS, type BimElement, type Connection, type Interest } from "@permitzip/bim-kernel";
 import { protocolSchema, type Protocol } from "./protocol-version";
 import { scheduleClientMessageSchemas, type ScheduleServerMessage } from "./schedules/protocol";
 import { branchClientMessageSchemas, type BranchServerMessage } from "./branches/protocol";
@@ -11,7 +11,7 @@ import { meetingClientMessageSchema, type MeetingServerMessage } from "./meeting
 /** The names a walk action had before anything could be used by any add-on. A new reader still takes them, with the limits they had. */
 const OLD_WALK_KINDS = ["door", "thermostat", "part"] as const;
 
-const walkUse = { id: z.string().trim().min(1).max(200), use: z.string().min(1).max(200), value: z.number().finite() };
+const walkUse = { id: z.string().trim().min(1).max(200), use: z.string().min(1).max(WALK_USE_MAX_CHARS), value: z.number().finite() };
 
 /**
  * Where one thing stands: everything used so far, for someone who joins a walk
@@ -239,7 +239,8 @@ export type ServerMessage =
       readonly elements: readonly BimElement[];
       readonly connections: readonly Connection[];
     }
-  | { readonly type: "presence"; readonly presence: Presence; readonly connectionId: string }
+  /** `guest`: let in by a link, under a name nobody checked. */
+  | { readonly type: "presence"; readonly presence: Presence; readonly connectionId: string; readonly guest?: true }
   | { readonly type: "left"; readonly connectionId: string }
   | { readonly type: "denied"; readonly reason: string }
   /**
