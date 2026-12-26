@@ -301,7 +301,10 @@ function build(elements: Elements, el: BimElement, units: UnitSystem): Foundatio
     if (sideMm !== null && frost.status === "met" && frost.requiredMm !== null && sideMm < frost.requiredMm - 1) add("side-frost", "warning", `${mark} is deep enough straight down, but the ground comes within ${say(sideMm)} of its bottom from the side, nearer than the ${say(frost.requiredMm)} frost depth.`, [f.id], out?.nearAt ?? undefined);
     const spare = (r: SlopeRead) => r.distanceMm - r.requiredMm;
     // Rising ground is measured to the building's face (R403.1.7.1), so it is the outside footings' to answer.
-    const worst = out?.slopes.filter((q) => f.place === "exterior" || q.read.kind === "descending").reduce<(typeof out.slopes)[number] | null>((m, q) => (!m || spare(q.read) < spare(m.read) ? q : m), null) ?? null;
+    const mine = out?.slopes.filter((q) => f.place === "exterior" || q.read.kind === "descending") ?? [];
+    // One that runs off the ground given may be high enough to ask for the most the code can, 40 ft or 15 ft.
+    const endless = mine.some((q) => q.read.open && q.read.distanceMm < (q.read.kind === "descending" ? 40 : 15) * 304.8);
+    const worst = mine.reduce<(typeof mine)[number] | null>((m, q) => (!m || spare(q.read) < spare(m.read) ? q : m), null) ?? null;
     const none = { worst: null, at: null, seenMm: out?.seenMm ?? null };
     let slope: FootingSlope;
     if (!out) slope = { ...none, status: "not_checked", why: grade && "elevationIn" in grade ? "The ground is one stated elevation, so a slope beyond it isn't seen." : "The ground isn't known." };
@@ -310,7 +313,7 @@ function build(elements: Elements, el: BimElement, units: UnitSystem): Foundatio
       // A stated distance is held to. Words alone record what the official accepted.
       const altMm = typeof alt === "object" ? alt.setbackIn * IN : null, accepted = alt !== undefined && (altMm === null || r.distanceMm >= altMm - 1);
       const said = typeof alt === "object" ? `${say(alt.setbackIn * IN)} by ${alt.report}, accepted by ${alt.approval}` : alt ?? "";
-      slope = { worst: r, at: worst.at, seenMm: out.seenMm, status: ok ? (r.open ? "not_checked" : "met") : accepted ? "excepted" : "short", why: ok || alt === undefined ? words : accepted ? `${words}. Accepted instead: ${said}` : `${words}, and it is nearer than the ${said}` };
+      slope = { worst: r, at: worst.at, seenMm: out.seenMm, status: ok ? (r.open || endless ? "not_checked" : "met") : accepted ? "excepted" : "short", why: ok || alt === undefined ? words : accepted ? `${words}. Accepted instead: ${said}` : `${words}, and it is nearer than the ${said}` };
       if (slope.status === "short") add("slope-setback", "error", `${mark}: ${words} (IRC 2021 R403.1.7).`, [f.id], worst.at);
       else if (slope.status === "not_checked") add("slope-open", "warning", `${mark}: a slope beside it runs off the end of the ground given, so its height isn't known.`, [f.id], worst.at);
     } else slope = { ...none, status: out.seenMm >= SLOPE_SEEN_MM ? "met" : "not_checked", why: out.seenMm >= SLOPE_SEEN_MM ? "No ground steeper than 1 in 3 near it." : `No ground steeper than 1 in 3 in the ${say(out.seenMm)} the surface covers.` };
@@ -333,7 +336,7 @@ function build(elements: Elements, el: BimElement, units: UnitSystem): Foundatio
 
   const spots = new Map((s.holdDowns ?? []).map((h) => [h.id, holdDownSpot(elements, h, deps)] as const));
   const anchors = s.anchors ? sillAnchors(elements, s.anchors, spots, code, deps, add, fine) : { plates: [], bolts: [], criteria: null, joints: [], open: false };
-  const holdDowns = (s.holdDowns ?? []).map((h) => holdDownOf(elements, h, spots.get(h.id) ?? "it has no place", anchors.bolts, s.anchors?.monolithic !== undefined, deps, units));
+  const holdDowns = (s.holdDowns ?? []).map((h) => holdDownOf(elements, h, spots.get(h.id) ?? "it has no place", [...anchors.bolts.map((b) => b.at), ...[...spots].flatMap(([id, o]) => (id !== h.id && typeof o === "object" ? [o.at] : []))], s.anchors?.monolithic !== undefined, deps, units));
   for (const h of holdDowns) {
     if (h.status === "met") continue;
     const over = h.links.filter((l) => l.status === "over"), waits = h.links.filter((l) => l.status === "not_checked"), ids = [h.wallId, ...(h.footingId ? [h.footingId] : [])];
@@ -403,6 +406,24 @@ function holdDownSpot(elements: Elements, h: HoldDownSpec, deps: Set<string>): H
   return { wallId: h.wall, u, at: line.toPlan(u), line };
 }
 
+/**
+ * The nearest other anchor each way along a row, inches. One off the row, round
+ * a corner say, counts at its true distance when it is near enough to share the
+ * concrete, and on both sides when it is more beside the row than along it.
+ */
+function besideIn(at: Vec2, d: Vec2, others: readonly Vec2[], embedIn: number, diameterIn: number): readonly [number, number] {
+  // Breakout reaches 1.5 embedments from each. Bond reaches 10 da sqrt(tau / 1100), under 22 da at the greatest bond taken here.
+  const reach = Math.max(3 * embedIn, 44 * diameterIn);
+  let left = Infinity, right = Infinity;
+  for (const o of others) {
+    const v = { x: (o.x - at.x) / IN, y: (o.y - at.y) / IN }, along = v.x * d.x + v.y * d.y, off = Math.abs(v.x * d.y - v.y * d.x), far = Math.hypot(along, off);
+    if (off > 1 && far > reach) continue;
+    if (along <= 0 || off > along) left = Math.min(left, far);
+    if (along >= 0 || off > -along) right = Math.min(right, far);
+  }
+  return [left, right];
+}
+
 /** The concrete round an anchor at a point: out to each face and each end of what the plate sits on. */
 function concreteRound(bodies: readonly ConcreteBody[], at: Vec2, plateBottomMm: number, d: Vec2, across: Vec2, deps: Set<string>): Pick<AnchorPlace, "faceNearIn" | "faceFarIn" | "endLeftIn" | "endRightIn"> {
   const seat = seatedNear(bodies, at, plateBottomMm, 3000).filter((o) => !o.masonry);
@@ -425,7 +446,7 @@ function lateralForce(elements: Elements, from: NonNullable<HoldDownSpec["latera
   return { level: read.settings.basis.basis === "strength" ? "strength" : "service", tensionLb: Math.max(...near.map((c) => c.tension)) / LB_N, compressionLb: Math.max(...near.map((c) => c.compression)) / LB_N, words: `${from.segment} in ${from.system}` };
 }
 
-function holdDownOf(elements: Elements, h: HoldDownSpec, spot: HoldDownSpot | string, bolts: readonly SillBolt[], through: boolean, deps: Set<string>, units: UnitSystem): HoldDownRead {
+function holdDownOf(elements: Elements, h: HoldDownSpec, spot: HoldDownSpot | string, others: readonly Vec2[], through: boolean, deps: Set<string>, units: UnitSystem): HoldDownRead {
   const at = typeof spot === "string" ? null : spot.at, lateral = h.lateral && at ? lateralForce(elements, h.lateral, at, deps, units) : null;
   const most = (level: "strength" | "service", stated: number | undefined) => { const read = lateral && typeof lateral === "object" && lateral.level === level ? lateral.tensionLb : undefined; return read === undefined ? stated ?? null : Math.max(read, stated ?? 0); };
   // A force that was to be read and can't be is unknown, whatever else is typed.
@@ -441,13 +462,12 @@ function holdDownOf(elements: Elements, h: HoldDownSpec, spot: HoldDownSpot | st
     const { line } = spot;
     plateBottomMm = line.plateBottomMm;
     const under = concreteUnder(bodies, spot.at, line.plateBottomMm, embedMm, through);
-    const others = bolts.filter((b) => b.wallId === h.wall).map((b) => (b.at.x - spot.at.x) * line.d.x + (b.at.y - spot.at.y) * line.d.y);
-    const gap = (side: 1 | -1) => Math.min(...others.filter((u) => u * side > 1e-3).map((u) => Math.abs(u)), Infinity) / IN;
+    const [left, right] = besideIn(spot.at, line.d, others, h.anchor?.embedIn ?? 0, h.anchor?.diameterIn ?? 0);
     if (under) { deps.add(under.id); intoId = under.id; }
     if (!under) base = { kind: "none", why: "There is no concrete or block right under it." };
-    else if (under.masonry) base = { kind: "masonry", spacingLeftIn: gap(-1), spacingRightIn: gap(1) };
+    else if (under.masonry) base = { kind: "masonry", spacingLeftIn: left, spacingRightIn: right };
     else if (!under.deep) base = { kind: "none", why: `The concrete under it is ${lengthText(under.depthMm, units)} deep, less than its embedment.` };
-    else base = { kind: "concrete", place: { diameterIn: h.anchor?.diameterIn ?? 0, embedIn: h.anchor?.embedIn ?? 0, ...concreteRound(bodies, spot.at, line.plateBottomMm, line.d, line.across, deps), spacingLeftIn: gap(-1), spacingRightIn: gap(1), depthIn: under.depthMm / IN, shareFt: 0, plateThicknessIn: 0, plateWidthIn: 0, plateEndIn: Infinity, plateSideIn: Infinity } };
+    else base = { kind: "concrete", place: { diameterIn: h.anchor?.diameterIn ?? 0, embedIn: h.anchor?.embedIn ?? 0, ...concreteRound(bodies, spot.at, line.plateBottomMm, line.d, line.across, deps), spacingLeftIn: left, spacingRightIn: right, depthIn: under.depthMm / IN, shareFt: 0, plateThicknessIn: 0, plateWidthIn: 0, plateEndIn: Infinity, plateSideIn: Infinity } };
     footingId = bodies.filter((b) => b.kind === "footing" && b.has(spot.at) && b.topAt(spot.at) <= line.plateBottomMm + 1).sort((a, b) => b.topAt(spot.at) - a.topAt(spot.at))[0]?.id ?? null;
     if (footingId) deps.add(footingId);
   }
@@ -490,6 +510,8 @@ function sillAnchors(
   const plates: SillPlateRead[] = [];
   const bolts: SillBolt[] = [];
   const joints: { wallId: string; at: Vec2 }[] = [];
+  // Checked once every wall's bolts stand, so one round a corner counts.
+  const later: { readonly index: number; readonly check: (others: readonly Vec2[]) => readonly AnchorItem[] }[] = [];
   for (const wallId of new Set(a.walls)) {
     deps.add(wallId);
     const wall = elements[wallId];
@@ -544,25 +566,33 @@ function sillAnchors(
         const under = concreteUnder(bodies, at, plateBottomMm, a.embedIn * IN, a.monolithic !== undefined);
         if (!under) missing.none++; else { deps.add(under.id); if (under.masonry) missing.block++; else if (!under.deep) missing.shallow++; }
         const good = under?.deep && !under.masonry;
-        let checks: readonly AnchorItem[] = [];
         if (a.design && loads && good) {
-          const [before, after] = [laid[k - 1], laid[k + 1]];
+          const design = a.design, [before, after] = [laid[k - 1], laid[k + 1]];
           // A bolt holds the plate half way to its neighbors, and all of its own piece past the last one.
           const from = before && before.piece === b.piece ? (before.u + b.u) / 2 : b.piece[0], to = after && after.piece === b.piece ? (after.u + b.u) / 2 : b.piece[1];
-          const place: AnchorPlace = {
-            diameterIn: a.diameterIn, embedIn: a.embedIn, ...concreteRound(bodies, at, plateBottomMm, d, across, deps),
-            // A hold-down's anchor takes its own part of the concrete between them.
-            spacingLeftIn: Math.min(before ? b.u - before.u : Infinity, ...held.filter((u) => u < b.u).map((u) => b.u - u)) / IN, spacingRightIn: Math.min(after ? after.u - b.u : Infinity, ...held.filter((u) => u > b.u).map((u) => u - b.u)) / IN, depthIn: under.depthMm / IN, shareFt: (to - from) / 304.8,
-            plateThicknessIn: (whole.zTop - whole.zBottom) / IN, plateWidthIn: Math.abs(whole.v1 - whole.v0) / IN, plateEndIn: Math.min(b.u - b.piece[0], b.piece[1] - b.u) / IN, plateSideIn: Math.abs(whole.v1 - whole.v0) / 2 / IN,
-          };
-          checks = checkSillAnchor(a.design, place, loads, a.washer, route);
+          const row = [before ? b.u - before.u : 0, after ? after.u - b.u : 0], next = Math.max(...row) / IN;
+          later.push({ index: bolts.length, check: (others) => {
+            const [left, right] = besideIn(at, d, others, a.embedIn, a.diameterIn);
+            return checkSillAnchor(design, {
+              diameterIn: a.diameterIn, embedIn: a.embedIn, ...concreteRound(bodies, at, plateBottomMm, d, across, deps),
+              spacingLeftIn: left, spacingRightIn: right, depthIn: under.depthMm / IN, shareFt: (to - from) / 304.8, plateNextIn: next || Infinity,
+              plateThicknessIn: (whole.zTop - whole.zBottom) / IN, plateWidthIn: Math.abs(whole.v1 - whole.v0) / IN, plateEndIn: Math.min(b.u - b.piece[0], b.piece[1] - b.u) / IN, plateSideIn: Math.abs(whole.v1 - whole.v0) / 2 / IN,
+            }, loads, a.washer, route);
+          } });
         }
-        bolts.push({ wallId, plate: b.key, at, plateBottomMm, plateTopMm, intoId: good ? under.id : null, checks, strength: checks.some((c) => c.status === "over") ? "over" : checks.length && checks.every((c) => c.status === "met") ? "met" : "not_checked" });
+        bolts.push({ wallId, plate: b.key, at, plateBottomMm, plateTopMm, intoId: good ? under.id : null, checks: [], strength: "not_checked" });
       }
       if (missing.none) { open = true; add("no-concrete", "warning", `${missing.none} of ${laid.length} bolts in a plate of ${wallId} have no concrete wall, footing or slab right under them.`, [wallId]); }
       if (missing.shallow) { open = true; add("thin-concrete", "error", `The concrete under ${missing.shallow} bolts of ${wallId} is not deep enough for ${fine(a.embedIn * IN)} embedment.`, [wallId]); }
       if (missing.block) { open = true; add("block-not-linked", "warning", `${missing.block} bolts of ${wallId} stand on a block wall that doesn't name it as the wall above. Name it in the masonry layout, which lays and checks bolts in grout.`, [wallId]); }
     }
+  }
+  const holds = [...spots.values()].flatMap((h) => (typeof h === "object" ? [h.at] : [])), stand = bolts.map((b) => b.at);
+  for (const { index, check } of later) {
+    const checks = check([...stand.filter((_, i) => i !== index), ...holds]), b = bolts[index];
+    if (b) bolts[index] = { ...b, checks, strength: checks.some((c) => c.status === "over") ? "over" : checks.length && checks.every((c) => c.status === "met") ? "met" : "not_checked" };
+  }
+  for (const wallId of new Set(a.walls)) {
     const mine = bolts.filter((b) => b.wallId === wallId).flatMap((b) => b.checks.map((c) => ({ c, b })));
     const over = mine.filter((x) => x.c.status === "over").sort((x, y) => (y.c.ratio ?? 9) - (x.c.ratio ?? 9))[0];
     if (over) { open = true; add("bolt-over", "error", `A bolt of ${wallId} doesn't pass: ${over.c.label}${over.c.ratio === null ? "" : `, ${over.c.ratio.toFixed(2)} of its strength`} (${over.c.clause}).`, [wallId], over.b.at); }

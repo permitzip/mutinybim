@@ -110,6 +110,8 @@ export interface AnchorPlace {
   readonly shareFt: number;
   readonly plateThicknessIn: number; readonly plateWidthIn: number;
   readonly plateEndIn: number; readonly plateSideIn: number;
+  /** To the farther neighbor in the plate's own row, where another anchor stands nearer in the concrete. */
+  readonly plateNextIn?: number;
 }
 export interface AnchorItem {
   readonly key: string; readonly label: string; readonly status: "met" | "over" | "not_checked"; readonly demand: number; readonly capacity: number | null; readonly unit: "lb" | "in" | "1";
@@ -402,7 +404,7 @@ export function checkSillAnchor(d: SillAnchorDesign, p: AnchorPlace, loads: { re
   }
   const whole = washer && { widthIn: washer.widthIn, lengthIn: washer.lengthIn, thicknessIn: washer.thicknessIn ?? 0, holeIn: washer.holeIn, slotIn: washer.slotIn, cutWasher: washer.cutWasher };
   for (const i of plateBearing({ plateWidthIn: p.plateWidthIn, plateEndIn: p.plateEndIn, washer: whole, fcPerpPsi: wood.fcPerpPsi, cm: wood.cmBearing, ct: wood.ct, source: wood.source, upliftLb: ta })) items.push({ ...i, combination: A.combination });
-  const next = Math.min(p.spacingLeftIn, p.spacingRightIn) === Infinity ? Infinity : Math.max(...[p.spacingLeftIn, p.spacingRightIn].filter(Number.isFinite));
+  const next = p.plateNextIn ?? (Math.min(p.spacingLeftIn, p.spacingRightIn) === Infinity ? Infinity : Math.max(...[p.spacingLeftIn, p.spacingRightIn].filter(Number.isFinite)));
   const last = p.plateEndIn < next / 2 || next === Infinity;
   for (const i of solePlateDetailing({ diameterIn: D, washer: whole, toEdgesIn: [p.plateSideIn, p.plateWidthIn - p.plateSideIn], spacingIn: next, plateEndIn: last ? p.plateEndIn : Infinity, upliftLb: ta }, route)) items.push({ ...i, combination: A.combination });
   return items;

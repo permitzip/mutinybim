@@ -175,6 +175,23 @@ describe("a hold-down followed to its footing", () => {
     const bolt = together.bolts.find((b) => inches(b.x) === first)!;
     expect(bolt.checks.find((c) => c.key === "spacing")!.capacity).toBeCloseTo(Math.abs(first - 5), 1);
   });
+  it("shares the concrete with another hold-down, and with a bolt round a corner", async () => {
+    const cap = (h: { checks: readonly { key: string; capacity: number | null }[] }) => h.checks.find((c) => c.key === "tension_breakout")!.capacity!;
+    const two = await look({ offsetIn: 60 }, { holdDowns: [hold({ offsetIn: 60 }), hold({ id: "HD2", offsetIn: 72 })] }), one = await look({ offsetIn: 60 });
+    expect(two.holdDowns.map((h) => h.checks.find((c) => c.key === "spacing")!.capacity)).toEqual([expect.closeTo(12, 6), expect.closeTo(12, 6)]);
+    expect(cap(two.holdDowns[0]!)).toBeLessThan(cap(one.holdDowns[0]!) * 0.9);
+    // A second wall runs off north from the middle of the first, its first bolt 6 to 12 in up its plate.
+    let tee = "";
+    const cross = await run(irc(), (ctx) => {
+      tee = building.wall(ctx, { level, from: { x: ft(5), y: inch(2.75) }, to: { x: ft(5), y: ft(12) }, thickness: inch(5.5), height: ft(9) });
+      structural.frameWall(ctx, { wall: tee, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+    });
+    const info = (await review(cross, () => ({ ...ground, holdDowns: [hold({ offsetIn: 60 })], anchors: anchors({ walls: [tee] }) }))).info, h = info.holdDowns[0]!;
+    const away = Math.min(...info.bolts.map((b) => Math.hypot(inches(b.x)! - inches(h.x)!, inches(b.y)! - inches(h.y)!)));
+    expect(away).toBeLessThan(20);
+    expect(h.checks.find((c) => c.key === "spacing")!.capacity).toBeCloseTo(away, 1);
+    expect(cap(h)).toBeLessThan(cap(one.holdDowns[0]!));
+  });
   it("has nothing under it, or too little", async () => {
     expect((await look({ anchor: { diameterIn: 0.625, embedIn: 40, design: steel } })).holdDowns[0]!.links.find((l) => l.key === "anchor")).toMatchObject({ status: "not_checked" });
     expect((await look({ wall: "nowhere" })).holdDowns[0]!).toMatchObject({ status: "not_checked", x: null });
@@ -385,6 +402,14 @@ describe("slopes at an angle to a footing", () => {
     expect(s.status).toBe("short");
     expect(inches(s.distance)! / 12).toBeCloseTo(2.8, 1);
     expect(inches(s.required)! / 12).toBeCloseTo(6.72, 1);
+  });
+  it("doesn't let a slope it can see whole hide one that runs off the ground", async () => {
+    const pts = (rows: readonly (readonly [number, number])[]): Command => ({ type: "civil.build_grading_surface", id: "g", name: "g", levelId: level, featureLineIds: [], spotPoints: [-400, 400].flatMap((x) => rows.map(([y, z]) => ({ xMm: x * 304.8, yMm: y * 304.8, elevationMm: z * 25.4 }))) } as unknown as Command);
+    // South: 1 in 2 from 7 ft out, 16 ft high, 5.33 ft asked for and 11.3 ft there. North: 1 in 2 from 15 ft out, 4 ft of it before the ground stops.
+    const both = await at(pts([[-120, -74], [-39.67, -74], [-7.67, 118], [15.67, 118], [23.67, 70]]));
+    expect(both.kind).toBe("descending");
+    expect(both.status).toBe("not_checked");
+    expect((await at(pts([[-120, -74], [-39.67, -74], [-7.67, 118], [15.67, 118], [23.67, 70], [120, 70]]))).status).toBe("met");
   });
   it("holds an inside footing back from ground that falls away, and leaves rising ground to the outside ones", async () => {
     expect((await at(slanted("g", 0, 0.5, 40, 17), "interior")).status).toBe("short");
