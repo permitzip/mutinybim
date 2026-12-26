@@ -19,7 +19,7 @@ import { ndsBasisSchema, ndsRuleFor } from "./nds-edition";
  * in plf with where they come from, the five design values and their source,
  * how the compression edge is held, and the deflection limits. Nothing is
  * defaulted from a code table. The run is refused unless the stated NDS
- * edition is one this calc implements (2018).
+ * edition is one this calc implements (2018 or 2024).
  *
  * An engineered joist runs too, from its maker's values as the engineer
  * states them: LVL, PSL, LSL and glulam as rectangular beams (NDS chapters 5
