@@ -16,7 +16,7 @@ export interface StraightMove {
   partId: string; kind: "slide" | "unsupported"; localAxis: Vec3; fromMm: number; toMm: number;
 }
 /** Host-independent order: the basis hash must not depend on the runtime's locale collation. */
-const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+export const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export interface MoveUncertainty {
   readonly obstacleId: string;
   readonly reason: string;
@@ -45,13 +45,13 @@ export interface MoveAnswer {
   coverage: { id: string; grade: "exact" | "outer" | "unknown" | "reference"; reason: string }[];
   basis: { modelId: string; revision: number; moveKey: string; geometryKey: string; contact: "closed"; toleranceMm: 0 };
 }
-export function isMoveAnswerCurrent(a: MoveAnswer, b: MoveAnswer): boolean {
+export function isMoveAnswerCurrent(a: Pick<MoveAnswer, "basis">, b: Pick<MoveAnswer, "basis">): boolean {
   return a.basis.modelId === b.basis.modelId && a.basis.revision === b.basis.revision &&
     a.basis.moveKey === b.basis.moveKey && a.basis.geometryKey === b.basis.geometryKey;
 }
 type Body = { pieces: readonly Convex[]; grade: "exact" | "outer" | "unknown" | "reference"; reason: string; residency?: unknown };
 const unknown = (reason: string, residency?: unknown): Body => ({pieces: [], grade: "unknown", reason, residency});
-const finite = (v: P3) => [v.x,v.y,v.z].every(Number.isFinite);
+export const finite = (v: P3) => [v.x,v.y,v.z].every(Number.isFinite);
 const valid = (c: Convex) => c.points.length >= 4 && c.normals.length >= 3 && c.edges.length >= 3 && [...c.points,...c.normals,...c.edges].every(finite);
 function parts(pieces: readonly Convex[], grade: "exact" | "outer", reason: string): Body {
   return pieces.length && pieces.every(valid) ? {pieces, grade, reason} : unknown("invalid-or-empty-solid");
@@ -59,7 +59,7 @@ function parts(pieces: readonly Convex[], grade: "exact" | "outer", reason: stri
 function translate(c: Convex, direction: P3, s: number): Convex {
   return {...c, points:c.points.map(p => p3(p.x + s*direction.x, p.y + s*direction.y, p.z + s*direction.z))};
 }
-function axisOf(part: PartInstance, local: Vec3): P3 | null {
+export function axisOf(part: PartInstance, local: Vec3): P3 | null {
   const [a,b,c] = mountPoint(part.mount,local), n = Math.hypot(a,b,c);
   if (!Number.isFinite(n) || n === 0) return null;
   const xy = partToWorld({position:{x:0,y:0}, rotationDeg:part.rotationDeg},{x:a/n,y:b/n});
@@ -87,7 +87,7 @@ function outerCylinder(p: Convex): Convex {
   }
   return {...p,points};
 }
-/** A prism with every side's direction kept: two nearly parallel sides of a taper can each be the one that clears. */
+/** A prism with every side's direction kept: two nearly parallel sides of a taper or a slab can each be the one that clears. */
 function everySide(p: Convex): Convex {
   const n = p.points.length/2;
   return loftConvex(p.points.slice(0,n),p.points.slice(n),{preserveDirections:true});
@@ -245,15 +245,16 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
   const s=elementShape(els,e,byName);
   if(!s || s.layer !== undefined) return unknown("world-geometry-not-resolved");
   const cut=hostedIds(els, e.id).length > 0;
+  const pieces=e.kind==="slab" ? s.pieces().map(everySide) : s.pieces();
   // The shared clash shape is the slab's own prism. Its turned-down edges hang below that, so add them here.
   if (e.kind === "slab" && e.edgeThickenings?.length) {
     // An edge the kernel keeps but cannot place is concrete at an unknown spot, never proof of a clear path.
     if (readSlabEdgeThickenings(e).dormant.length) return unknown("slab-edge-not-resolved");
     const edges = slabEdgePieces(e, placedFloor(els, e, byName).floorMm);
-    if (edges.length) return parts([...s.pieces(), ...edges], cut ? "outer" : "exact",
+    if (edges.length) return parts([...pieces, ...edges], cut ? "outer" : "exact",
       cut ? "uncut-host-envelope" : "flat-slab-with-holes-and-turned-down-edges");
   }
-  return parts(s.pieces(),cut?"outer":"exact",cut?"uncut-host-envelope":e.kind==="slab"?"flat-slab-with-authored-holes":"plain-wall");
+  return parts(pieces,cut?"outer":"exact",cut?"uncut-host-envelope":e.kind==="slab"?"flat-slab-with-authored-holes":"plain-wall");
 }
 
 /** Transform the resolved body, including off-centre features and reflected
@@ -278,7 +279,7 @@ export function checkStraightMove(model: ModelState, spec: StraightMove, links: 
 
 /** Only the moving instance is projected. All stationary copies and indexes
  * continue to use the saved model, including when parked at the other end. */
-function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
+export function moveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined) {
   const obstacleBodies: [string, Body][]=[];
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Multiple levels can share a display name. Never choose one by insertion order.
@@ -318,6 +319,11 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const massing=native.filter(e=>e.kind==="site" && e.visualContext?.surroundingMassing?.length)
     .map(e=>({id:e.id+"/context-massing",grade:"reference" as const,reason:"site-context-massing-not-swept"}));
   const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)}];
+  return { moving, obstacleBodies, basis, note, massing, coverage };
+}
+
+function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
+  const { moving, obstacleBodies, basis, note, massing, coverage } = moveScene(model, spec, links, movers);
   const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
     unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
     prefix:{distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:spec.partId}]},firstContactMm:null,clearBeforeMm:0,
