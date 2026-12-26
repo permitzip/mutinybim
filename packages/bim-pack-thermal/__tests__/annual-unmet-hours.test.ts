@@ -41,6 +41,18 @@ describe("annual unmet setpoint hours", () => {
     }
   });
 
+  it("uses only occupied hours regardless of the order of the comfort rows", () => {
+    const allHours = [",Time Setpoint Not Met During Heating,71", ",Time Setpoint Not Met During Cooling,60"];
+    const occupied = [",Time Setpoint Not Met During Occupied Heating,12.5", ",Time Setpoint Not Met During Occupied Cooling,0"];
+    const read = (rows: string[]) => parseAnnualEnergyResults({
+      tabularCsv: ["Comfort and Setpoint Not Met Summary", ",Metric,Facility [Hours]", ...rows].join("\n"),
+    }, 100);
+    for (const rows of [[...allHours, ...occupied], [...occupied, ...allHours]]) {
+      expect(read(rows)).toMatchObject({ unmetHeatingHours: 12.5, unmetCoolingHours: 0 });
+    }
+    expect(read(allHours)).toMatchObject({ unmetHeatingHours: null, unmetCoolingHours: null });
+  });
+
   it("reads occupied facility hours from the System Summary by column name", () => {
     const tabularCsv = [
       "REPORT:,System Summary",

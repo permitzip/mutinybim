@@ -441,8 +441,8 @@ export function parseAnnualEnergyResults(
           continue;
         }
         const hours = reportedHours(cells[labelIndex + 1]);
-        if (/time setpoint not met during (?:occupied )?heating/i.test(label)) unmetHeatingHours ??= hours;
-        if (/time setpoint not met during (?:occupied )?cooling/i.test(label)) unmetCoolingHours ??= hours;
+        if (/time setpoint not met during occupied heating/i.test(label)) unmetHeatingHours ??= hours;
+        if (/time setpoint not met during occupied cooling/i.test(label)) unmetCoolingHours ??= hours;
       } else if (section === "monthly") {
         if (
           headers.length === 0 &&
