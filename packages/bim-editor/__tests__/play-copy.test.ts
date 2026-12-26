@@ -33,7 +33,7 @@ function withMore(from: ModelState): ModelState {
   if (!wall || !group || !site || !material || type?.kind !== "part_type") throw new Error("the Showcase lost a wall, a group, its site, its materials or its parts");
   const animal = elementsOfKind(from.elements, "part_type").find((el) => hasSkin(el.definition) && avatarOf(el.definition));
   const worn = animal && avatarOf(animal.definition);
-  if (!worn?.motions || !worn.look) throw new Error("the Showcase lost the avatar whose skin bends");
+  if (!animal || !worn?.motions || !worn.look) throw new Error("the Showcase lost the avatar whose skin bends");
   const square = [{ x: 0, y: 0 }, { x: 9000, y: 0 }, { x: 9000, y: 9000 }];
   const more = [
     // It says which level it is on by a name no level has.

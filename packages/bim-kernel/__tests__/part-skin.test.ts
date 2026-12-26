@@ -258,7 +258,7 @@ describe("readers that keep still", () => {
     // A skin whose own finish no surface shows doesn't offer it, and one with none can be drawn on too.
     expect(partFinishes(bars(skinOf([tube({ material: "#00ff00" })], { material: "#101010" })))).not.toContain("#101010");
     expect(partFinishes(bars(skinOf([tube({})])))).toContain(null);
-    const line = { kind: "path", points: [10, 10, 90, 10], stroke: "#0000ff", strokeWidth: 4 } as const;
+    const line = { kind: "path" as const, points: [10, 10, 90, 10], stroke: "#0000ff", strokeWidth: 4 };
     const drawn = drawOnPart({}, def, { finish: "#ff0000", sheet: { width: 100, height: 100 }, marks: [line], faces: ["top"] });
     if ("problem" in drawn) throw new Error(drawn.problem);
     expect(partTypeIssues(drawn.definition)).toEqual([]);
