@@ -106,14 +106,28 @@ function standIn(source: THREE.Mesh, geometry: THREE.BufferGeometry, material: T
   return mesh;
 }
 
+/** Ranges a mesh raycast checks. A single material covers the draw range.
+ * With an array, only the assigned groups inside that range contribute. */
+export function forEachColliderRange(mesh: THREE.Mesh, count: number, visit: (first: number, last: number, material: THREE.Material) => void): void {
+  const { geometry, material } = mesh;
+  const first = Math.max(0, geometry.drawRange.start);
+  const last = Math.min(count, first + geometry.drawRange.count);
+  if (!Array.isArray(material)) {
+    if (material) visit(first, last, material);
+    return;
+  }
+  for (const group of geometry.groups) {
+    const assigned = material[group.materialIndex ?? 0];
+    const from = Math.max(first, group.start), to = Math.min(last, group.start + group.count);
+    if (assigned && from < to) visit(from, to, assigned);
+  }
+}
+
 /** Triangles of one mesh grouped by plan cell. A bigger triangle goes in a bigger cell, so every chunk stays near its triangles. */
 function split(mesh: THREE.Mesh): Entry[] {
   const { geometry, matrixWorld } = mesh;
   const position = geometry.getAttribute("position");
   const index = geometry.getIndex();
-  const count = index?.count ?? position.count;
-  const first = Math.max(0, geometry.drawRange.start);
-  const last = Math.min(count, first + geometry.drawRange.count);
   const x = new Float64Array(position.count);
   const z = new Float64Array(position.count);
   // Plan coordinates only: a storey can hold a million vertices, and this runs again after each edit.
@@ -126,13 +140,7 @@ function split(mesh: THREE.Mesh): Entry[] {
     z[i] = m2 * px + m6 * py + m10 * pz + m14;
   }
   const out: Entry[] = [];
-  const materials = mesh.material;
-  // As three draws it: with several materials, only the triangles in a group exist.
-  const groups = Array.isArray(materials)
-    ? geometry.groups.map((g) => ({ from: Math.max(first, g.start), to: Math.min(last, g.start + g.count), material: materials[g.materialIndex ?? 0] }))
-    : [{ from: first, to: last, material: materials }];
-  for (const { from, to, material } of groups) {
-    if (!material) continue;
+  forEachColliderRange(mesh, index?.count ?? position.count, (from, to, material) => {
     const chunks = new Map<number, Entry>();
     for (let i = from; i + 2 < to; i += 3) {
       const a = index ? index.getX(i) : i;
@@ -157,7 +165,7 @@ function split(mesh: THREE.Mesh): Entry[] {
       chunk.include(minX, minZ);
       chunk.include(maxX, maxZ);
     }
-  }
+  });
   return out;
 }
 
