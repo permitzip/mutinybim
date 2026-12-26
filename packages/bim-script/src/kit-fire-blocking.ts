@@ -19,6 +19,7 @@ type Stated<K extends ConcealedSpace["kind"], Mm extends string> = Omit<Extract<
 export type FireBlockingSpace =
   | (Stated<"soffit", "outline" | "underMm" | "topMm"> & { readonly outline: readonly SpacePoint[]; readonly underside: Measure; readonly top?: Measure })
   | Stated<"stringers", never>
+  | Stated<"under_stair", never>
   | (Stated<"chimney", "outline" | "topMm"> & { readonly outline: readonly SpacePoint[]; readonly top?: Measure })
   | (Stated<"chase", "outline" | "topMm"> & { readonly outline: readonly SpacePoint[]; readonly top?: Measure })
   | (Stated<"unit_separation", "from" | "to"> & { readonly from: SpacePoint; readonly to: SpacePoint });
@@ -36,7 +37,7 @@ export interface FireBlockingInfo {
   readonly id: string;
   readonly codeOfRecord: { readonly ok: boolean; readonly text: string };
   readonly complete: boolean;
-  readonly places: readonly { readonly at: string; readonly kind: string; readonly closure: "fireblocking" | "draftstopping" | "noncombustible" | "rated"; readonly section: string; readonly status: "met" | "blocked" | "input" | "noted"; readonly text: string; readonly spaces: number }[];
+  readonly places: readonly { readonly at: string; readonly kind: string; readonly closure: "fireblocking" | "draftstopping" | "noncombustible" | "gypsum_board" | "rated"; readonly section: string; readonly status: "met" | "blocked" | "input" | "noted"; readonly text: string; readonly spaces: number }[];
   readonly blocks: readonly { readonly id: string; readonly key: string; readonly place: string; readonly wall: string; readonly size: string; readonly length: Measure }[];
   readonly cutList: readonly { readonly size: string; readonly length: Measure; readonly count: number }[];
   /** Blocks between stated stringers: counted and in the cut list, not placed or saved. */
@@ -60,7 +61,7 @@ const toMm = (v: Measure, what: string): number => { try { return Math.round(mea
 const pair = (p: SpacePoint, what: string): [number, number] => [toMm(p.x, `${what} x`), toMm(p.y, `${what} y`)];
 function storedSpace(s: FireBlockingSpace, i: number): ConcealedSpace {
   const what = `spaces[${i}]`;
-  if (s.kind === "stringers") return s;
+  if (s.kind === "stringers" || s.kind === "under_stair") return s;
   if (s.kind === "unit_separation") return { ...s, from: pair(s.from, `${what}.from`), to: pair(s.to, `${what}.to`) };
   const { outline, top, ...rest } = s;
   const shared = { outline: outline.map((p, k) => pair(p, `${what}.outline[${k}]`)), ...(top ? { topMm: toMm(top, `${what}.top`) } : {}) };

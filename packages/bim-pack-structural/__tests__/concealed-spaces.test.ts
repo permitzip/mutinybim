@@ -134,6 +134,25 @@ describe("stated stringers", () => {
   });
 });
 
+describe("the space under a stair (R302.7)", () => {
+  const under = (over: object): Space[] => [{ kind: "under_stair", stair: ids.stair!, source, ...over } as Space];
+  const all = ["walls", "underside", "soffits"];
+  it("is asked about, and needs no board where it is open or sealed", async () => {
+    expect(place(await restate({ spaces: [] }), "under_stair")).toMatchObject([{ status: "input", section: "R302.7", closure: "gypsum_board" }]);
+    for (const space of ["open", "sealed"]) expect(place(await restate({ spaces: under({ space }) }), "under_stair")).toMatchObject([{ status: "met" }]);
+  });
+  it("with a door, takes 1/2 in. gypsum board on every surface: thinner, or one left bare, is open", async () => {
+    const says = async (over: object) => { const m = await restate({ spaces: under({ space: "accessed", ...over }) }); return [place(m, "under_stair")[0]?.status, read(m).findings.find((f) => f.code === "under-stair-board")?.message ?? null] as const; };
+    expect(await says({ board: { gypsumIn: 0.5, covers: all } })).toEqual(["noted", null]);
+    expect((await says({ board: { gypsumIn: 0.375, covers: all } }))[1]).toMatch(/0\.375 in\. gypsum board is thinner/);
+    expect((await says({ board: { gypsumIn: 0.625, covers: ["walls", "soffits"] } }))[1]).toMatch(/the underside is not stated/);
+    expect((await says({}))[1]).toMatch(/no board is stated/);
+  });
+  it("on a stair that isn't there is reported", async () => {
+    expect(codes(await restate({ spaces: [{ kind: "under_stair", stair: "gone", space: "open", source } as Space] }))).toContain("space-lost");
+  });
+});
+
 describe("a stated chimney", () => {
   const chimney = (sideIn: number, over: object = {}): Space => ({ kind: "chimney", id: "CH1", level: ids.l1!, build: "masonry", stands: "interior", outline: square(sideIn), top: ft(17), source, ...over } as Space);
   const closure = { material: "26 gauge sheet steel", noncombustible: true, fastened: true, support: "metal_strips", source } as const;

@@ -73,7 +73,7 @@ const FLOORS: JsonField<FireBlockingFloor[]> = {
 };
 const SPACES: JsonField<ConcealedSpace[]> = {
   key: "struct.fire_blocking_spaces", max: 8000, label: "Concealed spaces the model doesn't draw", property: "Spaces", schema: z.array(concealedSpace).max(30),
-  description: "JSON list, mm: { kind: soffit | stringers | chimney | chase | unit_separation, ..., source }. What the engineer states of a soffit, a stair's stringers, a chimney, a chase or the line between two dwelling units.",
+  description: "JSON list, mm: { kind: soffit | stringers | under_stair | chimney | chase | unit_separation, ..., source }. What the engineer states of a soffit, a stair's stringers, the space under it, a chimney, a chase or the line between two dwelling units.",
 };
 const SAVED: JsonField<z.infer<typeof saved>> = { key: "struct.fire_blocking_saved", max: 200, label: "Saved as parts", property: "Saved", schema: saved, description: "Written when the blocks are saved as parts: what they were worked out from, and how many." };
 

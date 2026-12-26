@@ -10,7 +10,7 @@ import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { dressedLumber } from "../wood-truss";
-import { chimneyClearance, corniceCrossings, holeRound, outlineGap, overlaps, ringArea, ringOf, stringerBlocks } from "./concealed-spaces";
+import { chimneyClearance, corniceCrossings, holeRound, outlineGap, overlaps, ringArea, ringOf, stringerBlocks, underStairShort } from "./concealed-spaces";
 import { FIRE_BLOCK_PART_KEYS, FIREBLOCK_MATERIALS, isFireBlocking, readFireBlockingSettings, savedValues, type FireBlockingDecision, type FireBlockingSettings } from "./fire-blocking-settings";
 import { draftstopLayout, type Draftstop } from "./draftstops";
 import { openPlateLengths, studBays, type StudBay } from "./stud-bays";
@@ -51,9 +51,9 @@ const DRAFTSTOP_FT2 = 1000;
 const FT2 = 304.8 * 304.8;
 const LUMBER_MM = 38.1;
 
-export type FirePlaceKind = "plates" | "wall_at_floor" | "wall_at_ceiling" | "dropped_ceiling" | "parallel_studs" | "stairs" | "cornice" | "draftstop" | "soffit" | "chimney" | "chase";
-/** What closes a place. They are not interchangeable: fireblocking and draftstopping are the IRC's own, a chimney's takes noncombustible material, and a rated shaft is a tested assembly nobody works out here. */
-export type FireClosure = "fireblocking" | "draftstopping" | "noncombustible" | "rated";
+export type FirePlaceKind = "plates" | "wall_at_floor" | "wall_at_ceiling" | "dropped_ceiling" | "parallel_studs" | "stairs" | "under_stair" | "cornice" | "draftstop" | "soffit" | "chimney" | "chase";
+/** What closes a place. gypsum_board is the protection under a stair (R302.7). They are not interchangeable: fireblocking and draftstopping are the IRC's own, a chimney's takes noncombustible material, and a rated shaft is a tested assembly nobody works out here. */
+export type FireClosure = "fireblocking" | "draftstopping" | "noncombustible" | "gypsum_board" | "rated";
 export interface FirePlace {
   readonly key: string;
   readonly kind: FirePlaceKind;
@@ -305,7 +305,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
     /** Soffits, chimneys and chases: what is stated, against the framing it meets. */
     const readStated = (): void => {
       for (const s of settings.spaces) {
-        if (s.kind === "stringers" || s.kind === "unit_separation") continue;
+        if (s.kind === "stringers" || s.kind === "under_stair" || s.kind === "unit_separation") continue;
         const level = elements[s.level];
         if (level?.kind !== "level") continue;
         stated.add(s);
@@ -394,6 +394,15 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
       if (!levelsOfWalls.has(levelOf(elements, s)?.id ?? "") || (from && !inside(from))) continue;
       deps.add(s.id);
       const p = { key: `${s.id}/stairs`, kind: "stairs" as const, section: "R302.11(3)", ids: [s.id], at: from ?? { x: 0, y: 0 }, z: levelOf(elements, s)?.elevationMm ?? 0 };
+      const under = settings.spaces.find((x) => x.kind === "under_stair" && x.stair === s.id);
+      const u = { ...p, key: `${s.id}/under`, kind: "under_stair" as const, closure: "gypsum_board" as const, section: "R302.7" };
+      if (under?.kind !== "under_stair") ask({ ...u, text: `Stair ${s.id}: the model doesn't say whether the space under it is enclosed` }, "State it in spaces: open, sealed, or accessed by a door or panel, with its board.");
+      else {
+        stated.add(under);
+        const short = under.space === "accessed" ? underStairShort(under.board) : null;
+        if (short) { put({ ...u, text: `Under stair ${s.id}: enclosed with a door or access panel, and ${short} (${under.source})` }, "input"); find({ code: "under-stair-board", severity: "warning", ids: [el.id, s.id], at: u.at, z: u.z, message: `Under stair ${s.id}: ${short}. An enclosed space with a door or access panel takes 1/2 in. gypsum board on its walls, the stair's underside and any soffits (IRC R302.7).` }); }
+        else put({ ...u, text: `Under stair ${s.id}: ${under.space === "open" ? "open, so R302.7 doesn't apply" : under.space === "sealed" ? "enclosed with no door or access panel, so R302.7 doesn't apply" : `${under.board?.gypsumIn} in. gypsum board on its walls, underside and soffits`} (${under.source})` }, under.space === "accessed" ? "noted" : "met");
+      }
       const said = settings.spaces.find((x) => x.kind === "stringers" && x.stair === s.id);
       if (said?.kind !== "stringers") { ask({ ...p, text: `Stair ${s.id}: the spaces between its stringers are not modeled` }, "State its stringers in spaces, or say how they are blocked at the top and bottom of the run."); continue; }
       stated.add(said);
@@ -443,7 +452,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
       else ask({ ...p, text: `Floor framing ${fl.set.id} is ${Math.round(area)} sq ft` }, "Over 1,000 sq ft, draftstopping turns on its members and its ceiling: state both in floors.");
     }
 
-    for (const s of settings.spaces) if (!stated.has(s)) find({ code: "space-lost", severity: "warning", ids: [el.id], message: s.kind === "stringers" ? `Stringers are stated for stair ${s.stair}, which is not in this house.` : s.kind === "unit_separation" ? "A dwelling units' separation is stated, and the dwelling is not two-family: R302.11 item 6 doesn't apply." : `The ${s.kind === "soffit" ? s.what.replace("_", " ") : s.kind} ${s.id} is stated on ${s.level}, which is not a level in the model.` });
+    for (const s of settings.spaces) if (!stated.has(s)) find({ code: "space-lost", severity: "warning", ids: [el.id], message: s.kind === "stringers" || s.kind === "under_stair" ? `${s.kind === "stringers" ? "Stringers are" : "The space under it is"} stated for stair ${s.stair}, which is not in this house.` : s.kind === "unit_separation" ? "A dwelling units' separation is stated, and the dwelling is not two-family: R302.11 item 6 doesn't apply." : `The ${s.kind === "soffit" ? s.what.replace("_", " ") : s.kind} ${s.id} is stated on ${s.level}, which is not a level in the model.` });
     for (const d of settings.decisions) if (!used.has(d.at) && !d.at.startsWith("service:")) find({ code: "decision-lost", severity: "warning", ids: [el.id], message: `The decision at ${d.at} is about a place the model no longer has. Take it out, or restate it.` });
     if (!scope.amendments) find({ code: "amendments-unstated", severity: "info", ids: [el.id], message: "Local amendments to IRC R302.11 and R302.12 are not stated: only the model code's text is applied." });
     if (!walls.length) find({ code: "no-walls", severity: "warning", ids: [el.id], message: "No wall framing is listed: stud spaces are not checked." });

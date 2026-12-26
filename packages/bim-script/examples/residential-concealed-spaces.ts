@@ -60,6 +60,7 @@ export default defineScript({
     const spaces = (chimneyIn: number): NonNullable<FireBlockingSpec["spaces"]> => [
       { kind: "soffit", id: "K1", level: l1, what: "soffit", outline: box(2, 0.23, 10, 2.23), underside: ft(7), source: SAMPLE },
       { kind: "stringers", stair, count: 3, size: "2x12", underside: "closed", source: SAMPLE },
+      { kind: "under_stair", stair, space: "accessed", board: { gypsumIn: 0.5, covers: ["walls", "underside", "soffits"] }, source: SAMPLE },
       {
         kind: "chimney", id: "CH1", level: l1, build: "masonry", stands: "interior", outline: square(16, 8, chimneyIn), top: ft(9.1), source: SAMPLE,
         closure: { material: "26 gauge sheet steel", noncombustible: true, fastened: true, support: "metal_strips", source: SAMPLE },

@@ -39,9 +39,10 @@ recorded.
 | --- | --- | --- | --- | --- |
 | Connectors | `connectors/`; `connectors` | Partial | The wood member at the connector isn't checked | |
 | Anchors in concrete | None for wood framing | Not started | | |
-| Fire blocking | `fire-blocking/`; `fire-blocking`, `concealed-spaces` | Partial | Under-stair protection; no rating is ever stated | |
+| Fire blocking | `fire-blocking/`; `fire-blocking`, `concealed-spaces` | Partial | The under-stair rule was read in the wording of the 2015 IRC; compare it with the 2021 text. A knee wall is checked as any framed wall. No rating is ever stated | Spaces with no element are stated by the engineer, never guessed |
 | Services through framing | `framing-cuts/`; `framing-cuts` | Partial | Engineered wood, trusses, flexible runs, boxes | |
 | Route suggestions round framing | None | Not started | | |
+| Lumber to buy | `lumber-order/`, `wood-order/`; `stock-plan`, `lumber-order-model`, `wood-framing-cuts` | Partial | No prices, sheathing or fasteners. Not in the procurement ledger, which refuses lines tied to model elements | One cutting planner. The quick list and the order can't disagree; the order keeps species, grade and treatment apart |
 
 ## Trusses
 

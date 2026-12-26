@@ -229,6 +229,7 @@ import { showcaseGravityTransfer, showcaseGravityTransferSheet } from "./showcas
 import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
 import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
+import { showcaseLumberOrder } from "./showcase-lumber-order";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
 import { showcasePortalFrames } from "./showcase-portal-frames";
@@ -8604,6 +8605,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHouseConnectors(m));
   m = runCmds(m, showcaseHouseChoices(m));
   m = runCmds(m, showcaseHouseSheets(m));
+  // S-621: the lumber to buy for S-613's house, and how to cut it.
+  m = runCmds(m, showcaseLumberOrder());
   // S-622: a garage braced by portal frames and alternate panels (IRC 2021 R602.10.6).
   m = runCmds(m, showcasePortalFrames());
   // S-623: a soffit, a chimney and a chase the model doesn't draw (IRC 2021 R302.11).

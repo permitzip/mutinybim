@@ -1,4 +1,7 @@
 {
+  "packages/bim-first-party/__tests__/lumber-order-model.test.ts": [
+    "struct.lumber_order_open"
+  ],
   "packages/bim-first-party/__tests__/fire-blocking-services.test.ts": [
     "struct.fire_blocking_inputs",
     "struct.fire_blocking_review",

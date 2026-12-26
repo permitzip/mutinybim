@@ -61,7 +61,7 @@ npm run example -- residential-wood-load-path
 | Prescriptive bracing | R602.10.1 to R602.10.5: lines, spacing, panels, partial credit, adjustments, ends. R602.10.6: portal frames and alternate panels, on stated hold-down and strap forces | How a portal frame's figure is built, veneer above the first story, cripple walls, angled walls |
 | Connections | Nails, screws, lag screws and bolts by NDS Chapters 11 and 12; bearing by 3.10; stated product capacities against the reaction at the real end | Any manufacturer's catalog; anchors in concrete; the wood member at a connector |
 | Services | Each straight run against the member it cuts, by R602.6, R502.8, R802.7 and P2603.2.1 | Flexible runs, device boxes, truss members, engineered wood |
-| Fire blocking | R302.11 places and blocks, R302.12 draftstops on request, services through a block. Stated by the engineer and measured against the framing: soffits, stair stringers, chimneys (R1003.18, R1003.19), chases, two-family cornices | Finding a chimney, chase or soffit nobody stated; any fire rating; under-stair protection (R302.7) |
+| Fire blocking | R302.11 places and blocks, R302.12 draftstops on request, services through a block. Stated by the engineer and measured against the framing: soffits, stair stringers, 1/2 in. gypsum board under an enclosed stair (R302.7), chimneys (R1003.18, R1003.19), chases, two-family cornices | Finding a chimney, chase or soffit nobody stated; any fire rating |
 | Lumber | Cuts by size, stock to buy, pieces too long for stock | Waste, sheathing, fasteners, trusses |
 
 ## Meant to touch, or a clash

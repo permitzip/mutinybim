@@ -158,6 +158,7 @@ export * from "./fire-blocking";
 export * from "./wall-bracing";
 export * from "./framing-cuts";
 export * from "./wood-order";
+export * from "./lumber-order";
 export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";
 
 export * from "./plan-symbols";

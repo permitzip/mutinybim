@@ -359,8 +359,29 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("wood-header-stud-design"),
   },
   {
+    name: "structural.lumberOrder",
+    summary: "State a lumber order for wood wall, floor and roof framing and fire blocking sets: the species, grade, treatment and lengths sold for each size, with a source, any spare percent, and the saw cut. A later material goes over an earlier one, by size, role or set. Members longer than any length are left out unless joined names their role. It assumes no wood or length, and never changes framing. Read the cutting plan with structural.lumberOrderOf.",
+    topics: ["structural", "wood", "lumber", "lumber order", "cut list", "cutting plan", "stock length", "purchasing", "offcut", "waste", "kerf", "board feet", "takeoff", "residential"],
+    signature: "lumberOrder(ctx: ScriptContext, spec: LumberOrderSpec): string",
+    example: kitExampleSource("lumber-order"),
+  },
+  {
+    name: "structural.lumberOrderOf",
+    summary: "Read a lumber order: the lengths to buy of each size and wood, how each stick is cut and which members come from it, net against bought with saw cuts and offcuts, board feet, the least any plan could buy and whether this plan reaches it, the members left out and why, and findings. Inches.",
+    topics: ["structural", "wood", "lumber", "lumber order", "cut list", "cutting plan", "stock length", "purchasing", "offcut", "waste", "kerf", "board feet", "takeoff", "residential"],
+    signature: "lumberOrderOf(ctx: ScriptContext, id: string): LumberOrderInfo",
+    example: kitExampleSource("lumber-order"),
+  },
+  {
+    name: "structural.lumberOrders",
+    summary: "Every lumber order in the model, read as structural.lumberOrderOf reads one.",
+    topics: ["structural", "wood", "lumber", "lumber order", "cut list", "cutting plan", "stock length", "purchasing", "offcut", "waste", "kerf", "board feet", "takeoff", "residential"],
+    signature: "lumberOrders(ctx: ScriptContext): LumberOrderInfo[]",
+    example: kitExampleSource("lumber-order"),
+  },
+  {
     name: "structural.woodCutList",
-    summary: "One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker. Give wall, floor and roof framing sets and fire blocking sets; a fire blocking set stands for the whole house it lists. No waste allowance is added, and sheathing, connectors and fasteners aren't in it. Read only. The sheet block struct.wood_cut_list prints the same list.",
+    summary: "One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker. Give wall, floor and roof framing sets and fire blocking sets; a fire blocking set stands for the whole house it lists. No waste allowance is added, and sheathing, connectors and fasteners aren't in it. The boards come from the same planner as structural.lumberOrder, which is the one to buy from: it keeps species, grade and treatment apart. Read only. The sheet block struct.wood_cut_list prints the same list.",
     topics: ["structural", "wood", "lumber", "cut list", "takeoff", "quantities", "board feet", "stock length", "stud", "plate", "joist", "rafter", "fire block", "schedule", "residential"],
     signature: "woodCutList(ctx: ScriptContext, options: WoodCutListOptions): WoodCutListInfo",
     example: kitExampleSource("residential-wood-house"),
@@ -2576,6 +2597,33 @@ export type PathMemberDesignSpec = {
   readonly transfer: string; readonly member: string;
   readonly side_pressure?: readonly { readonly case: WoodLoadCase; readonly psf: number }[]; readonly bearing_length_in?: number | readonly number[];
 } & Readonly<Record<string, unknown>>;
+export interface LumberOrderSpec {
+  /** Wall, floor and roof framing sets and fire blocking sets. */
+  readonly sets: readonly string[];
+  /** One saw cut, inches. */
+  readonly kerfIn: number;
+  /** By size as the framing lists it (2x6). roles (bottom_plate) and sets narrow one; a later entry goes over an earlier one. stockIn: lengths sold, inches. */
+  readonly materials: readonly { readonly id: string; readonly sizes: readonly string[]; readonly roles?: readonly string[]; readonly sets?: readonly string[]; readonly species: string; readonly grade: string; readonly treatment?: string; readonly stockIn: readonly number[]; readonly source: string; readonly spare?: { readonly percent: number; readonly source: string } }[];
+  /** Members that may be made of shorter pieces end to end when no length reaches. */
+  readonly joined?: { readonly roles: readonly string[]; readonly minPieceIn: number; readonly source: string };
+  readonly level?: string;
+  readonly id?: string;
+}
+export interface LumberOrderInfo {
+  readonly id: string; readonly complete: boolean; readonly groups: readonly LumberGroupInfo[];
+  readonly leftOut: readonly { readonly why: "no_material" | "too_long" | "not_sawn"; readonly set: string; readonly member: string; readonly role: string; readonly size: string; readonly lengthIn: number }[];
+  readonly count: { readonly framing: number; readonly whole: number; readonly joined: number; readonly leftOut: number };
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
+}
+export interface LumberGroupInfo {
+  readonly material: string; readonly size: string; readonly species: string; readonly grade: string; readonly treatment: string | null; readonly source: string; readonly pieces: number;
+  /** spare: sticks over the plan's count, from the stated percent of each length, rounded up. Only orderedBoardFeet counts them. */
+  readonly buy: readonly { readonly lengthIn: number; readonly count: number; readonly spare: number }[];
+  readonly netIn: number; readonly sawCutsIn: number; readonly offcutsIn: number; readonly boughtIn: number; readonly boardFeet: number; readonly orderedBoardFeet: number;
+  /** No plan from these lengths buys less than leastIn. */
+  readonly leastIn: number; readonly least: boolean;
+  readonly cuts: readonly { readonly sticks: number; readonly lengthIn: number; readonly each: readonly { readonly lengthIn: number; readonly count: number }[]; readonly offcutIn: number; readonly pieces: readonly string[] }[];
+}
 export type RafterTieDesignSpec = { readonly framing: string; readonly tie?: string } & Readonly<Record<string, unknown>>;
 export interface RafterTieDesignInfo {
   readonly status: "passes" | "fails" | "incomplete"; readonly tieForceLb: number | null; readonly ridgePullLb: number | null; readonly rafterMomentLbFt: number | null;
@@ -2798,6 +2846,8 @@ export interface WoodCutListInfo {
   readonly boardFeet: number;
   /** Share of the stock's length left over, 0 to 1. No waste allowance is added. */
   readonly leftOver: number;
+  /** Sizes whose boards are a good plan, not proved the least that could be bought. */
+  readonly notLeast: readonly string[];
   /** Sawn pieces longer than any stock, and engineered wood, which its maker cuts. */
   readonly tooLong: readonly WoodCutInfo[];
   readonly engineered: readonly WoodCutInfo[];
@@ -2894,6 +2944,8 @@ export type FireBlockingSpace =
   | { readonly kind: "soffit"; readonly id: string; readonly level: string; readonly what: "soffit" | "dropped_ceiling" | "cove"; readonly outline: readonly SpacePoint[]; readonly underside: Measure; readonly top?: Measure; readonly source: string }
   /** underside: closed when board is fixed under the stringers, open when nothing is. */
   | { readonly kind: "stringers"; readonly stair: string; readonly count: number; readonly size: "2x8" | "2x10" | "2x12"; readonly underside: "closed" | "open"; readonly source: string }
+  /** The space under a stair (R302.7). accessed: enclosed, with a door or access panel; it takes 1/2 in. gypsum board on the walls, the underside and any soffits. */
+  | { readonly kind: "under_stair"; readonly stair: string; readonly space: "open" | "sealed" | "accessed"; readonly board?: { readonly gypsumIn: number; readonly covers: readonly ("walls" | "underside" | "soffits")[] }; readonly source: string }
   /** listing: a factory-built chimney's, or a masonry one's listed lining: its clearance is then used. closure: what fills the space round it at floors and ceilings (R1003.19); listed_part is a factory-built chimney's own. */
   | { readonly kind: "chimney"; readonly id: string; readonly level: string; readonly build: "masonry" | "factory_built"; readonly stands: "interior" | "outside"; readonly outline: readonly SpacePoint[]; readonly top?: Measure;
       readonly listing?: { readonly text: string; readonly clearanceIn: number; readonly source: string }; readonly closure?: { readonly material: string; readonly noncombustible: true; readonly fastened: true; readonly support: "self_supporting" | "metal_strips" | "listed_part"; readonly source: string }; readonly source: string }
@@ -2902,7 +2954,7 @@ export type FireBlockingSpace =
   | { readonly kind: "unit_separation"; readonly from: SpacePoint; readonly to: SpacePoint; readonly source: string };
 export interface FireBlockingInfo {
   readonly id: string; readonly codeOfRecord: { readonly ok: boolean; readonly text: string }; readonly complete: boolean;
-  readonly places: readonly { readonly at: string; readonly kind: string; readonly closure: "fireblocking" | "draftstopping" | "noncombustible" | "rated"; readonly section: string; readonly status: "met" | "blocked" | "input" | "noted"; readonly text: string; readonly spaces: number }[];
+  readonly places: readonly { readonly at: string; readonly kind: string; readonly closure: "fireblocking" | "draftstopping" | "noncombustible" | "gypsum_board" | "rated"; readonly section: string; readonly status: "met" | "blocked" | "input" | "noted"; readonly text: string; readonly spaces: number }[];
   readonly blocks: readonly { readonly id: string; readonly key: string; readonly place: string; readonly wall: string; readonly size: string; readonly length: Measure }[];
   readonly cutList: readonly { readonly size: string; readonly length: Measure; readonly count: number }[];
   /** Blocks between stated stringers: in the cut list, not placed or saved. */

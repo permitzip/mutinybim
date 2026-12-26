@@ -4,7 +4,7 @@ import { z } from "zod";
 
 /**
  * Concealed spaces the model doesn't draw, as the engineer states them: a
- * soffit, a stair's stringers, a chimney, a chase, and the line two dwelling
+ * soffit, a stair's stringers and the space under it, a chimney, a chase, and the line two dwelling
  * units are separated at. Each belongs to one item of IRC 2021 R302.11, and
  * what is stated is measured against the framing that is in the model.
  *
@@ -32,6 +32,15 @@ const stringers = z.strictObject({
   /** open: nothing is fixed under the stringers, so the spaces between them are not concealed. */
   underside: z.enum(["closed", "open"]), source,
 });
+/** Under a stair (R302.7): protection of the enclosed side, not a fire-resistance rating. */
+const underStair = z.strictObject({
+  kind: z.literal("under_stair"), stair: ident,
+  /** open: nothing encloses it. sealed: enclosed, with no door or access panel. accessed: enclosed, with one. */
+  space: z.enum(["open", "sealed", "accessed"]),
+  /** What is fixed on the enclosed side, and where. */
+  board: z.strictObject({ gypsumIn: z.number().positive().max(2), covers: z.array(z.enum(["walls", "underside", "soffits"])).min(1).max(3) }).optional(),
+  source,
+});
 const chimney = z.strictObject({
   kind: z.literal("chimney"), id: name, level: ident, build: z.enum(["masonry", "factory_built"]), outline, topMm: above.optional(),
   /** Masonry (R1003.18): in the building or in its outside wall, or wholly outside it. */
@@ -52,7 +61,7 @@ const chase = z.strictObject({
 });
 const separation = z.strictObject({ kind: z.literal("unit_separation"), from: point, to: point, source });
 
-export const concealedSpace = z.discriminatedUnion("kind", [soffit, stringers, chimney, chase, separation]);
+export const concealedSpace = z.discriminatedUnion("kind", [soffit, stringers, underStair, chimney, chase, separation]);
 export type ConcealedSpace = z.infer<typeof concealedSpace>;
 export type StatedSoffit = z.infer<typeof soffit>;
 export type StatedStringers = z.infer<typeof stringers>;
@@ -63,11 +72,20 @@ export type StatedChase = z.infer<typeof chase>;
 export function repeatedSpace(spaces: readonly ConcealedSpace[]): string | null {
   const seen = new Set<string>();
   for (const s of spaces) {
-    const k = s.kind === "stringers" ? `stair ${s.stair}` : s.kind === "unit_separation" ? "unit_separation" : `${s.kind} ${s.id}`;
+    const k = s.kind === "stringers" ? `stair ${s.stair}` : s.kind === "under_stair" ? `the space under stair ${s.stair}` : s.kind === "unit_separation" ? "unit_separation" : `${s.kind} ${s.id}`;
     if (seen.has(k)) return k;
     seen.add(k);
   }
   return null;
+}
+
+/** R302.7: 1/2 in. gypsum board on every surface of the enclosed side. What is short, or null when it is all there. */
+export const UNDER_STAIR_GYPSUM_IN = 0.5;
+export function underStairShort(board: z.infer<typeof underStair>["board"]): string | null {
+  if (!board) return "no board is stated";
+  const bare = (["walls", "underside", "soffits"] as const).filter((c) => !board.covers.includes(c));
+  const said = [...(board.gypsumIn < UNDER_STAIR_GYPSUM_IN - 1e-9 ? [`its ${board.gypsumIn} in. gypsum board is thinner than 1/2 in.`] : []), ...(bare.length ? [`the ${bare.join(" and ")} ${bare.length === 1 && bare[0] === "underside" ? "is" : "are"} not stated as covered`] : [])];
+  return said.length ? said.join(", and ") : null;
 }
 
 export const ringOf = (points: readonly (readonly [number, number])[]): Vec2[] => points.map(([x, y]) => ({ x, y }));
