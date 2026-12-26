@@ -1820,13 +1820,13 @@ export interface VerticalViewSpec {
   readonly from: { readonly x: Measure; readonly y: Measure };
   /** End of the cut/view plane on plan. */
   readonly to: { readonly x: Measure; readonly y: Measure };
-  /** +1 looks to the left of from→to, -1 to the right (default +1). */
+  /** +1 looks to the left of from→to, so `from` is at the drawing's left. -1 looks to the right, so `to` is (default +1). */
   readonly direction?: 1 | -1;
   /** Far clip depth beyond the plane (default 20 ft). */
   readonly depth?: Measure;
   /**
    * Optional explicit crop, in the section's own frame: x is the distance along the cut from
-   * `from` toward `to` (0 at `from`), y is the elevation above project zero (model z). Either
+   * the end at the drawing's left (0 at `from`, or at `to` when `direction` is -1), y is the elevation above project zero (model z). Either
    * corner order: `{ from: { x: ft(-2), y: ft(-1) }, to: { x: ft(32), y: ft(14) } }`.
    */
   readonly crop?: { readonly from: { readonly x: Measure; readonly y: Measure }; readonly to: { readonly x: Measure; readonly y: Measure } };

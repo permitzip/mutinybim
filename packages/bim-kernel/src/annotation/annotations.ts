@@ -41,6 +41,7 @@ import { verticalRunDirection } from "../routing/run-direction";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
+import { seenCut } from "../section-cut";
 import { AXES_3D, anchor3dInView, anchor3dPointSchema, anchor3dSchema, dimension3d, tagTargetInView3d, type Anchor3d, type Axis3d } from "./view3d-anchors";
 
 /**
@@ -358,8 +359,9 @@ export function hostAreaOutlinesInView(
   if (el.kind !== "room" && el.kind !== "space") return [];
   const floorPolys: ReadonlyArray<readonly Vec2[]> = el.kind === "room" ? (el.outline.length >= 3 ? [el.outline] : []) : spaceOutlines(model.elements, el).filter((o) => o.length >= 3);
   if (floorPolys.length === 0) return [];
-  const cut = view?.props?.section;
-  if (!view || (view.viewType !== "section" && view.viewType !== "elevation") || !cut) return floorPolys;
+  const stored = view?.props?.section;
+  if (!view || (view.viewType !== "section" && view.viewType !== "elevation") || !stored) return floorPolys;
+  const cut = seenCut(stored);
   const span = areaElevationSpan(model, el);
   if (!span) return [];
   const out: Vec2[][] = [];
@@ -604,7 +606,7 @@ export function dimensionPoints(model: Pick<ModelState, "elements">, view: ViewE
       }
       if (!found) return stored;
       const cut = view?.props?.section;
-      if (view?.viewType === "section" || view?.viewType === "elevation") return cut ? linkedAnchorInSection(found.item, ref.anchor, cut, stored) : stored;
+      if (view?.viewType === "section" || view?.viewType === "elevation") return cut ? linkedAnchorInSection(found.item, ref.anchor, seenCut(cut), stored) : stored;
       return linkedAnchorPoint(found.item, ref.anchor, stored);
     }
     const at = anchorInView(model, view, ref);

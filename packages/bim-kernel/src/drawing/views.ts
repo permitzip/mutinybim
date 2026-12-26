@@ -132,6 +132,7 @@ import type { PartInstance } from "../types";
 import type { Ceiling } from "../ceilings/types";
 import { ceilingForm, ceilingGrid, ceilingHeightText, ceilingSlope, isOpenToStructure, TILE_2FT_MM, TILE_4FT_MM } from "../ceilings";
 import { openingDirection, openingSillMm } from "../hosting/rows";
+import { seenCut } from "../section-cut";
 
 /**
  * Drawing views and sheets from the model's view, sheet, viewport and drawing
@@ -2508,16 +2509,17 @@ function drawLinearDimension(p: Painter, a: Vec2, b: Vec2, offset: number, tone:
 
 /**
  * A section: an orthographic view square to the cut line, kept from the cut
- * plane to the far clip depth. Frame: u = distance along the cut from its
- * start, v = elevation. Elements the plane passes through draw their cut
+ * plane to the far clip depth. Frame: u = distance along the cut from the end
+ * at the viewer's left, v = elevation. Elements the plane passes through draw their cut
  * shape (computed by intersecting the solid's edges with the plane) with the
  * heavy cut pen and poche; everything beyond draws its edges with the lighter
  * projection pen, hidden where nearer surfaces cover them. Levels draw as
  * datum lines with their elevations.
  */
 function drawSection(model: ModelState, view: ViewElement, p: Painter, display: Display): void {
-  const cut = view.props?.section;
-  if (!cut) return;
+  const stored = view.props?.section;
+  if (!stored) return;
+  const cut = seenCut(stored);
   const projector = sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
   const floor = viewFloor(model, view);
   const axis = unit(sub(cut.end, cut.start));
