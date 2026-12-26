@@ -5,7 +5,7 @@
  * count the floors people use: not the roof deck over them, and not the pads at
  * the doors. The model is synthetic: a 10 m x 5 m building on a 20 m x 20 m lot.
  */
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Primitive, type Revision, type ViewElement, type ViewGraphicsContext } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type ViewElement, type ViewGraphicsContext } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, SITE_LAYOUT_CLASS, evaluateSiteStatistics } from "../src";
 
@@ -61,8 +61,12 @@ const areas = (m: ModelState) => withPackSet(SET, () => {
 });
 
 function sitePlan(m: ModelState): { readonly texts: string[]; readonly masks: number } {
-  const hints = { mode: "site_plan", showLegend: false, showMetesAndBounds: false };
-  const view = { id: "v", kind: "view", name: "Site", viewType: "floor_plan", props: { level: "L1", discipline: "civil", civilSite: hints } } as unknown as ViewElement;
+  const hints = { mode: "site_plan" as const, showLegend: false, showMetesAndBounds: false };
+  const view: ViewElement = {
+    id: "v" as ElementId, version: 1, authoredRev: {}, kind: "view", name: "Site", viewType: "floor_plan",
+    cropMin: { x: -5000, y: -10000 }, cropMax: { x: 15000, y: 10000 },
+    props: { level: "L1", discipline: "civil", civilSite: hints },
+  };
   const prims: Primitive[] = [];
   const ctx: ViewGraphicsContext = { model: m, view, shown: new Map(), toPaper: (p) => ({ x: 200 + p.x / 100, y: 150 - p.y / 100 }), scale: 100, window: { min: { x: 0, y: 0 }, max: { x: 400, y: 300 } }, prims };
   withPackSet(SET, () => CIVIL_SITE_GRAPHICS_ROW.draw(ctx, hints));
@@ -93,6 +97,24 @@ describe("the building area of a site plan", () => {
     expect(texts).toContain("PROPOSED BUILDING");
     expect(texts.filter((t) => t.includes("GFA"))).toEqual([expect.stringMatching(/^538(\.\d+)? .*GFA/)]);
     expect(masks).toBe(1);
+  });
+
+  it("distinguishes a pad with isolated walls in all four directions from an enclosed bay", () => {
+    const wall = (elementId: string, [x, y]: Pt, [x1, y1]: Pt): Command => ({
+      type: "create_element", elementId, levelId: "L1", kind: "wall",
+      placement: { kind: "line", start: { x, y }, end: { x: x1, y: y1 } },
+      size: { heightMm: 3500, thicknessMm: 200 },
+    });
+    const outside = build(FLOOR, DECK, PAD, ...SHELL,
+      wall("west", [0, -1100], [0, -100]),
+      wall("east", [10000, -1100], [10000, -100]),
+      wall("south", [4000, -6000], [5000, -6000]));
+    expect(areas(outside)).toEqual({ floor: 50, footprint: 50, walks: 1, impervious: 51, far: 0.125 });
+    expect(sitePlan(outside).masks).toBe(1);
+
+    const inside = build(FLOOR, DECK, PAD, ...SHELL, ...walls("bay", [3500, -1600], [5500, -100], 3500));
+    expect(areas(inside)).toMatchObject({ floor: 51, footprint: 51, walks: 0, impervious: 51 });
+    expect(sitePlan(inside).masks).toBe(2);
   });
 
   it("leaves out a roof deck on a level of its own, even with a parapet around it", () => {

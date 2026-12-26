@@ -7,10 +7,12 @@ import {
   isFloorAreaSlab,
   outlineAreaMm2,
   pointInOutline,
+  previewRoomFromWalls,
   roomBody,
   slabTopRange,
   structureAboveAt,
   wallSpan,
+  type ElementId,
   type ModelState,
   type Slab,
   type Vec2,
@@ -36,7 +38,7 @@ const EDGE_MM = 25;
 /** A slab that could be a building's floor: not a roof, and not the site's own paving, walks, lawns or beds. */
 function isBuildingSlab(elements: Elements, slab: Slab): boolean {
   if (!isFloorAreaSlab(elements, slab) || !Array.isArray(slab.outline) || slab.outline.length < 3) return false;
-  if ((slab as unknown as { readonly role?: string }).role === "roof") return false;
+  if ("role" in slab && slab.role === "roof") return false;
   if (slab.partition?.discipline === "civil") return false;
   return !slab.id.startsWith("site-slab-") && !(typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"));
 }
@@ -56,6 +58,8 @@ interface RoomFloor extends Shape {
   readonly floorMm: number;
 }
 interface StoreyWall {
+  readonly id: ElementId;
+  readonly levelId?: ElementId;
   readonly a: Vec2;
   readonly b: Vec2;
   readonly baseMm: number;
@@ -89,22 +93,15 @@ function beside(a: readonly Vec2[], b: readonly Vec2[]): boolean {
   return a.some((p) => pointInOutline(p, b) || distanceToOutline(p, b) <= PAD_REACH_MM) || b.some((p) => distanceToOutline(p, a) <= PAD_REACH_MM);
 }
 
-/** True when there is a wall on all four sides of a point: a bay in the middle of an open floor, not a pad outside. */
-function walledIn(p: Vec2, walls: readonly StoreyWall[]): boolean {
-  let left = false, right = false, below = false, above = false;
-  for (const { a, b } of walls) {
-    if (a.y > p.y !== b.y > p.y) {
-      const x = a.x + ((p.y - a.y) / (b.y - a.y)) * (b.x - a.x);
-      if (x < p.x) left = true;
-      else right = true;
-    }
-    if (a.x > p.x !== b.x > p.x) {
-      const y = a.y + ((p.x - a.x) / (b.x - a.x)) * (b.y - a.y);
-      if (y < p.y) below = true;
-      else above = true;
-    }
+/** Use the kernel's joined wall faces. Isolated walls in four directions do not enclose a floor. */
+function walledIn(elements: Elements, p: Vec2, walls: readonly StoreyWall[]): boolean {
+  if (walls.length < 3) return false;
+  const ids = new Set(walls.map((w) => w.id));
+  const levels = new Set(walls.map((w) => w.levelId));
+  for (const level of levels) {
+    if (level && previewRoomFromWalls(elements, level, p, (id) => ids.has(id)).ok) return true;
   }
-  return left && right && below && above;
+  return false;
 }
 
 /** The middle of a shape's largest convex piece, so always inside it. */
@@ -157,14 +154,16 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   const walls: StoreyWall[] = [];
   for (const wall of elementsOfKind(elements, "wall")) {
     const span = wallSpan(wall);
-    if (span.top - span.base > PARAPET_MAX_MM) walls.push({ a: wall.start, b: wall.end, baseMm: (elementLevel(elements, wall)?.elevationMm ?? 0) + span.base });
+    if (span.top - span.base <= PARAPET_MAX_MM) continue;
+    const level = elementLevel(elements, wall);
+    walls.push({ id: wall.id, ...(level ? { levelId: level.id } : {}), a: wall.start, b: wall.end, baseMm: (level?.elevationMm ?? 0) + span.base });
   }
 
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOOR_STEP_MM;
   const used = new Set<Floor>();
   for (const s of slabs) {
     const standing = walls.filter((w) => near(w.baseMm, s.topMm));
-    if (rooms.some((r) => near(r.floorMm, s.topMm) && overlaps(s, r)) || standing.some((w) => runsOver(w, s.outline)) || walledIn(middleOf(s), standing)) used.add(s);
+    if (rooms.some((r) => near(r.floorMm, s.topMm) && overlaps(s, r)) || standing.some((w) => runsOver(w, s.outline)) || walledIn(elements, middleOf(s), standing)) used.add(s);
   }
 
   const floors: Slab[] = [];
