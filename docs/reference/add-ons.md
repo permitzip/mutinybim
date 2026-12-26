@@ -197,6 +197,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Element classes | 15 |
 | Element kinds | 5 |
 | Field providers | 1 |
+| Form schedules | 1 |
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
@@ -222,28 +223,28 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 16 |
-| Block dependencies | 19 |
-| Bodies by class | 19 |
-| Calculation sheets | 21 |
-| Calculations | 23 |
+| Block dependencies | 13 |
+| Bodies by class | 17 |
+| Calculation sheets | 15 |
+| Calculations | 22 |
 | Catalog record types | 1 |
-| Commands | 5 |
+| Commands | 6 |
 | Derived-zone rules | 1 |
-| Element classes | 34 |
+| Element classes | 30 |
 | Element kinds | 3 |
 | Field providers | 2 |
 | Field resolvers | 3 |
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 43 |
+| Lint rules | 39 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
 | Pack reads | 2 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
-| Plan graphics by class | 23 |
+| Plan graphics by class | 21 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
@@ -266,7 +267,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | --- | --- |
 | Add-on library rows | 11 |
 | Built-in part types | 17 |
-| Calculations | 16 |
+| Calculations | 17 |
 | Commands | 6 |
 | Element classes | 48 |
 | Element kinds | 4 |
