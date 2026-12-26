@@ -1295,6 +1295,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "roof framing", "gambrel", "mansard", "purlin", "roof break", "curved floor", "curved edge", "curved rim", "angled opening", "stair opening", "sloped floor", "ramp", "raked wall", "gable end wall", "sloped top plate", "dormer", "cheek wall", "chimney", "point load", "gravity", "residential"],
   },
   {
+    name: "residential-sloped-members",
+    title: "A rafter pair with its tie, and a hip, checked with their axial force",
+    builds: "Frames a 24 ft wide gable at 6 in 12 on a ridge board with a rafter tie at every pair and a collar tie at every third, and a 16 ft wide hip roof on a ridge beam. Checks one pair with struct.wood_sloped_member: the pull in the tie, axial force with bending in the rafters, and the collar tie when wind lifts the roof; and one hip under the triangular load its jacks bring. The framing gives the geometry; loads, design values and connection capacities are stated. Saves both designs and reads back whether they are current.",
+    topics: ["structural", "wood", "roof framing", "rafter", "rafter tie", "collar tie", "ridge board", "thrust", "hip", "jack rafter", "axial", "bending", "uplift", "design", "stale", "NDS", "residential", "struct.wood_sloped_member"],
+  },
+  {
     name: "wood-roof-framing",
     title: "Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)",
     builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",

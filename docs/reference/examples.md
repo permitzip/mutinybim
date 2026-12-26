@@ -19495,6 +19495,222 @@ export default defineScript({
 });
 ```
 
+## A gambrel roof, a curved floor, a sloped floor, a raked wall and a dormer's loads
+
+Frames a 40 ft x 24 ft gambrel in 2x8s on purlin beams at its breaks and a ridge beam on posts. Frames a floor whose edge is a 10 ft radius arc, refused until its rim is stated as straight pieces, with a header along an angled stair edge. Frames a floor rising 1 in 12 as rafters that carry the floor's live load. Frames a side wall raked to a shed roof, its plates sloped and its studs bevelled round a window, then carries a dormer's face wall and cheek and a chimney's point load down the rafters to the footings. Sample loads; nothing is sized.
+
+Run it: `npm run example -- residential-complex-framing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/residential-complex-framing.ts`](../../packages/bim-script/examples/residential-complex-framing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood framing that isn't square, framed from what the engineer states:
+ *
+ * 1. A gambrel roof: two pitches a side, with purlin beams on posts at the breaks.
+ * 2. A floor with a curved edge, its rim cut in straight pieces, and a stair opening with an angled edge.
+ * 3. A sloped floor, framed as a plane of rafters that carry the floor's loads.
+ * 4. A shed roof with a raked side wall under it, a dormer's face wall and cheek standing on its rafters, and a
+ *    chimney's point load. Everything on the roof goes down the rafters to the two walls and their footings.
+ *
+ * Nothing is sized here. Every size, spacing and load is a synthetic value, not for construction.
+ *
+ * Run it: `npm run example -- residential-complex-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "component", "part", "architecture.roof", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gambrel roof, a floor with a curved edge and an angled opening, a sloped floor and a raked wall; carry a dormer's and a chimney's sample loads down the rafters. Not for construction." },
+  run(ctx: ScriptContext) {
+    // Inches from a corner far from anything else, so it also runs on a model that already has a building.
+    const at = (xIn: number, yIn: number) => ({ x: inch(14_600 + xIn), y: inch(-6_200 + yIn) });
+    const l1 = building.level(ctx, { name: "CF Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CF Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number], heightIn: number, thicknessIn = 5.5) =>
+      building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(thicknessIn), height: inch(heightIn) });
+    const problems = (findings: readonly { readonly severity: string; readonly message: string }[]) => findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`);
+    const plumb = (depthIn: number, rise: number) => depthIn * Math.hypot(1, rise);
+
+    // 1. A 40 ft x 24 ft gambrel: 20 in 12 for the first 6 ft, then 6 in 12. A 3 in. heel at the walls' outer faces.
+    const LOWER = 20 / 12;
+    const eaves = [wall([0, 2.75], [480, 2.75], 96), wall([0, 285.25], [480, 285.25], 96)];
+    const gambrel = building.roof(ctx, {
+      level: l1, points: [at(0, 0), at(480, 0), at(480, 288), at(0, 288)], thickness: inch(0.5), baseOffset: inch(96 + plumb(7.25, LOWER) - 3),
+      shape: { form: "gambrel", directionDeg: 90, lowerRise: LOWER, upperRise: 0.5, breakIn: ft(6) },
+    });
+    const posts = [inch(2.75), ft(10), ft(20), ft(30), inch(477.25)];
+    const barn = structural.roofFraming(ctx, structural.frameRoof(ctx, {
+      roof: gambrel, rafterSize: "2x8", spacing: inch(16), supports: eaves,
+      ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), ft(20), inch(477.25)], postSize: "6x6", postBase: ft(0) },
+      breaks: { size: "2-2x10", posts, postSize: "4x4", postBase: ft(0) },
+    }));
+    ctx.report("1. Gambrel roof", { complete: barn.complete, schedule: barn.schedule.map((r) => `${r.count} x ${r.size} ${r.role.replace(/_/g, " ")}`), findings: problems(barn.findings) });
+
+    // 2. A 16 ft x 12 ft floor whose east edge bows out 2 ft on a 10 ft radius, with a stair opening 1 in 3 off square.
+    const Y = 480;
+    const bearing = [wall([2.75, Y], [2.75, Y + 144], 110), wall([189.25, Y], [189.25, Y + 144], 110)] as const;
+    const arc = Array.from({ length: 13 }, (_, i) => { const a = Math.asin(0.6) * (i / 6 - 1); return at(96 + 120 * Math.cos(a), Y + 72 + 120 * Math.sin(a)); });
+    const floor = building.floor(ctx, {
+      level: l2, thickness: inch(0.75), points: [at(0, Y), ...arc, at(0, Y + 144)],
+      holes: [[at(48, Y + 36), at(108, Y + 36), at(108, Y + 108), at(72, Y + 108)]],
+    });
+    const joists = { floor, joistSize: "2x10", spacing: inch(16), direction: 0, supports: bearing, headerPlies: 2, trimmerPlies: 2, cantilevers: [{ over: bearing[1], backspan: ft(3) }] } as const;
+    const set = structural.frameFloor(ctx, joists);
+    const refused = structural.floorFraming(ctx, set);
+    structural.frameFloor(ctx, { ...joists, curvedRim: "segments", openings: { hole1: { follow: true } } });
+    const curved = structural.floorFraming(ctx, set);
+    ctx.report("2. Curved edge and angled opening", {
+      untilStated: problems(refused.findings), complete: curved.complete, schedule: curved.schedule.map((r) => `${r.count} x ${r.size} ${r.role.replace(/_/g, " ")}`), findings: problems(curved.findings),
+    });
+
+    // 3. A floor rising 1 in 12 over 12 ft, framed as a sloped plane. Its underside is the walls' tops plus the joists' plumb depth.
+    const RAMP = 1 / 12;
+    const low = 40 + plumb(9.25, RAMP) - 0.25;
+    const lowWall = wall([288, Y + 1.75], [480, Y + 1.75], 40, 3.5);
+    const highWall = wall([288, Y + 142.25], [480, Y + 142.25], 40 + RAMP * 140.5, 3.5);
+    const ramp = building.floor(ctx, { level: l1, thickness: inch(0.75), points: [at(288, Y), at(480, Y), at(480, Y + 144), at(288, Y + 144)], baseOffset: inch(low + 0.75), slope: { directionDeg: 90, pitch: RAMP } });
+    const rampSet = structural.frameRoof(ctx, { roof: ramp, rafterSize: "2x10", spacing: inch(16), supports: [lowWall, highWall] });
+    const rampPath = structural.gravityTransferOf(ctx, structural.gravityTransfer(ctx, { framing: [rampSet], floorLoads: { live: { psf: 40, source: "SAMPLE" } } }));
+    ctx.report("3. Sloped floor", { complete: structural.roofFraming(ctx, rampSet).complete, floorLiveLb: Math.round(units.in_(rampPath.equilibrium.applied.floorLive, "lbf")) });
+
+    // 4. A 16 ft x 13 ft shed roof at 3 in 12 on two walls and their footings.
+    const Z = 720;
+    const RISE = 0.25;
+    const depth = plumb(9.25, RISE);
+    const base = 96 + depth - 1.5 - RISE * 12;
+    const under = (y: number) => base + RISE * (y + 12);
+    const front = wall([0, Z + 1.75], [192, Z + 1.75], 96, 3.5);
+    const back = wall([0, Z + 142.25], [192, Z + 142.25], under(140.5) - depth + 1.5, 3.5);
+    for (const y of [1.75, 142.25]) building.footing(ctx, { level: l1, at: at(96, Z + y), width: inch(216), depth: inch(20), thickness: inch(10), baseOffset: inch(-10) });
+    const roof = building.roof(ctx, { level: l1, points: [at(0, Z - 12), at(192, Z - 12), at(192, Z + 144), at(0, Z + 144)], form: "shed", slopeRise: RISE, slopeDirectionDeg: 90, thickness: inch(0.5), baseOffset: inch(base) });
+    const rafters = structural.frameRoof(ctx, { roof, rafterSize: "2x10", spacing: inch(16), supports: [front, back] });
+    // The side wall's top follows the rafters' underside: its plates slope and its studs are bevelled to them.
+    const side = building.wall(ctx, { level: l1, from: at(1.75, Z + 3.5), to: at(1.75, Z + 140.5), thickness: inch(3.5), top: { to: "roof", elementId: roof, offset: inch(-depth) } });
+    building.wallOpening(ctx, { wall: side, along: ft(8), sill: inch(36), width: ft(3), height: ft(4), mark: "W1" });
+    structural.frameWall(ctx, { wall: side, studSize: "2x4", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing", headerSize: "2-2x6", jacksPerSide: 1 });
+    const raked = structural.wallFraming(ctx, side);
+    ctx.report("4. Raked wall", { complete: raked.complete, cutList: raked.cutList.map((r) => `${r.count} x ${r.size} ${r.role.replace(/_/g, " ")}`), findings: problems(raked.findings) });
+
+    // A dormer's face wall across the rafters, and a cheek up the slope from it.
+    const face = building.wall(ctx, { level: l1, from: at(48.75, Z + 60), to: at(128.75, Z + 60), thickness: inch(3.5), height: ft(4), base: { offset: inch(under(60) + 0.5) } });
+    const cheek = building.wall(ctx, { level: l1, from: at(48.75, Z + 62), to: at(48.75, Z + 110), thickness: inch(3.5), height: ft(3) });
+    building.setWallBase(ctx, cheek, { offset: inch(under(62) + 0.5), endOffset: inch(under(110) + 0.5) });
+    const path = structural.gravityTransferOf(ctx, structural.gravityTransfer(ctx, {
+      framing: [rafters], roofLoads: { dead: { psf: 15, source: "SAMPLE" }, snow: { psf: 25, source: "SAMPLE" } },
+      addedLoads: [
+        { id: "dormer face", on: face, case: "dead", plf: 60, source: "SAMPLE" },
+        { id: "dormer cheek", on: cheek, case: "dead", plf: 40, source: "SAMPLE" },
+        { id: "chimney", on: rafters, case: "dead", lb: 600, point: at(160, Z + 100), source: "SAMPLE" },
+      ],
+    }));
+    const lbs = (m: typeof path.equilibrium.applied.dead) => Math.round(units.in_(m, "lbf"));
+    ctx.report("4. What stands on the roof, carried down", {
+      complete: path.complete, deadLb: lbs(path.equilibrium.applied.dead), atFootingsLb: lbs(path.equilibrium.atFoundations.dead), residualLb: lbs(path.equilibrium.residual.dead), findings: problems(path.findings),
+    });
+    ctx.label("Gambrel roof, curved floor, sloped floor, raked wall and dormer loads. Sample values, not for construction.");
+  },
+});
+```
+
+## A rafter pair with its tie, and a hip, checked with their axial force
+
+Frames a 24 ft wide gable at 6 in 12 on a ridge board with a rafter tie at every pair and a collar tie at every third, and a 16 ft wide hip roof on a ridge beam. Checks one pair with struct.wood_sloped_member: the pull in the tie, axial force with bending in the rafters, and the collar tie when wind lifts the roof; and one hip under the triangular load its jacks bring. The framing gives the geometry; loads, design values and connection capacities are stated. Saves both designs and reads back whether they are current.
+
+Run it: `npm run example -- residential-sloped-members`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/residential-sloped-members.ts`](../../packages/bim-script/examples/residential-sloped-members.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Rafters that push, checked with the axial force they carry:
+ *
+ * 1. A 24 ft wide gable on a ridge board. The board holds nothing up, so a rafter tie holds each pair together. One
+ *    pair is checked with its tie: the pull in the tie, axial force with bending in the rafters, and the collar tie
+ *    when wind lifts the roof.
+ * 2. A 16 ft wide hip roof. A hip stands on the ridge beam's post and carries the jacks along it.
+ *
+ * Both designs are saved and read back; they go stale when the roof, the framing or a Code of Record changes. Every
+ * load, design value and capacity is a synthetic number, not a real product, species or grade. Not for construction.
+ *
+ * Run it: `npm run example -- residential-sloped-members`.
+ */
+import { building, defineScript, structural, units, type ScriptContext } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const RECORDS = [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const;
+const VALUES = {
+  id: "SAMPLE rafter", family: "sawn_lumber", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 1000, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 500, e_psi: 1_500_000, emin_psi: 550_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 }, "2x8": { fb: 1.2, fc: 1.05 }, "2x10": { fb: 1.1, fc: 1 } }, source: { document: "SAMPLE numbers, not a real species or grade", edition: "none", table: "none" },
+};
+/** Sheathed on top, and held against turning at 24 in. below when the wind lifts it. */
+const HELD = { values: VALUES, ft_psi: 600, ft_source: "SAMPLE", weak_axis: "braced_by_sheathing", ke: 1, top_edge: "continuously_braced", bottom_edge: { unbraced_length_in: 24 } };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gable with rafter ties and a hip roof, check one rafter pair and one hip with their axial force, and save both designs. SAMPLE values." },
+  run(ctx: ScriptContext) {
+    // Inches from a corner far from anything else, so it also runs on a model that already has a building.
+    const at = (xIn: number, yIn: number) => ({ x: inch(16_800 + xIn), y: inch(-7_400 + yIn) });
+    // The editions the checks combine loads and design to: recorded here only where the project has none.
+    for (const [key, instrument, edition, name] of RECORDS) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const level = building.level(ctx, { name: "SM Level 1", elevation: ft(0) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(96) });
+    // A 2 in. heel at the walls' outer faces for a 2x8 at 6 in 12.
+    const base = 96 + 7.25 * Math.sqrt(1.25) - 2;
+    const roof = (form: "gable" | "hip", x: number, w: number, d: number, eave: number) =>
+      building.roof(ctx, { level, form, points: [at(x, -eave), at(x + w, -eave), at(x + w, d + eave), at(x, d + eave)], slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(0.5), baseOffset: inch(base - eave / 2) });
+
+    // 1. A 20 ft x 24 ft gable on a ridge board, tied at every pair.
+    const eaves = [wall([0, 2.75], [240, 2.75]), wall([0, 285.25], [240, 285.25])];
+    const tied = structural.frameRoof(ctx, {
+      roof: roof("gable", 0, 240, 288, 12), rafterSize: "2x8", spacing: inch(16), supports: eaves, ridge: { kind: "board", size: "2x10" },
+      rafterTies: { size: "2x6", abovePlate: inch(0), every: 1 }, collarTies: { size: "2x4", belowRidge: inch(18), every: 3 },
+    });
+    const tie = structural.roofFraming(ctx, tied).members.filter((m) => m.role === "rafter_tie")[6];
+    // 2. A 24 ft x 16 ft hip roof on a ridge beam with a post at each end.
+    const walls = [wall([360, 2.75], [648, 2.75]), wall([360, 189.25], [648, 189.25]), wall([362.75, 5.5], [362.75, 186.5]), wall([645.25, 5.5], [645.25, 186.5])];
+    const hipped = structural.frameRoof(ctx, {
+      roof: roof("hip", 360, 288, 192, 0), rafterSize: "2x8", spacing: inch(16), supports: walls, hipSize: "2-2x10",
+      ridge: { kind: "beam", size: "3-2x12", posts: [inch(0), inch(96)], postSize: "4x4", postBase: ft(0) },
+    });
+    const hip = structural.roofFraming(ctx, hipped).members.find((m) => m.role === "hip_rafter");
+    if (!tie || !hip) throw new Error("The roofs have no tie or no hip.");
+
+    const pair = structural.designSlopedMember(ctx, {
+      framing: tied, member: tie.key, method: "ASD", rafter: { ...HELD, repetitive_member: true },
+      tie: { ...HELD, weak_axis: { unbraced_length_in: 48, ke: 1 }, connection: { capacity_lb: 900, source: SAMPLE } }, collar: { connection: { capacity_lb: 700, source: SAMPLE } },
+      loads: [{ on: "plan", case: "D", psf: 15 }, { on: "plan", case: "S", psf: 25 }, { on: "square", case: "W", psf: -20 }], load_source: "SAMPLE: 15 psf dead and 25 psf snow on plan, 20 psf of wind lifting",
+    });
+    // The jacks bring a hip at 45 degrees half of p times its distance from the corner, per foot of its plan length.
+    const run = Math.SQRT2 * 8;
+    const alone = structural.designSlopedMember(ctx, {
+      framing: hipped, member: hip.key, method: "ASD", rafter: HELD, sideways_held_at: "peak",
+      loads: [{ on: "line", case: "D", wall_plf: 0, peak_plf: (15 * run) / 2 }, { on: "line", case: "S", wall_plf: 0, peak_plf: (25 * run) / 2 }], load_source: "SAMPLE: 15 psf dead and 25 psf snow on plan, from the jacks",
+    });
+    for (const [name, d] of [["1. Rafter pair and its tie", pair], ["2. Hip rafter", alone]] as const) {
+      structural.saveWoodDesign(ctx, d, { revision: "A" });
+      ctx.report(name, { member: d.memberKey, size: d.size, status: d.status, governing: d.governing, maxUtilisation: d.maxUtilisation, checks: d.checks.map((c) => `${c.label}: ${c.words}`), problems: d.problems });
+    }
+    ctx.report("3. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
+    ctx.label("A tied rafter pair and a hip, checked with their axial force. Sample values, not for construction.");
+  },
+});
+```
+
 ## Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)
 
 Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.

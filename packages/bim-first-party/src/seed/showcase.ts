@@ -8641,7 +8641,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWoodPanelsSheets(m));
   // S-635 to S-637: roofs of two pitches, a curved and a sloped floor, and a raked wall with a dormer on the rafters.
   m = runCmds(m, showcaseComplexFraming());
-  m = runCmds(m, showcaseComplexFramingSheets());
+  m = runCmds(m, showcaseComplexFramingSheets(m));
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.

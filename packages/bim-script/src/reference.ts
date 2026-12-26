@@ -674,10 +674,17 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("residential-wood-load-path"),
   },
   {
+    name: "structural.designSlopedMember",
+    summary: "Check a sloped roof member with the axial force it carries, or a rafter pair with the tie that holds it (struct.wood_sloped_member). member is a key from structural.roofFraming: a rafter, jack, hip or valley, or a rafter tie, which checks both its rafters, the tie, the push at the walls and a collar tie over it. The framing gives runs, rise, overhangs, spacing, sizes and the ties' heights, and the Codes of Record give the NDS and ASCE 7 editions; leave those out. State the design values and how each member is held, the loads by case with load_source, and each connection's capacity with its source. A hip, valley or jack that leans on a ridge board needs its push stated; a common rafter on one is checked by its tie. Save it with structural.saveWoodDesign: the record goes stale when the roof, the framing or a Code of Record changes. Changes nothing.",
+    topics: ["structural", "wood", "roof", "rafter", "hip", "valley", "jack rafter", "rafter tie", "collar tie", "thrust", "axial", "uplift", "design", "stale", "NDS"],
+    signature: "designSlopedMember(ctx: ScriptContext, spec: SlopedMemberDesignSpec): SlopedMemberDesignInfo",
+    example: kitExampleSource("residential-sloped-members"),
+  },
+  {
     name: "structural.saveWoodDesign",
-    summary: "Save a header, stud, floor, roof or load path member design as a struct.wood_design_record beside the framing. The command runs the calc again on the stored input and keeps what it finds, refuses a design that never ran, one whose geometry no longer matches the framing, and one whose NDS edition or source is not the project's confirmed NDS Code of Record, keeps which record it ran under, and replaces an earlier record for the same member. It never changes the framing. Give a revision label. Returns the record id.",
+    summary: "Save a header, stud, floor, roof, load path or sloped member design as a struct.wood_design_record beside the framing. The command runs the calc again on the stored input and keeps what it finds, refuses a design that never ran, one whose geometry no longer matches the framing, and one whose NDS edition or source is not the project's confirmed NDS Code of Record, keeps which record it ran under, and replaces an earlier record for the same member. It never changes the framing. Give a revision label. Returns the record id.",
     topics: ["structural", "wood", "header", "stud", "design", "save", "record", "stale", "revision"],
-    signature: "saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string",
+    signature: "saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo | SlopedMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string",
     example: kitExampleSource("wood-header-stud-design"),
   },
   {
@@ -2714,7 +2721,7 @@ export interface WallStudDesignInfo {
   readonly missing: readonly string[]; readonly spacingIn: number | null; readonly input: Readonly<Record<string, unknown>>;
 }
 export interface WoodDesignRecordInfo {
-  readonly id: string; readonly framing: string; readonly opening: string | null; readonly member: "header" | "stud" | "floor_member" | "roof_member" | "path_member"; readonly memberKey?: string; readonly status: string;
+  readonly id: string; readonly framing: string; readonly opening: string | null; readonly member: "header" | "stud" | "floor_member" | "roof_member" | "path_member" | "sloped_member"; readonly memberKey?: string; readonly status: string;
   readonly selected: string | null; readonly framingSize: string | null; readonly governing: string | null; readonly maxUtilisation: number | null;
   readonly stale: boolean; readonly staleReasons: readonly string[]; readonly applied: boolean | null; readonly currentSize: string | null; readonly savedAt: string; readonly revision: string; readonly codeOfRecord: string;
 }
@@ -2818,6 +2825,13 @@ export type WoodHoleRules =
   | { readonly state: "none" | "stale" | "unsupported"; readonly why: string };
 /** A wood member's design values, sizes, supports, bracing and limits, as struct.wood_member or struct.wood_beam_column takes them. */
 export type PathMemberDesignSpec = PathDesignInputs & { readonly transfer: string; readonly member: string };
+/** struct.wood_sloped_member's own inputs, less what the framing and the Codes of Record give. */
+export type SlopedMemberDesignSpec = {
+  readonly framing: string; readonly member: string; readonly method: "ASD" | "LRFD"; readonly rafter: Readonly<Record<string, unknown>>;
+  readonly loads: readonly Readonly<Record<string, unknown>>[]; readonly load_source: string;
+  readonly tie?: Readonly<Record<string, unknown>>; readonly collar?: Readonly<Record<string, unknown>>; readonly sideways_held_at?: "wall" | "peak";
+  readonly push?: readonly { readonly case: string; readonly lb: number }[]; readonly push_source?: string; readonly overhang_relief?: "not_counted" | "counted"; readonly mark?: string;
+};
 export type StudPackDesignSpec = PathDesignInputs & { readonly counts?: readonly number[] };
 export type PathDesignInputs = {
   readonly side_pressure?: readonly { readonly case: WoodLoadCase; readonly psf: number }[]; readonly bearing_length_in?: number | readonly number[];
@@ -2953,6 +2967,7 @@ export interface HouseFramingItem {
   readonly because: readonly string[]; readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string }[];
   readonly supports: readonly string[]; readonly members: number; readonly values: Readonly<Record<string, string | number>> | null;
 }
+export interface SlopedMemberDesignInfo extends WoodMemberCheckInfo { readonly framing: string; readonly memberKey: string; readonly sloped: true; readonly missing: readonly string[]; readonly notes: readonly string[] }
 export interface PathMemberDesignInfo extends WoodMemberCheckInfo { readonly framing: string; readonly memberKey: string; readonly path: true; readonly missing: readonly string[]; readonly notes: readonly string[] }
 export interface StudPackProposal {
   readonly wall: string; readonly framing: string | null; readonly id: string; readonly at: Measure; readonly from: readonly string[]; readonly load: readonly { readonly case: WoodLoadCase; readonly lb: number }[];

@@ -60,6 +60,13 @@ carries a dormer and a chimney down the rafters (sheets S-635 to S-637):
 npm run example -- residential-complex-framing
 ```
 
+Check a rafter pair with the tie that holds it, and a hip, with their axial
+force (sheet S-640):
+
+```bash
+npm run example -- residential-sloped-members
+```
+
 ## The order of work
 
 1. Record the codes: NDS 2018 or 2024, SDPWS 2021, IRC 2021 and ASCE 7, each with its

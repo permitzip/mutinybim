@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-import { OPENING_SILL_KEY, type Command } from "@permitzip/bim-kernel";
+import { commandSchema, OPENING_SILL_KEY, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { roofShapeZones, type RoofShape } from "@permitzip/bim-pack-architecture";
 import {
   FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, FLOOR_FRAMING_SHEET_ID, floorSettingValues, FRAMING_KEYS, GRAVITY_TRANSFER_CATEGORY, GRAVITY_TRANSFER_CLASS, GRAVITY_TRANSFER_SHEET_ID, ROOF_FRAMING_CATEGORY, ROOF_FRAMING_CLASS,
-  ROOF_FRAMING_SHEET_ID, roofSettingValues, transferSettingValues, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS,
+  asce7EditionOf, isRefused, ndsBasisOf, ndsCodeOfRecord, ROOF_FRAMING_SHEET_ID, roofFramingOf, roofSettingValues, SAMPLE_SAWN_VALUES, saveWoodDesignCommand, slopedDesignInput, slopedMemberGeometryOf, structuralLoadingStandardOfRecord,
+  WOOD_DESIGN_SHEET_ID, transferSettingValues, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS,
 } from "@permitzip/bim-pack-structural";
 
 /**
- * S-635 to S-637: wood framing that isn't square. A gambrel, a mansard with a flat top and a Dutch hip, on beams where
+ * S-640: a tied rafter pair and a hip checked with their axial force. S-635 to S-637: wood framing that isn't square. A gambrel, a mansard with a flat top and a Dutch hip, on beams where
  * their pitch changes; a floor with a curved edge and an angled stair opening, and a floor that slopes; a shed roof
  * with a raked wall under it and a dormer and a chimney standing on its rafters, carried to the footings. As the
  * example residential-complex-framing. Every value is invented; far from the campus and hidden elsewhere.
@@ -26,14 +27,17 @@ const present = (v: Readonly<Record<string, string | number | null>>) => Object.
 export const ROOF_SHAPES_SHEET = "sheet-s635-roof-shapes";
 export const SHAPED_FLOORS_SHEET = "sheet-s636-shaped-floors";
 export const RAKED_WALL_SHEET = "sheet-s637-raked-wall";
+export const SLOPED_MEMBERS_SHEET = "sheet-s640-sloped-members";
+export const SLOPED_MEMBERS_GROUP = "group-s640-sloped-members";
 export const ROOF_SHAPES_GROUP = "group-s635-roof-shapes";
 export const SHAPED_FLOORS_GROUP = "group-s636-shaped-floors";
 export const RAKED_WALL_GROUP = "group-s637-raked-wall";
-export const COMPLEX_FRAMING_GROUPS = [ROOF_SHAPES_GROUP, SHAPED_FLOORS_GROUP, RAKED_WALL_GROUP] as const;
+export const COMPLEX_FRAMING_GROUPS = [ROOF_SHAPES_GROUP, SHAPED_FLOORS_GROUP, RAKED_WALL_GROUP, SLOPED_MEMBERS_GROUP] as const;
 export const COMPLEX_FRAMING_IDS = {
   gambrel: "s635-gambrel-framing", mansard: "s635-mansard-framing", dutchHip: "s635-dutch-hip-framing",
   curved: "s636-curved-framing", ramp: "s636-ramp-framing",
   roof: "s637-roof-framing", wall: "s637-side-framing", transfer: "s637-transfer", face: "s637-face", cheek: "s637-cheek",
+  tied: "s640-tied-framing", hip: "s640-hip-framing",
 } as const;
 const ids = COMPLEX_FRAMING_IDS;
 
@@ -149,8 +153,69 @@ function shed(): Command[] {
   ];
 }
 
+/** A 24 ft wide gable on a ridge board with a tie at every pair, and a 16 ft wide hip roof whose hips stand on a ridge beam's posts. */
+const TIED_Y = 1300;
+function sloped(): Command[] {
+  const roof = (elementId: string, form: "gable" | "hip", x: number, w: number, d: number, eave: number, mark: string): Command => ({
+    type: "create_element", elementId, kind: "architecture.roof", levelId: "L1", size: { thicknessMm: 0.5 * IN },
+    placement: { kind: "area", outline: [at(x, TIED_Y - eave), at(x + w, TIED_Y - eave), at(x + w, TIED_Y + d + eave), at(x, TIED_Y + d + eave)] },
+    values: { "architecture.roof_form": form, "architecture.slope_direction_deg": 90, "architecture.slope_rise": 0.5, "architecture.base_offset_mm": Math.round((96 + plumb(7.25, 0.5) - 2 - eave / 2) * IN * 1000) / 1000, mark },
+  } as Command);
+  const box = (id: string, x: number, w: number, d: number) => [
+    wall(`${id}-s`, [x, TIED_Y + 2.75], [x + w, TIED_Y + 2.75], 96), wall(`${id}-n`, [x, TIED_Y + d - 2.75], [x + w, TIED_Y + d - 2.75], 96),
+    wall(`${id}-w`, [x + 2.75, TIED_Y + 5.5], [x + 2.75, TIED_Y + d - 5.5], 96), wall(`${id}-e`, [x + w - 2.75, TIED_Y + 5.5], [x + w - 2.75, TIED_Y + d - 5.5], 96),
+  ];
+  return [
+    ...box("s640-tied", 0, 240, 288), roof("s640-tied-roof", "gable", 0, 240, 288, 12, "S640 TIED"),
+    set(ids.tied, ROOF_FRAMING_CATEGORY, ROOF_FRAMING_CLASS, [120, TIED_Y + 144], [240, 312], present(ok(roofSettingValues({
+      roofId: "s640-tied-roof", rafterSize: "2x8", spacingMm: 16 * IN, supports: ["s640-tied-s", "s640-tied-n"], ridge: "board", ridgeSize: "2x10",
+      rafterTies: { size: "2x6", abovePlateMm: 0, every: 1 }, collarTies: { size: "2x4", belowRidgeMm: 18 * IN, every: 3 },
+    })))),
+    ...box("s640-hip", 360, 288, 192), roof("s640-hip-roof", "hip", 360, 288, 192, 0, "S640 HIP"),
+    set(ids.hip, ROOF_FRAMING_CATEGORY, ROOF_FRAMING_CLASS, [504, TIED_Y + 96], [288, 192], present(ok(roofSettingValues({
+      roofId: "s640-hip-roof", rafterSize: "2x8", spacingMm: 16 * IN, supports: ["s640-hip-s", "s640-hip-n", "s640-hip-w", "s640-hip-e"], hipSize: "2-2x10", ridge: "beam", ridgeSize: "3-2x12", ridgePosts: post("4x4", 0, 96),
+    })))),
+  ];
+}
+
+/** S-640's designs, worked out on the model as built. */
+export function showcaseSlopedDesigns(m: ModelState): { readonly commands: readonly Command[]; readonly tie: string; readonly hip: string } {
+  const code = ndsCodeOfRecord(m.elements);
+  const std = structuralLoadingStandardOfRecord(m);
+  const edition = asce7EditionOf(std.edition);
+  if (!code.ok || !edition) throw new Error(`S-640: ${code.ok ? std.message : code.reason}`);
+  const keyOf = (framingId: string, role: string, n: number): string => {
+    const el = m.elements[framingId];
+    const key = (el ? roofFramingOf(m.elements, el, "imperial")?.members ?? [] : []).filter((x) => x.role === role)[n]?.key;
+    if (!key) throw new Error(`S-640: ${framingId} has no ${role}.`);
+    return key;
+  };
+  const design = (framingId: string, memberKey: string, stated: Parameters<typeof slopedDesignInput>[1]): Command => {
+    const el = m.elements[framingId];
+    const g = el ? slopedMemberGeometryOf(m.elements, el, memberKey) : { refused: `${framingId} is gone` };
+    if (isRefused(g)) throw new Error(`S-640: ${g.refused}`);
+    return commandSchema.parse(saveWoodDesignCommand({
+      framingId, openingId: null, memberKey, sloped: true, savedAt: "2026-12-26", revision: "A",
+      input: { method: "ASD", ...slopedDesignInput(g, stated), nds: ndsBasisOf(code.record), asce7: { edition, source_reference: std.sourceReference ?? "the project's ASCE 7 Code of Record" } },
+    }));
+  };
+  const held = { values: SAMPLE_SAWN_VALUES, ft_psi: 600, ft_source: "Synthetic, not a real grade", weak_axis: "braced_by_sheathing", ke: 1, top_edge: "continuously_braced", bottom_edge: { unbraced_length_in: 24 } };
+  const [tie, hip] = [keyOf(ids.tied, "rafter_tie", 6), keyOf(ids.hip, "hip_rafter", 0)];
+  return {
+    tie, hip,
+    commands: [
+      design(ids.tied, tie, {
+        rafter: { ...held, repetitive_member: true }, tie: { ...held, weak_axis: { unbraced_length_in: 48, ke: 1 }, connection: { capacity_lb: 900, source: "Synthetic nailing" } }, collar: { connection: { capacity_lb: 700, source: "Synthetic nailing" } },
+        loads: [{ on: "plan", case: "D", psf: 15 }, { on: "plan", case: "S", psf: 25 }, { on: "square", case: "W", psf: -20 }], load_source: "Synthetic: 15 psf dead and 25 psf snow on plan, 20 psf of wind lifting",
+      }),
+      // The jacks bring a hip at 45 degrees half of p times its distance from the corner, per foot of its plan length.
+      design(ids.hip, hip, { rafter: held, sideways_held_at: "peak", loads: [{ on: "line", case: "D", wall_plf: 0, peak_plf: 85 }, { on: "line", case: "S", wall_plf: 0, peak_plf: 141 }], load_source: "Synthetic: 15 psf dead and 25 psf snow on plan, half of p x 11.3 ft at the peak" }),
+    ],
+  };
+}
+
 export function showcaseComplexFraming(): readonly Command[] {
-  const parts = [[ROOF_SHAPES_GROUP, "S-635 Roof Shapes", roofs()], [SHAPED_FLOORS_GROUP, "S-636 Shaped Floors", floors()], [RAKED_WALL_GROUP, "S-637 Raked Wall and Dormer Loads", shed()]] as const;
+  const parts = [[ROOF_SHAPES_GROUP, "S-635 Roof Shapes", roofs()], [SHAPED_FLOORS_GROUP, "S-636 Shaped Floors", floors()], [RAKED_WALL_GROUP, "S-637 Raked Wall and Dormer Loads", shed()], [SLOPED_MEMBERS_GROUP, "S-640 Sloped Roof Members", sloped()]] as const;
   return parts.flatMap(([groupId, name, commands]): Command[] => [
     ...commands,
     { type: "create_group", groupId, name, description: `Synthetic framing shown only on ${name.slice(0, 5)}.`, defaultVisibility: "hide" },
@@ -158,7 +223,7 @@ export function showcaseComplexFraming(): readonly Command[] {
   ]);
 }
 
-export function showcaseComplexFramingSheets(): readonly Command[] {
+export function showcaseComplexFramingSheets(m: ModelState): readonly Command[] {
   const show = (groupId: string) => ({ groupDisplay: { [groupId]: "show" as const }, discipline: "structure" });
   const plan = (viewId: string, name: string, groupId: string, level: string, scale: number, min: P, max: P, extra: Record<string, unknown> = {}): Command =>
     ({ type: "create_view", viewId, name, viewType: "floor_plan", crop: { min: at(...min), max: at(...max) }, props: { ...show(groupId), level, scale, detailLevel: "medium", ...extra } } as Command);
@@ -173,8 +238,23 @@ export function showcaseComplexFramingSheets(): readonly Command[] {
   const note = (itemId: string, sheetId: string, x: number, y: number, width: number, title: string, lines: readonly string[]): Command => ({
     type: "create_text_note", itemId, ownerId: sheetId, at: { x, y }, width, textSize: 2.1, paragraphs: [{ runs: [{ text: title, bold: true }] }, ...lines.map((text) => ({ runs: [{ text }] }))],
   } as Command);
-  const [A, B, C] = [ROOF_SHAPES_SHEET, SHAPED_FLOORS_SHEET, RAKED_WALL_SHEET];
+  const [A, B, C, D] = [ROOF_SHAPES_SHEET, SHAPED_FLOORS_SHEET, RAKED_WALL_SHEET, SLOPED_MEMBERS_SHEET];
+  const designs = showcaseSlopedDesigns(m);
   return [
+    ...designs.commands,
+    plan("view-s640-tied", "Tied Gable Roof Framing", SLOPED_MEMBERS_GROUP, "Level 1", 64, [-24, TIED_Y - 24], [264, TIED_Y + 312]),
+    { type: "create_view", viewId: "view-s640-pair", name: "Rafter Pair and Its Ties", viewType: "section", crop: { min: { x: -2 * FT, y: 6 * FT }, max: { x: 26 * FT, y: 17 * FT } }, props: { ...show(SLOPED_MEMBERS_GROUP), scale: 48, section: { start: at(110, TIED_Y), end: at(110, TIED_Y + 288), depthMm: 2 * FT, direction: 1 } } } as Command,
+    plan("view-s640-hip", "Hip Roof Framing", SLOPED_MEMBERS_GROUP, "Level 1", 64, [336, TIED_Y - 24], [672, TIED_Y + 216]),
+    sheet(D, "S-640", "SLOPED ROOF MEMBERS AND TIES", 367.9999989),
+    port(D, "view-s640-tied", 95, 120), port(D, "view-s640-pair", 120, 280), port(D, "view-s640-hip", 105, 420),
+    block("calc-s640-pair", D, 240, 24, ids.tied, "RAFTER PAIR AND ITS TIE (SYNTHETIC)", WOOD_DESIGN_SHEET_ID, { member: designs.tie }),
+    block("calc-s640-hip", D, 440, 24, ids.hip, "HIP RAFTER (SYNTHETIC)", WOOD_DESIGN_SHEET_ID, { member: designs.hip }),
+    note("note-s640-basis", D, 24, 510, 200, "RAFTERS THAT PUSH", [
+      "1. RUNS, RISE, SPACING, SIZES AND THE TIES' HEIGHTS COME FROM THE FRAMING. LOADS, DESIGN VALUES AND CONNECTION CAPACITIES ARE STATED.",
+      "2. THE RIDGE BOARD HOLDS NOTHING UP: EACH PAIR IS CHECKED WITH ITS TIE. THE HIP STANDS ON THE RIDGE BEAM'S POST.",
+      "3. A SAVED DESIGN READS STALE WHEN THE ROOF, THE FRAMING OR A CODE OF RECORD CHANGES.",
+      "SYNTHETIC. NOT FOR CONSTRUCTION.",
+    ]),
     plan("view-s635-gambrel", "Gambrel Roof Framing", ROOF_SHAPES_GROUP, "Level 1", 96, [-24, -24], [504, 312]),
     plan("view-s635-mansard", "Mansard Roof Framing, Flat Top", ROOF_SHAPES_GROUP, "Level 1", 96, [576, -24], [1104, 312]),
     plan("view-s635-dutch-hip", "Dutch Hip Roof Framing", ROOF_SHAPES_GROUP, "Level 1", 96, [1176, -24], [1704, 312]),
