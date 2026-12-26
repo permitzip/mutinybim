@@ -3073,6 +3073,13 @@ export interface PartConnectorRead {
   /** A plan point out along the facing (and to its left by left); route points square to a turned part. */
   ahead(distance: Measure, left?: Measure): PlanPoint;
 }
+/** A connector on a placed part; placed.connector("supply") gives one. */
+export interface ConnectorOnPart { readonly partId: string; readonly connectorId: string }
+/** facing "opposed": they face each other, as joined ports do. "same": as a plug's mouth and the opening it comes out through do. */
+export interface ConnectorFitInput { readonly from: ConnectorOnPart; readonly to: ConnectorOnPart; readonly facing: "opposed" | "same"; readonly within: Measure; readonly withinDeg: number }
+export interface ConnectorPoseRead { readonly x: Measure; readonly y: Measure; readonly elevation: Measure; readonly direction: { readonly x: number; readonly y: number; readonly z: number } }
+/** "unknown" always has a reason, and no measurements when something isn't there to measure. */
+export interface ConnectorFitRead { readonly result: "pass" | "fail" | "unknown"; readonly reason?: string; readonly offBy?: Measure; readonly turnedDeg?: number; readonly from?: ConnectorPoseRead; readonly to?: ConnectorPoseRead }
 export interface ConnectorSpec { readonly id: string; readonly label: string; readonly domain: string; readonly systemKind: string; readonly shape: "rect" | "round" | "none"; readonly width?: Length; readonly height?: Length; readonly diameter?: Length; readonly flow?: number | Dim; readonly flowDirection?: "in" | "out" | "bidirectional"; readonly role?: ConnectorRole; readonly openAsDesigned?: boolean; readonly endType?: string; readonly widthAxis?: readonly [number, number, number]; readonly intake?: "hood" | "louver" | "screen"; readonly values?: Record<string, number | string | boolean>; readonly voltage?: Dim | readonly number[]; readonly poles?: 1 | 2 | 3; readonly loadClass?: string; readonly continuous?: boolean; readonly motorHp?: Dim }
 export interface ConnectorOnFace extends ConnectorSpec { readonly offset?: readonly [Length, Length] }
 export interface ConnectorAtSpec extends ConnectorSpec { readonly at: readonly [Length, Length, Length]; readonly facing: Face | readonly [number, number, number] }

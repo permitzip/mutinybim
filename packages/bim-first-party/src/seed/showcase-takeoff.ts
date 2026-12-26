@@ -9,6 +9,7 @@ import { EXCLUDE_DRIVABLE_PARTS } from "./showcase-drivable-parts";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
+import { PLUG_CHECK_GROUP } from "./showcase-plug-check";
 import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { CEILING_PLAN_HEADERS_GROUP } from "./showcase-ceiling-plan-headers";
@@ -46,6 +47,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     CEILING_PLAN_HEADERS_GROUP,
     CEILING_CLEARANCE_GROUP,
     POWERED_ROOM_GROUP,
+    PLUG_CHECK_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
     EXCLUDE_RISER_DATUM.value,
