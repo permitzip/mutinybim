@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { MATERIAL_LAYER_SET_KEY, isStudSpaceLayer, layerSetOf, layerSetThicknessMm, layerToleranceMm } from "../elements/material-layers";
+import { MATERIAL_LAYER_SET_KEY, isStudSpaceLayer, layerSetOf, layerSumAgainst, layerToleranceMm } from "../elements/material-layers";
 import { elementTypeValue } from "../elements/types";
 import { materialIn } from "../materials";
 import { elementValues } from "../store";
@@ -129,9 +129,10 @@ export function layerTakeoff(elements: Elements, options: LayerTakeoffOptions = 
 
   const add = (body: Body): void => {
     const { el, set } = body;
-    const layersMm = layerSetThicknessMm(set);
+    // The shared comparison sums on a micrometre grid, so layers exactly on the limit stay inside it.
+    const { layersMm, differenceMm } = layerSumAgainst(set.layers, body.bodyMm);
     const toleranceMm = layerToleranceMm(body.bodyMm);
-    const layersFit = Math.abs(layersMm - body.bodyMm) <= toleranceMm;
+    const layersFit = Math.abs(differenceMm) <= toleranceMm;
     if (!layersFit) thicknessMismatch.push({ elementId: el.id, layerSet: set.id, layersMm, bodyMm: body.bodyMm, toleranceMm });
     if (body.edgeThickeningM3 > 0) edgeThickening.push({ elementId: el.id, volumeM3: body.edgeThickeningM3 });
     for (const layer of set.layers) {

@@ -34,3 +34,29 @@ it("measures a wall and door the script has just drawn", async () => {
 it("refuses a partial read, which could miss a wall's door", async () => {
   await expect(measure({ levels: true })).rejects.toThrow(/cost\.layerTakeoff needs a complete working model.*reads: \{ all: true \}/);
 });
+
+it("agrees with the kernel on a wall whose layers are exactly on the tolerance limit", async () => {
+  const set = (last: number) => ({ type: "material_layer_set" as const, id: "project.exact", name: "Exact", layers: [
+    { materialId: "architecture.batt_insulation", thicknessMm: 11.3, function: "finish" as const },
+    { materialId: "architecture.batt_insulation", thicknessMm: 128.3, function: "insulation" as const },
+    { materialId: "architecture.batt_insulation", thicknessMm: last, function: "structure" as const },
+  ] });
+  const run = async (last: number) => {
+    let got: LayerTakeoff | undefined;
+    const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+      const { mm } = units;
+      ctx.edit({ type: "save_catalog_entry", entry: set(last) });
+      building.wall(ctx, { level: "L1", from: { x: mm(0), y: mm(0) }, to: { x: mm(5000), y: mm(0) }, thickness: mm(200), height: mm(3000), values: { "material.layer_set": "project.exact" } });
+      got = cost.layerTakeoff(ctx);
+      ctx.report("layers", got.lines);
+    } });
+    await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [...new Set([...Object.values(PROTOCOL_FEATURES), ...serverProtocol().features])]), values: {}, scriptHash: "sha256:layer-exact" });
+    return got!;
+  };
+  const exact = await run(70.4);
+  expect(exact.thicknessMismatch).toEqual([]);
+  expect(exact.lines.every((l) => l.layersFit && l.nominalVolumeM3 !== null)).toBe(true);
+  const past = await run(70.401);
+  expect(past.thicknessMismatch).toHaveLength(1);
+  expect(past.lines.every((l) => !l.layersFit && l.nominalVolumeM3 === null)).toBe(true);
+});

@@ -154,3 +154,38 @@ describe("layerTakeoff", () => {
     expect(line(layerTakeoff(m.head.elements), "cedar").elementIds).toEqual(["typed"]);
   });
 });
+
+describe("layerTakeoff on the exact tolerance limit", () => {
+  // 11.3 + 128.3 + 70.4 = 210 mm on a 200 mm body: exactly 10 mm over, the limit (max(10, 2% of 200)).
+  // A plain floating-point sum gives 10.000000000000028 and called it a mismatch, dropping the nominal volumes.
+  const EXACT = "project.exact_wall";
+  const layers = (last: number): readonly MaterialLayer[] => [
+    layer("project.board", 11.3, { function: "finish" }), layer("project.batt", 128.3, { function: "insulation" }), layer("project.block", last, { function: "structure" }),
+  ];
+  const one = (last: number) => {
+    const m = model({ [EXACT]: layers(last) });
+    wall(m, "A", [0, 0], [5000, 0], 200, { "material.layer_set": EXACT });
+    return { m, t: layerTakeoff(m.head.elements) };
+  };
+
+  it("accepts 70.4 mm, exactly on the limit, with nominal and solid volumes", () => {
+    expect(11.3 + 128.3 + 70.4 - 200).toBeGreaterThan(10);
+    const { m, t } = one(70.4);
+    expect(t.thicknessMismatch).toEqual([]);
+    const area = measuredValue(m.head.elements, "A", "qto.area_net") ?? measuredValue(m.head.elements, "A", "qto.area");
+    expect(area).toBeCloseTo(15, 9);
+    for (const [name, mm] of [["board", 11.3], ["batt", 128.3], ["block", 70.4]] as const) {
+      expect(line(t, name)).toMatchObject({ layersFit: true });
+      expect(line(t, name).nominalVolumeM3).toBeCloseTo((15 * mm) / 1000, 9);
+      expect(line(t, name).solidVolumeM3).toBeCloseTo((15 * mm) / 1000, 9);
+    }
+  });
+
+  it("rejects 70.401 mm, 1 µm past the limit, and reports the mismatch", () => {
+    const { t } = one(70.401);
+    expect(t.thicknessMismatch).toEqual([{ elementId: "A", layerSet: EXACT, layersMm: 210.001, bodyMm: 200, toleranceMm: 10 }]);
+    for (const name of ["board", "batt", "block"]) {
+      expect(line(t, name)).toMatchObject({ layersFit: false, nominalVolumeM3: null });
+    }
+  });
+});
