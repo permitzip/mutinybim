@@ -222,7 +222,7 @@ import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
-import { EXCLUDE_STOREFRONT, showcaseStorefront, showcaseMullionSettings } from "./showcase-storefront";
+import { EXCLUDE_STOREFRONT, showcaseMullionSettings, showcaseStorefront, showcaseWindowGlass } from "./showcase-storefront";
 import { showcaseWallTypeThickness, showcaseWallTypeThicknessSheet } from "./showcase-wall-type-thickness";
 import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases } from "./showcase-renovation-phases";
 import { showcaseWallTops } from "./showcase-wall-tops";
@@ -236,6 +236,7 @@ import { showcaseFloorFraming, showcaseFloorFramingSheet } from "./showcase-floo
 import { showcaseRoofFraming, showcaseRoofFramingSheet } from "./showcase-roof-framing";
 import { showcaseGravityTransfer, showcaseGravityTransferSheet } from "./showcase-gravity-transfer";
 import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
+import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
@@ -307,7 +308,7 @@ import { PART_LEVEL_GROUP, PART_LEVEL_SCHEMATIC_HIDDEN, showcasePartLevelEquipme
 import { UNIT_DROP_SCHEMATIC_HIDDEN, showcaseUnitDrops, showcaseUnitDropSheet } from "./showcase-unit-drop";
 import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcasePrecastTags } from "./showcase-precast";
-import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
+import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams, showcaseTieBeamCheck } from "./showcase-beam-concrete";
 import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
 import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
@@ -321,6 +322,7 @@ import { FOUNDATION_TYPES_GROUP, showcaseFoundationTypes } from "./showcase-foun
 import { showcaseStemWalls, STEM_WALLS_GROUP } from "./showcase-stem-walls";
 import { showcaseGridHeads } from "./showcase-grid-heads";
 import { showcaseFurniturePlans } from "./showcase-furniture-plans";
+import { showcaseWallFinishNote, showcaseWallFinishViews } from "./showcase-room-wall-finishes";
 import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-symbols";
 import { showcaseOwnSectionMembers, showcaseOwnSectionSheet } from "./showcase-own-sections";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
@@ -1926,7 +1928,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "tbl-studio-2", typeId: SHOWCASE_WORKTABLE.id, levelId: "L1", position: pt(50.0 * FT, 6.5 * FT), rotationDeg: 0, mark: "" },
     { type: "place_part", partId: "tbl-studio-3", typeId: SHOWCASE_WORKTABLE.id, levelId: "L1", position: pt(40.0 * FT, 17.5 * FT), rotationDeg: 0, mark: "" },
     { type: "place_part", partId: "tbl-studio-4", typeId: SHOWCASE_WORKTABLE.id, levelId: "L1", position: pt(50.0 * FT, 16.5 * FT), rotationDeg: 0, mark: "" },
-    { type: "place_part", partId: "tbl-plotter-l1", typeId: SHOWCASE_WORKTABLE.id, levelId: "L1", position: pt(51.5 * FT, 25.5 * FT), rotationDeg: 0, mark: "" },
+    { type: "place_part", partId: "tbl-plotter-l1", typeId: SHOWCASE_WORKTABLE.id, levelId: "L1", position: pt(51.5 * FT, 26.0 * FT), rotationDeg: 0, mark: "" },
     { type: "place_part", partId: "tbl-conf-l2", typeId: SHOWCASE_CONF_TABLE.id, levelId: "L2", position: pt(9.0 * FT, 10.0 * FT), rotationDeg: 0, mark: "" },
     // A-101, Reception & Break 103: casework and furniture with heights of their own, between door D105 and the
     // stair. A base cabinet, an upper cabinet starting 1,400 mm up, and a counter-height table; 3D draws each at its height.
@@ -1941,7 +1943,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "tree-conf-l2", typeId: SHOWCASE_OLIVE_TREE.id, levelId: "L2", position: pt(2.4 * FT, 2.6 * FT), rotationDeg: 15, mark: "", values: { room: "Conference 201" } },
     { type: "place_part", partId: "sofa-mezzanine-l2", typeId: SHOWCASE_LOUNGE_SOFA.id, levelId: "L2", position: pt(26.0 * FT, 11.4 * FT), rotationDeg: 180, mark: "", values: { room: "Mezzanine Gallery 203" } },
     { type: "place_part", partId: "coffee-mezzanine-l2", typeId: SHOWCASE_COFFEE_TABLE.id, levelId: "L2", position: pt(26.0 * FT, 7.8 * FT), rotationDeg: 0, mark: "", values: { room: "Mezzanine Gallery 203" } },
-    { type: "place_part", partId: "chair-mezzanine-l2", typeId: SHOWCASE_LOUNGE_ARMCHAIR.id, levelId: "L2", position: pt(22.8 * FT, 5.4 * FT), rotationDeg: 35, mark: "", values: { room: "Mezzanine Gallery 203" } },
+    { type: "place_part", partId: "chair-mezzanine-l2", typeId: SHOWCASE_LOUNGE_ARMCHAIR.id, levelId: "L2", position: pt(22.8 * FT, 6.0 * FT), rotationDeg: 35, mark: "", values: { room: "Mezzanine Gallery 203" } },
     { type: "place_part", partId: "tree-mezzanine-l2", typeId: SHOWCASE_OLIVE_TREE.id, levelId: "L2", position: pt(31.8 * FT, 2.4 * FT), rotationDeg: 45, mark: "", values: { room: "Mezzanine Gallery 203" } },
   ]);
 
@@ -2358,6 +2360,22 @@ function buildShowcase(modelId: string): ModelState {
       key: "jurisdiction",
       value: "US-VA",
       reasoning: "Showcase commercial studio project located in Virginia (USBC 2021).",
+      decidedBy: "Showcase Seed",
+      confidence: "high",
+    },
+    {
+      type: "record_determination",
+      determinationId: "det-code-building",
+      subject: { kind: "model" },
+      key: "code_of_record.building",
+      value: "IBC 2021",
+      edition: "2021",
+      inputs: [
+        { key: "instrument", value: "IBC" },
+        { key: "edition", value: "2021" },
+        { key: "jurisdiction", value: "US-VA" },
+      ],
+      reasoning: "Demonstration record: a commercial building, so the IBC and not the IRC. It sets the door landing depth the clearance check uses (P-109).",
       decidedBy: "Showcase Seed",
       confidence: "high",
     },
@@ -5923,10 +5941,10 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "ci-2", typeId: "civil-inlet-grate", levelId: "L1", discipline: "civil", position: pt(-14 * FT, 38 * FT), offsetMm: -1900, rotationDeg: 90, mark: "CI-2", values: { barrel_height: barrelHeightForRim(ci2RimMm) } },
     { type: "place_part", partId: "smh-1", typeId: "civil-manhole-48", levelId: "L1", discipline: "civil", position: pt(-14 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "SMH-1", values: { barrel_height: barrelHeightForRim(smh1RimMm) } },
     { type: "place_part", partId: "of-1", typeId: "civil-outfall-hw", levelId: "L1", discipline: "civil", position: pt(-32 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "OF-1", values: { barrel_height: barrelHeightForRim(of1RimMm) } },
-    // Reinforced concrete storm pipes routed connector-to-connector on sys-storm with positive gravity slope (>= 0.55% min)
-    { type: "route_run", idPrefix: "st-101", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "ci-1", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_e" } },
-    { type: "route_run", idPrefix: "st-102", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "ci-2", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_n" } },
-    { type: "route_run", idPrefix: "st-103", levelId: "L1", domain: "pipe", size: rcpSize(18), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "smh-1", connectorId: "out" }, to: { kind: "part", partId: "of-1", connectorId: "in" } },
+    // Reinforced concrete storm pipes routed connector-to-connector on sys-storm. The structures' ports sit at one height, so the pipes are drawn level; the design fall (>= 0.55% min) is in the end inverts below.
+    { type: "route_run", idPrefix: "st-101", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], from: { kind: "part", partId: "ci-1", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_e" } },
+    { type: "route_run", idPrefix: "st-102", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], from: { kind: "part", partId: "ci-2", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_n" } },
+    { type: "route_run", idPrefix: "st-103", levelId: "L1", domain: "pipe", size: rcpSize(18), system: stormSys, points: [], from: { kind: "part", partId: "smh-1", connectorId: "out" }, to: { kind: "part", partId: "of-1", connectorId: "in" } },
     { type: "set_element_class", elementIds: ["ci-1", "ci-2"], classId: CIVIL_CLASS.stormInlet },
     { type: "set_element_class", elementIds: ["smh-1"], classId: CIVIL_CLASS.manhole },
     { type: "set_element_class", elementIds: ["of-1"], classId: CIVIL_CLASS.outfall },
@@ -6162,6 +6180,7 @@ function buildShowcase(modelId: string): ModelState {
   const sanCo1GradeMm = proposedGradeMm(-10, 6, -1.45);
   const sanMh2RimMm = proposedGradeMm(-10, -24, -1.95);
   const sanMh1RimMm = proposedGradeMm(70, -24, -1.48);
+  const san101InvertsFt = [[-7.30, -7.32], [-7.32, -7.39], [-7.39, -7.84], [-7.84, -7.87]] as const;
 
   m = runCmds(m, [
     // Dedicated 8" DIP Fire Main (y = 49', EL -5.60', >= 3.7' frost cover, >= 11' north of storm CI-2, > 40' clear of sanitary)
@@ -6271,7 +6290,6 @@ function buildShowcase(modelId: string): ModelState {
       from: { kind: "part", partId: "csan-co-1", connectorId: "out" },
       points: [pt(-10 * FT, 4 * FT), pt(-14 * FT, 4 * FT), pt(-14 * FT, -24 * FT)],
       to: { kind: "part", partId: "csan-mh-2", connectorId: "in_e" },
-      slopeInPerFt: 0.25,
     },
     {
       type: "route_run",
@@ -6311,11 +6329,15 @@ function buildShowcase(modelId: string): ModelState {
       elementIds: ["sys-san-site"],
       values: { [UTILITY_PARAM.sanitaryFlowGpd]: 1850, [UTILITY_PARAM.pipeClass]: "ASTM D3034 SDR-26 / SDR-35" },
     },
-    { type: "set_element_values", elementIds: ["san-site-100-s1"], values: { [START_INVERT_KEY]: Math.round(-6.75 * FT), [END_INVERT_KEY]: Math.round(-7.05 * FT) } },
-    { type: "set_element_values", elementIds: ["san-site-101-s1"], values: { [START_INVERT_KEY]: Math.round(-7.05 * FT), [END_INVERT_KEY]: Math.round(-7.62 * FT) } },
-    { type: "set_element_values", elementIds: ["san-site-102-s1"], values: { [START_INVERT_KEY]: Math.round(-7.72 * FT), [END_INVERT_KEY]: Math.round(-8.62 * FT) } },
-    { type: "set_element_values", elementIds: ["csan-mh-2"], values: { [CIVIL_PARAM.rimElevation]: sanMh2RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-7.72 * FT) } },
-    { type: "set_element_values", elementIds: ["csan-mh-1"], values: { [CIVIL_PARAM.rimElevation]: sanMh1RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-8.62 * FT) } },
+    // san-site-100 falls to CO-1 at the 1/4" per ft its route names, so the model gives its inverts. The reaches below run between
+    // structures whose ports sit at one height: they are drawn level and carry their design inverts, from CO-1's (-7.30') down.
+    // san-site-101 turns twice, so its fall (-7.30' to -7.87') is shared over its four pieces by length.
+    ...san101InvertsFt.map(([startFt, endFt], i): Command => (
+      { type: "set_element_values", elementIds: [`san-site-101-s${i + 1}`], values: { [START_INVERT_KEY]: Math.round(startFt * FT), [END_INVERT_KEY]: Math.round(endFt * FT) } }
+    )),
+    { type: "set_element_values", elementIds: ["san-site-102-s1"], values: { [START_INVERT_KEY]: Math.round(-7.97 * FT), [END_INVERT_KEY]: Math.round(-8.87 * FT) } },
+    { type: "set_element_values", elementIds: ["csan-mh-2"], values: { [CIVIL_PARAM.rimElevation]: sanMh2RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-7.97 * FT) } },
+    { type: "set_element_values", elementIds: ["csan-mh-1"], values: { [CIVIL_PARAM.rimElevation]: sanMh1RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-8.87 * FT) } },
     { type: "set_element_values", elementIds: ["cwmv-1"], values: { [CIVIL_PARAM.rimElevation]: wmv1GradeMm } },
     { type: "set_element_values", elementIds: ["cgv-1"], values: { [CIVIL_PARAM.rimElevation]: gv1GradeMm } },
     { type: "set_element_values", elementIds: ["cpiv-1"], values: { [CIVIL_PARAM.rimElevation]: piv1GradeMm } },
@@ -8617,6 +8639,8 @@ function buildShowcase(modelId: string): ModelState {
   // A-1111: a storefront whose mullions, bars and glass stop at its double door and window.
   m = runCmds(m, showcaseStorefront());
   m = runCmds(m, showcaseMullionSettings());
+  // A-1113: windows and a door whose glass has a material of its own.
+  m = runCmds(m, showcaseWindowGlass());
   // A-1103: a renovation in plan and elevation, its walls joined and cut by what stands in each view's phase.
   m = runCmds(m, showcaseRenovationPhases());
   // A-1077: partitions drawn short of the slab above, two raised to it (building.setWallTop).
@@ -8648,6 +8672,11 @@ function buildShowcase(modelId: string): ModelState {
   // S-612: a two-story wood house's lateral load path: shear walls, diaphragms, chords, hold-downs and footing reactions.
   m = runCmds(m, showcaseLateral());
   m = runCmds(m, showcaseLateralSheet());
+  // S-613, S-614: a small house's shear walls and diaphragm by SDPWS 2021, its wood connectors and its fire blocking.
+  m = runCmds(m, showcaseResidentialDesign());
+  m = runCmds(m, showcaseResidentialConnectors(m));
+  m = runCmds(m, showcaseResidentialChoices(m));
+  m = runCmds(m, showcaseResidentialDesignSheets());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
@@ -8729,6 +8758,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-503: the bay's beam concrete from the takeoff, with two tie beams drawn as plain beams that name their section.
   m = runCmds(m, showcaseConcreteTieBeams());
   m = runCmds(m, showcaseBeamConcreteSheet(m));
+  // One project rule on the two tie beams: TB-2 is over its limit, so the Checklist lists it as not met. After the
+  // sheet, which groups the beams: a recorded value holds its element against later edits.
+  m = runCmds(m, showcaseTieBeamCheck());
   // S-501's framing plan tagged with piece marks, each double tee's on the tee itself, clear of the S-503 cut drawn on it.
   m = runCmds(m, showcasePrecastTags(m));
   // S-505: a pad, a strip and a turned footing drawn at their thickness, with their concrete takeoff.
@@ -8780,6 +8812,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseGridHeads());
   // A-1104: furniture and casework footprints on an architectural and a plumbing plan of one synthetic room.
   m = runCmds(m, showcaseFurniturePlans());
+  // A-1106: the finish each wall shows office 219, measured with and without openings.
+  m = runCmds(m, showcaseWallFinishViews());
+  m = runCmds(m, showcaseWallFinishNote(m));
   m = runCmds(m, showcasePlanSymbols(m));
   // S-528 and S-529: a pad footing, base plate and anchor rods designed by struct.pad_footing_assembly under a W and under a rectangular HSS column, applied in place, with stored calc records and calc sheets.
   m = runCmds(m, showcasePadFootingMembers());

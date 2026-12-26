@@ -1437,6 +1437,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Rooms below their level"]).toEqual(["imp.showcase-ifc-rooms.0rOoMsUnKeNlOuNgE00002"]);
   }, 120_000);
 
+  it("element-checks-listed lists the check on each beam, one met and one not, though neither is in a room", async () => {
+    const result = await run("element-checks-listed");
+    expect(result.report).toEqual([{
+      label: "Checks on the beams",
+      value: {
+        checks: [
+          { mark: "B-1", says: expect.stringContaining("has 0.82, at most 1") },
+          { mark: "B-2", says: expect.stringContaining("has 1.14, at most 1") },
+        ],
+        more: 0,
+      },
+    }]);
+  }, 120_000);
+
   it("beam-concrete-volume schedules plain beams' concrete: rectangles, a named section, and a blank for the unsized beam", async () => {
     const result = await run("beam-concrete-volume");
     expect(result.model.elements).toBeDefined();
@@ -2771,7 +2785,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
   }, 120_000);
 
   it("door-clearance-mep: a drain stack in front of an exterior door is an error; a pipe above the head and a sink beside it are clear", async () => {
-    type Out = { findings?: { severity: string; elements: string[]; message: string }[]; ibc?: string[]; landing60in?: string[]; linkedDoors?: number; parameters?: { name: string; value: unknown }[] };
+    type Out = { findings?: { severity: string; elements: string[]; message: string }[]; irc?: string[]; landing60in?: string[]; linkedDoors?: number; parameters?: { name: string; value: unknown }[] };
     const r = await run("door-clearance-mep");
     const out = (r.report?.find((x) => x.label === "Door clearance")?.value ?? {}) as Out;
     expect(r.label).toMatch(/^Door DC-1: [1-9]\d* clearance finding\(s\) on the drain stack and one on the low beam\. Overhead pipe, sink and the door's own hardware clear$/);
@@ -2784,9 +2798,9 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     for (const f of out.findings ?? []) {
       expect(f).toMatchObject({ severity: "error" });
       expect(f.elements).toContain(door?.id);
-      expect(f.message).toMatch(/Door DC-1 \(exterior\).*landing.*IRC R311\.3\/VRC 36 in\./);
+      expect(f.message).toMatch(/Door DC-1 \(exterior\).*landing.*assumed 2021 IBC 1010\.1\.5\/VCC 44 in\.; set code_basis/);
     }
-    expect(out.ibc?.join(" | ")).toMatch(/2021 IBC 1010\.1\.5\/VCC 44 in\./);
+    expect(out.irc?.join(" | ")).toMatch(/clear floor: IRC R311\.3\/VRC 36 in\./);
     expect(out.landing60in?.join(" | ")).toMatch(/60 in\. set/);
     expect(out.linkedDoors).toBe(0);
     expect(out.parameters?.map((p) => p.name)).toEqual(["code_basis", "landing_depth_in", "width_allowance_in"]);
