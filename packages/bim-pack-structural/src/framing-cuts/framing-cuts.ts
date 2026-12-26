@@ -220,8 +220,19 @@ export interface ServiceBody {
   readonly pieces: () => readonly Convex[];
   readonly approximation?: string;
 }
+// A house asks about every service once for each framing set in it, and measuring one is the slow part. The model never changes in place.
+const bodies = new WeakMap<Elements, WeakMap<FramingService, { readonly body: ServiceBody | null }>>();
 /** Null: no body, or not a service (a structural part). */
 export function serviceBodyOf(elements: Elements, service: FramingService): ServiceBody | null {
+  let known = bodies.get(elements);
+  if (!known) bodies.set(elements, (known = new WeakMap()));
+  const hit = known.get(service);
+  if (hit) return hit.body;
+  const body = measuredBodyOf(elements, service);
+  known.set(service, { body });
+  return body;
+}
+function measuredBodyOf(elements: Elements, service: FramingService): ServiceBody | null {
   const shape = elementShape(elements, service, () => null);
   if (!shape || shape.role === "structure") return null;
   let made: readonly Convex[] | undefined;

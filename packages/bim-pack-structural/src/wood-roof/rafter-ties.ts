@@ -108,7 +108,8 @@ const n2 = (x: number) => String(Math.round(x * 100) / 100);
 export function runRafterTies(raw: unknown): CalcOutput<RafterTieForces | null> {
   const parsed = rafterTiesSchema.safeParse(raw);
   const review: CalcIssue[] = [{ severity: "info", message: RAFTER_TIES_REVIEW, cite: [] }, { severity: "info", message: RAFTER_TIES_NOT_CHECKED, cite: [] }];
-  const status = (value: string, passes: boolean): CalcValue[] => [{ key: "status", label: "Design status", value, unit: null, cite: [] }, { key: "passes", label: "Every check listed is within its limit", value: passes, unit: null, cite: [] }];
+  const listed = [statedAt("each check listed, against the limit stated for it")];
+  const status = (value: string, passes: boolean): CalcValue[] => [{ key: "status", label: "Design status", value, unit: null, cite: listed }, { key: "passes", label: "Every check listed is within its limit", value: passes, unit: null, cite: listed }];
   if (!parsed.success) return { values: status("incomplete", false), steps: [], issues: [...review, ...parsed.error.issues.map((i): CalcIssue => ({ severity: "error", message: `${i.path.join(".") || "input"}: ${i.message}`, cite: [] }))], detail: null };
   const v = parsed.data;
   const f = rafterTieForces(v);
@@ -137,7 +138,7 @@ export function runRafterTies(raw: unknown): CalcOutput<RafterTieForces | null> 
     { key: "wall_reactions_lb", label: "Plumb reaction at each wall, per pair", value: f.reactionsLb.map(n0).join(" / "), unit: "lbf", cite: [statics] },
     { key: "rafter_moment_lbft", label: "Largest rafter moment", value: Math.round(f.rafterMomentLbFt * 10) / 10, unit: "lbf.ft", cite: [statics] },
     ...(f.ridgePullLb !== null ? tagged([{ key: "ridge_pull_lb", label: "Pull at the ridge under uplift, each collar tie", value: Math.round(f.ridgePullLb * 10) / 10, unit: "lbf", cite: [statics] }]) : []),
-    ...(state !== "incomplete" && governing ? tagged([{ key: "governing", label: "Governing check", value: governing.label, unit: null, cite: [] }, { key: "max_utilisation", label: "Largest demand / limit", value: Math.round(ratio(governing) * 1000) / 1000, unit: null, cite: [] }]) : []),
+    ...(state !== "incomplete" && governing ? tagged([{ key: "governing", label: "Governing check", value: governing.label, unit: null, cite: [statedAt(governing.from)] }, { key: "max_utilisation", label: "Largest demand / limit", value: Math.round(ratio(governing) * 1000) / 1000, unit: null, cite: [statedAt(governing.from)] }]) : []),
     ...checks.map((c): CalcValue => ({ key: `${c.key}_utilisation`, label: `${c.label}: ${n0(c.force)} lb of ${n0(c.capacity)} lb`, value: Math.round(ratio(c) * 1000) / 1000, unit: null, cite: [statedAt(c.from)] })),
   ];
   const [a, b] = v.runs_ft;
