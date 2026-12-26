@@ -3,7 +3,6 @@ import { effectLinksOf } from "../effects/uses";
 import { PartPlay, type PlayablePart, type UseEvent } from "../part-model/play";
 import type { RunPoint } from "../routing/types";
 import type { BimElement } from "../types";
-import { usableKinds, usablesOf } from "../use/usable";
 import { mergeViewAtmosphere, type ViewAtmosphere } from "../view-atmosphere";
 import { stopShort, WALK_REACH_MM, WalkAisles } from "./aisles";
 import { crossedArea, inArea, WalkAreaIndex, type WalkArea } from "./areas";

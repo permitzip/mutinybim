@@ -371,7 +371,7 @@ describe("a chase several screens share", () => {
     const [a, b] = pages;
     a.begin("me", 0);
     const heard = pass(3, new Map());
-    const said = (effects: readonly WalkGameEffect[]) => effects.filter((e) => e.type === "say" || e.type === "sound");
+    const said = (effects: readonly WalkGameEffect[] = []) => effects.filter((e) => e.type === "say" || e.type === "sound");
     const far = { x: 4000, y: 4000, z: 0 };
     expect(b.running()).toBe(false);
     expect(said(heard.b)).toEqual([
