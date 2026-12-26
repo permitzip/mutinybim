@@ -82,8 +82,8 @@ describe("a guest's copy after an edit", () => {
     const keys = ["keys-1", "keys-2"];
     // Who listed the whole model can always tell.
     expect(again("w2", (draft) => { draft.w2 = { ...draft.w2, version: 9 } as BimElement; })).toEqual(keys);
-    // The same door, still on its wall.
-    expect(again("d1", (draft) => { draft.d1 = { ...draft.d1, width: 800 } as unknown as BimElement; })).toEqual([...keys, "kind-1", "kind-2"].sort());
+    // The same door, still on its wall: whoever listed that wall is asked again too.
+    expect(again("d1", (draft) => { draft.d1 = { ...draft.d1, width: 800 } as unknown as BimElement; })).toEqual([...keys, "hosted-1", "hosted-2", "kind-1", "kind-2"].sort());
     expect(again("d2", (draft) => { draft.d2 = door("d2", "w2"); })).toEqual([...keys, "kind-1", "kind-2"].sort());
     expect(again("d2", (draft) => { draft.d2 = door("d2"); })).toEqual([...keys, "hosted-1", "hosted-2", "kind-1", "kind-2"].sort());
     expect(again("n1", (draft) => { delete draft.n1; })).toEqual([...keys, "notes-1", "notes-2"].sort());
