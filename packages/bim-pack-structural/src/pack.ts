@@ -333,7 +333,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(CLASS_POINT, [...STRUCTURAL_CLASSES, ...STRUCT_CLASSES]),
   contribute(CATALOG_ENTRY_POINT, STRUCTURAL_CATALOG_ENTRY_ROWS),
   contribute(PACK_READ_POINT, [STRUCTURAL_LOAD_CRITERIA_READ]),
-  contribute(FIELD_PROVIDER_POINT, [{ id: "struct.members", provider: STRUCTURAL_FIELD_PROVIDER, rank: 10 }, { id: "struct.anchorage", provider: ANCHOR_FIELD_PROVIDER, rank: 20 }, { id: "struct.masonry_lintels", provider: MASONRY_LINTEL_FIELD_PROVIDER, rank: 30 }]),
+  contribute(FIELD_PROVIDER_POINT, [{ id: "struct.members", provider: STRUCTURAL_FIELD_PROVIDER, rank: 10 }, { id: "struct.anchorage", provider: ANCHOR_FIELD_PROVIDER, rank: 20 }, { id: "struct.masonry_lintels", provider: MASONRY_LINTEL_FIELD_PROVIDER, rank: 40 }]),
   contribute(FIELD_RESOLVER_POINT, [STRUCTURAL_TAG_FIELD_RESOLVER, SLAB_TAG_FIELD_RESOLVER, FOUNDATION_TAG_FIELD_RESOLVER, MASONRY_LINTEL_FIELD_RESOLVER]),
   contribute(VIEW_GRAPHICS_POINT, [STRUCTURAL_ANNOTATION_VIEW_GRAPHICS]),
   contribute(TAG_STYLE_PRESET_POINT, [...STRUCTURAL_TAG_PRESETS, ...MASONRY_LINTEL_TAG_PRESETS]),
