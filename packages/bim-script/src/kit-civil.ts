@@ -115,6 +115,7 @@ export interface CivilSiteZoneSpec {
 }
 
 export interface CivilSiteStatisticsSpec {
+  readonly parcelId?: string;
   readonly maxFar?: number;
   readonly maxImperviousPct?: number;
   readonly minOpenSpacePct?: number;
@@ -474,6 +475,16 @@ export interface CivilInletCapacitySpec {
   readonly curbLength?: Measure | number;
   readonly curbHeight?: Measure | number;
   readonly head?: Measure | number;
+}
+
+export interface CivilDesignStormSpec {
+  readonly durationMin: number;
+  /** Block length in whole minutes. Default 5. */
+  readonly stepMin?: number;
+  /** Reads the pack's synthetic rainfall table. Give this or `depths`. */
+  readonly returnPeriodYr?: number;
+  /** Published depths for one return period, such as NOAA Atlas 14 at the site. A plain number is inches. */
+  readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
 }
 
 export interface CivilDetentionRoutingSpec {
@@ -924,6 +935,24 @@ export const civil = {
     });
   },
 
+  /**
+   * Builds an alternating-block design storm from rainfall depths by duration (`civil.design_storm`), so every
+   * shorter duration inside it holds its published depth. `total_depth_in` is the rainfall for `civil.detentionRouting`.
+   */
+  designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult {
+    return ctx.calc({
+      calc: "civil.design_storm",
+      inputs: {
+        duration_min: spec.durationMin,
+        ...(spec.stepMin !== undefined ? { step_min: spec.stepMin } : {}),
+        ...(spec.returnPeriodYr !== undefined ? { return_period_yr: spec.returnPeriodYr } : {}),
+        ...(spec.depths !== undefined
+          ? { depths: spec.depths.map((d) => ({ duration_min: d.durationMin, depth_in: lengthIn(d.depth, `${d.durationMin}-minute rainfall depth`) })) }
+          : {}),
+      },
+    });
+  },
+
   /** Runs TR-55 CN runoff and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`). */
   detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult {
     return ctx.calc({
@@ -1122,11 +1151,12 @@ export const civil = {
     return zoneId;
   },
 
-  /** Computes live Site Statistics, Zoning Compliance (FAR/impervious/open-space), Metes-and-Bounds, Parking/2010 ADA §208.2, and ITE Trip Generation (`civil.site_statistics`). */
+  /** Computes live Site Statistics, Zoning Compliance (FAR/impervious/open-space), Metes-and-Bounds, Parking/2010 ADA §208.2, and ITE Trip Generation (`civil.site_statistics`). A warning names each zoning limit nobody set, where a built-in value stands in. */
   siteStatistics(ctx: ScriptContext, options: CivilSiteStatisticsSpec = {}): RunResult {
     return ctx.calc({
       calc: "civil.site_statistics",
       inputs: {
+        ...(options.parcelId !== undefined ? { parcelId: options.parcelId } : {}),
         ...(options.maxFar !== undefined ? { maxFar: options.maxFar } : {}),
         ...(options.maxImperviousPct !== undefined ? { maxImperviousPct: options.maxImperviousPct } : {}),
         ...(options.minOpenSpacePct !== undefined ? { minOpenSpacePct: options.minOpenSpacePct } : {}),
