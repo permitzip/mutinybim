@@ -100,7 +100,8 @@ export type { WoodHouseOptions, WoodHouseStatusInfo, WoodTakeoffInfo } from "./k
 export type { WoodProductCatalogInfo, WoodProductCatalogSpec, WoodProductChangeInfo, WoodProductComparisonInfo, WoodProductFilter, WoodProductInfo } from "./kit-wood-products";
 export type { FireBlockingInfo, FireBlockingSpec } from "./kit-fire-blocking";
 export type { WoodCutInfo, WoodCutListInfo, WoodCutListOptions } from "./kit-wood-order";
-export type { CatalogHoleRulesSpec, FramingCutInfo, HoleRuleSpec, ServiceContactInfo, ServiceContactsInfo, ServiceContactsOptions } from "./kit-framing-cuts";
+export type { CatalogHoleRulesSpec, FramingCutInfo, HoleRuleSpec, LinkedContactsBasis, LinkedServiceContactInfo, LinkedServiceContactsInfo, LinkedServiceContactsOptions, ServiceContactInfo, ServiceContactsInfo, ServiceContactsOptions } from "./kit-framing-cuts";
+export type { NetworkInfo, NetworkRouteCandidate, NetworkRoutesSpec, NetworkRouteSuggestions } from "./kit-service-networks";
 export type { ServiceRouteCandidate, ServiceRoutesSpec, ServiceRouteSuggestions, ServiceRouteThrough } from "./kit-service-routes";
 export type { WallBracingInfo, WallBracingLineInfo, WallBracingSpec } from "./kit-wall-bracing";
 export type { PathMemberDesignInfo, PathDesignInputs, PathMemberDesignSpec, StudPackDesignSpec, StudPackProposal, WoodMemberCheckInfo } from "./kit-wood-member";

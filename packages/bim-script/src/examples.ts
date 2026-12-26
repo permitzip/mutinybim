@@ -1355,6 +1355,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "I-joist", "engineered wood", "hole chart", "route", "reroute", "suggest", "pipe", "joist", "IRC 2021", "R502.8"],
   },
   {
+    name: "wood-network-routes",
+    title: "Whole services past wood framing: a branched water main, a drain and a duct together",
+    builds: "Frames a 2x10 floor, runs a cold water main with a branch and two risers and a sloped drain with its own branch, both through the joists' edges, and asks structural.suggestNetworkRoutes for ways to move the two trades together. Reports what each member allows, each way with its steps, and what limited the search. Puts one in the preview when use_route names its rank. Any linked IFC file's pipes and ducts near the framing are read with structural.linkedServiceContacts. Code record is a SAMPLE.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "route", "reroute", "network", "branch", "riser", "drain", "slope", "multi-trade", "linked IFC", "pipe", "joist", "IRC 2021", "R502.8"],
+  },
+  {
     name: "residential-wall-bracing",
     title: "Prescriptive wall bracing of a two-story house (IRC 2021 R602.10)",
     builds: "Builds a 30 ft x 24 ft two-story wood house with doors and windows and checks its braced wall lines with structural.wallBracing: four lines a story, WSP panels between the openings, table lengths stated with their source. Reads back each line's spacing, factors, length needed and provided; then cuts in a 12 ft garage door that leaves the last panel too far from the corner, and shows the finding with its clause. Table lengths are SAMPLE numbers; read your own.",

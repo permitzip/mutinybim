@@ -69,6 +69,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.catalogHoleRules`](#structuralcatalogholerules): The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take.
 - [`structural.suggestServiceRoutes`](#structuralsuggestserviceroutes): Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from.
 - [`structural.useServiceRoute`](#structuraluseserviceroute): Put a route from structural.suggestServiceRoutes in place of its run, joined where the run was, as edits in this script's preview for a person to approve, then read it again.
+- [`structural.suggestNetworkRoutes`](#structuralsuggestnetworkroutes): Ways to take whole connected services past wood framing, for a person to choose from: mains with their branches and taps, risers, drains, vents, ducts and conduit, one system or several trades in one change.
+- [`structural.useNetworkRoute`](#structuralusenetworkroute): Make a way from structural.suggestNetworkRoutes, every run and trade in it together, as edits in this script's preview for a person to approve, then read the whole network again.
+- [`structural.linkedServiceContacts`](#structurallinkedservicecontacts): Every meeting of a linked IFC file's pipes, ducts, conduits, fittings and units with this model's wood framing and placed trusses, in the classes structural.serviceContacts uses.
 - [`structural.wallBracing`](#structuralwallbracing): Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record.
 - [`structural.wallBracingOf`](#structuralwallbracingof): Read a wall bracing set as the walls are now: each line's length, spacing, bracing needed and what governs it, bracing provided, adjustment factors, panels with what each counts for and why one doesn't, and findings with the line and clause.
 - [`structural.wallBracings`](#structuralwallbracings): Every wall bracing set in the model, read as structural.wallBracingOf reads one.
@@ -8597,6 +8600,270 @@ export default defineScript({
     const chosen = found.suggestions.find((s) => s.rank === values.use_route);
     if (chosen) ctx.report("7. Used", structural.useServiceRoute(ctx, found, chosen));
     ctx.label("Services through wood framing, sorted, with another way for one. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.suggestNetworkRoutes
+
+Ways to take whole connected services past wood framing, for a person to choose from: mains with their branches and taps, risers, drains, vents, ducts and conduit, one system or several trades in one change. Name runs or systems in `of`; a run brings everything joined to it up to the equipment. It reads what they meet and what each member allows, then tries steps of the kernel's own edits (a level part up or down, a main to the side, a riser in plan, a length dropped or lifted, the piece between two branches routed another way) on copies of the model, and reads the whole network again after each: the framing by structural.serviceContacts, the clearance you state to everything else, the model's clash rules and routing zones, each joint, each drain's fall and direction, vents that rise, equipment that stays, and rated walls. Clear ways come back ranked with the length, fittings and holes they add and why; the nearest misses say what stops them; limits says how much was tried, so none is called the best possible. Changes nothing, and never moves a member. Needs reads: { all: true }.
+
+```ts
+suggestNetworkRoutes(ctx: ScriptContext, spec: NetworkRoutesSpec): NetworkRouteSuggestions
+```
+
+Topics: structural, wood, framing, coordination, clash, penetration, hole, stud, joist, I-joist, engineered wood, truss, open web, clearance, pipe, duct, conduit, route, reroute, network, system, branch, riser, main, vent, sanitary, storm, drain, slope, multi-trade, alternative, routing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Whole services past wood framing, two trades in one change: a branched cold
+ * water main with its risers, and a sloped drain with its own branch.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. A 2x10 floor on two walls.
+ * 3. A water main across the joists' bottom edge, with a riser at each end and
+ *    a branch, and a drain that nicks them on its way out.
+ * 4. Ask for ways to take both past the framing together
+ *    (structural.suggestNetworkRoutes). That changes nothing: a person picks.
+ * 5. Set `use_route` to a rank to put that way in the preview, read again.
+ * 6. Pipes and ducts of any linked IFC file near this framing
+ *    (structural.linkedServiceContacts). Read only.
+ *
+ * Run it: `npm run example -- wood-network-routes`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -560];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: { use_route: { type: "number", label: "Way to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame a small wood floor, run a branched water main and a drain that cut its joists, and suggest ways to move both together, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the network routes example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "NR Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "NR Level 2", elevation: ft(9) });
+    const supports = [0, 12].map((y) => building.wall(ctx, { level: l1, from: at(0, y), to: at(16, y), thickness: inch(5.5), height: inch(98) }));
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, supports, joistSize: "2x10", spacing: inch(16), direction: 90 });
+
+    // The joists run from 98 to 107.25 in above Level 1. Both services cut their bottom edge.
+    const water = { id: ctx.id("system-water"), kind: "domestic_cold_water", name: "NR-DCW" } as const;
+    const [low, high] = [inch(40), inch(98.5)];
+    const main = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: water, height: low, points: [{ ...at(2, 6), height: low }, { ...at(2, 6), height: high }, { ...at(12, 6), height: high }, { ...at(12, 6), height: low }] }).segment(2);
+    routes.branch(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: water, trunk: main, points: [at(7, 6), at(7, 9)] });
+    const waste = { id: ctx.id("system-waste"), kind: "sanitary", name: "NR-SAN" } as const;
+    const drain = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system: waste, height: inch(99.5), slope: { rise: inch(0.25), per: ft(1) }, points: [at(3, 3), at(13, 3)] }).segment(1);
+
+    const clearance = inch(0.5);
+    const found = structural.suggestNetworkRoutes(ctx, { of: ["NR-DCW", drain], clearance });
+    ctx.report("4. What is there", { networks: found.networks, meets: [...new Set(found.conflicts.map((c) => c.text))], allowed: found.allowed });
+    ctx.report("4. Ways to move both", {
+      status: found.status, message: found.message,
+      ways: found.suggestions.map((s) => ({ rank: s.rank, steps: s.changes, because: s.because, leastSlopeInPerFt: s.leastSlopeInPerFt, notes: s.notes })),
+      limits: found.limits,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("5. Used", structural.useNetworkRoute(ctx, found, chosen).notes);
+
+    if (ctx.model.linkedModels().length) {
+      const linked = structural.linkedServiceContacts(ctx, { hosts: [floor], clearance });
+      ctx.report("6. Linked services", { links: linked.links, contacts: linked.contacts.map((c) => `${c.class}: ${c.name} (${c.globalId}). ${c.why}`) });
+    }
+    ctx.label("Whole services past wood framing, two trades in one change. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.useNetworkRoute
+
+Make a way from structural.suggestNetworkRoutes, every run and trade in it together, as edits in this script's preview for a person to approve, then read the whole network again. Refused, with nothing changed, when the services, the framing or anything near has changed since, or when it is no longer clear. Give it the suggestions and the way the person picked.
+
+```ts
+useNetworkRoute(ctx: ScriptContext, from: Pick<NetworkRouteSuggestions, "spec" | "basis">, candidate: Pick<NetworkRouteCandidate, "commands" | "rank">): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[]; readonly notes: readonly string[] }
+```
+
+Topics: structural, wood, framing, coordination, clash, penetration, hole, stud, joist, I-joist, engineered wood, truss, open web, clearance, pipe, duct, conduit, route, reroute, network, apply, stale, multi-trade
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Whole services past wood framing, two trades in one change: a branched cold
+ * water main with its risers, and a sloped drain with its own branch.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. A 2x10 floor on two walls.
+ * 3. A water main across the joists' bottom edge, with a riser at each end and
+ *    a branch, and a drain that nicks them on its way out.
+ * 4. Ask for ways to take both past the framing together
+ *    (structural.suggestNetworkRoutes). That changes nothing: a person picks.
+ * 5. Set `use_route` to a rank to put that way in the preview, read again.
+ * 6. Pipes and ducts of any linked IFC file near this framing
+ *    (structural.linkedServiceContacts). Read only.
+ *
+ * Run it: `npm run example -- wood-network-routes`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -560];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: { use_route: { type: "number", label: "Way to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame a small wood floor, run a branched water main and a drain that cut its joists, and suggest ways to move both together, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the network routes example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "NR Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "NR Level 2", elevation: ft(9) });
+    const supports = [0, 12].map((y) => building.wall(ctx, { level: l1, from: at(0, y), to: at(16, y), thickness: inch(5.5), height: inch(98) }));
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, supports, joistSize: "2x10", spacing: inch(16), direction: 90 });
+
+    // The joists run from 98 to 107.25 in above Level 1. Both services cut their bottom edge.
+    const water = { id: ctx.id("system-water"), kind: "domestic_cold_water", name: "NR-DCW" } as const;
+    const [low, high] = [inch(40), inch(98.5)];
+    const main = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: water, height: low, points: [{ ...at(2, 6), height: low }, { ...at(2, 6), height: high }, { ...at(12, 6), height: high }, { ...at(12, 6), height: low }] }).segment(2);
+    routes.branch(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: water, trunk: main, points: [at(7, 6), at(7, 9)] });
+    const waste = { id: ctx.id("system-waste"), kind: "sanitary", name: "NR-SAN" } as const;
+    const drain = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system: waste, height: inch(99.5), slope: { rise: inch(0.25), per: ft(1) }, points: [at(3, 3), at(13, 3)] }).segment(1);
+
+    const clearance = inch(0.5);
+    const found = structural.suggestNetworkRoutes(ctx, { of: ["NR-DCW", drain], clearance });
+    ctx.report("4. What is there", { networks: found.networks, meets: [...new Set(found.conflicts.map((c) => c.text))], allowed: found.allowed });
+    ctx.report("4. Ways to move both", {
+      status: found.status, message: found.message,
+      ways: found.suggestions.map((s) => ({ rank: s.rank, steps: s.changes, because: s.because, leastSlopeInPerFt: s.leastSlopeInPerFt, notes: s.notes })),
+      limits: found.limits,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("5. Used", structural.useNetworkRoute(ctx, found, chosen).notes);
+
+    if (ctx.model.linkedModels().length) {
+      const linked = structural.linkedServiceContacts(ctx, { hosts: [floor], clearance });
+      ctx.report("6. Linked services", { links: linked.links, contacts: linked.contacts.map((c) => `${c.class}: ${c.name} (${c.globalId}). ${c.why}`) });
+    }
+    ctx.label("Whole services past wood framing, two trades in one change. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.linkedServiceContacts
+
+Every meeting of a linked IFC file's pipes, ducts, conduits, fittings and units with this model's wood framing and placed trusses, in the classes structural.serviceContacts uses. A straight run is read by its own axis and size, fitted to its faces, with the file's units and the link's shift and turn applied; a bend, a fitting or a unit is known by the box round it, so where that box reaches a member the answer is insufficient, never a clash. Each contact names the link, the GlobalId and the IFC class. Pass an earlier answer's basis as `since`, and stale says what has changed: the file's version, the link's placement or the framing. Read only: nothing linked is copied into the model. Needs reads: { all: true, linked: true }.
+
+```ts
+linkedServiceContacts(ctx: ScriptContext, options?: LinkedServiceContactsOptions): LinkedServiceContactsInfo
+```
+
+Topics: structural, wood, framing, coordination, clash, penetration, hole, stud, joist, I-joist, engineered wood, truss, open web, clearance, pipe, duct, conduit, IFC, linked model, GlobalId, revision, stale, transform
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Whole services past wood framing, two trades in one change: a branched cold
+ * water main with its risers, and a sloped drain with its own branch.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. A 2x10 floor on two walls.
+ * 3. A water main across the joists' bottom edge, with a riser at each end and
+ *    a branch, and a drain that nicks them on its way out.
+ * 4. Ask for ways to take both past the framing together
+ *    (structural.suggestNetworkRoutes). That changes nothing: a person picks.
+ * 5. Set `use_route` to a rank to put that way in the preview, read again.
+ * 6. Pipes and ducts of any linked IFC file near this framing
+ *    (structural.linkedServiceContacts). Read only.
+ *
+ * Run it: `npm run example -- wood-network-routes`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -560];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: { use_route: { type: "number", label: "Way to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame a small wood floor, run a branched water main and a drain that cut its joists, and suggest ways to move both together, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the network routes example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "NR Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "NR Level 2", elevation: ft(9) });
+    const supports = [0, 12].map((y) => building.wall(ctx, { level: l1, from: at(0, y), to: at(16, y), thickness: inch(5.5), height: inch(98) }));
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, supports, joistSize: "2x10", spacing: inch(16), direction: 90 });
+
+    // The joists run from 98 to 107.25 in above Level 1. Both services cut their bottom edge.
+    const water = { id: ctx.id("system-water"), kind: "domestic_cold_water", name: "NR-DCW" } as const;
+    const [low, high] = [inch(40), inch(98.5)];
+    const main = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: water, height: low, points: [{ ...at(2, 6), height: low }, { ...at(2, 6), height: high }, { ...at(12, 6), height: high }, { ...at(12, 6), height: low }] }).segment(2);
+    routes.branch(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: water, trunk: main, points: [at(7, 6), at(7, 9)] });
+    const waste = { id: ctx.id("system-waste"), kind: "sanitary", name: "NR-SAN" } as const;
+    const drain = routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(2), "pvc"), system: waste, height: inch(99.5), slope: { rise: inch(0.25), per: ft(1) }, points: [at(3, 3), at(13, 3)] }).segment(1);
+
+    const clearance = inch(0.5);
+    const found = structural.suggestNetworkRoutes(ctx, { of: ["NR-DCW", drain], clearance });
+    ctx.report("4. What is there", { networks: found.networks, meets: [...new Set(found.conflicts.map((c) => c.text))], allowed: found.allowed });
+    ctx.report("4. Ways to move both", {
+      status: found.status, message: found.message,
+      ways: found.suggestions.map((s) => ({ rank: s.rank, steps: s.changes, because: s.because, leastSlopeInPerFt: s.leastSlopeInPerFt, notes: s.notes })),
+      limits: found.limits,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("5. Used", structural.useNetworkRoute(ctx, found, chosen).notes);
+
+    if (ctx.model.linkedModels().length) {
+      const linked = structural.linkedServiceContacts(ctx, { hosts: [floor], clearance });
+      ctx.report("6. Linked services", { links: linked.links, contacts: linked.contacts.map((c) => `${c.class}: ${c.name} (${c.globalId}). ${c.why}`) });
+    }
+    ctx.label("Whole services past wood framing, two trades in one change. SAMPLE layout, not for construction.");
   },
 });
 ```
