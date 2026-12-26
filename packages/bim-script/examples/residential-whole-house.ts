@@ -86,7 +86,7 @@ export default defineScript({
       wingWest: wall(level, [WX0 + E, WY + E], [WX0 + E, E], h), wingEast: wall(level, [WX1 - E, WY + E], [WX1 - E, E], h),
       west: wall(level, [E, E], [E, W - E], h), east: wall(level, [L - E, E], [L - E, W - E], h), wingSouth: wall(level, [WX0 + E, WY + E], [WX1 - E, WY + E], h),
     });
-    // Downstairs the south wall runs through behind the wing and carries both floors. Upstairs the wing is open to the house.
+    // Downstairs the south wall runs through behind the wing. Upstairs the wing is open to the house.
     const lower = { ...story(l1, LOWER), south: wall(l1, [E, E], [L - E, E], LOWER) };
     const upper = { ...story(l2, UPPER), southWest: wall(l2, [E, E], [WX0 + E, E], UPPER), southEast: wall(l2, [WX1 - E, E], [L - E, E], UPPER) };
     building.wallOpening(ctx, { wall: lower.south, along: inch(RIDGE_X), width: ft(4), height: inch(84), sill: ft(0) });
@@ -120,7 +120,11 @@ export default defineScript({
       // Post distances run from the right end, looking the way the joists run: here the east one.
       girders: [{ id: "G1", through: at(L / 2, W / 2), size: "3-2x10", posts: posts.map((x) => inch(L - x)), postSize: "4x4", postBaseBelowJoists: inch(119.25) }],
     });
-    const wingFloor = structural.frameFloor(ctx, { ...joists, floor: wingDeck, supports: [lower.south, lower.wingSouth] });
+    // The wing's joists stop at the face of the south wall and don't reach onto it. A girder beside the wall carries them, on the same footing.
+    const wingFloor = structural.frameFloor(ctx, {
+      ...joists, floor: wingDeck, supports: [lower.wingSouth],
+      girders: [{ id: "G2", through: at(RIDGE_X, -3.75), size: "3-2x10", posts: [E, 78, 188, WX1 - WX0 - E].map(inch), postSize: "4x4", postBaseBelowJoists: inch(119.25) }],
+    });
     const roofSpec = (spacing: number) => ({
       roof: main, joined: { roofs: [wing], valley: "rafters" as const, valleySize: "2-2x10" }, rafterSize: "2x8", spacing: inch(spacing),
       supports: [upper.north, upper.southWest, upper.southEast, upper.wingWest, upper.wingEast],
