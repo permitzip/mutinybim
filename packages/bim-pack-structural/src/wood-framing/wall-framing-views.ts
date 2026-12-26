@@ -26,11 +26,12 @@ export const WALL_FRAMING_BODY: ClassSolidsRow = {
     if (!read || read.saved || read.duplicateOf) return [];
     return read.members.map((m): ClassSolidPart => ({
       shape: { form: "prism", category: "structure", role: "architecture", outline: m.outline, z0: ctx.floorMm + m.zBottom, z1: ctx.floorMm + m.zTop },
+      resolvedSection: true,
     }));
   },
 };
 
-const VERTICAL = new Set(["stud", "end_stud", "corner_stud", "tee_backing", "king_stud", "jack_stud", "pack_stud", "cripple"]);
+const VERTICAL = new Set(["stud", "end_stud", "corner_stud", "tee_backing", "king_stud", "jack_stud", "pack_stud", "pocket_stud", "cripple"]);
 
 export const WALL_FRAMING_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   classId: WALL_FRAMING_CLASS,

@@ -819,7 +819,8 @@ describe("createShowcaseDemoModel", () => {
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four.
     expect(count("architecture.roof")).toBe(29);
-    expect(count("architecture.stair")).toBe(1);
+    // The building's own, and the one in S-623's framed bay.
+    expect(count("architecture.stair")).toBe(2);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
     expect(count("service_link")).toBeGreaterThanOrEqual(12);
@@ -1420,6 +1421,9 @@ describe("createShowcaseDemoModel", () => {
       "S-624",
       "S-625",
       "S-621",
+      "S-626",
+      "S-627",
+      "S-628",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2486,6 +2490,8 @@ describe("createShowcaseDemoModel", () => {
     const bay = new Set<string>([...movedBays.flatMap(ids => Object.values(ids)), ...studySupports, ...Object.values(SHOWCASE_STEEL_BAY_IDS).flat(), ...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...Object.values(SECTION_OUTLINE_IDS), ...Object.values(HSS_TUBE_IDS), ...Object.values(POST_ON_BEAM_IDS).flat(), ...STRUCTURAL_ANNOTATION_COLUMNS, ...STRUCTURAL_ANNOTATION_FOOTINGS, ...Object.values(FOUNDATION_ANCHORS_IDS).flat(), ...ANCHORAGE_SUPPORT_IDS, ...ANCHORAGE_PLATE_IDS, PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_HSS_COLUMN, PAD_HSS_FOOTING]);
     // Isolated S-605 checks bearing separately. Preserve the campus count below.
     const study = Object.values(model.elements).filter((el) => el.groupId === "group-s605-secondary-girder");
+    // S-625's footings carry wood walls, which its own gravity path loads.
+    for (const el of Object.values(model.elements)) if (el.groupId === "group-s625-loads") bay.add(el.id);
     const studyIds = new Set<string>(study.map(el => el.id));
     expect(lp.columns.filter(c => studyIds.has(c.id))).toHaveLength(4);
     const studyPads = lp.footings.filter(f => studyIds.has(f.id));
@@ -2509,7 +2515,7 @@ describe("createShowcaseDemoModel", () => {
     expect([...lp.problems].sort()).toEqual(SHOWCASE_LOAD_PATH_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
     expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(62); // 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one
-    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(53); // 38 campus pads + one pile cap + S-501's four + S-603's F-5 + S-625's nine
+    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 38 campus pads + one pile cap + S-501's four + S-603's F-5
     // S-531's strip footings carry walls, not columns: the column load path has nothing to give them.
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
       expect(f.load.total).toBeGreaterThan(0);
@@ -2812,8 +2818,8 @@ describe("createShowcaseDemoModel", () => {
       .filter((v) => v.viewType !== "three_d")
       .filter((v) => !resolveViewProps(model.elements, v).props.discipline)
       .map((v) => v.id);
-    // S-617's coordination plan has none on purpose: a plan for one discipline leaves out every other trade's runs.
-    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2"]);
+    // S-617's coordination plan and S-627's views have none on purpose: a view for one discipline leaves out every other trade's runs.
+    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2", "view-s627-plan", "view-s627-sec-1", "view-s627-sec-2", "view-s627-sec-3"]);
 
     // Verify new-feature showcase coverage:
     // 1. Live feeder kVA demand load tags enabled on both One-Line diagrams (#168)

@@ -1266,15 +1266,27 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "wood-connections",
-    title: "Wood connections and bearing: ledger bolts, a toe-nail and a post on a beam (NDS 2018)",
-    builds: "Checks a 2x ledger's 1/2 in. bolts on a rim with struct.wood_connection (yield limits, geometry and group action factors), shows the same bolts refused when they are too close to the loaded edge, checks a toe-nailed block, and checks a post on a beam with struct.wood_bearing on both sides of the joint: the beam across its grain and the post's end. Report only. Sample properties and loads; not for construction.",
-    topics: ["structural", "wood", "connection", "ledger", "deck ledger", "bolt", "nail", "toe-nail", "lag screw", "bearing", "post", "beam", "NDS", "allowable stress design", "residential", "struct.wood_connection", "struct.wood_bearing"],
+    title: "Wood connections and bearing: ledger bolts, a toe-nail, the wood beside the bolts and a post on a beam (NDS 2018)",
+    builds: "Checks a 2x ledger's 1/2 in. bolts on a rim with struct.wood_connection (yield limits, geometry and group action factors), shows the same bolts refused when they are too close to the loaded edge, checks a toe-nailed block, and checks a post on a beam with struct.wood_bearing on both sides of the joint: the beam across its grain and the post's end. Checks the wood beside three bolts in tension (net section, row tear-out) and a joist's shear at its end bolts with struct.wood_connected_member, each beside the bolts' own value. Report only. Sample properties and loads; not for construction.",
+    topics: ["structural", "wood", "connection", "ledger", "deck ledger", "bolt", "nail", "toe-nail", "lag screw", "bearing", "post", "beam", "NDS", "allowable stress design", "residential", "net section", "row tear-out", "struct.wood_connection", "struct.wood_connected_member", "struct.wood_bearing"],
+  },
+  {
+    name: "wood-anchors",
+    title: "Anchors in concrete under wood framing: sill bolts, a hold-down and a post base (ACI 318-19)",
+    builds: "Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Shows what it names as not checked: a seismic load in Seismic Design Category D, a hooked bolt's pullout, and ASD loads. Report only. Sample values; not for construction.",
+    topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "ACI 318", "residential", "struct.wood_anchorage"],
   },
   {
     name: "wood-floor-framing",
     title: "Wood floor framing with a stair hole, a girder and a joist design (NDS 2018)",
     builds: "Frames a 16 ft x 12 ft upper floor in 2x10s at 16 in. from the engineer's inputs: two bearing walls, a 3-2x10 girder on 4x4 posts, doubled headers and trimmers round a 4 ft x 3 ft stair hole, tail joists, rims, bands and blocking over the girder. Reports the schedule, cut list and findings; designs joist J1 with struct.wood_floor_member under the NDS 2018 Code of Record (span and bearing from the framing, loads and sample design values stated); saves the design and the framing as parts and reads both back.",
     topics: ["structural", "wood", "floor framing", "joist", "joists", "rim joist", "band joist", "header", "trimmer", "tail joist", "girder", "post", "blocking", "bridging", "stair opening", "floor opening", "cut list", "schedule", "NDS", "residential", "struct.wood_floor_member"],
+  },
+  {
+    name: "residential-floor-openings",
+    title: "A cantilevered wood floor with a stair opening and an angled edge, and detailed walls",
+    builds: "Frames a 19 ft x 12 ft floor in 2x10s round an 8 ft x 3 ft stair opening, cantilevered over an exterior wall with a stated 6 ft backspan to an angled edge the rim follows. Frames the 2x6 walls under it with a california corner, a flat stud at a tee, lapped plate splices, grab bar backing and a beam pocket. Carries sample loads with a wall near the free end and reports which joists lift at the back. Then asks for a longer backspan than the joists behind the stair have and a plate joint over the window, and reads why each is refused. Sample loads; nothing is sized.",
+    topics: ["structural", "wood", "floor framing", "cantilever", "backspan", "overhang", "uplift", "stair opening", "angled edge", "bridging", "blocking", "wall framing", "corner", "tee", "california corner", "plate splice", "lap", "backing", "blocking", "grab bar", "beam pocket", "gravity", "residential"],
   },
   {
     name: "wood-roof-framing",
@@ -1301,6 +1313,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "reactions", "foundation reactions", "equilibrium", "bearing wall", "header", "girder", "post", "concentrated load", "missing support", "multi-story", "review", "stale", "residential"],
   },
   {
+    name: "wood-product-catalog",
+    title: "Lumber and engineered wood values from a document: read, compare, design, revise",
+    builds: "Reads a made-up table of lumber, LVL and I-joist design values (CSV) into a catalog with its document, revision and terms of use, leaving out one bad row with its reason. Tries the lumber grades on a framed floor's girder, designs and saves it with the one picked, reads the I-joist's hole rows for two spans, then previews a revision that lowers a value, writes it and shows the saved girder stale. SAMPLE values throughout.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "I-joist", "engineered wood", "hole table", "import", "CSV", "compare", "revision", "stale", "girder", "residential"],
+  },
+  {
     name: "residential-wood-load-path",
     title: "Supplier trusses to footings: stud packs and members designed from the load path (NDS 2024)",
     builds: "Builds a 24 ft x 24 ft two-story wood house under supplier trusses and a two-ply girder truss, each with its reactions by load case, wind uplift included. Carries them down with structural.gravityTransfer, proposes and sets a stud pack under each concentrated load, then designs the packs, common studs, jacks, kings, the post and the floor girder under what the path gives each (struct.wood_beam_column, struct.wood_member; NDS 2024 with ASCE 7-22). Revises the girder truss and shows which designs go stale. Reactions and design values are SAMPLE numbers.",
@@ -1317,6 +1335,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Pipes and ducts through wood studs and joists (IRC 2021)",
     builds: "Frames a 2x6 bearing wall and a 2x10 floor, runs a water pipe, a drain, a second pipe and a duct through them, and reads what each cuts with structural.framingCuts: members, hole or notch, share of the depth, verdict and clause, shield plates, and what the trade or the engineer can do. Then adds a pipe too near the joists' bottom edge. Nothing is moved or cut.",
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "notch", "bore", "stud", "joist", "pipe", "duct", "IRC 2021", "R602.6", "R502.8"],
+  },
+  {
+    name: "wood-service-coordination",
+    title: "Services through wood framing: each contact, hole rules and another way",
+    builds: "Frames a 2x10 floor and an I-joist floor, runs a pipe through each and one that cuts the 2x10s' bottom edge, and sorts every contact with structural.serviceContacts. States the I-joist maker's hole row with structural.holeRules and reads again. Then asks structural.suggestServiceRoutes for ways round for the pipe that cuts, which changes nothing, and puts one in the preview when use_route names its rank. Hole row and code record are SAMPLE values.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "I-joist", "engineered wood", "hole chart", "route", "reroute", "suggest", "pipe", "joist", "IRC 2021", "R502.8"],
   },
   {
     name: "residential-wall-bracing",
@@ -1345,7 +1369,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "residential-wood-design",
     title: "Residential wood design: SDPWS shear walls, connectors and fire blocking",
-    builds: "Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.",
+    builds: "Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes, with the wood at the hold-downs and the anchors in the footing checked beside the product; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.",
     topics: ["structural", "wood", "SDPWS", "shear wall", "diaphragm", "wood structural panel", "drift", "deflection", "connector", "joist hanger", "hold-down", "hardware", "fire blocking", "fireblocking", "draftstopping", "IRC", "R302.11", "code of record", "stale", "residential"],
   },
   {

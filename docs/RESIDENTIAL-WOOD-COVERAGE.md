@@ -18,17 +18,17 @@ recorded.
 | Truss analysis | None | Not started | Members and plates aren't checked | See [Trusses](#trusses) |
 | Load combinations | `wood-member/load-combinations.ts`; `wood-member` | Complete | ASCE 7-16 and 7-22, 2.3.1, 2.4.1 and 2.4.5. No official copy of 7-22 was read; compare it | The two winds are separate cases, so an uplift never cancels a downward wind |
 | Several supports, overhangs, patterns | `beam-analysis.ts`; `beam-analysis`, `gravity-continuous` | Complete | Prismatic, on rigid or stated spring supports | Stiffness method, checked against closed-form answers |
-| Engineered wood | `member-material.ts`; `wood-member` | Partial | Holes and tapers aren't checked. All values are stated | No maker's table is in the code |
+| Engineered wood | `member-material.ts`; `wood-member` | Partial | A maker's hole table is read for one member, not checked against its holes yet. Tapers aren't checked. All values are stated | No maker's table is in the code |
 | NDS 2024 | `nds-cite.ts`, `nds-edition.ts`; `wood-design-calcs`, `wood-connection` | Partial | `struct.wood_beam` takes 2018 only and refuses 2024 | Each edition cites its own clauses. Neither stands in for the other |
-| Product library | Connectors only | Partial | Lumber and engineered wood products aren't in it | |
+| Product library | `wood-products/`; `wood-products`, `wood-products-model`, `showcase-wood-products-s626`. A catalog keeps lumber and engineered wood values with their document, revision and terms | Complete | Every value is entered by the project; none is in the code. A new revision marks each design that used it stale and changes none | A design keeps its own copy of a record, so a catalog edit can't change a finished calculation |
 
 ## Framing
 
 | Capability | What there is, and its tests | Status | Limits | Decision and why |
 | --- | --- | --- | --- | --- |
 | Whole-house setup | `house-framing/`; `house-framing`, `house-framing-dialog`, `showcase-house-setup-s625` | Complete | Sawn stock at the stated sizes; the longest joist is the engineer's number. A post that stands in no wall needs a footing, which is named and not added. Corners drawn face to face are left to frame by hand | It tries arrangements with the readers that draw and check framing, so a proposal can't pass and then fail to frame. What is framed already is kept |
-| Wall details | `wood-framing/`; `wall-framing` | Partial | Beam pockets, laps | |
-| Floor openings | `wood-floor/`; `floor-framing` | Partial | Openings hosted in the slab; cantilevers | |
+| Wall details | `wood-framing/`; `wall-framing`, `wall-framing-details` | Partial | Rake walls; a pocket's beam load isn't in the gravity path (use a stud pack) | Corner, tee, splice, backing and pocket details are framed only as stated |
+| Floor openings | `wood-floor/`; `floor-framing`, `gravity-cantilever` | Partial | Curved edges, sloped floors, edges nearly along the joists; framing to a skewed hole's own edges | |
 | Roof shapes | `wood-roof/`; `roof-framing-members`, `joined-roofs`, `joined-roofs-model` | Partial | One gable, hip or shed per roof element, joined where they cross. Dormer walls standing on rafters aren't carried and are reported. A valley rafter and jacks go into the gravity path; the skew in their hangers isn't checked | Crossing roofs are framed as one set, by valley rafters or built over on plates |
 | Hips, ties and purlins | `rafter-ties.ts`, `gravity-transfer/`; `rafter-ties`, `joined-roofs-model` | Partial | Tie force leaves out the overhang's relief, so it is high. A tie check isn't saved as a design record. Axial force in a sloped member isn't checked. A purlin under a roof on a ridge board isn't split, with a warning | Collar ties are never counted as rafter ties |
 | Prescriptive bracing | `wall-bracing/`; `wall-bracing`, `alternate-panels` | Partial | Veneer above the first story, cripple walls, angled walls | |
@@ -37,11 +37,14 @@ recorded.
 
 | Capability | What there is, and its tests | Status | Limits | Decision and why |
 | --- | --- | --- | --- | --- |
-| Connectors | `connectors/`; `connectors` | Partial | The wood member at the connector isn't checked | |
-| Anchors in concrete | None for wood framing | Not started | | |
-| Fire blocking | `fire-blocking/`; `fire-blocking`, `concealed-spaces` | Partial | The under-stair rule was read in the wording of the 2015 IRC; compare it with the 2021 text. A knee wall is checked as any framed wall. No rating is ever stated | Spaces with no element are stated by the engineer, never guessed |
-| Services through framing | `framing-cuts/`; `framing-cuts` | Partial | Engineered wood, trusses, flexible runs, boxes | |
-| Route suggestions round framing | None | Not started | | |
+| Connectors | `connectors/`, `struct.wood_connected_member`; `connectors`, `connector-model`, `wood-connected-member` | Partial | The wood member is checked where the engineer states it: net section, tear-out (Appendix E) and shear near the end. Load across the grain and an off-centre pull are named, not worked out | The worse of the product and the wood counts. A connection whose wood nobody stated is never called good on both sides |
+| Anchors in concrete | `struct.wood_anchorage`, `aci-anchors.ts`; `wood-anchorage`, `connector-model`, `showcase-wood-products-s626` | Partial | ACI 318-19, cast in, strength level. Incomplete, with the mode named: seismic design in SDC C to F (17.10), a hooked bolt's pullout, post-installed anchors, brittle steel, eccentric groups. The licensed text wasn't read: the clauses are from reproduced and secondary copies | It shares the pad footing assembly's equations. ASD loads are never converted |
+| Fire blocking | `fire-blocking/`; `fire-blocking`, `concealed-spaces` | Partial | No rating is worked out: a listed assembly you supply is compared with what it is for. The lining's joints, fasteners and finish. A knee wall is checked as any framed wall | Spaces with no element are stated by the engineer, never guessed |
+| Services through framing | `framing-cuts/`; `wood-framing-cuts`, `wood-service-contacts`, `showcase-service-coordination-s627` | Partial | The strength of a member with a hole in it; a wall solid modeled beside its framing still clashes | One name for each contact, given by the wood check. The shared clash check asks it which pairs are settled, so no trade is named there |
+| Holes in engineered wood | `framing-cuts/hole-rules.ts`, `hole-rules-from-catalog.ts`; `wood-service-contacts`, `wood-products` | Partial | Judged only by the maker's rows, stated or taken from a product catalog. A member that runs past a support or over a middle one is left as insufficient. A new catalog revision doesn't change rows already on a framing set | Where a hole table measures differently, the safe side is taken; a zone given in words is left out and named |
+| Services through trusses | `framing-cuts/truss-contacts.ts`; `wood-service-contacts` | Partial | A truss redrawn by hand stays with the shared clash check | Any contact with a member or plate is refused and names the supplier |
+| Route suggestions round framing | `kit-service-routes.ts`; `wood-service-routes` | Partial | One straight run with fixed ends and square turns; no riser, branch or flexible run | Reuses the kernel's path search and route command. Nothing is applied without a person's approval |
+| Framing across two models | `shared-site-clashes.ts`; `wood-shared-site` | Partial | I-joist floors, saved parts and round runs by a box; linked IFC services not compared with members | |
 | Lumber to buy | `lumber-order/`, `wood-order/`; `stock-plan`, `lumber-order-model`, `wood-framing-cuts` | Partial | No prices, sheathing or fasteners. Not in the procurement ledger, which refuses lines tied to model elements | One cutting planner. The quick list and the order can't disagree; the order keeps species, grade and treatment apart |
 
 ## Trusses

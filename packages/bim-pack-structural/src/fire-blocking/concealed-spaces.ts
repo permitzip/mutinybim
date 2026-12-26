@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { areaConvexPieces, pointInPolygon, segmentSpansInOutline, type Vec2 } from "@permitzip/bim-kernel";
 import { z } from "zod";
+import { underStair } from "./under-stair";
 
 /**
  * Concealed spaces the model doesn't draw, as the engineer states them: a
- * soffit, a stair's stringers and the space under it, a chimney, a chase, and the line two dwelling
- * units are separated at. Each belongs to one item of IRC 2021 R302.11, and
- * what is stated is measured against the framing that is in the model.
+ * soffit, a stair's stringers, the space under it (under-stair.ts), a chimney,
+ * a chase, and the line two dwelling units are separated at. Each belongs to
+ * one item of IRC 2021 R302.11 or to R302.7, and what is stated is measured
+ * against the framing that is in the model.
  *
  * This file is what is stored and the plain geometry, in mm. The places it
  * makes are in fire-blocking-from-model.ts.
@@ -31,15 +33,6 @@ const stringers = z.strictObject({
   kind: z.literal("stringers"), stair: ident, count: z.number().int().min(2).max(8), size: z.enum(["2x8", "2x10", "2x12"]),
   /** open: nothing is fixed under the stringers, so the spaces between them are not concealed. */
   underside: z.enum(["closed", "open"]), source,
-});
-/** Under a stair (R302.7): protection of the enclosed side, not a fire-resistance rating. */
-const underStair = z.strictObject({
-  kind: z.literal("under_stair"), stair: ident,
-  /** open: nothing encloses it. sealed: enclosed, with no door or access panel. accessed: enclosed, with one. */
-  space: z.enum(["open", "sealed", "accessed"]),
-  /** What is fixed on the enclosed side, and where. */
-  board: z.strictObject({ gypsumIn: z.number().positive().max(2), covers: z.array(z.enum(["walls", "underside", "soffits"])).min(1).max(3) }).optional(),
-  source,
 });
 const chimney = z.strictObject({
   kind: z.literal("chimney"), id: name, level: ident, build: z.enum(["masonry", "factory_built"]), outline, topMm: above.optional(),
@@ -79,15 +72,6 @@ export function repeatedSpace(spaces: readonly ConcealedSpace[]): string | null 
   return null;
 }
 
-/** R302.7: 1/2 in. gypsum board on every surface of the enclosed side. What is short, or null when it is all there. */
-export const UNDER_STAIR_GYPSUM_IN = 0.5;
-export function underStairShort(board: z.infer<typeof underStair>["board"]): string | null {
-  if (!board) return "no board is stated";
-  const bare = (["walls", "underside", "soffits"] as const).filter((c) => !board.covers.includes(c));
-  const said = [...(board.gypsumIn < UNDER_STAIR_GYPSUM_IN - 1e-9 ? [`its ${board.gypsumIn} in. gypsum board is thinner than 1/2 in.`] : []), ...(bare.length ? [`the ${bare.join(" and ")} ${bare.length === 1 && bare[0] === "underside" ? "is" : "are"} not stated as covered`] : [])];
-  return said.length ? said.join(", and ") : null;
-}
-
 export const ringOf = (points: readonly (readonly [number, number])[]): Vec2[] => points.map(([x, y]) => ({ x, y }));
 export const ringArea = (r: readonly Vec2[]): number => Math.abs(r.reduce((s, a, i) => { const b = r[(i + 1) % r.length] ?? a; return s + (a.x * b.y - b.x * a.y) / 2; }, 0));
 
@@ -121,12 +105,6 @@ export function chimneyClearance(c: Pick<StatedChimney, "build" | "stands" | "li
   if (c.listing) return { mm: c.listing.clearanceIn * IN, section: c.build === "masonry" ? "R1003.18 exception 1" : "R1005.1" };
   if (c.build === "factory_built") return null;
   return { mm: (c.stands === "outside" ? 1 : 2) * IN, section: "R1003.18" };
-}
-
-/** The blocks between a stair's stringers at the top and bottom of each run: evenly spaced stringers, the outer two at the stair's edges. */
-export function stringerBlocks(widthMm: number, count: number, runs: number, stringerMm = 1.5 * IN): { readonly count: number; readonly lengthMm: number } | null {
-  const lengthMm = (widthMm - count * stringerMm) / (count - 1);
-  return lengthMm > 0 ? { count: (count - 1) * 2 * runs, lengthMm } : null;
 }
 
 export interface CorniceCrossing { readonly at: Vec2; /** From the roof's edge to the outer face of the wall under it, along the line; null when no listed wall stands under it. */ readonly overhangMm: number | null }

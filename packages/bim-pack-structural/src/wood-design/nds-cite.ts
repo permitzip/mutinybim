@@ -29,8 +29,8 @@ const same = (...clauses: string[]): [string, Clause][] => clauses.map((c) => [c
 /** Keyed by the 2018 number. */
 export const NDS_CLAUSES: Readonly<Record<string, Clause>> = Object.fromEntries<Clause>([
   ...same(
-    "Table 2.3.2", "Table 2.3.3", "2.3.2.2", "3.1.2", "3.2.1", "3.3", "3.3.1", "3.3.2", "3.3.3", "3.3.3.7", "Table 3.3.3", "3.5", "3.5.1", "3.5.2",
-    "3.6.3", "3.7.1", "3.7.1.4", "3.8.1", "3.9.1", "3.9.2", "3.10.1", "3.10.1.3", "3.10.2", "3.10.3", "3.10.4",
+    "Table 2.3.2", "Table 2.3.3", "2.3.2.2", "3.1.2", "3.1.3", "3.2.1", "3.3", "3.3.1", "3.3.2", "3.3.3", "3.3.3.7", "Table 3.3.3", "3.5", "3.5.1", "3.5.2",
+    "3.6.3", "3.7.1", "3.7.1.4", "3.8.1", "3.8.2", "3.9.1", "3.9.2", "3.10.1", "3.10.1.3", "3.10.2", "3.10.3", "3.10.4",
     "Table 4.3.1", "4.3.6", "4.3.7", "Table 4.3.8", "4.3.9", "Table 5.3.1", "5.3.6", "5.3.7", "5.3.10", "7.2", "7.3.1", "7.4", "7.4.1", "7.4.3", "7.4.5",
     "8.1.4", "Table 8.3.1", "8.3.6", "8.3.7", "15.3.1", "15.3.2", "15.3.3", "15.3.4", "15.4.1", "Appendix G", "Appendix N",
     "Table 11.3.1", "11.3.6", "12.1", "12.1.3", "12.1.4.6", "12.1.5.6", "12.1.6.4", "12.2", "12.2.5", "12.3.1", "Table 12.3.1A", "Table 12.3.3", "12.4",
@@ -39,6 +39,10 @@ export const NDS_CLAUSES: Readonly<Record<string, Clause>> = Object.fromEntries<
   ["3.4.2", { in2024: "3.4.2", changed: "written as an adjusted design shear Vr' in pounds; for a rectangle 2Fv'bd/3, the same strength as 3V/2bd against Fv'" }],
   ["3.4.3.1", { in2024: "3.4.2.2", changed: "renumbered: load near a support that may be left out of the shear" }],
   ["3.4.3.2", { in2024: "3.4.3.1", changed: "renumbered; taper cuts added, and a compression-face notch away from the end" }],
+  ["11.1.2", { in2024: "11.1.2", changed: "points to 3.4.4.1, the new number of 3.4.3.3" }],
+  ["E.2", { in2024: "E.2" }],
+  ["E.3", { in2024: "E.3", changed: "a single fastener gets its own equation, the same as a row of one at its end distance" }],
+  ["E.4", { in2024: "E.4" }],
   ["3.4.3.3", { in2024: "3.4.4.1", changed: "renumbered: shear at connections in bending members" }],
   ["4.4.3", { in2024: "4.4.3", changed: "taper cuts added; the depth limits on notches are the same" }],
   ["5.4.5", { in2024: "5.4.5", changed: "taper cuts added; the depth limits on tension-face notches are the same" }],

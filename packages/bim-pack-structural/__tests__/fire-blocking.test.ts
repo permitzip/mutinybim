@@ -144,11 +144,11 @@ describe("what the model can't settle", () => {
     const far = await run(house, (ctx) => { building.stair(ctx, { level: ids.l1!, from: at(60, 2), to: at(60, 10), width: ft(3) }); });
     expect(read(far).places.filter((p) => p.kind === "stairs")).toEqual([]);
     const kinds = (x: ModelState) => read(x).places.filter((p) => p.status === "input").map((p) => p.section);
-    expect(kinds(m)).toEqual(["R302.7", "R302.11(3)"]);
+    expect(kinds(m)).toEqual(["R302.11(3)"]);
     const framing = [ids.south!, ids.north!, ids.floor!, roofSet];
-    expect(kinds(await restate(m, { framing }))).toEqual(["R302.7", "R302.11(3)"]);
-    expect(kinds(await restate(m, { framing, dwelling: { kind: "two_family", source: "test" } }))).toEqual(["R302.7", "R302.11(3)", "R302.11(6)"]);
-    expect(kinds(await restate(m, { dwelling: { kind: "two_family", source: "test" } }))).toEqual(["R302.7", "R302.11(3)"]);
+    expect(kinds(await restate(m, { framing }))).toEqual(["R302.11(3)"]);
+    expect(kinds(await restate(m, { framing, dwelling: { kind: "two_family", source: "test" } }))).toEqual(["R302.11(3)", "R302.11(6)"]);
+    expect(kinds(await restate(m, { dwelling: { kind: "two_family", source: "test" } }))).toEqual(["R302.11(3)"]);
   });
   it("says so when a decision's place is gone", async () => {
     const m = await restate(house, { decisions: [{ at: "nowhere/ceiling", do: "noted", note: "handled", source: "test" }] });

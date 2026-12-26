@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command } from "@permitzip/bim-kernel";
-import { WALL_BRACING_CATEGORY, WALL_BRACING_CLASS, WALL_BRACING_SHEET_ID, wallBracingValues, type WallBracingLine } from "@permitzip/bim-pack-structural";
+import { WALL_BRACING_CATEGORY, WALL_BRACING_CLASS, WALL_BRACING_SHEET_ID, wallBracingValues, type PanelConstruction, type WallBracingLine } from "@permitzip/bim-pack-structural";
 
 /**
  * S-622: a one-story wood garage braced by IRC 2021 R602.10 with the narrow
@@ -15,6 +15,26 @@ const X0 = 980_000;
 const Y0 = 820_000;
 const at = (xFt: number, yFt: number) => ({ x: X0 + xFt * FT, y: Y0 + yFt * FT });
 const SYN = "Synthetic Showcase value";
+
+const FOOTING = { on: "concrete", continuous: true, widthIn: 16, depthIn: 12, topBar: 4, bottomBar: 4, lapIn: 24 } as const;
+/** How the narrow panels are built. Each item is compared with its figure. */
+const PORTAL: PanelConstruction = {
+  id: "PORTAL", source: SYN,
+  sheathing: { material: "wood_structural_panel", thicknessIn: 0.4375, faces: 1, overHeader: true, wholeLine: false },
+  fasteners: { name: "8d common, 0.131 x 2.5 in.", eightPenny: true, edgeIn: 3, fieldIn: 3, headerGridIn: 3 },
+  header: { material: "wood", widthIn: 3, depthIn: 11.25, overPanels: true, kingNails: 6, topPlateRows: 2, topPlateIn: 3 },
+  posts: { size: "2x6", atOpening: 2, atEnd: 2 },
+  bolts: { count: 1, diameterIn: 0.625, washer: { widthIn: 3, lengthIn: 3, thicknessIn: 0.25 } },
+  foundation: FOOTING, smallHoldDownLb: 1200,
+};
+const ALTERNATE: PanelConstruction = {
+  id: "ALTERNATE", source: SYN,
+  sheathing: { material: "wood_structural_panel", thicknessIn: 0.4375, faces: 1 },
+  fasteners: { name: "8d common, 0.131 x 2.5 in.", eightPenny: true, edgeIn: 6, fieldIn: 12 },
+  posts: { size: "2x6", atOpening: 2, atEnd: 2 },
+  bolts: { count: 2, diameterIn: 0.5, washer: { widthIn: 3, lengthIn: 3, thicknessIn: 0.25 }, fromEndIn: 8 },
+  foundation: FOOTING,
+};
 
 export const PORTAL_FRAMES_SHEET = "sheet-s622-portal-frames";
 export const PORTAL_FRAMES_GROUP = "group-s622-portal-frames";
@@ -37,18 +57,18 @@ export function showcasePortalFrames(): readonly Command[] {
     basis: { dwelling: { kind: "detached", source: SYN }, wind: { mph: 115, exposure: "B", source: SYN }, seismic: { sdc: "B", source: SYN }, veneer: { kind: "none", source: SYN }, upliftPath: { text: "roof ties at each rafter", source: SYN } },
     stories: [{ level: "L1", supports: "roof", heightFt: 9, eaveToRidgeFt: 6, source: SYN }],
     lines: [
-      line("A", "x", [{ wall: w.front, method: "PFH", alternate: {
+      line("A", "x", [{ wall: w.front, method: "PFH", construction: "PORTAL", alternate: {
         headerFt: 8, garageDoor: true,
-        holdDown: { needLb: 3000, wallFt: 9, haveLb: 3300, source: "Synthetic force and device" },
+        holdDown: { needLb: 3500, wallFt: 9, haveLb: 3800, source: "Synthetic force and device" },
         strap: { needLb: 1100, openingFt: 16, wallFt: 9, ponyFt: 1, haveLb: 1500, source: "Synthetic force and strap" },
-        figure: { text: "header, studs, nailing, bolts and footing per the garage details", source: SYN },
       } }], 4.5, 22),
       line("B", "x", [{ wall: w.back, method: "WSP" }], 4.5, 22),
       line("1", "y", [{ wall: w.left, method: "WSP" }], 4, 20),
-      line("2", "y", [{ wall: w.right, method: "ABW", panels: [{ from: 0, to: 3 }, { from: 19, to: 22 }], alternate: {
-        holdDown: { needLb: 1900, wallFt: 9, haveLb: 2400, source: "Synthetic force and device" }, figure: { text: "panel, studs and bolts per the garage details", source: SYN },
+      line("2", "y", [{ wall: w.right, method: "ABW", construction: "ALTERNATE", panels: [{ from: 0, to: 3 }, { from: 19, to: 22 }], alternate: {
+        holdDown: { needLb: 1900, wallFt: 9, haveLb: 2400, source: "Synthetic force and device" },
       } }], 4, 20),
     ],
+    constructions: [PORTAL, ALTERNATE],
   });
   if ("refused" in r) throw new Error(`S-622: ${r.refused}`);
   const sheetId = PORTAL_FRAMES_SHEET;
@@ -66,11 +86,11 @@ export function showcasePortalFrames(): readonly Command[] {
     { type: "place_viewport", viewportId: "vp-s622-front", sheetId, viewId: ids.elevation, center: { x: 205, y: 460 } },
     { type: "add_field_block", itemId: "calc-s622-bracing", sheetId, at: { x: 390, y: 24 }, textSize: 2, block: { template: "Braced wall lines (IRC 2021 R602.10)", subjectId: ids.bracing, title: "GARAGE BRACING (SYNTHETIC LENGTHS AND FORCES)", calc: { template: WALL_BRACING_SHEET_ID } } } as Command,
     {
-      type: "create_text_note", itemId: "note-s622-basis", ownerId: sheetId, at: { x: 390, y: 440 }, width: 280, textSize: 2.1,
+      type: "create_text_note", itemId: "note-s622-basis", ownerId: sheetId, at: { x: 565, y: 24 }, width: 200, textSize: 2.1,
       paragraphs: [{ runs: [{ text: "WHAT THE NARROW PIERS NEED", bold: true }] }, ...[
         "1. THE PIERS BESIDE THE GARAGE DOOR ARE 24 IN. LONG. A PORTAL FRAME WITH HOLD-DOWNS MAKES EACH COUNT AS 48 IN.",
         "2. WIDEN THE DOOR AND THE STRAP'S READING NO LONGER HOLDS: THE PIERS STOP COUNTING UNTIL IT IS READ AGAIN.",
-        "3. HEADER, NAILING, BOLTS AND FOOTING ARE THE CODE FIGURE'S. THEY ARE STATED HERE, NOT CHECKED.",
+        "3. HEADER, SHEATHING, NAILING, POSTS, BOLTS AND FOOTING ARE STATED, AND EACH IS CHECKED AGAINST THE METHOD'S FIGURE. A PIER WITH ONE MISSING OR SHORT DOES NOT COUNT.",
         "SYNTHETIC. NOT FOR CONSTRUCTION.",
       ].map((text) => ({ runs: [{ text }] }))],
     } as Command,

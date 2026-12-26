@@ -250,7 +250,7 @@ export function woodConnection(i: WoodConnectionParsed): WoodConnectionOutcome {
 
 export const WOOD_CONNECTION_NOTICE = "A design aid, not a finding of NDS compliance. Compare the loads, every stated property and each result with the project's own calculations before relying on it.";
 export const WOOD_CONNECTION_NOT_CHECKED =
-  "Not checked: the net section, row tear-out and group tear-out of the wood (Appendix E), tension across the grain (3.8.2), the steel plate, bolt tension and washers, sustained heat over 100 °F, fire, and movement of the joint. Sample or stated properties are not looked up: the engineer confirms them.";
+  "Not checked: the wood member itself (its net section, tear-out and shear at the fasteners, struct.wood_connected_member), tension across the grain (3.8.2), the steel plate, bolt tension and washers, sustained heat over 100 °F, fire, and movement of the joint. Sample or stated properties are not looked up: the engineer confirms them.";
 
 type Citation = CalcValue["cite"][number];
 const stated = (code: string, detail: string): Citation => ({ source: "design_criteria", code, edition: null, clause: "stated", detail, text: `${code}: ${detail}` });

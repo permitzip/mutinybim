@@ -9,16 +9,20 @@
  * 3. The front line four ways: wood structural panels (WSP), a portal frame
  *    with hold-downs (PFH), one at a garage door (PFG), and a continuously
  *    sheathed one (CS-PF). Same piers, different length counted.
- * 4. Widen the door to 17 ft. The strap was read for 16 ft, so the piers stop
+ * 4. How the frame is built, item by item against the method's figure: a
+ *    2-2x10 header, then no word of its bolts. Either way the piers stop
+ *    counting, and the finding names the item.
+ * 5. Widen the door to 17 ft. The strap was read for 16 ft, so the piers stop
  *    counting until Table R602.10.6.4 is read again. Nothing is swapped.
  *    The model is left with the 16 ft door.
  *
- * The forces and table lengths are SAMPLE numbers. The figure's header, studs,
- * nailing, bolts and footing are stated, not checked.
+ * The forces and table lengths are SAMPLE numbers. The hold-down and
+ * strap forces are your own reading of the figure and table; one below what the
+ * code starts at is refused.
  *
  * Run it: `npm run example -- residential-portal-frames`.
  */
-import { building, defineScript, structural, units, type WallBracingSpec } from "@permitzip/bim-script";
+import { building, defineScript, structural, units, type PanelConstruction, type WallBracingSpec } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 const SAMPLE = "SAMPLE: replace with your own reading of the 2021 IRC";
@@ -49,14 +53,23 @@ export default defineScript({
 
     const alternate: NonNullable<Line["walls"][number]["alternate"]> = {
       headerFt: 8, garageDoor: true,
-      holdDown: { needLb: 3000, wallFt: 9, haveLb: 3300, source: SAMPLE },
+      holdDown: { needLb: 3500, wallFt: 9, haveLb: 3800, source: SAMPLE },
       strap: { needLb: 1100, openingFt: 16, wallFt: 9, ponyFt: 1, haveLb: 1500, source: SAMPLE },
-      figure: { text: "header, studs, nailing, bolts and footing by the method's figure", source: SAMPLE },
+    };
+    const PORTAL: PanelConstruction = {
+      id: "PORTAL", source: SAMPLE,
+      sheathing: { material: "wood_structural_panel", thicknessIn: 0.4375, faces: 1, overHeader: true, wholeLine: true },
+      fasteners: { name: "8d common", eightPenny: true, edgeIn: 3, fieldIn: 3, headerGridIn: 3 },
+      header: { material: "wood", widthIn: 3, depthIn: 11.25, overPanels: true, kingNails: 6, topPlateRows: 2, topPlateIn: 3 },
+      posts: { size: "2x6", atOpening: 2, atEnd: 2 },
+      bolts: { count: 2, diameterIn: 0.625, washer: { widthIn: 3, lengthIn: 3, thicknessIn: 0.25 }, fromEndIn: 6 },
+      foundation: { on: "concrete", continuous: true, widthIn: 16, depthIn: 12, topBar: 4, bottomBar: 4, lapIn: 24 },
+      smallHoldDownLb: 1200,
     };
     const line = (id: string, direction: "x" | "y", walls: Line["walls"], tableFt: number, spacingFt: number): Line =>
-      ({ id, direction, walls, wind: { ft: tableFt, spacingFt, source: SAMPLE }, gypsumInside: true, blocked: true, ends: { as: "hold_down", source: SAMPLE } });
+      ({ id, direction, walls, wind: { ft: tableFt, spacingFt, source: SAMPLE }, gypsumInside: true, blocked: true, ends: { as: "hold_down", holdDownLb: 1800, source: SAMPLE } });
     let set: string | undefined;
-    const brace = (method: string) => {
+    const brace = (method: string, built: PanelConstruction = PORTAL) => {
       set = structural.wallBracing(ctx, {
         ...(set ? { id: set } : {}),
         basis: {
@@ -64,7 +77,8 @@ export default defineScript({
           upliftPath: { text: "roof ties at each rafter", source: SAMPLE },
         },
         stories: [{ level, supports: "roof", heightFt: 9, eaveToRidgeFt: 6, source: SAMPLE }],
-        lines: [line("A", "x", [{ wall: front, method, ...(method === "WSP" ? {} : { alternate }) }], 4.5, 22), line("B", "x", [{ wall: back, method: "WSP" }], 4.5, 22), line("1", "y", [{ wall: left, method: "WSP" }], 4, 20), line("2", "y", [{ wall: right, method: "WSP" }], 4, 20)],
+        lines: [line("A", "x", [{ wall: front, method, ...(method === "WSP" ? {} : { alternate, construction: built.id }) }], 4.5, 22), line("B", "x", [{ wall: back, method: "WSP" }], 4.5, 22), line("1", "y", [{ wall: left, method: "WSP" }], 4, 20), line("2", "y", [{ wall: right, method: "WSP" }], 4, 20)],
+        constructions: [built],
       });
       return set;
     };
@@ -74,14 +88,18 @@ export default defineScript({
       const l = r.lines[0];
       return {
         status: l?.status, needed: inches(l?.required ?? null), provided: inches(l?.provided ?? null),
-        piers: l?.panels.map((p) => ({ length: inches(p.length), least: inches(p.least), countsFor: inches(p.countsFor), why: p.why })),
+        piers: l?.panels.map((p) => ({ length: inches(p.length), least: inches(p.least), countsFor: inches(p.countsFor), why: p.why, detailing: p.known.detailing, capacity: p.known.capacity })),
         findings: r.findings.filter((f) => f.line === "A" && f.severity === "error").map((f) => f.message),
       };
     };
     for (const method of ["WSP", "PFG", "CS-PF", "PFH"]) ctx.report(`3. The front line as ${method}`, show(brace(method)));
 
+    ctx.report("4. PFH with a 2-2x10 header", show(brace("PFH", { ...PORTAL, header: { material: "wood", widthIn: 3, depthIn: 9.25, overPanels: true, kingNails: 6, topPlateRows: 2, topPlateIn: 3 } })));
+    const { bolts: _notStated, ...unbolted } = PORTAL;
+    ctx.report("4. PFH with its bolts not stated", show(brace("PFH", unbolted)));
+
     ctx.edit({ type: "set_opening_size", elementIds: [door], widthMm: 17 * 304.8 });
-    ctx.report("4. PFH with a 17 ft door", show(brace("PFH")));
+    ctx.report("5. PFH with a 17 ft door", show(brace("PFH")));
     // The model is left as it passed: a 16 ft door and the PFH frames read for it.
     ctx.edit({ type: "set_opening_size", elementIds: [door], widthMm: 16 * 304.8 });
     brace("PFH");

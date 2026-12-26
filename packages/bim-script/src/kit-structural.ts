@@ -12,10 +12,12 @@ import { connectors } from "./kit-connectors";
 import { fireBlocking } from "./kit-fire-blocking";
 import { wallBracing } from "./kit-wall-bracing";
 import { framingCuts } from "./kit-framing-cuts";
+import { serviceRoutes } from "./kit-service-routes";
 import { woodOrder } from "./kit-wood-order";
 import { lumberOrder } from "./kit-lumber-order";
 import { woodDesign } from "./kit-wood-design";
 import { woodMembers } from "./kit-wood-member";
+import { woodProducts } from "./kit-wood-products";
 import { measureIn, qty, to, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { StructuralLoadCriteriaReadResult as StructuralPackLoadCriteriaReadResult, StructuralLoadCriterionKey } from "@permitzip/bim-pack-structural";
 
@@ -224,4 +226,4 @@ function equipmentMass(ctx: ScriptContext, partId: string): Measure | null {
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...woodMembers, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...woodOrder, ...houseFraming });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming });

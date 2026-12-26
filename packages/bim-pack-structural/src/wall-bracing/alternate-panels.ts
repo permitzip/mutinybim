@@ -13,7 +13,7 @@ export const ALTERNATE_METHODS = ["ABW", "PFH", "PFG", "CS-G", "CS-PF"] as const
 export type AlternateMethod = (typeof ALTERNATE_METHODS)[number];
 export const isAlternate = (m: BracingMethod): m is AlternateMethod => (ALTERNATE_METHODS as readonly string[]).includes(m);
 /** Methods that sheathe the whole line. */
-export const isContinuous = (m: BracingMethod): boolean => m === "CS-WSP" || m === "CS-G" || m === "CS-PF";
+export const isContinuous = (m: BracingMethod): boolean => m === "CS-WSP" || m === "CS-SFB" || m === "CS-G" || m === "CS-PF";
 
 /** Table R602.10.6.4's ends: the widest opening, the tallest wall, the tallest pony wall, the fastest wind. */
 const MAX_OPENING_FT = 18, MAX_HEADER_FT = 10, MAX_PORTAL_WALL_FT = 12, MAX_PONY_FT = 4, MAX_STRAP_MPH = 130;
@@ -44,6 +44,10 @@ export interface AlternatePanel {
   /** Something to fix or state, not just a pier that isn't a panel. limit: the walls. inputs: the statement. */
   readonly problem: "limit" | "inputs" | null;
 }
+
+/** The least any reading of these can be: a lower one is a misreading. Table R602.10.6.1, Figure R602.10.6.2 and Table R602.10.6.4. */
+const ABW_ONE_STORY = [[10, 1800], [11, 2000], [12, 2200]] as const, ABW_TWO_STORY = [[10, 3000], [11, 3300], [12, 3600]] as const;
+const PFH_HOLD_DOWN_LB = 3500, STRAP_LB = 1000;
 
 /** Straight between rows; null past the last. */
 function least(rows: readonly Row[], h: number): number | null {
@@ -101,6 +105,8 @@ export function alternatePanel(i: AlternatePanelInput): AlternatePanel {
     const where = m === "ABW" ? "Table R602.10.6.1" : "Figure R602.10.6.2";
     if (!hold) return no("inputs", `state its hold-down: the force ${where} asks for, and the device's allowable load`);
     if (i.wallHeightFt > hold.wallFt + 0.02) return no("limit", `its hold-down force was read for a ${hold.wallFt} ft wall, and this is ${i.wallHeightFt.toFixed(1)} ft. Read ${where} again`);
+    const floor = m === "PFH" ? PFH_HOLD_DOWN_LB : least(story.supports === "roof" ? ABW_ONE_STORY : ABW_TWO_STORY, i.wallHeightFt) ?? 0;
+    if (hold.needLb < floor - 0.5) return no("limit", `its hold-down was read as ${hold.needLb} lb, and ${where} asks for ${Math.ceil(floor - 0.01)} lb at least here. Read it again`);
     if (hold.haveLb < hold.needLb) return no("limit", `its hold-down carries ${hold.haveLb} lb and ${where} asks for ${hold.needLb} lb`);
   }
   if (portal) {
@@ -108,6 +114,7 @@ export function alternatePanel(i: AlternatePanelInput): AlternatePanel {
     const pony = i.wallHeightFt - h;
     if (!strap) return no("inputs", "state its header strap: the capacity Table R602.10.6.4 asks for, and the strap's allowable load");
     if (widest > strap.openingFt + 0.02 || i.wallHeightFt > strap.wallFt + 0.02 || pony > strap.ponyFt + 0.02) return no("limit", `its strap was read for an opening of ${strap.openingFt} ft, a wall of ${strap.wallFt} ft and a pony wall of ${strap.ponyFt} ft, and the walls are past that. Read Table R602.10.6.4 again`);
+    if (strap.needLb < STRAP_LB) return no("limit", `its strap was read as ${strap.needLb} lb, and Table R602.10.6.4 starts at ${STRAP_LB} lb. Read it again`);
     if (strap.haveLb < strap.needLb) return no("limit", `its header strap carries ${strap.haveLb} lb and Table R602.10.6.4 asks for ${strap.needLb} lb`);
   }
   const creditIn = m === "ABW" || m === "PFH" ? 48 : m === "PFG" || (m === "CS-PF" && !d) ? 1.5 * i.lengthIn : i.lengthIn;

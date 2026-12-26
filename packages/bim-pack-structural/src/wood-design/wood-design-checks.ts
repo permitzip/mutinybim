@@ -10,6 +10,7 @@ import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { gravityTransferOf } from "../gravity-transfer/transfer-from-model";
 import { isGravityTransfer } from "../gravity-transfer/transfer-settings";
+import { copiedValuesIn, memberValuesIssue } from "../wood-products/member-catalog";
 import { woodDesignDependencies, woodDesignState, woodDesignRecords } from "./design-record";
 
 /**
@@ -47,6 +48,11 @@ function run(ctx: RuleContext, el: BimElement): void {
     // One record can be stale and fail at once: the subject names the record and the condition, so each is its own finding.
     const emit = (condition: string, severity: "error" | "warning", message: string, hint: string) => ctx.emit({ rule: WOOD_DESIGN_REVIEW_RULE_ID, severity, elementIds: ids, subject: `${r.id}:${condition}`, at, message: message.slice(0, 160), fix: { tool: "bim_run_script", hint } });
     if (state.stale) emit("stale", "warning", `${what} is stale: ${state.reasons.join(" ")}`, r.member === "path_member" ? "Design again with structural.designPathMember and save it" : r.member === "floor_member" ? "Design again with structural.designFloorMember and save it" : r.member === "roof_member" ? "Design again with structural.designRoofMember and save it" : "Design again with structural.designWallHeader or structural.designWallStud and save it");
+    // Its values still are the record's, but the record is open to question. What makes the design stale is said above.
+    for (const { set } of copiedValuesIn(r.input)) {
+      const issue = memberValuesIssue(ctx.model.elements, set);
+      if (issue && !issue.stale) emit(issue.code, "warning", `${what}: ${issue.message}`, "Read the document again, then rewrite the catalog with structural.woodProductCatalog");
+    }
     if (r.status === "none_passes") emit("none_passes", "error", `${what}: no candidate size passes. The framing keeps its own header size, which is not designed.`, "Allow deeper or more plies, or other design values, and design again");
     if (r.status === "incomplete") emit("incomplete", "warning", `${what} is not finished: ${r.rows.find((x) => x.outcome === "open")?.reason ?? "something is left open"}`, "State what it asks for and design again");
     if (r.status === "fails") emit("fails", "error", `${what}: ${r.selected ?? "the member"} is over a limit (${r.governing ?? "a check"} ${r.maxUtilisation ?? ""}).`, keyed ? "Change the member size, spacing or loads and design again" : "Change the stud size, spacing or loads and design again");
@@ -67,7 +73,7 @@ export const woodDesignReviewRule = (pack: string): RuleDef => ({
   version: 1,
   pack,
   severity: "warning",
-  title: "Stored wood header, stud, floor or roof member designs to review: stale since the framing or the NDS Code of Record changed, no header size passing, a stud over a limit, or a selected header size the framing does not use",
+  title: "Stored wood header, stud, floor or roof member designs to review: stale since the framing, the NDS Code of Record or the design values' catalog record changed, values never compared with their document or from a superseded one, no header size passing, a stud over a limit, or a selected header size the framing does not use",
   scope: "element",
   kinds: ["component"],
   dependencyIds,

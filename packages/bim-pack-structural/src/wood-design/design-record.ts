@@ -20,6 +20,7 @@ import { WOOD_BEAM_COLUMN_CALC_ID, WOOD_BEAM_COLUMN_VERSION } from "../wood-memb
 import { runWoodBeamColumn } from "../wood-member/beam-column-calc";
 import { WOOD_MEMBER_CALC_ID, WOOD_MEMBER_VERSION } from "../wood-member/wood-member";
 import { runWoodMember } from "../wood-member/wood-member-calc";
+import { copiedValuesIn, memberValuesIssue } from "../wood-products/member-catalog";
 import { designHeader, framingHeaderSize, WOOD_HEADER_DESIGN_CALC_ID, WOOD_HEADER_DESIGN_VERSION } from "./header-design";
 import { ndsCodeOfRecord, ndsCodeOfRecordIds, type NdsCodeOfRecord } from "./nds-edition";
 import { studPasses, WOOD_STUD_CALC_ID, WOOD_STUD_VERSION, woodStud } from "./stud-design";
@@ -279,6 +280,7 @@ export function floorMemberGeometryOf(elements: Elements, framing: BimElement, m
   const kind = product ? ENGINEERED_KINDS.find((x) => x === product.kind) : undefined;
   if (product && !kind) return { refused: `${memberKey} is ${product.label}, a ${product.kind.replace("_", " ")}: it is not designed as a floor member here.` };
   if (m.spanMm === undefined || !(m.spanMm > 0)) return { refused: `${memberKey} has no span between bearings.` };
+  if (m.overhangMm || m.between) return { refused: `${memberKey} ${m.overhangMm ? "cantilevers past its support" : "runs over more than two supports"}: this design is for a simple span. Carry the floor in a gravity path and design it there with structural.designPathMember, which takes the overhang and every support.` };
   const plies = m.assembly ? Number(/^(\d+)-/.exec(m.assembly)?.[1] ?? 1) : 1;
   const ends = endBearingsOf(m, statedBearingIn);
   if (isRefused(ends)) return ends;
@@ -426,6 +428,8 @@ export function woodDesignState(elements: Elements, r: WoodDesignRecord, units?:
     const changed = Object.keys({ ...now, ...r.geometry }).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(r.geometry[k]));
     reasons.push(`The framing changed since the design: ${changed.map((k) => `${k} was ${said(r.geometry[k])}, now ${said(now[k])}`).join("; ")}.`);
   }
+  // Values copied from a wood member catalog: a design made with an older record of it is out of date.
+  for (const { set } of copiedValuesIn(r.input)) { const issue = memberValuesIssue(elements, set); if (issue?.stale) reasons.push(issue.message); }
   let applied: boolean | null = null;
   let currentSize: string | null = null;
   if (r.member === "header" && r.openingId) {
@@ -600,5 +604,6 @@ export function woodDesignDependencies(model: Pick<ModelState, "elements">, fram
   const codes = new Set(records.map((r) => r.codeOfRecord.determinationId));
   for (const id of ndsCodeOfRecordIds(model.elements)) codes.add(id);
   if (records.some((r) => r.member === "path_member")) for (const id of loadingStandardIds(model.elements)) codes.add(id);
+  for (const r of records) for (const { from } of copiedValuesIn(r.input)) if (from) codes.add(from.catalog);
   return [...records.map((r) => r.id), ...[...codes].filter((id) => model.elements[id])];
 }

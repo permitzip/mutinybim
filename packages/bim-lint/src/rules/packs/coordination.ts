@@ -72,6 +72,10 @@ import { framingThroughShell } from "./shell-crossings";
  * sleeve across a doorway), goes through the glass or the leaf: still a
  * clash with the wall.
  *
+ * An add-on's rule can read a pair closer than two solids can (a pipe in a
+ * hole its joist's code allows). While that rule runs, the pair is its own to
+ * report and none of these rules list it (`RuleDef.settles`).
+ *
  * What stands wholly in the studs of a wall that states its layers (a riser, a
  * device box) meets no wall either: `fitInStudSpace`. One that doesn't fit is
  * clash-hard, and says how far it stands into which layer.
@@ -666,6 +670,8 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     // An ordinary uncut riser retains its penetration review. A riser
     // intersecting both void and solid is an undersized or misplaced cut.
     if (floor?.kind === "slab" && (measure.kind !== "overlap" || !inHostOpening(ctx, body, other, floor))) continue;
+    // An add-on's rule that reads this pair closer than two solids (a pipe in a joist's hole) speaks for it.
+    if (obstacle && ctx.settled(obstacle, el, measure)) continue;
     out.push({
       other, measure, clearanceMm, isStructure,
       ...(linkedFace !== undefined ? { linkedFace } : {}),
