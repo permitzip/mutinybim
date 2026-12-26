@@ -82,6 +82,7 @@ const FLOOR: Design = {
   service: { steadyPsf: 0, patternPsf: 40, spanOver: 360, source: SYN }, bracing: { topIn: "held", bottomIn: 84, source: SYN }, carrierBracing: { topIn: 16, bottomIn: 16, source: SYN },
   connections: { joist_beam: strength(1800, 600), tail_header: strength(1500, 500), header_trimmer: strength(2500, 800), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000) },
   separately: elsewhere(["edges", "supports", "diaphragm", "built_up", "other_loads", "vibration"]),
+  pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 450, source: SYN },
 };
 const ROOF: Design = {
   method: "ASD", combination: "D + S", loadSource: SYN, fyKsi: 50, fuKsi: 65, materialSource: "Synthetic: Grade 50 steel as stated", steadyPsf: 12, patternPsf: 20,
@@ -102,7 +103,7 @@ const STRAP = { widthIn: 1.5, mils: 43 } as const;
 const posts = (atIn: readonly number[]) => atIn.map((v) => v * IN);
 
 export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: CfsFloorSettingsInput | CfsRoofSettingsInput } = {
-  rect: { kind: "floor", hostId: STEEL_DECKS.rect.host, design: FLOOR, layout: {
+  rect: { kind: "floor", hostId: STEEL_DECKS.rect.host, design: { ...FLOOR, vibration: { deflection: { pointLb: 225, mostIn: 0.1 }, source: SYN } }, layout: {
     joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [...STEEL_DECKS.rect.supports], headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true, bridging: { ...STRAP, rowsMm: [84 * IN, 252 * IN] }, coating: "G60",
     girders: [{ id: "G1", ...RECT(168, 96), size: "1000S250-97", plies: 2, postsMm: posts([2, 64, 128, 190]), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
   } },
@@ -270,7 +271,8 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
       "2. EACH MEMBER IS DRAWN AS ITS OWN WEB, FLANGES AND LIPS. PAIRS STAND BACK TO BACK.",
       "3. JOISTS, TAILS, HEADERS, TRIMMERS, GIRDER AND POSTS ARE CHECKED BY AISI S100-16 FOR THE WORST ARRANGEMENT OF THE LIVE LOAD ON THE SPANS. LOADS PASS FROM TAILS TO HEADERS TO TRIMMERS, AND FROM JOISTS TO GIRDER TO POSTS.",
       "4. A CONNECTION PASSES ONLY AGAINST A STRENGTH STATED FOR IT WITH ITS SOURCE. NONE IS ASSUMED.",
-      "5. TRACK BENDING, THE DECK AND DIAPHRAGM, TWIST, VIBRATION AND WHAT STANDS UNDER THE WALLS ARE NOT WORKED OUT HERE. THE SCHEDULE SAYS WHERE EACH IS SETTLED.",
+      "5. THE SCREWS BETWEEN THE HALVES OF A PAIR ARE CHECKED FROM THEIR STATED STRENGTH, AND EACH JOIST FOR ITS MOVEMENT UNDER 225 LB AGAINST A STATED LIMIT.",
+      "6. TRACK BENDING, THE DECK AND DIAPHRAGM, TWIST OF SINGLE MEMBERS AND WHAT STANDS UNDER THE WALLS ARE NOT WORKED OUT HERE. THE SCHEDULE SAYS WHERE EACH IS SETTLED.",
     ]),
 
     plan(l0, "Steel Floor Framing Plan, L-Shaped", "Level 2", ellBox, 64),

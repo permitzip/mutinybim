@@ -10,7 +10,8 @@
  *    trimmers and tails, blocking over the walls and strap bridging.
  * 3. An L-shaped floor turned 30 degrees, its joists hung on a flush steel beam
  *    that runs past the inside corner.
- * 4. What is open before the connections are stated, and an acceptance
+ * 4. What is open before the connections, the screws between pairs (pairTies)
+ *    and a limit on vibration are stated, and an acceptance
  *    (structural.acceptSteelFloor) that a heavier load makes stale.
  * 5. A wood set on the same floor is refused, and a listed wall that carries
  *    nothing leaves the framing incomplete.
@@ -45,7 +46,10 @@ const design = (livePsf: number, more: Partial<Design> = {}): Design => ({
 const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
 const settled: Partial<Design> = {
   connections: { joist_beam: strength(1800, 600), tail_header: strength(1500, 500), header_trimmer: strength(2500, 800), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000) },
-  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads", "vibration"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+  // Screws through the webs of each pair, and how far one joist may move under a step. The limit is the engineer's.
+  pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 450, source: "SAMPLE: screw calculation, by the project" },
+  vibration: { deflection: { pointLb: 225, mostIn: 0.12 }, source: "SAMPLE: floor criterion, by the project" },
 };
 
 function records(ctx: ScriptContext): void {

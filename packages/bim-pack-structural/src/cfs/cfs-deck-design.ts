@@ -3,6 +3,7 @@ import type { Vec2 } from "@permitzip/bim-kernel";
 import { insidePolygon } from "../wood-floor/floor-framing-members";
 import { selectedProduct } from "./cfs-catalog";
 import { checkCfsMember, type CfsCheck } from "./cfs-member";
+import { checkPairTies, checkStep } from "./cfs-deck-extras";
 import type { DeckArea } from "./cfs-deck-from-model";
 import { chords, placeOnMembers, type CfsLoadCase, type CfsOnPlan, type CfsPlacedLoad, type LoadedLine, type LoadedRegion } from "./cfs-deck-loads";
 import { unit, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport } from "./cfs-deck-members";
@@ -360,6 +361,17 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
       const r = checkCfsBeam(ask.input, ask.framed);
       if ("refused" in r) return open(r.refused, reactions);
       const checks: CfsCheck[] = [...r.checks];
+      const back = b.plies.length === 2 && (s.floor ?? s.roof)?.pairs === "back_to_back";
+      if (back && d.pairTies) {
+        const line = Math.max(0, ...lines.map((x) => { const on = lines.filter((y) => y.from < x.to && y.to > x.from); return on.reduce((sum, y) => sum + y.plf[0] + y.plf[1], 0); }));
+        const together = new Map<number, number>();
+        for (const p of points) together.set(p.atFt, (together.get(p.atFt) ?? 0) + p.lb[0] + p.lb[1]);
+        checks.push(...checkPairTies(r.shape, d.pairTies, { spanIn: Math.min(...spansFt) * 12, uniformPlf: line, atOnePlaceLb: Math.max(0, ...together.values(), ...reactions.map((x) => x.mostLb / b.k)) }, d.method));
+      }
+      if (s.kind === "floor" && d.vibration && (b.role === "joist" || b.role === "tail_joist")) {
+        const widthFt = Math.max(0, ...(own?.strips ?? []).map((x) => x.widthMm)) / FT;
+        checks.push(...checkStep(r.shape, d.vibration, { spansFt, leftFt: input.leftOverhangFt ?? 0, rightFt: input.rightOverhangFt ?? 0, count: input.count, widthFt, onBeams: rest.some((x) => x.end === "hung" || area.beams?.includes(x.id) || carrierOf(x.id, at_(b, x.atMm)) !== null) }, d.method));
+      }
       const lean = leaning.get(b.key);
       if (lean) leaning.set(b.key, { ...lean, push: (axialLb, offMm, tieLb) => alongSlope(input, Math.max(...spansFt), top, bottom, whole, axialLb, Math.max(r.momentsLbFt.sagging, r.momentsLbFt.hogging) + (tieLb * offMm) / FT) });
       else if (b.k > 1 + 1e-6 && lowLb > 0) checks.push(...alongSlope(input, Math.max(...spansFt), top, bottom, whole, lowLb * (Math.sqrt(b.k ** 2 - 1) / b.k), Math.max(r.momentsLbFt.sagging, r.momentsLbFt.hogging)));
@@ -616,12 +628,15 @@ function grouped(single: readonly CfsDeckRow[], beams: readonly Beam[]): CfsDeck
 function itemsOf(s: CfsDeckSettings, d: CfsDeckDesign | null, members: readonly CfsDeckMember[]): CfsDeckItem[] {
   const floor = s.kind === "floor";
   const keys = (...roles: CfsDeckRole[]) => members.filter((m) => roles.includes(m.role)).map((m) => m.key);
+  const pairs = (s.floor ?? s.roof)?.pairs;
+  const tiedPairs = pairs === "back_to_back" && d?.pairTies !== undefined;
   const list: [CfsDeckItemKind, string, string, readonly string[]][] = [
     ["edges", floor ? "Rim and band track, and members held upright at their bearings" : "Members held upright at their bearings, and the eave", floor ? "track bending, walls standing on it, and what keeps the joists from rolling are not worked out" : "what keeps the rafters from rolling is not worked out", keys("rim_track", "band_track")],
     ["supports", "Walls, beams and footings underneath", "the loads that arrive are given, and what takes them is not worked out", []],
     ["diaphragm", floor ? "The deck, and the floor as a diaphragm" : "The deck, and the roof as a diaphragm", "the deck's span, its screws, chords and collectors are not worked out", []],
-    ["built_up", "Twist of members loaded off their shear center, and ties between pairs", "a pair counts only while its two halves share the load, and twist is not worked out", []],
-    ...(floor ? [["vibration", "Floor vibration", "not worked out", []] as [CfsDeckItemKind, string, string, string[]]] : [["uplift", "Net uplift", "state the net uplift (uplift), or where it is worked out", []] as [CfsDeckItemKind, string, string, string[]]]),
+    tiedPairs ? ["built_up", "Twist of single members loaded off their shear center", "the pairs' fasteners are checked, and twist of single members is not worked out", []]
+      : ["built_up", "Twist of members loaded off their shear center, and ties between pairs", `a pair counts only while its two halves share the load${pairs === "back_to_back" ? " (design.pairTies)" : ""}, and twist is not worked out`, []],
+    ...(floor ? [["vibration", "Floor vibration", "state the limits a joist must meet (vibration), or where it is worked out", []] as [CfsDeckItemKind, string, string, string[]]] : [["uplift", "Net uplift", "state the net uplift (uplift), or where it is worked out", []] as [CfsDeckItemKind, string, string, string[]]]),
     ["other_loads", floor ? "Walls, equipment and other loads on the floor" : "Drift, unbalanced snow, ponding and equipment", `${d?.placed?.length || d?.cases?.length ? `${d.placed?.length ?? 0} placed loads and ${d.cases?.length ?? 0} load cases are taken. Say in separately.other_loads that nothing else acts, or where it is worked out` : "only the loads stated here are taken: place others on plan (placed, cases)"}`, []],
   ];
   const tied = keys("rafter_tie");
@@ -630,6 +645,11 @@ function itemsOf(s: CfsDeckSettings, d: CfsDeckDesign | null, members: readonly 
   if (plates.length) list.push(["valley_plates", "Plates along the valleys of the roof built over", "each spreads what stands on it to the rafters it crosses, and its own bending between them is not worked out", plates]);
   return list.map(([item, label, open, own]): CfsDeckItem => {
     if (item === "uplift" && d?.uplift) return { item, label, status: "worked_out", why: `${d.uplift.netPsf} psf square to the roof, ${d.uplift.source}, to each wall`, members: own };
+    if (item === "vibration" && d?.vibration) {
+      const v = d.vibration;
+      const limits = [v.deflection && `${v.deflection.mostIn} in under ${v.deflection.pointLb} lb`, v.frequency && `at least ${v.frequency.leastHz} Hz with ${v.frequency.weightPsf} psf`].filter(Boolean).join(" and ");
+      return { item, label, status: "worked_out", why: `each joist alone, against ${limits}, ${v.source}`, members: own };
+    }
     const where = (d?.separately as Partial<Record<CfsDeckItemKind, string>> | undefined)?.[item];
     return { item, label, status: where ? "stated" : "open", why: where ?? open, members: own };
   });

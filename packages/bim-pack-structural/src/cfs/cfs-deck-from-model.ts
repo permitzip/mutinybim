@@ -98,6 +98,8 @@ interface Laid {
 /** The plan the loads come from: its regions with their openings, for the width each member carries. */
 export interface DeckArea {
   readonly regions: readonly { readonly id: string; readonly outline: readonly Vec2[]; readonly openings: readonly (readonly Vec2[])[]; /** Parts of a roof plane another roof is built over. */ readonly covered?: readonly (readonly Vec2[])[] }[];
+  /** Beams it bears on, which move with it. */
+  readonly beams?: readonly string[];
 }
 
 function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: UnitSystem | undefined): CfsDeckRead {
@@ -451,7 +453,7 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   return {
     members, findings, reads, openings: openings.map((o) => ({ id: o.id, headerPlies: o.headerPlies, trimmerPlies: o.trimmerPlies })),
     signature: inputDigest([slab.outline, holes, joistTop, at.rows, girderSupports, laidFrom, drawn]),
-    area: { regions: [{ id: "floor", outline: slab.outline, openings: openings.filter((o) => !squared.has(o.id)).map((o) => box(frame, o)) }] },
+    area: { beams: listed.filter((x) => elements[x]?.kind === "beam"), regions: [{ id: "floor", outline: slab.outline, openings: openings.filter((o) => !squared.has(o.id)).map((o) => box(frame, o)) }] },
     byHand,
   };
 }

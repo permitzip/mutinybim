@@ -280,7 +280,7 @@ function dataOf(spec: WoodTrussSpec, fail: Fail, steel = false): WoodTrussData {
   const chordLumber = (c: Pick<WoodTrussChordSpec, "id" | "kind" | "lumber">) => lumber(c.lumber ?? spec.members?.[c.id] ?? (c.kind === "top" ? spec.lumber.topChord : spec.lumber.bottomChord), `Chord ${c.id}`);
   const webLumber = (w: Pick<WoodTrussWebSpec, "id" | "lumber">) => {
     const l = w.lumber ?? spec.members?.[w.id] ?? spec.lumber.webs;
-    return l === undefined ? fail(`web ${w.id} has no size. Give \`lumber.webs\`, or the web's own \`lumber\`.`) : lumber(l, `Web ${w.id}`);
+    return l === undefined ? fail(steel ? `web ${w.id} has no section. Give \`sections.webs\`, or the web's own \`section\`.` : `web ${w.id} has no size. Give \`lumber.webs\`, or the web's own \`lumber\`.`) : lumber(l, `Web ${w.id}`);
   };
 
   let points: Record<string, [number, number]> = {};

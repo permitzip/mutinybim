@@ -120,6 +120,14 @@ const design = z.strictObject({
   bracing: bracing.optional(),
   /** Headers, girders, hips and the ridge. */
   carrierBracing: bracing.optional(),
+  /** Two rows of fasteners through the webs of every pair back to back: along it, between the rows, and one fastener's available tension strength. */
+  pairTies: z.strictObject({ spacingIn: inches, gaugeIn: inches, tensionLb: z.number().finite().positive().max(1e5), source: words }).optional(),
+  /** Floors: how much one joist may move under a load at one place, and how slowly it may ring, each against a limit stated here. share is the part of the load one joist takes. */
+  vibration: z.strictObject({
+    deflection: z.strictObject({ pointLb: z.number().finite().positive().max(5000), mostIn: z.number().finite().positive().max(5), share: z.number().finite().positive().max(1).default(1) }).optional(),
+    frequency: z.strictObject({ leastHz: z.number().finite().positive().max(100), /** Everything that moves with the floor, the steel too. */ weightPsf: z.number().finite().positive().max(1000) }).optional(),
+    source: words,
+  }).refine((v) => v.deflection || v.frequency, "states no limit").optional(),
   connections: z.partialRecord(z.enum(CFS_CONNECTIONS), connection).default({}),
   /** Loads on one member besides the floor's or roof's own, by member key: along it, and at places from its start. */
   members: z.record(z.string().max(80), z.strictObject({ uniformPlf: z.number().finite().nonnegative().max(1e5).default(0), points: z.array(z.strictObject({ atMm: z.number().finite().nonnegative().max(100_000), loadLb: z.number().finite().nonnegative().max(1e6) })).max(8).default([]), source: words })).default({}),

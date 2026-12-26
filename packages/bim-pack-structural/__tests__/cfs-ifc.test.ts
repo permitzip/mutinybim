@@ -53,6 +53,24 @@ describe("unsaved framing", () => {
   });
 });
 
+describe("supplier trusses", () => {
+  it("are written as trusses, each member a chord or a web in its place, none of them an unnamed proxy", async () => {
+    const model = await edit(empty(), (ctx) => {
+      const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      const t = building.steelTruss(ctx, { mark: "T1", configuration: "king_post", span: ft(12), pitch: 6, heel: inch(8), sections: { topChord: "350S162-54", bottomChord: "350S162-54", webs: "350S162-43" }, bearings: [{ from: inch(0), width: inch(5.5) }, { from: inch(138.5), width: inch(5.5) }] });
+      building.placeWoodTrusses(ctx, { truss: t.type, id: "T", level, at: { x: ft(0), y: ft(0) }, height: ft(8), count: 1 });
+    });
+    const out = write(model).text;
+    expect(out).toMatch(/IFCELEMENTASSEMBLY\([^;]*'T1'[^;]*\.TRUSS\.\);/);
+    expect(kinds(out)).toEqual({ "IfcMember CHORD": 3, "IfcMember MEMBER": 1 });
+    // Each member is its web and two flanges. 12 ft long, its feet at 8 ft and its peak a heel and half the span's rise above.
+    const solids = products(out).flatMap((p) => p.geometry.extrusions);
+    expect(solids).toHaveLength(4 * 3);
+    const [x0, x1, , , z0, z1] = box(solids.flatMap((x) => x.base.flatMap((q) => [q, { x: q.x + x.along.x, y: q.y + x.along.y, z: q.z + x.along.z }])));
+    near([x0!, x1!, z0!, z1!], [0, 3657.6, 2438.4, 2438.4 + (8 + 36) * 25.4]);
+  });
+});
+
 describe("saved members", () => {
   it("are written as the joists, girders and tracks they are, and read back as the same shapes", async () => {
     const model = await edit(await floor(), (ctx) => void structural.saveSteelFloor(ctx, "FL2"));

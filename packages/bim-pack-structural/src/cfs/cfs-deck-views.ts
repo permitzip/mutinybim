@@ -134,7 +134,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
   const t = s.trusses;
   const loadRows = t ? [...(t.loads ? [...CFS_TRUSS_LOADS.flatMap((k) => (t.loads?.[k] === undefined ? [] : [[TRUSS_LOADS[k], `${t.loads[k]} psf on plan`]])), ["Source", print(t.loads.source)]] : [["-", "NO LOADS STATED"]]), ["What fastens each bearing", t.seat ? `${t.seat.downLb === undefined ? "down not stated" : `${lb(t.seat.downLb)} down`}, ${t.seat.upliftLb === undefined ? "up not stated" : `${lb(t.seat.upliftLb)} up`}: ${print(t.seat.source)}` : "NOT STATED"]] : !d ? [["-", "NO LOADS STATED"]] : [
     ["Method and combination", `${d.method}, ${print(d.combination)}`], ["Always there", `${d.steadyPsf} psf on plan`], ["On any spans", `${d.patternPsf} psf on plan`], ["Service", d.service ? `${d.service.steadyPsf} + ${d.service.patternPsf} psf, span / ${d.service.spanOver}` : "NOT STATED"],
-    ...(read.kind === "roof" ? [["Net uplift", d.uplift ? `${d.uplift.netPsf} psf, ${print(d.uplift.combination)}` : "NOT STATED"]] : []), ["Source", print(d.loadSource)],
+    ...(read.kind === "roof" ? [["Net uplift", d.uplift ? `${d.uplift.netPsf} psf, ${print(d.uplift.combination)}` : "NOT STATED"]] : []), ...(d.pairTies ? [["Fasteners between pairs", `two rows ${d.pairTies.gaugeIn} in apart at ${d.pairTies.spacingIn} in, ${lb(d.pairTies.tensionLb)} each: ${print(d.pairTies.source)}`]] : []), ["Source", print(d.loadSource)],
   ];
   return {
     template: CFS_DECK_SHEET_ID,
