@@ -346,13 +346,17 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
   const pieces = (lineKey: string, v: number, a: number, b: number, startTag: string | null, endTag: string | null, edgeA: number, edgeB: number) => {
     const cross = crossingsAt(v, a, b);
     const seat = (c: Crossing, len: number) => (c.hung ? 0 : Math.max(0, len));
+    // Proximity to the slab can identify a hanger, but a dropped support
+    // must actually sit under the joist between the inside faces of the rims.
+    const overlap = (c: Crossing) => Math.min(c.s1, b) - Math.max(c.s0, a);
+    const carries = (c: Crossing) => c.hung || r1(overlap(c)) > 0;
     const atStart = startTag !== null ? { tag: startTag, at: a, len: 0, hung: true } : (() => {
-      const s = cross.find((c) => c.s1 >= edgeA - TOL && c.s0 <= edgeA + BEARING_REACH && c.s0 <= a + BEARING_REACH);
-      return s ? { tag: s.id, at: Math.max(a, (Math.max(s.s0, edgeA) + s.s1) / 2), len: seat(s, Math.min(s.s1, b) - Math.max(s.s0, a)), hung: s.hung } : null;
+      const s = cross.find((c) => c.s1 >= edgeA - TOL && c.s0 <= edgeA + BEARING_REACH && carries(c));
+      return s ? { tag: s.id, at: Math.max(a, (Math.max(s.s0, edgeA) + s.s1) / 2), len: seat(s, overlap(s)), hung: s.hung } : null;
     })();
     const atEnd = endTag !== null ? { tag: endTag, at: b, len: 0, hung: true } : (() => {
-      const s = [...cross].reverse().find((c) => c.s0 <= edgeB + TOL && c.s1 >= edgeB - BEARING_REACH && c.s1 >= b - BEARING_REACH);
-      return s ? { tag: s.id, at: Math.min(b, (s.s0 + Math.min(s.s1, edgeB)) / 2), len: seat(s, Math.min(s.s1, b) - Math.max(s.s0, a)), hung: s.hung } : null;
+      const s = [...cross].reverse().find((c) => c.s0 <= edgeB + TOL && c.s1 >= edgeB - BEARING_REACH && carries(c));
+      return s ? { tag: s.id, at: Math.min(b, (s.s0 + Math.min(s.s1, edgeB)) / 2), len: seat(s, overlap(s)), hung: s.hung } : null;
     })();
     const interior = cross.filter((c) => (c.s0 + c.s1) / 2 > a + BEARING_REACH && (c.s0 + c.s1) / 2 < b - BEARING_REACH);
     const cuts: { tag: string; at: number; len: number; hung: boolean }[] = interior.map((c) => ({ tag: c.id, at: (c.s0 + c.s1) / 2, len: seat(c, (c.s1 - c.s0) / 2), hung: c.hung }));

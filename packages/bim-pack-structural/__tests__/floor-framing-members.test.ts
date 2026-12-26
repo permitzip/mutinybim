@@ -54,6 +54,15 @@ describe("a plain 16 x 12 ft floor", () => {
     expect(joists.map((j) => j.key)).toEqual(["J1:wW>wE", "J2:wW>wE", "J3:wW>wE", "J4:wW>wE", "J5:wW>wE", "J6:wW>wE", "J7:wW>wE", "J8:wW>wE"]);
   });
 
+  it("looks past supports under the rims alone to find a seat under either end", () => {
+    const end = 16 * FT;
+    const rims = [wall("near", 0, 1.5 * IN, 0, 12 * FT), wall("far", end - 1.5 * IN, end, 0, 12 * FT)];
+    const seats = [wall("left", 1.5 * IN, 3 * IN, 0, 12 * FT), wall("right", end - 3 * IN, end - 1.5 * IN, 0, 12 * FT)];
+    const joist = (supports: FloorFramingInput["supports"]) => frameFloor(base({ supports })).members.find((m) => m.role === "joist");
+    expect(joist(rims)).toMatchObject({ ends: ["none", "none"], bearingMm: [0, 0] });
+    expect(joist([...rims, ...seats])).toMatchObject({ bearsOn: ["left", "right"], ends: ["seat", "seat"], bearingMm: [38.1, 38.1] });
+  });
+
   it("lays from the high edge when asked, with the same count", () => {
     const hi = frameFloor(base({ layoutFrom: "max" })).members.filter((m) => m.role === "joist");
     expect(hi).toHaveLength(8);
