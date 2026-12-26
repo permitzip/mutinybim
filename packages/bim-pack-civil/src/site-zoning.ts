@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  ancestorsOf,
   elementsOfKind,
   isFloorAreaSlab,
   outlineAreaMm2,
@@ -353,13 +354,24 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
     }
   }
 
-  // Fallback to rooms/spaces if no floor slabs are modeled
+  // Fallback to rooms/spaces if no floor slabs are modeled. Decide before the
+  // loops add to the list: every ground room and space is a footprint, not
+  // only the first.
+  const noGroundSlab = groundFootprints.length === 0;
   let roomGroundSqFt = 0;
   let roomAllSqFt = 0;
-  const coveredRooms = new Set<string>();
+  // Rooms inside a space that is counted already (a suite) add no area of their own.
+  const nestedRooms = new Set<string>();
+  const drawnSpaces = spaces.flatMap((sp) => {
+    if (sp.bounds.kind !== "outline") return [];
+    const { outline } = sp.bounds, xs = outline.map((v) => v.x), ys = outline.map((v) => v.y);
+    return [{ levelId: sp.levelId, outline, west: Math.min(...xs) - 1, east: Math.max(...xs) + 1, south: Math.min(...ys) - 1, north: Math.max(...ys) + 1 }];
+  });
+  const levelOfLinkedRoom = new Map<string, Space["levelId"]>();
   for (const sp of spaces) {
-    if (sp.bounds.kind === "rooms") {
-      for (const rid of sp.bounds.roomIds) coveredRooms.add(rid);
+    if (sp.bounds.kind === "rooms") for (const rid of sp.bounds.roomIds) levelOfLinkedRoom.set(rid, sp.levelId);
+    if (sp.bounds.kind === "rooms" && ancestorsOf(model.elements, sp).some((a) => a.kind === "space" && a.bounds.kind !== "bounded")) {
+      for (const rid of sp.bounds.roomIds) nestedRooms.add(rid);
     }
     const areaMm2 = sp.bounds.kind === "outline" ? outlineAreaMm2(sp.bounds.outline) : 0;
     const sf = areaMm2 / SQMM_PER_SQFT;
@@ -367,7 +379,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
       roomAllSqFt += sf;
       if (!groundLevelId || sp.levelId === groundLevelId) {
         roomGroundSqFt += sf;
-        if (groundFootprints.length === 0 && sp.bounds.kind === "outline") {
+        if (noGroundSlab && sp.bounds.kind === "outline") {
           groundFootprints.push({
             elementId: sp.id,
             name: sp.name || sp.id,
@@ -380,7 +392,6 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
     }
   }
   for (const rm of rooms) {
-    if (coveredRooms.has(rm.id)) continue;
     const sf =
       typeof rm.areaSqM === "number" && rm.areaSqM > 0
         ? rm.areaSqM * 10.763910416709722
@@ -388,12 +399,19 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">): {
           ? outlineAreaMm2(rm.outline) / SQMM_PER_SQFT
           : 0;
     if (sf > 1) {
-      roomAllSqFt += sf;
+      // Nor does a room with a space of its own that lies inside a drawn space on that level.
+      // The box around the space rules out nearly all of them before the exact test.
+      const spaceLevel = levelOfLinkedRoom.get(rm.id), corner = rm.outline?.[0];
+      const insideDrawnSpace = levelOfLinkedRoom.has(rm.id) && corner !== undefined && drawnSpaces.some((sp) =>
+        corner.x >= sp.west && corner.x <= sp.east && corner.y >= sp.south && corner.y <= sp.north
+        && sp.levelId === spaceLevel && rm.outline.every((v) => pointInPolygon(v, sp.outline)));
+      const addedSqFt = nestedRooms.has(rm.id) || insideDrawnSpace ? 0 : sf;
+      roomAllSqFt += addedSqFt;
       const lvlName = rm.partition?.level;
       const isGround = !groundLevel || !lvlName || lvlName.toLowerCase() === groundLevel.name.toLowerCase();
       if (isGround) {
-        roomGroundSqFt += sf;
-        if (groundFootprints.length === 0 && Array.isArray(rm.outline) && rm.outline.length >= 3) {
+        roomGroundSqFt += addedSqFt;
+        if (noGroundSlab && Array.isArray(rm.outline) && rm.outline.length >= 3) {
           groundFootprints.push({
             elementId: rm.id,
             name: rm.name || rm.id,
