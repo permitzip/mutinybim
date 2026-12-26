@@ -5,7 +5,7 @@
  * working its joints, getting off beside it, and everything back at the end.
  */
 import * as THREE from "three";
-import { asElementId, DEFAULT_SETTINGS, elementsOfKind, executeCommand, partDefinition, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartDrive, type PartTypeDefinition, type Usable } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, DRIVE_USE_ID, elementsOfKind, executeCommand, partDefinition, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartDrive, type PartTypeDefinition, type Usable } from "@permitzip/bim-kernel";
 import { showcaseVehicleType } from "@permitzip/bim-first-party/seed";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { presenceSchema, type WalkState } from "@permitzip/bim-sync";
@@ -206,6 +206,24 @@ describe("driving a part while walking", () => {
 
   it("is a part type the model accepts", () => expect(partTypeIssues(truck())).toEqual([]));
 
+  it("checks the game's lock before boarding but always lets the driver get off", () => {
+    const { play, tick, use } = yard();
+    let locked = true;
+    const allows = jest.fn(() => !locked);
+    play.allows = allows;
+    expect(use()).toBeNull();
+    expect(allows).toHaveBeenCalledWith("truck", DRIVE_USE_ID);
+    expect(play.driving()).toBeNull();
+    locked = false;
+    expect(use()).toMatchObject({ local: true, state: 1 });
+    tick(0.6);
+    locked = true;
+    expect(play.current()).toMatchObject({ action: "Get off" });
+    expect(use()).toMatchObject({ local: true, state: 0 });
+    expect(play.driving()).toBeNull();
+    expect(allows).toHaveBeenCalledTimes(2);
+  });
+
   it("gets on, drives off with the person in the seat, and leaves the model alone", () => {
     const { play, camera, still, tick, where, use, model } = yard();
     const before = JSON.stringify(model());
@@ -344,6 +362,52 @@ describe("driving a part while walking", () => {
     under.tick(3, "R");
     expect(under.where().max.y).toBeLessThan(1.3);
     expect(under.where().max.y).toBeGreaterThan(1.1);
+  });
+
+  it("stops at a pipe across its way at any height, up on its raised plate too", () => {
+    // The body is 100 to 1,000 off the floor, and the raised plate 1,650 to 1,750.
+    for (const [height, key, up] of [[0.3, "W", 0], [0.42, "S", 0], [0.7, "W", 0], [0.85, "S", 0], [0.95, "W", 0], [1.7, "W", 1.6]] as const) {
+      const sign = key === "W" ? -1 : 1;
+      const { tick, use, where } = yard([block([10, 0.05, 0.05], [0, height, sign * 7])]);
+      use();
+      if (up) tick(up, "R");
+      tick(6, key);
+      const met = key === "W" ? -where().min.z + (up || height < 0.26 ? 0 : -1) : where().max.z;
+      // Its near face is at 6,975, and the last step found free of it is 80 at most.
+      expect(met).toBeLessThan(7);
+      expect(met).toBeGreaterThan(6.85);
+    }
+  });
+
+  it("goes under a pipe that clears it by 30 mm", () => {
+    const { tick, use, where } = yard([block([10, 0.05, 0.05], [0, 1.055, -7])]);
+    use();
+    tick(4, "W");
+    expect(where().max.z).toBeLessThan(-7);
+  });
+
+  it("raises its forks into nothing overhead, however thin or small, and can lower them again", () => {
+    // Over the plate's middle, away from its edges and the lines across it.
+    for (const over of [block([2.4, 0.004, 2], [0, 1.4, -1.5]), block([6, 0.03, 0.03], [0, 1.4, -1.3]), block([0.03, 0.03, 0.03], [0.1, 1.4, -1.75])]) {
+      const { tick, use, where } = yard([over]);
+      use();
+      tick(3, "R");
+      const under = new THREE.Box3().setFromObject(over).min.y;
+      expect(where().max.y).toBeLessThan(under);
+      expect(where().max.y).toBeGreaterThan(under - 0.021);
+      tick(3, "F");
+      expect(where().max.y).toBeCloseTo(1);
+    }
+  });
+
+  it("finds a pipe that only its own rays can tell of", () => {
+    const pipe = block([10, 0.06, 0.06], [0, 0.72, -7]);
+    const odd = Object.assign(new THREE.Mesh(new THREE.BoxGeometry(10, 0.06, 0.06), new THREE.MeshBasicMaterial()), { raycast: (ray: THREE.Raycaster, hits: THREE.Intersection[]) => { pipe.updateMatrixWorld(true); pipe.raycast(ray, hits); } });
+    odd.position.copy(pipe.position);
+    const { tick, use, where } = yard([odd]);
+    use();
+    tick(6, "W");
+    expect(where().min.z).toBeGreaterThan(-8);
   });
 
   it("leaves the forks alone while someone at the wheel types", () => {
@@ -1245,7 +1309,7 @@ describe("a seat that moves, and wheels that turn", () => {
     expect(seat?.eyes.distanceTo(top)).toBeLessThan(0.01);
   });
 
-  it("turns and steers its wheels for the driver and for whoever watches, and says nothing of it", () => {
+  it("turns and steers its wheels for the driver and for whoever watches, and saves nothing of it", () => {
     const ana = yard([], { drive: WHEELS });
     const before = ana.model();
     ana.use();
@@ -1254,27 +1318,57 @@ describe("a seat that moves, and wheels that turn", () => {
     for (let i = 0; i < 18; i++) { ana.tick(0.08, "W", "A"); said.push(wire([ana.play.said()])); }
     expect(wheel(ana).steer).toBe(30);
     expect(wheel(ana).rolled).toBeGreaterThan(0);
-    expect(JSON.stringify(said)).not.toMatch(/rolled|steer/);
+    // How far they rolled, whoever watches sees for themselves.
+    expect(JSON.stringify(said)).not.toMatch(/rolled/);
     expect(ana.model()).toBe(before);
     ana.tick(0.5, "Space");
     expect(wheel(ana).steer).toBe(0);
+    const stopped = wire([ana.play.said()]);
 
-    const ben = yard([], { drive: WHEELS });
-    let most = 0;
-    let turned = false;
-    for (const states of said) {
-      const was = wheel(ben).rolled;
-      ben.play.hear(states, { connection: "ana", name: "Ana" });
-      ben.tick(0.08);
-      most = Math.max(most, wheel(ben).steer);
-      turned ||= wheel(ben).rolled !== was;
+    // A version that doesn't say how it is steered leaves it to be read from how it turned.
+    const older = said.map((states) => states.map(({ drive, ...state }) => ({ ...state, ...(drive ? { drive: { ...drive, steer: undefined } } : {}) })));
+    for (const heard of [said, older]) {
+      const ben = yard([], { drive: WHEELS });
+      let most = 0;
+      let turned = false;
+      for (const states of heard) {
+        const was = wheel(ben).rolled;
+        ben.play.hear(states, { connection: "ana", name: "Ana" });
+        ben.tick(0.08);
+        most = Math.max(most, wheel(ben).steer);
+        turned ||= wheel(ben).rolled !== was;
+      }
+      expect(most).toBeGreaterThan(20);
+      expect(turned).toBe(true);
+      ben.play.hear(heard === said ? stopped : [], { connection: "ana", name: "Ana" });
+      ben.tick(1.5);
+      expect(wheel(ben).steer).toBe(0);
+      // At rest it asks for no more drawing.
+      expect(ben.play.step(0.02, ben.walk, ben.camera)).toBe(false);
     }
-    expect(most).toBeGreaterThan(20);
-    expect(turned).toBe(true);
+  });
+
+  it("shows whoever watches a wheel held over at a standstill, and straight again once it is let go or they leave", () => {
+    const ana = yard([], { drive: WHEELS });
+    ana.use();
+    ana.tick(0.5);
+    const legs = ([["A"], ["D"], [], ["A"]] as const).map((keys) => Array.from({ length: 18 }, () => {
+      ana.tick(0.08, ...keys);
+      return wire([ana.play.said()]);
+    }));
+    const ben = yard([], { drive: WHEELS });
+    const at = legs.map((leg) => {
+      for (const states of leg) {
+        ben.play.hear(states, { connection: "ana", name: "Ana" });
+        ben.tick(0.08);
+      }
+      return wheel(ben).steer;
+    });
+    expect(at).toEqual([30, -30, 0, 30]);
+    expect(wheel(ben).rolled).toBe(0);
+    ben.play.left("ana");
     ben.tick(1.5);
     expect(wheel(ben).steer).toBe(0);
-    // At rest it asks for no more drawing.
-    expect(ben.play.step(0.02, ben.walk, ben.camera)).toBe(false);
   });
 
   it("turns a hand with the wheel its grip is on, and keeps the other with the seat", () => {

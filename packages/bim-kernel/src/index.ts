@@ -4,14 +4,14 @@ export * from "./geometry";
 export * from "./display-units";
 export { lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
-export { readModelSnapshot } from "./model-snapshot";
+export { modelEnvelopeSchema, readModelSnapshot } from "./model-snapshot";
 export type { StoryRead } from "./story-reads";
 export * from "./topology";
 export * from "./derived";
 export * from "./tree-network";
 export * from "./kinds";
 export * from "./validate";
-export { finishSteps, type Steps } from "./steps";
+export { finishSteps, inBlocks, type Steps } from "./steps";
 export { onTimedWork, timedSteps, timedWork, type WorkPiece } from "./work-clock";
 export * from "./validate-state";
 export * from "./solver";
@@ -100,6 +100,8 @@ export * from "./walk/word-point";
 export * from "./walk/areas";
 export * from "./walk/game";
 export * from "./walk/bind";
+export * from "./walk/sight";
+export * from "./walk/chase";
 export * from "./walk/rules";
 export * from "./walk/round";
 export * from "./walk/course";
@@ -217,6 +219,7 @@ export * from "./effects/graph";
 export * from "./effects/run";
 export { effectReads } from "./effects/source-reads";
 export * from "./effects/uses";
+export * from "./lamps/lamps";
 export * from "./part-model/clearance";
 export * from "./part-model/grips";
 export * from "./part-model/grip-shape";
@@ -226,6 +229,7 @@ export * from "./part-model/behaviors";
 export * from "./part-model/behavior-point";
 export * from "./part-model/drive";
 export * from "./part-model/drive-follow";
+export * from "./part-model/load";
 export { WALK_LETTERS, WALK_LIGHT_KEY } from "./walk/keys";
 export * from "./walk/hearing";
 export * from "./walk/mark";
@@ -241,6 +245,9 @@ export * from "./use/ride";
 export { ReadIndex, readingKinds, withElementReads, type ElementReads } from "./elements/reads";
 export * from "./part-model/avatar";
 export * from "./part-model/avatar-gait";
+export { avatarSteps } from "./part-model/avatar-cycle";
+export { AvatarFooting, groundTouch, type BodyPoints, type GroundTouch } from "./part-model/avatar-footing";
+export { AvatarReach, type HeldPoint, type HeldPoints } from "./part-model/avatar-reach";
 export * from "./spatial";
 export * from "./commands/spatial";
 export * from "./annotation/callouts";
@@ -336,7 +343,7 @@ export * from "./datums/rows";
 export { REFERENCE_PLANE_KIND, isReferencePlane, referencePlaneLabel, type ReferencePlane as DatumReferencePlane } from "./datums/reference-plane";
 export * from "./datums/grid-labels";
 export { createCommandSchemas, CREATE_COMMAND_TYPES, isCreateCommand, type CreateCommand } from "./elements/create";
-export { wallEndAttachmentContact, lineJoinsOf, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins, type WallEndAttachmentContact } from "./joins/solve";
+export { wallEndAttachmentContact, lineJoinsOf, lineMeetingsOf, type EndMeeting, type FaceMeeting, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins, type WallEndAttachmentContact } from "./joins/solve";
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
 export { lineJoinPlanGraphics } from "./joins/plan";
 export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock } from "./hosting/voids";
@@ -377,6 +384,7 @@ export { lineEndCommandSchemas, isLineEndCommand, type LineEndCommand } from "./
 export { joinedEndFollowers, carryJoinedEndsOfReshape } from "./joins/carry";
 // Shared material definitions (`kernel.material` v1): 2D plan/section poché and 3D appearance.
 export * from "./materials";
+export { drawingCommand, drawOnPart, finishPainting, ownTypeName, paintRoom, partFinish, partFinishes, strokeMark, type DrawnFor, type PaintBrush, type PartDrawing } from "./materials/draw-on-part";
 export { PICTURE_LIMITS, readPictureFile, type PictureFile, type PictureMime } from "./picture-bytes";
 // Sheet review markups: non-printing felt-tip marker & highlighter ink on sheets (`documents:sheet_markups`).
 export * from "./annotation/markups";
@@ -446,7 +454,7 @@ export * from "./circulation";
 // Active model-level jurisdiction & code_of_record.<domain> determination reader.
 export { readActiveCodeAdoptions, recordedModelCode, type ActiveCodeAdoption, type ModelCodeAdoptionRecords } from "./basis/code-adoptions";
 export {
-  samePlanBoundary, outlineProblem as planOutlineProblem, unionPolygons as unionPlanOutlines, unionRegion as unionPlanRegion,
+  isPlanOutlineCorners, samePlanBoundary, outlineProblem as planOutlineProblem, unionPolygons as unionPlanOutlines, unionRegion as unionPlanRegion,
   containsPoint as planOutlineContains, SNAP_MM as PLAN_OUTLINE_SNAP_MM,
   OUTLINE_MIN_VERTICES as PLAN_OUTLINE_MIN_VERTICES, OUTLINE_MAX_VERTICES as PLAN_OUTLINE_MAX_VERTICES,
   MIN_AREA_MM2 as PLAN_OUTLINE_MIN_AREA_MM2, type UnionResult as PlanUnionResult, type RegionResult as PlanRegionResult,
@@ -454,7 +462,7 @@ export {
 export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvexRing, signedPolygonArea, subtractPlanPrisms, type PlanPrism, type PlanPoint } from "./placement/area-pieces";
 export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
-export { planAreaCoverage, type PlanAreaCoverage } from "./placement/plan-coverage";
+export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
 export * from "./view-atmosphere";
 export * from "./camera-path";
