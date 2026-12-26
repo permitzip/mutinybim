@@ -1452,6 +1452,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     onBranchChange({ branchId: connectedId, name: connectedName })
     return () => onBranchChange(null)
   }, [connectedId, connectedName, onBranchChange])
+  const [approvalsOnMain, setApprovalsOnMain] = useState(false)
   const showBranches = syncChannel !== null && (onBranch !== null || (socketLive && sessionChrome.branchesAvailable))
   const mergeBlocked = !canEdit ? blockedReason
     : !connectedBranch ? 'Wait for the branch to finish connecting.'
@@ -3981,6 +3982,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openCodes: () => openItem({ kind: 'hub', section: 'governance' }),
       openMessageUnits: () => setOrganizationDialog('message-units'),
       openTagStyles: () => setTagStylesOpen({ styleId: null, sampleElementId: null }),
+      openTextStyles: () => setTextStylesOpen(true),
     },
     route:
       tool === 'route'
@@ -4322,6 +4324,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               channel={syncChannel}
               connected={socketLive}
               canEdit={canEdit}
+              manager={sessionChrome.managesModel}
+              approvalsOnMain={approvalsOnMain}
+              onApprovalsOnMain={setApprovalsOnMain}
               revision={shown?.revision ?? null}
               {...(live && main && main.modelId === authorityModelId && shown?.modelId === main.modelId ? {
                 approvals: { main, pending: save.pending > 0, submit: rule => live.setBranchApprovals(main, rule) },
@@ -5177,6 +5182,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     projectId={projectId}
                     projectName={projectName ?? 'Building Model'}
                     model={hubModel}
+                    privateNotesVisible={sessionChrome.privateNotesVisible}
                     section={open.section}
                     onSectionChange={(section) => {
                       setHubFocusRecordId(null)
@@ -5749,6 +5755,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     canEdit={canEdit}
                     blockedReason={blockedReason ?? "Changing the checklist needs edit access to this project's model; ask a project lead."}
                     manageBlocked={sessionChrome.manageBlocked}
+                    privateNotesVisible={sessionChrome.privateNotesVisible}
                     actorName={userName}
                     submit={(command, label) => submitWithUndo(command, label)}
                     onWitness={setWitness}
