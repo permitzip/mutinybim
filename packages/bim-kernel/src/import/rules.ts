@@ -2995,7 +2995,8 @@ function footingRecord(p: ImportProduct, ctx: ImportRuleContext, level: Level, b
       const xs = outline.map((c) => c.x);
       const ys = outline.map((c) => c.y);
       const position = roundPlan(o);
-      const rotation = Math.round(turned * 1000) / 1000;
+      // Its corners were checked at the file's exact turn, so that turn is kept, less only the arithmetic's noise.
+      const rotation = Math.round(turned * 1e6) / 1e6;
       const field = ctx.options[DEPTH_FIELD_OPTION];
       const record = memberBase(ctx, p, level);
       const polygonal: Component = {

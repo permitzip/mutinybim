@@ -127,6 +127,15 @@ export function showcaseFoundationChecks(model: ModelState): readonly Command[] 
   });
 }
 
+/** Marks set clear of the strips that run into another, where the plan's own label would land on a wall. Sizes are in the schedule. */
+export const foundationMarkTags = (viewId: string, prefix: string): readonly Command[] => ([
+  ["s617-f-east", 38.4, 14], ["s617-f-west", -2.4, 14], ["s617-f-middle", 22.4, 17], ["s617-f-north", 10, 22.2], ["s617-f-wing", 41.5, 24.6],
+  ["s617-f-porch-side", 32.6, -5.5], ["s617-f-porch-side-leg", 32.6, -1.4], ["s617-f-porch-side-infill", 32.6, -2.9],
+] as const).map(([elementId, x, y]) => ({
+  type: "add_drawing_item", itemId: `${prefix}-${elementId}`, ownerId: viewId, shape: "tag", points: [at(x, y)],
+  tag: { elementId, template: "fields", fields: ["mark"], styleId: "tag-s617-mark", leader: false },
+} as Command));
+
 export function showcaseFoundationLayoutSheet(): readonly Command[] {
   const V = FOUNDATION_LAYOUT_VIEWS;
   const show = { groupDisplay: { [FOUNDATION_LAYOUT_GROUP]: "show" as const } };
@@ -137,6 +146,8 @@ export function showcaseFoundationLayoutSheet(): readonly Command[] {
     { type: "create_group", groupId: FOUNDATION_LAYOUT_GROUP, name: "S-624 House Foundation", description: "A synthetic house and the foundation laid out under its named bearing walls and posts; shown only on S-624.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: FOUNDATION_LAYOUT_GROUP, ids: [...above, ...ids.footings, ...ids.stems, ...ids.bayStems, ...ids.pedestals] },
     { type: "create_view", viewId: V.plan, name: "House Foundation Plan", viewType: "floor_plan", crop: { min: at(-12, -13), max: at(49, 35) }, props: { ...show, hiddenElementIds: above.filter((id) => id !== ids.partition), discipline: "structure", level: "Level 1", scale: 48, detailLevel: "medium" } } as Command,
+    { type: "create_tag_style", styleId: "tag-s617-mark", name: "Footing mark, plain", lines: ["{mark}"], textSizeMm: 1.9, leader: false, box: "none", appliesTo: [] } as Command,
+    ...foundationMarkTags(V.plan, "tag-s617"),
     {
       type: "create_view", viewId: V.section, name: "Along the South and Garden Walls", viewType: "section", crop: { min: { x: 0, y: -4 * FT }, max: { x: 50 * FT, y: 2 * FT } },
       props: { ...show, discipline: "structure", scale: 48, section: { start: at(-2, -2), end: at(48, -2), depthMm: 3 * FT, direction: 1, referencingViewId: V.plan, showInDisciplines: ["structure"] } },
