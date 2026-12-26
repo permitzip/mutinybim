@@ -60,6 +60,23 @@ describe("a face with two or more holes", () => {
     expectFilled(trianglesOf(face.points, face.triangles), holes, 60 * M2 - 16 * 64 * 200.001 ** 2 * Math.tan(Math.PI / 64));
   });
 
+  it.each([45, 135, 225, 315])("fills round holes in line on a floor turned %s degrees, where rounding leaves their corners just out of line", (deg) => {
+    const [cos, sin] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    // Turned about its middle, 5.5 x 10 m, with 12-sided holes of 200 mm radius on 1.5 m centres.
+    const turned = (x: number, y: number): Vec2 => ({ x: (x - 2750) * cos - (y - 5000) * sin, y: (x - 2750) * sin + (y - 5000) * cos });
+    const outline = rect(0, 0, 5500, 10_000).map((p) => turned(p.x, p.y));
+    const spots = [0, 1].flatMap((i) => [0, 1, 2, 3, 4].map((j) => ({ x: 2000 + 1500 * i, y: 2000 + 1500 * j })));
+    const hole = ({ x, y }: Vec2) => Array.from({ length: 12 }, (_, k) => turned(x + 200 * Math.cos((k * Math.PI) / 6), y + 200 * Math.sin((k * Math.PI) / 6)));
+    // Every choice of two of the ten places, and all ten.
+    for (const at of [...spots.flatMap((a, i) => spots.slice(i + 1).map((b) => [a, b])), spots]) {
+      const holes = at.map(hole);
+      const face = coverFace(outline, holes)!;
+      expect(face).not.toBeNull();
+      // A regular 12-gon of radius r covers 3 r2.
+      expectFilled(trianglesOf(face.points, face.triangles), holes, 55 * M2 - holes.length * 3 * 200 ** 2);
+    }
+  });
+
   it("fills round a hole that touches the edge, as an older record can hold", () => {
     const holes = [rect(4000, 4000, 1000, 1000), rect(0, 7000, 500, 600)];
     const face = coverFace(FACE, holes)!;

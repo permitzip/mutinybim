@@ -38,14 +38,19 @@ function inTriangle2(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
   return cross2(a, b, p) >= -1e-9 && cross2(b, c, p) >= -1e-9 && cross2(c, a, p) >= -1e-9;
 }
 
-const same2 = (a: Vec2, b: Vec2): boolean => a.x === b.x && a.y === b.y;
+/** Corners this close (mm) are one place: a floor turned off the grid leaves corners that should line up a rounding error apart. */
+const NEAR_MM = 1e-6;
+const near2 = (a: Vec2, b: Vec2): boolean => Math.abs(a.x - b.x) <= NEAR_MM && Math.abs(a.y - b.y) <= NEAR_MM;
 
 /** Whether an edge stops the straight cut from `p` to `q`: crosses it, or has a corner on it. */
 function blocksCut(p: Vec2, q: Vec2, a: Vec2, b: Vec2): boolean {
   // Most edges are nowhere near the cut, and a face with many holes asks about a great many.
-  if (Math.max(a.x, b.x) < Math.min(p.x, q.x) || Math.min(a.x, b.x) > Math.max(p.x, q.x) || Math.max(a.y, b.y) < Math.min(p.y, q.y) || Math.min(a.y, b.y) > Math.max(p.y, q.y)) return false;
+  if (Math.max(a.x, b.x) < Math.min(p.x, q.x) - NEAR_MM || Math.min(a.x, b.x) > Math.max(p.x, q.x) + NEAR_MM) return false;
+  if (Math.max(a.y, b.y) < Math.min(p.y, q.y) - NEAR_MM || Math.min(a.y, b.y) > Math.max(p.y, q.y) + NEAR_MM) return false;
   const pa = cross2(p, q, a), pb = cross2(p, q, b);
-  const on = (c: Vec2, side: number) => side === 0 && !same2(c, p) && !same2(c, q) && (c.x - p.x) * (c.x - q.x) + (c.y - p.y) * (c.y - q.y) < 0;
+  // Twice the area to a corner is its distance from the cut times the cut's length.
+  const slack = NEAR_MM * Math.hypot(q.x - p.x, q.y - p.y);
+  const on = (c: Vec2, side: number) => Math.abs(side) <= slack && !near2(c, p) && !near2(c, q) && (c.x - p.x) * (c.x - q.x) + (c.y - p.y) * (c.y - q.y) < 0;
   if (on(a, pa) || on(b, pb)) return true;
   return pa * pb < 0 && cross2(a, b, p) * cross2(a, b, q) < 0;
 }
