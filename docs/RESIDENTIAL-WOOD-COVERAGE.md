@@ -96,7 +96,7 @@ added the capability, with the phases it needs in brackets.
 | Schedules | Bones: framing and hardware lists | `wood-fabrication/schedules.ts`; `wood-pieces-model`, S-653 | Complete and verified | One register gives every schedule's design state, source and revision | 18 (13) | It reads each record; it works out nothing itself |
 | Structural drawings | Bones: framing plans and elevations | S-608 to S-618, S-623 to S-629, S-641 to S-655 and their Showcase tests | Partial | No truss shop drawing. Panel nails are drawn one by one; nails between members are a schedule | all | A refused calculation prints INCOMPLETE and its reason, never a ratio or a zero |
 | Status of a whole house | None | `wood-house/house-status.ts`; `wood-house-model`, `showcase-wood-house-status` | Already implemented and verified | A stage passes only for what was modelled | 13, 14, 18 | The worst state counts for the house. A stage nobody started is not a pass |
-| One house through every stage | None | `residential-whole-house` example; `whole-house-model`, `linked-services-framing` | Complete and verified | Synthetic throughout | 18 (all) | The house is changed at the end, and each record it reaches must update or say it is stale |
+| One house through every stage | None | `residential-whole-house` example; `whole-house-model`, `linked-services-framing` | Complete and verified | Synthetic throughout. Run in one go it uses most of the 30 seconds a script gets, and was stopped once on a busy machine | 18 (all) | The house is changed at the end, and each record it reaches must update or say it is stale |
 
 ## Trusses
 
