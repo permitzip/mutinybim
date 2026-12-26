@@ -66,7 +66,7 @@ export * from "./kit-markups";
 export * from "./kit-drafting";
 export * from "./kit-workcells";
 export * from "./kit-games";
-export type { WalkGame, WalkGameEffect, WalkGameLogEntry, WalkGameObjectiveStatus, WalkGameRoleReport, WalkGameSimulation, WalkGameStatus } from "@permitzip/bim-kernel";
+export type { ViewAtmosphere, WalkGame, WalkGameEffect, WalkGameLogEntry, WalkGameObjectiveStatus, WalkGameRoleReport, WalkGameSimulation, WalkGameStatus } from "@permitzip/bim-kernel";
 export type { StraightSliderAttachment, SavedSliderStatus } from "@permitzip/bim-kernel";
 export { inTurns, type Steps } from "@permitzip/bim-lint";
 export * from "./kit-checks";
@@ -95,6 +95,7 @@ export type { AddedLoadSpec, GravityTransferInfo, GravityTransferSpec, StatedLoa
 export type { LateralSystemInfo, LateralSystemSpec } from "./kit-lateral";
 export type { ConnectorPointInfo, ConnectorSetInfo, ConnectorSetSpec } from "./kit-connectors";
 export type { LumberGroupInfo, LumberOrderInfo, LumberOrderSpec } from "./kit-lumber-order";
+export type { TrussReactionsSpec, WoodEngineeringInfo, WoodEngineeringSpec } from "./kit-wood-engineering";
 export type { WoodPanelsInfo, WoodPanelsSpec, WoodPricesSpec, WoodPurchaseInfo, WoodPurchaseSpec } from "./kit-wood-purchase";
 export type { WoodHouseOptions, WoodHouseStatusInfo, WoodTakeoffInfo } from "./kit-wood-house";
 export type { WoodProductCatalogInfo, WoodProductCatalogSpec, WoodProductChangeInfo, WoodProductComparisonInfo, WoodProductFilter, WoodProductInfo } from "./kit-wood-products";
@@ -104,7 +105,7 @@ export type { CatalogHoleRulesSpec, FramingCutInfo, HoleRuleSpec, LinkedContacts
 export type { NetworkInfo, NetworkRouteCandidate, NetworkRoutesSpec, NetworkRouteSuggestions } from "./kit-service-networks";
 export type { ServiceRouteCandidate, ServiceRoutesSpec, ServiceRouteSuggestions, ServiceRouteThrough } from "./kit-service-routes";
 export type { WallBracingInfo, WallBracingLineInfo, WallBracingSpec } from "./kit-wall-bracing";
-export type { PathMemberDesignInfo, PathDesignInputs, PathMemberDesignSpec, StudPackDesignSpec, StudPackProposal, WoodMemberCheckInfo } from "./kit-wood-member";
+export type { PathMemberDesignInfo, PathDesignInputs, PathMemberDesignSpec, SlopedMemberDesignInfo, SlopedMemberDesignSpec, StudPackDesignSpec, StudPackProposal, WoodMemberCheckInfo } from "./kit-wood-member";
 export type { PanelConstruction } from "@permitzip/bim-pack-structural";
 export type { NdsCodeOfRecordInfo, WallHeaderDesignInfo, WallHeaderDesignSpec, WallStudDesignInfo, WallStudDesignSpec, WoodCheckInfo, WoodDesignCandidateInfo, WoodDesignRecordInfo } from "./kit-wood-design";
 export type { ServiceAmenityKind, ServiceAmenitySpec, ServiceDemandReport, ServiceDemandRow, ServiceDemandSpec, ServiceSewerRatesSpec, ServiceUnitTypeSpec, SewerRateBasis } from "./kit-service-demand";

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  designHeader, floorDesignRecordId, isGravityTransfer, pathDesignRecordId, roofDesignRecordId, GEOMETRY_KEYS, headerGeometryOf, isRefused, ndsBasisOf, ndsCodeOfRecord, ndsRuleFor, WOOD_HEADER_DESIGN_CALC_ID, openingOverrideValues, readFramingSettings, saveWoodDesignCommand, studGeometryOf,
+  designHeader, floorDesignRecordId, isGravityTransfer, pathDesignRecordId, roofDesignRecordId, slopedDesignRecordId, GEOMETRY_KEYS, headerGeometryOf, isRefused, ndsBasisOf, ndsCodeOfRecord, ndsRuleFor, WOOD_HEADER_DESIGN_CALC_ID, openingOverrideValues, readFramingSettings, saveWoodDesignCommand, studGeometryOf,
   runWoodBearing, codeRecordFor, runWoodAnchorage, runWoodConnectedMember, runWoodConnection, WOOD_ANCHORAGE_CALC_ID, WOOD_ANCHORAGE_RULES, woodDesignRecordId, woodDesignRecords, woodDesignState, woodStud, type HeaderDesignResult, type OpeningOverride, type WoodStudResult,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { elementsOf, framingElement, unitsOf } from "./kit-wall-framing";
 import { floorFramingElement, type FloorMemberDesignInfo } from "./kit-floor-framing";
-import type { PathMemberDesignInfo } from "./kit-wood-member";
+import type { PathMemberDesignInfo, SlopedMemberDesignInfo } from "./kit-wood-member";
 import { roofFramingElement, type RoofMemberDesignInfo } from "./kit-roof-framing";
 
 /**
@@ -85,7 +85,7 @@ export interface WoodDesignRecordInfo {
   readonly id: string;
   readonly framing: string;
   readonly opening: string | null;
-  readonly member: "header" | "stud" | "floor_member" | "roof_member" | "path_member";
+  readonly member: "header" | "stud" | "floor_member" | "roof_member" | "path_member" | "sloped_member";
   /** A floor or roof member design: the member's key. */
   readonly memberKey?: string;
   readonly status: string;
@@ -161,7 +161,7 @@ export interface WoodCheckInfo {
   readonly input: Readonly<Record<string, unknown>>;
 }
 
-function outputInfo(out: { readonly values: ReturnType<typeof runWoodBearing>["values"]; readonly steps: ReturnType<typeof runWoodBearing>["steps"]; readonly issues: ReturnType<typeof runWoodBearing>["issues"] }, input: Readonly<Record<string, unknown>>): WoodCheckInfo {
+export function outputInfo(out: { readonly values: ReturnType<typeof runWoodBearing>["values"]; readonly steps: ReturnType<typeof runWoodBearing>["steps"]; readonly issues: ReturnType<typeof runWoodBearing>["issues"] }, input: Readonly<Record<string, unknown>>): WoodCheckInfo {
   const values = Object.fromEntries(out.values.map((v) => [v.key, typeof v.value === "object" ? JSON.stringify(v.value) : v.value]));
   const status = values.status === "passes" || values.status === "fails" || values.status === "refused" ? values.status : "incomplete";
   return {
@@ -279,14 +279,18 @@ export const woodDesign = {
    * finds; it refuses an incomplete design and one whose geometry no longer matches the framing. Saving again replaces
    * the record. It never changes the framing. Returns the record id.
    */
-  saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string {
+  saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo | SlopedMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string {
     const call = "structural.saveWoodDesign";
     // A path design that ran with something left open is saved as incomplete; one that never ran isn't saved.
-    if (design.status === "refused" || (design.status === "incomplete" && !("path" in design && design.maxUtilisation !== null))) fail(call, `the design is incomplete, so it is not saved: ${design.missing.slice(0, 3).join("; ")}.`);
+    if (design.status === "refused" || (design.status === "incomplete" && !("path" in design && design.maxUtilisation !== null) && !("sloped" in design && design.checks.length))) fail(call, `the design is incomplete, so it is not saved: ${design.missing.slice(0, 3).join("; ")}.`);
     if (typeof opts?.revision !== "string" || !opts.revision.trim()) fail(call, "give the design a revision label, for example { revision: \"A\" }.");
     if ("path" in design) {
       ctx.edit(saveWoodDesignCommand({ framingId: design.framing, openingId: null, memberKey: design.memberKey, path: true, input: design.input, savedAt: opts.savedAt ?? "not stated", revision: opts.revision.trim() }));
       return pathDesignRecordId(design.framing, design.memberKey);
+    }
+    if ("sloped" in design) {
+      ctx.edit(saveWoodDesignCommand({ framingId: design.framing, openingId: null, memberKey: design.memberKey, sloped: true, input: design.input, savedAt: opts.savedAt ?? "not stated", revision: opts.revision.trim() }));
+      return slopedDesignRecordId(design.framing, design.memberKey);
     }
     if ("memberKey" in design) {
       const roof = "roof" in design && design.roof === true;

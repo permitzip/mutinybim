@@ -13,7 +13,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.moveMembers`](#buildingmovemembers): Move whole beams, columns and footings by a plan delta (`by`), as dragging them in the editor does: a beam's two ends go together, so length and direction stay, and levels, heights, section, material and values stay.
 - [`building.copyMembers`](#buildingcopymembers): Copy beams, columns, footings and placed parts by a plan delta, as Copy and Paste do; returns the new ids in order.
 - [`building.moveBeamEnd`](#buildingmovebeamend): Stretch or shorten one end of an existing straight beam in plan: the same change as dragging its end grip.
-- [`building.setWallBase`](#buildingsetwallbase): Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it.
+- [`building.setWallBase`](#buildingsetwallbase): Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it), and `{ offset, endOffset }` slopes the base from start to end (a dormer cheek on a roof); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it.
 - [`building.floor`](#buildingfloor): A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, stored in its `placement.holes`: read its net area with `building.planArea`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id.
 - [`building.readCampusFootprints`](#buildingreadcampusfootprints): Read two to six explicitly selected, flat rectangular native slabs at a common datum.
 - [`building.scaffoldCampus`](#buildingscaffoldcampus): Review rectangular footprint slabs on separately named native levels in a synthetic target.
@@ -492,7 +492,7 @@ export default defineScript({
 
 ## building.setWallBase
 
-Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it. Each wall keeps its ends, top, thickness, type, values, doors and joins. A wall whose top follows a level or a surface keeps that top and changes height; a wall with a set height keeps its height, so its top moves with its base. Refused in words as building.setWallTop is. To change both, order the two calls so the wall keeps some height after each.
+Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it), and `{ offset, endOffset }` slopes the base from start to end (a dormer cheek on a roof); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it. Each wall keeps its ends, top, thickness, type, values, doors and joins. A wall whose top follows a level or a surface keeps that top and changes height; a wall with a set height keeps its height, so its top moves with its base. Refused in words as building.setWallTop is. To change both, order the two calls so the wall keeps some height after each.
 
 ```ts
 setWallBase(ctx: ScriptContext, wallIds: string | readonly string[], base: WallBase): void
@@ -802,13 +802,13 @@ export default defineScript({
 
 ## building.roof
 
-A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Any form accepts `holes`, one ring of plan points per opening strictly inside the outline. Cut a roof already drawn with `building.roofOpening`. Pass `typeId` from `building.roofType`. `zones` makes a roof that falls to its drains: zones that tile the outline, each with its own `slopeRise` and `slopeDirectionDeg` from its low corner. Neighbouring planes must meet at the same height along shared edges. See the roof-drains example. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope, zones or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `"half_round"` section.
+A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Any form accepts `holes`, one ring of plan points per opening strictly inside the outline. Cut a roof already drawn with `building.roofOpening`. Pass `typeId` from `building.roofType`. `zones` makes a roof that falls to its drains: zones that tile the outline, each with its own `slopeRise` and `slopeDirectionDeg` from its low corner. Neighbouring planes must meet at the same height along shared edges. See the roof-drains example. `shape` makes a roof of several pitches and stores its planes: a gambrel, a mansard (upperRise 0 is a flat top), a Dutch hip, a hip over any outline with no inside corner and its own rise on each edge (null is a gable end), or an arched roof in flat facets. Rises are per unit run, lengths are in plan. `structural.frameRoof` frames them all. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope, zones or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `"half_round"` section.
 
 ```ts
-roof(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly form?: "flat" | "shed" | "gable" | "hip"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure; readonly zones?: readonly { readonly points: readonly PlanPoint[]; readonly slopeRise: number; readonly slopeDirectionDeg: number }[] }): string
+roof(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly form?: "flat" | "shed" | "gable" | "hip"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure; readonly zones?: readonly { readonly points: readonly PlanPoint[]; readonly slopeRise: number; readonly slopeDirectionDeg: number; readonly above?: Measure }[]; readonly shape?: { form: "gambrel"; directionDeg: number; lowerRise: number; upperRise: number; breakIn: Measure } | { form: "mansard"; lowerRise: number; upperRise: number; breakIn: Measure } | { form: "dutch_hip"; directionDeg: number; rise: number; gabletIn: Measure } | { form: "hip"; rises: (number | null)[] } | { form: "arched"; directionDeg: number; height: Measure; segments: number } }): string
 ```
 
-Topics: roof, roof openings, roof holes, roof type, gable, hip, shed, slope, slope zones, drain, low slope, metal roof, tile roof, barrel tile, clay tile, mission tile, spanish tile, architecture, material
+Topics: roof, roof openings, roof holes, roof type, gable, hip, shed, slope, slope zones, gambrel, mansard, dutch hip, gablet, arched roof, curved roof, irregular roof, drain, low slope, metal roof, tile roof, barrel tile, clay tile, mission tile, spanish tile, architecture, material
 
 <details><summary>Example script</summary>
 
@@ -5724,11 +5724,16 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 
 type Basis = Parameters<typeof building.previewAssetBasis>[0];
 const specified = { state: "specified", basis: `sha256:${"a".repeat(64)}` } as const;
-const series = (axis: string, prefix: string, marks: readonly number[]) => marks.map((at, i) => ({ id: `${axis}${i}`, label: `${prefix}${i + 1}`, at }));
+// Start both layouts southwest of the Showcase building, in each basis's own units.
+const originFt = -1000;
+const series = (unit: "m" | "ft", axis: string, prefix: string, marks: readonly number[]) => {
+  const start = units.in_(units.ft(originFt), unit);
+  return marks.map((at, i) => ({ id: `${axis}${i}`, label: `${prefix}${i + 1}`, at: start + at }));
+};
 
 const greenhouse: Basis = {
   assetId: "sample-growing-hall", revision: "basis-one", name: "Growing hall and east service bay", unit: "m", datum: { mode: "local" },
-  grid: { x: series("x", "G-X", [0, 4, 8, 12]), y: series("y", "G-Y", [0, 5, 10, 14]) },
+  grid: { x: series("m", "x", "G-X", [0, 4, 8, 12]), y: series("m", "y", "G-Y", [0, 5, 10, 14]) },
   zones: [
     { id: "hall", label: "Growing hall", x0: "x0", x1: "x3", y0: "y0", y1: "y2", floor: 0, top: 4.4, reference: specified },
     { id: "service", label: "East service bay", x0: "x2", x1: "x3", y0: "y2", y1: "y3", floor: 0.1, top: 3.2, reference: specified },
@@ -5743,7 +5748,7 @@ const greenhouse: Basis = {
 
 const distribution: Basis = {
   assetId: "sample-transfer-depot", revision: "basis-one", name: "Transfer depot and west annex", unit: "ft", datum: { mode: "local" },
-  grid: { x: series("x", "D-X", [56, 76, 106, 115]), y: series("y", "D-Y", [0, 24, 41, 52]) },
+  grid: { x: series("ft", "x", "D-X", [56, 76, 106, 115]), y: series("ft", "y", "D-Y", [0, 24, 41, 52]) },
   zones: [
     { id: "depot", label: "Transfer depot", x0: "x1", x1: "x3", y0: "y0", y1: "y3", floor: 0, top: 18, reference: specified },
     { id: "annex", label: "West annex", x0: "x0", x1: "x1", y0: "y1", y1: "y2", floor: -0.5, top: 10, reference: specified },
@@ -5770,8 +5775,13 @@ export default defineScript({
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    const plan = documents.planView(ctx, { level, name: "Two design bases", scale: 100 });
-    const sheet = documents.sheet(ctx, { number: "G-059", name: "Asset generation proof" });
+    // Leave 10 ft around the outermost grid lines for their labels.
+    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+    const plan = documents.planView(ctx, {
+      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+      crop: { from: corner(-10, -10), to: corner(125, 62) },
+    });
+    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
     documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
@@ -5804,11 +5814,16 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 
 type Basis = Parameters<typeof building.previewAssetBasis>[0];
 const specified = { state: "specified", basis: `sha256:${"a".repeat(64)}` } as const;
-const series = (axis: string, prefix: string, marks: readonly number[]) => marks.map((at, i) => ({ id: `${axis}${i}`, label: `${prefix}${i + 1}`, at }));
+// Start both layouts southwest of the Showcase building, in each basis's own units.
+const originFt = -1000;
+const series = (unit: "m" | "ft", axis: string, prefix: string, marks: readonly number[]) => {
+  const start = units.in_(units.ft(originFt), unit);
+  return marks.map((at, i) => ({ id: `${axis}${i}`, label: `${prefix}${i + 1}`, at: start + at }));
+};
 
 const greenhouse: Basis = {
   assetId: "sample-growing-hall", revision: "basis-one", name: "Growing hall and east service bay", unit: "m", datum: { mode: "local" },
-  grid: { x: series("x", "G-X", [0, 4, 8, 12]), y: series("y", "G-Y", [0, 5, 10, 14]) },
+  grid: { x: series("m", "x", "G-X", [0, 4, 8, 12]), y: series("m", "y", "G-Y", [0, 5, 10, 14]) },
   zones: [
     { id: "hall", label: "Growing hall", x0: "x0", x1: "x3", y0: "y0", y1: "y2", floor: 0, top: 4.4, reference: specified },
     { id: "service", label: "East service bay", x0: "x2", x1: "x3", y0: "y2", y1: "y3", floor: 0.1, top: 3.2, reference: specified },
@@ -5823,7 +5838,7 @@ const greenhouse: Basis = {
 
 const distribution: Basis = {
   assetId: "sample-transfer-depot", revision: "basis-one", name: "Transfer depot and west annex", unit: "ft", datum: { mode: "local" },
-  grid: { x: series("x", "D-X", [56, 76, 106, 115]), y: series("y", "D-Y", [0, 24, 41, 52]) },
+  grid: { x: series("ft", "x", "D-X", [56, 76, 106, 115]), y: series("ft", "y", "D-Y", [0, 24, 41, 52]) },
   zones: [
     { id: "depot", label: "Transfer depot", x0: "x1", x1: "x3", y0: "y0", y1: "y3", floor: 0, top: 18, reference: specified },
     { id: "annex", label: "West annex", x0: "x0", x1: "x1", y0: "y1", y1: "y2", floor: -0.5, top: 10, reference: specified },
@@ -5850,8 +5865,13 @@ export default defineScript({
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    const plan = documents.planView(ctx, { level, name: "Two design bases", scale: 100 });
-    const sheet = documents.sheet(ctx, { number: "G-059", name: "Asset generation proof" });
+    // Leave 10 ft around the outermost grid lines for their labels.
+    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+    const plan = documents.planView(ctx, {
+      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+      crop: { from: corner(-10, -10), to: corner(125, 62) },
+    });
+    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
     documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
@@ -5884,11 +5904,16 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 
 type Basis = Parameters<typeof building.previewAssetBasis>[0];
 const specified = { state: "specified", basis: `sha256:${"a".repeat(64)}` } as const;
-const series = (axis: string, prefix: string, marks: readonly number[]) => marks.map((at, i) => ({ id: `${axis}${i}`, label: `${prefix}${i + 1}`, at }));
+// Start both layouts southwest of the Showcase building, in each basis's own units.
+const originFt = -1000;
+const series = (unit: "m" | "ft", axis: string, prefix: string, marks: readonly number[]) => {
+  const start = units.in_(units.ft(originFt), unit);
+  return marks.map((at, i) => ({ id: `${axis}${i}`, label: `${prefix}${i + 1}`, at: start + at }));
+};
 
 const greenhouse: Basis = {
   assetId: "sample-growing-hall", revision: "basis-one", name: "Growing hall and east service bay", unit: "m", datum: { mode: "local" },
-  grid: { x: series("x", "G-X", [0, 4, 8, 12]), y: series("y", "G-Y", [0, 5, 10, 14]) },
+  grid: { x: series("m", "x", "G-X", [0, 4, 8, 12]), y: series("m", "y", "G-Y", [0, 5, 10, 14]) },
   zones: [
     { id: "hall", label: "Growing hall", x0: "x0", x1: "x3", y0: "y0", y1: "y2", floor: 0, top: 4.4, reference: specified },
     { id: "service", label: "East service bay", x0: "x2", x1: "x3", y0: "y2", y1: "y3", floor: 0.1, top: 3.2, reference: specified },
@@ -5903,7 +5928,7 @@ const greenhouse: Basis = {
 
 const distribution: Basis = {
   assetId: "sample-transfer-depot", revision: "basis-one", name: "Transfer depot and west annex", unit: "ft", datum: { mode: "local" },
-  grid: { x: series("x", "D-X", [56, 76, 106, 115]), y: series("y", "D-Y", [0, 24, 41, 52]) },
+  grid: { x: series("ft", "x", "D-X", [56, 76, 106, 115]), y: series("ft", "y", "D-Y", [0, 24, 41, 52]) },
   zones: [
     { id: "depot", label: "Transfer depot", x0: "x1", x1: "x3", y0: "y0", y1: "y3", floor: 0, top: 18, reference: specified },
     { id: "annex", label: "West annex", x0: "x0", x1: "x1", y0: "y1", y1: "y2", floor: -0.5, top: 10, reference: specified },
@@ -5930,8 +5955,13 @@ export default defineScript({
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    const plan = documents.planView(ctx, { level, name: "Two design bases", scale: 100 });
-    const sheet = documents.sheet(ctx, { number: "G-059", name: "Asset generation proof" });
+    // Leave 10 ft around the outermost grid lines for their labels.
+    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+    const plan = documents.planView(ctx, {
+      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+      crop: { from: corner(-10, -10), to: corner(125, 62) },
+    });
+    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
     documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));

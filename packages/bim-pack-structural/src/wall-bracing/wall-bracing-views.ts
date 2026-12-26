@@ -137,8 +137,9 @@ export function wallBracingSheetSpec(model: ModelState, request: CalcSheetBuildR
       { section: "IRC 2021 R602.10.1 to R602.10.5", note: "Line spacing, panel locations, least lengths and the adjustment factors of Tables R602.10.3(2) and (4)." },
       { section: "Tables R602.10.3(1) and (3)", note: "Lengths before adjustment are the engineer's reading, with its source below. They are not checked against the tables." },
       { section: "IRC 2021 R602.10.6 and Table R602.10.5", note: "Portal frames and alternate panels: where each is allowed, least length, length counted. Hold-down and strap forces are the engineer's reading." },
+      ...(built.some((p) => p.checks.some((c) => c.clause.startsWith("R602.10.8"))) ? [{ section: "IRC 2021 R602.10.8 and R602.10.9", note: "Panel connections and supports, as stated. Stem wall reinforcement by Figure R602.10.9 is the engineer's word." }] : []),
       ...(built.length ? [{ section: "Figures R602.10.6.1 to R602.10.6.4, Table R602.10.4", note: "Sheathing, nailing, header, posts, bolts and footing, item by item, from the framing where the model has it and else as stated. A panel with an item missing or short does not count." }] : []),
-      { section: "Not covered", note: `${[...new Set(built.flatMap((p) => p.standing.notVerified))].join("; ") || "panel connections (R602.10.8)"}; supports (R602.10.9).` },
+      { section: "Not covered", note: `${[...new Set(built.flatMap((p) => p.standing.notVerified))].join("; ") || "nothing on these lines beyond the findings below"}.` },
     ],
     sections: [
       { title: "Basis (stated)", headers: ["Item", "Value", "Source"], rows: [

@@ -188,10 +188,10 @@ export function panelConstruction(i: ConstructionInput): readonly PanelCheck[] {
 }
 
 /** What no check here reaches, by method. */
-export function notVerified(m: PanelMethod): readonly string[] {
+export function notVerified(m: PanelMethod, connected = false): readonly string[] {
   return [
     ...(isPortal(m) ? ["that the strap is on the face away from the sheathing", "jack studs by Table R602.7(1)", ...(m === "PFG" || m === "CS-PF" ? ["the footing"] : ["single or double portal hold-down layout"])] : []),
     ...(m === "ABW" ? ["studs under a header"] : []), ...(m === "CS-G" ? ["the door header's size by Table R602.7(1)"] : []),
-    "connection to the floor or roof above and below (R602.10.8)",
+    ...(connected ? [] : ["connection to the floor or roof above and below (R602.10.8)", "what is under the panel (R602.10.9)"]),
   ];
 }

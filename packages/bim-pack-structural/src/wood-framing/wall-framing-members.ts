@@ -75,6 +75,9 @@ export interface FramingMember {
   readonly v1: number;
   readonly z0: number;
   readonly z1: number;
+  /** Under a sloped top: its top at u0 and at u1 (`z1` is the higher). Its bottom is level, or `dropMm` below its top for a sloped plate. */
+  readonly tops?: readonly [number, number];
+  readonly dropMm?: number;
 }
 
 export type FindingSeverity = "error" | "warning" | "info";

@@ -53,7 +53,7 @@ const SLENDERNESS_MAX = 50;
 
 export const woodStudInputSchema = z.object({
   mark: z.string().trim().min(1).max(80).optional(),
-  /** The project's NDS Code of Record. The design runs only for an edition it implements (2018). */
+  /** The project's NDS Code of Record. The design runs only for an edition it implements (2018 or 2024). */
   nds: ndsBasisSchema,
   values: woodValueSetSchema,
   /** Sawn lumber: the nominal size ("2x6"), dressed per PS 20. Composite lumber: give thickness_in and depth_in. */

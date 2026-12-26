@@ -87,7 +87,7 @@ function lateral(): Record<string, string | number> {
     basis: { basis: "asd", source: "Synthetic: ASD level forces as stated" },
     diaphragms: [
       { id: ids.roof, distribution: "flexible", forces: forces(2000, 1200, 2600, 1200), chordCapacity: { lb: 3000, source: SYN }, collectorCapacity: { lb: 3000, source: SYN }, sdpws: deck(15 / 32, "8d common", 16) },
-      { id: ids.floor, distribution: "flexible", forces: forces(2200, 1300, 2800, 1300), chordCapacity: { lb: 3000, source: SYN }, collectorCapacity: { lb: 3000, source: SYN }, sdpws: deck(23 / 32, "10d common", 16) },
+      { id: ids.floor, distribution: "flexible", forces: forces(2200, 1300, 2800, 1300), chordCapacity: { lb: 3000, source: SYN }, collectorCapacity: { lb: 3000, source: SYN }, openingTie: { lb: 1200, source: SYN }, sdpws: deck(23 / 32, "10d common", 16) },
     ],
     lines: [
       line("RA", "x", ids.roof, ids.upper[0]), line("RB", "x", ids.roof, ids.upper[1], "ftao"), line("R1", "y", ids.roof, ids.upper[2]), line("R2", "y", ids.roof, ids.upper[3]),
@@ -106,7 +106,11 @@ function lateral(): Record<string, string | number> {
 
 /** The same walls by the prescriptive code, as the engineer would state it: table lengths typed, not held here. */
 function bracing(): Record<string, string | number> {
-  const line = (id: string, direction: "x" | "y", wall: string, ft: number, spacingFt: number) => ({ id, direction, walls: [{ wall, method: "WSP" as const }], wind: { ft, spacingFt, source: "Synthetic, in place of Table R602.10.3(1)'s" }, gypsumInside: true, blocked: true });
+  // R602.10.8 and R602.10.9, for one wall: what its panels stand on and are fastened to.
+  const joined = {
+    bottom: { to: "foundation" as const, anchoredByCode: true }, top: { to: "floor" as const, joists: "perpendicular" as const, member: "rim_or_band" as const, platesByTable: true }, support: { on: "foundation" as const }, source: SYN,
+  };
+  const line = (id: string, direction: "x" | "y", wall: string, ft: number, spacingFt: number) => ({ id, direction, walls: [{ wall, method: "WSP" as const, ...(id === "1A" ? { connection: joined } : {}) }], wind: { ft, spacingFt, source: "Synthetic, in place of Table R602.10.3(1)'s" }, gypsumInside: true, blocked: true });
   return ok(wallBracingValues({
     basis: {
       dwelling: { kind: "detached", source: SYN }, wind: { mph: 115, exposure: "B", source: SYN }, seismic: { sdc: "B", source: SYN }, veneer: { kind: "none", source: SYN }, alsoDesigned: { lateral: ids.lateral, source: "Both checks are run in full for comparison" }, upliftPath: { text: "roof ties at each rafter, straps between stories", source: SYN },

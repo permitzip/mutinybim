@@ -34,5 +34,5 @@ export const wallBracingInputsRule = (pack: string): RuleDef => ({
 });
 export const wallBracingLengthRule = (pack: string): RuleDef => ({
   id: WALL_BRACING_LENGTH_RULE_ID, version: 1, pack, severity: "error", title: "A braced wall line with too little bracing, or panels too far from its ends or from each other (IRC 2021 R602.10)",
-  scope: "element", kinds: ["component"], reads: READS, dependencyIds, limits: "Every method of Table R602.10.4. How a panel is built is checked against its figure from the framing and what is stated. Panel connections (R602.10.8), supports (R602.10.9) and jack stud counts are not checked.", run: run(WALL_BRACING_LENGTH_RULE_ID, true),
+  scope: "element", kinds: ["component"], reads: READS, dependencyIds, limits: "Every method of Table R602.10.4. How a panel is built is checked against its figure from the framing and what is stated. Panel connections (R602.10.8) and supports (R602.10.9) are checked only where they are stated. Jack stud counts are not checked.", run: run(WALL_BRACING_LENGTH_RULE_ID, true),
 });

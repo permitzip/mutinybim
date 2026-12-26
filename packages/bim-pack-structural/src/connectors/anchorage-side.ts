@@ -83,7 +83,7 @@ export function anchorageOf(elements: Readonly<Record<string, BimElement>>, s: A
   }
   const use = (d: AnchorDemand) => Math.max(d.tension_lb, d.along_lb, d.across_lb);
   // The calc takes 60: the ones left out are no larger in any direction than one that is in.
-  demands = demands.filter((d, k) => !demands.some((o, j) => j !== k && o.kind === d.kind && o.tension_lb >= d.tension_lb && o.along_lb >= d.along_lb && o.across_lb >= d.across_lb && (use(o) > use(d) || o.tension_lb + o.along_lb + o.across_lb > d.tension_lb + d.along_lb + d.across_lb || j < k)));
+  demands = demands.filter((d, k) => d.off_center || d.earthquake || d.sustained_lb !== undefined || !demands.some((o, j) => j !== k && o.kind === d.kind && o.tension_lb >= d.tension_lb && o.along_lb >= d.along_lb && o.across_lb >= d.across_lb && (use(o) > use(d) || o.tension_lb + o.along_lb + o.across_lb > d.tension_lb + d.along_lb + d.across_lb || j < k)));
   const base = { id: s.id, connection: "connection" in s.at ? s.at.connection : null, segments: "sill" in s.at ? s.at.sill : [], signature, state: !s.checkedFor ? "unrecorded" : s.checkedFor === signature ? "current" : "stale" } as const;
   if (open.length || !code.ok) return { ...base, status: "incomplete", result: null, open, input: null };
   const input = { ...s.anchorage, mark: s.id, aci: { edition: code.record.edition, source_reference: code.record.source }, load_level: "strength", demands } as WoodAnchorageInput;
