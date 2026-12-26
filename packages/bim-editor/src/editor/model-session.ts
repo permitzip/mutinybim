@@ -1737,15 +1737,20 @@ export class ModelSession {
    */
   private loadMeshFiles(model: ModelState) {
     const { elements, modelId } = model
-    if (this.meshFilesFor === elements || !this.kernel || this.disposed) return
+    if (!this.kernel || this.disposed || !modelId) return
+    if (this.meshFilesFor === elements && this.meshFilesOpen?.modelId === modelId) return
     this.meshFilesFor = elements
     const kernel = this.kernel
     if (this.meshFilesOpen?.modelId !== modelId) {
-      this.meshFilesOpen?.close()
+      // Main and its branches share files. Keep a holder throughout the switch.
       const closeFiles = kernel.meshFileBodies.open(modelId)
+      this.meshFilesOpen?.close()
+      this.meshFilesTried.clear()
       const closeModel = kernel.setOpenModel(modelId)
       this.meshFilesOpen = { modelId, close: () => { closeFiles(); closeModel() } }
     }
+    const opened = this.meshFilesOpen
+    const current = () => !this.disposed && this.meshFilesOpen === opened
     const port = this.references?.meshFile
     const wanted = kernel.meshFileDigestsOf(elements).filter((d) => !kernel.meshFileBodies.has(modelId, d) && !this.meshFilesTried.has(d))
     if (wanted.length === 0) return
@@ -1753,17 +1758,17 @@ export class ModelSession {
     const asking = new Set(wanted)
     const store = {
       get: async (digest: string): Promise<Uint8Array | null> => {
-        // One already asked for and not had isn't asked again until the tab reloads.
-        if (!port || !asking.has(digest)) return null
+        // Retry a missing file only on a new branch or a new session.
+        if (!current() || !port || !asking.has(digest)) return null
         const answer = await port({ digest })
         const bytes = answer.ok ? new Uint8Array(await answer.arrayBuffer()) : null
-        // Closed while it was on its way: its files were let go, so this one isn't kept either.
-        return this.disposed ? null : bytes
+        // The page may have switched away and back while this file was on its way.
+        return current() ? bytes : null
       },
     }
     void kernel.loadMeshFiles(model, store).then(
       ({ loaded, missing: all }) => {
-        if (this.disposed) return
+        if (!current()) return
         const missing = all.filter((m) => asking.has(m.digest))
         if (loaded > 0) this.redraw()
         if (missing.length > 0) {
@@ -1771,7 +1776,7 @@ export class ModelSession {
           this.events.onActivity(`${missing.length === 1 ? '1 imported shape' : `${missing.length} imported shapes`} couldn't be loaded (${missing[0]?.why ?? 'missing'}), so ${missing.length === 1 ? 'its parts are' : 'their parts are'} not drawn.`)
         }
       },
-      (err: unknown) => console.error('[model-session] mesh files failed to load', err),
+      (err: unknown) => { if (current()) console.error('[model-session] mesh files failed to load', err) },
     )
   }
 
