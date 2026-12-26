@@ -750,7 +750,7 @@ export class SceneLightingController {
   private bounceShown: (PrecomputedSpotCandidate | null)[] = [];
   private lenses: readonly THREE.MeshBasicMaterial[] = [];
   /** Plain grey, as light or dark as the room. It is kept while the lamps are drawn anew, so no switch makes three.js compile it again. */
-  private readonly dullLens = new THREE.MeshStandardMaterial({ color: 0x5c5f63, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, userData: { kept: true } });
+  private readonly dullLens = new THREE.MeshStandardMaterial({ color: 0xb8bbbf, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, userData: { kept: true } });
   private lampLevels = new Float32Array(FLICKER_GROUPS).fill(1);
   /** The settings the scene is lit by now. */
   private lit: ScenePresetConfig | null = null;

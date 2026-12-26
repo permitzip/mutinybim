@@ -564,7 +564,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(section.findings?.every(f => f.elementIds.includes("cad-arch-sec-ew"))).toBe(true);
   }, 120_000);
 
-  it("civil-swept-terrain replays preset and custom grades plus four clearance cases without an edit", async () => {
+  it("civil-swept-terrain replays preset and custom grades plus five clearance cases without an edit", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["civil-swept-terrain"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
     });
@@ -579,6 +579,11 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "C-107 route B · custom yard truck", value: {
         vehicleId: "yard-18", vehicleSource: "custom", surfaceId: "gs-c107-ramp", maxGradePct: 10,
         status: "CONFLICT", peakGradePct: expect.closeTo(12, 6), firstConflictMm: 7800,
+      } },
+      { label: "C-108 trench · 5 ft request", value: {
+        planOnly: { status: "PASS", firstConflictMm: null },
+        defaultTerrain: { status: "CONFLICT", firstConflictMm: 3600 },
+        coarseTerrain: { status: "CONFLICT", firstConflictMm: 3600 },
       } },
     ]);
   }, 120_000);
@@ -1174,6 +1179,33 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("check-showcase-moves names what stops each move on G-451 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-showcase-moves"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject(["RAIL-A", "COLUMN-A", "PALLET-A1"].map((meets) => ({ value: { state: "blocked", meets } })));
+  }, 120_000);
+
+  it("yard-race names what stops each machine on G-452 and finishes the race without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["yard-race"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: { state: "blocked", meets: "LOWBEAM-1" } }, { value: { state: "blocked", meets: "BARRIER-2" } }, { value: { phase: "complete", laps: 3 } }]);
+  }, 120_000);
+
+  it("carry-a-load says what the crate meets on G-456 and the empty truck doesn't, without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["carry-a-load"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { value: { state: "not-proven", confirmedAtMm: null, stopsMm: null } },
+      { value: { state: "blocked", hits: "CRATE-1 meets LOWBEAM-2", confirmedAtMm: 7170, stopsMm: null } },
+    ]);
+  }, 120_000);
+
   it("inspect-decision records four Showcase clash decisions across three edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["inspect-decision"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1244,6 +1276,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(model.elements["length-150"]).toMatchObject({ shape: "line", points: [{ x: 0, y: 0 }, { x: 150, y: 0 }] });
     expect(model.elements["length-204"]).toMatchObject({ shape: "line", points: [{ x: 0, y: 23 }, { x: 204, y: 23 }] });
   });
+  it("zone-airflow-splits reports a shortfall or insufficient data without edits", async () => {
+    const result = await run("zone-airflow-splits");
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "With splits", value: { unitComparison: "short", votCfm: 481.25 } },
+      { label: "Missing splits", value: { unitComparison: "insufficient_data", votCfm: null } },
+    ]);
+  }, 120_000);
 
   it("gas-pressure-pair refuses the two impossible inputs without writing anything", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["gas-pressure-pair"] ?? "", {

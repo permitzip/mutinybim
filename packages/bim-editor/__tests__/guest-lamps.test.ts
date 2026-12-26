@@ -55,6 +55,16 @@ test("a guest gets the same lamps as a member", () => {
   expect(copy.leftOut.lamps).toBe(0);
 });
 
+test("a troffer's face covers its lens, not a bar of the frame round it", () => {
+  const light = part("showcase-power-light-1");
+  const lamp = lampsOf(model).find(({ id }) => id === light.id);
+  const type = model.elements[light.typeId];
+  const lens = type?.kind === "part_type" ? type.definition.geometry.find((piece) => piece.material === "electrical.luminaire_diffuser") : undefined;
+  if (!lamp || lens?.kind !== "box") throw new Error("no lamp with a flat lens");
+  expect(lamp.positionMm).toEqual([light.position.x, light.position.y, 2743 - 4]);
+  for (const side of [0, 1] as const) expect(Number(lens.size[side]) - lamp.apertureMm[side]).toBeCloseTo(2);
+});
+
 test("a thrown breaker darkens them on a guest's side, as on a member's", () => {
   const [member, guest] = [walker(model), walker(copy.model)];
   expect(guest.uses.usesOf(PANEL).map((use) => use.id)).toEqual(member.uses.usesOf(PANEL).map((use) => use.id));
