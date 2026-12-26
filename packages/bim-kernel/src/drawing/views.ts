@@ -326,7 +326,8 @@ function lineIn(p: Painter, a: Vec2, b: Vec2, pen: Pen, tone: Tone, explicitDash
   const clipped = clipSegment(a, b, p.min, p.max);
   if (!clipped) return;
   const run = runMeta ? { runGroup: runMeta.group, runElevationMm: runMeta.elevationMm } : undefined;
-  const meta = color ? { ...run, color } : run;
+  // An add-on can colour its plan strokes without making them routed lines.
+  const meta = color ? { ...(run ?? { authoredInk: true }), color } : run;
   if (p.clipPoly) {
     for (const seg of clipSegmentToPolygon(clipped[0], clipped[1], p.clipPoly)) {
       const prim: Primitive = { kind: "line", a: p.toPaper(seg[0]), b: p.toPaper(seg[1]), pen, ...(tone !== "ink" ? { tone } : {}), ...(dash ? { dash } : {}), ...meta };
