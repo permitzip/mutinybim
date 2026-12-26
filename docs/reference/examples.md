@@ -593,6 +593,512 @@ export default defineScript({
 });
 ```
 
+## A hollow metal door opening, from its inputs to the steel to cut
+
+Works out a synthetic pressed-steel door frame from a wall thickness, a hand, a face and a steel thickness, places it with its swinging door and again drawn apart, then changes the wall from 124 to 190 mm once so both follow. Cuts the wall to suit, lays every piece of steel out flat with its holes and bend lines, lists them in a cut list, and reports the profile, throat, blank and every prep. Sizes are typical, to check with the shop.
+
+Run it: `npm run example -- hollow-metal-opening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hollow-metal-opening.ts`](../../packages/bim-script/examples/hollow-metal-opening.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A hollow metal door opening, from its inputs to the steel to cut.
+ *
+ * Give a wall thickness and a hand. `building.hollowMetalFrame` works out the
+ * pressed-steel frame that wraps that wall and returns three things made from
+ * the same numbers:
+ *
+ * - the opening: the frame and a door that swings on its hinges, with the
+ *   hinge seats and the strike lined up between the two;
+ * - the same frame drawn apart, with its plates and anchors;
+ * - every piece of steel flat, with its holes and bend lines, for a cut list.
+ *
+ * A cut list counts the flats that are laid out, not the doors that are placed.
+ * One set is laid out here, for one frame. Lay out a set for each frame to make.
+ *
+ * Then the wall changes from 124 to 190 mm. The frame is worked again with the
+ * same `id`, so the door already placed follows it. The reports give the folded
+ * section, the throat, the blank, every hole to cut and the cut list, before
+ * and after: the blanks are 66 mm wider, and no hinge or strike has moved.
+ * Set `changed_wall` to the same as `wall` to make the frame once.
+ *
+ * It works on a new blank model. Every size is made up and typical, to check
+ * with the shop. Run it: paste it to an assistant connected to the MutinyBIM
+ * tool server ("run this script"), or `npm run example -- hollow-metal-opening`.
+ * In the editor, walk up to the door or to the frame drawn apart and press E.
+ */
+import { building, defineScript, documents, equipment, units, type HollowMetalFrameInfo } from "@permitzip/bim-script";
+
+const mm = units.mm;
+// Far outside the Showcase campus and the other examples.
+const X0 = 1_060_000;
+const Y0 = 1_300_000;
+const at = (x: number, y: number) => ({ x: mm(X0 + x), y: mm(Y0 + y) });
+const MARK = "EX-HM7";
+const HANDS = ["LHR", "RHR", "LH", "RH"] as const;
+/** Millimeters, to read. */
+const size = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "mm") * 100) / 100;
+const sizes = (f: HollowMetalFrameInfo) => ({ depth: size(f.depth), throat: size(f.throat), blank: size(f.blankWidth), hole: `${size(f.holeWidth)} x ${size(f.holeHeight)}` });
+const preps = (f: HollowMetalFrameInfo) => f.preps.map((p) => ({
+  prep: p.id, what: p.what, up_from_floor: size(p.fromFloor), height: size(p.height), ...(p.flat ? { across_flat: `${size(p.flat[0])} to ${size(p.flat[1])}` } : {}),
+}));
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "part", "part_type"] },
+  parameters: {
+    hand: {
+      type: "choice", label: "Hand", default: "LHR",
+      choices: [
+        { value: "LHR", label: "LHR: hinges on the left from the pull side" }, { value: "RHR", label: "RHR: hinges on the right from the pull side" },
+        { value: "LH", label: "LH: hinges on the right from the pull side" }, { value: "RH", label: "RH: hinges on the left from the pull side" },
+      ],
+    },
+    wall: { type: "quantity", kind: "length", unit: "mm", label: "Wall thickness, boards included", default: mm(124), min: mm(120), max: mm(400) },
+    changed_wall: { type: "quantity", kind: "length", unit: "mm", label: "Wall thickness after the change", default: mm(190), min: mm(120), max: mm(400) },
+    leaf_width: { type: "quantity", kind: "length", unit: "mm", label: "Door width", default: mm(915), min: mm(700), max: mm(1220) },
+    leaf_height: { type: "quantity", kind: "length", unit: "mm", label: "Door height", default: mm(2134), min: mm(1900), max: mm(2438) },
+    face: { type: "quantity", kind: "length", unit: "mm", label: "Frame face", default: mm(50), min: mm(40), max: mm(100) },
+    steel: { type: "quantity", kind: "length", unit: "mm", label: "Frame steel", default: mm(1.6), min: mm(1), max: mm(2.7) },
+  },
+  notes: { publicNote: "Make a synthetic hollow metal frame, change its wall once, and list the steel to cut." },
+  run(ctx, { hand, wall: firstWall, changed_wall: thickness, leaf_width: leafWidth, leaf_height: leafHeight, face, steel }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const inputs = { mark: MARK, hand: HANDS.find((one) => one === hand) ?? "LHR", leafWidth, leafHeight, face, steel };
+
+    const before = building.hollowMetalFrame(ctx, { ...inputs, id: "example-hollow-metal", wall: firstWall });
+    equipment.place(ctx, { level, type: before.opening, mark: MARK, at: at(0, 0) });
+    equipment.place(ctx, { level, type: before.apart, mark: `${MARK} apart`, at: at(3500, 0) });
+
+    // The one change. The door and the frame placed above follow it.
+    const frame = building.hollowMetalFrame(ctx, { ...inputs, id: before.opening, wall: thickness });
+
+    // The wall it wraps, with the hole the frame asks for.
+    const y = units.in_(frame.wallCenter, "mm");
+    const wall = building.wall(ctx, { level, from: at(-1700, y), to: at(1500, y), thickness, height: mm(Math.max(2700, units.in_(frame.holeHeight, "mm") + 300)) });
+    building.wallOpening(ctx, { wall, along: mm(1700), width: frame.holeWidth, height: frame.holeHeight, sill: mm(0) });
+
+    // Every piece flat on the floor: the three members one above another, the small ones in a row beyond them.
+    let down = -1500;
+    let across = 2600;
+    for (const piece of frame.pieces) {
+      const [long, wide] = [units.in_(piece.length, "mm"), units.in_(piece.width, "mm")];
+      const member = long > 500;
+      if (member) down -= wide + 100;
+      for (let i = 0; i < piece.qty; i++) equipment.place(ctx, { level, type: piece.type, mark: piece.mark, at: member ? at(0, down) : at(across, -1700 - i * 100) });
+      if (!member) across += long + 100;
+    }
+
+    // Only this frame's steel, whatever else is in the model.
+    const cutList = documents.schedule(ctx, {
+      name: `Cut list, one ${MARK} frame`, classes: ["gen.generic_model"], itemize: false, sort: ["type_mark"],
+      columns: ["type_mark", "count", "param.hm_piece", "param.hm_steel", "param.hm_width", "param.hm_length", "param.hm_mass"],
+      filters: [{ path: "family", op: "equals", value: "Hollow metal piece" }, { path: "type_mark", op: "contains", value: `${MARK}-` }],
+    });
+
+    ctx.report(`One change, a ${size(firstWall)} mm wall to ${size(thickness)} mm`, { before: sizes(before), after: sizes(frame) });
+    ctx.report("Profile, face by face in mm", frame.profile.map((p) => `${p.name}: ${size(p.size)}`));
+    ctx.report("Preps in mm", preps(frame));
+    ctx.report("Preps that moved with the wall", preps(frame).filter((p, i) => JSON.stringify(p) !== JSON.stringify(preps(before)[i])).map((p) => p.prep));
+    ctx.report("Cut list, one frame", { view: cutList, pieces: frame.pieces.map((p) => `${p.qty} x ${p.mark}, ${p.name}, ${size(p.width)} x ${size(p.length)} mm`) });
+    ctx.report("Check with the shop", frame.notes);
+    ctx.label(`Hollow metal frame ${MARK} in a ${size(thickness)} mm wall, with its steel laid out flat`);
+  },
+});
+```
+
+## From an empty project to shop drawings, a step at a time
+
+Builds a synthetic one-bay shop, 24 x 16 ft, from nothing: slab, footings and grid, a small steel frame on base plates, walls and a roof, one pressed-steel door frame worked out from the wall, every piece of that frame laid out flat, and three sheets (plan, section and elevation; steel framing and lists; the door frame's shop drawing with its cut list). Run it a step at a time so people can watch, or all at once. Steel sizes are typed in to draw with: no loads, no code check.
+
+Run it: `npm run example -- from-scratch-to-shop-drawings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/from-scratch-to-shop-drawings.ts`](../../packages/bim-script/examples/from-scratch-to-shop-drawings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * From an empty project to shop drawings: a one-bay shop, 24 x 16 ft, its steel
+ * frame, its walls, one pressed-steel door frame worked out from the wall, every
+ * piece of that frame laid flat, and three sheets.
+ *
+ * `step` builds it a part at a time, in the order listed, so people can watch.
+ * `all` is the same steps in one go. Each step runs once. After it, the
+ * change-the-wall example changes the wall and works the door frame again.
+ *
+ * Steel sizes, plates, rods and footings are typed in to draw with. Nothing is
+ * designed: no loads, no code check. S-101 is a framing plan with lists, not a
+ * steel shop drawing. HM-101 is the shop drawing: the door frame's own steel.
+ * All synthetic. Frame sizes are typical, to check with the shop.
+ */
+import { anchorage, building, checks, defineScript, documents, drafting, equipment, units, type HollowMetalFrameInfo } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const inMm = (length: Parameters<typeof units.in_>[0]) => Math.round(units.in_(length, "mm") * 100) / 100;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const paper = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+const STEPS = [
+  { value: "ground", label: "1. Slab, footings and grid" },
+  { value: "steel", label: "2. Columns, plates and beams" },
+  { value: "shell", label: "3. Walls and roof" },
+  { value: "door", label: "4. The door frame, worked from the wall" },
+  { value: "blanks", label: "5. The frame's steel, laid flat" },
+  { value: "sheets", label: "6. Three sheets" },
+] as const;
+
+const COLUMNS = [["A1", 1.5, 1.5], ["B1", 22.5, 1.5], ["B2", 22.5, 14.5], ["A2", 1.5, 14.5]] as const;
+const MARK = "HM-26";
+const DOOR_X = 8;
+/** Clear ground beside the shop, where the flat steel lies. */
+const YARD = { x: 48, y: -20, width: 18, depth: 9 };
+/** The flat steel lies up on blocks, clear of the slab. */
+const ON_BLOCKS = mm(55);
+/** Columns stand on the footings, this far under the floor. */
+const FOOTING_TOP = inch(-6);
+const SOUTH_WALL = "shop-wall-1";
+/** A shop's sizes are millimeters whatever the project's units are. */
+const SHOP_MM = { units: "mm", roundTo: 0.1, fixedUnits: true };
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    step: { type: "choice", label: "Step", default: "all", choices: [{ value: "all", label: "Everything" }, ...STEPS] },
+    wall: { type: "quantity", kind: "length", unit: "mm", label: "Wall thickness", default: mm(124), min: mm(120), max: mm(220) },
+  },
+  notes: { publicNote: "Built a one-bay shop from bare ground, with its steel, one door frame worked from the wall, and three sheets." },
+  run(ctx, { step, wall }) {
+    const does = (name: (typeof STEPS)[number]["value"]) => step === "all" || step === name;
+    // The same inputs under the same id give the same frame, so any step can ask for it.
+    const frame = (): HollowMetalFrameInfo => building.hollowMetalFrame(ctx, { id: "shop-frame", mark: MARK, hand: "RHR", wall });
+
+    if (does("ground")) {
+      if (!ctx.model.levels().some((level) => level.name === "Level 1")) building.level(ctx, { id: "shop-level-1", name: "Level 1", elevation: ft(0) });
+      building.level(ctx, { id: "shop-top-of-steel", name: "Top of steel", elevation: ft(11), buildingStory: false });
+    }
+    const level = ctx.model.levels().find(({ name }) => name === "Level 1")?.id;
+    const steelLevel = ctx.model.levels().find(({ name }) => name === "Top of steel")?.id;
+    if (!level || !steelLevel) {
+      ctx.report("Start with the ground", "Run step 1 first: it makes the two levels.");
+      return;
+    }
+
+    if (does("ground")) {
+      const slab = building.floor(ctx, { id: "shop-slab", level, points: [at(-1, -1), at(25, -1), at(25, 17), at(-1, 17)], thickness: inch(6), material: "architecture.concrete_slab", mark: "SOG" });
+      // The edge turns down all round. One run goes round a corner, so two of them close it.
+      for (const edge of [0, 2]) building.slabEdge(ctx, slab, { id: `turned-down-${edge}`, edge, edges: 2, width: inch(12), depth: inch(12) });
+      for (const [name, x, y] of COLUMNS) {
+        building.footing(ctx, { id: `F-${name}`, level, at: at(x, y), width: ft(3), depth: ft(3), thickness: inch(12), baseOffset: FOOTING_TOP, mark: "F1" });
+        // A pocket in the slab, so the plate sits on its footing. It is filled once the steel is plumb.
+        building.floorOpening(ctx, { floor: slab, center: at(x, y), width: inch(18), depth: inch(18) });
+      }
+      const grid = (label: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>) => building.grid(ctx, { id: `shop-grid-${label}`, level, label, from, to });
+      grid("A", at(1.5, -4), at(1.5, 20));
+      grid("B", at(22.5, -4), at(22.5, 20));
+      grid("1", at(-4, 1.5), at(28, 1.5));
+      grid("2", at(-4, 14.5), at(28, 14.5));
+      ctx.report("Slab, square feet", Math.round(units.in_(building.planArea(ctx, slab).netArea, "ft2")));
+    }
+
+    if (does("steel")) {
+      const plate = inch(0.75);
+      for (const [name, x, y] of COLUMNS) {
+        building.column(ctx, { id: `C-${name}`, level, at: at(x, y), baseOffset: inch(-6 + 0.75), topLevel: steelLevel, topOffset: inch(0), section: "W8X31", grade: "A992", mark: "C1" });
+        anchorage.assembly(ctx, {
+          id: `BP-${name}`, level, at: at(x, y), baseOffset: FOOTING_TOP, column: `C-${name}`, support: `F-${name}`,
+          plate: { width: inch(14), depth: inch(14), thickness: plate, holeDiameter: inch(1), mark: "BP1", material: "plate, as specified" },
+          rods: { diameter: inch(0.75), length: inch(14), embedment: inch(10), mark: "AR1", material: "rod, as specified", pattern: { nx: 2, ny: 2, spacingX: inch(10), spacingY: inch(10) } },
+        });
+      }
+      const beam = (id: string, mark: string, section: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>) => building.beam(ctx, { id, level: steelLevel, from, to, section, grade: "A992", mark });
+      // Each stops short of the steel it meets. What joins them is not modeled.
+      const column = 0.35, web = 0.12;
+      beam("G-1", "G1", "W16X26", at(1.5 + column, 1.5), at(22.5 - column, 1.5));
+      beam("G-2", "G1", "W16X26", at(1.5 + column, 14.5), at(22.5 - column, 14.5));
+      for (const x of [1.5, 22.5]) beam(`B-${x}`, "B2", "W8X10", at(x, 1.5 + column), at(x, 14.5 - column));
+      for (const x of [8.5, 15.5]) beam(`B-${x}`, "B1", "W8X10", at(x, 1.5 + web), at(x, 14.5 - web));
+      const steel = checks.clashReport(ctx, { scope: "all", types: ["structure"], detail: "full" });
+      ctx.report("Does the steel connect?", { findings: steel.total, says: steel.findings.map(({ message }) => message) });
+    }
+
+    if (does("shell")) {
+      building.walls(ctx, { id: "shop-wall", level, points: [at(0, 0), at(24, 0), at(24, 16), at(0, 16)], closed: true, thickness: wall, height: ft(11) });
+      building.roof(ctx, { id: "shop-roof", level: steelLevel, form: "flat", points: [at(-1, -1), at(25, -1), at(25, 17), at(-1, 17)], thickness: inch(6), material: "architecture.standing_seam_metal" });
+    }
+
+    if (does("door")) {
+      const made = frame();
+      building.wallOpening(ctx, { id: "shop-door-hole", wall: SOUTH_WALL, along: ft(DOOR_X), width: made.holeWidth, height: made.holeHeight, sill: mm(0) });
+      // Its origin is mid-opening on the pull face, which is outside here.
+      equipment.place(ctx, { id: "shop-door", level, type: made.opening, mark: MARK, at: { x: ft(DOOR_X), y: mm(-inMm(made.wallCenter)) } });
+      ctx.report("The frame, from the wall", { wall: inMm(wall), throat: inMm(made.throat), depth: inMm(made.depth), blank: inMm(made.blankWidth), hole: `${inMm(made.holeWidth)} x ${inMm(made.holeHeight)}` });
+      ctx.report("What the door meets", checks.clashes(ctx, { ids: ["shop-door"], involving: true, scope: "all", types: ["hard"] }).map(({ message }) => message));
+      ctx.report("Check with the shop", made.notes);
+    }
+
+    if (does("blanks")) {
+      building.floor(ctx, { id: "shop-yard", level, points: [at(YARD.x, YARD.y), at(YARD.x + YARD.width, YARD.y), at(YARD.x + YARD.width, YARD.y + YARD.depth), at(YARD.x, YARD.y + YARD.depth)], thickness: inch(4), mark: "YARD" });
+      // The members one under another. Each kind of loose piece has a column of its own. The cut list counts what lies here.
+      const { members, loose } = laidOut(frame());
+      for (const { piece, x, y, n } of [...members, ...loose]) equipment.place(ctx, { id: `shop-flat-${piece.mark}-${n}`, level, type: piece.type, mark: piece.mark, at: { x: mm(x), y: mm(y) }, height: ON_BLOCKS });
+      ctx.report("Pieces of steel laid flat", members.length + loose.length);
+    }
+
+    if (does("sheets")) {
+      const made = frame();
+      const plan = documents.planView(ctx, { id: "shop-plan", level, name: "Floor plan", scale: 32, hideDrafting: ["callouts"], crop: { from: at(-5.5, -6), to: at(29, 21.5) } });
+      documents.autoDimension(ctx, { view: plan, elements: ["shop-grid-A", "shop-grid-B"], mode: "chain", direction: "horizontal" });
+      // Tied to the wall's two faces, so it follows the wall by itself.
+      drafting.dimension(ctx, { id: "shop-plan-wall", view: plan, from: at(12, 0), to: at(12, 0.1), kind: "linear", direction: "vertical", offset: mm(-9), prefix: "WALL ", refs: [{ elementId: SOUTH_WALL, anchor: "edge_right" }, { elementId: SOUTH_WALL, anchor: "edge_left" }], style: SHOP_MM });
+      const section = documents.sectionView(ctx, { id: "shop-section", name: "Section through the door", referencingView: plan, from: at(DOOR_X - 1.2, -4), to: at(DOOR_X - 1.2, 20), scale: 32, crop: { from: at(0.5, -2.5), to: at(23.5, 12.5) } });
+      const south = documents.elevationView(ctx, { id: "shop-south", name: "South elevation", referencingView: plan, from: at(-2, -6), to: at(26, -6), scale: 32, crop: { from: at(0, -0.02), to: at(28, 12.5) } });
+      const whole = documents.view3d(ctx, { id: "shop-3d", name: "The shop", lookFrom: "south_east", projection: "orthographic", fitElements: ["shop-slab", "shop-roof"], showCropBox: false });
+      documents.setView(ctx, whole, { visualStyle: "hidden_line" });
+
+      const framing = documents.planView(ctx, { id: "shop-framing", level: steelLevel, name: "Roof framing", scale: 32, discipline: "structure", hideDrafting: ["callouts"], viewBottom: ft(-3), viewDepth: ft(0), cutHeight: ft(1), hideElements: ["shop-roof"], crop: { from: at(-5.5, -6), to: at(29, 21.5) } });
+      const bare = documents.view3d(ctx, { id: "shop-steel-3d", name: "Slab and steel", lookFrom: "south_east", projection: "orthographic", fitElements: ["shop-slab", "shop-roof"], showCropBox: false });
+      documents.setView(ctx, bare, { visualStyle: "shaded_edges", hideElements: ["shop-roof", "shop-door", ...ctx.model.ofKind("wall").map(({ id }) => id)] });
+      const steelList = documents.schedule(ctx, { id: "shop-steel-list", name: "Steel, one row for each piece", classes: ["struct.beam", "struct.column"], columns: ["mark", "section", "qto.length"], sort: ["mark"], itemize: true, totals: true });
+      const { anchorRods, basePlates } = anchorage.schedules(ctx, { anchorRods: "shop-rods", basePlates: "shop-plates" });
+
+      const x0 = inMm(ft(DOOR_X)), jambX = x0 + inMm(made.holeWidth) / 2;
+      const jamb = documents.planView(ctx, { id: "shop-jamb", level, name: "Jamb in the wall", scale: 1, detailLevel: "fine", hideDrafting: ["callouts", "part_marks"], crop: { from: { x: mm(jambX - 85), y: mm(-inMm(made.depth) / 2 - 8) }, to: { x: mm(jambX + 122), y: mm(inMm(made.depth) / 2 + 8) } } });
+      jambDimensions(ctx, jamb, jambX, inMm(wall), made);
+      const front = documents.elevationView(ctx, { id: "shop-door-front", name: `${MARK}, from outside`, referencingView: plan, from: at(DOOR_X - 2.5, -3), to: at(DOOR_X + 2.5, -3), scale: 12, crop: { from: at(0, -0.3), to: at(5, 7.8) }, hideElements: [level, steelLevel], detailLevel: "fine" });
+      const flat = documents.planView(ctx, { id: "shop-flats", level, name: "Laid flat, visible side up", scale: 10, detailLevel: "fine", hideDrafting: ["callouts", "part_marks"], crop: { from: { x: mm(inMm(ft(YARD.x)) + 80), y: mm(inMm(ft(YARD.y)) + 250) }, to: { x: mm(inMm(ft(YARD.x)) + 5200), y: mm(inMm(ft(YARD.y + YARD.depth)) - 60) } } });
+      const { members, loose } = laidOut(made);
+      // One live tag over the first of each kind.
+      for (const { piece, x, y, n } of [...members, ...loose]) if (n === 1) documents.tag(ctx, { view: flat, element: `shop-flat-${piece.mark}-1`, fields: ["mark"], at: { x: mm(x + (inMm(piece.length) > 500 ? 130 : inMm(piece.length) / 2)), y: mm(y + (inMm(piece.length) > 500 ? 440 : inMm(piece.width) + 45)) }, leader: false });
+      const cut = documents.schedule(ctx, {
+        id: "shop-cut-list", name: `Cut list, one ${MARK} frame`, classes: ["gen.generic_model"], itemize: false, sort: ["type_mark"],
+        columns: ["type_mark", "count", "param.hm_piece", "param.hm_steel", "param.hm_width", "param.hm_length", "param.hm_mass"],
+        filters: [{ path: "family", op: "equals", value: "Hollow metal piece" }, { path: "type_mark", op: "contains", value: `${MARK}-` }],
+      });
+      const fromEdge = ({ flat: span }: HollowMetalFrameInfo["preps"][number]) => (span ? `${inMm(span[0])} to ${inMm(span[1])}` : "");
+      const preps = documents.staticTable(ctx, {
+        id: "shop-preps", name: "Holes and seats, millimeters",
+        columns: [{ key: "id", label: "Prep" }, { key: "what", label: "For" }, { key: "up", label: "Center, from floor" }, { key: "high", label: "Height" }, { key: "flat", label: "On the flat, from edge" }],
+        rows: made.preps.map((prep) => ({ id: prep.id, what: prep.what, up: inMm(prep.fromFloor), high: inMm(prep.height), flat: fromEdge(prep) })),
+      });
+
+      const a = documents.sheet(ctx, { id: "shop-sheet-a", number: "A-101", name: "PLAN, SECTION AND ELEVATION" });
+      const s = documents.sheet(ctx, { id: "shop-sheet-s", number: "S-101", name: "STEEL FRAMING AND LISTS" });
+      const h = documents.sheet(ctx, { id: "shop-sheet-h", number: "HM-101", name: "HOLLOW METAL FRAME, SHOP DRAWING" });
+      documents.place(ctx, s, framing, paper(210, 170));
+      documents.place(ctx, s, bare, paper(210, 415), 50);
+      documents.place(ctx, s, steelList, paper(600, 110));
+      documents.place(ctx, s, basePlates, paper(600, 235));
+      documents.place(ctx, s, anchorRods, paper(600, 320));
+      documents.place(ctx, h, jamb, paper(140, 160));
+      documents.place(ctx, h, front, paper(345, 145));
+      documents.place(ctx, h, flat, paper(285, 445));
+      documents.place(ctx, h, cut, paper(635, 110));
+      documents.place(ctx, h, preps, paper(635, 290));
+
+      documents.place(ctx, a, plan, paper(210, 170));
+      documents.place(ctx, a, whole, paper(210, 415), 50);
+      documents.place(ctx, a, section, paper(600, 150));
+      documents.place(ctx, a, south, paper(600, 400));
+      drafting.note(ctx, { view: s, at: paper(470, 395), width: mm(260), text: "Sizes are typed in to draw with. Nothing here is designed: no loads and no code check.\nThis is a framing plan with lists. It is not a steel shop drawing: joints between the pieces are not modeled." });
+      drafting.note(ctx, { view: h, at: paper(560, 395), width: mm(200), text: `The frame is worked out from the wall. Millimeters.\n${made.notes.join("\n")}` });
+
+      ctx.report("Cut list", documents.scheduleRows(ctx, cut).rows.map(({ display }) => display));
+      ctx.report("Steel list", documents.scheduleRows(ctx, steelList).rows.map(({ display }) => display));
+      const found = checks.clashReport(ctx, { scope: "all" });
+      ctx.report("Whole-model check", { by_rule: found.by_rule, by_severity: found.by_severity });
+    }
+    ctx.label(step === "all" ? "One-bay shop, from bare ground to shop drawings" : `One-bay shop, ${STEPS.find(({ value }) => value === step)?.label ?? step}`);
+  },
+});
+
+type Piece = HollowMetalFrameInfo["pieces"][number];
+interface Laid { readonly piece: Piece; readonly x: number; readonly y: number; readonly n: number }
+
+/** Where each piece lies in the yard, in millimeters from project zero. */
+function laidOut({ pieces }: HollowMetalFrameInfo): { readonly members: readonly Laid[]; readonly loose: readonly Laid[] } {
+  const left = inMm(ft(YARD.x)) + 200, top = inMm(ft(YARD.y + YARD.depth)) - 200;
+  const members: Laid[] = [], loose: Laid[] = [];
+  // Rows and columns keep room for the widest wall this script takes, so a changed frame stays where it lay.
+  let y = top, x = left + 2500, down = top;
+  for (const piece of pieces) {
+    const long = inMm(piece.length), wide = inMm(piece.width);
+    if (long > 500) {
+      members.push({ piece, x: left, y: y - 480, n: 1 });
+      y -= 620;
+      continue;
+    }
+    // Under the last kind, or at the top of the next column when there is no room left.
+    const step = wide + 30, high = piece.qty * step + 90;
+    if (down - high < top - 1900) {
+      x += 480;
+      down = top;
+    }
+    for (let n = 1; n <= piece.qty; n++) loose.push({ piece, x, y: down - 60 - n * step, n });
+    down -= high;
+  }
+  return { members, loose };
+}
+
+type Script = Parameters<typeof building.level>[0];
+
+/** What the wall, the throat and the whole frame measure. A placed part has no faces to tie to, so the script draws these from the same numbers. */
+function jambDimensions(ctx: Script, view: string, x: number, wall: number, made: HollowMetalFrameInfo): void {
+  const depth = inMm(made.depth), throat = inMm(made.throat);
+  for (const [name, across, out] of [["WALL", wall, 14], ["THROAT", throat, 38], ["DEPTH", depth, 62]] as const) {
+    drafting.dimension(ctx, { id: `${view}-${name.toLowerCase()}`, view, from: { x: mm(x + 30), y: mm(-across / 2) }, to: { x: mm(x + 30), y: mm(across / 2) }, kind: "linear", direction: "vertical", offset: mm(-out), prefix: `${name} `, style: SHOP_MM });
+  }
+}
+```
+
+## Change a wall's thickness and rework its steel door frame
+
+One input: a new wall thickness for the door you name. Makes the door's wall and the walls joined to it that thick, works the pressed-steel frame again from its saved inputs, slides the door so the frame wraps the wall, and draws its dimensions again. Reports what the check says with only the wall changed, then with the frame worked again, and which lines of the cut list changed. Run it after from-scratch-to-shop-drawings, or on the Showcase's build day sheet.
+
+Run it: `npm run example -- change-the-wall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/change-the-wall.ts`](../../packages/bim-script/examples/change-the-wall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Change one number, a wall's thickness, and bring its steel door frame along.
+ *
+ * Give a door's mark and a new thickness. The script finds the wall that door
+ * is in and the walls joined to it, makes them that thick, works the pressed-
+ * steel frame again from its own saved inputs, slides the door so its frame
+ * wraps the new wall, and draws the frame's dimensions again. The blanks laid
+ * out flat and the cut list use the same frame, so they change with it.
+ *
+ * It reports what the check says with only the wall changed, then with the
+ * frame worked again, and the cut list before and after. Nothing here happens
+ * by itself: one run does it. Undo puts it all back.
+ *
+ * It works on the shop that from-scratch-to-shop-drawings builds, on the
+ * Showcase's build day sheet, and on any `building.hollowMetalFrame` door that
+ * stands in a wall. Sizes are typical, to check with the shop.
+ */
+import { building, checks, defineScript, documents, units, type HollowMetalFrameInfo } from "@permitzip/bim-script";
+
+const mm = units.mm;
+type Length = ReturnType<typeof mm>;
+const inMm = (length: Length) => Math.round(units.in_(length, "mm") * 100) / 100;
+interface Place { readonly x: number; readonly y: number }
+
+export default defineScript({
+  kind: "edit",
+  reads: { all: true },
+  parameters: {
+    door: { type: "text", label: "Door mark", default: "HM-26" },
+    wall: { type: "quantity", kind: "length", unit: "mm", label: "New wall thickness", default: mm(190), min: mm(120), max: mm(220) },
+  },
+  notes: { publicNote: "Changed a wall's thickness and worked its steel door frame again to suit." },
+  run(ctx, { door: mark, wall: thickness }) {
+    const types = new Map(ctx.model.ofKind("part_type").map((type) => [type.id, type.definition]));
+    const doors = ctx.model.ofKind("part").filter((part) => part.mark === mark && typeof types.get(part.typeId)?.typeValues["hm_data"] === "string");
+    const walls = ctx.model.ofKind("wall");
+    const found = doors.flatMap((part) => {
+      const turn = ((part.rotationDeg ?? 0) * Math.PI) / 180, into = { x: -Math.sin(turn), y: Math.cos(turn) };
+      const host = walls.find((wall) => along(wall, part, into) !== null);
+      return host ? [{ part, into, host, center: along(host, part, into) ?? 0 }] : [];
+    });
+    const [only] = found;
+    if (!only || found.length > 1) {
+      ctx.report("Nothing changed", only ? `${found.length} doors are marked ${mark}. Give each a mark of its own.` : `No hollow metal door marked ${mark} stands in a wall here.`);
+      return;
+    }
+    const { part, into, host, center } = only;
+    const inputs = saved(types.get(part.typeId)?.typeValues["hm_data"]);
+    if (!inputs) {
+      ctx.report("Nothing changed", `${mark} has a depth set by hand, so it doesn't follow a wall.`);
+      return;
+    }
+    const frame = (wall: Length): HollowMetalFrameInfo => building.hollowMetalFrame(ctx, { ...inputs, id: part.typeId, wall });
+    const sizes = (made: HollowMetalFrameInfo) => ({ throat: inMm(made.throat), depth: inMm(made.depth), blank: inMm(made.blankWidth) });
+    const cut = (made: HollowMetalFrameInfo) => made.pieces.map((piece) => `${piece.qty} x ${piece.mark}, ${piece.name}, ${inMm(piece.width)} x ${inMm(piece.length)}`);
+
+    const before = frame(mm(host.thickness));
+    const listed = cut(before);
+    const connected = joined(walls, host);
+    ctx.edit({ type: "set_element_thickness", elementIds: connected.map((wall) => wall.id), thicknessMm: inMm(thickness) });
+    const says = () => checks.clashes(ctx, { ids: [part.id], involving: true, scope: "all" }).map(({ message }) => message);
+    const wallOnly = says();
+
+    const after = frame(thickness);
+    // The frame wraps the wall evenly, so its pull face moves out by half of what the frame grew.
+    const pull = inMm(after.wallCenter);
+    ctx.edit({ type: "move_elements", ids: [part.id], delta: { x: into.x * (center - pull), y: into.y * (center - pull) } });
+    const middle = { x: part.position.x + into.x * center, y: part.position.y + into.y * center };
+    redraw(ctx, middle, into, { "WALL ": inMm(thickness), "THROAT ": inMm(after.throat), "DEPTH ": inMm(after.depth) }, inMm(after.depth) - inMm(before.depth));
+
+    const now = cut(after), worked = says();
+    ctx.report(`${mark}: a ${host.thickness} mm wall to ${inMm(thickness)} mm`, { before: sizes(before), after: sizes(after), walls: connected.length });
+    ctx.report("The check, with only the wall changed", wallOnly.length ? wallOnly : "Nothing found.");
+    ctx.report("The check, with the frame worked again", worked.length ? worked : "Nothing found.");
+    ctx.report("Cut list, what changed", now.flatMap((line, i) => (line === listed[i] ? [] : [{ was: listed[i] ?? "new", is: line }])));
+    ctx.report("Hinge, strike and lock heights that moved", after.preps.filter((prep, i) => inMm(prep.fromFloor) !== inMm(before.preps[i]?.fromFloor ?? mm(-1))).length);
+    ctx.label(`${mark}: wall and frame, ${host.thickness} mm to ${inMm(thickness)} mm`);
+  },
+});
+
+type Script = Parameters<typeof building.level>[0];
+type Wall = ReturnType<Script["model"]["ofKind"]>[number] & { readonly kind: "wall" };
+
+/** A frame's own inputs, as `building.hollowMetalFrame` takes them. None when its depth was typed in and not worked from the wall. */
+function saved(stored: unknown): Omit<Parameters<typeof building.hollowMetalFrame>[1], "id" | "wall"> | null {
+  if (typeof stored !== "string") return null;
+  const kept = JSON.parse(stored);
+  if (kept.jamb.by !== "wall") return null;
+  return {
+    mark: kept.mark, hand: kept.hand, wallKind: kept.wall.kind, closer: kept.closer !== null,
+    leafWidth: mm(kept.leaf.widthMm), leafHeight: mm(kept.leaf.heightMm), face: mm(kept.profile.faceMm), steel: mm(kept.steel.thicknessMm),
+  };
+}
+
+/** How far into the wall its middle is from a door's pull face, or null when the door isn't in it. */
+function along(wall: Wall, door: { readonly position: Place; readonly levelId: string }, into: Place): number | null {
+  const { start, end } = wall, long = Math.hypot(end.x - start.x, end.y - start.y);
+  const run = { x: (end.x - start.x) / long, y: (end.y - start.y) / long }, from = { x: start.x - door.position.x, y: start.y - door.position.y };
+  const depth = from.x * into.x + from.y * into.y, station = -(from.x * run.x + from.y * run.y);
+  const square = Math.abs(run.x * into.x + run.y * into.y) < 1e-6;
+  return levelOf(wall) === door.levelId && square && station > 0 && station < long && depth > 0 && depth < wall.thickness ? depth : null;
+}
+
+const levelOf = (wall: Wall) => (wall.placement?.kind === "line" ? wall.placement.levelId : undefined);
+
+/** The wall, and every wall of the same thickness that meets it end to end. */
+function joined(walls: readonly Wall[], first: Wall): readonly Wall[] {
+  const all = [first];
+  const meet = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.y - b.y) < 1;
+  // The list grows as it is walked, so a wall two corners away is reached too.
+  for (const wall of all) {
+    for (const other of walls) {
+      if (all.includes(other) || levelOf(other) !== levelOf(wall) || other.thickness !== first.thickness) continue;
+      if ([wall.start, wall.end].some((a) => meet(a, other.start) || meet(a, other.end))) all.push(other);
+    }
+  }
+  return all;
+}
+
+/** Dimensions of a placed part have no face to follow, so the ones that say WALL, THROAT and DEPTH at this door are drawn again about the wall's middle. Their view shows as much around the frame as it did. */
+function redraw(ctx: Script, middle: Place, into: Place, sizes: Readonly<Record<string, number>>, grew: number): void {
+  const views = new Set<string>();
+  for (const item of ctx.model.ofKind("drawing_item")) {
+    const size = sizes[item.dim?.prefix ?? ""], [a, b] = item.points;
+    if (size === undefined || item.dim?.refs?.length || !a || !b || Math.hypot(a.x - middle.x, a.y - middle.y) > 1500) continue;
+    const point = (from: Place, side: number) => {
+      const off = side * (size / 2) - ((from.x - middle.x) * into.x + (from.y - middle.y) * into.y);
+      return { x: from.x + into.x * off, y: from.y + into.y * off };
+    };
+    ctx.edit({ type: "update_drawing_item", itemId: item.id, points: [point(a, -1), point(b, 1)] });
+    views.add(item.ownerId);
+  }
+  const around = { x: Math.abs(into.x) * (grew / 2), y: Math.abs(into.y) * (grew / 2) };
+  for (const view of ctx.model.ofKind("view")) {
+    const { cropMin: min, cropMax: max } = view;
+    if (!views.has(view.id) || !min || !max) continue;
+    documents.setCrop(ctx, view.id, { from: { x: mm(min.x - around.x), y: mm(min.y - around.y) }, to: { x: mm(max.x + around.x), y: mm(max.y + around.y) } });
+  }
+}
+```
+
 ## Concrete stem walls on continuous footings
 
 Draws four synthetic continuous footings in a rectangle and stands a concrete stem wall on each with building.stemWallRun: base at the footing top, narrower than the footing, joined at shared corners so corner concrete is counted once. One wall is then fixed with setWallSupport and its status read with wallSupport. The script enters no f'c and no reinforcement.
@@ -1441,6 +1947,92 @@ export default defineScript({
 });
 ```
 
+## Does the plug line up with its opening?
+
+Checks named connectors on a placed part against their places in its enclosure: how far off each one lands, and how far it is turned from the way it should face. By default it checks the two circuit boards on Showcase sheet G-457, where one went in turned around and its power plug lands 72 mm from its opening. What fails comes first. Changes nothing. It doesn't check the wiring, how deep a plug goes in, tolerances or room under the lid.
+
+Run it: `npm run example -- equipment-interface-registration --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/equipment-interface-registration.ts`](../../packages/bim-script/examples/equipment-interface-registration.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does each plug on a piece of equipment line up with its place in the
+ * enclosure? You name the pairs; a name alone never makes one. On the
+ * equipment, the connector is the mouth of the plug, looking out. On the
+ * enclosure, it is where that mouth belongs: an opening's looks out the same
+ * way, and a socket's looks back at the plug.
+ *
+ * It checks where a plug lands and which way it faces, and nothing else.
+ */
+import { defineScript, parts, units, type ConnectorPoseRead, type ScriptContext } from "@permitzip/bim-script";
+
+/** The two boards in their boxes on Showcase sheet G-457. */
+const SHOWCASE = [["showcase-plug-board-a", "showcase-plug-box-a"], ["showcase-plug-board-b", "showcase-plug-box-b"]] as const;
+const ALLOWED = { mm: 0.1, degrees: 1 };
+const NOT_CHECKED = "Size and roll of the plug, the opening itself, wiring, how deep it goes in, tolerances, room under a lid, and the way in.";
+/** What needs a look comes first. */
+const ORDER = ["fail", "unknown", "pass"] as const;
+
+/** To 0.001 mm, as the kit reads it: converting back to millimeters leaves noise far below that. */
+const mm = (m: ConnectorPoseRead["x"]) => Math.round(units.in_(m, "mm") * 1000) / 1000;
+/** A blank keeps its place, so what comes after it still pairs with what you put across from it. */
+const names = (text: string) => text.split(",").map((name) => name.trim());
+const place = ({ x, y, elevation }: ConnectorPoseRead) => [mm(x), mm(y), mm(elevation)];
+
+function check(ctx: ScriptContext, partId: string, plug: string, hostId: string, home: string, facing: "same" | "opposed") {
+  if (!plug || !home) return { result: "unknown" as const, reason: `The ${plug ? "enclosure" : "equipment"}'s list is blank here.` };
+  const { result, reason, offBy, turnedDeg, from, to } = parts.connectorFit(ctx, {
+    from: { partId, connectorId: plug }, to: { partId: hostId, connectorId: home }, facing, within: units.mm(ALLOWED.mm), withinDeg: ALLOWED.degrees,
+  });
+  return {
+    result, ...(reason ? { reason } : {}),
+    ...(offBy && from && to ? { offByMm: mm(offBy), turnedDeg, landsAtMm: place(from), belongsAtMm: place(to) } : {}),
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type", "level"] },
+  parameters: {
+    equipment_id: { type: "text", label: "Equipment part ID (empty: the boards on Showcase G-457)", default: "", maxLength: 160 },
+    equipment_connectors: { type: "text", label: "Its connector IDs, with commas between", default: "power, network, sensors", maxLength: 400 },
+    host_id: { type: "text", label: "Enclosure part ID", default: "", maxLength: 160 },
+    host_connectors: { type: "text", label: "The enclosure's connector IDs, in the same order", default: "power, network, sensors", maxLength: 400 },
+    facing: {
+      type: "choice", label: "The enclosure's connectors look", default: "same",
+      choices: [{ value: "same", label: "Out, the same way as the plug (an opening)" }, { value: "opposed", label: "Back at the plug (a socket)" }],
+    },
+  },
+  run(ctx, values) {
+    const own = values.equipment_id !== "" || values.host_id !== "";
+    const pairs = own ? [[values.equipment_id, values.host_id] as const] : SHOWCASE;
+    if (!own && !pairs.flat().some((id) => ctx.model.find(id))) {
+      ctx.report("Open Showcase", "Use the two boards on G-457, or give the IDs of your own equipment and its enclosure.");
+      return;
+    }
+    const plugs = names(values.equipment_connectors), homes = names(values.host_connectors);
+    if (plugs.length !== homes.length || ![...plugs, ...homes].some(Boolean)) {
+      ctx.report("Nothing checked", "Give one enclosure connector for each equipment connector, in the same order.");
+      return;
+    }
+    const facing = values.facing === "opposed" ? "opposed" : "same";
+    const rows = pairs.flatMap(([partId, hostId]) => {
+      const part = ctx.model.find(partId);
+      const name = (part?.kind === "part" && part.mark) || partId;
+      return plugs.map((id, i) => {
+        const plug = id || `(blank, number ${i + 1})`;
+        // The plug again beside the label, which is cut at 120 characters and can lose it after a long mark.
+        return { label: `${name} ${plug}`, answer: { plug, ...check(ctx, partId, id, hostId, homes[i] ?? "", facing) } };
+      });
+    });
+    const sorted = ORDER.map((result) => rows.filter(({ answer }) => answer.result === result));
+    // First, because a run keeps 50 reports: the count is whole even when the list is cut.
+    ctx.report("Checked", { ...Object.fromEntries(ORDER.map((result, i) => [result, sorted[i]?.length ?? 0])), allowed: ALLOWED, notChecked: NOT_CHECKED });
+    for (const { label, answer } of sorted.flat()) ctx.report(label, answer);
+  },
+});
+```
+
 ## Check a pipe through a part's opening
 
 On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.
@@ -1574,6 +2166,61 @@ export default defineScript({
   notes: { publicNote: "Checked the Showcase hinge door against stationary native solids." },
   run(ctx) {
     ctx.report("HD-1 swing", ctx.partTravelContact("showcase-hinge-door", "swing", 1));
+  },
+});
+```
+
+## Work a door's lever, thumbturn and key
+
+Works each control on DOOR-1 on G-455, latched and bolted, and reports how far its latch and bolt drew and how far the leaf opened. It uses the door by the walk's own rules, reads the values its formulas give, and changes nothing.
+
+Run it: `npm run example -- work-door-hardware --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/work-door-hardware.ts`](../../packages/bim-script/examples/work-door-hardware.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Work every control on the door of Showcase sheet G-455, latched and bolted,
+ * and report how far the latch and the bolt drew and how far the leaf opened.
+ *
+ * `use.play` uses the door the way someone walking would, by the walk's own
+ * rules, and gives back where the door's own formulas put each piece. It
+ * leaves the model as it was.
+ *
+ * Change a formula on the door's type, such as `leaf_turn`, and run it again.
+ *
+ * Run it: `npm run example -- work-door-hardware --showcase`.
+ */
+import { defineScript, use } from "@permitzip/bim-script";
+
+/** Seconds after a control is used: a lever is still down, then everything has gone as far as it goes and the closer still waits. */
+const HELD = 0.6, OPEN = 2.4;
+
+export default defineScript({
+  kind: "layout",
+  // Anything in the model may answer a signal, so use.play reads all of it.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const door = ctx.model.ofKind("part").find((part) => part.mark === "DOOR-1");
+    if (!door) {
+      ctx.report("Open Showcase", "Use the working door on G-455 for this check.");
+      return;
+    }
+    const controls = use.list(ctx, door).filter(({ trigger }) => trigger === "use");
+    for (const control of controls) for (const bolted of [false, true]) {
+      const stands = (wait: number) => {
+        return use.play(ctx, [{ element: door, use: "thumbturn", to: bolted ? "Thrown" : "Drawn", wait: 1 }, { element: door, use: control.use, wait }]).values[door.id] ?? {};
+      };
+      const held = stands(HELD), after = stands(OPEN);
+      const read = (values: typeof held, name: string) => {
+        const value = values[name];
+        if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`DOOR-1's type has no number called ${name}, so this can't say where that piece went. Put the parameter back, or read its new name here.`);
+        return Math.round(value * 10) / 10;
+      };
+      ctx.report(`${control.name}, ${bolted ? "bolted" : "latched"}`, {
+        latchDrawnMm: read(held, "latch_back"), boltDrawnMm: read(after, "bolt_back"), leafOpenDeg: read(after, "leaf_turn"),
+      });
+    }
   },
 });
 ```
@@ -8506,6 +9153,251 @@ export default defineScript({
 });
 ```
 
+## Digger to drive while walking, its rams on their pins
+
+A tracked digger with keys for its boom, stick, bucket and slew. Its cab turns with the driver in it, each hydraulic ram turns and slides so both ends stay on their pins, and a 4 t test weight hangs plumb from the bucket. Reports how far it drives before the weight meets a barrier. Walk up to it in 3D, press E, and drive with W A S D.
+
+Run it: `npm run example -- drivable-digger`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drivable-digger.ts`](../../packages/bim-script/examples/drivable-digger.ts).
+
+```ts
+/**
+ * A tracked digger to get on and drive, with a test weight on its hook. Every
+ * joint has keys: boom, stick, bucket and slew.
+ *
+ * Its rams stay on their pins because each one is two bodies. The barrel turns
+ * toward the eye it reaches for (atan2) and the rod slides out of it (sqrt).
+ * A closure per ram says so if a rod ever comes off. The weight's joint takes
+ * the arm's angles back off, so it hangs plumb.
+ *
+ * Then checks.move drives it at a barrier and says how far it gets. Every size
+ * is made up.
+ *
+ * Run it: `npm run example -- drivable-digger`. Then press W in 3D, walk up to
+ * DG-1 and press E.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+type Point = readonly [y: number, z: number];
+
+// Pins, seen from the side with the arm drawn straight out ahead: y ahead, z up. Every joint is 0 there.
+const FOOT: Point = [500, 1700], ELBOW: Point = [6500, 1700], WRIST: Point = [9500, 1700], HOOK: Point = [10050, 2300];
+/** The middle of the arm, right of the cab. */
+const ARM = 150;
+/** Each ram: the pin its barrel turns on, the eye its rod holds, and how far apart they are drawn. `turn` and `turnsOn` say what moves the eye. */
+const RAMS = [
+  { id: "boom_ram", name: "Boom ram", on: "house", holds: "boom", turn: "boom", turnsOn: FOOT, base: [1000, 1150], eye: [3125, 2330], drawn: 2600, bore: 120, tube: 150, rod: 85, xs: [20, 280] },
+  { id: "stick_ram", name: "Stick ram", on: "boom", holds: "stick", turn: "stick", turnsOn: ELBOW, base: [3200, 3600], eye: [5500, 2100], drawn: 3600, bore: 140, tube: 170, rod: 95, xs: [ARM] },
+  { id: "bucket_ram", name: "Bucket ram", on: "stick", holds: "bucket", turn: "bucket", turnsOn: WRIST, base: [7200, 2180], eye: [9150, 2100], drawn: 2400, bore: 120, tube: 145, rod: 85, xs: [ARM] },
+] as const;
+
+function digger() {
+  const b = parts.part("Digger", { type: "Tracked, with a test weight", category: "generic" });
+  const yellow = b.material({ id: "body", name: "Machine yellow", color: "#f2ae14", roughness: 0.38, clearcoat: 0.5 });
+  const dark = b.material({ id: "dark", name: "Charcoal paint", color: "#2a2d31", roughness: 0.6 });
+  const steel = b.material({ id: "steel", name: "Plain steel", color: "#8d949b", metalness: 0.7, roughness: 0.42 });
+  const chrome = b.material({ id: "chrome", name: "Hard chrome", color: "#e6ebf0", metalness: 0.95, roughness: 0.12 });
+  const red = b.material({ id: "load", name: "Test weight red", color: "#c62f22" });
+  for (const [name, label, min, max, start] of [["boom", "Boom", -10, 55, 45], ["stick", "Stick", -135, -40, -110], ["bucket", "Bucket", -95, -20, -60], ["slew", "Slew", -360, 360, 0]] as const) {
+    b.instanceParam(name, { label, kind: "angle", min, max, default: start });
+  }
+
+  /** What each body is made of, by the id of each piece. */
+  const made: Record<string, string[]> = {};
+  const piece = (body: string, id: string) => { (made[body] ??= []).push(id); return id; };
+  /** An outline seen from the side, pushed across from one x to another. Four straight sides keep it readable for checks.move. */
+  const plate = (body: string, id: string, outline: readonly Point[], [from, to]: readonly [number, number], material: string) =>
+    b.extrude(parts.polygon(outline.map(([y, z]) => [mm(y), mm(z)] as const)), { on: "front", from: mm(from), to: mm(to), id: piece(body, id), material });
+  const box = (body: string, id: string, [y0, z0, y1, z1]: readonly [number, number, number, number], across: readonly [number, number], material: string) =>
+    plate(body, id, [[y0, z0], [y1, z0], [y1, z1], [y0, z1]], across, material);
+  /** The same on both sides of a middle. */
+  const pair = (middle: number, inner: number, outer: number) => [["left", [middle - outer, middle - inner]], ["right", [middle + inner, middle + outer]]] as const;
+  const pin = (body: string, id: string, [y, z]: Point, diameter: number, [from, to]: readonly [number, number], material = chrome) =>
+    b.cylinder({ diameter: mm(diameter), length: mm(to - from), axis: "x" }, { x: mm((from + to) / 2), y: mm(y), z: mm(z), id: piece(body, id), material });
+
+  // Tracks, their ends sloped, and what the house turns on. "ground" is the part's fixed piece.
+  for (const [side, across] of pair(0, 900, 1500)) {
+    box("ground", `track_${side}`, [-1650, 0, 1650, 900], across, dark);
+    plate("ground", `track_front_${side}`, [[1650, 0], [2100, 300], [2100, 600], [1650, 900]], across, dark);
+    plate("ground", `track_rear_${side}`, [[-1650, 900], [-2100, 600], [-2100, 300], [-1650, 0]], across, dark);
+  }
+  for (const [side, across] of pair(0, 1480, 1510)) for (const y of [-1650, 1650]) pin("ground", `wheel_${side}_${y < 0 ? "rear" : "front"}`, [y, 450], 600, across, steel);
+  box("ground", "axle_frame", [-900, 350, 900, 800], [-900, 900], dark);
+  b.cylinder({ diameter: mm(1400), height: mm(250) }, { base: mm(800), id: "turntable", material: steel });
+
+  // The house, with a slot for the boom, and an open cab on the left.
+  box("house", "deck", [-2600, 1050, 900, 1250], [-1250, 1250], dark);
+  box("house", "engine_house", [-2100, 1250, 100, 2000], [-1250, 1250], yellow);
+  plate("house", "counterweight", [[-2480, 1250], [-2100, 1250], [-2100, 1900], [-2600, 1800]], [-1250, 1250], dark);
+  box("house", "slot_left", [100, 1250, 900, 2000], [-140, -100], dark);
+  plate("house", "house_right", [[100, 1250], [900, 1250], [900, 1720], [100, 2000]], [400, 1250], yellow);
+  box("house", "seat", [140, 1250, 550, 1650], [-1075, -575], dark);
+  for (const [side, across] of pair(-850, 340, 400)) for (const y of [100, 840]) box("house", `cab_post_${side}_${y}`, [y, 1250, y + 60, 2850], across, dark);
+  box("house", "cab_front", [865, 1250, 900, 1600], [-1190, -510], yellow);
+  box("house", "cab_roof", [100, 2850, 900, 2910], [-1250, -450], yellow);
+  pin("house", "foot_pin", FOOT, 120, [-140, 440]);
+  box("house", "ram_bracket", [900, 1080, 1060, 1220], [100, 200], dark);
+
+  // The arm: a boom in two straight pieces, a stick, and a bucket with teeth.
+  plate("boom", "lower_boom", [[625, 1400], [3500, 2598], [3500, 3302], [375, 2000]], [-75, 375], yellow);
+  plate("boom", "upper_boom", [[3500, 2598], [5715, 1675], [5965, 2275], [3500, 3302]], [-75, 375], yellow);
+  for (const [side, across] of pair(ARM, 190, 225)) plate("boom", `boom_ear_${side}`, [[5715, 1675], [6460, 1530], [6670, 1740], [5965, 2275]], across, dark);
+  pin("boom", "stick_pin", ELBOW, 120, [-75, 375]);
+  plate("boom", "lift_lug", [[3035, 2270], [3215, 2270], [3315, 2540], [2885, 2360]], [100, 200], dark);
+  for (const [side, across] of pair(ARM, 95, 130)) plate("boom", `stick_ram_lug_${side}`, [[2940, 3050], [3430, 3220], [3270, 3670], [3130, 3670]], across, dark);
+  box("stick", "stick_box", [5900, 1450, 9500, 1950], [-25, 325], yellow);
+  for (const [side, across] of pair(ARM, 90, 125)) plate("stick", `tail_lug_${side}`, [[5900, 1720], [6150, 1950], [5580, 2200], [5405, 2095]], across, dark);
+  for (const [side, across] of pair(ARM, 85, 120)) plate("stick", `bucket_ram_lug_${side}`, [[7050, 1940], [7350, 1940], [7260, 2245], [7140, 2245]], across, dark);
+  for (const [side, across] of pair(ARM, 185, 225)) plate("bucket", `bucket_ear_${side}`, [[9390, 1590], [9800, 1590], [9800, 2150], [9390, 1810]], across, dark);
+  for (const [side, across] of pair(ARM, 85, 120)) plate("bucket", `bucket_ram_eye_${side}`, [[9090, 2040], [9800, 2000], [9800, 2150], [9110, 2165]], across, dark);
+  pin("bucket", "bucket_pin", WRIST, 100, [-75, 375]);
+  box("bucket", "bucket_top", [9770, 1680, 9800, 2150], [-250, 550], steel);
+  plate("bucket", "bucket_back", [[9800, 2120], [10400, 2000], [10406, 2030], [9800, 2150]], [-250, 550], steel);
+  plate("bucket", "bucket_floor", [[10400, 2000], [10650, 1250], [10680, 1260], [10406, 2030]], [-250, 550], steel);
+  for (const x of [-240, -58, 105, 268, 450]) plate("bucket", `tooth_${x + 241}`, [[10623, 1305], [10715, 1092], [10726, 1096], [10669, 1320]], [x, x + 90], chrome);
+  for (const [side, across] of pair(ARM, 370, 400)) {
+    plate("bucket", `bucket_side_${side}`, [[9800, 1350], [10650, 1250], [10400, 2000], [9800, 2120]], across, steel);
+    plate("bucket", `hook_lug_${side}`, [[9900, 2095], [10240, 2030], [10110, 2350], [9990, 2350]], across, dark);
+  }
+  pin("bucket", "hook_pin", HOOK, 80, [-340, 640]);
+
+  // Half a cubic metre of steel, 1,000 x 1,000 x 510: about 4 tonnes.
+  for (const [side, across] of pair(ARM, 430, 470)) box("weight", `hanger_${side}`, [10010, 800, 10090, 2360], across, dark);
+  box("weight", "test_weight", [9550, 290, 10550, 800], [-350, 650], red);
+
+  // Rams, drawn level from the base pin.
+  for (const { id, base: [y, z], drawn, bore, tube, rod, xs } of RAMS) for (const [i, x] of xs.entries()) {
+    const at = { x: mm(x), z: mm(z) }, end = drawn > 3000 ? 2500 : drawn > 2500 ? 1500 : 1700;
+    pin(`${id}_barrel`, `${id}_base_${i}`, [y, z], 140, [x - 55, x + 55], dark);
+    b.extrude(parts.circle(mm(tube)).hole(parts.circle(mm(bore))).at(mm(x), mm(z)), { on: "side", from: mm(y + 60), to: mm(y + end), id: piece(`${id}_barrel`, `${id}_tube_${i}`), material: dark });
+    b.cylinder({ diameter: mm(rod), length: mm(drawn - 800), axis: "y" }, { ...at, y: mm(y + 800 + (drawn - 800) / 2), id: piece(`${id}_rod`, `${id}_shaft_${i}`), material: chrome });
+    pin(`${id}_rod`, `${id}_eye_${i}`, [y + drawn, z], 130, [x - 55, x + 55], dark);
+  }
+
+  const along = ([y, z]: Point) => ({ at: { x: ARM, y, z }, along: "x" as const });
+  b.mechanism({
+    bodies: [
+      ...([["house", "House"], ["boom", "Boom"], ["stick", "Stick"], ["bucket", "Bucket"], ["weight", "Test weight"]] as const).map(([id, name]) => ({ id, name, features: made[id] ?? [] })),
+      ...RAMS.flatMap(({ id, name }) => [{ id: `${id}_barrel`, name: `${name} barrel`, features: made[`${id}_barrel`] ?? [] }, { id: `${id}_rod`, name: `${name} rod`, features: made[`${id}_rod`] ?? [] }]),
+    ],
+    joints: [
+      { kind: "revolute", id: "slew", name: "Slew ring", parent: "ground", child: "house", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "slew" } },
+      { kind: "revolute", id: "boom", name: "Boom foot", parent: "house", child: "boom", axis: along(FOOT), value: { param: "boom" } },
+      { kind: "revolute", id: "stick", name: "Stick pin", parent: "boom", child: "stick", axis: along(ELBOW), value: { param: "stick" } },
+      { kind: "revolute", id: "bucket", name: "Bucket pin", parent: "stick", child: "bucket", axis: along(WRIST), value: { param: "bucket" } },
+      // Turned back by as much as the arm has turned, so it hangs plumb.
+      { kind: "revolute", id: "weight", name: "Hook", parent: "bucket", child: "weight", axis: along(HOOK), value: { formula: "-(boom + stick + bucket)" } },
+      ...RAMS.flatMap(({ id, name, on, turn, turnsOn, base, eye, drawn }) => {
+        // From the base pin to where the eye goes, ahead and up, before what the base is on has moved.
+        const [ey, ez] = [eye[0] - turnsOn[0], eye[1] - turnsOn[1]], [oy, oz] = [turnsOn[0] - base[0], turnsOn[1] - base[1]];
+        const ahead = `(${oy} + ${ey} * cos(${turn}) - ${ez} * sin(${turn}))`, up = `(${oz} + ${ey} * sin(${turn}) + ${ez} * cos(${turn}))`;
+        return [
+          { kind: "revolute" as const, id: `${id}_barrel`, name: `${name} base pin`, parent: on, child: `${id}_barrel`, axis: along(base), value: { formula: `atan2(${up}, ${ahead})` } },
+          { kind: "prismatic" as const, id: `${id}_rod`, name: `${name} stroke`, parent: `${id}_barrel`, child: `${id}_rod`, axis: { at: { x: ARM, y: base[0], z: base[1] }, along: "y" as const }, value: { formula: `sqrt(${ahead} ^ 2 + ${up} ^ 2) - ${drawn}` } },
+        ];
+      }),
+    ],
+    closures: RAMS.map(({ id, name, holds, base, eye, drawn }) => ({
+      kind: "coincident", id: `${id}_eye`, name: `${name} rod eye`,
+      a: { body: `${id}_rod`, at: { x: ARM, y: base[0] + drawn, z: base[1] } }, b: { body: holds, at: { x: ARM, y: eye[0], z: eye[1] } },
+    })),
+  });
+  b.drive({
+    name: "Digger", seat: { x: mm(-825), y: mm(300), z: mm(1650), body: "house" }, topSpeed: mm(1500), acceleration: mm(1500), turnDegPerSec: 30, turnsInPlace: true,
+    controls: [{ name: "Boom", param: "boom", perSecond: 8 }, { name: "Stick", param: "stick", perSecond: 20 }, { name: "Bucket", param: "bucket", perSecond: 25 }, { name: "Slew", param: "slew", perSecond: 30 }],
+  });
+  return b.build();
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed a digger to drive while walking, with a low wall in front of it." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.digger", definition: digger() }] });
+    const level = building.level(ctx, { name: "Yard", elevation: mm(0) });
+    // East of the floors already here, so the yard never lands in a building. In an empty model it starts at the origin.
+    const beside = ctx.model.ofKind("slab").filter(({ outline }) => outline.some(({ y }) => y > 0) && outline.some(({ y }) => y < 26000));
+    const east = Math.max(0, ...beside.flatMap(({ outline }) => outline.map(({ x }) => x + 5000)));
+    const at = (x: number, y: number) => ({ x: mm(east + x), y: mm(y) });
+    const yard = building.floor(ctx, { level, points: [at(0, 0), at(23000, 0), at(23000, 26000), at(0, 26000)], thickness: mm(150) });
+    const machine = equipment.place(ctx, { level, type: "example.digger", mark: "DG-1", at: at(11500, 11500) });
+    // A low wall, its near face 11,000 ahead of the slew ring.
+    const barrier = building.wall(ctx, { level, from: at(8500, 22650), to: at(14500, 22650), thickness: mm(300), height: mm(1100) });
+
+    const move = await checks.move(ctx, { kind: "slide", partId: machine.id, localAxis: [0, 1, 0], from: mm(0), to: mm(8000), restsOn: [yard] });
+    const [first] = move.contacts;
+    ctx.report("DG-1 drives ahead at the barrier", { state: move.state, meets: first?.obstacleId === barrier ? "the barrier" : null, afterMm: first?.enterMm ?? null });
+    ctx.label("Place a digger to drive, with a test weight on its hook: press W in 3D, walk up to it and press E");
+  },
+});
+```
+
+## Stress in a digger's arm as it reaches out
+
+The digger on Showcase sheet G-453 with its 4 t test weight as placed, far out and held close. Reports the largest stress in the boom and the stick, the share of yield, and the push or pull in each ram. Changes nothing. Not a rating.
+
+Run it: `npm run example -- digger-stress --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/digger-stress.ts`](../../packages/bim-script/examples/digger-stress.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How hard the arm of the digger on Showcase sheet G-453 works: as it stands,
+ * with the load far out, and with it held close.
+ *
+ * The digger's type says how its arm is built (its struct.arm behavior: pins,
+ * rams and steel boxes). struct.arm_stress turns that and three angles into the
+ * push or pull in each ram and the largest stress in the boom and the stick.
+ * The same numbers color the arm when you drive it in a walk.
+ *
+ * It reads the Showcase and changes nothing. Beam stress, held still, with the
+ * load hanging free. Not a rating.
+ *
+ * Run it: `npm run example -- digger-stress --showcase`.
+ */
+import { defineScript } from "@permitzip/bim-script";
+
+/** The arm's joints, foot to tip, as the digger names them. */
+const JOINTS = ["boom", "stick", "bucket"] as const;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Worked out the stress in DIGGER-1's arm. Changed nothing." },
+  reads: { kinds: ["part", "part_type"], calc: ["struct.arm_stress"] },
+  parameters: {},
+  run(ctx) {
+    const digger = ctx.model.ofKind("part").find((part) => part.mark === "DIGGER-1");
+    const type = digger && ctx.model.ofKind("part_type").find((candidate) => candidate.id === digger.typeId)?.definition;
+    const arm = type?.behaviors?.find((behavior) => behavior.kind === "struct.arm");
+    if (!digger || !type || !arm) {
+      ctx.report("Open Showcase", "This reads the digger on sheet G-453.");
+      return;
+    }
+    const asPlaced = JOINTS.map((joint) => Number(digger.values?.[joint] ?? type.instanceParams.find((param) => param.name === joint)?.default));
+    for (const [name, turns_deg] of [["as placed", asPlaced], ["load far out", [30, -40, -60]], ["load held close", [45, -135, -95]]] as const) {
+      const answer = ctx.calc({ calc: "struct.arm_stress", inputs: { arm, turns_deg: [...turns_deg] } });
+      if (!answer.ok) throw new Error(answer.reason);
+      const value = (key: string) => answer.run.values.find((item) => item.key === key)?.value ?? null;
+      const boomShare = value("box_1_share_of_yield");
+      const stickShare = value("box_2_share_of_yield");
+      const notes = answer.run.issues.map(({ message }) => message).join(" ");
+      if (boomShare === null || stickShare === null) {
+        ctx.report(`DIGGER-1, ${name}`, { anglesDeg: turns_deg.join(" / "), noReading: notes || "Missing boom or stick stress." });
+        continue;
+      }
+      ctx.report(`DIGGER-1, ${name}`, {
+        anglesDeg: turns_deg.join(" / "),
+        boomMpa: value("box_1_peak"), stickMpa: value("box_2_peak"), shareOfYield: Math.max(Number(boomShare), Number(stickShare)),
+        // Plus pushes, minus pulls.
+        liftRamsKn: value("ram_1_push"), stickRamKn: value("ram_2_push"), bucketRamKn: value("ram_3_push"),
+        leavesOut: notes,
+      });
+    }
+  },
+});
+```
+
 ## A detailed part with everything on it painted
 
 A gym trampoline as closely modelled as its shop drawing: a bent tube frame, sleeves, bolts and feet, 72 coil springs, a stitched mat with a drawn badge, a vinyl pad with welded seams and a rating plate. Its finishes are its own, drawn as data in the script. A second one gets a red pad with parts.paint. Step onto the mat in a walk to bounce.
@@ -9262,6 +10154,122 @@ export default defineScript({
 });
 ```
 
+## Read how far four big machines go in the Showcase
+
+On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.
+
+Run it: `npm run example -- work-big-machines --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/work-big-machines.ts`](../../packages/bim-script/examples/work-big-machines.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How far the big machines on Showcase sheet G-454 go: a hangar door, a
+ * counterweight bridge, a gantry crane and a luffing jib crane, each with every
+ * control at both of its ends.
+ *
+ * The ends are read from each machine's type. Where that puts the machine is
+ * worked out here from its pins, with plain trigonometry, so it doesn't lean on
+ * the formulas that draw it. Then the door, the bridge and the gantry crane are
+ * worked the way a person walking would, one press or pull at a time.
+ *
+ * It reads the Showcase and changes nothing.
+ *
+ * Run it: `npm run example -- work-big-machines --showcase`. In the editor, open
+ * the 3D view "Work the big machines", walk up to one and press E.
+ */
+import { defineScript, use, type UseStep } from "@permitzip/bim-script";
+
+const RAD = Math.PI / 180;
+/** What the drawing of each machine says and its pins don't, millimeters. */
+const DOOR = { shut: 1260, edge: 1259 }, BRIDGE = { leaf: 6000, sheaveRadius: 350 }, JIB = { hookAhead: 280, hookUnderHead: 2700 };
+
+/** The bridge's rope from the leaf's end to where it meets the sheave, and round to the back of it. What that gives up, the weight comes down. */
+function ropeFromLeaf(sheave: { readonly y: number; readonly z: number }, deg: number): number {
+  const y = BRIDGE.leaf * Math.cos(deg * RAD) - sheave.y, z = BRIDGE.leaf * Math.sin(deg * RAD) - sheave.z;
+  const straight = Math.sqrt(y * y + z * z - BRIDGE.sheaveRadius ** 2);
+  return straight + BRIDGE.sheaveRadius * (Math.PI - Math.atan2(z, y) - Math.atan2(straight, BRIDGE.sheaveRadius));
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Read how far the big machines on Showcase sheet G-454 go. Changed nothing." },
+  // Anything in the model may answer a signal, so use.play reads all of it.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const parts = ctx.model.ofKind("part"), types = ctx.model.ofKind("part_type");
+    const machine = (mark: string) => {
+      const part = parts.find((one) => one.mark === mark);
+      const type = types.find((one) => one.id === part?.typeId)?.definition;
+      if (!part || !type?.model || !("joints" in type.model)) return null;
+      const { joints } = type.model;
+      return {
+        id: part.id, mark,
+        /** The least and the most a control can be. */
+        ends: (name: string): readonly [number, number] => {
+          const found = type.instanceParams.find((param) => param.name === name);
+          if (found?.min === undefined || found.max === undefined) throw new Error(`${mark} has no control "${name}" with two ends.`);
+          return [found.min, found.max];
+        },
+        /** Where a joint is, as the machine is drawn: y along it and z up. */
+        pin: (id: string) => {
+          const joint = joints.find((one) => one.id === id);
+          if (!joint || !("axis" in joint)) throw new Error(`${mark} has no joint "${id}".`);
+          return { y: Number(joint.axis.at.y), z: Number(joint.axis.at.z) };
+        },
+      };
+    };
+    const [door, bridge, gantry, jib] = [machine("HANGAR DOOR-1"), machine("BRIDGE-1"), machine("GANTRY-1"), machine("JIB CRANE-1")];
+    if (!door || !bridge || !gantry || !jib) {
+      ctx.report("Open Showcase", "This reads the four machines on sheet G-454.");
+      return;
+    }
+    /** One control, at its least and at its most. */
+    const both = (of: typeof door, control: string, reach: (value: number) => Readonly<Record<string, number>>) =>
+      of.ends(control).map((value) => ({ [control]: value, ...Object.fromEntries(Object.entries(reach(value)).map(([name, n]) => [name, Math.round(n * 10) / 10])) }));
+
+    ctx.report(door.mark, { open: both(door, "open", (open) => ({ clearWayMm: 2 * (DOOR.shut + open - DOOR.edge) })) });
+
+    // The sheave, from the hinge.
+    const hinge = bridge.pin("hinge"), axle = bridge.pin("axle");
+    const sheave = { y: axle.y - hinge.y, z: axle.z - hinge.z };
+    ctx.report(bridge.mark, {
+      raise: both(bridge, "raise", (raise) => ({
+        leafEndUpMm: hinge.z + BRIDGE.leaf * Math.sin(raise * RAD),
+        weightDownMm: ropeFromLeaf(sheave, 0) - ropeFromLeaf(sheave, raise),
+      })),
+    });
+
+    // Each of these slides its load straight along, so the control is the distance.
+    ctx.report(gantry.mark, {
+      travel: both(gantry, "travel", (travel) => ({ loadAlongRailsMm: travel })),
+      trolley: both(gantry, "trolley", (trolley) => ({ loadAlongGirdersMm: trolley })),
+      raise: both(gantry, "raise", (raise) => ({ loadUpMm: raise })),
+    });
+
+    const heel = jib.pin("luff"), head = jib.pin("rope_1"), jibMm = head.y - heel.y, [lowest, highest] = jib.ends("luff");
+    const headUp = (luff: number) => heel.z + jibMm * Math.sin(luff * RAD);
+    /** The hook goes to the height it is asked for, but no nearer the jib's head than its stop. */
+    const hookUp = (hook: number, luff: number) => Math.min(hook, headUp(luff) - JIB.hookUnderHead);
+    ctx.report(jib.mark, {
+      luff: both(jib, "luff", (luff) => ({ hookReachMm: heel.y + jibMm * Math.cos(luff * RAD) + JIB.hookAhead, headUpMm: headUp(luff) })),
+      slew: both(jib, "slew", (slew) => ({ turnedDeg: slew })),
+      hook: both(jib, "hook", (hook) => ({ [`hookUpMmAtLuff${lowest}`]: hookUp(hook, lowest), [`hookUpMmAtLuff${highest}`]: hookUp(hook, highest) })),
+    });
+
+    // Work the first three by hand. The jib crane is worked from its cab, which needs a person in a walk.
+    const work = (name: string, steps: readonly UseStep[]) => {
+      const { events, stopped } = use.play(ctx, steps);
+      // Each button and lever sends a signal that moves its machine, so a press is two events. Keep the person's.
+      ctx.report(`Worked ${name}`, { went: events.flatMap((event) => (event.cause !== "signal" && event.state ? [event.state] : [])), stopped: stopped.length });
+    };
+    work(door.mark, [{ element: door, use: "open_front", wait: 15 }, { element: door, use: "open_left", wait: 15 }]);
+    work(bridge.mark, [{ element: bridge, use: "lever_near", wait: 15 }, { element: bridge, use: "lever_far", wait: 15 }]);
+    work(gantry.mark, ["travel", "trolley", "hoist"].flatMap((lever) => [1, 2, 3].map(() => ({ element: gantry, use: lever, wait: 9 }))));
+  },
+});
+```
+
 ## Look of a place: time of day, dark, fog, lamps, flashlight
 
 One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.
@@ -9332,6 +10340,227 @@ export default defineScript({
     const view = ctx.model.get(night);
     ctx.report("Walks", { day, night, look: view.kind === "view" ? view.props?.atmosphere : null });
     ctx.label("Add a daytime walk and an after-hours walk of one room");
+  },
+});
+```
+
+## Check a forklift, a door and a truck in the Showcase
+
+On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.
+
+Run it: `npm run example -- check-showcase-moves --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-showcase-moves.ts`](../../packages/bim-script/examples/check-showcase-moves.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The three moves on Showcase sheet G-451, checked where they stand.
+ *
+ * FORKLIFT-A drives ahead under a rail its carriage can't pass. DOOR-A swings
+ * into a column. TRUCK-A turns left, and its counterweight swings right into a
+ * pallet. Each answer names a confirmed contact. The clear distance or
+ * angle covers the whole path up to that limit. If something could get
+ * in the way sooner, the first contact stays unknown.
+ *
+ * It reads the Showcase and changes nothing. Move RAIL-A, COLUMN-A or
+ * PALLET-A1, then run it again. The Showcase also holds things a check can't
+ * read yet, so a move with no confirmed contact reads "not-proven".
+ *
+ * Run it: `npm run example -- check-showcase-moves`.
+ */
+import { checks, defineScript, units, type VehicleCheckSpec } from "@permitzip/bim-script";
+
+const { mm } = units;
+const angle = (deg: number) => units.of("angle", deg, "deg");
+const span = (from: number, to: number) => [mm(from), mm(to)] as const;
+
+/** Boxes round the truck, measured from the middle of its front axle: x ahead, y left. They start above the floor, because touching counts as contact. */
+const truck: VehicleCheckSpec["vehicle"] = {
+  wheelbase: mm(1650),
+  maxSteerDeg: 75,
+  pieces: [
+    { id: "forks", x: span(450, 1520), y: span(-300, 300), z: span(10, 50) },
+    { id: "mast", x: span(230, 450), y: span(-500, 500), z: span(100, 2100) },
+    { id: "chassis", x: span(-1900, 230), y: span(-560, 560), z: span(10, 960) },
+    { id: "counterweight", x: span(-2100, -1450), y: span(-570, 570), z: span(200, 1050) },
+    { id: "overhead guard", x: span(-1520, 180), y: span(-540, 540), z: span(960, 2150) },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked the forklift, door and truck on Showcase sheet G-451." },
+  // A check that hasn't read everything can't say what is in the way.
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    const [liftTruck, doorA, lorry] = ["FORKLIFT-A", "DOOR-A", "TRUCK-A"].map((mark) => parts.find((part) => part.mark === mark));
+    if (!liftTruck || !doorA || !lorry) {
+      ctx.report("Open Showcase", "Use the forklift, door and truck on G-451 for this check.");
+      return;
+    }
+    const named = (id: string | undefined) => parts.find((part) => part.id === id)?.mark ?? id ?? "Nothing found in the way.";
+
+    const forklift = await checks.move(ctx, { kind: "slide", partId: liftTruck.id, localAxis: [0, 1, 0], from: mm(0), to: mm(7000), restsOn: ["showcase-moves-floor"] });
+    ctx.report("FORKLIFT-A drives 7,000 mm ahead", {
+      state: forklift.state, meets: named(forklift.contacts[0]?.obstacleId), afterMm: forklift.contacts[0]?.enterMm ?? null,
+      clearToMm: forklift.clearBeforeMm, firstContactMm: forklift.firstContactMm, unresolvedCount: forklift.unresolved.length,
+    });
+
+    // The leaf hangs on its own insertion point, so it needs no pivot.
+    const door = await checks.move(ctx, { kind: "turn", partId: doorA.id, localAxis: [0, 0, 1], from: angle(0), to: angle(90) });
+    ctx.report("DOOR-A swings 90 degrees open", {
+      state: door.state, meets: named(door.contacts[0]?.obstacleId),
+      contactFromDeg: door.contacts[0]?.loDeg ?? null, touchingByDeg: door.contacts[0]?.hiDeg ?? null,
+      clearToDeg: door.prefix.travelDeg, firstContactDeg: door.firstContactDeg, unresolvedCount: door.unresolved.length,
+    });
+
+    const turn = await checks.move(ctx, {
+      kind: "vehicle", vehicle: truck, partId: lorry.id, levelId: lorry.levelId,
+      start: { x: mm(lorry.position.x), y: mm(lorry.position.y), headingDeg: 0 },
+      segments: [{ kind: "straight", length: mm(1500) }, { kind: "arc", radius: mm(1800), side: "left", deg: 90 }, { kind: "straight", length: mm(1000) }],
+    });
+    const hit = turn.contacts[0];
+    ctx.report("TRUCK-A turns left", {
+      state: turn.state, meets: named(hit?.obstacleId), with: hit?.piece ?? null,
+      contactFromMm: hit?.clearBeforeMm ?? null, touchingByMm: hit?.touchesByMm ?? null,
+      clearToMm: turn.clearBeforeMm, firstContact: turn.firstContact, unresolvedCount: turn.unresolved.length,
+    });
+  },
+});
+```
+
+## Race forklifts and dumpers round a yard in the Showcase
+
+On Showcase sheet G-452, a forklift with its forks up drives at a low beam and a dumper at a barrier. Reports what each one meets and how far it had moved, then plays the three-lap race through on foot. Changes nothing.
+
+Run it: `npm run example -- yard-race --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/yard-race.ts`](../../packages/bim-script/examples/yard-race.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The Yard on Showcase sheet G-452: two machines checked where they stand, and
+ * its race played through.
+ *
+ * FORKLIFT-1 waits with its forks up, facing the short way round. Driven
+ * straight ahead, its mast meets the low beam. DUMPER-1's skip meets a barrier.
+ * Then somebody walks the race's three laps on foot, by the short way.
+ *
+ * It reads the Showcase and changes nothing. Lower FORKLIFT-1's forks, or move
+ * LOWBEAM-1, then run it again. The Showcase also holds things a check can't
+ * read yet, so a way with nothing found in it reads "not-proven", not "clear".
+ *
+ * afterMm is the first confirmed contact. A null firstContactMm means an unresolved obstacle could come earlier.
+ * Run it: `npm run example -- yard-race`.
+ */
+import { checks, defineScript, games, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked two machines and played the race on Showcase sheet G-452." },
+  // A check that hasn't read everything can't say what is in the way.
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    const race = games.list(ctx).find((game) => game.title === "The Yard: three laps");
+    const [forklift, dumper] = ["FORKLIFT-1", "DUMPER-1"].map((mark) => parts.find((part) => part.mark === mark));
+    if (!forklift || !dumper || !race) {
+      ctx.report("Open Showcase", "Use the machines and the race on G-452 for this check.");
+      return;
+    }
+    const named = (id: string | undefined) => parts.find((part) => part.id === id)?.mark ?? id ?? "Nothing found in the way.";
+
+    for (const [part, travel] of [[forklift, 20_000], [dumper, 12_000]] as const) {
+      const { state, contacts, firstContactMm, clearBeforeMm, unresolved } = await checks.move(ctx, { kind: "slide", partId: part.id, localAxis: [0, 1, 0], from: mm(0), to: mm(travel), restsOn: ["showcase-yard-floor"] });
+      ctx.report(`${part.mark} drives ${travel.toLocaleString("en-US")} mm ahead`, {
+        state, meets: named(contacts[0]?.obstacleId), afterMm: contacts[0]?.enterMm ?? null,
+        clearToMm: clearBeforeMm, firstContactMm, unresolvedCount: unresolved.length,
+      });
+    }
+
+    // One person, on foot. `alley` is under the beam. Put `outside` in its place to time the long way.
+    const lap = { kind: "patrol", places: ["alley", "north", "west", "south"] } as const;
+    const run = games.simulate(ctx, race.id, { people: { driver: [lap, lap, lap] } });
+    ctx.report("The race on foot", { phase: run.phase, laps: run.each?.["driver~1"]?.laps ?? 0, seconds: Math.round(run.elapsedSeconds), walkedM: Math.round((run.roles[0]?.walkedMm ?? 0) / 1000) });
+  },
+});
+```
+
+## Check a forklift's tail swing in a tight turn
+
+A forklift that steers with its rear wheels turns left beside a pallet rack. From one line its counterweight swings into the rack; from 400 mm farther away it doesn't. Reports which piece meets what, the distance proven clear and the distance by which they surely touch.
+
+Run it: `npm run example -- forklift-turn`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/forklift-turn.ts`](../../packages/bim-script/examples/forklift-turn.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Will a forklift's tail hit the rack when it turns into the next aisle?
+ *
+ * A forklift steers with its rear wheels, so its tail swings away from the turn.
+ * Measure the truck from the middle of its front axle, which doesn't steer: x is
+ * ahead (the forks), y is left. Turning left, the counterweight swings right.
+ *
+ * The same left turn is checked twice, from two lines through the aisle. The
+ * truck's sizes are made up but close to a 2.5 tonne truck's.
+ *
+ * Run it: `npm run example -- forklift-turn`.
+ */
+import { building, checks, defineScript, equipment, parts, units, type VehicleCheckSpec } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const span = (from: number, to: number) => [mm(from), mm(to)] as const;
+
+const truck: VehicleCheckSpec["vehicle"] = {
+  wheelbase: mm(1650),
+  maxSteerDeg: 75,
+  pieces: [
+    // Pieces start above the floor: touching counts as contact.
+    { id: "forks", x: span(450, 1520), y: span(-300, 300), z: span(10, 50) },
+    { id: "mast", x: span(230, 450), y: span(-500, 500), z: span(100, 2100) },
+    { id: "chassis", x: span(-1900, 230), y: span(-560, 560), z: span(100, 960) },
+    { id: "counterweight", x: span(-2100, -1450), y: span(-570, 570), z: span(200, 1050) },
+    { id: "overhead guard", x: span(-1520, 180), y: span(-540, 540), z: span(960, 2150) },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked a forklift's left turn beside a pallet rack, from two lines through the aisle." },
+  // A check that hasn't read everything can't say what is in the way.
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const rack = parts.part("Rack bay", { type: "2700 x 1000", category: "generic" });
+    rack.box({ length: mm(2700), width: mm(1000), height: mm(4200) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.rack-bay", definition: rack.build() }] });
+    const level = building.level(ctx, { name: "Warehouse", elevation: mm(0) });
+    // The rack's face is 1,000 mm to the right of the first line.
+    const { id: rackId } = equipment.place(ctx, { level, type: "example.rack-bay", mark: "Rack R-1", at: { x: mm(2000), y: mm(-1500) } });
+
+    for (const [line, y] of [["near the rack", 0], ["400 mm farther from it", 400]] as const) {
+      const answer = await checks.move(ctx, {
+        kind: "vehicle", vehicle: truck, levelId: level,
+        start: { x: mm(1000), y: mm(y), headingDeg: 0 },
+        segments: [
+          { kind: "straight", length: mm(1500) },
+          { kind: "arc", radius: mm(1800), side: "left", deg: 90 },
+          { kind: "straight", length: mm(1000) },
+        ],
+      });
+      const hit = answer.contacts[0];
+      ctx.report(`Left turn, ${line}`, {
+        // Until the host can say which linked models are attached, a drive that hits nothing reads "not-proven".
+        state: answer.state,
+        hits: hit ? `The ${hit.piece} meets ${hit.obstacleId === rackId ? "Rack R-1" : hit.obstacleId}.` : "Nothing found in the way.",
+        provenApartBeforeMm: hit?.clearBeforeMm ?? null, surelyTouchingByMm: hit?.touchesByMm ?? null,
+        notSettled: answer.unresolved, assumes: answer.assumes,
+      });
+    }
+    ctx.label("Check a forklift's turn beside a rack");
   },
 });
 ```

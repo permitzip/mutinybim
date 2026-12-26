@@ -5,10 +5,19 @@ import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { STUD_SPACE_GROUP } from "./showcase-stud-space";
 import { INDOOR_DECKS_GROUP } from "./showcase-indoor-decks";
 import { EXCLUDE_AVATARS } from "./showcase-avatars";
+import { EXCLUDE_CRAWLER_CRANE } from "./showcase-crawler-crane";
 import { EXCLUDE_DRIVABLE_PARTS } from "./showcase-drivable-parts";
+import { MOVES_GROUP } from "./showcase-moves";
+import { YARD_GROUP } from "./showcase-yard";
+import { DIGGER_GROUP } from "./showcase-digger";
+import { BIG_MOVERS_GROUP } from "./showcase-big-movers";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
+import { DOOR_HARDWARE_GROUP } from "./showcase-door-hardware";
+import { BUILD_DAY_GROUP, BUILD_DAY_HOLES_GROUP } from "./showcase-build-day";
+import { HOLLOW_METAL_GROUP, HOLLOW_METAL_HOLE_GROUP } from "./showcase-hollow-metal";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
+import { PLUG_CHECK_GROUP } from "./showcase-plug-check";
 import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { CEILING_PLAN_HEADERS_GROUP } from "./showcase-ceiling-plan-headers";
@@ -46,6 +55,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     CEILING_PLAN_HEADERS_GROUP,
     CEILING_CLEARANCE_GROUP,
     POWERED_ROOM_GROUP,
+    PLUG_CHECK_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
     EXCLUDE_RISER_DATUM.value,
@@ -60,6 +70,16 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_AVATARS.value,
     EXCLUDE_WALK_GAME.value,
     EXCLUDE_DRIVABLE_PARTS.value,
+    EXCLUDE_CRAWLER_CRANE.value,
+    MOVES_GROUP,
+    YARD_GROUP,
+    DIGGER_GROUP,
+    BIG_MOVERS_GROUP,
+    DOOR_HARDWARE_GROUP,
+    HOLLOW_METAL_GROUP,
+    HOLLOW_METAL_HOLE_GROUP,
+    BUILD_DAY_GROUP,
+    BUILD_DAY_HOLES_GROUP,
   ],
 } as const;
 

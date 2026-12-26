@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import type { UnitSystem, WalkGame, WalkGameRoleReport } from '@permitzip/bim-kernel'
+import { walkRoleOf, type UnitSystem, type WalkGame, type WalkGameRoleReport, type WalkGameStatus } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@permitzip/bim-ui'
 import type { ModelViewer3D, WalkGameControls, WalkGameView } from '@permitzip/bim-viewer-3d'
 
@@ -47,7 +47,37 @@ function RoleTable({ roles, units }: { readonly roles: readonly WalkGameRoleRepo
   )
 }
 
-function Playing({ view, onPlay, onEnd }: { readonly view: WalkGameView; readonly onPlay: (() => void) | null; readonly onEnd: () => void }) {
+/** Everyone's own score, best first, in a game that keeps people's apart: "You", or their role and which of several they were. */
+function standingsOf({ each = {}, roles }: WalkGameStatus, seat: string | null) {
+  return Object.entries(each).map(([id, own]) => {
+    const role = walkRoleOf(id)
+    return { id, own, name: id === seat ? 'You' : `${roles.find((r) => r.id === role)?.name ?? role} ${id.slice(role.length + 1)}`.trim() }
+  }).sort((a, b) => (b.own.score ?? 0) - (a.own.score ?? 0))
+}
+
+function Standings({ people, counters }: { readonly people: ReturnType<typeof standingsOf>; readonly counters: WalkGameStatus['counters'] }) {
+  const kept = [...counters.filter((c) => c.label && people.some(({ own }) => own[c.id] !== undefined)), ...(people.some(({ own }) => own.score !== undefined) ? [{ id: 'score', label: 'Points' }] : [])]
+  return (
+    <table className="w-full text-xs" data-testid="walk-game-standings">
+      <thead className="text-(--mutiny-muted)">
+        <tr>
+          <th scope="col" className="py-1 text-left font-medium">Player</th>
+          {kept.map((c) => <th key={c.id} scope="col" className="py-1 pl-3 text-right font-medium">{c.label}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {people.map(({ id, name, own }) => (
+          <tr key={id} className="border-t border-(--mutiny-border)">
+            <th scope="row" className="max-w-32 truncate py-1 text-left font-medium">{name}</th>
+            {kept.map((c) => <td key={c.id} className="py-1 pl-3 text-right tabular-nums">{Math.round((own[c.id] ?? 0) * 100) / 100}</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function Playing({ view, playable, onPlay, onEnd }: { readonly view: WalkGameView; readonly playable: readonly WalkGame['roles'][number][]; readonly onPlay: (role: string) => void; readonly onEnd: () => void }) {
   const { status, role, seat, lastPenalty, said, others, waits } = view
   // What this person has of their own, in a game that keeps people's apart.
   const own = seat === null ? undefined : status.each?.[seat]
@@ -95,7 +125,8 @@ function Playing({ view, onPlay, onEnd }: { readonly view: WalkGameView; readonl
       </CardContent>
       <CardFooter>
         {role === null && others > 0 && !waits
-          ? onPlay && <Button size="sm" onClick={onPlay}>Play</Button>
+          // Someone who walks in halfway picks a role too. If it fills up first they get one that is free.
+          ? playable.map(({ id, name }) => <Button key={id} size="sm" className="max-w-full" onClick={() => onPlay(id)}><span className="truncate">Play {name}</span></Button>)
           : <Button size="sm" variant="ghost" onClick={onEnd}>{others > 0 ? 'Sit out' : 'Stop game'}</Button>}
       </CardFooter>
     </Card>
@@ -171,18 +202,23 @@ export function WalkGameHud({ viewer, game, viewId, units }: { readonly viewer: 
       </Card>
     )
   } else if (view.status.phase === 'playing') {
-    body = <Playing view={view} onPlay={playable[0] ? () => begin(playable[0]?.id ?? null) : null} onEnd={end} />
+    body = <Playing view={view} playable={playable} onPlay={begin} onEnd={end} />
   } else {
     const { status } = view
     const late = status.objectives.filter((o) => o.late).length
     const slips = status.penalties.filter((p) => p.times > 0)
+    const people = standingsOf(status, view.seat)
+    const mine = view.seat === null ? undefined : status.each?.[view.seat]?.score
+    const [first, second] = people
+    const ahead = status.phase === 'complete' && first && second && (first.own.score ?? 0) > (second.own.score ?? 0) ? first : null
     body = (
       <Card className="pointer-events-auto w-[26rem] max-w-full gap-3 p-4" role="status" data-testid="walk-game-summary">
         <CardHeader>
           <CardTitle className="break-words text-base">{ENDED[status.phase]}: {status.title}</CardTitle>
-          <CardDescription>{status.score} points in {clockText(status.elapsedSeconds)}{late > 0 ? ` · ${late} late` : ''}</CardDescription>
+          <CardDescription>{ahead && `${ahead.name} came first. ${mine === undefined ? 'Together they' : 'You'} got `}{mine ?? status.score} points in {clockText(status.elapsedSeconds)}{late > 0 ? ` · ${late} late` : ''}</CardDescription>
         </CardHeader>
         <CardContent>
+          {people.length > 1 && <Standings people={people} counters={status.counters} />}
           {status.objectives.length > 0 && <RoleTable roles={status.roles} units={units} />}
           {slips.length > 0 && <ul className="text-xs text-(--mutiny-muted)">{slips.map((p) => <li key={p.id}>{p.label}: {p.times} × −{p.points}</li>)}</ul>}
         </CardContent>

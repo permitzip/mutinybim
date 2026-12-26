@@ -78,7 +78,7 @@ describe("someone at the wheel", () => {
     };
   }
 
-  it("says where it is with each pose, no more often, and that they got off once", () => {
+  it("says where it is with each pose, no more often, and where they left it once a second", () => {
     const { sent, say, step, done, together } = cab();
     step(0);
     expect(sent[0]).not.toHaveProperty("states");
@@ -96,8 +96,13 @@ describe("someone at the wheel", () => {
     say(at(0, 1100));
     step(3400);
     expect(sent.at(-1)?.states).toEqual([at(0, 1100)]);
+    // The one message could be lost with the line, so each heartbeat has it.
+    step(3500);
+    expect(sent.at(-1)?.states).toEqual([at(0, 1100)]);
+    const told = sent.length;
     step(4500);
-    expect(sent.at(-1)).not.toHaveProperty("states");
+    expect(sent.length - told).toBe(1);
+    expect(sent.at(-1)?.states).toEqual([at(0, 1100)]);
     // A newcomer is told once of the truck and once of the door.
     say(at(1, 7));
     const pose = sent[0];

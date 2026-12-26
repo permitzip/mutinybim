@@ -9,6 +9,7 @@ import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, typ
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
 import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
+import { hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec } from "./kit-hollow-metal";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -2094,6 +2095,14 @@ export const building = {
   /** Saves a changed copy of `woodTrussData(…).data`: the type and every placed truss are cut again. */
   setWoodTrussData(ctx: ScriptContext, id: string, data: WoodTrussData): WoodTrussInfo {
     return setWoodTrussDataImpl(ctx, id, data);
+  },
+  /**
+   * A pressed-steel door frame and its leaf, worked from the wall's thickness and the hand: the opening that swings, the
+   * same frame drawn apart, and each piece of steel flat with its holes and bend lines. Place them with `equipment.place`.
+   * Call it again with the same `id` to change every one placed. Sizes are typical, to check with the shop.
+   */
+  hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo {
+    return hollowMetalFrameImpl(ctx, spec);
   },
   /**
    * A concrete stem wall over a continuous footing: it runs along the footing, its base at the footing's top, `thickness`

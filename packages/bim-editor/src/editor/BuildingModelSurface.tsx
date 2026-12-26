@@ -57,7 +57,8 @@ import { useCeilingTool } from './ceilings/use-ceiling-tool'
 import { LoadsLayer } from './electrical/allocated-actual-engine'
 import { loadsBreakdown } from './loads/loads-breakdown'
 import { announceModelSchedules } from './schedules/use-model-schedule-tree'
-import { ModelSession, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
+import { hollowMetalWallChange } from '@permitzip/bim-pack-architecture'
+import { ModelSession, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type Settled, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
 import { confirmedProposalObject, type ProposalObjectFocus } from './ifc-import/proposal-object-focus'
 import { LayoutPrefsProviderFrom } from '@permitzip/bim-editor/editor/layout/LayoutPrefsProvider'
 import { SurfaceRail, RAIL_DEFAULT_WIDTH_PX, type SurfaceRailProps } from './SurfaceRail'
@@ -1539,6 +1540,25 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       router.replace(`${pathname}${rest.size > 0 ? `?${rest.toString()}` : ''}`)
     }, [router, pathname, searchParams]),
   })
+  // The walk itself never edits. It gets a way to only here, and only while this person may.
+  const mayEditInWalk = canEdit && !sessionChrome.viewOnly
+  const walkEdit = useMemo(() => mayEditInWalk ? {
+    wall: (wallId: string, thicknessMm: number) => {
+      const model = currentModel()
+      // In millimeters, as they pull and as the shop drawing prints.
+      return model ? hollowMetalWallChange(model, wallId, thicknessMm, 'metric') : { ok: false as const, problems: ['The model is still loading.'] }
+    },
+    thickness: (wallId: string) => {
+      const wall = currentModel()?.elements[wallId]
+      return wall?.kind === 'wall' ? wall.thickness : null
+    },
+    onChange: modelStore.subscribe,
+    submit: (command: Parameters<SubmitCommand>[0], label: string, settled: Settled) => {
+      const session = sessionRef.current
+      if (!session) return "Live editing isn't connected, so changes can't be saved."
+      return session.editPausedReason() ?? session.submitCommand(command, label, settled)
+    },
+  } : null, [mayEditInWalk, currentModel, modelStore])
   const invite = useGuestLink(host.data.guestLink, pageBranch, openView?.viewType === 'three_d' ? openView.id : null)
   const meetLink = () => {
     const query = new URLSearchParams(pageBranch ? { branch: pageBranch, meet: '1' } : { meet: '1' })
@@ -5401,7 +5421,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onUseArchitectLevels={() => setLevelRequest('architect')}
             />
           )}
-          <WalkShell walk={walk} views={index?.views} shown={live3dOpen} units={unitSystem} link={meetLink} invite={invite} />
+          <WalkShell walk={walk} views={index?.views} shown={live3dOpen} units={unitSystem} link={meetLink} invite={invite} edit={walkEdit} />
           {!gameWalking && toolHint && !dragHint && !blocker && (
             <ToolHintBar text={toolHint} tone={toolHint === refusal ? 'warning' : 'info'} style={propertiesOpen ? { right: propertiesWidth + 24 } : undefined} />
           )}

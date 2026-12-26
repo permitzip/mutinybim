@@ -55,6 +55,15 @@ test('neither page tells the 3D view about anything a walk does', () => {
   }
 })
 
+test("only the editor lends the walk a way to edit, and only to someone who may", () => {
+  expect(text(`${EDITOR}/walk/GuestWalk.tsx`)).not.toMatch(/\bedit=|submitCommand|bim-pack-/)
+  expect(text(`${EDITOR}/BuildingModelSurface.tsx`)).toMatch(/const mayEditInWalk = canEdit && !sessionChrome\.viewOnly\n\s*const walkEdit = useMemo\(\(\) => mayEditInWalk \?/)
+  // Nothing in the 3D view's walk and games names the model's commands.
+  const walks = readdirSync(path.join(ROOT, 'packages/bim-viewer-3d/src')).filter((f) => /^(walk|game-walk)/.test(f))
+  expect(walks).toContain('walk-pull.ts')
+  for (const file of walks) expect([file, text(`packages/bim-viewer-3d/src/${file}`).match(/set_element_thickness|batch_edits|\bplanCommit\b/)]).toEqual([file, null])
+})
+
 test('the hosted page knows how to get in and nothing about walking', () => {
   const own = [...names('apps/mutinybim-web/client/GuestWalk.tsx').keys()].filter((from) => from.startsWith('@permitzip/'))
   expect(own.sort()).toEqual(['@permitzip/bim-editor/contracts/read-answer', '@permitzip/bim-editor/editor/walk/GuestWalk', '@permitzip/bim-editor/ui/overlay-boundary', '@permitzip/bim-editor/ui/tooltip', '@permitzip/bim-ui'])

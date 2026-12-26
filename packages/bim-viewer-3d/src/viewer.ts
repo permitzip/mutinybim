@@ -11,7 +11,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, type Wall, findLevelByName, unitSystemOf, walkStart, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
 import { exposedBy, moodLight } from "./walk-light";
@@ -53,6 +53,7 @@ import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
+import { SolidGrid } from "./solid-grid";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partPlace, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
@@ -85,12 +86,16 @@ import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { WalkEffects } from "./walk-effects";
+import { metName, type DriveCheck, type DriveGuard } from "./walk-guard";
+import type { DrivePaint } from "./walk-paint";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { asksToPlay, GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
 import { ClimbingHands } from "./walk-climbing";
 import { WalkUse, walkTargets, type WalkTarget } from "./walk-use";
+import { WallPull, type WallEditor } from "./walk-pull";
+import type { WallProposal, WallTouch, WristHost } from "./walk-wrist";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
 import { WalkCourseRun } from "./walk-course";
@@ -511,6 +516,31 @@ export class ModelViewer3D {
     nameOf: (id) => this.markOf(id) || id,
   });
   private readonly useListeners = new Set<(event: UseEvent) => void>();
+  private readonly touchListeners = new Set<(touch: WallTouch | null) => void>();
+  /** The wall a thickness is being tried on, and that thickness, as the ghost shows it. */
+  private wallGhost: { readonly wall: Wall; readonly thicknessMm: number } | null = null;
+  private wallPull: WallPull | null = null;
+  /** The model as a finger on a wall reads it: by id, each time. A game keeps the hands to itself. */
+  private readonly wristHost: WristHost = {
+    met: () => (this.gameRun ? null : this.walkPlay.looksAt()),
+    meets: (at) => {
+      const eye = this.perspective.position;
+      const hit = this.gameWalk.firstHit(at.clone().sub(eye), at.distanceTo(eye) + 0.05);
+      return hit ? this.hitElementId(hit) : null;
+    },
+    wall: (id) => {
+      const el = this.lastAuthored?.view.elements[id];
+      return el?.kind === "wall" ? el : null;
+    },
+    units: () => unitSystemOf(this.lastAuthored?.view),
+    guest: () => this.walksAsGuest,
+    touched: (touch) => {
+      // An edit landed or they let go: the ghost is worked out from the wall as it is now.
+      const wall = touch && touch.wallId === this.wallGhost?.wall.id ? this.wristHost.wall(touch.wallId) : null;
+      this.ghostWall(wall && this.wallGhost ? { ...this.wallGhost, wall } : null);
+      for (const listener of this.touchListeners) listener(touch);
+    },
+  };
   private readonly walkDoorColliders = new THREE.Group();
   private courseRun: WalkCourseRun | null = null;
   private gameRun: WalkGameRun | null = null;
@@ -523,6 +553,9 @@ export class ModelViewer3D {
   private releaseGameWalkMode: (() => void) | null = null;
   private readonly gameFlightListeners = new Set<(active: boolean) => void>();
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
+  private driveGuard: DriveGuard | null = null;
+  /** The part last asked about, for as long as the model stays the same. */
+  private driveChecked: { readonly model: ModelState; readonly id: string; readonly check: DriveCheck | null } | null = null;
   private readonly walkPlayHost: WalkPlayHost = {
     part: (id) => {
       const elements = this.lastAuthored?.view.elements;
@@ -579,6 +612,14 @@ export class ModelViewer3D {
       this.syncCropCaps();
       this.invalidateShadows();
     },
+    driveCheck: (id) => {
+      const model = this.lastAuthored?.view;
+      if (!model || !this.driveGuard) return null;
+      if (this.driveChecked?.model !== model || this.driveChecked.id !== id) this.driveChecked = { model, id, check: this.driveGuard(model, id) };
+      return this.driveChecked.check;
+    },
+    drawnNear: (x, z, reach) => [...this.drawnNear({ x, z, reach }), ...this.batchedNear(x, z, reach)],
+    nameOf: (id) => metName(this.lastAuthored?.view.elements[id]),
   };
   /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
   private readonly walkPlay = new WalkPlay(this.walkPlayHost);
@@ -718,6 +759,8 @@ export class ModelViewer3D {
   private authoredLevels: ReadonlySet<string> | null = null;
   private lastAuthored: { readonly accepted: ModelState; readonly view: ModelState } | null = null;
   private nativeEntries: NativeEntry[] = [];
+  /** Where the batched ones stand. Null until someone drives in this drawing. */
+  private batchGrid: SolidGrid | null = null;
   private instancesShaded = false;
   /** Native objects owned by each id, rebuilt with `nativeEntries` on every authored draw. */
   private readonly nativeEntriesByElement = new Map<ElementId, NativeEntry[]>();
@@ -1061,6 +1104,7 @@ export class ModelViewer3D {
       if (this.gameWalk.step(delta)) this.renderDirty = true;
       if (this.walkEffects.reading) this.inModel(() => this.walkEffects.step());
       if (this.walkPlay.step(delta, this.gameWalk, this.perspective)) this.renderDirty = true;
+      this.wallPull?.step();
       if (this.walkUse?.step(delta)) this.renderDirty = true;
       if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
@@ -1629,6 +1673,7 @@ export class ModelViewer3D {
     this.surfaceDecalRenderer?.sync(siteOf(view).visualContext?.decals);
     this.renderDirty = true;
     this.nativeEntries = [];
+    this.batchGrid = null;
     this.nativeEntriesByElement.clear();
     this.instanceLookup.clear();
     this.instanceSlotsByElement.clear();
@@ -1833,8 +1878,9 @@ export class ModelViewer3D {
   /**
    * Show a live preview (a part being placed or moved) without redrawing the
    * model, so preview cost does not grow with model size. null clears it.
+   * `tried`: another size of something that stands there, so both show.
    */
-  setGhost(solids: readonly Solid[] | null) {
+  setGhost(solids: readonly Solid[] | null, tried = false) {
     for (const child of [...this.ghostRoot.children]) {
       this.ghostRoot.remove(child);
       disposeObject(child);
@@ -1842,9 +1888,14 @@ export class ModelViewer3D {
     if (!solids) return;
     for (const s of solids) {
       const geometry = solidGeometry(s);
-      const mesh = new THREE.Mesh(geometry, this.palette.provisional);
+      const mesh = new THREE.Mesh(geometry, tried ? this.palette.tried : this.palette.provisional);
       placeSolid(mesh, s);
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 30), this.palette.edge));
+      const edges = new THREE.EdgesGeometry(geometry, 30);
+      if (tried) {
+        const thick = new LineSegments2(new LineSegmentsGeometry().fromEdgesGeometry(edges), this.palette.triedEdge);
+        edges.dispose();
+        mesh.add(thick);
+      } else mesh.add(new THREE.LineSegments(edges, this.palette.edge));
       this.ghostRoot.add(mesh);
     }
     const ghost = new THREE.Box3().setFromObject(this.ghostRoot);
@@ -3083,6 +3134,7 @@ export class ModelViewer3D {
     this.nativeRoot.add(holdStill(mesh));
     const first = b.owners[0];
     if (first !== undefined) this.nativeEntries.push({ object: mesh, elementId: first, batch: b, solids: b.solids });
+    this.batchGrid = null;
     for (const id of b.owners) this.batchedIds.add(id);
   }
 
@@ -3126,7 +3178,9 @@ export class ModelViewer3D {
       const mesh = new THREE.InstancedMesh(unit, materialFor(first), list.length);
       list.forEach((s, i) => {
         placeSolid(dummy, s);
-        if (!painted) dummy.scale.set(shape === "box" ? s.size[0] : s.size[1], shape === "box" ? s.size[1] : s.size[0], shape === "box" ? s.size[2] : s.size[1]);
+        // A painted shape is made at its real size. Set it all the same: the shapes drawn before it left theirs.
+        if (painted) dummy.scale.set(1, 1, 1);
+        else dummy.scale.set(shape === "box" ? s.size[0] : s.size[1], shape === "box" ? s.size[1] : s.size[0], shape === "box" ? s.size[2] : s.size[1]);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
       });
@@ -4044,10 +4098,75 @@ export class ModelViewer3D {
     return true;
   }
 
+  /** Check what someone drives while walking against the model itself, as well as by the look around the walk always has. */
+  setDriveGuard(guard: DriveGuard | null): void {
+    this.driveGuard = guard;
+    this.driveChecked = null;
+  }
+
+  /** Color what someone drives while walking, for as long as they drive it. Null: as the model has it. */
+  setDrivePaint(paint: DrivePaint | null): void {
+    this.walkPlay.paint.use(paint && ((id) => (this.lastAuthored ? paint(this.lastAuthored.view, id) : null)));
+  }
+
   /** Hear what people use while walking: what it was, the state it is in now, and why. Returns an unsubscribe. */
   onWalkUse(listener: (event: UseEvent) => void): () => void {
     this.useListeners.add(listener);
     return () => this.useListeners.delete(listener);
+  }
+
+  /** The wall under the walker's finger as the model has it now: which, where, which face and how thick. Null when they touch none. */
+  touchedWall(): WallTouch | null {
+    return this.walkUse?.wrist?.touch ?? null;
+  }
+
+  /** Hear when the walker touches another wall, another face of it or none, and when the one they touch changes thickness. Returns an unsubscribe. */
+  onWallTouch(listener: (touch: WallTouch | null) => void): () => void {
+    this.touchListeners.add(listener);
+    return () => this.touchListeners.delete(listener);
+  }
+
+  /**
+   * Show a thickness being tried on the wall under the walker's finger: a ghost
+   * of the wall, and the size at their wrist marked as proposed. The finger
+   * stays on that wall until null. Nothing is edited. False when they aren't
+   * touching that wall.
+   */
+  proposeWall(proposal: WallProposal | null): boolean {
+    const wrist = this.walkUse?.wrist;
+    const wall = proposal && this.wristHost.wall(proposal.wallId);
+    const shown = wrist !== null && wrist !== undefined && (!proposal || wall !== null) && wrist.propose(proposal);
+    this.ghostWall(shown && proposal && wall ? { wall, thicknessMm: proposal.thicknessMm } : null);
+    return shown;
+  }
+
+  /** Let the walker change the wall under their finger, for someone who may edit the model. Returns a stop. */
+  startWallPull(editor: WallEditor): () => void {
+    this.wallPull?.dispose();
+    const pull = new WallPull({
+      canvas: this.renderer.domElement,
+      camera: this.perspective,
+      touched: () => (this.gameRun ? null : this.touchedWall()),
+      propose: (proposal) => { this.proposeWall(proposal); },
+      grab: (hand) => this.gameWalk.grab(hand),
+    }, editor);
+    this.wallPull = pull;
+    return () => {
+      pull.dispose();
+      if (this.wallPull === pull) this.wallPull = null;
+    };
+  }
+
+  private ghostWall(next: typeof this.wallGhost): void {
+    const was = this.wallGhost;
+    if (was?.wall === next?.wall && was?.thicknessMm === next?.thicknessMm) return;
+    this.wallGhost = next;
+    const model = this.lastAuthored?.view;
+    // At its own size the ghost would lie in the wall's own faces.
+    if (!next || !model || next.thicknessMm === next.wall.thickness) return this.setGhost(null);
+    // Its corners and holes are worked out from the model, so the size goes into a copy of that.
+    const tried = { ...next.wall, thickness: next.thicknessMm };
+    this.setGhost(elementSolids(tried, this.elevations, { ...model, elements: { ...model.elements, [tried.id]: tried } }), true);
   }
 
   startWalkUse(report: (message: string, usable: boolean) => void, actorId?: string) {
@@ -4069,6 +4188,7 @@ export class ModelViewer3D {
       holding: () => this.walkPlay.holding() ?? this.gameRun?.holding(this.gameWalk.pose()) ?? climbing.holding(this.gameWalk),
       receive: (id, interactionId, state, eye, reached, connection) => this.walkPlay.receive(id, interactionId, state, eye, reached, connection),
       links: this.walkEffects,
+      wrist: this.wristHost,
     }, actorId);
     this.walkUse = use;
     use.hands.wear(this.avatars.hands());
@@ -4096,6 +4216,15 @@ export class ModelViewer3D {
       if (typeof id === "string") ids.add(id);
     }
     return ids;
+  }
+
+  /** `drawnNear` for what is drawn many to a mesh, which carries no one element's id. */
+  private batchedNear(x: number, z: number, reach: number): Set<string> {
+    if (!this.batchGrid) {
+      this.batchGrid = new SolidGrid();
+      for (const { object, batch, solids } of this.nativeEntries) if (batch) this.batchGrid.add(object, solids);
+    }
+    return this.batchGrid.near(x, z, reach);
   }
 
   /** What a walker looks at, and then what is round them, nearest first. */
@@ -4403,6 +4532,8 @@ export class ModelViewer3D {
   private finishGameWalk(): void {
     if (!this.gameWalkOn) return;
     this.gameWalkOn = false;
+    this.wallPull?.dispose();
+    this.wallPull = null;
     this.walkUse?.dispose();
     this.walkUse = undefined;
     this.courseRun?.dispose();
@@ -5868,10 +5999,10 @@ export const READS: ReadonlySet<string> = new Set([
   "requestRedraw", "tick", "aimLights", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
-  "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
+  "batchedNear", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "litBy", "walkLight", "onWalkLightChange", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",
+  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",

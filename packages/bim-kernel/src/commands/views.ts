@@ -16,7 +16,7 @@ import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { DIMENSION_FIXED_UNITS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
@@ -1873,8 +1873,11 @@ function checkTagStored(itemId: string, tag: TagSpec | undefined): void {
   }
 }
 
-/** A dimension to the middle of a side of an element's plan box is stored only by peers that read `placement:anchors`. */
+/** A dimension to the middle of a side of an element's plan box is stored only by peers that read `placement:anchors`, and units it keeps on any model by those that read `annotation:dimension_fixed_units`. */
 function checkDimStored(itemId: string, dim: DimSpec | undefined): void {
+  if (dim?.style?.fixedUnits !== undefined && !peerReads(DIMENSION_FIXED_UNITS_FEATURE)) {
+    fail("A dimension that keeps its own units can't be saved yet: the model server this model is open on is an older version. Leave out `fixedUnits`, or try again once it is updated.", [itemId]);
+  }
   const edges: readonly string[] = BOX_EDGE_ANCHORS;
   if (dim?.refs?.some((r) => r !== null && edges.includes(r.anchor)) && !peerReads(PLACEMENT_ANCHORS_FEATURE)) {
     fail("A dimension to the side of a footing or column can't be saved yet: the model server this model is open on is an older version. Dimension to its centre, or try again once it is updated.", [itemId]);

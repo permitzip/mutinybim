@@ -3,6 +3,7 @@ import type { OBB } from "three/examples/jsm/math/OBB.js";
 import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, driverEyeMm, driverFootMm, driveSeat, driveSeatMove, easeDrive, travelDrive, type DrivenGrip, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartInstance, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
 import type { HandHold, Held } from "./walk-grip";
 import { handGrip, METRES } from "./walk-hold";
+import type { DriveCheck, DriveStop } from "./walk-guard";
 import { comesToTouch, looksAlong, reachOf, type Feet } from "./walk-people";
 
 const MM = 0.001;
@@ -12,6 +13,8 @@ const STEP_M = 0.2;
 const LOW_M = 0.12;
 /** Bodies drawn this close to something may touch it. */
 const TOUCH_M = 0.02;
+/** A floor that rises less than this from its back to its front is level. */
+const LEVEL_M = 0.001;
 const LEVEL_RATE = 14;
 /** How fast it closes on where someone else has it: the rate their own figure is drawn at (walk-together.ts). */
 const FOLLOW_RATE = 16;
@@ -27,6 +30,18 @@ const TO_LOCAL = new THREE.Matrix4();
 const ALONG_BODY = new THREE.Matrix4();
 const IN_METRES = new THREE.Vector3(1 / MM, 1 / MM, 1 / MM);
 
+/** `share` of one tested move. The kernel steps along the chord of a curve, so part of it is a shorter chord. */
+function partWay(from: DrivePose, to: DrivePose, share: number): DrivePose {
+  const [x, y, turn] = [to.xMm - from.xMm, to.yMm - from.yMm, THREE.MathUtils.degToRad(to.headingDeg - from.headingDeg)];
+  const long = turn === 0 ? share : Math.sin((share * turn) / 2) / Math.sin(turn / 2);
+  const back = ((share - 1) * turn) / 2;
+  return {
+    xMm: from.xMm + long * (x * Math.cos(back) - y * Math.sin(back)),
+    yMm: from.yMm + long * (x * Math.sin(back) + y * Math.cos(back)),
+    headingDeg: from.headingDeg + share * (to.headingDeg - from.headingDeg),
+  };
+}
+
 /** A driven part's bodies as the scene has them where the part was placed. */
 export interface DrivenBodies {
   readonly definition: PartTypeDefinition;
@@ -34,10 +49,29 @@ export interface DrivenBodies {
   readonly posed: readonly Pick<ResolvedBody, "id" | "transform">[];
   /** The part's own frame, millimetres, to the scene. Null when nothing of it is drawn. */
   readonly partToScene: THREE.Matrix4 | null;
-  /** One box for each body as it is posed now, in scene axes turned by `sceneToFrame`. */
-  boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[];
+  /** One box for each body as it is posed now, in scene axes turned by `sceneToFrame`, without those in `skip`. */
+  boxes(sceneToFrame: THREE.Matrix4, skip?: ReadonlySet<string>): THREE.Box3[];
   /** Each body as a box that turns with it, as it is posed now or as `values` would pose it: always the same bodies in the same order. Null when they can't. */
   solid(sceneToFrame: THREE.Matrix4, values?: PartInstance["values"]): readonly OBB[] | null;
+}
+
+/** The bodies that move on joints from the one the driver sits in, such as a boom and its load. */
+function reachingOut({ model }: PartTypeDefinition, { seatBody }: PartDrive): ReadonlySet<string> {
+  const out = new Set<string>();
+  if (seatBody === undefined || model?.schema !== 3) return out;
+  // A set grows while it is read, so what hangs from these is found too.
+  const from = new Set([seatBody]);
+  for (const body of from) for (const { kind, parent, child } of model.joints) if (parent === body && (kind !== "fixed" || out.has(body))) out.add(child), from.add(child);
+  return out;
+}
+
+/** Another part someone drives or left in this walk. */
+export interface OtherDriven {
+  /** Its middle at floor level, in the scene. */
+  readonly middle: THREE.Vector3;
+  readonly meshes: ReadonlySet<THREE.Object3D>;
+  /** Someone else is at the wheel. */
+  readonly aboard: boolean;
 }
 
 /**
@@ -48,6 +82,9 @@ export interface DrivenBodies {
  * Its frame has x ahead, y up and z to the right, in metres, from where the
  * part was placed.
  */
+/** A body of a driven part that is in another one someone drove, and how far their middles are apart. */
+interface Caught { readonly body: number; readonly mesh: THREE.Object3D; readonly apart: number }
+
 export class DrivenPart {
   state: DriveState = DRIVE_START;
   /** What its driver's last step covered. */
@@ -74,6 +111,8 @@ export class DrivenPart {
   /** The last place it was found to fit on this frame's way. */
   private last: DrivePose = DRIVE_START;
   private readonly outline = new THREE.Box3();
+  /** The outline without a boom and what hangs on it, which reach over ground where nobody means to get on. */
+  private readonly standing = new THREE.Box3();
   private back = -0.5;
   private front = 0.5;
   /** Floor heights under it, front and back, in its frame. Drawn easing toward them. */
@@ -85,6 +124,21 @@ export class DrivenPart {
   private wedged = false;
   /** Feet of the other walkers, in the scene. It stops short of a person, so nobody ends up inside it. */
   people: readonly THREE.Vector3[] = [];
+  /**
+   * The other driven parts near it. Each driver sees the other a moment late, so two that meet end up some way into
+   * each other. One it is already into may be left, and only that: it is no wall, and it may not go further in.
+   */
+  others: readonly OtherDriven[] = [];
+  /** An exact check of a step, on top of the look around. Null: none. */
+  guard: { step(from: DrivePose, to: DrivePose, upMm: number): DriveStop | null; /** Something was put where it is. */ inside(at: DrivePose, upMm: number): boolean } | null = null;
+  /** What it stands against, until it moves again. */
+  against: { readonly found: DriveStop } | { readonly hit: THREE.Intersection } | null = null;
+  /** What this step met first, and on the way from where to where. */
+  private met: { readonly from: DrivePose; readonly to: DrivePose; readonly by: NonNullable<DrivenPart["against"]> } | null = null;
+  /** What the look around met last. */
+  struck: THREE.Intersection | undefined;
+  /** Those of `others` it was into when this step began. */
+  private into: readonly OtherDriven[] = [];
 
   private constructor(readonly id: string, readonly drive: PartDrive, definition: PartTypeDefinition) {
     this.followers = driveFollowers(definition, drive);
@@ -111,6 +165,7 @@ export class DrivenPart {
 
   /** Go on from where this part had got to, now that it drives another way. */
   goOnFrom({ state, floor, drawn }: DrivenPart): this {
+    if (this.drive.topSpeedMmPerSec === 0) return this;
     this.state = state;
     Object.assign(this.floor, floor);
     Object.assign(this.drawn, drawn);
@@ -135,6 +190,9 @@ export class DrivenPart {
     const all = this.outline.makeEmpty();
     for (const box of this.boxes) all.union(box);
     if (all.isEmpty()) return false;
+    this.standing.makeEmpty();
+    for (const box of bodies.boxes(this.unframe, reachingOut(bodies.definition, this.drive))) this.standing.union(box);
+    if (this.standing.isEmpty()) this.standing.copy(all);
     const length = all.max.x - all.min.x;
     this.back = all.min.x + 0.2 * length;
     this.front = all.min.x + 0.6 * length;
@@ -168,6 +226,7 @@ export class DrivenPart {
   /** Take stock of what is around it before the first move. */
   start(near: (radius: number) => THREE.Object3D[]): void {
     this.state = { ...this.state, speedMmPerSec: 0 };
+    this.against = null;
     this.lookRound(near);
   }
 
@@ -175,8 +234,9 @@ export class DrivenPart {
   lookRound(near: (radius: number) => THREE.Object3D[]): void {
     const around = near(this.reach());
     this.floating = !this.floorUnder(this.state, around);
-    this.wedged = !this.clearAt(this.state, around);
-    this.settleFloor(this.state, around);
+    // What can't move can't get clear either, so what it touches is asked each time a control moves it (`touches`).
+    this.wedged = this.drive.topSpeedMmPerSec !== 0 && this.stuckAt(this.state, around);
+    if (this.drive.topSpeedMmPerSec !== 0) this.settleFloor(this.state, around);
   }
 
   /** How far from its middle anything it could touch in one step can be. */
@@ -207,11 +267,11 @@ export class DrivenPart {
     return into.set(0, 0, 0).applyMatrix4(this.here);
   }
 
-  /** How far along a look its outline is, windows and open sides included. Null when it is not looked at. */
+  /** How far along a look the outline of what stands there is, windows and open sides included. Null when it is not looked at. */
   lookedAt(ray: THREE.Ray): number | null {
     const local = ray.clone().applyMatrix4(TO_LOCAL.copy(this.here).invert());
-    if (this.outline.containsPoint(local.origin)) return 0;
-    const at = local.intersectBox(this.outline, FROM);
+    if (this.standing.containsPoint(local.origin)) return 0;
+    const at = local.intersectBox(this.standing, FROM);
     return at ? at.distanceTo(local.origin) : null;
   }
 
@@ -232,18 +292,53 @@ export class DrivenPart {
   /** Move for one frame. True when it went anywhere or is still settling on the floor. `near` reads what is around its middle. */
   step(input: DriveInput, seconds: number, near: (radius: number) => THREE.Object3D[]): boolean {
     const before = this.state;
+    if (this.drive.topSpeedMmPerSec === 0) return false;
     this.travel = { rolledMm: 0, seconds };
     const idle = before.speedMmPerSec === 0 && input.throttle === 0 && input.steer === 0;
     if (!idle) {
-      const around = near(this.reach());
+      const all = near(this.reach());
+      this.into = this.others.filter(({ meshes }) => !this.clearAt(before, all.filter((o) => meshes.has(o))));
+      const around = this.into.length > 0 ? all.filter((o) => !this.into.some(({ meshes }) => meshes.has(o))) : all;
       this.last = before;
+      this.met = null;
       ({ state: this.state, travel: this.travel } = travelDrive(this.drive, before, input, seconds, (pose) => this.fits(pose, around)));
+      this.closeUp(before, around);
       if (this.state !== before) this.settleFloor(this.state, around);
     }
     const settling = this.level(1 - Math.exp(-seconds * LEVEL_RATE));
     if (this.state === before && !settling) return false;
     this.place(this.state);
     return true;
+  }
+
+  /** Something was in the way: roll the last of the step, up to where it was found, and remember what it is. */
+  private closeUp(before: DriveState, around: THREE.Object3D[]): void {
+    const { met } = this;
+    if (this.state.speedMmPerSec !== 0 || (!met && this.state !== before)) this.against = null;
+    if (!met || this.state.speedMmPerSec !== 0) return;
+    this.against = met.by;
+    if (!("found" in met.by) || met.by.found.share === 0 || met.from !== this.last) return;
+    const to = partWay(met.from, met.to, met.by.found.share);
+    if (!this.fits(to, around)) return;
+    this.state = { ...to, speedMmPerSec: 0 };
+    const [x, y, along] = [to.xMm - met.from.xMm, to.yMm - met.from.yMm, THREE.MathUtils.degToRad(met.from.headingDeg)];
+    this.travel = { ...this.travel, rolledMm: this.travel.rolledMm + Math.sign(x * Math.cos(along) + y * Math.sin(along)) * Math.hypot(x, y) };
+  }
+
+  /** A redraw or a control changed the geometry while stopped. Retry the rejected step without moving. */
+  recheckStop(near: (radius: number) => THREE.Object3D[]): void {
+    const { against, met } = this;
+    if (!against) return;
+    this.against = null;
+    if (!met || !this.guard) return;
+    if ("found" in against) {
+      const found = this.guarded(met.to, met.from);
+      if (found && found.obstacleId === against.found.obstacleId && found.piece === against.found.piece && found.share === against.found.share) {
+        this.against = { found };
+      }
+    } else if (!this.clearAt(met.to, near(this.reach())) && this.struck) {
+      this.against = { hit: this.struck };
+    }
   }
 
   /** The floor under it, to tell others. */
@@ -258,6 +353,7 @@ export class DrivenPart {
    */
   follow(to: DrivePose, { backMm, frontMm }: DriveFloor, seconds: number, first: boolean): boolean {
     const { state } = this;
+    if (this.drive.topSpeedMmPerSec === 0) return false;
     const gap = Math.hypot(to.xMm - state.xMm, to.yMm - state.yMm) * MM;
     const jump = first || gap > JUMP_M + this.drive.topSpeedMmPerSec * MM * JUMP_SECONDS;
     const moved = first || gap > 0 || to.headingDeg !== state.headingDeg;
@@ -282,18 +378,91 @@ export class DrivenPart {
     return settling;
   }
 
+  /** What each of its bodies touches as it is posed now, and where: always the same bodies in the same order. */
+  touches(near: (radius: number) => THREE.Object3D[]): readonly ReadonlyMap<THREE.Object3D, THREE.Intersection>[] {
+    const around = near(this.reach());
+    return this.boxes.map((box) => new Map(!this.boxMeets(this.state, box, around) ? [] : around.flatMap((one) => (this.boxMeets(this.state, box, [one]) && this.struck ? [[one, this.struck] as const] : []))));
+  }
+
   /** Whether it fits where it is, with its bodies as they are posed now. */
-  fitsHere(near: (radius: number) => THREE.Object3D[]): boolean {
-    return this.wedged || this.clearAt(this.state, near(this.reach()));
+  fitsHere(near: (radius: number) => THREE.Object3D[], caught: readonly Caught[] = []): boolean {
+    if (this.wedged) return true;
+    const all = near(this.reach());
+    if (caught.length === 0) return this.clearAt(this.state, all);
+    const others = new Set(this.others.flatMap(({ meshes }) => [...meshes]));
+    if (!this.clearAt(this.state, all.filter((o) => !others.has(o)))) return false;
+    const theirs = all.filter((o) => others.has(o));
+    // A body may come out of what it was in, and no other body may go in.
+    return this.boxes.every((box, i) => {
+      const was = caught.filter(({ body }) => body === i);
+      return was.length > 0 ? was.every(({ mesh, apart }) => this.apart(box, mesh) >= apart - 1e-6) : !this.boxMeets(this.state, box, theirs);
+    });
+  }
+
+  /**
+   * Its bodies that are in one of `others` where it stands. Each driver sees the other a moment late, so two loads that
+   * meet end up a little way into each other, and a control may only take them apart again.
+   */
+  caughtIn(near: (radius: number) => THREE.Object3D[]): readonly Caught[] {
+    if (this.others.length === 0) return [];
+    const all = near(this.reach());
+    return this.others.flatMap(({ meshes }) => {
+      const theirs = all.filter((o) => meshes.has(o));
+      return this.boxes.flatMap((box, body) => (this.boxMeets(this.state, box, theirs) && this.struck ? [{ body, mesh: this.struck.object, apart: this.apart(box, this.struck.object) }] : []));
+    });
+  }
+
+  /** How far a body's middle is from the middle of what it is in, metres. */
+  private apart(box: THREE.Box3, mesh: THREE.Object3D): number {
+    const mine = box.getCenter(new THREE.Vector3()).applyMatrix4(this.here);
+    return mine.distanceTo(new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3()));
+  }
+
+  /** Whether it goes further into another driven part it is in already. */
+  private furtherInto(pose: DrivePose): boolean {
+    return this.into.some(({ middle }) => {
+      const at = this.local(middle);
+      const from = (p: DrivePose) => Math.hypot(at.x - p.xMm * MM, at.z + p.yMm * MM);
+      return from(pose) < from(this.last);
+    });
   }
 
   private fits(pose: DrivePose, near: THREE.Object3D[]): boolean {
+    if (this.furtherInto(pose)) return false;
     if (!this.floating && !this.floorUnder(pose, near)) return false;
-    const clear = this.clearAt(pose, near);
+    // Asked first: it finds the touch itself, and the look around only what is already a little way in.
+    const found = this.wedged ? null : this.guarded(pose);
+    if (found) this.met ??= { from: this.last, to: pose, by: { found } };
+    if (found) return false;
+    const clear = this.wedged ? !this.stuckAt(pose, near) : this.clearAt(pose, near);
     if (clear) this.wedged = false;
+    if (!clear && !this.wedged && this.struck) this.met ??= { from: this.last, to: pose, by: { hit: this.struck } };
     if (!(clear || this.wedged) || this.runsInto(pose)) return false;
     this.last = pose;
     return true;
+  }
+
+  /** How high it stands, millimetres. On a slope it leans, and the check is only for a level part: null. */
+  private levelMm(): number | null {
+    const { front, back } = this.floor;
+    return Math.abs(front - back) > LEVEL_M ? null : Math.round(((front + back) / 2 / MM) * 100) / 100;
+  }
+
+  private guarded(pose: DrivePose, from: DrivePose = this.last): DriveStop | null {
+    const up = this.levelMm();
+    return !this.guard || up === null ? null : this.guard.step(from, pose, up);
+  }
+
+  /** What it would go into where it stands while a control takes its joints from one set of values to another. */
+  worksInto(check: DriveCheck, from: PartInstance["values"], to: PartInstance["values"], nearIds: Iterable<string>): DriveStop | null {
+    const up = this.levelMm();
+    return up === null ? null : check.work?.(this.state, from, to, up, nearIds) ?? null;
+  }
+
+  /** Whether something stands in it at `pose`, by the look around or, for a thin thing that passes between its rays, by the exact check. */
+  private stuckAt(pose: DrivePose, near: THREE.Object3D[]): boolean {
+    const up = this.levelMm() ?? Math.round(((this.floor.front + this.floor.back) / 2 / MM) * 100) / 100;
+    return !this.clearAt(pose, near) || (this.guard?.inside(pose, up) ?? false);
   }
 
   /** Whether anyone is in the way from the last place it fitted to `pose`. The end of a long boom goes far in a small turn. */
@@ -345,7 +514,8 @@ export class DrivenPart {
     RAY.set(this.at(pose, x, STEP_M, z, FROM), DOWN);
     RAY.near = 0;
     RAY.far = 2 * STEP_M;
-    const hit = RAY.intersectObjects(near, false)[0];
+    // What someone else is driving is no floor: it would lift this onto their forks.
+    const hit = RAY.intersectObjects(near, false).find(({ object }) => !this.others.some(({ aboard, meshes }) => aboard && meshes.has(object)));
     return hit ? hit.point.applyMatrix4(this.unframe).y : null;
   }
 
@@ -363,19 +533,18 @@ export class DrivenPart {
 
   /** Rays round the edge of each body, and across it, low, middle and high. */
   private clearAt(pose: DrivePose, near: THREE.Object3D[]): boolean {
-    if (near.length === 0) return true;
-    for (const { min, max } of this.boxes) {
-      const low = Math.max(min.y + TOUCH_M, LOW_M);
-      const high = max.y - TOUCH_M;
-      if (high < low) continue;
-      const heights = high - low < 0.3 ? [(low + high) / 2] : [low, (low + high) / 2, high];
-      const [x0, x1, z0, z1] = [min.x + TOUCH_M, max.x - TOUCH_M, min.z + TOUCH_M, max.z - TOUCH_M];
-      for (const up of heights) {
-        if (this.meets(pose, x0, z0, x1, z0, up, near) || this.meets(pose, x1, z0, x1, z1, up, near) || this.meets(pose, x1, z1, x0, z1, up, near)
-          || this.meets(pose, x0, z1, x0, z0, up, near) || this.meets(pose, x0, z0, x1, z1, up, near)) return false;
-      }
-    }
-    return true;
+    return near.length === 0 || !this.boxes.some((box) => this.boxMeets(pose, box, near));
+  }
+
+  private boxMeets(pose: DrivePose, { min, max }: THREE.Box3, near: THREE.Object3D[]): boolean {
+    if (near.length === 0) return false;
+    const low = Math.max(min.y + TOUCH_M, LOW_M);
+    const high = max.y - TOUCH_M;
+    if (high < low) return false;
+    const heights = high - low < 0.3 ? [(low + high) / 2] : [low, (low + high) / 2, high];
+    const [x0, x1, z0, z1] = [min.x + TOUCH_M, max.x - TOUCH_M, min.z + TOUCH_M, max.z - TOUCH_M];
+    return heights.some((up) => this.meets(pose, x0, z0, x1, z0, up, near) || this.meets(pose, x1, z0, x1, z1, up, near) || this.meets(pose, x1, z1, x0, z1, up, near)
+      || this.meets(pose, x0, z1, x0, z0, up, near) || this.meets(pose, x0, z0, x1, z1, up, near));
   }
 
   private meets(pose: DrivePose, xa: number, za: number, xb: number, zb: number, up: number, near: THREE.Object3D[]): boolean {
@@ -386,7 +555,8 @@ export class DrivenPart {
     RAY.set(FROM, ALONG.divideScalar(far));
     RAY.near = 0;
     RAY.far = far;
-    return RAY.intersectObjects(near, false).length > 0;
+    this.struck = RAY.intersectObjects(near, false)[0];
+    return this.struck !== undefined;
   }
 
   private place(pose: DrivePose): void {

@@ -48,6 +48,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  STATIONARY_DRIVE_BEHAVIOR,
   RIDES_BEHAVIOR,
   type PartBehavior,
   type ModelState,
@@ -120,13 +121,13 @@ import {
 import { ScriptRunError, type ScriptContext } from "./context";
 import { firstIssue, materialFields, MATERIAL_SPEC_OPTIONS, type MaterialSpec } from "./kit-material-spec";
 import { previewParameterDefinitions } from "./kit-part-parameter-review";
-import { partConnectorAt, partPlacement } from "./kit-part-reads";
+import { partConnectorAt, partConnectorFit, partPlacement } from "./kit-part-reads";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onWorking, onWorkingIfAny, sliceOf } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 
 export type { PartParameterReview, PartParameterReviewRow, PartParameterReviewSpec, PartParameterSide } from "./kit-part-parameter-review";
-export type { PartConnectorRead, PartPlacementRead, PlanPointRead } from "./kit-part-reads";
+export type { ConnectorFitInput, ConnectorFitRead, ConnectorOnPart, ConnectorPoseRead, PartConnectorRead, PartPlacementRead, PlanPointRead } from "./kit-part-reads";
 
 /**
  * `parts`: the kit's part helpers. A script builds one size of a part and
@@ -1104,7 +1105,7 @@ export interface PartInteractionSpec {
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
-  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. `carry`: they carry the part in a game, and `grip` says how a hand holds it: one for one hand, two for both. `run`: it goes round its states while the part runs. `follow`: it stands in its last state while the part runs, and in its first while it doesn't. */
+  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used, or something on this part that `moves` it. `climb`: they walk into it and climb it. `carry`: they carry the part in a game, and `grip` says how a hand holds it: one for one hand, two for both. `run`: it goes round its states while the part runs. `follow`: it stands in its last state while the part runs, and in its first while it doesn't. */
   readonly trigger: InteractionTrigger;
   /** The one body this is about. Absent: any of the part. */
   readonly body?: string;
@@ -1127,6 +1128,8 @@ export interface PartInteractionSpec {
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+  /** Other interactions of this same part that it also moves, by id: a lever and the leaf it opens. A second part of the type is left alone. */
+  readonly moves?: string[];
   /** Where a hand takes hold. Absent: worked out from the shape of the body that moves. */
   readonly grip?: PartGripSpec;
   /** It moves only while the part's circuit is on (a door with a motor). Absent: it moves by hand. */
@@ -1179,7 +1182,7 @@ export interface PartDriveSpec {
   readonly standing?: boolean;
   /** Which way is forward, degrees counterclockwise from the part's x axis. Default 90, along its y axis. */
   readonly forwardDeg?: number;
-  /** How far it goes in a second at full speed. */
+  /** How far it goes in a second at full speed. For a stationary base set topSpeed, acceleration and turnDegPerSec to zero and supply at least one joint control. */
   readonly topSpeed: Length;
   /** Speed gained each second, as a distance: 2.5 m is 2.5 m/s². */
   readonly acceleration: Length;
@@ -1379,6 +1382,9 @@ export class PartBuilder {
    */
   drive(spec: PartDriveSpec): this {
     const { seat, topSpeed, acceleration, controls, grips, ...stored } = spec;
+    const speeds: readonly (readonly [string, Length | null | undefined])[] = [["topSpeed", topSpeed], ["acceleration", acceleration], ["turnDegPerSec", spec.turnDegPerSec]];
+    const missing = speeds.flatMap(([field, value]) => (value === undefined || value === null ? [field] : []));
+    if (missing.length > 0) throw new PartBuildError(`${spec.name} doesn't say its ${missing.join(", ")}. Set all three speeds: above 0 for a part that drives, or 0 for stationary controls on a fixed base.`);
     const drive: PartDrive = {
       ...stored,
       seat: { x: fixedMm(seat.x ?? 0, "Seat x"), y: fixedMm(seat.y ?? 0, "Seat y"), z: fixedMm(seat.z, "Seat height") },
@@ -1390,7 +1396,8 @@ export class PartBuilder {
       } : {}),
       ...(grips ? { grips: { ...(grips.left ? { left: heldGrip(grips.left) } : {}), ...(grips.right ? { right: heldGrip(grips.right) } : {}) } } : {}),
     };
-    return this.behavior({ kind: DRIVE_BEHAVIOR.kind, ...drive });
+    const behavior = drive.topSpeedMmPerSec === 0 ? STATIONARY_DRIVE_BEHAVIOR : DRIVE_BEHAVIOR;
+    return this.behavior({ ...drive, kind: behavior.kind });
   }
 
   /** Nobody can use this part while walking, whatever positions it has. */
@@ -2811,6 +2818,12 @@ export const parts = {
    * facing, for route points square to a turned part.
    */
   connectorAt: partConnectorAt,
+  /**
+   * Does one named connector on a placed part land on another and face the right way? `facing: "opposed"` for ports
+   * that meet, `"same"` for a plug's mouth and the opening it comes out through. Too close to a limit, or a part,
+   * connector or level that isn't there, is `unknown` with a `reason`, never `pass`.
+   */
+  connectorFit: partConnectorFit,
   /** Where a placed part stands: insertion point, `base` height above its level, level elevation and rotation. */
   placement: partPlacement,
   /** Start one size of a part: `parts.part("Plenum", { type: "24x12", category: "duct_accessory" })`. */

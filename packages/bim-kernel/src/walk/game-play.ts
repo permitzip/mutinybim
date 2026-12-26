@@ -410,9 +410,13 @@ export class WalkGamePlay {
     return [...this.roles.values()].filter((role) => role.cast === cast);
   }
 
-  /** The roles someone could still take, in the game's order. */
+  /** The roles someone could still take: those the fewest people play first, then in the game's order. */
   free(): readonly string[] {
-    return [...this.casts.values()].flatMap((cast) => (!cast.spec.npc && this.seatsOf(cast).filter((role) => !role.npc).length < (cast.spec.many ?? 1) ? [cast.spec.id] : []));
+    const open = [...this.casts.values()].flatMap((cast) => {
+      const people = this.seatsOf(cast).filter((role) => !role.npc).length;
+      return !cast.spec.npc && people < (cast.spec.many ?? 1) ? [{ id: cast.spec.id, people }] : [];
+    });
+    return open.sort((a, b) => a.people - b.people).map(({ id }) => id);
   }
 
   /**

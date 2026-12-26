@@ -167,6 +167,7 @@ describe("the catalogue", () => {
       "plumbing.water_heater",
       "plumbing.water_meter",
       // Round 14: Structural is first-party.
+      "struct.arm_stress",
       "struct.gravity_load_path",
       "struct.pad_footing_assembly",
       "struct.prestressed_member",

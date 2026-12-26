@@ -51,6 +51,7 @@ import { readOnlyWords } from "./lineages/rights";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { HISTORY_EDIT_PENDING, stateAtReadsThisCopy, type BranchService } from "./branches/service";
 import { commandPartDefinitions } from "./part-command-definitions";
+import { WALK_AT_ONCE, WalkBundles } from "./walk-bundles";
 import { WalkDrivers } from "./walk-drivers";
 import { WALK_ROUND_QUIET_MS, WALKER_GONE_MS, WalkLeases } from "./walk-leases";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
@@ -99,6 +100,8 @@ const MEETING_BEHIND_BYTES = 1024 * 1024;
 const ROUND_TALK_AT_ONCE = 128 * 1024;
 const ROUND_TALK_PER_SECOND = 32 * 1024;
 const ROUND_TALK_EACH = 200;
+/** Someone who began to walk this recently may not have heard yet where everything stands. */
+const JUST_CAME_MS = 3000;
 const JOIN_HISTORY = 50;
 const MAX_WELCOME_READS = 4;
 /** After a fresh copy runs out of reads (or a read fails), it is tried again after this delay, doubling up to the cap. */
@@ -224,6 +227,15 @@ export class SyncHub {
   /** How often each walking person may still point at a spot. */
   private readonly pointing = new Map<string, Budget>();
   private readonly drivers = new WalkDrivers();
+  /** Poses waiting to go out together, once many people walk. */
+  private readonly bundles = new WalkBundles((to, data) => {
+    const conn = this.connections.get(to);
+    if (!conn || !this.principals.has(to)) return;
+    this.metrics.bytesOut += data.length;
+    conn.send(data);
+  });
+  /** When each person started walking. */
+  private readonly walksSince = new Map<string, number>();
   /** Who runs which round of a game. */
   private readonly rounds = new WalkLeases(WALK_ROUND_QUIET_MS);
   /** When each walking member whose page can run a round was last heard, and the rounds members ran since one was here. */
@@ -535,6 +547,8 @@ export class SyncHub {
     this.rounds.leave(id);
     this.roundTalk.delete(id);
     if (this.membersWalk.delete(id) && this.membersWalk.size === 0) this.memberRounds.clear();
+    this.bundles.leave(id);
+    this.walksSince.delete(id);
     if (!this.walkers.delete(id)) return;
     const left = { type: "left" as const, connectionId: id };
     if (this.guests.has(id)) this.broadcast(left);
@@ -556,14 +570,45 @@ export class SyncHub {
         this.broadcast({ type: "presence", presence: idle, connectionId: id }, id);
       }
       this.walkers.add(id);
+      this.walksSince.set(id, Date.now());
     }
     if (!guest && peerHas(this.peers.get(id), PROTOCOL_FEATURES.walkRound)) this.membersWalk.set(id, Date.now());
     const { states, ...walk } = activity.walk;
     const told = states && this.drivers.admit(id, states);
     const passed: Presence = told ? { actor, activity: { kind: "idle", walk: told.length > 0 ? { ...walk, states: told } : walk } } : presence;
     const message = { type: "presence" as const, presence: this.pointsWithin(id, this.roundWithin(id, passed)), connectionId: id, ...(guest ? { guest: true as const } : {}) };
-    this.broadcast(message, id, this.walkers);
+    this.toWalkers(id, message, guest);
     for (const to of this.guests.ids()) if (to !== id && this.walkers.has(to)) this.guests.pass(to, message);
+  }
+
+  /**
+   * A pose to every member in the walk. Among a few it goes at once. Among many, a page that reads bundles gets
+   * everyone's together, and where everything stands goes only to those it is meant for: whoever just came in.
+   */
+  private toWalkers(from: string, message: Extract<ServerMessage, { type: "presence" }>, guest: boolean): void {
+    if (this.walkers.size <= WALK_AT_ONCE) {
+      this.bundles.flush();
+      return this.broadcast(message, from, this.walkers);
+    }
+    const reads = new Set<string>(), alone = new Set<string>();
+    for (const to of this.walkers) {
+      if (to === from && guest) continue;
+      if (peerHas(this.peers.get(to), PROTOCOL_FEATURES.walkBundles)) reads.add(to);
+      else alone.add(to);
+    }
+    if (alone.size > 0) this.broadcast(message, from, alone);
+    for (const to of reads) this.bundles.reader(to);
+    const { activity } = message.presence;
+    const states = activity.kind === "idle" ? activity.walk?.states ?? [] : [];
+    const began = Date.now() - JUST_CAME_MS;
+    const came = states.length > 1 ? new Set([...reads].filter((to) => (this.walksSince.get(to) ?? 0) >= began)) : null;
+    if (activity.kind !== "idle" || !activity.walk || !came || came.size === 0) return this.bundles.add(from, message.presence, JSON.stringify(message));
+    this.broadcast(message, from, came);
+    // The one they drive, if they do, is said first.
+    const { states: _, ...walk } = activity.walk;
+    const own = states.filter((state) => state.drive && state.value === 1);
+    const short = { ...message, presence: { ...message.presence, activity: { ...activity, walk: { ...walk, ...(own.length > 0 ? { states: own } : {}) } } } };
+    this.bundles.add(from, short.presence, JSON.stringify(short));
   }
 
   /** The same presence, without the spot it points at when this person points too often. Their walk goes on. */

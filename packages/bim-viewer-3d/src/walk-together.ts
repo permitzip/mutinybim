@@ -306,8 +306,9 @@ export class WalkTogether {
       const drive = p ? this.driving?.said() : undefined;
       const driveNow = drive && JSON.stringify(drive);
       const drove = drive !== undefined && driveNow !== this.lastDrive;
-      // At the wheel every pose says so, which is what keeps the seat theirs. Getting off is said once.
-      const states = drive && (drove || drive.value === 1) ? [drive] : [];
+      // At the wheel every pose says so, which is what keeps the seat theirs. Where they left it goes with each
+      // heartbeat too: said once, it is lost with the line, and the part then stands in two places.
+      const states = drive && (drove || drive.value === 1 || now - this.sent >= 1000) ? [drive] : [];
       const greeting = p && this.greet ? this.readStates?.().filter((s) => !states.some((told) => told.id === s.id && told.use === s.use)) ?? [] : [];
       const told = [...states, ...greeting].slice(0, MAX_WALK_STATES);
       if (p) {

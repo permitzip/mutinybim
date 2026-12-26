@@ -18,6 +18,7 @@ import { paintedGeometry } from "../src/paint-geometry";
 import { PaintTextures } from "../src/paint-textures";
 import { laidUVs, layingKey, paintUVs, type PaintSurface } from "../src/paint-uvs";
 import { buildPbrMaterial } from "../src/pbr-textures";
+import { ModelViewer3D } from "../src/viewer";
 import { Wardrobe } from "../src/walk-avatars";
 
 beforeAll(async () => setPartMeshProvider(new MeshCache(await nodeManifoldEngine())));
@@ -134,6 +135,20 @@ describe("a painted part", () => {
       expect(geometry.getAttribute("uv1").count).toBe(geometry.getAttribute("position").count);
       expect(Math.max(...geometry.getAttribute("uv1").array)).toBeCloseTo(1);
     }
+  });
+});
+
+describe("a painted box among many", () => {
+  it("is drawn at its own size, whatever was drawn just before it", () => {
+    // Real draws from the viewer's own method, without a WebGL context.
+    const view = Object.create(ModelViewer3D.prototype) as ModelViewer3D, nativeRoot = new THREE.Group(), material = new THREE.MeshStandardMaterial();
+    const finishOf = ({ materialId }: { readonly materialId?: string }) => (materialId === "part.sign" ? { textures: once } : undefined);
+    Object.assign(view, { nativeRoot, finishOf, instanceLookup: new Map(), nativeEntries: [], instanceSlotsByElement: new Map() });
+    const solid = (elementId: string, size: readonly [number, number, number], materialId?: string) => ({ elementId, group: "parts", shape: "box", center: [0, 0, 0], size, yaw: 0, ...(materialId ? { materialId } : {}) });
+    const draw = view as unknown as { drawInstanced(solids: readonly unknown[], toneOf: () => string, materialFor: () => THREE.Material): void };
+    draw.drawInstanced([solid("post", [0.08, 2.2, 0.06]), solid("board", [2.4, 1.2, 0.06], "part.sign")], () => "normal", () => material);
+    const sizes = nativeRoot.children.map((child) => new THREE.Box3().setFromObject(child).getSize(new THREE.Vector3()).toArray().map((v) => Math.round(v * 1000) / 1000));
+    expect(sizes).toEqual([[0.08, 2.2, 0.06], [2.4, 1.2, 0.06]]);
   });
 });
 

@@ -279,6 +279,21 @@ it("keeps a door and a thermostat a game has locked shut under the hand, and say
   }
 });
 
+it("tells the others the state a door went to, when an earlier one has the same values", () => {
+  const door: Usable = { id: "door", name: "Door", trigger: "use", seconds: 0, aim: { missMm: 800 }, states: [{ name: "Closed", values: { open: 0 } }, { name: "Open", values: { open: 1 } }, { name: "Closed again", values: { open: 0 } }] };
+  const play = new PartPlay((id) => (id === "door" ? { uses: [door], values: {} } : null), () => ["door"]);
+  const use = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, jest.fn(), { play, facing: () => null, use: () => null, receive: () => false });
+  try {
+    use.setTargets([{ ...fixture, use: door }]);
+    const said = [1, 2].map(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyE" }));
+      for (let i = 0; i < 12; i++) use.step(.1);
+      return use.pending?.value;
+    });
+    expect(said).toEqual([1, 2]);
+  } finally { use.dispose(); }
+});
+
 it("shuts a door again when a game starts over, and the same key opens it afterwards", () => {
   const door: Usable = { id: "door", name: "Door", trigger: "use", seconds: 0, aim: { missMm: 800 }, states: [{ name: "Closed", values: { open: 0 } }, { name: "Open", values: { open: 1 } }] };
   const fresh = () => new PartPlay((id) => (id === "door" ? { uses: [door], values: {} } : null), () => ["door"]);

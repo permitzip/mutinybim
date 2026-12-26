@@ -6,6 +6,9 @@
   "packages/bim-first-party/__tests__/showcase-building-code.test.ts": [
     "architecture.guard_height"
   ],
+  "packages/bim-first-party/__tests__/showcase-hollow-metal-follow.test.ts": [
+    "architecture.hollow_metal_wall"
+  ],
   "packages/bim-first-party/__tests__/showcase-post-on-beam-s508.test.ts": [
     "struct.column_on_beam"
   ],

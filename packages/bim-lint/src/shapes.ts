@@ -33,6 +33,7 @@ import {
   lyingConvexPieces,
   partConvexPieces,
   partHollowPrisms,
+  partJoinedPrisms,
   PartModelError,
   partGeometryReady,
   partClashGeometry,
@@ -50,6 +51,8 @@ import {
   type Vec2,
   type ClassSolidPart,
   type ConvexLoft,
+  type HollowPrism,
+  type JoinedPrisms,
   type ModelState,
   type PartInstance,
   type PartTypeElement,
@@ -63,7 +66,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
 import { profiledWallPieces } from "./geometry/wall-pieces";
-import { aabbOfPoints, boxConvex, growAabb, hullConvex, loftConvex, p3, prismConvex, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { aabbOfPoints, boxConvex, growAabb, hullConvex, lessCut, loftConvex, p3, prismConvex, type Aabb, type Convex, type ConvexCorners, type P3 } from "./geometry/convex";
 
 type Elements = ModelState["elements"];
 
@@ -323,6 +326,39 @@ function prismPlacement(part: PartInstance, baseMm: number) {
 function placePrisms(prisms: readonly (readonly [readonly Vec3[], readonly Vec3[]])[], part: PartInstance, baseMm: number): Convex[] {
   const place = prismPlacement(part, baseMm);
   return prisms.map(([start, end]) => loftConvex(start.map(place), end.map(place)));
+}
+
+/** What each size of part is made of, in its own frame, kept as long as the kernel keeps the prisms it is made from. */
+const materialPieces = new WeakMap<readonly JoinedPrisms[], readonly ConvexCorners[]>();
+function lessCuts(joined: readonly JoinedPrisms[]): readonly ConvexCorners[] {
+  const known = materialPieces.get(joined);
+  if (known) return known;
+  const local = ([start, end]: HollowPrism) => loftConvex(start.map((q) => p3(...q)), end.map((q) => p3(...q)));
+  const out = joined.flatMap(({ material, cuts }) => {
+    const taken = cuts.map(local);
+    return material.flatMap((prism) => taken.reduce<ConvexCorners | null>((left, cut) => left && lessCut(left, cut), local(prism)) ?? []);
+  });
+  materialPieces.set(joined, out);
+  return out;
+}
+
+/**
+ * A placed part's material with its hollows open and its ends mitred: never less than its solid (`lessCut`), so what
+ * clears it clears the part. Null when it can't be read that closely, which proves nothing.
+ */
+export function partMaterialPieces(elements: ModelState["elements"], part: PartInstance): readonly ConvexCorners[] | null {
+  const type = elements[part.typeId];
+  if (type?.kind !== "part_type") return null;
+  const resolved = partPrimitives(type, part);
+  if ("error" in resolved) return null;
+  const z = levelElevation(elements, part.levelId) + part.offsetMm;
+  if (!type.definition.model) return partPieces(part, [...resolved.prims, ...resolved.extras], z);
+  const joined = partJoinedPrisms(type.definition, part.values);
+  const place = prismPlacement(part, z);
+  return joined && [
+    ...lessCuts(joined).map(({ points, topology }) => ({ points: points.map(({ x, y, z: up }) => place([x, y, up])), topology })),
+    ...partPieces(part, resolved.extras, z),
+  ];
 }
 
 /** Place the exact witness prisms in the model's coordinate frame. */

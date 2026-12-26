@@ -98,7 +98,7 @@ export interface WorldConnector {
 }
 
 export function partConnector(part: PartInstance, type: PartTypeElement, connectorId: string): WorldConnector | null {
-  const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connectorId);
+  const c = resolveConnectors(type.definition, part.values, connectorId)[0];
   if (!c) return null;
   return worldConnector(part, c);
 }

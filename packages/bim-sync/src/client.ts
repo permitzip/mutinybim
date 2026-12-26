@@ -192,7 +192,7 @@ export interface SubmitOptions {
 const MERGE_SERVER_TYPES: readonly MergeServerMessage["type"][] = ["merge_preview_result", "merge_apply_result", "merge_refused"];
 const QUANTITY_DELTA_SERVER_TYPES: readonly QuantityDeltaServerMessage["type"][] = ["quantity_delta_result", "quantity_delta_refused"];
 
-const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", "meeting", "meeting_status", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES]);
+const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "presence_many", "left", "error", "denied", "unsaved", "unavailable", "branch_state", "meeting", "meeting_status", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES]);
 
 /** What this server can pass on. An older one refuses a whole message over an action it can't read, and the walker would vanish. */
 function presenceFor(server: Protocol | undefined, activity: Presence["activity"]): Presence["activity"] {
@@ -848,11 +848,12 @@ export class SyncClient implements SyncAdapter {
         }
         return;
       }
-      case "presence": {
-        const parsed = presenceSchema.safeParse(msg.presence);
-        if (parsed.success && typeof msg.connectionId === "string") this.events.onPresence?.(msg.connectionId, parsed.data, msg.guest === true);
+      case "presence_many":
+        if (Array.isArray(msg.people)) for (const one of msg.people) this.heardOf(one);
         return;
-      }
+      case "presence":
+        this.heardOf(msg);
+        return;
       case "meeting":
       case "meeting_status": {
         const parsed = meetingServerMessageSchema.safeParse(msg);
@@ -1115,6 +1116,11 @@ export class SyncClient implements SyncAdapter {
     if (!this.servesMeetings() || !this.scheduleReady()) return false;
     this.send({ type: "meeting", act });
     return true;
+  }
+
+  private heardOf(msg: { readonly presence: unknown; readonly connectionId: unknown; readonly guest?: unknown }): void {
+    const parsed = presenceSchema.safeParse(msg.presence);
+    if (parsed.success && typeof msg.connectionId === "string") this.events.onPresence?.(msg.connectionId, parsed.data, msg.guest === true);
   }
 
   publishPresence(activity: Presence["activity"]): void {

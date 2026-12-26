@@ -33,6 +33,9 @@ export interface Convex {
   readonly topology?: "loft" | ArrayLike<number>;
 }
 
+/** All that clipping a convex piece reads: its corners, and how they join. */
+export type ConvexCorners = Pick<Convex, "points" | "topology">;
+
 export interface Aabb {
   readonly min: P3;
   readonly max: P3;
@@ -147,7 +150,7 @@ export function hullConvex(points: readonly P3[], indices: ArrayLike<number>): C
  * the full piece so a containment test errs on the side of reporting it.
  * Contact tolerance ignores a flush piece but never shrinks a crossing.
  */
-export function pointsInBand(piece: Convex, depth: (p: P3) => number, half: number, contactMm: number): readonly P3[] {
+export function pointsInBand(piece: ConvexCorners, depth: (p: P3) => number, half: number, contactMm: number): readonly P3[] {
   const { points, topology } = piece;
   let lo = Infinity, hi = -Infinity;
   const depths = points.map((p) => {
@@ -183,6 +186,61 @@ export function pointsInBand(piece: Convex, depth: (p: P3) => number, half: numb
     }
   }
   return out;
+}
+
+/** The corners of each face of a loft, every face once: its two ends, then its sides. */
+function loftFaces({ points, topology }: ConvexCorners): readonly (readonly P3[])[] {
+  const n = points.length / 2;
+  if (topology !== "loft" || n < 3) return [];
+  const corner = (i: number) => points[i] ?? missingVertex();
+  return [points.slice(0, n), points.slice(n), ...points.slice(0, n).map((p, i) => [p, corner((i + 1) % n), corner(n + ((i + 1) % n)), corner(n + i)])];
+}
+
+/**
+ * The plane of one face, facing away from `middle`, a point inside the solid.
+ * Where the corners aren't quite flat, no corner is short of the plane. Null
+ * for a face with no area, or in a solid with no thickness there.
+ */
+function facePlane(corners: readonly P3[], middle: P3): { readonly normal: P3; readonly at: number } | null {
+  const first = corners[0] ?? missingVertex();
+  const normal = unit(corners.reduce((sum, p, i) => add(sum, cross(sub(corners[i - 1] ?? first, first), sub(p, first))), p3(0, 0, 0)));
+  if (!normal) return null;
+  const out = dot(normal, sub(first, middle)) < 0 ? scale(normal, -1) : normal;
+  const at = Math.min(...corners.map((p) => dot(out, p)));
+  return at - dot(out, middle) > 1e-6 ? { normal: out, at } : null;
+}
+
+/**
+ * What is left of a convex piece when a convex cut is taken out of it, where
+ * that is one convex piece: a mitred end, or nothing. The piece is left whole
+ * where the cut would leave more than one, such as a hole through its middle,
+ * and where a face of the cut can't be read, so the answer is never less than
+ * what is really there. Null for nothing left.
+ */
+export function lessCut(piece: ConvexCorners, cut: ConvexCorners): ConvexCorners | null {
+  const faces = loftFaces(cut);
+  if (!faces.length) return piece;
+  const middle = scale(cut.points.reduce(add), 1 / cut.points.length);
+  // What is left is what stands past each face of the cut. Past two faces, that is two pieces. A face missed here would
+  // lose what stands past it, so each is read from its own corners: `normals` keeps one direction for two sides that are nearly parallel.
+  let past: { readonly normal: P3; readonly at: number } | null = null;
+  for (const face of faces) {
+    const plane = facePlane(face, middle);
+    if (!plane) return piece;
+    if (piece.points.every((p) => dot(plane.normal, p) <= plane.at + 1e-6)) continue;
+    if (past) return piece;
+    past = plane;
+  }
+  if (!past) return null;
+  const { normal, at } = past;
+  const beyond = (p: P3) => dot(normal, p) - at;
+  const points = piece.points.filter((p) => beyond(p) >= 0);
+  if (points.length === piece.points.length) return piece;
+  // Joining every corner kept to every corner lost crosses the plane inside the piece, and at each of its own edges.
+  for (const p of piece.points.filter((q) => beyond(q) >= 0)) {
+    for (const q of piece.points) if (beyond(q) < 0) points.push(add(p, scale(sub(q, p), beyond(p) / (beyond(p) - beyond(q)))));
+  }
+  return { points };
 }
 
 /** An upright prism over a convex plan outline (counter-clockwise or not), from z0 to z1. */
@@ -476,28 +534,35 @@ function closestOnTetra(a: P3, b: P3, c: P3, d: P3): Closest | null {
   return best; // null: the origin is inside
 }
 
-/** Exact distance between two convex pieces; 0 when they touch or overlap. */
-export function distance(a: Convex, b: Convex): number {
+/** Closest point of A minus B to the origin: a candidate separating direction, zero when they touch or overlap.
+ * Zero alone doesn't prove contact: two flat faces a small gap apart can read zero too. */
+export function closestVector(a: Convex, b: Convex): P3 {
   const minkowski = (d: P3): P3 => sub(support(a, d), support(b, scale(d, -1)));
   let v = minkowski(p3(1, 0, 0));
   let simplex: Closest["keep"] = [v];
   for (let iter = 0; iter < 64; iter++) {
     const vv = dot(v, v);
-    if (vv < 1e-12) return 0;
+    if (vv < 1e-12) return p3(0, 0, 0);
     const w = minkowski(scale(v, -1));
-    if (vv - dot(v, w) <= 1e-9 * vv + 1e-9) return Math.sqrt(vv);
+    if (vv - dot(v, w) <= 1e-9 * vv + 1e-9) return v;
     // The retained vertices come first. Pass the new support point last
     // without copying the simplex to append it and again to reduce it.
     let cl: Closest | null;
     if (simplex.length === 1) cl = closestOnSegment(simplex[0], w);
     else if (simplex.length === 2) cl = closestOnTriangle(simplex[0], simplex[1], w);
     else cl = closestOnTetra(simplex[0], simplex[1], simplex[2], w);
-    if (!cl) return 0;
+    if (!cl) return p3(0, 0, 0);
     const next = cl.point;
-    if (dot(next, next) >= vv - 1e-12) return Math.sqrt(Math.min(vv, dot(next, next)));
+    if (dot(next, next) >= vv - 1e-12) return dot(next, next) < vv ? next : v;
     v = next;
     simplex = cl.keep;
   }
+  return v;
+}
+
+/** Exact distance between two convex pieces; 0 when they touch or overlap. */
+export function distance(a: Convex, b: Convex): number {
+  const v = closestVector(a, b);
   return Math.sqrt(dot(v, v));
 }
 

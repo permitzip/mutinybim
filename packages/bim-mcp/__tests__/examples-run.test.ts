@@ -439,6 +439,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("equipment-interface-registration finds the turned board on G-457, and asks for the Showcase on a new model", async () => {
+    const blank = await run("equipment-interface-registration");
+    expect(blank.steps).toBe(0);
+    expect(blank.report).toMatchObject([{ label: "Open Showcase", value: expect.stringContaining("G-457") }]);
+
+    const result = await runExample(KIT_EXAMPLE_SOURCES["equipment-interface-registration"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "Checked", value: { fail: 3, unknown: 0, pass: 3, allowed: { mm: 0.1, degrees: 1 } } },
+      { label: "BOARD-B power", value: { result: "fail", offByMm: 72.111, turnedDeg: 180 } },
+      ...["network", "sensors"].map((plug) => ({ label: `BOARD-B ${plug}`, value: { result: "fail" } })),
+      ...["power", "network", "sensors"].map((plug) => ({ label: `BOARD-A ${plug}`, value: { result: "pass", offByMm: 0, turnedDeg: 0 } })),
+    ]);
+  }, 120_000);
+
   it("hollow-part-clash finds HB-1's opening clear and a pipe through its side, as the clashes option does", async () => {
     const { preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["hollow-part-clash"] ?? "", {
       repoRoot: REPO_ROOT, apply: false, clashes: { scope: "touched", only_rules: ["clash-hard"], detail: "compact" },
@@ -1148,6 +1163,96 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toMatchObject([{ label: "HD-1 swing", value: {
       kind: "contact-bracket", obstacleId: "showcase-hinge-stop",
     } }]);
+  }, 120_000);
+
+  it("check-showcase-moves names what stops each move on G-451 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-showcase-moves"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject(["RAIL-A", "COLUMN-A", "PALLET-A1"].map((meets) => ({ value: { state: "blocked", meets } })));
+  }, 120_000);
+
+  it("digger-stress reports a refusal instead of zero percent when the ram passes through its pin", async () => {
+    const model = freshShowcase();
+    const type = model.elements["showcase-digger-type"];
+    if (type?.kind !== "part_type") throw new Error("Missing Showcase digger type");
+    const behaviors = (type.definition.behaviors ?? []).map((behavior) => {
+      if (behavior.kind !== "struct.arm") return behavior;
+      const links = behavior.links as readonly { pin: readonly number[]; ram: Record<string, unknown> }[];
+      return { ...behavior, links: links.map((link, i) => i === 0 ? { ...link, ram: { ...link.ram, base: link.pin } } : link) };
+    });
+    const changed = { ...type, definition: { ...type.definition, behaviors } };
+    const start = { ...model, elements: { ...model.elements, [type.id]: changed } };
+    const result = await runExample(KIT_EXAMPLE_SOURCES["digger-stress"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(result.steps).toBe(0);
+    expect(result.report).toHaveLength(3);
+    for (const row of result.report as readonly { value: unknown }[]) {
+      expect(row.value).toMatchObject({ noReading: expect.stringContaining("passes too close to Boom's pin") });
+      expect(row.value).not.toHaveProperty("shareOfYield");
+    }
+  }, 120_000);
+
+  it("digger-stress works out the arm on G-453 far out and held close without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["digger-stress"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    // The arm's own test works these out by hand and a second way.
+    expect(result.report).toMatchObject([
+      { label: "DIGGER-1, as placed", value: { boomMpa: 50.735, stickMpa: 27.632, liftRamsKn: 487.85 } },
+      { label: "DIGGER-1, load far out", value: { boomMpa: 75.885, stickMpa: 78.564, stickRamKn: -243.7, leavesOut: expect.stringContaining("Not a rating.") } },
+      { label: "DIGGER-1, load held close", value: { boomMpa: 32.497, stickMpa: 13.195, liftRamsKn: 338.97, stickRamKn: 38.66 } },
+    ].map(({ label, value }) => ({ label, value: Object.fromEntries(Object.entries(value).map(([key, v]) => [key, typeof v === "number" ? expect.closeTo(v, 2) : v])) })));
+  }, 120_000);
+
+  it("yard-race names what stops each machine on G-452 and finishes the race without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["yard-race"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: { state: "blocked", meets: "LOWBEAM-1" } }, { value: { state: "blocked", meets: "BARRIER-2" } }, { value: { phase: "complete", laps: 3 } }]);
+  }, 120_000);
+
+  it("work-big-machines reads both ends of every control on G-454 and works three machines without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["work-big-machines"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    // By hand: 2 x (1,260 + 6,300 - 1,259); 420 + 6,000 sin 70; 1,180 + 10,000 cos 10 and cos 75; 5,600 + 10,000 sin 10 and sin 75. The hook stops 2,700 under the first of those: 4,636.5.
+    expect(result.report).toEqual([
+      { label: "HANGAR DOOR-1", value: { open: [{ open: 0, clearWayMm: 2 }, { open: 6300, clearWayMm: 12_602 }] } },
+      { label: "BRIDGE-1", value: { raise: [{ raise: 0, leafEndUpMm: 420, weightDownMm: 0 }, { raise: 70, leafEndUpMm: 6058.2, weightDownMm: 6828.5 }] } },
+      { label: "GANTRY-1", value: {
+        travel: [{ travel: -4000, loadAlongRailsMm: -4000 }, { travel: 4000, loadAlongRailsMm: 4000 }],
+        trolley: [{ trolley: -4300, loadAlongGirdersMm: -4300 }, { trolley: 4300, loadAlongGirdersMm: 4300 }],
+        raise: [{ raise: 0, loadUpMm: 0 }, { raise: 3600, loadUpMm: 3600 }],
+      } },
+      { label: "JIB CRANE-1", value: {
+        luff: [{ luff: 10, hookReachMm: 11_028.1, headUpMm: 7336.5 }, { luff: 75, hookReachMm: 3768.2, headUpMm: 15_259.3 }],
+        slew: [{ slew: -180, turnedDeg: -180 }, { slew: 180, turnedDeg: 180 }],
+        hook: [{ hook: 500, hookUpMmAtLuff10: 500, hookUpMmAtLuff75: 500 }, { hook: 10_000, hookUpMmAtLuff10: 4636.5, hookUpMmAtLuff75: 10_000 }],
+      } },
+      { label: "Worked HANGAR DOOR-1", value: { went: ["Open", "Shut"], stopped: 0 } },
+      { label: "Worked BRIDGE-1", value: { went: ["Up", "Down"], stopped: 0 } },
+      { label: "Worked GANTRY-1", value: { went: ["Far end", "Near end", "Middle", "Middle", "Other end", "Cab end", "Up", "Down", "Halfway"], stopped: 0 } },
+    ]);
+  }, 120_000);
+
+  it("work-door-hardware opens the door with either lever, and only from inside once it is bolted", async () => {
+    const source = KIT_EXAMPLE_SOURCES["work-door-hardware"] ?? "";
+    const result = await runExample(source, { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const shut = { leafOpenDeg: 0 }, open = { latchDrawnMm: 19, boltDrawnMm: 25, leafOpenDeg: 90 };
+    expect(Object.fromEntries((result.report as readonly { label: string; value: unknown }[]).map(({ label, value }) => [label, value]))).toEqual({
+      "Inside lever, latched": open, "Inside lever, bolted": open,
+      "Outside lever, latched": open, "Outside lever, bolted": { ...shut, latchDrawnMm: 19, boltDrawnMm: 0 },
+      "Thumbturn, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Thumbturn, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
+      "Key, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Key, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
+    });
+    expect(result.steps).toBe(0);
+    const blank = await runExample(source, { repoRoot: REPO_ROOT });
+    expect(blank).toMatchObject({ steps: 0, report: [{ label: "Open Showcase" }] });
+    // Renamed all through the type, so the door still works: the example says what it can't find, and never that an open door is shut.
+    const renamed = Object.fromEntries(Object.entries(result.model.elements).map(([id, el]) => [id, id === "showcase-hardware-door-type" ? JSON.parse(JSON.stringify(el).replaceAll("leaf_turn", "leaf_angle")) as typeof el : el]));
+    await expect(runExample(source, { repoRoot: REPO_ROOT, start: { ...result.model, elements: renamed } })).rejects.toThrow(/no number called leaf_turn/);
   }, 120_000);
 
   it("inspect-decision records four Showcase clash decisions across three edits", async () => {
@@ -1906,6 +2011,41 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(trusses("Wood Truss Schedule")).toEqual([9, 1]);
     expect(trusses("Example truss schedule")).toEqual([9, 1]);
   }, 120_000);
+
+  it("hollow-metal-opening: one change to the wall moves the placed door, the frame apart and every flat blank", async () => {
+    const { report, model } = await run("hollow-metal-opening");
+    expect(report?.find((r) => r.label.startsWith("One change"))?.value).toEqual({
+      before: { depth: 154, throat: 128, blank: 295.75, hole: "991 x 2182" }, after: { depth: 220, throat: 194, blank: 361.75, hole: "991 x 2182" },
+    });
+    expect(ofKind(model, "part")).toHaveLength(28);
+    expect(ofKind(model, "opening")).toHaveLength(1);
+  }, 120_000);
+
+  it("from-scratch-to-shop-drawings, then change-the-wall: nothing clashes on either side of the change, and the frame, the blanks and the drawing agree", async () => {
+    const built = await run("from-scratch-to-shop-drawings");
+    const says = (from: ExampleRun["report"], label: string) => from?.find((r) => r.label.startsWith(label))?.value;
+    expect(says(built.report, "Does the steel connect?")).toEqual({ findings: 0, says: [] });
+    expect(says(built.report, "Whole-model check")).toEqual({ by_rule: {}, by_severity: { error: 0, warning: 0, info: 0 } });
+    expect(ofKind(built.model, "sheet").map((sheet) => field<string>(sheet, "number")).sort()).toEqual(["A-101", "HM-101", "S-101"]);
+    // A cut list counts what is laid flat, so every piece of the frame must be there.
+    expect(ofKind(built.model, "part").filter((part) => part.id.startsWith("shop-flat-"))).toHaveLength(26);
+    const steel = says(built.report, "Steel list") as { mark: string }[];
+    expect(steel.map(({ mark }) => mark)).toEqual(["B1", "B1", "B2", "B2", "C1", "C1", "C1", "C1", "G1", "G1"]);
+
+    const changed = await runScriptThroughCoreTools(built.model, KIT_EXAMPLE_SOURCES["change-the-wall"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { wall: 0.19 } });
+    const report = changed.preview?.report as ExampleRun["report"];
+    expect(says(report, "HM-26")).toEqual({ before: { throat: 128, depth: 154, blank: 295.75 }, after: { throat: 194, depth: 220, blank: 361.75 }, walls: 4 });
+    expect(says(report, "The check, with only the wall changed")).toEqual([expect.stringMatching(/throat of 5\.039".*7\.48" thick/)]);
+    expect(says(report, "The check, with the frame worked again")).toBe("Nothing found.");
+    expect((says(report, "Cut list, what changed") as { is: string }[]).map((line) => line.is.split(",")[0])).toEqual(["1 x HM-26-HJ", "1 x HM-26-SJ", "1 x HM-26-HD", "8 x HM-26-A1", "2 x HM-26-A2"]);
+    const at = (id: string) => field<{ x: number; y: number }>(changed.model.elements[id], "position");
+    expect(at("shop-door")).toEqual({ x: 2438.4, y: -110 });
+    for (const [name, size] of [["wall", 190], ["throat", 194], ["depth", 220]] as const) {
+      const [from, to] = field<readonly { y: number }[]>(changed.model.elements[`shop-jamb-${name}`], "points") ?? [];
+      expect((to?.y ?? 0) - (from?.y ?? 0)).toBeCloseTo(size, 6);
+    }
+    expect(evaluateClashReport(changed.model, { scope: "all" }).total).toBe(0);
+  }, 240_000);
 
   it.each(["steel frame parts clash with the wall they stand in", "mark a part as structure"])("%s finds equipment.setClass or its example", (query) => {
     expect(searchReference(query, 5).map(hit => hit.name).some((name) => name === "equipment.setClass" || name === "structural-frame-parts")).toBe(true);

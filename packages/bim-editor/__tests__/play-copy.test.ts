@@ -337,7 +337,7 @@ function textsOf(schema: unknown, at: string, out: Map<string, string>, seen: re
 const PART_TEXTS = {
   "datumFrames[]": "name",
   "geometry[]": "material",
-  "interactions[]": "body how{} (anything) id mover name signal trigger",
+  "interactions[]": "body how{} (anything) id mover moves[] name signal trigger",
   "interactions[].grip": "kind",
   "interactions[].level": "unit",
   "interactions[].states[]": "action name values{}",

@@ -8,6 +8,10 @@ import { promisify } from "node:util";
 import { DEFAULT_SETTINGS, asElementId, asRevision, referenceSurfaceContacts, type ViewElement } from "@permitzip/bim-kernel";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import { hostedPlans, scriptPlans } from "../src/ifc-plan-backgrounds";
+import { webRest } from "../src/db-supabase";
+import { ifcReferences } from "../src/ifc-references";
+import { managedFiles } from "../src/managed-files";
+import { createUploads } from "../src/uploads";
 import { Elevations, OccurrenceFaces, fragmentReader, hostedSurfaces } from "@permitzip/bim-mcp/linked-ifc";
 
 const allow = async () => true;
@@ -50,6 +54,48 @@ test("a copy cannot inherit Main and revocation, version changes or errors relea
   expect((await load("m-a", async () => allowed)).sources).toEqual([]);
   const unavailable = hostedSurfaces(list, async () => { throw new Error("private"); });
   expect(await unavailable("m-a", allow)).toMatchObject({ sources: [], note: expect.stringContaining("unverified") });
+});
+
+test("only a registration that was read and is empty says a hosted model has no links", async () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const { versions: [version], ...link } = fixture("arch");
+  const stored = { revision: 1, data: { ...link, id, currentVersionId: id, versions: [{ ...version, id, fileId: id }] } };
+  let reply = () => Response.json([]);
+  let findUpload = () => {}, sendUpload = (_: Response) => {};
+  const looking = new Promise<void>(done => { findUpload = done; });
+  const upload = new Promise<Response>(done => { sendUpload = done; });
+  const backend = { url: "https://example.test", secretKey: "test", fetchImpl: async (url: unknown) => {
+    if (String(url).includes("/web_ifc_references?")) return reply();
+    if (!String(url).includes("/storage_uploads?")) return new Response("", { status: 404 });
+    findUpload();
+    return upload;
+  } };
+  const db = webRest(backend), managed = managedFiles(backend);
+  const references = ifcReferences(db, createUploads(db, { id: "test", managed }), managed);
+  const none = { sources: [], note: null, registrationEmpty: true };
+  expect(await references.surfaces("m-1", allow)).toEqual(none);
+  const unproven = async () => {
+    const read = await references.surfaces("m-1", allow);
+    expect(read).toMatchObject({ sources: [], note: expect.stringContaining("unverified") });
+    expect(read).not.toHaveProperty("registrationEmpty");
+  };
+  const unread = [
+    () => Response.json({ message: "not a list" }), () => new Response(""), () => new Response("[]", { status: 503 }),
+    // A row that can't be read, and a link whose converted file isn't there.
+    () => Response.json([{ revision: 1, data: {} }]), () => Response.json([stored]),
+  ];
+  for (reply of unread) await unproven();
+  reply = () => Response.json([]);
+  expect(await references.surfaces("m-1", async () => false)).not.toHaveProperty("registrationEmpty");
+
+  // The first link to m-1 is being converted and has no row yet.
+  const adding = references.change("m-1", "u-1", "A", { action: "link", label: "Arch", discipline: "architecture", fileId: id }, allow);
+  await looking;
+  await unproven();
+  expect(await references.surfaces("m-2", allow)).toEqual(none);
+  sendUpload(Response.json([]));
+  expect(await adding).toBeNull();
+  expect(await references.surfaces("m-1", allow)).toEqual(none);
 });
 
 test("the viewer's synthetic studio wall is recentered, rotated, translated and measured in host mm", async () => {

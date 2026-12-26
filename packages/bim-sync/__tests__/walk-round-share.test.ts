@@ -159,6 +159,25 @@ it("lets someone who comes in halfway play on from where it stands", () => {
   same(a, b);
 });
 
+it("puts whoever comes in on the crew with the fewest people", () => {
+  const game: WalkGame = { ...make({ objectives: [] }), roles: [{ id: "crane", name: "Crane", start: "start", many: 3 }, { id: "door", name: "Door", start: "start", many: 3 }] };
+  const w = walk(game);
+  const a = w.enter("a");
+  a.round.begin("door", 0);
+  w.run(2);
+  const late = ["b", "c", "d"].map((name) => {
+    const page = w.enter(name);
+    w.run(1);
+    return page;
+  });
+  expect(seats(a, ...late)).toEqual(["door~1", "crane~1", "crane~2", "door~2"]);
+  // Asking for a role still gets that one.
+  late[0]?.round.begin("door", w.clock());
+  w.run(1);
+  expect(late[0]?.round.seat()).toBe("door~3");
+  same(a, ...late);
+});
+
 it("gives a thing two people take at once to one of them", () => {
   for (const lag of [5, 40, 200]) {
     const w = walk(make(), lag);

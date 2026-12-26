@@ -18,8 +18,10 @@ import { MeetButton } from '../meet/MeetButton'
 import type { GuestInvite } from '../meet/use-guest-link'
 import { WalkControls } from '../WalkControls'
 import { WalkGames, type GameView } from '../WalkGameHud'
+import { WalkStressPanel } from './WalkStressPanel'
 import { WalkTools } from './WalkTools'
 import type { Walk } from './use-walk'
+import { useWallPull, type WalkEdit } from './use-wall-pull'
 
 const NO_VIEWS: readonly GameView[] = []
 const MeetPanel = clientOnly(() => import('../meet/MeetPanel'), { ssr: false })
@@ -35,19 +37,22 @@ interface Props {
   readonly link?: () => string
   /** Set for whoever may let guests in. */
   readonly invite?: GuestInvite | null
+  /** Set only while this person may edit the model. A guest's page has none. */
+  readonly edit?: WalkEdit | null
   /** Walking is all this page does, so the walk brings its own meeting button, tools and way back in. An editor has places for them. */
   readonly alone?: boolean
 }
 
 /** Everything drawn over a walk: what you can use, the course, the meeting and the keys. */
-export function WalkShell({ walk, views, shown, units, link, invite, alone = false }: Props) {
+export function WalkShell({ walk, views, shown, units, link, invite, edit = null, alone = false }: Props) {
   const { viewer, walking, meet } = walk
   return (
     <>
-      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} />}
+      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} edit={edit} />}
       {/* One column between the walk's own controls, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
       <div className={cn('pointer-events-none absolute bottom-26 left-1 top-12 z-30 flex max-w-[calc(100%-0.5rem)] flex-col items-start gap-2 overflow-y-auto p-2 pointer-coarse:bottom-48', alone && 'max-sm:top-32')} data-testid="walk-panels">
         {walking && viewer && shown && <WalkGames viewer={viewer} view={walk.view} views={views ?? NO_VIEWS} units={units} />}
+        {walking && viewer && shown && <WalkStressPanel viewer={viewer} />}
         {meet.room && walk.panelOpen && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} onClose={() => walk.setPanelOpen(false)} />}
       </div>
       {alone && viewer && (
@@ -64,7 +69,7 @@ export function WalkShell({ walk, views, shown, units, link, invite, alone = fal
   )
 }
 
-function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D }) {
+function OnFoot({ viewer, walk: { me, view }, edit }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D; readonly edit: WalkEdit | null }) {
   const [flying, setFlying] = useState(false)
   useEffect(() => viewer.onGameFlightChange?.(setFlying), [viewer])
 
@@ -76,6 +81,8 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
 
   const [hint, setHint] = useState({ text: '', usable: false })
   useEffect(() => viewer.startWalkUse((text, usable) => setHint({ text, usable }), me.id), [viewer, me.id])
+  const wall = useWallPull(viewer, edit)
+  const said = hint.text || wall
 
   const course = view?.props?.walkCourse
   const viewId = view?.id
@@ -102,9 +109,10 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
       <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
         <div className="relative">
           <div className="size-1.5 rounded-full border border-black/70 bg-white shadow" />
-          {hint.text && (
-            <div role="status" data-testid="walk-use-hint" className="absolute left-1/2 top-20 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow">
-              {hint.usable && <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd>}<span>{hint.text}</span>
+          {/* A wall's words go over the aim: the finger on it is below. */}
+          {said && (
+            <div role="status" data-testid="walk-use-hint" className={cn('absolute left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow', hint.text ? 'top-20' : 'bottom-16 max-w-md')}>
+              {hint.usable && <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd>}<span>{said}</span>
             </div>
           )}
         </div>

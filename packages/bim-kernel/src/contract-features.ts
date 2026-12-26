@@ -26,3 +26,6 @@ export const SLABS_EDGE_THICKENING_FEATURE = "slabs:edge_thickening";
  * point-placed element's plan box (`edge_minx` ... `edge_maxy`). A peer without it is sent none of these.
  */
 export const PLACEMENT_ANCHORS_FEATURE = "placement:anchors";
+
+/** A dimension style that prints in its own units on a model of either system (`fixedUnits`). A peer without it would refuse the field. */
+export const DIMENSION_FIXED_UNITS_FEATURE = "annotation:dimension_fixed_units";

@@ -515,6 +515,43 @@ export function partClashPrisms(
   return geometry?.kind === "prisms" ? geometry.pieces : null;
 }
 
+/** One joined extrusion of a part as convex prisms, and what is cut out of it later, each where the part's joints now put it. */
+export interface JoinedPrisms {
+  readonly material: readonly HollowPrism[];
+  readonly cuts: readonly HollowPrism[];
+}
+const joinedPrisms = new Map<string, readonly JoinedPrisms[] | null>();
+
+/**
+ * A part's material extrusion by extrusion, so a folded section keeps its
+ * hollow, which feature boxes and mesh hulls fill. A cut that isn't a straight
+ * extrusion is left out: the solid is always inside `material`, cut or not.
+ * Null when what is joined isn't all straight extrusions.
+ */
+export function partJoinedPrisms(
+  def: PartTypeDefinition,
+  values: Readonly<Record<string, ParamValue>> = {},
+  detail: DetailLevel = "fine",
+): readonly JoinedPrisms[] | null {
+  const model = def.model;
+  if (!model || !model.features.every((f) => f.kind === "extrude" || f.kind === "mirror" || f.kind === "pattern")) return null;
+  const key = partMeshKey(def, values, detail);
+  const hit = recent(joinedPrisms, key);
+  if (hit !== undefined) return hit;
+  const bodies = isPartModel3(model) ? posedBodies(def, model, values, detail) : [{ program: programOf(def, model, values, detail), transform: IDENTITY_MOVE }];
+  const out: JoinedPrisms[] = [];
+  for (const { program: { steps }, transform } of bodies) {
+    const cuts = steps.map((step) => (step.operation === "cut" ? featurePrisms({ ...step, operation: "join" }, [], transform) ?? [] : []));
+    for (const [i, step] of steps.entries()) {
+      if (step.operation !== "join") continue;
+      const material = featurePrisms(step, [], transform);
+      if (!material) return remember(joinedPrisms, key, null);
+      out.push({ material, cuts: cuts.slice(i + 1).flat() });
+    }
+  }
+  return remember(joinedPrisms, key, out.length > 0 ? out : null);
+}
+
 /** Cache the exact result or, only without a solid engine, a conservative enclosure. */
 export function partClashGeometry(
   def: PartTypeDefinition,
