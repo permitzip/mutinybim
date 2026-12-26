@@ -174,6 +174,8 @@ export class WalkGameRun {
   private readonly drawing: WalkPlayHost;
   private readonly parts: WalkPlay;
   private readonly unhear: () => void;
+  /** Gives up what the game's people wear, which is made and kept from when the game is here to play. */
+  private costumes: readonly (() => void)[] = [];
 
   constructor(private readonly host: WalkGameHost, private game: WalkGame, private readonly report: (view: WalkGameView | null) => void) {
     this.drawing = host.drawing;
@@ -206,6 +208,15 @@ export class WalkGameRun {
     }, shortId(), shortId);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.looked);
     parts.allows = (id, useId) => !this.locked(id, useId, true);
+    this.costumes = this.claimed(game);
+  }
+
+  private claimed({ roles }: WalkGame): (() => void)[] {
+    const { wardrobe } = this.host;
+    return [...new Set(roles.map((role) => role.avatar))].flatMap((worn) => {
+      const type = wardrobe?.wearable(worn);
+      return wardrobe && type ? [wardrobe.claim(type)] : [];
+    });
   }
 
   private get play(): WalkGamePlay | null {
@@ -231,6 +242,10 @@ export class WalkGameRun {
   /** Someone changed the game. A round that is on goes on in the new one. */
   change(game: WalkGame): void {
     this.game = game;
+    // The new game's first: most are the same.
+    const before = this.costumes;
+    this.costumes = this.claimed(game);
+    for (const giveUp of before) giveUp();
     this.round.change(game, performance.now());
   }
 
@@ -290,7 +305,7 @@ export class WalkGameRun {
         pose: { x, y, z, yaw: npc ? yawTo(npc.heading) : 0, pitch: 0, eyeHeight: NPC_EYE_M, ...(look !== undefined ? { avatar: look } : {}) },
       }, 0, this.host.wardrobe);
       body.root.name = `${one.name} (NPC)`;
-      // Drawn already, so nothing waits when a rule brings it in.
+      // Here already, so it is dressed when a rule brings it in.
       body.root.visible = npc !== null;
       this.npcs.set(one.id, body);
       this.group.add(body.root);
@@ -472,6 +487,8 @@ export class WalkGameRun {
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.looked);
     this.round.hide(true, performance.now());
     this.clear();
+    for (const giveUp of this.costumes) giveUp();
+    this.costumes = [];
     if (this.calm) this.host.steady(false);
     this.host.dress(null);
     this.unhear();
@@ -626,6 +643,7 @@ export class WalkGameRun {
     if (!npc || !walkIsFor(npc, this.calm)) {
       this.unseen.add(id);
       body.root.visible = false;
+      body.dress(dt);
       return;
     }
     const [x, y, z] = kernelToScene(npc.at.x, npc.at.y, npc.at.z);

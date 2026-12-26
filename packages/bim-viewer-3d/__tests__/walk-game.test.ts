@@ -5,11 +5,12 @@
  * and the NPCs, markers and carried things are drawn from what comes back.
  */
 import * as THREE from "three";
-import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFloorDrain, exampleFoldingLeaves, executeCommand, setPartMeshProvider, withUpgradePolicy, type Heard, type ModelState, type UseEvent, type ViewAtmosphere, type WalkGame, type WalkPlace } from "@permitzip/bim-kernel";
+import { asElementId, avatarOf, builtinPartTypes, DEFAULT_SETTINGS, elementsOfKind, exampleFloorDrain, exampleFoldingLeaves, executeCommand, setPartMeshProvider, withUpgradePolicy, type Heard, type ModelState, type UseEvent, type ViewAtmosphere, type WalkGame, type WalkPlace } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
-import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, partCarriedSolids, type Solid } from "../src/native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, partCarriedSolids, partTypeMeshes, type Solid } from "../src/native-geometry";
+import { Wardrobe } from "../src/walk-avatars";
 import { WalkGameRun, type WalkGameHost, type WalkGameView } from "../src/walk-game";
 import { WalkPlay, type WalkPlayHost } from "../src/walk-play";
 import { WalkSounds } from "../src/walk-sounds";
@@ -63,7 +64,7 @@ const game: WalkGame = {
 };
 
 type Spot = readonly [number, number, number];
-function walkIn(eye: Spot, lookAt: Spot, saved: WalkGame = game, together: Pick<WalkGameHost, "tell" | "others"> = {}) {
+function walkIn(eye: Spot, lookAt: Spot, saved: WalkGame = game, together: Pick<WalkGameHost, "tell" | "others" | "wardrobe"> = {}) {
   let model = kitchen();
   const scene = new THREE.Scene();
   const still = new THREE.Group();
@@ -338,6 +339,33 @@ it("puts someone right before the walker at once and takes them away again", () 
   tick(1);
   expect(it()?.visible).toBe(false);
   run.dispose();
+  walk.stop();
+});
+
+it("makes what its people wear from when it is there to play, so whoever jumps out is dressed", () => {
+  const [mascot] = builtinPartTypes().filter(({ definition }) => avatarOf(definition));
+  if (!mascot) throw new Error("no built-in avatar");
+  const material = new THREE.MeshStandardMaterial();
+  const wardrobe = new Wardrobe({ definition: () => null, types: () => [], meshes: (d) => partTypeMeshes(d, "m"), skins: () => [], material: () => material });
+  const { run, tick, walk } = walkIn([0, 1.65, 8], [0, 1.65, 0], { ...spooky, roles: spooky.roles.map((role) => (role.id === "it" ? { ...role, avatar: mascot.id } : role)) }, { wardrobe });
+  expect(wardrobe.busy).toBe(true);
+  // They are away when the game begins, and what they wear is made before anyone sees them.
+  run.begin("me");
+  tick(0.1);
+  wardrobe.step(() => true);
+  const it = () => run.group.getObjectByName("It (NPC)");
+  tick(0.5);
+  expect(it()?.visible).toBe(false);
+  for (let i = 0; i < 40 && !it()?.visible; i++) tick(0.02);
+  expect(it()?.visible).toBe(true);
+  expect(it()?.getObjectByName("Vest")).toBeUndefined();
+  // Kept between two plays, and let go with the game.
+  run.end();
+  const kept = wardrobe.figure(mascot.definition);
+  expect(kept).not.toBeNull();
+  kept?.dispose();
+  run.dispose();
+  expect(wardrobe.figure(mascot.definition)).toBeNull();
   walk.stop();
 });
 
