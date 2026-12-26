@@ -1,3 +1,10 @@
-export * from "./moves";
+export {
+  checkResolvedSliderTravel, checkStraightMove, isMoveAnswerCurrent, type MoveAnswer, type MovePrefix, type MoveUncertainty, type StraightMove,
+} from "./moves";
+export { checkTurnMove, type TurnBracket, type TurnMove, type TurnMoveAnswer } from "./move-turn";
+export {
+  checkVehicleMove, type DeclaredObstacle, type DriveSegment, type SteeredVehicle, type VehicleContact, type VehicleMove, type VehicleMoveAnswer, type VehiclePiece,
+} from "./move-vehicle";
+export { openDrive, type DriveCheck, type DriveStop } from "./move-drive";
 export { slideContactInterval } from "./slide-contact";
 export { linkedMoveBounds, type MoveLink } from "./linked-bounds";

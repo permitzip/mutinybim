@@ -7,7 +7,8 @@ export { DEFAULT_SWEEP_STEPS, MAX_TURN_PER_STEP_DEG, sweepStates, sweepSteps, sw
 export { ImportedBodyStore, addImportedBodyFallback, importedBodiesChanged, importedBodiesEpoch, importedBody, importedBodyGeometryKey, setImportedBodySource, type ImportedBodySource } from "./bodies";
 export { MAX_RESOLVED_STEPS, modelDims2, resolvePartModel2 } from "./resolve-2";
 export { mechanismDims, modelDims3, resolvePartModel3 } from "./resolve-3";
-export { float32Ulp } from "./resolve-common";
+export { float32Ulp, inFrame } from "./resolve-common";
+export { applyMat4 } from "./mat4";
 export * from "./commands";
 export { previewPartReloadImpact, type PartReloadImpact } from "./reload-impact";
 export { previewTypeChangeImpact, type TypeChangeImpact, type TypeChangeImpactSpec, type TypeChangeInstance, type TypeChangeValue } from "./type-change-impact";

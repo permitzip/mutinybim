@@ -3,6 +3,7 @@ import type { OBB } from "three/examples/jsm/math/OBB.js";
 import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, driverEyeMm, driverFootMm, driveSeat, driveSeatMove, easeDrive, travelDrive, type DrivenGrip, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartInstance, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
 import type { HandHold, Held } from "./walk-grip";
 import { handGrip, METRES } from "./walk-hold";
+import type { DriveStop } from "./walk-guard";
 import { comesToTouch, looksAlong, reachOf, type Feet } from "./walk-people";
 
 const MM = 0.001;
@@ -12,6 +13,8 @@ const STEP_M = 0.2;
 const LOW_M = 0.12;
 /** Bodies drawn this close to something may touch it. */
 const TOUCH_M = 0.02;
+/** A floor that rises less than this from its back to its front is level. */
+const LEVEL_M = 0.001;
 const LEVEL_RATE = 14;
 /** How fast it closes on where someone else has it: the rate their own figure is drawn at (walk-together.ts). */
 const FOLLOW_RATE = 16;
@@ -26,6 +29,18 @@ const ALONG = new THREE.Vector3();
 const TO_LOCAL = new THREE.Matrix4();
 const ALONG_BODY = new THREE.Matrix4();
 const IN_METRES = new THREE.Vector3(1 / MM, 1 / MM, 1 / MM);
+
+/** `share` of one tested move. The kernel steps along the chord of a curve, so part of it is a shorter chord. */
+function partWay(from: DrivePose, to: DrivePose, share: number): DrivePose {
+  const [x, y, turn] = [to.xMm - from.xMm, to.yMm - from.yMm, THREE.MathUtils.degToRad(to.headingDeg - from.headingDeg)];
+  const long = turn === 0 ? share : Math.sin((share * turn) / 2) / Math.sin(turn / 2);
+  const back = ((share - 1) * turn) / 2;
+  return {
+    xMm: from.xMm + long * (x * Math.cos(back) - y * Math.sin(back)),
+    yMm: from.yMm + long * (x * Math.sin(back) + y * Math.cos(back)),
+    headingDeg: from.headingDeg + share * (to.headingDeg - from.headingDeg),
+  };
+}
 
 /** A driven part's bodies as the scene has them where the part was placed. */
 export interface DrivenBodies {
@@ -85,6 +100,13 @@ export class DrivenPart {
   private wedged = false;
   /** Feet of the other walkers, in the scene. It stops short of a person, so nobody ends up inside it. */
   people: readonly THREE.Vector3[] = [];
+  /** An exact check of a step, on top of the look around. Null: none. */
+  guard: ((from: DrivePose, to: DrivePose, upMm: number) => DriveStop | null) | null = null;
+  /** What it stands against, until it moves again. */
+  against: { readonly found: DriveStop } | { readonly hit: THREE.Intersection } | null = null;
+  /** What this step met first, and on the way from where to where. */
+  private met: { readonly from: DrivePose; readonly to: DrivePose; readonly by: NonNullable<DrivenPart["against"]> } | null = null;
+  private struck: THREE.Intersection | undefined;
 
   private constructor(readonly id: string, readonly drive: PartDrive, definition: PartTypeDefinition) {
     this.followers = driveFollowers(definition, drive);
@@ -168,6 +190,7 @@ export class DrivenPart {
   /** Take stock of what is around it before the first move. */
   start(near: (radius: number) => THREE.Object3D[]): void {
     this.state = { ...this.state, speedMmPerSec: 0 };
+    this.against = null;
     this.lookRound(near);
   }
 
@@ -237,13 +260,45 @@ export class DrivenPart {
     if (!idle) {
       const around = near(this.reach());
       this.last = before;
+      this.met = null;
       ({ state: this.state, travel: this.travel } = travelDrive(this.drive, before, input, seconds, (pose) => this.fits(pose, around)));
+      this.closeUp(before, around);
       if (this.state !== before) this.settleFloor(this.state, around);
     }
     const settling = this.level(1 - Math.exp(-seconds * LEVEL_RATE));
     if (this.state === before && !settling) return false;
     this.place(this.state);
     return true;
+  }
+
+  /** Something was in the way: roll the last of the step, up to where it was found, and remember what it is. */
+  private closeUp(before: DriveState, around: THREE.Object3D[]): void {
+    const { met } = this;
+    if (this.state.speedMmPerSec !== 0 || (!met && this.state !== before)) this.against = null;
+    if (!met || this.state.speedMmPerSec !== 0) return;
+    this.against = met.by;
+    if (!("found" in met.by) || met.by.found.share === 0 || met.from !== this.last) return;
+    const to = partWay(met.from, met.to, met.by.found.share);
+    if (!this.fits(to, around)) return;
+    this.state = { ...to, speedMmPerSec: 0 };
+    const [x, y, along] = [to.xMm - met.from.xMm, to.yMm - met.from.yMm, THREE.MathUtils.degToRad(met.from.headingDeg)];
+    this.travel = { ...this.travel, rolledMm: this.travel.rolledMm + Math.sign(x * Math.cos(along) + y * Math.sin(along)) * Math.hypot(x, y) };
+  }
+
+  /** A redraw or a control changed the geometry while stopped. Retry the rejected step without moving. */
+  recheckStop(near: (radius: number) => THREE.Object3D[]): void {
+    const { against, met } = this;
+    if (!against) return;
+    this.against = null;
+    if (!met || !this.guard) return;
+    if ("found" in against) {
+      const found = this.guarded(met.to, met.from);
+      if (found && found.obstacleId === against.found.obstacleId && found.piece === against.found.piece && found.share === against.found.share) {
+        this.against = { found };
+      }
+    } else if (!this.clearAt(met.to, near(this.reach())) && this.struck) {
+      this.against = { hit: this.struck };
+    }
   }
 
   /** The floor under it, to tell others. */
@@ -289,11 +344,23 @@ export class DrivenPart {
 
   private fits(pose: DrivePose, near: THREE.Object3D[]): boolean {
     if (!this.floating && !this.floorUnder(pose, near)) return false;
+    // Asked first: it finds the touch itself, and the look around only what is already a little way in.
+    const found = this.guarded(pose);
+    if (found) this.met ??= { from: this.last, to: pose, by: { found } };
+    if (found) return false;
     const clear = this.clearAt(pose, near);
     if (clear) this.wedged = false;
+    if (!clear && !this.wedged && this.struck) this.met ??= { from: this.last, to: pose, by: { hit: this.struck } };
     if (!(clear || this.wedged) || this.runsInto(pose)) return false;
     this.last = pose;
     return true;
+  }
+
+  /** On a slope it leans, and the check is only for a level drive. */
+  private guarded(pose: DrivePose, from: DrivePose = this.last): DriveStop | null {
+    const { front, back } = this.floor;
+    if (!this.guard || Math.abs(front - back) > LEVEL_M) return null;
+    return this.guard(from, pose, Math.round(((front + back) / 2 / MM) * 100) / 100);
   }
 
   /** Whether anyone is in the way from the last place it fitted to `pose`. The end of a long boom goes far in a small turn. */
@@ -386,7 +453,8 @@ export class DrivenPart {
     RAY.set(FROM, ALONG.divideScalar(far));
     RAY.near = 0;
     RAY.far = far;
-    return RAY.intersectObjects(near, false).length > 0;
+    this.struck = RAY.intersectObjects(near, false)[0];
+    return this.struck !== undefined;
   }
 
   private place(pose: DrivePose): void {

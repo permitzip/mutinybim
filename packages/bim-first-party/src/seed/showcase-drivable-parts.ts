@@ -14,10 +14,10 @@ const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 const STEEL = "architecture.charcoal_metal";
 const TRUCK = "electrical.switchgear_ansi61";
 
-type Parts = Pick<PartModel3, "sketches" | "profiles" | "features">;
+export type Parts = Pick<PartModel3, "sketches" | "profiles" | "features">;
 
 /** Wheels: circles seen from the side, extruded across. */
-function wheels(all: readonly { readonly id: string; readonly x: number; readonly y: number; readonly radius: number; readonly width: number }[]): Parts {
+export function wheels(all: readonly { readonly id: string; readonly x: number; readonly y: number; readonly radius: number; readonly width: number }[]): Parts {
   return {
     sketches: all.map(({ id, y, radius }) => ({
       id, name: id, plane: "center_lr", points: [{ id: `${id}_c`, u: y, v: radius }],
@@ -29,11 +29,11 @@ function wheels(all: readonly { readonly id: string; readonly x: number; readonl
   };
 }
 
-const WHEEL = { y: 170, z: [1166, 1194], radius: 165, grip: 107 } as const;
+export interface SteeringWheel { readonly y: number; readonly z: readonly [number, number]; readonly radius: number; readonly grip: number }
+const WHEEL: SteeringWheel = { y: 170, z: [1166, 1194], radius: 165, grip: 107 };
 
 /** A wheel to steer by, lying flat: a ring as thick as fingers close round. */
-function steeringWheel(): Parts {
-  const { y, z: [start, end], radius } = WHEEL;
+export function steeringWheel({ y, z: [start, end], radius }: SteeringWheel = WHEEL): Parts {
   const id = "steering_wheel";
   const circle = (edge: string, r: number) => ({ kind: "circle", id: edge, center: `${id}_c`, radius: r }) as const;
   return {
@@ -61,7 +61,7 @@ function part(typeName: string, solids: readonly Piece[], more: { readonly round
   });
 }
 
-const joined = (a: Parts, b: Parts): Parts => ({ sketches: [...a.sketches, ...b.sketches], profiles: [...a.profiles, ...b.profiles], features: [...a.features, ...b.features] });
+export const joined = (a: Parts, b: Parts): Parts => ({ sketches: [...a.sketches, ...b.sketches], profiles: [...a.profiles, ...b.profiles], features: [...a.features, ...b.features] });
 
 const SIDES = [["left", -1], ["right", 1]] as const;
 const rail = { at: { x: 0, y: 800, z: 0 }, along: "z" } as const;
@@ -74,7 +74,7 @@ const WHEELS = [
 const WHOLE_TURNS_MM = 2 * Math.PI * 10 * 31 * 23;
 
 /** A hand over the far side of the wheel, left or right of its middle, closed round its rim. */
-const wheelGrip = (side: -1 | 1): DrivenGrip => ({ kind: "bar", body: "steering", at: [side * WHEEL.grip, WHEEL.y + WHEEL.grip, 1180], out: [0, -0.45, 0.89], along: [0.71, side * -0.71, 0], thicknessMm: 28 });
+export const wheelGrip = (side: -1 | 1, { y, z: [low, high], grip }: SteeringWheel = WHEEL): DrivenGrip => ({ kind: "bar", body: "steering", at: [side * grip, y + grip, (low + high) / 2], out: [0, -0.45, 0.89], along: [0.71, side * -0.71, 0], thicknessMm: 28 });
 
 /** Its front is toward +y. The mast tilts, the inner rails rise half as far as the carriage, and the forks go with the carriage. */
 function forklift(): PartTypeDefinition {
