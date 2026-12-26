@@ -3,6 +3,7 @@ import { elementsOfKind, type BimElement } from "@permitzip/bim-kernel";
 import { cfsLoadCaseSchema, cfsPlacedLoadSchema } from "./cfs-deck-loads";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { cfsConnectorProductSchema, cfsInstalledSchema } from "./cfs-connector";
 import { jsonParameters, partKeys, readJson, writeJson, type JsonField } from "../json-parts";
 import { cfsDimensionsSchema, cfsProductSchema, cfsRollFormerSchema, sectionFor, selectedProduct, twiceSelected, type CfsProduct, type CfsRollFormer } from "./cfs-catalog";
 import { designationKey, parseCfsDesignation, type CfsEnteredDimensions, type CfsParse } from "./cfs-section";
@@ -103,6 +104,8 @@ const held = z.union([inches, z.literal("held")]);
 const bracing = z.strictObject({ topIn: held.optional(), bottomIn: held.optional(), /** The free end past the last support is held against moving sideways and twisting. */ freeEndHeld: z.boolean().optional(), source: words });
 /** Available strength of one connection by the stated method, from its own calculation or its maker's document. */
 const connection = z.strictObject({ availableLb: z.number().finite().positive().max(1e6), upliftLb: z.number().finite().positive().max(1e6).optional(), source: words });
+/** The same by a product: its document's strengths, used only within its limits. The members' steel comes from the framing; `installed` says the rest. */
+const connector = z.strictObject({ product: cfsConnectorProductSchema, installed: cfsInstalledSchema.omit({ memberMils: true, memberFuKsi: true }) });
 export const CFS_CONNECTIONS = ["seat", "joist_beam", "tail_header", "header_trimmer", "girder_seat", "rafter_wall", "rafter_ridge", "rafter_hip", "hip_wall", "hip_ridge", "rafter_valley", "valley_wall", "valley_ridge", "valley_plate", "ridge_ridge", "tie_rafter", "post_ends"] as const;
 export type CfsConnectionKind = (typeof CFS_CONNECTIONS)[number];
 export const CFS_DECK_ITEMS = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration", "valley_plates", "ties"] as const;
@@ -128,7 +131,7 @@ const design = z.strictObject({
     frequency: z.strictObject({ leastHz: z.number().finite().positive().max(100), /** Everything that moves with the floor, the steel too. */ weightPsf: z.number().finite().positive().max(1000) }).optional(),
     source: words,
   }).refine((v) => v.deflection || v.frequency, "states no limit").optional(),
-  connections: z.partialRecord(z.enum(CFS_CONNECTIONS), connection).default({}),
+  connections: z.partialRecord(z.enum(CFS_CONNECTIONS), z.union([connection, connector])).default({}),
   /** Loads on one member besides the floor's or roof's own, by member key: along it, and at places from its start. */
   members: z.record(z.string().max(80), z.strictObject({ uniformPlf: z.number().finite().nonnegative().max(1e5).default(0), points: z.array(z.strictObject({ atMm: z.number().finite().nonnegative().max(100_000), loadLb: z.number().finite().nonnegative().max(1e6) })).max(8).default([]), source: words })).default({}),
   /** Loads on part of the floor or roof, placed on plan: equipment, a partition, a drift, a pond. */

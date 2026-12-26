@@ -4,10 +4,12 @@ import { insidePolygon } from "../wood-floor/floor-framing-members";
 import { selectedProduct } from "./cfs-catalog";
 import { checkCfsMember, type CfsCheck } from "./cfs-member";
 import { checkPairTies, checkStep } from "./cfs-deck-extras";
+import { checkCfsConnector } from "./cfs-connector";
 import type { DeckArea } from "./cfs-deck-from-model";
 import { chords, placeOnMembers, type CfsLoadCase, type CfsOnPlan, type CfsPlacedLoad, type LoadedLine, type LoadedRegion } from "./cfs-deck-loads";
 import { unit, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport } from "./cfs-deck-members";
 import type { CfsConnectionKind, CfsDeckDesign, CfsDeckItemKind, CfsDeckSettings } from "./cfs-deck-settings";
+import { parseCfsDesignation } from "./cfs-section";
 import { checkCfsBeam, placeReactions, type CfsPointLoad, type CfsSpansParsed, type CfsStripLoad } from "./cfs-spans";
 
 /**
@@ -445,7 +447,7 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
       const long = b.first.lengthMm / IN;
       const stated = d.connections.post_ends;
       // A pair is worth its two halves, each braced by nothing: S240-15 B1.3.2.
-      const r = checkCfsMember({ ...strength(b.first.designation), count: b.plies.length === 2 ? 2 : 1, method: d.method, lengthFt: long / 12, lyIn: long, ltIn: long, bracingSource: "none counted: the whole height", flangeBraced: false, axialLb: lb, uniformPlf: 0, momentLbFt: 0, combination: d.combination, loadSource: "taken down from the members on it", end: { kind: "connector", source: stated?.source ?? "stated apart" } });
+      const r = checkCfsMember({ ...strength(b.first.designation), count: b.plies.length === 2 ? 2 : 1, method: d.method, lengthFt: long / 12, lyIn: long, ltIn: long, bracingSource: "none counted: the whole height", flangeBraced: false, axialLb: lb, uniformPlf: 0, momentLbFt: 0, combination: d.combination, loadSource: "taken down from the members on it", end: { kind: "connector", source: (stated && "product" in stated ? stated.product.document : stated?.source) ?? "stated apart" } });
       if ("refused" in r) { single.push({ ...base, checks: [], status: "not_checked", why: r.refused }); continue; }
       // Its ends are a connection of their own, below.
       const checks = r.checks.filter((c) => c.key !== "end" && c.key !== "end_axial" && c.key !== "top");
@@ -458,7 +460,13 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
 
   const rows = grouped(single, beams);
   rows.push(...loadRows(d, placed, area));
-  for (const [kind, j] of joints) rows.push(connectionRow(kind, j, d, codeReason));
+  // The thinnest and weakest steel among the members each kind of joint holds.
+  const steelIn = (keys: ReadonlySet<string>) => {
+    const used = [...new Set(beams.filter((b) => keys.has(b.key)).map((b) => b.first.designation))];
+    const mils = used.map((x) => { const s = parseCfsDesignation(x); return s.ok ? s.shape.mils : 0; });
+    return used.length ? { memberMils: Math.min(...mils), memberFuKsi: Math.min(...used.map((x) => strength(x).fuKsi)) } : {};
+  };
+  for (const [kind, j] of joints) rows.push(connectionRow(kind, j, d, codeReason, steelIn(j.keys)));
   const inRow = new Map(rows.filter((r) => !r.target.startsWith("Connection: ")).flatMap((r) => r.members.map((k): [string, string] => [k, r.target])));
   const coverage = members.map((m): CfsDeckCoverage => {
     const target = inRow.get(m.key);
@@ -589,9 +597,16 @@ function connectionOf(b: Beam, x: CfsDeckSupport, carrier: Beam | null): CfsConn
   }
 }
 
-function connectionRow(kind: CfsConnectionKind, j: { readonly most: number; readonly up: number; readonly keys: ReadonlySet<string>; readonly at: string }, d: CfsDeckDesign, codeReason: string | null): CfsDeckRow {
-  const c = d.connections[kind];
+function connectionRow(kind: CfsConnectionKind, j: { readonly most: number; readonly up: number; readonly keys: ReadonlySet<string>; readonly at: string }, d: CfsDeckDesign, codeReason: string | null, steel: { readonly memberMils?: number; readonly memberFuKsi?: number }): CfsDeckRow {
+  const stated = d.connections[kind];
   const checks: CfsCheck[] = [];
+  const c = stated && "product" in stated ? undefined : stated;
+  if (stated && "product" in stated && (j.most > 0.5 || j.up > 0.5)) {
+    const r = checkCfsConnector({ product: stated.product, installed: { ...stated.installed, ...steel }, method: d.method, combination: d.combination, loadSource: d.loadSource, demand: { downLb: j.most > 0.5 ? j.most : 0, upLb: j.up > 0.5 ? j.up : 0, alongLb: 0, outLb: 0 } });
+    const rows: readonly CfsCheck[] = "refused" in r ? [{ key: "product", label: stated.product.name, status: "not_checked", demand: null, capacity: null, unit: "lbf", ratio: null, clause: "J", how: r.refused }] : r.checks;
+    const v = codeReason ? { status: "not_checked" as const, why: codeReason } : verdict(rows);
+    return { target: `Connection: ${CONNECTIONS[kind]}`, designation: "-", members: [...j.keys], governs: j.at, spansFt: [], checks: [...rows], reactions: [], ...v };
+  }
   const one = (key: string, label: string, demand: number, capacity: number | undefined, missing: string) => {
     if (demand <= 0.5) return;
     checks.push(capacity === undefined

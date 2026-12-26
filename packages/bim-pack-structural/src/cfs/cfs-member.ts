@@ -399,6 +399,8 @@ export const cfsScrewSchema = z.strictObject({
   /** Center to center, and center to the nearest edge or end, as detailed. */
   spacingIn: inches.optional(),
   edgeIn: inches.optional(),
+  /** Center to the end the shear pushes each sheet's screws toward. Left out, `edgeIn`, which is no farther. */
+  endIn: inches.optional(),
   loadSource: words,
   method: z.enum(["ASD", "LRFD"]),
 });
@@ -413,7 +415,7 @@ export interface CfsScrewResult extends CfsCheck {
   readonly passes: boolean;
 }
 
-/** A screwed joint, AISI S100-16 J4: shear, tension, the two together, spacing and edge distance. What has no input is named and left open. */
+/** A screwed joint, AISI S100-16 J4: shear, tearing out at the end, tension, the two together, spacing and edge distance. What has no input is named and left open. */
 export function checkCfsScrews(input: z.output<typeof cfsScrewSchema>): CfsScrewResult {
   const { head, far, screw, count, method } = input;
   const joint: CfsCheck[] = [];
@@ -430,6 +432,13 @@ export function checkCfsScrews(input: z.output<typeof cfsScrewSchema>): CfsScrew
   };
   const v = screwShear(head, far, { diameterIn: screw.diameterIn, nominalShearKip: screw.nominalShearLb / 1000 });
   const shear = add("screws", "Screws in shear", input.shearLb, v);
+  const end = input.endIn ?? input.edgeIn;
+  if (input.shearLb > 0 && end !== undefined) {
+    // Every screw is taken as the last before the end. Two shear planes from each hole, in the weaker sheet.
+    const clear = Math.max(0, end - screw.diameterIn / 2);
+    const nominal = 0.6 * 2 * clear * Math.min(head.thicknessIn * head.fuKsi, far.thicknessIn * far.fuKsi);
+    add("tear_out", "Steel tearing out past the screws", input.shearLb, { ok: true, nominal, safety: 3, phi: 0.5, mode: `shear rupture, ${clear.toFixed(2)} in clear`, clause: "J6.1", notes: [] });
+  }
   const T = input.tensionLb;
   if (T > 0) {
     const pull = screwTension(head, far, { diameterIn: screw.diameterIn, headIn: screw.headIn ?? 0, nominalTensionKip: (screw.nominalTensionLb ?? 0) / 1000 });

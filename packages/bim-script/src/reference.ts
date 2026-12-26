@@ -499,6 +499,13 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("steel-stud-systems"),
   },
   {
+    name: "structural.steelConnector",
+    summary: "Check one clip, hanger, strap, bridging connector, hold-down or anchor on cold-formed steel. You type in the strengths with the document they come from and what it gives them for (what it fastens to, steel thickness and Fu, screws, edges, spacing, embedment, gap). Each limit is compared with what is installed; past any of them, or with evidence unverified, no strength is used. Loads two ways are added in a straight line unless the document gives a power. No product or strength is supplied. A steel floor or roof takes the same product under design.connections, with the load and the members' steel from the framing. The same check as calc struct.cfs_connector.",
+    topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "CFS", "connector", "clip", "hanger", "strap", "bridging", "hold-down", "anchor", "connection", "product", "capacity", "allowable load", "screw", "embedment", "edge distance"],
+    signature: "steelConnector(input: SteelConnectorInput): SteelConnectorResult",
+    example: kitExampleSource("steel-stud-systems"),
+  },
+  {
     name: "structural.steelShearWall",
     summary: "Check one story of a sheathed steel stud shear wall, Type I or Type II, to AISI S400-15 E1, E2 or E6 (basis seismic) or S240-15 B5.2 (basis other). nominalPlf is typed in from the standard's table with the document, table, row and that row's limits; none is supplied here. Checks shape and framing limits, wall shear, chords, hold-downs, track anchorage, collector and, for blocked Type I walls of wood or steel, drift. For the others the standards give no equation: measured states how far this wall moved in a test or an analysis, used as stated up to that shear. The same check as calc struct.cfs_shear_wall.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential", "shear wall", "Type I", "Type II", "perforated", "sheathing", "hold-down", "collector", "drift", "AISI S400"],
@@ -3455,8 +3462,8 @@ export interface SteelDeckDesign {
   readonly pairTies?: { readonly spacingIn: number; readonly gaugeIn: number; readonly tensionLb: number; readonly source: string };
   /** Floors: limits one joist must meet under a load at one place, and in natural frequency. share is the part of the load one joist takes (1). weightPsf is all that moves with the floor. The limits are yours: none is built in. */
   readonly vibration?: { readonly deflection?: { readonly pointLb: number; readonly mostIn: number; readonly share?: number }; readonly frequency?: { readonly leastHz: number; readonly weightPsf: number }; readonly source: string };
-  /** Available strength of one joint by the stated method, from its own calculation or its maker's document. */
-  readonly connections?: Readonly<Partial<Record<SteelDeckConnection, { readonly availableLb: number; readonly upliftLb?: number; readonly source: string }>>>;
+  /** Available strength of one joint by the stated method, from its own calculation or its maker's document. As a product, only within that document's limits: the members' steel comes from the framing. */
+  readonly connections?: Readonly<Partial<Record<SteelDeckConnection, { readonly availableLb: number; readonly upliftLb?: number; readonly source: string } | { readonly product: SteelConnectorProduct; readonly installed: Omit<SteelConnectorInstalled, "memberMils" | "memberFuKsi"> }>>>;
   /** Loads on one member besides the floor's or roof's own, by its beam key. */
   readonly members?: Readonly<Record<string, { readonly uniformPlf?: number; readonly points?: readonly { readonly atMm: number; readonly loadLb: number }[]; readonly source: string }>>;
   /** Loads on part of the floor or roof, placed on plan: equipment, a partition, a snow drift, a pond. */
@@ -3563,7 +3570,7 @@ export interface SteelScrewInput {
   /** The sheet under the screw head, and the far one. */
   readonly head: { readonly thicknessIn: number; readonly fyKsi?: number; readonly fuKsi: number }; readonly far: { readonly thicknessIn: number; readonly fyKsi?: number; readonly fuKsi: number };
   readonly screw: { readonly size: string; readonly diameterIn: number; readonly nominalShearLb: number; /** For tension: the head or washer across, and the screw's own strength. */ readonly headIn?: number; readonly nominalTensionLb?: number; readonly source: string };
-  readonly count: number; readonly shearLb: number; readonly tensionLb?: number; readonly spacingIn?: number; readonly edgeIn?: number; readonly loadSource: string; readonly method: "ASD" | "LRFD";
+  readonly count: number; readonly shearLb: number; readonly tensionLb?: number; readonly spacingIn?: number; readonly edgeIn?: number; /** To the end the shear pushes the screws toward, for tearing out. edgeIn where left out. */ readonly endIn?: number; readonly loadSource: string; readonly method: "ASD" | "LRFD";
 }
 export interface SteelScrewResult extends SteelCheck { readonly joint: readonly SteelCheck[]; readonly complete: boolean; readonly passes: boolean }
 export interface SteelWallOptionInput { readonly name: string; readonly stud?: string; readonly track?: string; readonly spacingMm?: number; readonly header?: string; readonly jacks?: number; readonly kings?: number; readonly products?: readonly SteelProduct[] }
@@ -3613,6 +3620,26 @@ export interface SteelTrackInput extends SteelStated {
   readonly bracedIn?: number | "held"; readonly bracingSource?: string; readonly end?: SteelStrength; readonly service?: { readonly uniformPlf: number; readonly spanOver: number; readonly source: string };
 }
 export interface SteelTrackResult extends SteelChecked { readonly reactionLb: number; readonly momentsLbFt: { readonly underLoad: number; readonly overSupport: number }; readonly inLine: boolean }
+export interface SteelConnectorScrews { readonly size: string; readonly count: number }
+export type SteelSubstrate = "steel" | "concrete" | "masonry" | "wood";
+export interface SteelConnectorProduct {
+  readonly kind: "clip" | "hanger" | "strap" | "bridging" | "hold_down" | "anchor"; readonly name: string;
+  /** Where the strengths are printed: document, edition, table and row. */
+  readonly document: string;
+  /** unverified: no document, test or calculation yet, so no strength is used. */
+  readonly evidence: "published" | "tested" | "calculated" | "unverified"; readonly method: "ASD" | "LRFD";
+  readonly strengths: { readonly downLb?: number; readonly upLb?: number; readonly alongLb?: number; readonly outLb?: number };
+  /** What the document gives them for: the least thickness, strength, screws, edge, spacing and embedment, and the largest gap. */
+  readonly limits: { readonly substrate: SteelSubstrate; readonly memberMils?: number; readonly memberFuKsi?: number; readonly supportMils?: number; readonly supportFuKsi?: number; readonly supportPsi?: number; readonly memberScrews?: SteelConnectorScrews; readonly supportScrews?: SteelConnectorScrews; readonly edgeIn?: number; readonly spacingIn?: number; readonly embedmentIn?: number; readonly gapIn?: number; readonly installation?: string };
+  readonly interaction?: { readonly power: number; readonly source: string };
+}
+export interface SteelConnectorInstalled { readonly substrate: SteelSubstrate; readonly memberMils?: number; readonly memberFuKsi?: number; readonly supportMils?: number; readonly supportFuKsi?: number; readonly supportPsi?: number; readonly memberScrews?: SteelConnectorScrews; readonly supportScrews?: SteelConnectorScrews; readonly edgeIn?: number; readonly spacingIn?: number; readonly embedmentIn?: number; readonly gapIn?: number; readonly source: string }
+export interface SteelConnectorInput {
+  readonly product: SteelConnectorProduct; readonly installed: SteelConnectorInstalled; readonly method: "ASD" | "LRFD"; readonly combination: string; readonly loadSource: string;
+  readonly demand: { readonly downLb?: number; readonly upLb?: number; readonly alongLb?: number; readonly outLb?: number };
+}
+/** applies: whether the document's strengths hold for what is installed. */
+export interface SteelConnectorResult extends SteelChecked { readonly applies: boolean; readonly external: readonly string[] }
 export interface SteelUpliftInput {
   readonly method: "ASD" | "LRFD"; readonly combination: string; readonly loadSource: string; readonly materialSource: string; /** Net, on one stud. */ readonly upliftLb: number;
   readonly stud: Pick<SteelStated, "designation" | "dimensions" | "fyKsi" | "fuKsi">; readonly track: Pick<SteelStated, "designation" | "dimensions" | "fyKsi" | "fuKsi">;
