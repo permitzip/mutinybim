@@ -43,6 +43,8 @@ import {
   allUnderlays,
   asElementId,
   autoDimensionCommand,
+  modelAnchor,
+  anchorInView,
   boxAroundAabb,
   boxForRegion,
   buildDeliverableMatrix,
@@ -304,7 +306,7 @@ import {
 } from "@permitzip/bim-kernel/schedules";
 export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffReceipt, PhaseParty, PhaseReadinessEvidence, PhaseReadinessPlan,
   PhaseReadinessReport, PhaseReadinessRow, PhaseWaiverWindow, ReadinessPhase } from "@permitzip/bim-kernel";
-import { measureIn, type Measure } from "@permitzip/bim-units";
+import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { MAX_REFERENCE_HIDDEN_ELEMENTS, linkedGlobalIdSchema, referenceDisplaySchema, referenceSurfaceOf, withHiddenLinkedElements, withReferenceDisplay, type ReferenceDisplay } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -334,6 +336,7 @@ import { underlayControlReview, type UnderlayControlReview, type UnderlayControl
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
+import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -806,6 +809,13 @@ export interface HomeRunSpec {
   readonly bendOffset?: { readonly x: Measure; readonly y: Measure };
   /** Optional offset from the arrow tip to reposition the circuit label independently. */
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
+}
+
+export interface SpotElevationSpec {
+  readonly elementId: string;
+  readonly anchor?: "start" | "mid" | "end" | "insertion";
+  /** Optional associated dimension. Its head is in drawing coordinates. */
+  readonly label?: { readonly view: string; readonly head: { readonly x: Measure; readonly y: Measure }; readonly id?: string };
 }
 
 export interface DimensionInViewSpec {
@@ -1821,13 +1831,13 @@ export interface VerticalViewSpec {
   readonly from: { readonly x: Measure; readonly y: Measure };
   /** End of the cut/view plane on plan. */
   readonly to: { readonly x: Measure; readonly y: Measure };
-  /** +1 looks to the left of from→to, -1 to the right (default +1). */
+  /** +1 looks to the left of from→to, so `from` is at the drawing's left. -1 looks to the right, so `to` is (default +1). */
   readonly direction?: 1 | -1;
   /** Far clip depth beyond the plane (default 20 ft). */
   readonly depth?: Measure;
   /**
    * Optional explicit crop, in the section's own frame: x is the distance along the cut from
-   * `from` toward `to` (0 at `from`), y is the elevation above project zero (model z). Either
+   * the end at the drawing's left (0 at `from`, or at `to` when `direction` is -1), y is the elevation above project zero (model z). Either
    * corner order: `{ from: { x: ft(-2), y: ft(-1) }, to: { x: ft(32), y: ft(14) } }`.
    */
   readonly crop?: { readonly from: { readonly x: Measure; readonly y: Measure }; readonly to: { readonly x: Measure; readonly y: Measure } };
@@ -3022,6 +3032,32 @@ export const documents = {
     for (const step of designOptionPairSheetCommands(layout, { sheetId, titles: input.titles, number: input.number })) ctx.edit(step);
     return sheetId;
   },
+  /** Return the project elevation of a native run, fitting or part and optionally label it. */
+  spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure {
+    const { label } = spec;
+    const { elevation, ref, at, viewId } = onWorking(ctx, "documents.spotElevation", model => {
+      const el = model.elements[spec.elementId];
+      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part") {
+        throw new ScriptRunError("Expected a run segment, fitting or part in the working model.");
+      }
+      if (model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
+      const anchor = spec.anchor ?? (el.kind === "run_segment" ? "mid" : "insertion");
+      if (el.kind !== "run_segment" && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting or part.");
+      const ref = { elementId: el.id, anchor };
+      const point = modelAnchor(model, ref);
+      if (!point) throw new ScriptRunError("The spot elevation anchor is unavailable.");
+      const view = label && viewIn(model, label.view, "Spot elevation view");
+      return { elevation: measure("length", point.z, "mm"), ref, at: view && anchorInView(model, view, ref), viewId: view?.id };
+    });
+    if (label && viewId) {
+      if (!at) throw new ScriptRunError("The anchor cannot be projected in the requested view.");
+      ctx.edit({ type: "add_drawing_item", itemId: label.id ?? ctx.id("spot"), ownerId: viewId, shape: "dimension",
+        points: [at, { x: mm(label.head.x, "Spot head x"), y: mm(label.head.y, "Spot head y") }],
+        dim: { kind: "spot_elevation", offsetMm: 0, refs: [ref] } });
+    }
+    return elevation;
+  },
+
   /**
    * Preview exact-audience dates without changing the model or sending anything.
    * Business-day rules need explicit weekends, holidays and coverage. Missing
@@ -3220,6 +3256,8 @@ export const documents = {
     ctx.edit({ type: "create_view", viewId, name: definition.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
   },
+  /** Creates a live bill of materials schedule: one row per part type, linked cut sheets, LONG LEAD against `longLeadOver`. */
+  billOfMaterialsSchedule,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");
