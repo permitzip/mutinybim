@@ -110,7 +110,7 @@ export function showcaseServiceCoordinationSheet(): readonly Command[] {
     { type: "assign_elements_to_group", groupId: SERVICE_COORDINATION_GROUP, ids: [...ids.walls, ...ids.decks, ...ids.floors, ids.truss, ...Object.values(ids.runs).map((r) => `${r}-s1`)] },
     { type: "create_view", viewId: ids.plan, name: "Services Through Framing, Level 1", viewType: "floor_plan", crop: { min: at(-12, -12), max: at(2 * BAY + W + 12, D + 12) }, props: { ...show, level: "Level 1", scale: 64, detailLevel: "medium" } } as Command,
     section(0, "2x10 Joists", 20), section(1, "I-Joists", 20), section(2, "Truss T2", 66),
-    { type: "create_sheet", sheetId, number: "S-627", name: "SERVICES THROUGH WOOD FRAMING", discipline: "structure", group: "Structural", sortOrder: 367.99999 },
+    { type: "create_sheet", sheetId, number: "S-627", name: "SERVICES THROUGH WOOD FRAMING", discipline: "structure", group: "Structural", sortOrder: 367.999992 },
     { type: "place_viewport", viewportId: "vp-s627-plan", sheetId, viewId: ids.plan, center: { x: 195, y: 85 } },
     { type: "place_viewport", viewportId: "vp-s627-1", sheetId, viewId: ids.sections[0], center: { x: 195, y: 195 } },
     { type: "place_viewport", viewportId: "vp-s627-2", sheetId, viewId: ids.sections[1], center: { x: 195, y: 290 } },

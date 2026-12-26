@@ -380,6 +380,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("lumber-order"),
   },
   {
+    name: "structural.woodHouseStatus",
+    summary: "Where a wood house stands, stage by stage: framing, member design, gravity load path, wind and seismic, connections, anchors in concrete, fire blocking, services through the framing and lumber order. Each row is pass, fail, stale, incomplete, unsupported, not_started or review_required, with why; the house takes the worst. framing: its framing sets, or a lumber order, gravity load transfer or fire blocking set that lists them. Every state is read from the set or check that owns it as the model is now. A stage with no set reads not_started, and a member with no saved design is named. A pass means the checks made are within their limits, never an approval.",
+    topics: ["structural", "wood", "house", "status", "stage", "stale", "complete", "takeoff", "quantities", "schedule", "sheathing", "connectors", "anchors", "residential"],
+    signature: "woodHouseStatus(ctx: ScriptContext, options: WoodHouseOptions): WoodHouseStatusInfo",
+    example: kitExampleSource("wood-house-status"),
+  },
+  {
+    name: "structural.woodTakeoff",
+    summary: "What a wood house is built from, counted from its sets: lumber (its lumber order's own plan, or net lengths when there is none), engineered wood, trusses, wall, floor and roof faces to sheathe, connectors by model, anchors, fire blocks, draftstopping and gypsum board under stairs. missing lists what could not be counted and what would supply it: nothing is written as zero for want of knowing. No waste, prices, panel layout or nails.",
+    topics: ["structural", "wood", "house", "status", "stage", "stale", "complete", "takeoff", "quantities", "schedule", "sheathing", "connectors", "anchors", "residential"],
+    signature: "woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo",
+    example: kitExampleSource("wood-house-status"),
+  },
+  {
     name: "structural.woodCutList",
     summary: "One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker. Give wall, floor and roof framing sets and fire blocking sets; a fire blocking set stands for the whole house it lists. No waste allowance is added, and sheathing, connectors and fasteners aren't in it. The boards come from the same planner as structural.lumberOrder, which is the one to buy from: it keeps species, grade and treatment apart. Read only. The sheet block struct.wood_cut_list prints the same list.",
     topics: ["structural", "wood", "lumber", "cut list", "takeoff", "quantities", "board feet", "stock length", "stud", "plate", "joist", "rafter", "fire block", "schedule", "residential"],

@@ -1300,6 +1300,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A 24 ft x 12 ft room of 2x6 walls with a door and a window, then the lumber order for it: lengths to buy of each size and wood, a cutting plan for every stick, the saw cuts and offcuts, and the least any plan could buy. Treated bottom plates stay on their own sticks, long plates are joined only because the engineer says so, and header wood that isn't stated is listed as left out. Compares it with buying 16 ft lengths alone. SAMPLE wood and lengths.",
     topics: ["structural", "wood", "lumber", "cut list", "cutting plan", "stock length", "purchasing", "waste", "board feet", "takeoff", "framing", "residential"],
   },
+  {
+    name: "wood-house-status",
+    title: "Where a wood house stands, and what it is built from",
+    builds: "A 24 ft x 12 ft room of 2x6 walls, then structural.woodHouseStatus: the framing passes and every stage not started says so. With a lumber order, structural.woodTakeoff counts the lumber and the faces to sheathe and lists what it can't count. Saved wall parts turn stale when the window is widened.",
+    topics: ["structural", "wood", "house", "status", "stale", "stage", "takeoff", "quantities", "sheathing", "schedule", "residential"],
+  },
   { name: "residential-house-setup", title: "Frame a whole house from stated lumber",
     builds: "A two-story house framed from the lumber and span limits you state. structural.proposeHouseFraming finds which way the joists run, the one interior wall they need, the ridge beam's posts and the bearing walls, and says why; applyHouseFraming stores what is complete; proposing again keeps what is framed. Sample sizes, not a design.",
     topics: ["structural", "wood", "house", "setup", "whole house", "propose", "framing", "bearing wall", "joist direction", "girder", "residential"] },

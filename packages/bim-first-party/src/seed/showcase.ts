@@ -230,6 +230,7 @@ import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
 import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
 import { showcaseLumberOrder } from "./showcase-lumber-order";
+import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
@@ -8630,6 +8631,8 @@ function buildShowcase(modelId: string): ModelState {
   // S-627: pipes and ducts through joists, I-joists and a truss, and what each contact is.
   m = runCmds(m, showcaseServiceCoordination());
   m = runCmds(m, showcaseServiceCoordinationSheet());
+  // S-629: how far S-613's and S-615's houses have got, stage by stage, and what they are built from.
+  m = runCmds(m, showcaseWoodHouseStatus());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
