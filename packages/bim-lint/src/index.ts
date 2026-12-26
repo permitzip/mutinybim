@@ -13,6 +13,7 @@ export {
   elementTypeReadIssue,
   ruleNotChecked,
   type RuleNotChecked,
+  clashComparisonKey,
   findingId,
   inspectLintRules,
   mergeRuleOverrides,
