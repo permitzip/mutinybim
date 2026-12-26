@@ -220,7 +220,7 @@ import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
-import { EXCLUDE_STOREFRONT, showcaseStorefront, showcaseMullionSettings } from "./showcase-storefront";
+import { EXCLUDE_STOREFRONT, showcaseMullionSettings, showcaseStorefront, showcaseWindowGlass } from "./showcase-storefront";
 import { showcaseWallTypeThickness, showcaseWallTypeThicknessSheet } from "./showcase-wall-type-thickness";
 import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases } from "./showcase-renovation-phases";
 import { showcaseWallTops } from "./showcase-wall-tops";
@@ -8602,6 +8602,8 @@ function buildShowcase(modelId: string): ModelState {
   // A-1111: a storefront whose mullions, bars and glass stop at its double door and window.
   m = runCmds(m, showcaseStorefront());
   m = runCmds(m, showcaseMullionSettings());
+  // A-1113: windows and a door whose glass has a material of its own.
+  m = runCmds(m, showcaseWindowGlass());
   // A-1103: a renovation in plan and elevation, its walls joined and cut by what stands in each view's phase.
   m = runCmds(m, showcaseRenovationPhases());
   // A-1077: partitions drawn short of the slab above, two raised to it (building.setWallTop).

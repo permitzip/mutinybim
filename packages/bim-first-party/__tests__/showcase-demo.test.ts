@@ -1199,6 +1199,7 @@ describe("createShowcaseDemoModel", () => {
     const doorHoleSheet = "A-1098";
     const storefrontSheet = "A-1111";
     const mullionSheet = "A-1112";
+    const glassSheet = "A-1113";
     const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
     const connectorSheet = "M-210";
@@ -1448,6 +1449,7 @@ describe("createShowcaseDemoModel", () => {
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
+      glassSheet,
       wallOpeningSheet,
       regionSheet,
       connectorSheet,

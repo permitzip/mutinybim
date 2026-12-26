@@ -167,6 +167,7 @@ import { convert, measure, measureIn, qty, to as qtyIn, unitAllowed, type Measur
 import { placeAssetMembers } from "./asset-basis-placement";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { chunkElementIds, editElementValues } from "./output";
+import { glazingMaterialValue } from "./kit-material-spec";
 import { reviewSpaceRegionEditCarry, spaceRegionEditBasis, type SpaceRegionEditBasis, type SpaceRegionEditCarry } from "./kit-space-edit-carry";
 export type { SpaceRegionEditBasis, SpaceRegionEditCarry } from "./kit-space-edit-carry";
 import { readCampusDisciplineHandoff } from "./kit-campus-disciplines";
@@ -965,7 +966,13 @@ function holeValues(ctx: ScriptContext, reach: OpeningHoleReach, clear = false):
   return out;
 }
 
-export interface DoorSpec extends OpeningSpec {
+/** What a door and a window share: panes. */
+interface GlazedSpec {
+  /** Material of the glass (`values["material.glazing_id"]`), beside the frame's `material`: one of category `"glazing"`, such as `"architecture.clear_glazing"`, or the model's own. Omit: the type's, then the storefront's it stands in, else the usual glass. */
+  readonly glazingMaterial?: string;
+}
+
+export interface DoorSpec extends OpeningSpec, GlazedSpec {
   /** A framed glass pane in a single swing leaf. Omit to use the door type, false for a solid leaf. */
   readonly glazedLeaf?: boolean;
   /** Opaque bars across a glazed leaf. Positions are fractions of the clear opening from the bottom and wall-start edges. */
@@ -1025,7 +1032,7 @@ export interface SectionalDoorSpec extends OpeningSpec {
   readonly operatorSide?: "left" | "right";
 }
 
-export interface WindowSpec extends OpeningSpec {
+export interface WindowSpec extends OpeningSpec, GlazedSpec {
   /** Window sash/panel partitioning (IFC4 enum or alias, e.g. `"DOUBLE_PANEL_HORIZONTAL"`, `"TRIPLE_PANEL_VERTICAL"`, or `"double_hung"`, `"double_vertical"`). */
   readonly partitioning?: WindowPartitioning;
 }
@@ -1168,6 +1175,7 @@ function resolveDoorSpecValues(ctx: ScriptContext, spec: DoorSpec): { readonly v
   const swingUpper = spec.swing ? spec.swing.toUpperCase() : undefined;
   if (swingUpper === "INWARD" || swingUpper === "OUTWARD") extra["architecture.door_swing"] = swingUpper;
   if (spec.fireRating !== undefined) extra["arch.fire_rating"] = spec.fireRating;
+  if (spec.glazingMaterial !== undefined) Object.assign(extra, glazingMaterialValue(ctx, spec.glazingMaterial, "building.door"));
 
   // Explicit `side` wins over `swing` and `handing`.
   const side: 1 | -1 =
@@ -1513,13 +1521,13 @@ const OPENING_KEYS = {
 const CASED_OPENING_OPTIONS = knownOptionKeys<CasedOpeningSpec>(OPENING_KEYS);
 const DOOR_OPTIONS = knownOptionKeys<DoorSpec>({
   ...OPENING_KEYS, operation: true, hinge: true, swing: true,
-  handing: true, fireRating: true, pocket: true, glazedLeaf: true, glazingDividers: true, bottomRail: true,
+  handing: true, fireRating: true, pocket: true, glazedLeaf: true, glazingDividers: true, bottomRail: true, glazingMaterial: true,
 });
 const SECTIONAL_DOOR_OPTIONS = knownOptionKeys<SectionalDoorSpec>({
   ...OPENING_KEYS, newTypeId: true, trackRadiusIn: true, liftType: true, highLift: true,
   sections: true, operator: true, operatorSide: true,
 });
-const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({ ...OPENING_KEYS, partitioning: true });
+const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({ ...OPENING_KEYS, partitioning: true, glazingMaterial: true });
 export interface WallOpeningSpec extends OpeningSpec {
   /** Round through-bore. Give this instead of width and height. Sill is the bottom tangent. */
   readonly diameter?: Measure;
@@ -3379,8 +3387,8 @@ export const building = {
     }
   },
   /** A glazed architectural storefront / curtain wall from `from` to `to`; returns its id. It frames the doors and windows hosted in it: mullions at each jamb, a bar at each head and raised sill. */
-  curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly mullions?: MullionSpec }): string {
-    const { from, to, values, material, mullionMaterial, mullions, ...rest } = spec;
+  curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string {
+    const { from, to, values, material, mullionMaterial, glazingMaterial, mullions, ...rest } = spec;
     const framing = Object.entries(mullions ? mullionValuesOf(mullions, onWorking(ctx, "building.curtainWall", unitSystemOf)) : {}).flatMap(([k, v]) => (v === null ? [] : [[k, v] as const]));
     return chain(ctx, "wall", {
       ...rest,
@@ -3390,6 +3398,7 @@ export const building = {
         ...(values ?? {}),
         "architecture.wall_function": "CURTAIN",
         ...(mullionMaterial ? { "architecture.mullion_material": mullionMaterial } : {}),
+        ...(glazingMaterial !== undefined ? glazingMaterialValue(ctx, glazingMaterial, "building.curtainWall") : {}),
         ...Object.fromEntries(framing),
       },
     }).element(1);
@@ -4022,11 +4031,12 @@ export const building = {
     if (spec.width === undefined || spec.height === undefined) throw new Error("A wall opening needs a width and a height.");
     return opening(ctx, "opening", spec);
   },
-  /** A window in a wall with optional sill height, partitioning, frame depth, and external flag; returns its id. */
+  /** A window in a wall with optional sill height, partitioning, glass material, frame depth, and external flag; returns its id. */
   window(ctx: ScriptContext, spec: WindowSpec): string {
     assertKnownOptions(spec, WINDOW_OPTIONS, "window");
     const extra: Record<string, string | number | boolean> = {};
     if (spec.partitioning) extra["architecture.window_partitioning"] = normalizeWindowPartitioning(spec.partitioning);
+    if (spec.glazingMaterial !== undefined) Object.assign(extra, glazingMaterialValue(ctx, spec.glazingMaterial, "building.window"));
     return opening(ctx, "window", spec, extra);
   },
   /** Available built-in and add-on space uses, each with what its row defines: default occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², its recirculation limit, the clause those come from, ASHRAE 90.1 LPD and plug-load density. */
