@@ -75,7 +75,7 @@ export function showcaseWoodPiecesSheets(model: ModelState): readonly Command[] 
     { type: "create_view", viewId: ids.floorNails, name: "Floor Panel Nailing", viewType: "floor_plan", crop: { min: houseAt(-2, -2), max: houseAt(26, 18) }, props: { ...nailing, level: "Level 2" } } as Command,
     {
       type: "create_view", viewId: ids.wallNails, name: "South Wall Panel Nailing", viewType: "elevation", crop: { min: { x: 0, y: -1 * FT }, max: { x: 30 * FT, y: 11 * FT } },
-      props: { ...nailing, section: { start: houseAt(-2, -3), end: houseAt(28, -3), depthMm: 6 * FT, direction: 1 } },
+      props: { ...nailing, section: { start: houseAt(-2, -6), end: houseAt(28, -6), depthMm: 9 * FT, direction: 1 } },
     } as Command,
     { type: "create_sheet", sheetId: PANEL_NAILING_SHEET_S655, number: "S-655", name: "PANEL NAILING", discipline: "structure", group: "Structural", sortOrder: 367.99999898 },
     { type: "place_viewport", viewportId: "vp-s655-floor", sheetId: PANEL_NAILING_SHEET_S655, viewId: ids.floorNails, center: { x: 215, y: 150 } },

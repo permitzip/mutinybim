@@ -150,7 +150,7 @@ function connected(elements: Elements, seeds: readonly string[]): string[] {
 }
 function named(elements: Elements, of: string | readonly string[], helper: string): string[] {
   const wants = typeof of === "string" ? [of] : of;
-  if (!Array.isArray(wants) || wants.length === 0) throw new ScriptRunError(`${helper}: name at least one run or system in \`of\`.`);
+  if (wants.length === 0) throw new ScriptRunError(`${helper}: name at least one run or system in \`of\`.`);
   const seeds = wants.flatMap((w) => {
     if (isPiece(elements[w])) return [w];
     const low = w.trim().toLowerCase();

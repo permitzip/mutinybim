@@ -57,7 +57,7 @@ export const concealedSpaces = (chimneyIn = 24, lined = true): ConcealedSpace[] 
     linings: lined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: "enclosed", fasteners: "1 1/4 in screws at 12 in (synthetic)", joints: "taped, one coat", source: SYN }] : [],
   },
 ];
-export const concealedSpacesValues = (chimneyIn = 24, lined = true): Record<string, string> => {
+export const concealedSpacesValues = (chimneyIn = 24, lined = true): Readonly<Record<string, string | null>> => {
   const r = fireBlockingValues({
     scope: { framing: [...ids.wallFraming, ids.floorFraming], dwelling: { kind: "one_family", source: SYN }, material: { kind: "lumber_2x", source: "Synthetic specification: R302.11.1 item 1" }, amendments: { text: "none", source: "Synthetic: no local amendment" } },
     decisions: [
@@ -67,7 +67,7 @@ export const concealedSpacesValues = (chimneyIn = 24, lined = true): Record<stri
     spaces: concealedSpaces(chimneyIn, lined),
   });
   if ("refused" in r) throw new Error(`S-623: ${r.refused}`);
-  return Object.fromEntries(Object.entries(r.values).flatMap(([k, v]) => (v === null ? [] : [[k, v]])));
+  return r.values;
 };
 
 export function showcaseConcealedSpaces(): readonly Command[] {
@@ -104,7 +104,7 @@ export function showcaseConcealedSpaces(): readonly Command[] {
       values: { emergency: true, "electrical.emergency_mode": "battery_pack", "electrical.emergency_lumens": 1400, "electrical.emergency_runtime_min": 90, "electrical.emergency_end_factor": 0.6 },
     })),
     // On Level 1, whose plan then draws the soffit and its blocks.
-    record(ids.fireBlocking, "L1", FIRE_BLOCKING_CATEGORY, FIRE_BLOCKING_CLASS, -3, -3, concealedSpacesValues()),
+    record(ids.fireBlocking, "L1", FIRE_BLOCKING_CATEGORY, FIRE_BLOCKING_CLASS, -3, -3, Object.fromEntries(Object.entries(concealedSpacesValues()).flatMap(([k, v]) => (v === null ? [] : [[k, v]])))),
     { type: "create_group", groupId: CONCEALED_SPACES_GROUP, name: "S-623 Concealed Spaces", description: "One synthetic framed bay with a soffit, a chimney, a chase and a stair with a closet under it; shown only on S-623.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: CONCEALED_SPACES_GROUP, ids: [ids.floor, south, north, ...ids.wallFraming, ids.floorFraming, ids.fireBlocking, ids.stair, ids.closet.side, ids.closet.end, "s623-closet-foot", ids.closet.door, ...ids.lights] },
     { type: "create_view", viewId: ids.plan, name: "Concealed Spaces, Level 1", viewType: "floor_plan", crop: { min: at(-3, -3), max: at(W + 3, D + 3) }, props: { ...show, level: "Level 1", scale: 32, detailLevel: "medium" } } as Command,
