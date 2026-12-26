@@ -50,7 +50,7 @@ export { memberFrame, stationRange, frameBox, framePoint, frameStations, engaged
 export { wallHeightsAt } from "./shapes";
 export { UniformGrid } from "./spatial/grid";
 export { aabbOfPoints, aabbOverlap } from "./geometry/convex";
-export { p3, pointsInBand } from "./geometry/convex";
+export { p3 } from "./geometry/convex";
 export { classSolidConvexes, partPieces, partPrimitives, placedFloor } from "./shapes";
 export { elementShape, elementName, convexHull2, partApproximation } from "./shapes";
 export { bodiesNear, type NearbyBodies, type NearbyBody, type UnreadBody } from "./nearby-bodies";
