@@ -19,3 +19,5 @@ export { LATERAL_PLAY_VALUES } from "./lateral-play";
 export { LATERAL_CLASH_RULE_ID, LATERAL_PATH_RULE_ID, LATERAL_REVIEW_RULE_ID } from "./lateral-checks";
 export { holdDownsOf, LATERAL_SYSTEM_BODY, LATERAL_SYSTEM_PLAN_GRAPHICS } from "./lateral-views";
 export { LATERAL_BLOCK_DEPENDENCY, LATERAL_SHEET, LATERAL_SHEET_ID, lateralReportSections, lateralSheetSpec } from "./lateral-sheet";
+export * from "./lateral-stories";
+export * from "./shear-wall-methods";

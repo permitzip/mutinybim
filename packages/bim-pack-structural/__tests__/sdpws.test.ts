@@ -58,7 +58,7 @@ describe("shear wall capacity", () => {
     expect(wallCapacity(wall({ blocked: false }), { basis: "asd", kind: "wind", aspect: 2.1, sharesLine: false }).ok).toBe(false);
   });
   it("a line shares its force by capacity, the narrow wall reduced by 2b/h", () => {
-    const seg = (id: string, ft: number) => ({ id, typeId: "SW", counted: true, lengthMm: ft * 304.8, aspect: 10 / ft }) as never;
+    const seg = (id: string, ft: number) => ({ id, typeId: "SW", counted: true, lengthMm: ft * 304.8, effectiveMm: ft * 304.8, aspect: 10 / ft }) as never;
     const line = { segments: [seg("a", 4), seg("b", 9)], countedLengthMm: 13 * 304.8 };
     const by = lineShares(line, () => ({ sdpws: wall() }), true);
     // 0.8 x 4 = 3.2 against 9: 3.2 / 12.2 of the 6,325 lb line force is 1,659 lb.
@@ -69,7 +69,7 @@ describe("shear wall capacity", () => {
 });
 
 describe("conditions of the assembly (4.3.5.3, 4.3.7.1, 4.2.8.1)", () => {
-  const codes = (w: SdpwsWall, at: Partial<Parameters<typeof wallConditions>[1]> = {}) => wallConditions(w, { heightFt: 9, seismic: false, sdc: null, ...at }).map((c) => `${c.severity}:${c.code}`);
+  const codes = (w: SdpwsWall, at: Partial<Parameters<typeof wallConditions>[1]> = {}) => wallConditions(w, { heightFt: 9, sdc: "B", ...at }).map((c) => `${c.severity}:${c.code}`);
   it("a complying wall has none", () => expect(codes(wall())).toEqual([]));
   it("nailing, studs and framing over the limits", () => {
     expect(codes(wall({ nail: { size: "8d common", edgeIn: 8, fieldIn: 12 } }))).toEqual(["error:edge-nailing"]);
@@ -79,28 +79,45 @@ describe("conditions of the assembly (4.3.5.3, 4.3.7.1, 4.2.8.1)", () => {
     expect(codes(wall({ edgeFramingIn: 2, nail: { size: "10d common", edgeIn: 3, fieldIn: 12 } }))).toEqual(["error:edge-framing"]);
     expect(codes(wall({ edgeFramingIn: 2, nail: { size: "8d common", edgeIn: 2, fieldIn: 12 } }))).toEqual(["error:edge-framing"]);
   });
-  it("over 980 plf in seismic: the design category decides, and unstated is said", () => {
+  it("over 980 plf: the design category decides, and unstated is said", () => {
     const w = wall({ edgeFramingIn: 2 });
-    expect(codes(w, { seismic: true, sdc: "D2" })).toEqual(["error:edge-framing"]);
-    expect(codes(w, { seismic: true, sdc: "C" })).toEqual([]);
-    expect(codes(w, { seismic: true })).toEqual(["warning:sdc-unstated"]);
+    expect(codes(w, { sdc: "D2" })).toEqual(["error:edge-framing"]);
+    expect(codes(w, { sdc: "C" })).toEqual([]);
+    expect(codes(w, { sdc: null })).toEqual(["warning:sdc-unstated"]);
   });
   it("unblocked: 6 in edge nailing and 16 ft high at most", () => {
     expect(codes(wall({ blocked: false }), { heightFt: 17 })).toEqual(["error:unblocked-nailing", "error:unblocked-height"]);
   });
   it("a diaphragm on framing at 48 in takes 6 in field nailing", () => {
-    expect(diaphragmConditions(deck({ framingSpacingIn: 48 })).map((c) => c.code)).toEqual(["field-nailing"]);
-    expect(diaphragmConditions(deck())).toEqual([]);
+    expect(diaphragmConditions(deck({ framingSpacingIn: 48 }), "x").map((c) => c.code)).toEqual(["field-nailing"]);
+    expect(diaphragmConditions(deck(), "x")).toEqual([]);
   });
   it("close nailing at panel edges needs 3 in nominal framing (4.2.8.1.1(3))", () => {
-    const close = (o: Partial<SdpwsDiaphragm>, edgeIn: number, size = "8d common") => diaphragmConditions(deck({ blocked: true, nail: { size, edgeIn, fieldIn: 12 }, ...o })).map((c) => [c.code, c.severity]);
+    const close = (o: Partial<SdpwsDiaphragm>, edgeIn: number, size = "8d common") => diaphragmConditions(deck({ blocked: true, nail: { size, edgeIn, fieldIn: 12 }, ...o }), "x").map((c) => [c.code, c.severity]);
     expect(close({}, 2.5)).toEqual([["edge-framing-unstated", "warning"]]);
     expect(close({ edgeFramingIn: 2 }, 2.5)).toEqual([["edge-framing", "error"]]);
     expect(close({ edgeFramingIn: 3 }, 2.5)).toEqual([]);
     expect(close({}, 3)).toEqual([]);
-    // 10d common at 3 in: 2 in framing is still allowed at panel edges that are not continuous, at the 2 in values.
-    expect(close({ edgeFramingIn: 2 }, 3, "10d common")).toEqual([["edge-framing", "warning"]]);
     expect(close({ edgeFramingIn: 3 }, 3, "10d common")).toEqual([]);
+    expect(close({}, 3, "10d common")).toEqual([["edge-framing-unstated", "warning"]]);
+  });
+  it("10d common at 3 in on 2 in framing only by the exception: edges not continuous, and vn for a 2 in face", () => {
+    const tenD = (o: Partial<SdpwsDiaphragm>, faceIn?: 2 | 3) => diaphragmConditions(deck({ blocked: true, nail: { size: "10d common", edgeIn: 3, fieldIn: 12 }, edgeFramingIn: 2, nominal: { x: { plf: 1000, source: "test: Table 4.2A", ...(faceIn ? { faceIn } : {}) } }, ...o }), "x").map((c) => `${c.severity}:${c.code}`);
+    // Unknown: each condition of the exception is asked for on its own.
+    expect(tenD({})).toEqual(["warning:edge-continuity-unstated", "warning:nominal-face-unstated"]);
+    expect(tenD({ continuousEdgeFramingIn: 3 })).toEqual(["warning:nominal-face-unstated"]);
+    expect(tenD({}, 2)).toEqual(["warning:edge-continuity-unstated"]);
+    // Permitted: 3 in at the continuous edges, or none continuous, with the 2 in values.
+    expect(tenD({ continuousEdgeFramingIn: 3 }, 2)).toEqual([]);
+    expect(tenD({ continuousEdgeFramingIn: 0 }, 2)).toEqual([]);
+    // Prohibited: 2 in at a continuous edge; the 3 in values.
+    expect(tenD({ continuousEdgeFramingIn: 2 }, 2)).toEqual(["error:edge-framing"]);
+    expect(tenD({ continuousEdgeFramingIn: 3 }, 3)).toEqual(["error:nominal-face"]);
+    // The exception is for 10d common at 3 in, never for closer nailing.
+    expect(tenD({ nail: { size: "10d common", edgeIn: 2.5, fieldIn: 12 }, continuousEdgeFramingIn: 3 }, 2)).toEqual(["error:edge-framing"]);
+    // The direction with the unread vn is the one held back.
+    const both = deck({ blocked: true, nail: { size: "10d common", edgeIn: 3, fieldIn: 12 }, edgeFramingIn: 2, continuousEdgeFramingIn: 3, nominal: { x: { plf: 1000, source: "test", faceIn: 2 }, y: { plf: 1000, source: "test" } } });
+    expect([diaphragmConditions(both, "x").length, diaphragmConditions(both, "y").length]).toEqual([0, 1]);
   });
 });
 
