@@ -26,7 +26,7 @@
     "struct.roof_framing_inputs",
     "struct.roof_framing_review"
   ],
-  "packages/bim-first-party/__tests__/showcase-steel-framing-s615.test.ts": [
+  "packages/bim-first-party/__tests__/showcase-steel-framing-s631.test.ts": [
     "struct.cfs_wall_inputs",
     "struct.cfs_wall_review"
   ],

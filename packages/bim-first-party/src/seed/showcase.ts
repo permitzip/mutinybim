@@ -8595,7 +8595,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseResidentialConnectors(m));
   m = runCmds(m, showcaseResidentialChoices(m));
   m = runCmds(m, showcaseResidentialDesignSheets());
-  // S-615: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
+  // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
   m = runCmds(m, showcaseSteelFraming());
   m = runCmds(m, showcaseSteelFramingSheet());
   // S-616: a small garage in reinforced concrete masonry on strip footings, checked to TMS 402-16 from stated synthetic loads.
