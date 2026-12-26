@@ -30,6 +30,8 @@ registerOptInAddOns()
 import { AiError, providerName, readAiSettings } from './ai'
 import { askAboutModel } from './ask-model'
 import { ApprovalNotices } from './ApprovalNotices'
+import { Approvals } from './approvals'
+import { assistantConnected } from './assistant-connected'
 import { hostedPullRequests, hostedResponsibilities } from './merges'
 import { hostedGuestLink } from './guest-links'
 import { Reviews, type ActiveCopy, type ReviewComparisonSession } from './Reviews'
@@ -138,12 +140,15 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
   },
 } : {}
 const localHost = { ...editor, data: { ...editor.data, ...uploadPorts } }
+const approvals = new Approvals()
 const host = {
   ...localHost,
   data: {
     ...localHost.data,
     meetingRelay: meetingRelay(data.modelId),
     ...(data.access === 'owner' ? { guestLink: hostedGuestLink(data.modelId) } : {}),
+    approvals,
+    assistantConnected,
     responsibilities: hostedResponsibilities(data.modelId, data.userId),
     ...(data.access === 'view' ? {} : { pullRequests: hostedPullRequests(data.modelId, data.userId) }),
   },
@@ -277,7 +282,7 @@ function HostedEditor() {
   const onSignedOut = useCallback(() => setSignedOut(true), [])
   if (signedOut) return <p role="alert" className="px-3 py-2 text-sm">You are signed out. Log in again and reopen this model.</p>
   return <>
-    <ApprovalNotices modelId={data.modelId} modelName={data.modelName} onSignedOut={onSignedOut} />
+    <ApprovalNotices approvals={approvals} modelId={data.modelId} modelName={data.modelName} onSignedOut={onSignedOut} />
     <EditorHostProvider host={host}>
       <BuildingModelSurface compareMergeItems projectId={data.modelId} projectName={data.modelName} projectNumber="" userId={data.userId} userName={data.displayName} initialView={initialView} initialSheetNumber={new URLSearchParams(location.search).get('sheet') ?? undefined}
         workspaceActions={<HostedBar activeCopy={activeCopy} onComparison={setComparison} />}
