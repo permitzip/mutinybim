@@ -34,6 +34,7 @@ import { executeOrganizationCommand, isOrganizationCommand, organizationCommandS
 import { executeSiteCommand, isSiteCommand, siteCommandSchemas } from "./commands/site";
 import { storedViewportOverhangs } from "./layout/sheet-layout";
 import { batchCommandSchemas, executeBatchCommand, executeSteps, isBatchCommand, type StepRuns } from "./commands/batch";
+import { refuseWrittenMeshFiles } from "./part-model/mesh-file";
 import { executePartModelCommand, isPartModelCommand, partModelCommandSchemas } from "./part-model/commands";
 import { executeLevelCommand, isLevelCommand, levelCommandSchemas } from "./commands/levels";
 import { executeServiceLinkCommand, isServiceLinkCommand, serviceLinkCommandSchemas } from "./connections/commands";
@@ -585,7 +586,9 @@ registerConnectIntoExecutor((model, command) => executeCommand(model, command));
  * when the host bound none.
  */
 export function executeCommand(model: ModelState, command: Command | PackCommand, context: CommandContext = {}): ExecuteResult {
-  return executeCommandInternal(model, command, context, true, true);
+  const result = executeCommandInternal(model, command, context, true, true);
+  const refused = result.ok ? refuseWrittenMeshFiles(model, command.type, result.model, result.changedIds) : null;
+  return refused ? { ok: false, error: { code: "forbidden", message: refused, elementIds: [] } } : result;
 }
 
 function executeCommandInternal(
