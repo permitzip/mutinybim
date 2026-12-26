@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.31.0
+# MutinyBIM pack contract, version 1.33.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -66,6 +66,7 @@ Agent tool names can't hold dots: they are `<pack>_<verb>` (`struct_size_beam`).
 | `kernel.symbol` | `SYMBOL_POINT` | `SymbolDef` | |
 | `kernel.component_form` | `COMPONENT_FORM_POINT` | `ComponentFormDef` (`id` of a symbol row, `options: ComponentOptionDef[]`, `size?(options, given)`, `draw(options, size)` → `{ prims, labels? }`) | 1.14.0: a parametric detail component. A placement stores only the options set (`ComponentPlacement.options`, at most 16; a length in mm), checked by `add_drawing_item` / `update_drawing_item` with a refusal in words. The symbol row stays its default form: a reader without the pack, or a form that throws, draws that row. Storing options needs the `drafting:component_options` protocol feature. |
 | `kernel.walk_word` | `WALK_WORD_POINT` | `WalkWordRow` (`id` as `<pack>.<name>`, `use` and one function: `when` → `happens(word, event, now)`, `if` → `holds(word, now, event)`, `do` → `does(word, now, event)` returning the kernel's own `WalkDo` actions, eight at most) | 1.29.0: a word for the rules of a walk game. A row reads what the play knows and answers with yes, no or actions a rule already has, so it can't reach the model or the scene. A function that throws counts as no. A reader without the pack keeps the word and never fires it. |
+| `kernel.play_values` | `PLAY_VALUES_POINT` | `PlayValuesRow` (`id` as `<pack>.<name>`, `keys`, `read?(key, value)`, `unseenKinds?`) | 1.33.0: which of an add-on's `values` someone with a guest link gets, because what they walk in reads them. Name whole keys. `material.*` and `use.*` always go, and nothing else goes unless a row names it. `read` cuts down a value that says more than a walk needs. |
 | `kernel.agent_tool` | `AGENT_TOOL_POINT` | `AgentToolDescriptor` | Data only: name, title, description, JSON Schema input, `read` or `write`, and the kernel command or read it maps to. The host may expose it within its tool budget. |
 | `lint.rule` | `LINT_RULE_POINT` | `RuleDef` | `pack` must be the pack's id; pack rules run in the default and issue checks. An element rule's `reads` (element kinds) re-runs it on every element it lints when an edit changes one of those kinds. |
 | `calc.calc` | `CALC_POINT` | `RegisteredCalc` (build with `defineCalc`) | `domain` is open (use the pack id). A value's `unit` is a calc unit or any bim-units code (`lbf`, `cfs`); a unit neither knows fails the run in words. |
@@ -1243,6 +1244,12 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
+- 1.33.0 (Dec 24 2026), additive: what someone with a guest link gets of an add-on. They walk in a copy
+  of the building that holds only what a walk reads. `ElementKindItem.play` says it for a kind: the
+  `fields` that go as they are, `blank` for fields a reader expects, and `shape` for the rest. `false`
+  says nobody sees the kind in a walk. A kind that says nothing stays out, and the host is told how many
+  there are. `kernel.play_values` (`PLAY_VALUES_POINT`) names the `values` that go. An element ID, a
+  type ID and a level always go, so don't put anything private in an ID.
 - 1.31.0 (Dec 24 2026), additive: `kernel.effect_source` (`EFFECT_SOURCE_POINT`), so an add-on says
   what its links turn on and off in a walk. An interaction or a usable may say `needsSupply` and
   `turns`, and `run` and `follow` are triggers; a reader that doesn't know them keeps them.
@@ -1278,6 +1285,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.33.0: what a guest's copy of the building holds.
 - 1.31.0: what is on and off in a model, and what follows it.
 - 1.29.0: an add-on's own words for the rules of a walk game.
 - 1.28.0: what a hand holds while people walk.

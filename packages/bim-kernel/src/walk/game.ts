@@ -269,7 +269,8 @@ function openKind<T>(known: Readonly<Record<string, z.ZodType>>, other: z.ZodTyp
   }).describe(what);
 }
 
-const MOVES: Readonly<Record<string, z.ZodObject>> = {
+/** Each kind's own fields. */
+export const WALK_MOVE_SCHEMAS: Readonly<Record<string, z.ZodObject>> = {
   patrol: z.looseObject({ places: z.array(name).min(1).max(32).readonly() }),
   follow: z.looseObject({ role: name, nearMm: z.number().finite().min(500).max(20_000).optional(), seconds: seconds.optional() }),
   lead: z.looseObject({ role: name }),
@@ -278,7 +279,7 @@ const MOVES: Readonly<Record<string, z.ZodObject>> = {
   pick: z.looseObject({ part: name }),
   drop: z.looseObject({ place: name.optional() }),
 };
-const activitySchema = openKind<WalkActivity>(MOVES, walkDoSchema, `One of ${Object.keys(MOVES).join(", ")}, or anything a rule can do`);
+const activitySchema = openKind<WalkActivity>(WALK_MOVE_SCHEMAS, walkDoSchema, `One of ${Object.keys(WALK_MOVE_SCHEMAS).join(", ")}, or anything a rule can do`);
 
 const step = {
   id: name,
@@ -289,14 +290,16 @@ const step = {
   withinSeconds: seconds.optional(),
   latePoints: points.optional(),
 };
-const OBJECTIVES: Readonly<Record<string, z.ZodObject>> = {
+/** What every objective says, whatever its kind. */
+export const WALK_STEP_SCHEMA = z.looseObject(step);
+export const WALK_OBJECTIVE_SCHEMAS: Readonly<Record<string, z.ZodObject>> = {
   reach: z.looseObject({ ...step, at: name }),
   use: z.looseObject({ ...step, part: name, interaction: walkUseSchema, state: stateName.optional(), at: name.optional() }),
   bring: z.looseObject({ ...step, part: name, at: name, heightMm: z.number().finite().min(0).max(5000).optional() }),
   stay: z.looseObject({ ...step, at: name, seconds }),
   event: z.looseObject({ ...step, when: whens, if: conditions.optional(), at: name.optional() }),
 };
-export const walkGameObjectiveSchema = openKind<WalkGameObjective>(OBJECTIVES, z.looseObject(step), `Something to do: { kind: ${Object.keys(OBJECTIVES).join(" | ")} } and that kind's fields`);
+export const walkGameObjectiveSchema = openKind<WalkGameObjective>(WALK_OBJECTIVE_SCHEMAS, WALK_STEP_SCHEMA, `Something to do: { kind: ${Object.keys(WALK_OBJECTIVE_SCHEMAS).join(" | ")} } and that kind's fields`);
 
 const walkGameShape: z.ZodType<WalkGame> = z.looseObject({
   version: z.literal(1),
@@ -334,23 +337,23 @@ export interface WalkGameProblem {
 }
 
 /** What a role's list can do besides what a rule can. */
-export const WALK_MOVES: readonly string[] = Object.keys(MOVES);
+export const WALK_MOVES: readonly string[] = Object.keys(WALK_MOVE_SCHEMAS);
 
 /** Whether an objective is one of the kinds this release can finish. */
 export function isKnownObjective(o: WalkGameObjective): o is Exclude<WalkGameObjective, WalkAddedWord> {
-  return Object.hasOwn(OBJECTIVES, o.kind);
+  return Object.hasOwn(WALK_OBJECTIVE_SCHEMAS, o.kind);
 }
 
 /** The fields one of a role's own ways to move has; null for anything else it does. */
 export function walkMoveFields(kind: string): readonly string[] | null {
-  const own = Object.hasOwn(MOVES, kind) ? MOVES[kind] : undefined;
+  const own = Object.hasOwn(WALK_MOVE_SCHEMAS, kind) ? WALK_MOVE_SCHEMAS[kind] : undefined;
   return own ? Object.keys(own.shape) : null;
 }
 
 export type WalkMove = Extract<WalkActivity, { readonly kind: "patrol" | "follow" | "lead" | "wait" | "use" | "pick" | "drop" }>;
 
 export function isWalkMove(b: WalkActivity): b is WalkMove {
-  return Object.hasOwn(MOVES, b.kind);
+  return Object.hasOwn(WALK_MOVE_SCHEMAS, b.kind);
 }
 
 interface HoldsWords {

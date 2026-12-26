@@ -93,6 +93,8 @@ export interface WalkGameHost {
   tell?(said: string, runs: boolean): void;
   /** Everyone else in the walk now. */
   others?(): Iterable<OtherWalker>;
+  /** Whether that one came in by a guest link; "" for this walker. */
+  guest?(connection: string): boolean;
 }
 
 export interface WalkGameControls {
@@ -183,6 +185,7 @@ export class WalkGameRun {
         host.resetParts();
       },
       send: (said, runs) => host.tell?.(said, runs),
+      guest: (connection) => host.guest?.(connection) ?? false,
       ready: () => !host.readingLinks?.(this.names()),
     }, shortId(), shortId);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.looked);

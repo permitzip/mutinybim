@@ -683,7 +683,8 @@ function visitPartDimensions(def: PartTypeDefinition, visit: (field: string, dim
   }
 }
 
-function referencedParams(def: PartTypeDefinition): Set<string> {
+/** The parameters a definition's shape, mechanism and connections read. */
+export function referencedParams(def: PartTypeDefinition): Set<string> {
   const out = new Set<string>();
   visitPartDimensions(def, (_field, dim) => dimParams(dim, out));
   return out;
