@@ -476,7 +476,15 @@ export function parseAnnualEnergyResults(
       const elecIdx = headers.findIndex((h) => /electricity:facility/i.test(h));
       const gasIdx = headers.findIndex((h) => /naturalgas:facility|gas:facility/i.test(h));
       const distCoolIdx = headers.findIndex((h) => /districtcooling:facility/i.test(h));
-      const distHeatIdx = headers.findIndex((h) => /districtheating.*:facility/i.test(h));
+      // Water and steam are separate facility meters. Use the older combined
+      // name only when neither split meter is available.
+      const heatIndex = (name: RegExp) => headers.findIndex((h) => name.test(h) && !/\[\s*[kmg]?w\s*\]/i.test(h));
+      const splitHeat = [
+        heatIndex(/^districtheatingwater:facility\b/i),
+        heatIndex(/^districtheatingsteam:facility\b/i),
+      ].filter((i) => i >= 0);
+      const distHeatIdx = splitHeat[0] ?? heatIndex(/^districtheating:facility\b/i);
+      const extraHeatIdx = splitHeat[1];
 
       let mtrElec = 0;
       let mtrGas = 0;
@@ -493,7 +501,8 @@ export function parseAnnualEnergyResults(
         const eVal = elecIdx >= 0 ? finiteNum(cells[elecIdx], 0) * unitScaleToKwh(headers[elecIdx]!) : 0;
         const gVal = gasIdx >= 0 ? finiteNum(cells[gasIdx], 0) * unitScaleToKwh(headers[gasIdx]!) : 0;
         const dcVal = distCoolIdx >= 0 ? finiteNum(cells[distCoolIdx], 0) * unitScaleToKwh(headers[distCoolIdx]!) : 0;
-        const dhVal = distHeatIdx >= 0 ? finiteNum(cells[distHeatIdx], 0) * unitScaleToKwh(headers[distHeatIdx]!) : 0;
+        let dhVal = distHeatIdx >= 0 ? finiteNum(cells[distHeatIdx], 0) * unitScaleToKwh(headers[distHeatIdx]!) : 0;
+        if (extraHeatIdx !== undefined) dhVal += finiteNum(cells[extraHeatIdx], 0) * unitScaleToKwh(headers[extraHeatIdx] ?? "");
         const mTotal = eVal + gVal + dcVal + dhVal;
         meterMonthly[mIdx] = (meterMonthly[mIdx] ?? 0) + mTotal;
         hasMeterMonthly = true;
