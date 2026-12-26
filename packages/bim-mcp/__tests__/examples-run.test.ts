@@ -247,7 +247,6 @@ describe("examples: every showcase script runs through the core tools", () => {
     "rooftop-unit": "New model only: it builds its own rooms 101 and 102 and sheet M-101.",
     "precast-connection-details": "New model only: its sheet S-505 is a Showcase sheet.",
     "prestressed-double-tee": "New model only: its sheet S-502 is a Showcase sheet.",
-    "asset-generation": "Its sheet G-059 is a Showcase sheet until the #2419 fix lands.",
     "live-charts": "New model only: it builds its own room 101, which the Showcase has.",
     "pipe-iso-in-context": "New model only: it draws its own grid line 1, which the Showcase has.",
     "register-crosswalk": "New model only: it names its view \"Door Schedule\", a Showcase view name.",
