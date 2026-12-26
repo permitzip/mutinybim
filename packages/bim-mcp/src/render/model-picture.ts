@@ -21,10 +21,12 @@ const BLANK: Pick<SheetScene, "paper" | "primitives" | "tags" | "dimensions" | "
 
 /**
  * The drawing that stands for a model where its name alone doesn't say enough:
- * the first of `choices` with something in it, "first" being the order the
- * editor lists views and sheets in. It is cut to what is drawn, since a saved
- * 3D view's paper can be many times the size of its building, and its lines
- * are widened to read at `maxPx`. A model with nothing to show is a blank sheet.
+ * the first of `choices` with something in it. Among views of one type, or
+ * sheets, "first" is the model's own order, the same for everyone: a person's
+ * grouping or sorting in the editor can put another on top. It is cut to what
+ * is drawn, since a saved 3D view's paper can be many times the size of its
+ * building, and its lines are widened to read at `maxPx`. A model with nothing
+ * to show is a blank sheet.
  *
  * It is kept and shown to everyone who can open the model, so it is drawn from
  * what all of them may see: no private notes, no review markups, and nobody's own

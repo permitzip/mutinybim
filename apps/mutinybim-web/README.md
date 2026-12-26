@@ -633,8 +633,10 @@ yet.
   model that doesn't exist. Access is checked on every request: the browser may
   keep the picture but must ask again before showing it (`ETag`, 304).
 - The picture is the first 3D view, else the first floor plan, else the first
-  sheet, else a blank sheet. Views with nothing in them are passed over. First
-  means as the editor lists them. `PICTURE_CHOICES` in `src/model-pictures.ts` is that order.
+  sheet, else a blank sheet. Views with nothing in them are passed over.
+  `PICTURE_CHOICES` in `src/model-pictures.ts` is that order. Within each type,
+  first means first in the model's own order, the same for everyone. Someone
+  who groups or sorts their list in the editor can see another one on top.
 - It shows Main only, without private notes, review markups or linked models.
   Nobody's own working 3D view is used, since the editor lists it for that
   person alone.
