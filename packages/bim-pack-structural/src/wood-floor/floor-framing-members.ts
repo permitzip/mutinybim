@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { lengthText, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { postSeats } from "../wood-framing/post-seats";
 import type { FindingSeverity, FramingFinding } from "../wood-framing/wall-framing-members";
 
 /**
@@ -438,13 +439,17 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
   const pieces = (lineKey: string, v: number, a: number, b: number, startTag: string | null, endTag: string | null, edgeA: number, edgeB: number) => {
     const cross = crossingsAt(v, a, b);
     const seat = (c: Crossing, len: number) => (c.hung ? 0 : Math.max(0, len));
+    // Proximity to the slab can identify a hanger, but a dropped support
+    // must actually sit under the joist between the inside faces of the rims.
+    const overlap = (c: Crossing) => Math.min(c.s1, b) - Math.max(c.s0, a);
+    const carries = (c: Crossing) => c.hung || r1(overlap(c)) > 0;
     const atStart = startTag !== null ? { tag: startTag, at: a, len: 0, hung: true } : (() => {
-      const s = cross.find((c) => c.s1 >= edgeA - TOL && c.s0 <= edgeA + BEARING_REACH && c.s0 <= a + BEARING_REACH);
-      return s ? { tag: s.id, at: Math.max(a, (Math.max(s.s0, edgeA) + s.s1) / 2), len: seat(s, Math.min(s.s1, b) - Math.max(s.s0, a)), hung: s.hung } : null;
+      const s = cross.find((c) => c.s1 >= edgeA - TOL && c.s0 <= edgeA + BEARING_REACH && carries(c));
+      return s ? { tag: s.id, at: Math.max(a, (Math.max(s.s0, edgeA) + s.s1) / 2), len: seat(s, overlap(s)), hung: s.hung } : null;
     })();
     const atEnd = endTag !== null ? { tag: endTag, at: b, len: 0, hung: true } : (() => {
-      const s = [...cross].reverse().find((c) => c.s0 <= edgeB + TOL && c.s1 >= edgeB - BEARING_REACH && c.s1 >= b - BEARING_REACH);
-      return s ? { tag: s.id, at: Math.min(b, (s.s0 + Math.min(s.s1, edgeB)) / 2), len: seat(s, Math.min(s.s1, b) - Math.max(s.s0, a)), hung: s.hung } : null;
+      const s = [...cross].reverse().find((c) => c.s0 <= edgeB + TOL && c.s1 >= edgeB - BEARING_REACH && carries(c));
+      return s ? { tag: s.id, at: Math.min(b, (s.s0 + Math.min(s.s1, edgeB)) / 2), len: seat(s, overlap(s)), hung: s.hung } : null;
     })();
     const interior = cross.filter((c) => (c.s0 + c.s1) / 2 > a + BEARING_REACH && (c.s0 + c.s1) / 2 < b - BEARING_REACH);
     const cuts: { tag: string; at: number; len: number; hung: boolean }[] = interior.map((c) => ({ tag: c.id, at: (c.s0 + c.s1) / 2, len: seat(c, (c.s1 - c.s0) / 2), hung: c.hung }));
@@ -619,8 +624,14 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
     const post = g.post && g.postBaseZ < top - EPS ? g.post : null;
     if (!g.post && inside.length) findings.push(finding("post-size", "error", `Girder ${id}: state the post size (post_size).`, { incomplete: true }));
     if (g.post && !post) findings.push(finding("post-base", "error", `Girder ${id}: the posts' base is not below the girder.`, { incomplete: true }));
-    const positions = post ? inside : [];
     const postD = post?.depthMm ?? 0;
+    const place = postSeats(len, postD);
+    const positions: number[] = [];
+    if (post) for (const at of inside) {
+      const centre = place(at);
+      if (centre === null) findings.push(finding("post-overlap", "error", `Girder ${id}: the post at ${say(at)} overlaps another post or does not fit under the girder.`, { incomplete: true }));
+      else positions.push(centre);
+    }
     // A wall or beam can itself have the id "post". Never infer a seat from its name.
     const endSupport = (v: number) => {
       if (positions.some((p) => Math.abs(box.v0 + p - v) <= 150)) return { id: "post", end: "seat" as const, bearing: r1(postD) };
@@ -652,7 +663,7 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
     if (post) {
       const pw = post.widthMm;
       positions.forEach((p, n) => {
-        const v = Math.min(Math.max(box.v0 + p, box.v0 + postD / 2), box.v1 - postD / 2);
+        const v = box.v0 + p;
         members.push({ key: `${id}-post-${n + 1}`, role: "post", size: post.label, girderId: id, lengthMm: r1(top - g.postBaseZ), u0: g.atU - pw / 2, u1: g.atU + pw / 2, v0: v - postD / 2, v1: v + postD / 2, z0: g.postBaseZ, z1: top });
       });
     }
