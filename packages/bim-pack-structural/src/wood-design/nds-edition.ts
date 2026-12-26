@@ -25,7 +25,7 @@ export const NDS_CODE_OF_RECORD_KEY = "code_of_record.structural.nds";
 /** The calcs that design wood under the project's NDS Code of Record. */
 const NDS_CALCS = [
   "struct.wood_header_design", "struct.wood_stud", "struct.wood_floor_member", "struct.wood_roof_member",
-  "struct.wood_connection", "struct.wood_bearing", "struct.wood_member", "struct.wood_beam_column",
+  "struct.wood_connection", "struct.wood_connected_member", "struct.wood_bearing", "struct.wood_member", "struct.wood_beam_column",
 ] as const;
 
 /** The calcs and the NDS editions they implement. `nds-cite.ts` holds what was read to add 2024. */

@@ -56,6 +56,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.designWallHeader`](#structuraldesignwallheader): Design one opening's header from the wall framing (struct.wood_header_design, NDS ASD).
 - [`structural.designWallStud`](#structuraldesignwallstud): Check the wall framing's common studs in axial compression (struct.wood_stud, NDS ASD 3.6 to 3.7 and 3.10): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: "none", plate_values, bearing_clear_of_plate_end and the design value set with its source.
 - [`structural.checkWoodConnection`](#structuralcheckwoodconnection): Check one wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nail, wood_screw, lag_screw or bolt; single or double shear; face, end_grain or toe_nail.
+- [`structural.checkWoodConnectedMember`](#structuralcheckwoodconnectedmember): Check the wood member at a connection with struct.wood_connected_member (NDS 2018 or 2024 11.1.2, ASD or LRFD), beside its fasteners.
+- [`structural.connectionMember`](#structuralconnectionmember): State the wood member at one connection of a wood connector set and check it for its loads in one direction, as structural.checkWoodConnectedMember does.
 - [`structural.checkWoodBearing`](#structuralcheckwoodbearing): Check one wood bearing surface with struct.wood_bearing (NDS 3.10, ASD): load_lb, net_area_in2, length_along_grain_in, load_to_grain_deg (90 across the grain, 0 on a member's end), end_distance_in, and fc_perp_psi or fc_psi with load_duration_factor and size_factor, with design_value_source.
 - [`structural.checkWoodMember`](#structuralcheckwoodmember): Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) over any number of supports, with overhangs: line and point loads by case (D, L, Lr, S, R, W, Wu, Eh, Ev; down positive), ASCE 7-16 or 7-22 combinations, live load on alternate spans, elastic supports by stiffness_lb_in.
 - [`structural.checkWoodColumn`](#structuralcheckwoodcolumn): Design one stud, post or stud pack with struct.wood_beam_column (NDS 2018 or 2024, ASD or LRFD): axial load by case with bending from side_load and eccentricity, combined by NDS 3.9 under every ASCE 7 combination; column stability on both axes, a built-up pack's Kf from its nailing or bolting (15.3), net tension with bending, shear, bearing at each end with Cb, and bow under the side load.
@@ -3691,7 +3693,7 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -3700,8 +3702,9 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -3723,6 +3726,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -3731,7 +3738,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -3823,12 +3830,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -3867,7 +3879,7 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -3876,8 +3888,9 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -3899,6 +3912,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -3907,7 +3924,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -3999,12 +4016,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4043,7 +4065,7 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4052,8 +4074,9 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4075,6 +4098,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4083,7 +4110,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4175,12 +4202,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4219,7 +4251,7 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4228,8 +4260,9 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4251,6 +4284,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4259,7 +4296,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4351,12 +4388,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4395,7 +4437,7 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4404,8 +4446,9 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4427,6 +4470,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4435,7 +4482,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4527,12 +4574,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4571,7 +4623,7 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4580,8 +4632,9 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4603,6 +4656,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4611,7 +4668,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4703,12 +4760,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4747,7 +4809,7 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4756,8 +4818,9 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4779,6 +4842,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4787,7 +4854,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4879,12 +4946,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4923,7 +4995,7 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4932,8 +5004,9 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4955,6 +5028,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4963,7 +5040,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -5055,12 +5132,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -5099,7 +5181,7 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -5108,8 +5190,9 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -5131,6 +5214,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -5139,7 +5226,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -5231,12 +5318,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -5275,7 +5367,7 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -5284,8 +5376,9 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -5307,6 +5400,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -5315,7 +5412,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -5407,12 +5504,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -5451,7 +5553,7 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -5460,8 +5562,9 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -5483,6 +5586,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -5491,7 +5598,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -5583,12 +5690,17 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -6762,7 +6874,8 @@ Topics: structural, wood, connection, nail, screw, lag screw, bolt, toe-nail, le
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The connections and bearings of a wood deck ledger and its posts, checked by
- * the 2018 NDS (structural.checkWoodConnection and checkWoodBearing).
+ * the 2018 NDS (structural.checkWoodConnection, checkWoodConnectedMember
+ * and checkWoodBearing).
  *
  * 1. The NDS Code of Record. A model with none gets a SAMPLE NDS 2018 record.
  * 2. A 2x ledger on a 2x rim with 1/2 in. bolts, loaded across the grain: the
@@ -6771,6 +6884,10 @@ Topics: structural, wood, connection, nail, screw, lag screw, bolt, toe-nail, le
  * 4. A blocking piece toe-nailed at its end.
  * 5. A post's end on a beam: the beam in bearing across its grain, and the
  *    post's own end. Both sides of a joint are checked.
+ * 6. Two studs pulled up by three bolts: the net section and row tear-out of
+ *    the wood beside the bolts' own value. Bunched up, the wood governs. With
+ *    no value for the bolts it is incomplete, never a pass.
+ * 7. A joist held by bolts near its end: the shear left above them.
  *
  * Every size, property and load is a SAMPLE number with a stated source. The
  * calc has no built-in table. A design aid: compare it with your own check.
@@ -6794,6 +6911,16 @@ const TOE_NAIL = {
   fastener: { type: "nail", diameter_in: 0.131, length_in: 2.5, head_diameter_in: 0.281, bending_yield_psi: 100_000, source: SAMPLE },
   main: lumber(5.5, 0), side: lumber(1.5, 0), shear: "single", installation: "toe_nail", rows: 1, per_row: 2, splitting_prevented: true,
   lateral_lb: 150, withdrawal_lb: 0, load_source: SAMPLE, load_duration_factor: 1.6, service: "dry",
+};
+
+const STUD_VALUES = {
+  family: "sawn_lumber", id: "sample-stud", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 875, fv_psi: 135, fc_psi: 1150, fc_perp_psi: 425, e_psi: 1_400_000, emin_psi: 510_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 }, "2x10": { fb: 1.1, fc: 1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+};
+const HOLES = { ft_psi: 585, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: "none" };
+const TIE = {
+  mark: "Studs at the tie", method: "ASD", values: STUD_VALUES, nominal: "2x6", plies: 2, tension: HOLES, across_grain: "none",
+  fastener: { what: "Three 5/8 in. bolts", source: SAMPLE }, demands: [{ name: "Wind uplift", lb: 3000, load_factor: 1.6, fastener_lb: 4200, source: SAMPLE }],
 };
 
 export default defineScript({
@@ -6822,7 +6949,311 @@ export default defineScript({
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
       post: show(structural.checkWoodBearing(ctx, { mark: "Post end", ...load, load_to_grain_deg: 0, fc_psi: 1350, load_duration_factor: 1, size_factor: 1 })),
     });
-    ctx.label("Ledger bolts, a toe-nailed block and a post's bearing by the 2018 NDS. SAMPLE values, not for construction.");
+
+    ctx.report("6. The wood beside three bolts", {
+      "3 in. apart": show(structural.checkWoodConnectedMember(ctx, TIE)),
+      "1-7/8 in. apart, 4-1/2 in. from the end": show(structural.checkWoodConnectedMember(ctx, { ...TIE, tension: { ...HOLES, spacing_in_row_in: 1.875, end_distance_in: 4.5 } })),
+      "no value for the bolts": structural.checkWoodConnectedMember(ctx, { ...TIE, fastener: undefined, demands: [{ ...TIE.demands[0], fastener_lb: undefined }] }).problems,
+    });
+    ctx.report("7. A joist bolted near its end", show(structural.checkWoodConnectedMember(ctx, {
+      mark: "Joist end", method: "ASD", values: STUD_VALUES, nominal: "2x10", shear: { held_by: "fasteners", effective_depth_in: 6.5, from_end_in: 3 }, across_grain: "none",
+      fastener: { what: "Two 1/2 in. bolts", source: SAMPLE }, demands: [{ name: "D + L", lb: 420, load_factor: 1, fastener_lb: 600, source: SAMPLE }],
+    })));
+    ctx.label("Ledger bolts, a toe-nailed block, a post's bearing and the wood at two connections by the 2018 NDS. SAMPLE values, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.checkWoodConnectedMember
+
+Check the wood member at a connection with struct.wood_connected_member (NDS 2018 or 2024 11.1.2, ASD or LRFD), beside its fasteners. State tension for a pull along the grain (ft_psi and ft_source, hole_in, rows as the fasteners in each row, spacing_in_row_in, row_spacing_in, end_distance_in, goes_through, off_center) and it works out the net section, row tear-out and group tear-out of Appendix E; or shear for a bending member held by bolts, lag screws or a concealed hanger (held_by, effective_depth_in, from_end_in). Give method, values, size, plies, across_grain, and demands with load_factor (CD or the time effect factor) and fastener_lb, what the fasteners or product carry under that load, with fastener naming its source. The member's and the fasteners' capacities are shown apart and the worse is the connection's. With either side unchecked, a load across the grain with no reinforcement, or a pull off centre not checked, it is incomplete and gives no single ratio. Fastener distances are checkWoodConnection's. Changes nothing.
+
+```ts
+checkWoodConnectedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
+```
+
+Topics: structural, wood, connection, net section, row tear-out, group tear-out, Appendix E, bolt, lag screw, hold-down, hanger, shear, tension, splitting, edge distance, NDS, ASD, LRFD, struct.wood_connected_member, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The connections and bearings of a wood deck ledger and its posts, checked by
+ * the 2018 NDS (structural.checkWoodConnection, checkWoodConnectedMember
+ * and checkWoodBearing).
+ *
+ * 1. The NDS Code of Record. A model with none gets a SAMPLE NDS 2018 record.
+ * 2. A 2x ledger on a 2x rim with 1/2 in. bolts, loaded across the grain: the
+ *    yield limits, the geometry factor and the group action factor.
+ * 3. The same ledger with the bolts too close to its loaded edge: refused.
+ * 4. A blocking piece toe-nailed at its end.
+ * 5. A post's end on a beam: the beam in bearing across its grain, and the
+ *    post's own end. Both sides of a joint are checked.
+ * 6. Two studs pulled up by three bolts: the net section and row tear-out of
+ *    the wood beside the bolts' own value. Bunched up, the wood governs. With
+ *    no value for the bolts it is incomplete, never a pass.
+ * 7. A joist held by bolts near its end: the shear left above them.
+ *
+ * Every size, property and load is a SAMPLE number with a stated source. The
+ * calc has no built-in table. A design aid: compare it with your own check.
+ *
+ * Run it: `npm run example -- wood-connections`.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+const SAMPLE = "SAMPLE value for this example, not a species, grade or product";
+const lumber = (thickness: number, angle: number) => ({ material: "sawn_or_glulam", thickness_in: thickness, specific_gravity: 0.5, property_source: SAMPLE, load_to_grain_deg: angle, e_psi: 1_600_000, gross_area_in2: thickness * 9.25 });
+
+const LEDGER = {
+  mark: "Ledger to rim, per 2 bolts",
+  fastener: { type: "bolt", diameter_in: 0.5, length_in: 4, bending_yield_psi: 45_000, source: SAMPLE },
+  main: lumber(1.5, 90), side: lumber(1.5, 90), shear: "single", installation: "face", rows: 1, per_row: 2,
+  layout: { end_distance_in: 4, end_loading: "compression", spacing_in_row_in: 3, loaded_edge_in: 3, unloaded_edge_in: 3.25, softwood: true },
+  lateral_lb: 420, withdrawal_lb: 0, load_source: "SAMPLE: 10 psf dead and 40 psf live on a 12 ft joist span, bolts at 16 in.", load_duration_factor: 1, service: "dry",
+};
+const TOE_NAIL = {
+  mark: "Blocking toe-nail, two 8d",
+  fastener: { type: "nail", diameter_in: 0.131, length_in: 2.5, head_diameter_in: 0.281, bending_yield_psi: 100_000, source: SAMPLE },
+  main: lumber(5.5, 0), side: lumber(1.5, 0), shear: "single", installation: "toe_nail", rows: 1, per_row: 2, splitting_prevented: true,
+  lateral_lb: 150, withdrawal_lb: 0, load_source: SAMPLE, load_duration_factor: 1.6, service: "dry",
+};
+
+const STUD_VALUES = {
+  family: "sawn_lumber", id: "sample-stud", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 875, fv_psi: 135, fc_psi: 1150, fc_perp_psi: 425, e_psi: 1_400_000, emin_psi: 510_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 }, "2x10": { fb: 1.1, fc: 1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+};
+const HOLES = { ft_psi: 585, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: "none" };
+const TIE = {
+  mark: "Studs at the tie", method: "ASD", values: STUD_VALUES, nominal: "2x6", plies: 2, tension: HOLES, across_grain: "none",
+  fastener: { what: "Three 5/8 in. bolts", source: SAMPLE }, demands: [{ name: "Wind uplift", lb: 3000, load_factor: 1.6, fastener_lb: 4200, source: SAMPLE }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  notes: { publicNote: "Check a ledger's bolts, a toe-nailed block and a post's bearing by the 2018 NDS, on SAMPLE loads and properties." },
+  run(ctx) {
+    if (!structural.ndsCodeOfRecord(ctx).ok) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-nds-sample", subject: { kind: "model" }, key: "code_of_record.structural.nds",
+        title: "Structural Code of Record: NDS 2018 (SAMPLE)", value: "NDS 2018",
+        inputs: [{ key: "instrument", value: "NDS" }, { key: "edition", value: "2018" }, { key: "source_reference", value: "SAMPLE record for the wood connection example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no NDS Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2018", confidence: "low",
+      });
+    }
+    const show = (r: ReturnType<typeof structural.checkWoodConnection>) => ({ status: r.status, governing: r.governing, demandOverLimit: r.maxUtilisation, checks: r.checks.map((c) => `${c.label}: ${c.words}`), problems: r.problems });
+
+    ctx.report("2. Ledger bolts", show(structural.checkWoodConnection(ctx, LEDGER)));
+    ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
+    ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
+
+    const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
+    ctx.report("5. Post on beam", {
+      beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
+      post: show(structural.checkWoodBearing(ctx, { mark: "Post end", ...load, load_to_grain_deg: 0, fc_psi: 1350, load_duration_factor: 1, size_factor: 1 })),
+    });
+
+    ctx.report("6. The wood beside three bolts", {
+      "3 in. apart": show(structural.checkWoodConnectedMember(ctx, TIE)),
+      "1-7/8 in. apart, 4-1/2 in. from the end": show(structural.checkWoodConnectedMember(ctx, { ...TIE, tension: { ...HOLES, spacing_in_row_in: 1.875, end_distance_in: 4.5 } })),
+      "no value for the bolts": structural.checkWoodConnectedMember(ctx, { ...TIE, fastener: undefined, demands: [{ ...TIE.demands[0], fastener_lb: undefined }] }).problems,
+    });
+    ctx.report("7. A joist bolted near its end", show(structural.checkWoodConnectedMember(ctx, {
+      mark: "Joist end", method: "ASD", values: STUD_VALUES, nominal: "2x10", shear: { held_by: "fasteners", effective_depth_in: 6.5, from_end_in: 3 }, across_grain: "none",
+      fastener: { what: "Two 1/2 in. bolts", source: SAMPLE }, demands: [{ name: "D + L", lb: 420, load_factor: 1, fastener_lb: 600, source: SAMPLE }],
+    })));
+    ctx.label("Ledger bolts, a toe-nailed block, a post's bearing and the wood at two connections by the 2018 NDS. SAMPLE values, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.connectionMember
+
+State the wood member at one connection of a wood connector set and check it for its loads in one direction, as structural.checkWoodConnectedMember does. The loads, the NDS edition and the product's capacity under each load are read from the model, so leave out nds, method, demands and fastener. It is recorded with what it was checked for: a changed reaction, product, size or design value makes it stale, and calling again checks it anew. member: null takes it off. connectorsOf then gives each connection's memberSides and overall, the worse side: never ok unless the product and the wood were both checked for every load.
+
+```ts
+connectionMember(ctx: ScriptContext, id: string, spec: { readonly connection: string; readonly direction: "down" | "up" | "along" | "across"; readonly member: ConnectedMemberSpec | null }): ConnectionMemberInfo | null
+```
+
+Topics: structural, wood, connection, net section, row tear-out, group tear-out, Appendix E, bolt, lag screw, hold-down, hanger, shear, tension, splitting, edge distance, NDS, ASD, LRFD, struct.wood_connected_member, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Shear walls by SDPWS 2021, wood connectors and fire blocking in one small
+ * house, each under its own Code of Record.
+ *
+ * A 24 ft x 16 ft house: 2x6 walls on strip footings, a framed second floor
+ * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
+ * the hole, a stair hall wall framed in one height past the floor.
+ *
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021 and NDS 2018, SAMPLE ones where the model
+ *    has none. Without them nothing below is worked out.
+ * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
+ *    sdpws): the engineer states each assembly and its nominal unit shear
+ *    with the table it is read from; the capacity, aspect ratio, deflection
+ *    and drift follow from SDPWS.
+ * 3. Connectors (structural.connectors): a library of the engineer's own
+ *    SAMPLE products, the places that need one (structural.connectorPoints),
+ *    the products that pass (structural.connectorOptions), and an explicit
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember). Then a heavier
+ *    floor load makes the choices stale.
+ * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
+ *    blocks at the ceiling and floor levels; the other walls' plates close
+ *    theirs. The blocks are saved as parts.
+ *
+ * Every load, capacity and product is a SAMPLE number, not anyone's rating.
+ *
+ * Run it: `npm run example -- residential-wood-design`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+/** Level 2 less the 3/4 in. deck and a 2x10. */
+const L1_WALL = 108 - 10;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
+  run(ctx) {
+    // 1. Codes of Record. Only a model without one gets a SAMPLE.
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"]] as const) {
+      const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+      if (!has) ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-25T00:00:00Z", edition, confidence: "low",
+      });
+    }
+
+    const l1 = building.level(ctx, { name: "WD Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WD Level 2", elevation: ft(9) });
+    const wall = (from: [number, number], to: [number, number], heightIn: number) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(heightIn) });
+    const south = wall([T, T], [W - T, T], L1_WALL);
+    const north = wall([T, D - T], [W - T, D - T], L1_WALL);
+    const west = wall([T, T], [T, D - T], L1_WALL);
+    const east = wall([W - T, T], [W - T, D - T], L1_WALL);
+    building.door(ctx, { wall: south, along: ft(10), width: inch(36), height: inch(80) });
+    // The stair hall wall stands in the stair hole, on its west edge, and runs on up to the storey above.
+    const hall = wall([192 + T, 30], [192 + T, 84], 204);
+    const strip = (cx: number, cy: number, w: number, d: number, mark: string) => building.footing(ctx, { level: l1, at: at(cx, cy), width: inch(w), depth: inch(d), thickness: inch(10), mark });
+    strip(W / 2, T, W + 24, 24, "F1");
+    strip(W / 2, D - T, W + 24, 24, "F2");
+    strip(T, D / 2, 24, D - 24, "F3");
+    strip(W - T, D / 2, 24, D - 24, "F4");
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+
+    const wood = { studSize: "2x6", studSpacing: inch(16), topPlates: 2, headerSize: "2-2x10", jacksPerSide: 1 } as const;
+    const wallSets = [south, north, west, east].map((w) => structural.frameWall(ctx, { wall: w, ...wood, bearing: "bearing" }));
+    const hallSet = structural.frameWall(ctx, { wall: hall, ...wood, bearing: "non_bearing" });
+    const floorSet = structural.frameFloor(ctx, {
+      floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: [south, north], headerPlies: 2, trimmerPlies: 2,
+    });
+
+    // 2. Shear walls and the diaphragm by SDPWS 2021. ASD forces, SAMPLE.
+    const chord = { areaIn2: 16.5, ePsi: 1_400_000, source: "SAMPLE: two 2x6 end studs" };
+    const force = (lb: number) => ({ lb, source: "SAMPLE story force" });
+    const line = (id: string, direction: "x" | "y", w: string) => ({ id, direction, supports: deck, walls: [{ wall: w, type: "SW1" }] });
+    const system = structural.lateralSystem(ctx, {
+      basis: { basis: "asd", source: "SAMPLE: ASD level forces (0.6W, 0.7E)" },
+      diaphragms: [{
+        id: deck, distribution: "flexible", forces: { x: { wind: force(4200), seismic: force(2600) }, y: { wind: force(5200), seismic: force(2600) } },
+        chordCapacity: { lb: 3000, source: SAMPLE },
+        sdpws: {
+          panel: "WSP sheathing", thicknessIn: 23 / 32, nail: { size: "10d common", edgeIn: 6, fieldIn: 12 }, blocked: false, framingSpacingIn: 16, g: { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" },
+          nominal: { x: { plf: 600, ga: 9, source: "SAMPLE vn and Ga, to be read from SDPWS-2021 Table 4.2C" }, y: { plf: 600, ga: 9, source: "SAMPLE vn and Ga, to be read from SDPWS-2021 Table 4.2C" } }, chord, splices: [],
+        },
+      }],
+      lines: [line("A", "x", south), line("B", "x", north), line("1", "y", west), line("2", "y", east)],
+      wallTypes: { SW1: {
+        sdpws: {
+          panel: "WSP sheathing", thicknessIn: 15 / 32, nail: { size: "8d common", edgeIn: 6, fieldIn: 12 }, blocked: true, studSpacingIn: 16, edgeFramingIn: 2, g: { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" },
+          nominal: { plf: 700, source: "SAMPLE vn, to be read from SDPWS-2021 Table 4.3A" }, ga: { kipsPerIn: 12, source: "SAMPLE Ga, to be read from SDPWS-2021 Table 4.3A" }, chord, anchorSlip: { in: 0.1, source: SAMPLE },
+        },
+        holdDown: { lb: 4000, source: "SAMPLE: the HD5 of the connector library below" },
+        wallDead: { psf: 12, source: SAMPLE },
+      } },
+      options: { deadFactor: { factor: 0.6, source: "SAMPLE: 0.6D" }, holdDownOffsetIn: { in: 3, source: SAMPLE }, seismicDesignCategory: { sdc: "B", source: SAMPLE }, drift: { wind: { maxRatio: 0.0025, source: "SAMPLE: H/400" } } },
+    });
+    const lateral = structural.lateralSystemOf(ctx, system);
+    ctx.report("2. Shear walls and diaphragm by SDPWS", {
+      record: lateral.sdpws?.text,
+      checks: lateral.capacity.filter((c) => c.capacity !== null).map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity} ${c.unit} = ${c.ratio} ${c.status}`),
+      how: [...new Set(lateral.capacity.flatMap((c) => (c.how ? [c.how] : [])))],
+      findings: lateral.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
+    });
+
+    // 3. Connectors. The demands are the gravity path's reactions and the chords' uplift.
+    const loads = (live: number) => ({ dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: live, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floorSet], floorLoads: loads(40) });
+    const scope = { gravityTransfer: transfer, lateralSystem: system, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const engineers = { origin: "engineer", basis: "asd", source: "SAMPLE generic connector, values not from any product" } as const;
+    const library = {
+      "HU210-2": { ...engineers, model: "SAMPLE 2-ply hanger", use: ["joist_hanger" as const], capacities: [{ direction: "down" as const, lb: 1200, duration: 1 }], fasteners: [{ into: "header", type: "16d common", count: 14 }, { into: "joist", type: "16d common", count: 6 }], fits: { width: [3, 3.13] as [number, number], depth: [9.25, 11.25] as [number, number] }, drawn: [2.5, 3.13, 8.5] as [number, number, number] },
+      "HU210": { ...engineers, model: "SAMPLE 1-ply hanger", use: ["joist_hanger" as const], capacities: [{ direction: "down" as const, lb: 700, duration: 1 }], fasteners: [{ into: "header", type: "10d common", count: 8 }, { into: "joist", type: "10d x 1-1/2", count: 4 }], fits: { width: [1.5, 1.6] as [number, number], depth: [7.25, 9.25] as [number, number] }, drawn: [2, 1.6, 7] as [number, number, number] },
+      "HD5": { ...engineers, model: "SAMPLE hold-down", use: ["hold_down" as const], capacities: [{ direction: "up" as const, lb: 4000, duration: 1.6 }], fasteners: [{ into: "post", type: "1/4 x 2-1/2 screw", count: 14 }], drawn: [3, 2.5, 14] as [number, number, number] },
+    };
+    const set = structural.connectors(ctx, { scope, library, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = hung.filter((p) => p.widthIn === 1.5);
+    const lifting = structural.connectorPoints(ctx, set, { kind: "chord" }).filter((p) => p.demands.length);
+    structural.connectors(ctx, { id: set, scope, library, connections: [
+      { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
+      ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+    ] });
+    const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
+      const options = structural.connectorOptions(ctx, set, c.id);
+      const first = options.find((o) => o.fits);
+      if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
+      return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
+    });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
+    const chosen = structural.connectorsOf(ctx, set);
+    // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
+    structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
+    const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
+    structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
+    ctx.report("3. Connectors", { tried, holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+
+    // 4. Fire blocking.
+    const fire = structural.fireBlocking(ctx, {
+      framing: [...wallSets, hallSet, floorSet], dwelling: { kind: "one_family", source: SAMPLE }, material: { kind: "lumber_2x", source: "SAMPLE: IRC R302.11.1 item 1" },
+      amendments: { text: "none", source: "SAMPLE: local ordinance" },
+    });
+    const blocking = structural.fireBlockingOf(ctx, fire);
+    const parts = blocking.blocks.length ? structural.saveFireBlocking(ctx, fire) : [];
+    ctx.report("4. Fire blocking", { record: blocking.codeOfRecord.text, places: blocking.places.map((p) => `${p.status} (${p.section}): ${p.text}`), cutList: blocking.cutList.map((c) => `${c.count} x ${c.size} at ${Math.round(units.in_(c.length, "in") * 100) / 100} in.`), saved: parts.length, findings: blocking.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.label(`Wood design: ${chosen.connections.length} connections, ${parts.length} fire blocks. SAMPLE values, not for construction.`);
   },
 });
 ```
@@ -6845,7 +7276,8 @@ Topics: structural, wood, bearing, crushing, post, plate, beam seat, Fc-perp, Ha
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The connections and bearings of a wood deck ledger and its posts, checked by
- * the 2018 NDS (structural.checkWoodConnection and checkWoodBearing).
+ * the 2018 NDS (structural.checkWoodConnection, checkWoodConnectedMember
+ * and checkWoodBearing).
  *
  * 1. The NDS Code of Record. A model with none gets a SAMPLE NDS 2018 record.
  * 2. A 2x ledger on a 2x rim with 1/2 in. bolts, loaded across the grain: the
@@ -6854,6 +7286,10 @@ Topics: structural, wood, bearing, crushing, post, plate, beam seat, Fc-perp, Ha
  * 4. A blocking piece toe-nailed at its end.
  * 5. A post's end on a beam: the beam in bearing across its grain, and the
  *    post's own end. Both sides of a joint are checked.
+ * 6. Two studs pulled up by three bolts: the net section and row tear-out of
+ *    the wood beside the bolts' own value. Bunched up, the wood governs. With
+ *    no value for the bolts it is incomplete, never a pass.
+ * 7. A joist held by bolts near its end: the shear left above them.
  *
  * Every size, property and load is a SAMPLE number with a stated source. The
  * calc has no built-in table. A design aid: compare it with your own check.
@@ -6877,6 +7313,16 @@ const TOE_NAIL = {
   fastener: { type: "nail", diameter_in: 0.131, length_in: 2.5, head_diameter_in: 0.281, bending_yield_psi: 100_000, source: SAMPLE },
   main: lumber(5.5, 0), side: lumber(1.5, 0), shear: "single", installation: "toe_nail", rows: 1, per_row: 2, splitting_prevented: true,
   lateral_lb: 150, withdrawal_lb: 0, load_source: SAMPLE, load_duration_factor: 1.6, service: "dry",
+};
+
+const STUD_VALUES = {
+  family: "sawn_lumber", id: "sample-stud", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 875, fv_psi: 135, fc_psi: 1150, fc_perp_psi: 425, e_psi: 1_400_000, emin_psi: 510_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 }, "2x10": { fb: 1.1, fc: 1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+};
+const HOLES = { ft_psi: 585, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: "none" };
+const TIE = {
+  mark: "Studs at the tie", method: "ASD", values: STUD_VALUES, nominal: "2x6", plies: 2, tension: HOLES, across_grain: "none",
+  fastener: { what: "Three 5/8 in. bolts", source: SAMPLE }, demands: [{ name: "Wind uplift", lb: 3000, load_factor: 1.6, fastener_lb: 4200, source: SAMPLE }],
 };
 
 export default defineScript({
@@ -6905,7 +7351,17 @@ export default defineScript({
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
       post: show(structural.checkWoodBearing(ctx, { mark: "Post end", ...load, load_to_grain_deg: 0, fc_psi: 1350, load_duration_factor: 1, size_factor: 1 })),
     });
-    ctx.label("Ledger bolts, a toe-nailed block and a post's bearing by the 2018 NDS. SAMPLE values, not for construction.");
+
+    ctx.report("6. The wood beside three bolts", {
+      "3 in. apart": show(structural.checkWoodConnectedMember(ctx, TIE)),
+      "1-7/8 in. apart, 4-1/2 in. from the end": show(structural.checkWoodConnectedMember(ctx, { ...TIE, tension: { ...HOLES, spacing_in_row_in: 1.875, end_distance_in: 4.5 } })),
+      "no value for the bolts": structural.checkWoodConnectedMember(ctx, { ...TIE, fastener: undefined, demands: [{ ...TIE.demands[0], fastener_lb: undefined }] }).problems,
+    });
+    ctx.report("7. A joist bolted near its end", show(structural.checkWoodConnectedMember(ctx, {
+      mark: "Joist end", method: "ASD", values: STUD_VALUES, nominal: "2x10", shear: { held_by: "fasteners", effective_depth_in: 6.5, from_end_in: 3 }, across_grain: "none",
+      fastener: { what: "Two 1/2 in. bolts", source: SAMPLE }, demands: [{ name: "D + L", lb: 420, load_factor: 1, fastener_lb: 600, source: SAMPLE }],
+    })));
+    ctx.label("Ledger bolts, a toe-nailed block, a post's bearing and the wood at two connections by the 2018 NDS. SAMPLE values, not for construction.");
   },
 });
 ```

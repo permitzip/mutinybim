@@ -107,6 +107,16 @@ const scope = z.strictObject({
 });
 export type ConnectorScope = z.infer<typeof scope>;
 
+/** The wood member at a connection: `struct.wood_connected_member`'s input less the code, loads and capacity the model gives. The calc checks it. */
+const memberSide = z.strictObject({
+  connection: z.string().trim().min(1).max(40),
+  direction: z.enum(CONNECTOR_DIRECTIONS),
+  member: z.record(z.string(), z.unknown()),
+  /** The loads, capacity and member it was checked for (`MemberSideRead.signature`). A change since makes it stale. */
+  checkedFor: z.string().max(16).optional(),
+});
+export type MemberSideSetting = z.infer<typeof memberSide>;
+
 const LIBRARY: JsonField<Record<string, ConnectorProduct>> = {
   key: "struct.connector_library", max: 8000, label: "Connector library", property: "ConnectorLibrary", schema: z.record(short, product),
   description: "JSON object of products, by the name connections use: { origin (manufacturer | engineer), maker?, model, source, revision?, use, basis (asd | lrfd), capacities: [{ direction (down | up | along | across), lb, duration? (ASD), timeEffect? (LRFD), source? }], fasteners: [{ into, type, count }], fits?, limits?, interaction?, drawn? }. Every value is typed from the product's own source; none is built in.",
@@ -119,25 +129,32 @@ const SCOPE: JsonField<ConnectorScope> = {
   key: "struct.connector_scope", max: 800, label: "What it connects", property: "Scope", schema: scope,
   description: "JSON: { gravityTransfer?, lateralSystem?, duration?: { floor_live, roof_live, snow, lateral, source } }. The gravity load transfer and the lateral system its demands are read from, and the load duration factor of each load.",
 };
+const MEMBER_SIDES: JsonField<MemberSideSetting[]> = {
+  key: "struct.connector_member_sides", max: 8000, label: "Wood member at each connection", property: "MemberSides", schema: z.array(memberSide).max(60),
+  description: "JSON list: { connection, direction, member, checkedFor? }. The wood member's side of a connection, as struct.wood_connected_member takes it, without the code, the loads and the product's capacity: those are read from the model.",
+};
 
-export const connectorParameters = (): PackParameterSet["parameters"] => jsonParameters([LIBRARY, CONNECTIONS, SCOPE], { classId: CONNECTOR_CLASS, group: "Wood connectors", pset: "MutinyBIM_WoodConnectors" });
+export const connectorParameters = (): PackParameterSet["parameters"] => jsonParameters([LIBRARY, CONNECTIONS, SCOPE, MEMBER_SIDES], { classId: CONNECTOR_CLASS, group: "Wood connectors", pset: "MutinyBIM_WoodConnectors" });
 export const isConnectorSet = (el: BimElement | undefined): boolean => el?.kind === "component" && el.classId === CONNECTOR_CLASS;
 
 export interface ConnectorSettings {
   readonly library: Readonly<Record<string, ConnectorProduct>>;
   readonly connections: readonly ConnectorConnection[];
   readonly scope: ConnectorScope;
+  /** Left out when writing: the ones stored stay. */
+  readonly memberSides?: readonly MemberSideSetting[];
 }
 
 export function readConnectorSettings(el: BimElement): { readonly settings: ConnectorSettings; readonly problems: readonly string[] } {
   const problems: string[] = [];
-  return { settings: { library: readJson(el, LIBRARY, problems) ?? {}, connections: readJson(el, CONNECTIONS, problems) ?? [], scope: readJson(el, SCOPE, problems) ?? {} }, problems };
+  const memberSides = readJson(el, MEMBER_SIDES, problems);
+  return { settings: { library: readJson(el, LIBRARY, problems) ?? {}, connections: readJson(el, CONNECTIONS, problems) ?? [], scope: readJson(el, SCOPE, problems) ?? {}, ...(memberSides ? { memberSides } : {}) }, problems };
 }
 
 /** The values to store, checked, or why not. */
 export function connectorSettingValues(s: ConnectorSettings): { readonly values: Readonly<Record<string, string | null>> } | { readonly refused: string } {
   const out: Record<string, string | null> = {};
-  const refused = writeJson(LIBRARY, { ...s.library }, out) ?? writeJson(CONNECTIONS, [...s.connections], out) ?? writeJson(SCOPE, s.scope, out);
+  const refused = writeJson(LIBRARY, { ...s.library }, out) ?? writeJson(CONNECTIONS, [...s.connections], out) ?? writeJson(SCOPE, s.scope, out) ?? (s.memberSides ? writeJson(MEMBER_SIDES, [...s.memberSides], out) : null);
   if (refused) return { refused };
   for (const [name, p] of Object.entries(s.library)) {
     if (p.origin === "manufacturer" && (!p.maker || !p.revision)) return { refused: `product ${name} is a manufacturer's: state its maker and the revision or date of the source its values are from.` };
@@ -153,6 +170,12 @@ export function connectorSettingValues(s: ConnectorSettings): { readonly values:
     if (seen.has(c.id)) return { refused: `two connections are ${c.id}: give each its own id.` };
     seen.add(c.id);
     if (c.product && !s.library[c.product]) return { refused: `connection ${c.id} uses ${c.product}, which is not in the library.` };
+  }
+  const sides = new Set<string>();
+  for (const m of s.memberSides ?? []) {
+    if (!seen.has(m.connection)) return { refused: `a wood member is stated for ${m.connection}, which is not a connection of this set.` };
+    if (sides.has(`${m.connection}|${m.direction}`)) return { refused: `connection ${m.connection} states two wood members for its ${m.direction} load.` };
+    sides.add(`${m.connection}|${m.direction}`);
   }
   return { values: out };
 }

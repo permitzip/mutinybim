@@ -394,6 +394,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("wood-connections"),
   },
   {
+    name: "structural.checkWoodConnectedMember",
+    summary: "Check the wood member at a connection with struct.wood_connected_member (NDS 2018 or 2024 11.1.2, ASD or LRFD), beside its fasteners. State tension for a pull along the grain (ft_psi and ft_source, hole_in, rows as the fasteners in each row, spacing_in_row_in, row_spacing_in, end_distance_in, goes_through, off_center) and it works out the net section, row tear-out and group tear-out of Appendix E; or shear for a bending member held by bolts, lag screws or a concealed hanger (held_by, effective_depth_in, from_end_in). Give method, values, size, plies, across_grain, and demands with load_factor (CD or the time effect factor) and fastener_lb, what the fasteners or product carry under that load, with fastener naming its source. The member's and the fasteners' capacities are shown apart and the worse is the connection's. With either side unchecked, a load across the grain with no reinforcement, or a pull off centre not checked, it is incomplete and gives no single ratio. Fastener distances are checkWoodConnection's. Changes nothing.",
+    topics: ["structural", "wood", "connection", "net section", "row tear-out", "group tear-out", "Appendix E", "bolt", "lag screw", "hold-down", "hanger", "shear", "tension", "splitting", "edge distance", "NDS", "ASD", "LRFD", "struct.wood_connected_member", "residential"],
+    signature: "checkWoodConnectedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
+    example: kitExampleSource("wood-connections"),
+  },
+  {
+    name: "structural.connectionMember",
+    summary: "State the wood member at one connection of a wood connector set and check it for its loads in one direction, as structural.checkWoodConnectedMember does. The loads, the NDS edition and the product's capacity under each load are read from the model, so leave out nds, method, demands and fastener. It is recorded with what it was checked for: a changed reaction, product, size or design value makes it stale, and calling again checks it anew. member: null takes it off. connectorsOf then gives each connection's memberSides and overall, the worse side: never ok unless the product and the wood were both checked for every load.",
+    topics: ["structural", "wood", "connection", "net section", "row tear-out", "group tear-out", "Appendix E", "bolt", "lag screw", "hold-down", "hanger", "shear", "tension", "splitting", "edge distance", "NDS", "ASD", "LRFD", "struct.wood_connected_member", "residential"],
+    signature: "connectionMember(ctx: ScriptContext, id: string, spec: { readonly connection: string; readonly direction: \"down\" | \"up\" | \"along\" | \"across\"; readonly member: ConnectedMemberSpec | null }): ConnectionMemberInfo | null",
+    example: kitExampleSource("residential-wood-design"),
+  },
+  {
     name: "structural.checkWoodBearing",
     summary: "Check one wood bearing surface with struct.wood_bearing (NDS 3.10, ASD): load_lb, net_area_in2, length_along_grain_in, load_to_grain_deg (90 across the grain, 0 on a member's end), end_distance_in, and fc_perp_psi or fc_psi with load_duration_factor and size_factor, with design_value_source. Gives the bearing area factor only where 3.10.4 allows it, Hankinson's formula at an angle, and asks for a metal insert over 75 percent of Fc on end grain. Check both members at a joint: a post's end and the plate or beam it stands on. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.",
     topics: ["structural", "wood", "bearing", "crushing", "post", "plate", "beam seat", "Fc-perp", "Hankinson", "NDS", "struct.wood_bearing"],
@@ -2818,12 +2832,40 @@ export interface ConnectorPointInfo {
   readonly noDemand: string | null;
 }
 export interface ConnectorOption { readonly productId: string; readonly model: string; readonly fits: boolean; readonly worst: number | null; readonly why: readonly string[]; readonly signature: string }
+/** The wood member at a connection: struct.wood_connected_member's input without what the model gives. One of tension and shear. */
+export interface ConnectedMemberSpec {
+  /** A sawn_lumber, lvl, psl, lsl or glulam value set, stated or from woodProductValues. */
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly nominal?: string; readonly thickness_in?: number; readonly depth_in?: number; readonly plies?: number;
+  readonly tension?: {
+    readonly ft_psi: number; readonly ft_source: string; readonly cm_ft?: number; readonly hole_in: number;
+    /** Fasteners in each row along the grain. */
+    readonly rows: readonly number[]; readonly spacing_in_row_in?: number; readonly row_spacing_in?: number; readonly end_distance_in: number;
+    readonly through?: "thickness" | "depth"; readonly goes_through: boolean; readonly off_center: "none" | "not_checked" | { readonly checked_in: string };
+  };
+  readonly shear?: { readonly held_by: "fasteners" | "concealed_hanger"; readonly effective_depth_in: number; readonly from_end_in: number };
+  readonly across_grain: "none" | "unreinforced" | { readonly reinforced_by: string };
+  readonly wet_service?: boolean; readonly cm_fv?: number; readonly sustained_temperature_f?: number; readonly incised?: boolean;
+}
+export interface ConnectionMemberInfo {
+  readonly connection: string; readonly direction: string;
+  readonly status: "passes" | "fails" | "incomplete"; readonly state: "unrecorded" | "current" | "stale";
+  /** Demand over capacity of each side; null where a side is not fully checked. */
+  readonly memberRatio: number | null; readonly memberCapacityLb: number | null; readonly fastenerRatio: number | null; readonly fastenerCapacityLb: number | null;
+  readonly governs: "member" | "fastener" | null;
+  readonly checks: readonly { readonly label: string; readonly ratio: number | null; readonly words: string }[];
+  readonly open: readonly string[];
+}
 export interface ConnectorSetInfo {
   readonly id: string; readonly complete: boolean;
   readonly connections: readonly {
     readonly id: string; readonly product: string | null; readonly model: string | null; readonly places: readonly string[];
     readonly status: "ok" | "over" | "incomplete" | "not_chosen"; readonly choice: "none" | "unrecorded" | "current" | "stale"; readonly worst: number | null;
     readonly checks: readonly { readonly at: string; readonly load: string; readonly direction: string; readonly demandLb: number; readonly capacityLb: number | null; readonly ratio: number | null; readonly status: string; readonly how: string }[];
+    /** The wood member's side, for each direction of load it is stated for. */
+    readonly memberSides: readonly ConnectionMemberInfo[];
+    /** The worse of the product and the wood member. Never ok unless both were checked for every load. */
+    readonly overall: "ok" | "over" | "incomplete" | "not_chosen";
   }[];
   readonly unconnected: readonly string[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];

@@ -166,6 +166,73 @@ describe("gravity connections", () => {
   });
 });
 
+describe("the wood member's side", () => {
+  const nds = { ...asce("2018"), determinationId: "det-nds", key: "code_of_record.structural.nds", title: "NDS", value: "NDS 2018", inputs: [{ key: "instrument", value: "NDS" }, { key: "edition", value: "2018" }, { key: "source_reference", value: "test record" }] } as Command;
+  const member = (over = {}) => ({
+    values: { family: "sawn_lumber" as const, id: "t", species: "test", grade: "test", fb_psi: 900, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000, size_factors: { "2x10": { fb: 1.1 } }, source: { document: "test", edition: "t", table: "t" } },
+    thickness_in: 1.5, depth_in: 9.25, plies: 2, shear: { held_by: "fasteners" as const, effective_depth_in: 8, from_end_in: 2 }, across_grain: "none" as const, ...over,
+  });
+  const chosen = async () => run(apply(house, [nds]), (ctx) => structural.chooseConnector(ctx, setEl(house).id, { connection: "C1", product: "H2" }));
+  const check = (m: ModelState, over = {}) => run(m, (ctx) => { structural.connectionMember(ctx, setEl(m).id, { connection: "C1", direction: "down", member: member(over) }); });
+  const c1 = (m: ModelState) => read(m).connections[0]!;
+  const heavier = (m: ModelState) => run(m, (ctx) => { const t = gravityTransferOf(m.elements, gravityTransferSets(m.elements)[0]!)!; structural.gravityTransfer(ctx, { id: t.id, framing: t.settings.framing, floorLoads: { dead: { psf: 20, source: "test" }, live: { psf: 40, source: "test" } } }); });
+
+  it("is never ok on the product alone", async () => {
+    const m = await chosen();
+    expect(c1(m)).toMatchObject({ status: "ok", overall: "incomplete", memberSides: [] });
+    expect(codes(m)).toContain("member-side-unchecked");
+  });
+  it("sets the connection's own reaction against the wood, beside the product, and takes the worse", async () => {
+    const m = await check(await chosen());
+    const c = c1(m);
+    const dl = Math.max(...c.points.flatMap((p) => p.demands.filter((d) => d.name === "D + L").map((d) => d.lb)));
+    // 2/3 x 150 x 3 x 8 x (8/9.25)^2 = 1,795.2 lb at CD 1.0, against the product's 2,000.
+    expect(c.memberSides[0]).toMatchObject({ status: "passes", state: "current", result: { governs: "member" } });
+    expect(c.memberSides[0]!.result!.member!.utilisation).toBeCloseTo(dl / ((2 / 3) * 150 * 3 * 8 * (8 / 9.25) ** 2), 3);
+    expect(c.memberSides[0]!.result!.fastener!.utilisation).toBeCloseTo(dl / 2000, 3);
+    expect(c.overall).toBe("ok");
+    expect(codes(m)).not.toContain("member-side-unchecked");
+    expect(read(m).dependsOn).toContain("det-nds");
+    const sheet = JSON.stringify(connectorSheetSpec(m, { template: CONNECTOR_SHEET_ID, subjectId: setEl(m).id } as never));
+    expect(sheet).toMatch(/Both sides of each connection.*shear at the connection.*WITHIN/);
+  });
+  it("goes stale with the reaction, the product's value or the code, and comes back when the change is undone", async () => {
+    const m = await check(await chosen());
+    const more = await heavier(m);
+    expect(c1(more)).toMatchObject({ overall: "incomplete", memberSides: [{ state: "stale" }] });
+    expect(codes(more)).toContain("member-stale");
+    expect(read(more).complete).toBe(false);
+    const again = await check(more);
+    expect(c1(again).memberSides[0]!.state).toBe("current");
+    // Rewriting the set without naming the wood member keeps it.
+    const less = await run(m, (ctx) => { const { library, connections, scope } = read(m).settings; structural.connectors(ctx, { library: { ...library, H2: { ...H2, capacities: [{ direction: "down", lb: 1900, duration: 1 }] } }, connections, scope, id: setEl(m).id }); });
+    expect(c1(less).memberSides[0]!.state).toBe("stale");
+    expect(c1(apply(m, [{ type: "delete_elements", ids: ["det-nds"], policy: "disconnect" } as Command])).memberSides[0]).toMatchObject({ status: "incomplete", state: "stale", result: null });
+  });
+  it("fails the connection where the wood is over though the product is not", async () => {
+    const m = await check(await chosen(), { shear: { held_by: "concealed_hanger", effective_depth_in: 2, from_end_in: 0 } });
+    expect(c1(m)).toMatchObject({ status: "ok", overall: "over", memberSides: [{ status: "fails" }] });
+    expect(read(m).findings.find((f) => f.code === "member-over")).toMatchObject({ severity: "error" });
+  });
+  it("is incomplete for a size the framing doesn't have, or a load direction it isn't stated for", async () => {
+    const m = await check(await chosen(), { plies: 1 });
+    expect(c1(m)).toMatchObject({ overall: "incomplete", memberSides: [{ status: "incomplete", result: null }] });
+    expect(codes(m)).toContain("member-incomplete");
+    await run(await chosen(), (ctx) => {
+      expect(() => structural.connectionMember(ctx, setEl(house).id, { connection: "C9", direction: "down", member: member() })).toThrow(/no connection C9/);
+      expect(() => structural.connectionMember(ctx, setEl(house).id, { connection: "C1", direction: "down", member: { ...member(), demands: [] } as never })).toThrow(/leave out demands/);
+      expect(structural.connectionMember(ctx, setEl(house).id, { connection: "C1", direction: "up", member: member() })).toMatchObject({ status: "incomplete", memberRatio: null });
+    });
+  });
+  it("reports a damaged record, and gives a guest none of it", async () => {
+    const m = await check(await chosen());
+    const el = setEl(m);
+    const broken = { ...m, elements: { ...m.elements, [el.id]: { ...el, values: { ...(el as { values: object }).values, "struct.connector_member_sides": "[{\"connection\":" } } } } as unknown as ModelState;
+    expect(read(broken).findings.find((f) => f.code === "unreadable")).toMatchObject({ severity: "error" });
+    expect(Object.keys(CONNECTOR_PLAY_VALUES.forClass!.read(el as never, m.elements) as object).some((k) => k.includes("member_sides"))).toBe(false);
+  });
+});
+
 describe("hold-downs", () => {
   it("takes each chord's tension at the lateral system's own basis, and wants the anchorage's capacity too", async () => {
     let m = await runOn(empty(), lateralHouse);

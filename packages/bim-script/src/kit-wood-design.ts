@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   designHeader, floorDesignRecordId, isGravityTransfer, pathDesignRecordId, roofDesignRecordId, GEOMETRY_KEYS, headerGeometryOf, isRefused, ndsBasisOf, ndsCodeOfRecord, ndsRuleFor, WOOD_HEADER_DESIGN_CALC_ID, openingOverrideValues, readFramingSettings, saveWoodDesignCommand, studGeometryOf,
-  runWoodBearing, runWoodConnection, woodDesignRecordId, woodDesignRecords, woodDesignState, woodStud, type HeaderDesignResult, type OpeningOverride, type WoodStudResult,
+  runWoodBearing, runWoodConnectedMember, runWoodConnection, woodDesignRecordId, woodDesignRecords, woodDesignState, woodStud, type HeaderDesignResult, type OpeningOverride, type WoodStudResult,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { elementsOf, framingElement, unitsOf } from "./kit-wall-framing";
@@ -161,7 +161,7 @@ export interface WoodCheckInfo {
   readonly input: Readonly<Record<string, unknown>>;
 }
 
-function checkInfo(ctx: ScriptContext, call: string, spec: Readonly<Record<string, unknown>>, run: typeof runWoodConnection | typeof runWoodBearing): WoodCheckInfo {
+function checkInfo(ctx: ScriptContext, call: string, spec: Readonly<Record<string, unknown>>, run: typeof runWoodConnection | typeof runWoodBearing | typeof runWoodConnectedMember): WoodCheckInfo {
   if (spec.nds !== undefined) fail(call, "leave out nds: the project's confirmed NDS Code of Record gives the edition and its source.");
   const code = ndsOf(ctx);
   if ("missing" in code) return { status: "incomplete", governing: null, maxUtilisation: null, checks: [], problems: [code.missing], values: {}, input: { ...spec } };
@@ -232,10 +232,20 @@ export const woodDesign = {
    * Check one dowel-type wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nails, wood
    * screws, lag screws or bolts in single or double shear, in the face, end grain or toe-nailed, with withdrawal. Give the
    * fastener, both members, the layout, the load, CD and the moisture service, each with its source. A spacing or distance
-   * under the NDS's least is refused. The member itself (its net section, splitting) is not checked. Changes nothing.
+   * under the NDS's least is refused. The member itself is checkWoodConnectedMember's. Changes nothing.
    */
   checkWoodConnection(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo {
     return checkInfo(ctx, "structural.checkWoodConnection", spec, runWoodConnection);
+  },
+
+  /**
+   * Check the wood member beside its fasteners with struct.wood_connected_member (NDS 11.1.2, ASD or LRFD): net section,
+   * row and group tear-out for a pull along the grain, or shear at the bolts or concealed hanger that hold a bending
+   * member. Each load carries the fasteners' own capacity, shown apart; the worse side is the connection's, and with
+   * either side unchecked the result is incomplete. Changes nothing.
+   */
+  checkWoodConnectedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo {
+    return checkInfo(ctx, "structural.checkWoodConnectedMember", spec, runWoodConnectedMember);
   },
 
   /**

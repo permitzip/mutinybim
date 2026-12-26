@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement } from "@permitzip/bim-kernel";
 import {
-  CONNECTOR_CATEGORY, CONNECTOR_CLASS, connectorOptions, connectorPoints, connectorSetOf, connectorSets, connectorSettingValues, highestLevelOf, isConnectorSet, isGravityTransfer, isLateralSystem, readConnectorSettings, readTransferSettings,
-  type ConnectorConnection, type ConnectorOption, type ConnectorProduct, type ConnectorScope, type PlacedPoint,
+  CONNECTOR_CATEGORY, CONNECTOR_CLASS, connectorOptions, connectorPoints, connectorSetOf, connectorSets, connectorSettingValues, highestLevelOf, isConnectorSet, isGravityTransfer, isLateralSystem, memberSideOf, readConnectorSettings, readTransferSettings,
+  type ConnectedMemberSpec, type ConnectorConnection, type ConnectorDirection, type ConnectorOption, type ConnectorProduct, type ConnectorScope, type MemberSideRead, type PlacedPoint,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { elementsOf, unitsOf } from "./kit-wall-framing";
@@ -45,6 +45,22 @@ export interface ConnectorPointInfo {
   readonly noDemand: string | null;
 }
 
+export interface ConnectionMemberInfo {
+  readonly connection: string;
+  readonly direction: string;
+  readonly status: "passes" | "fails" | "incomplete";
+  /** Whether it is still what it was recorded for. */
+  readonly state: "unrecorded" | "current" | "stale";
+  /** Demand over capacity of each side; null where a side is not fully checked. */
+  readonly memberRatio: number | null;
+  readonly memberCapacityLb: number | null;
+  readonly fastenerRatio: number | null;
+  readonly fastenerCapacityLb: number | null;
+  readonly governs: "member" | "fastener" | null;
+  readonly checks: readonly { readonly label: string; readonly ratio: number | null; readonly words: string }[];
+  readonly open: readonly string[];
+}
+
 export interface ConnectorSetInfo {
   readonly id: string;
   readonly complete: boolean;
@@ -52,6 +68,10 @@ export interface ConnectorSetInfo {
     readonly id: string; readonly product: string | null; readonly model: string | null; readonly places: readonly string[];
     readonly status: "ok" | "over" | "incomplete" | "not_chosen"; readonly choice: "none" | "unrecorded" | "current" | "stale"; readonly worst: number | null;
     readonly checks: readonly { readonly at: string; readonly load: string; readonly direction: string; readonly demandLb: number; readonly capacityLb: number | null; readonly ratio: number | null; readonly status: string; readonly how: string }[];
+    /** The wood member's side, for each direction of load it is stated for. */
+    readonly memberSides: readonly ConnectionMemberInfo[];
+    /** The worse of the product and the wood member. Never ok unless both were checked for every load. */
+    readonly overall: "ok" | "over" | "incomplete" | "not_chosen";
   }[];
   readonly unconnected: readonly string[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
@@ -75,6 +95,13 @@ function pointInfo(p: PlacedPoint): ConnectorPointInfo {
   };
 }
 
+const memberInfo = (m: MemberSideRead): ConnectionMemberInfo => ({
+  connection: m.connection, direction: m.direction, status: m.status, state: m.state,
+  memberRatio: round(m.result?.member?.utilisation ?? null, 1000), memberCapacityLb: round(m.result?.member?.capacityLb ?? null, 1),
+  fastenerRatio: round(m.result?.fastener?.utilisation ?? null, 1000), fastenerCapacityLb: round(m.result?.fastener?.capacityLb ?? null, 1),
+  governs: m.result?.governs ?? null, checks: (m.result?.checks ?? []).map((k) => ({ label: k.label, ratio: round(k.utilisation, 1000), words: k.words })), open: m.open,
+});
+
 function info(ctx: ScriptContext, el: BimElement): ConnectorSetInfo {
   const r = connectorSetOf(elementsOf(ctx), el, unitsOf(ctx)) ?? fail("structural.connectorsOf", `${el.id} is not a wood connector set.`);
   return {
@@ -82,6 +109,7 @@ function info(ctx: ScriptContext, el: BimElement): ConnectorSetInfo {
     connections: r.connections.map((c) => ({
       id: c.id, product: c.productId, model: c.product?.model ?? null, places: c.points.map((p) => p.id), status: c.status, choice: c.choice, worst: round(c.worst),
       checks: c.checks.map((k) => ({ at: k.point, load: k.demand.name, direction: k.demand.direction, demandLb: Math.round(k.demand.lb), capacityLb: k.capacity, ratio: round(k.ratio), status: k.status, how: k.how })),
+      memberSides: c.memberSides.map(memberInfo), overall: c.overall,
     })),
   };
 }
@@ -158,5 +186,29 @@ export const connectors = {
     const encoded = connectorSettingValues({ ...settings, connections: settings.connections.map((c) => (c.id === choice.connection ? { ...c, product: choice.product, chosenFor: option.signature } : c)) });
     if ("refused" in encoded) return fail(call, encoded.refused);
     ctx.edit({ type: "set_element_values", elementIds: [el.id], values: encoded.values });
+  },
+
+  /**
+   * State the wood member at a connection and check it with struct.wood_connected_member: its values, size, the holes or
+   * the depth left, for the loads in one direction. The loads and the product's capacity under each are the set's own.
+   * It is recorded with what it was checked for, so a changed reaction, product or member reads as stale; calling again
+   * checks and records it anew. member: null takes it off. A failing or incomplete member is stored and says so.
+   */
+  connectionMember(ctx: ScriptContext, id: string, spec: { readonly connection: string; readonly direction: ConnectorDirection; readonly member: ConnectedMemberSpec | null }): ConnectionMemberInfo | null {
+    const call = "structural.connectionMember";
+    assertKnownOptions(spec, knownOptionKeys<typeof spec>({ connection: true, direction: true, member: true }), call);
+    const el = setElement(ctx, call, id);
+    const { settings, problems } = readConnectorSettings(el);
+    if (problems.length) fail(call, `${id} can't be read: ${problems.join("; ")}.`);
+    const units = unitsOf(ctx);
+    const connection = connectorSetOf(elementsOf(ctx), el, units)?.connections.find((c) => c.id === spec.connection) ?? fail(call, `${id} has no connection ${spec.connection}.`);
+    for (const k of ["nds", "method", "demands", "fastener", "mark"]) if (spec.member && k in spec.member) fail(call, `leave out ${k}: the model gives it.`);
+    const others = (settings.memberSides ?? []).filter((m) => m.connection !== spec.connection || m.direction !== spec.direction);
+    const stated = spec.member === null ? null : { connection: spec.connection, direction: spec.direction, member: { ...spec.member } };
+    const read = stated ? memberSideOf(elementsOf(ctx), connection, stated) : null;
+    const encoded = connectorSettingValues({ ...settings, memberSides: stated && read ? [...others, { ...stated, checkedFor: read.signature }] : others });
+    if ("refused" in encoded) return fail(call, encoded.refused);
+    ctx.edit({ type: "set_element_values", elementIds: [el.id], values: encoded.values });
+    return read ? memberInfo({ ...read, state: "current" }) : null;
   },
 };
