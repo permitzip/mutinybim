@@ -81,6 +81,8 @@ describe("support anchor points", () => {
     const m = frame([hangerType, support("hole", "clevis", { x: 7500, y: 7500 }), support("nb", "clevis", { x: 6900, y: 7500 })]);
     const all = supportAnchorPoints(m);
     expect(all.points.map((p) => [p.id, p.openingDistanceMm, p.flags])).toEqual([["hole#1", 0, ["opening"]], ["nb#1", 100, ["opening"]]]);
+    const zero = supportAnchorPoints(m, { edgeZoneMm: 0 });
+    expect(zero.points.map((p) => [p.id, p.openingDistanceMm, p.flags])).toEqual([["hole#1", 0, ["opening"]], ["nb#1", 100, []]]);
     expect(supportAnchorPoints(m, { levelIds: ["L2"] }).points).toEqual([]);
     expect(supportAnchorPoints(m, { supportIds: ["nb", "slab", "gone"], levelIds: ["L1"] })).toMatchObject({
       points: [{ id: "nb#1" }],

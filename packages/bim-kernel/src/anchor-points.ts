@@ -164,7 +164,10 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
       else supports.push(el);
     }
   } else {
-    supports.push(...elementsOfKind(model.elements, "part").filter((p) => p.supportedRunId !== undefined).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+    for (const part of elementsOfKind(model.elements, "part")) {
+      if (part.supportedRunId !== undefined) supports.push(part);
+    }
+    supports.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
   const slabs = elementsOfKind(model.elements, "slab").filter((s) => s.outline.length >= 3);
   const beams = beamLines(model);
@@ -225,7 +228,8 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
       const openingDistanceMm = holes.length
         ? Math.min(...holes.map((h) => (pointInOutline(p, h) ? 0 : distanceToOutline(p, h))))
         : null;
-      if (openingDistanceMm !== null && openingDistanceMm < edgeZoneMm) flags.push("opening");
+      // A zero warning zone still flags a point in the opening itself.
+      if (openingDistanceMm !== null && (openingDistanceMm === 0 || openingDistanceMm < edgeZoneMm)) flags.push("opening");
       const at = { x: round(p.x), y: round(p.y), z: round(z) };
       const shared = modelToShared(site, at);
       points.push({
