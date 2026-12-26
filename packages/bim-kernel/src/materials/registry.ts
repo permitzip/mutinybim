@@ -490,6 +490,54 @@ export function resolveElementFaceMaterials(
   };
 }
 
+/** Which assignment gave a face its material, in the order they win. `default`: what the kind shows with nothing assigned. */
+export type FaceMaterialSource = "instance_face" | "instance_layers" | "instance_material" | "type_face" | "type_layers" | "type_material" | "default";
+
+export interface TracedFaceMaterial {
+  readonly material: MaterialDef | null;
+  /** Null when no material was found. */
+  readonly source: FaceMaterialSource | null;
+  /** A material or layer set stated for this face that nothing registers. It would have won over `material`. */
+  readonly missingRef?: string;
+}
+
+/**
+ * A wall's two face materials as `resolveElementFaceMaterials` gives them, each with the assignment it came from.
+ * That function passes over a reference nothing registers, as drawing the wall needs; here it is named.
+ */
+export function traceWallFaceMaterials(
+  model: Pick<ModelState, "elements">,
+  el: BimElement,
+  packSet: PackSet = activePackSet(),
+): { readonly exterior: TracedFaceMaterial; readonly interior: TracedFaceMaterial } {
+  const { elements } = model;
+  const catalogue = materialLayerSetCatalogue(packSet);
+  const faces = resolveElementFaceMaterials(model, el, packSet, catalogue);
+  const own = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
+  const type = hasElementTypeFields(el) && el.typeId !== undefined ? elements[el.typeId] : undefined;
+  const typed = (key: string): unknown => (type ? (elementTypeValue(elements, el, key) ?? (isCoreElement(type) ? type.values?.[key] : undefined)) : undefined);
+  const trace = (material: MaterialDef | null, faceKey: string, layer: "first" | "last"): TracedFaceMaterial => {
+    const layerOf = (ref: unknown) => layerSetFaces(elements, ref, catalogue, packSet)?.[layer];
+    const keyed = (ref: unknown) => (typeof ref === "string" ? materialIn(elements, ref, packSet) : null);
+    const tiers: readonly (readonly [FaceMaterialSource, unknown, (ref: unknown) => MaterialDef | null | undefined])[] = [
+      ["instance_face", own?.[faceKey], keyed],
+      ["instance_layers", own?.[MATERIAL_LAYER_SET_KEY], layerOf],
+      ["instance_material", instanceMaterialId(el), () => instanceMaterial(model, el, packSet)],
+      ["type_face", typed(faceKey), keyed],
+      ["type_layers", typed(MATERIAL_LAYER_SET_KEY), layerOf],
+      ["type_material", typed(MATERIAL_ID_KEY), keyed],
+    ];
+    let missingRef: string | undefined;
+    for (const [source, ref, find] of tiers) {
+      if (typeof ref !== "string") continue;
+      if (find(ref)) return { material, source, ...(missingRef !== undefined ? { missingRef } : {}) };
+      missingRef ??= ref;
+    }
+    return { material, source: material ? "default" : null, ...(missingRef !== undefined ? { missingRef } : {}) };
+  };
+  return { exterior: trace(faces.exterior, MATERIAL_EXTERIOR_ID_KEY, "first"), interior: trace(faces.interior, MATERIAL_INTERIOR_ID_KEY, "last") };
+}
+
 function resolveNumericKey(
   model: Pick<ModelState, "elements">,
   el: BimElement,

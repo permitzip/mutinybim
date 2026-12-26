@@ -1,4 +1,11 @@
 {
+  "packages/bim-first-party/__tests__/fire-blocking-services.test.ts": [
+    "struct.fire_blocking_inputs",
+    "struct.fire_blocking_review",
+    "struct.fire_blocking_services",
+    "struct.wood_connector_check",
+    "struct.wood_connector_review"
+  ],
   "packages/bim-first-party/__tests__/showcase-anchorage-s521.test.ts": [
     "struct.anchor_assembly_geometry",
     "struct.anchor_assembly_review"
@@ -134,6 +141,9 @@
     "wall-junction-clearance",
     "wall-junction-coverage",
     "wall-junction-target"
+  ],
+  "packages/bim-lint/__tests__/wall-thickness-type.test.ts": [
+    "wall-thickness-differs-from-type"
   ],
   "packages/bim-lint/__tests__/wall-top-structure-gap.test.ts": [
     "wall-top-structure-gap"
