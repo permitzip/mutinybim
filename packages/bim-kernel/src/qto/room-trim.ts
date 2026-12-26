@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { hostLineOf } from "../hosting/rows";
+import { hostLineOf, openingHoleSpan } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
 import { levelOf } from "../fields/providers/level-room";
 import { areaConvexPieces, isConvexRing } from "../placement/area-pieces";
@@ -183,8 +183,10 @@ function measureRun(elements: Elements, space: Space, edges: readonly BoundaryRe
     const unknown = [...hostedIds(elements, host.id)].flatMap((id) => {
       const el = elements[id];
       if (el?.kind !== "opening" || placed.has(id)) return [];
-      // An opening whose position is known and off this edge can't cut it.
-      return Number.isFinite(el.offset) && (el.offset < span[0] || el.offset > span[1]) ? [] : [el.id];
+      // The centre can lie in the next room while the rough opening reaches this one.
+      if (!Number.isFinite(el.offset) || !Number.isFinite(el.width) || el.width <= 0) return [el.id];
+      const { a, b } = openingHoleSpan(el, elements);
+      return b <= span[0] || a >= span[1] ? [] : [el.id];
     });
     const cuts: Span[] = [];
     for (const v of voids) {

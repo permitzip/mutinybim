@@ -115,6 +115,17 @@ describe("room trim lengths", () => {
     expect(crown.netMm).toBeNull();
   });
 
+  it("withholds the net only where a door of unknown height could cut the shared wall", () => {
+    const split = [...box6x4, wall("mid", { x: 3000, y: 0 }, { x: 3000, y: 4000 })];
+    const west = (door: BimElement) => measure(room(split, [door], { x: 1000, y: 2000 })).base;
+    const unknown = { netMm: null, issues: [{ problem: "unknown_opening", elementIds: ["d"] }] };
+    // This face ends at 2900 mm. The first door reaches 350 mm into it.
+    expect(west(opening("d", "w-s", 3000, 900, 0))).toMatchObject(unknown);
+    const beyond = opening("d", "w-s", 3400, 900, 0);
+    expect(west({ ...beyond, values: { "opening.cut_start_mm": 100 } } as BimElement)).toMatchObject(unknown);
+    expect(west(opening("d", "w-s", 4500, 900, 0))).toMatchObject({ netMm: 13200, issues: [] });
+  });
+
   it("leaves out a wall that stops below the crown, and says so", () => {
     const { base, crown } = measure(room(box6x4.map((w) => (w.id === "w-e" ? ({ ...w, height: 1200 } as BimElement) : w))));
     expect(base.netMm).toBe(19200);
