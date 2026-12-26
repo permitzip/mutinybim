@@ -423,7 +423,8 @@ export async function mergeProposalChecksAsync(model: ModelState, changedIds: re
   if (kept) return withScope(model, changedIds, kept, options);
   return (options.queue ?? oneProposalCheckAtATime)(async () => {
     const { run } = options;
-    if (!run || !changedIds) return inTurns(proposalSteps(model, changedIds, options), signal);
+    // Nothing changed is nothing to lay out: not worth another process.
+    if (!run || !changedIds?.length) return inTurns(proposalSteps(model, changedIds, options), signal);
     signal?.throwIfAborted();
     // Someone ahead in the queue may have asked the same.
     let checks = key === null ? undefined : options.reuse?.answer(model, key);

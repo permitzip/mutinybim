@@ -94,7 +94,7 @@ describe("with a stand-in for the process", () => {
   it("adds no process to the pictures' and PDFs' own: checks and a print take turns, and a picture still draws", async () => {
     const checks = pool("setTimeout(() => process.exit(3), 900)");
     const branch = checks.proposalChecks(small, input).catch((err: Error) => err.message);
-    const set = checks.sheetDigests(small, { sheetIds: ["a"] } as Parameters<ViewRenderers["sheetDigests"]>[1], {} as Parameters<ViewRenderers["sheetDigests"]>[2]).catch((err: Error) => err.message);
+    const set = checks.sheetDigests(small, { sheetIds: ["a"] } as unknown as Parameters<ViewRenderers["sheetDigests"]>[1], {} as unknown as Parameters<ViewRenderers["sheetDigests"]>[2]).catch((err: Error) => err.message);
     await until(() => children.length === 1);
     expect(checks.stats()).toMatchObject({ running: 1, waiting: 1 });
     const picture = checks.render(small, [{ kind: "view", id: "view-1", label: "Plan" }] as unknown as Parameters<ViewRenderers["render"]>[1]).catch((err: Error) => err.message);
