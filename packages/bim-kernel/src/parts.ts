@@ -1321,7 +1321,8 @@ function takesText(def: PartTypeDefinition): string {
   return `it takes ${names.slice(0, 20).join(", ")}${names.length > 20 ? ", …" : ""}; add an instance parameter to the type to set another`;
 }
 
-function implicitInstanceParam(def: PartTypeDefinition, name: string): ParamDef | undefined {
+/** What a part of this type may hold without its type declaring it. */
+export function implicitInstanceParam(def: PartTypeDefinition, name: string): ParamDef | undefined {
   return name === CONNECTION_TYPE_PARAM.name && canNameConnectionType(def) ? CONNECTION_TYPE_PARAM : undeclaredEquipmentParam(def, name);
 }
 
