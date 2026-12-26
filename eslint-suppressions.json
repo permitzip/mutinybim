@@ -1443,11 +1443,6 @@
       "count": 18
     }
   },
-  "packages/bim-kernel/src/import/footing-block.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 1
-    }
-  },
   "packages/bim-kernel/src/import/kept-sets.ts": {
     "no-restricted-syntax": {
       "count": 1
