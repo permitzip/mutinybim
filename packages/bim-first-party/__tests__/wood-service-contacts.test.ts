@@ -206,7 +206,10 @@ describe("in the model", () => {
     const inside = contacts(bend, [ids.floor!]).contacts;
     // A bend centred in a joist, with a leg along it, is no hole.
     expect(inside.some((c) => c.class === "physical_clash" || c.class === "prohibited_cut")).toBe(true);
-    expect(found(bend, [ids.floor!]).every((f) => f.rule === LIMITS)).toBe(true);
+    // The leg into the bend stops where the bend starts, 3/8 in short of the joist, so it alone is a clearance warning.
+    const said = found(bend, [ids.floor!]);
+    expect(said.filter((f) => f.rule !== LIMITS)).toMatchObject([{ rule: "clash-soft", message: expect.stringMatching(/0\.375"/) }]);
+    expect(said.some((f) => f.rule === LIMITS && /elbow/.test(f.message))).toBe(true);
   }, 60_000);
 
   it("a box standing in a joist is a clash, one fixed to its face is not", async () => {
