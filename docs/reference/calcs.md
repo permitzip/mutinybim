@@ -6,6 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 | Calc | Title | Domain | What it does |
 | --- | --- | --- | --- |
+| `civil.design_storm` | Alternating-block design storm | civil | Builds a design storm hyetograph from rainfall depths by duration, so each shorter duration inside the storm holds its published depth. |
 | `civil.detention_routing` | TR-55 runoff and Modified Puls detention routing | civil | Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. |
 | `civil.earthwork_balance` | Earthwork balance and subgrade takeoff | civil | Construction-grade earthwork balance between existing and proposed grading TINs: topsoil stripping, polygonal subgrade stratum deductions (pavement, sidewalk, slab), cut shrink and fill swell conversion, cut/fill depth bands, and per-zone summaries in cubic yards and cubic metres. |
 | `civil.esc_quantities` | Phased Erosion & Sediment Control (E&SC) quantity takeoff & soils summary | civil | Computes phase-filtered E&SC BMP quantities (LOD acres, silt fence/diversion dike LF, construction entrances, inlet protections, topsoil stockpile CY, temporary/permanent seeding & mulch acres), USDA soils summary, and inlet/perimeter compliance checks from construction_stage-tagged model elements. Preliminary: check it against the state's handbook and permit. |
