@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { mergeViewAtmosphere } from "@permitzip/bim-kernel";
 import { SunCsmController } from "../src/csm-shadows";
 import { SCENE_LIGHTING_PRESETS, SceneLightingController, type SceneLightEmitter } from "../src/scene-lighting";
-import { FLICKER_GROUPS, LightBeat, moodLight, WalkFlashlight } from "../src/walk-light";
+import { Eyes, FLICKER_GROUPS, LightBeat, moodLight, WalkFlashlight } from "../src/walk-light";
 import { WalkLighting } from "../src/walk-lighting";
 import { DEFAULT_ATMOSPHERE_STATE } from "../src/atmosphere-controller";
 import { atmosphereWithLook } from "../src/view-atmosphere-sync";
@@ -44,6 +44,45 @@ describe("mood", () => {
     const half = moodLight(noon, { darkness: 0.5 });
     expect(half).toMatchObject({ sunIntensity: noon.sunIntensity / 2, hemiIntensity: noon.hemiIntensity / 2, emitterFactor: noon.emitterFactor, daylight: 0.5 });
     expect(moodLight(noon, { darkness: 1 })).toMatchObject({ sunIntensity: 0, fillIntensity: 0, envIntensity: 0, backgroundHex: 0, emitterFactor: noon.emitterFactor });
+  });
+
+  it("opens eyes in the dark, and never so far that darker looks brighter by day", () => {
+    const { noon } = SCENE_LIGHTING_PRESETS;
+    expect(moodLight(noon, { fog: { visibilityMm: 8000 } }).eyesOpen).toBeUndefined();
+    const seen = Array.from({ length: 21 }, (_, i) => moodLight(noon, { darkness: i / 20 })).map((lit) => ({ open: lit.eyesOpen ?? 1, sun: lit.sunIntensity * (lit.eyesOpen ?? 1) }));
+    for (const [i, now] of seen.entries()) {
+      const before = seen[i - 1];
+      if (!before) continue;
+      expect(now.sun).toBeLessThanOrEqual(before.sun);
+      expect(now.open).toBeGreaterThan(before.open);
+    }
+  });
+
+  it("opens eyes over a second or two in a walk, closes them at once, and shows any other picture as it is", () => {
+    const { controller, renderer } = lights();
+    const options = { is3d: true, shadowsEnabled: false, renderQuality: "standard" } as const;
+    const night = SCENE_LIGHTING_PRESETS.night;
+    const dark = moodLight(night, { darkness: 0.85 });
+    const lit = () => renderer.toneMappingExposure / night.exposure;
+    controller.applyCustomConfig(dark, options);
+    const open = lit();
+    expect(open).toBeCloseTo(dark.eyesOpen!);
+    controller.setWalking(true);
+    controller.applyCustomConfig(night, options);
+    expect(lit()).toBeCloseTo(1);
+    controller.applyCustomConfig(dark, options);
+    expect(lit()).toBeCloseTo(1);
+    let before = lit();
+    for (let i = 0; i < 150; i++) {
+      controller.openEyes(1 / 60);
+      expect(lit()).toBeGreaterThanOrEqual(before);
+      expect(lit() - before).toBeLessThan(0.07);
+      before = lit();
+      if (i === 30) expect(lit()).toBeLessThan(1 + (open - 1) * 0.7);
+    }
+    controller.openEyes(5);
+    expect(lit()).toBeCloseTo(open);
+    expect(controller.openEyes(1 / 60)).toBe(false);
   });
 
   it("hides what stands as far off as the fog says, and clears again", () => {
@@ -122,13 +161,16 @@ describe("flashes", () => {
       const beat = new LightBeat();
       const samples: { t: number; light: number }[] = [];
       let dark = false;
+      const eyes = new Eyes();
       for (let i = 0; i < fps * 40; i++) {
         const t = i / fps;
         // Ten seconds each of: every frame a change, lamps failing, both, a change now and then.
         const part = Math.floor(t / 10);
         const { change } = beat.step(1 / fps, part === 0 ? 0 : 1, part === 0 || part === 2 || (part === 3 && i % 7 === 0));
         if (change) dark = !dark;
-        samples.push({ t, light: (dark ? 0 : 1) + [...beat.levels].reduce((a, b) => a + b, 0) / FLICKER_GROUPS });
+        if (change) eyes.see(dark ? 4 : 1, false);
+        eyes.step(1 / fps);
+        samples.push({ t, light: ((dark ? 0 : 1) + [...beat.levels].reduce((a, b) => a + b, 0) / FLICKER_GROUPS) * eyes.open });
       }
       const most = mostFlashes(samples);
       expect(most).toBeGreaterThan(0);
@@ -141,6 +183,7 @@ describe("flashes", () => {
     const lighting = new WalkLighting(new THREE.Scene(), {
       mood: () => ({ flicker: 1, flashlight: null }),
       relight: () => {},
+      switched: () => false,
       lamps: (levels) => { if (levels.some((l) => l < 1)) dips.push(Math.min(...levels)); },
     });
     lighting.start();
@@ -154,12 +197,45 @@ describe("flashes", () => {
     lighting.dispose();
   });
 
+  it("are held off when a switch is thrown on every frame too, and what isn't a lamp holds nothing up", () => {
+    const shown: string[][] = [];
+    const looks: unknown[] = [];
+    const lighting = new WalkLighting(new THREE.Scene(), {
+      mood: () => ({ flicker: 0, flashlight: null }),
+      relight: (look) => looks.push(look),
+      lamps: () => {},
+      switched: (ids) => { shown.push([...ids]); return ids.has("lamp"); },
+    });
+    lighting.start();
+    lighting.switch(new Set(["lamp"]));
+    lighting.step(1 / 60);
+    // The first shows at once, whatever else it reached shows with it.
+    expect(shown).toEqual([["lamp"]]);
+    for (let i = 0; i < 60; i++) {
+      lighting.switch(new Set(["lamp", `fan-${i}`]));
+      lighting.step(1 / 60);
+    }
+    expect(shown.length - 1).toBeLessThanOrEqual(5);
+    expect(new Set(shown.flat()).size).toBeGreaterThan(40);
+
+    // Steady light: one lamp a second. A fan that starts doesn't make a lamp or a look wait for its second.
+    lighting.setSteady(true);
+    for (let i = 0; i < 150; i++) lighting.step(1 / 60);
+    lighting.switch(new Set(["fan"]));
+    lighting.step(1 / 60);
+    lighting.setLook({ darkness: 1 });
+    for (let i = 0; i < 15; i++) lighting.step(1 / 60);
+    expect(looks).toEqual([{ darkness: 1 }]);
+    lighting.dispose();
+  });
+
   it("stop for a gentle game, where the light still changes, once a second", () => {
     const looks: unknown[] = [];
     let flickered = 0;
     const lighting = new WalkLighting(new THREE.Scene(), {
       mood: () => ({ flicker: 1, flashlight: {} }),
       relight: (look) => looks.push(look),
+      switched: () => false,
       lamps: (levels) => { if (levels.some((l) => l !== 1)) flickered++; },
     });
     lighting.setSteady(true);
