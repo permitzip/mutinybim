@@ -48,6 +48,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  STATIONARY_DRIVE_BEHAVIOR,
   RIDES_BEHAVIOR,
   type PartBehavior,
   type ModelState,
@@ -1179,7 +1180,7 @@ export interface PartDriveSpec {
   readonly standing?: boolean;
   /** Which way is forward, degrees counterclockwise from the part's x axis. Default 90, along its y axis. */
   readonly forwardDeg?: number;
-  /** How far it goes in a second at full speed. */
+  /** How far it goes in a second at full speed. For a stationary base set topSpeed, acceleration and turnDegPerSec to zero and supply at least one joint control. */
   readonly topSpeed: Length;
   /** Speed gained each second, as a distance: 2.5 m is 2.5 m/s². */
   readonly acceleration: Length;
@@ -1379,6 +1380,9 @@ export class PartBuilder {
    */
   drive(spec: PartDriveSpec): this {
     const { seat, topSpeed, acceleration, controls, grips, ...stored } = spec;
+    const speeds: readonly (readonly [string, Length | null | undefined])[] = [["topSpeed", topSpeed], ["acceleration", acceleration], ["turnDegPerSec", spec.turnDegPerSec]];
+    const missing = speeds.flatMap(([field, value]) => (value === undefined || value === null ? [field] : []));
+    if (missing.length > 0) throw new PartBuildError(`${spec.name} doesn't say its ${missing.join(", ")}. Set all three speeds: above 0 for a part that drives, or 0 for stationary controls on a fixed base.`);
     const drive: PartDrive = {
       ...stored,
       seat: { x: fixedMm(seat.x ?? 0, "Seat x"), y: fixedMm(seat.y ?? 0, "Seat y"), z: fixedMm(seat.z, "Seat height") },
@@ -1390,7 +1394,8 @@ export class PartBuilder {
       } : {}),
       ...(grips ? { grips: { ...(grips.left ? { left: heldGrip(grips.left) } : {}), ...(grips.right ? { right: heldGrip(grips.right) } : {}) } } : {}),
     };
-    return this.behavior({ kind: DRIVE_BEHAVIOR.kind, ...drive });
+    const behavior = drive.topSpeedMmPerSec === 0 ? STATIONARY_DRIVE_BEHAVIOR : DRIVE_BEHAVIOR;
+    return this.behavior({ ...drive, kind: behavior.kind });
   }
 
   /** Nobody can use this part while walking, whatever positions it has. */

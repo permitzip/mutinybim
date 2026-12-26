@@ -1150,6 +1150,29 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("work-big-machines reads both ends of every control on G-454 and works three machines without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["work-big-machines"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    // By hand: 2 x (1,260 + 6,300 - 1,259); 420 + 6,000 sin 70; 1,180 + 10,000 cos 10 and cos 75; 5,600 + 10,000 sin 10 and sin 75. The hook stops 2,700 under the first of those: 4,636.5.
+    expect(result.report).toEqual([
+      { label: "HANGAR DOOR-1", value: { open: [{ open: 0, clearWayMm: 2 }, { open: 6300, clearWayMm: 12_602 }] } },
+      { label: "BRIDGE-1", value: { raise: [{ raise: 0, leafEndUpMm: 420, weightDownMm: 0 }, { raise: 70, leafEndUpMm: 6058.2, weightDownMm: 6828.5 }] } },
+      { label: "GANTRY-1", value: {
+        travel: [{ travel: -4000, loadAlongRailsMm: -4000 }, { travel: 4000, loadAlongRailsMm: 4000 }],
+        trolley: [{ trolley: -4300, loadAlongGirdersMm: -4300 }, { trolley: 4300, loadAlongGirdersMm: 4300 }],
+        raise: [{ raise: 0, loadUpMm: 0 }, { raise: 3600, loadUpMm: 3600 }],
+      } },
+      { label: "JIB CRANE-1", value: {
+        luff: [{ luff: 10, hookReachMm: 11_028.1, headUpMm: 7336.5 }, { luff: 75, hookReachMm: 3768.2, headUpMm: 15_259.3 }],
+        slew: [{ slew: -180, turnedDeg: -180 }, { slew: 180, turnedDeg: 180 }],
+        hook: [{ hook: 500, hookUpMmAtLuff10: 500, hookUpMmAtLuff75: 500 }, { hook: 10_000, hookUpMmAtLuff10: 4636.5, hookUpMmAtLuff75: 10_000 }],
+      } },
+      { label: "Worked HANGAR DOOR-1", value: { went: ["Open", "Shut"], stopped: 0 } },
+      { label: "Worked BRIDGE-1", value: { went: ["Up", "Down"], stopped: 0 } },
+      { label: "Worked GANTRY-1", value: { went: ["Far end", "Near end", "Middle", "Middle", "Other end", "Cab end", "Up", "Down", "Halfway"], stopped: 0 } },
+    ]);
+  }, 120_000);
+
   it("inspect-decision records four Showcase clash decisions across three edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["inspect-decision"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

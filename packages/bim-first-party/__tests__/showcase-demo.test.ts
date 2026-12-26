@@ -1264,6 +1264,7 @@ describe("createShowcaseDemoModel", () => {
       "G-446",
       "G-447",
       "G-450",
+      "G-454",
       "G-700",
       "G-704",
       "G-705",
@@ -1559,6 +1560,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toContain("Fog: see 9 m");
         // W only moves the camera. The flashlight needs the first-person Walk control.
         expect(labels).toContain("choose Walk");
+      } else if (sh.number === "G-454") {
+        // Four machines to work in a walk, each with one number read off it. showcase-big-movers.test.ts works those out by hand.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["HANGAR DOOR-1", "BRIDGE-1", "GANTRY-1", "JIB CRANE-1", "12,602", "6,828", "6,180"]) expect(svg).toContain(mark);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {

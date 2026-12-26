@@ -111,6 +111,7 @@ export class DrivenPart {
 
   /** Go on from where this part had got to, now that it drives another way. */
   goOnFrom({ state, floor, drawn }: DrivenPart): this {
+    if (this.drive.topSpeedMmPerSec === 0) return this;
     this.state = state;
     Object.assign(this.floor, floor);
     Object.assign(this.drawn, drawn);
@@ -175,8 +176,9 @@ export class DrivenPart {
   lookRound(near: (radius: number) => THREE.Object3D[]): void {
     const around = near(this.reach());
     this.floating = !this.floorUnder(this.state, around);
-    this.wedged = !this.clearAt(this.state, around);
-    this.settleFloor(this.state, around);
+    // What can't move can't get clear either, so what it touches is asked each time a control moves it (`touches`).
+    this.wedged = this.drive.topSpeedMmPerSec !== 0 && !this.clearAt(this.state, around);
+    if (this.drive.topSpeedMmPerSec !== 0) this.settleFloor(this.state, around);
   }
 
   /** How far from its middle anything it could touch in one step can be. */
@@ -232,6 +234,7 @@ export class DrivenPart {
   /** Move for one frame. True when it went anywhere or is still settling on the floor. `near` reads what is around its middle. */
   step(input: DriveInput, seconds: number, near: (radius: number) => THREE.Object3D[]): boolean {
     const before = this.state;
+    if (this.drive.topSpeedMmPerSec === 0) return false;
     this.travel = { rolledMm: 0, seconds };
     const idle = before.speedMmPerSec === 0 && input.throttle === 0 && input.steer === 0;
     if (!idle) {
@@ -258,6 +261,7 @@ export class DrivenPart {
    */
   follow(to: DrivePose, { backMm, frontMm }: DriveFloor, seconds: number, first: boolean): boolean {
     const { state } = this;
+    if (this.drive.topSpeedMmPerSec === 0) return false;
     const gap = Math.hypot(to.xMm - state.xMm, to.yMm - state.yMm) * MM;
     const jump = first || gap > JUMP_M + this.drive.topSpeedMmPerSec * MM * JUMP_SECONDS;
     const moved = first || gap > 0 || to.headingDeg !== state.headingDeg;
@@ -280,6 +284,12 @@ export class DrivenPart {
       this.drawn[end] = Math.abs(off) < 1e-4 ? this.floor[end] : this.drawn[end] + off * share;
     }
     return settling;
+  }
+
+  /** What each of its bodies touches as it is posed now: always the same bodies in the same order. */
+  touches(near: (radius: number) => THREE.Object3D[]): readonly ReadonlySet<THREE.Object3D>[] {
+    const around = near(this.reach());
+    return this.boxes.map((box) => new Set(this.clearAt(this.state, around, [box]) ? [] : around.filter((one) => !this.clearAt(this.state, [one], [box]))));
   }
 
   /** Whether it fits where it is, with its bodies as they are posed now. */
@@ -362,9 +372,9 @@ export class DrivenPart {
   }
 
   /** Rays round the edge of each body, and across it, low, middle and high. */
-  private clearAt(pose: DrivePose, near: THREE.Object3D[]): boolean {
+  private clearAt(pose: DrivePose, near: THREE.Object3D[], bodies: readonly THREE.Box3[] = this.boxes): boolean {
     if (near.length === 0) return true;
-    for (const { min, max } of this.boxes) {
+    for (const { min, max } of bodies) {
       const low = Math.max(min.y + TOUCH_M, LOW_M);
       const high = max.y - TOUCH_M;
       if (high < low) continue;

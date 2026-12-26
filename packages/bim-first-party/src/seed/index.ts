@@ -5,6 +5,7 @@ export { RECORDED_UNITS } from "./showcase-unit-energy";
 export { RECORDED_CO2_DAY, RECORDED_CO2_UNITS, SHOWCASE_CO2_RUN } from "./showcase-co2-control";
 export { adoptShowcaseTemplate, buildShowcaseTemplate, copyOfShowcase, prepareShowcaseCopies, type ShowcaseTemplate } from "./showcase-copy";
 export { showcaseVehicleType } from "./showcase-site-vehicles";
+export { SHOWCASE_BIG_MOVERS } from "./showcase-big-movers";
 export { SHOWCASE_OUTLINE } from "./showcase-outline";
 export { starterOutlineOf, type StarterOutline } from "./starter-outline";
 export { RISER_TAKEOFF_SYSTEM } from "./showcase-duct-riser-takeoffs";
