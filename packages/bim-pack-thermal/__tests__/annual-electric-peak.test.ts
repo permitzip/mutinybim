@@ -99,6 +99,7 @@ describe("annual facility peak electric demand", () => {
     expect(parseAnnualEnergyResults(csv, 100)).toMatchObject({ peakDemandKw: 12.5, totalSiteKwh: 0 });
     for (const invalid of [
       csv.slice(csv.indexOf("\nEnd Uses")),
+      csv.replace("Demand End Use Components Summary", "Average Loads"),
       csv.replace("Entire Facility", "Zone A"),
       csv.replace("Electricity [kW]", "Electricity [kWh]"),
       csv.replace("Total End Uses", "Cooling"),

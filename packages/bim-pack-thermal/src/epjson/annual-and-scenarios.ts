@@ -419,7 +419,7 @@ export function parseAnnualEnergyResults(
         if (demandReport || headers.some((h) => /\[k?w\]$/i.test(h))) {
           if (rowLabel === "total end uses") {
             const col = headers.findIndex((h) => /^electricity\s*\[k?w\]$/i.test(h));
-            if (entireFacility && col >= 0) {
+            if (demandReport && entireFacility && col >= 0) {
               const power = reportedPower(cells[col]);
               if (power !== null) peakDemandKw ??= /\[w\]$/i.test(headers[col] ?? "") ? power / 1000 : power;
             }
