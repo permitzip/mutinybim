@@ -9,9 +9,10 @@ import { CLOSEST_NEAR_M } from "./near-limit";
 
 /**
  * A wall's face shows over a flush column, and both show over a flush floor edge, roof or
- * ceiling. The first step counts double, for two flush faces that each round the wrong way.
+ * ceiling. The first step counts double in depth units, for two faces that each round the wrong way.
  */
 const TIE_STEPS: Partial<Readonly<Record<RenderGroup, number>>> = { structure: 2, slab: 3 };
+const SOFTWARE_STEP_PX = 1 / 32;
 
 /**
  * One step, in pixels of the surface's own slope. A corner is rounded to a fraction of a
@@ -20,13 +21,17 @@ const TIE_STEPS: Partial<Readonly<Record<RenderGroup, number>>> = { structure: 2
  * low angle is inches deep.
  */
 export function tieStepPx(rendererName: string | null): number {
-  return /swiftshader/i.test(rendererName ?? "") ? 1 / 32 : 1 / 128;
+  return /swiftshader/i.test(rendererName ?? "") ? SOFTWARE_STEP_PX : 1 / 256;
 }
 
 /** The offset that sets a group's faces behind the faces flush with them. Absent: it wins every tie. */
 export function tieOffset(group: RenderGroup, stepPx: number): { readonly factor: number; readonly units: number } | undefined {
   const steps = TIE_STEPS[group];
-  return steps === undefined ? undefined : { factor: steps * stepPx, units: steps };
+  if (steps === undefined) return undefined;
+  // Software rounds corners coarsely. Split the available slope offset equally on both sides
+  // of a column so a flush floor edge stays behind it without pushing a thin roof farther back.
+  const slopeSteps = stepPx === SOFTWARE_STEP_PX && group === "structure" ? 1.5 : steps;
+  return { factor: slopeSteps * stepPx, units: steps };
 }
 
 /** A line covers pixels up to half a pixel off its true place, and antialiasing samples a little farther out. */

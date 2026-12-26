@@ -112,6 +112,22 @@ describe("what holds the limit in", () => {
     expect(near(sceneOf(far(), object()))).toBe(CLOSEST_NEAR_M);
   });
 
+  it("ignores a marker beyond the far plane even when it is the only object", () => {
+    const camera = cameraAt([0, 0, 60]);
+    const marker = new THREE.Sprite();
+    for (const depth of [camera.far + 1, 8 * camera.far, 9 * camera.far]) {
+      marker.position.z = camera.position.z - depth;
+      expect(near(sceneOf(marker), camera)).toBe(CLOSEST_NEAR_M);
+    }
+  });
+
+  it("keeps a nearby marker whose centre is offscreen but whose face reaches into view", () => {
+    const marker = new THREE.Sprite();
+    marker.position.set(2, 0, 59);
+    marker.scale.setScalar(4);
+    expect(near(sceneOf(far(), marker))).toBe(CLOSEST_NEAR_M);
+  });
+
   it("the ground under the camera", () => {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), plain);
     ground.rotation.x = -Math.PI / 2;

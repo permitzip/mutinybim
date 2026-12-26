@@ -121,8 +121,6 @@ describe("a 1.5 mm roof membrane 0.3 mm above tapered insulation", () => {
 
   it.each([20, 30, 45, 60, 90])("shows alone from %d m away", (distance) => {
     for (const group of ["slab", "structure"] as const) for (const elevation of [10, 25, 55, 90]) {
-      // Seen low from this far, the offset that settles a slab's flush faces is itself about as deep as the gap.
-      if (group === "slab" && distance * Math.cos(THREE.MathUtils.degToRad(elevation)) > 55) continue;
       const bodies = [membrane(group), insulation];
       const [roof, body] = draw(bodies, drawing(bodies, look([12000, 8000, 6170], elevation, distance)), CARD);
       expect(roof).toBeGreaterThan(80);
@@ -131,17 +129,18 @@ describe("a 1.5 mm roof membrane 0.3 mm above tapered insulation", () => {
   });
 });
 
-describe("faces in one plane keep their order from every angle", () => {
+describe.each(["fixed", "adaptive"])("faces in one plane keep their order with a %s near limit", (limit) => {
   const angles = [8, 25, 50, 90];
   /** `front` covers part of `back`'s face in the same plane, and shows whichever is drawn first. A few pixels differ along its outline, and more in software, which rounds coarsely. */
   function settles(front: Body, back: Body, at: THREE.Vector3Tuple, elevations: readonly number[]) {
     for (const renderer of [CARD, SOFTWARE]) for (const elevation of elevations) for (const distance of [15, 30]) {
-      const camera = drawing([front, back], look(at, elevation, distance));
+      const camera = look(at, elevation, distance);
+      if (limit === "adaptive") drawing([front, back], camera);
       const [alone] = draw([front], camera, renderer);
       const [first] = draw([front, back], camera, renderer);
       const [, second] = draw([back, front], camera, renderer);
       expect(alone).toBeGreaterThan(20);
-      for (const shown of [first, second]) expect(shown! / alone!).toBeGreaterThan(renderer === SOFTWARE ? 0.92 : 0.95);
+      for (const shown of [first, second]) expect(shown! / alone!).toBeGreaterThan(0.95);
     }
   }
   const floor: Body = { group: "slab", block: { outline: rect(0, 0, 12000, 8000), z0: -300, z1: 0 } };
@@ -151,6 +150,9 @@ describe("faces in one plane keep their order from every angle", () => {
   });
   it("a wall's outside face over a floor's edge", () => {
     settles({ group: "wall", block: { outline: rect(1300, 0, 9100, 200), z0: -290, z1: 3000 } }, floor, [6000, 0, 1000], [8, 25]);
+  });
+  it("a wall's outside face over a flush beam", () => {
+    settles({ group: "wall", block: { outline: rect(1300, 0, 9100, 200), z0: -290, z1: 3000 } }, { ...floor, group: "structure" }, [6000, 0, 1000], [8, 25]);
   });
   it("a column's face over a floor's edge", () => {
     settles({ group: "structure", block: { outline: rect(3000, 0, 5600, 600), z0: -290, z1: 3000 } }, floor, [6000, 0, 1000], [8, 25]);
@@ -175,7 +177,7 @@ describe("plan lines on a floor", () => {
       expect(depthAt(x, y) - pull).toBeLessThan(depthAt(x, y - 1 / HEIGHT));
     }
     // No farther forward than two pixels of floor.
-    expect(depthAt(0, 0) - pull).toBeGreaterThan(depthAt(0, -4 / HEIGHT) - 1e-6 * (near / 0.15));
+    expect(depthAt(0, 0) - pull).toBeGreaterThan(depthAt(0, -4 / HEIGHT) - 1e-6);
   });
 
   it("are drawn that way, except in front of the model, where nothing hides them", () => {

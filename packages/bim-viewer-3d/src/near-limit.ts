@@ -63,21 +63,24 @@ export function nearLimit(root: THREE.Object3D, camera: THREE.PerspectiveCamera)
     if (object.userData.isPhysicalSky === true) return;
     const sprite = object instanceof THREE.Sprite;
     if (sprite) {
-      // A sprite faces the camera, so all of it is as deep as its middle.
       centre.setFromMatrixPosition(object.matrixWorld);
-      half.set(0, 0, 0);
     } else {
       const box = ownBox(object);
       if (!box) return;
       placeBox(box, object.matrixWorld);
     }
     const middle = (centre.x - eye.x) * forward.x + (centre.y - eye.y) * forward.y + (centre.z - eye.z) * forward.z;
+    if (sprite) {
+      // A marker can overlap the view even when its centre is offscreen. Its whole face is at one depth.
+      if (middle > 0 && middle <= camera.far) nearest = Math.min(nearest, middle);
+      return;
+    }
     const reach = Math.abs(forward.x) * half.x + Math.abs(forward.y) * half.y + Math.abs(forward.z) * half.z;
     if (middle - reach >= nearest || middle + reach <= 0) return;
     bounds.min.subVectors(centre, half);
     bounds.max.addVectors(centre, half);
     const depth = Math.max(middle - reach, bounds.distanceToPoint(eye) * corner);
-    if (depth < nearest && (sprite || frustum.intersectsBox(bounds))) nearest = depth;
+    if (depth < nearest && frustum.intersectsBox(bounds)) nearest = depth;
   };
   const visit = (object: THREE.Object3D): void => {
     if (!object.visible || nearest <= tooClose) return;

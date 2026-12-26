@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { DEFAULT_WALKER_BODY, walkerBody, type WalkerAbility, type WalkerBody, type WalkProfile } from "@permitzip/bim-kernel";
 import { ColliderSpatialIndex, interactionHit } from "./collider-index";
+import { firstKeptHit } from "./crop-box";
 import { isInstancedMesh } from "./scene-objects";
-import { clearAhead, findHold, findLedge, holds, type Climbable, type Climber, type Hold } from "./walk-climb";
+import type { HandHold } from "./walk-grip";
+import { clearAhead, findHold, findLedge, GUARD_M, handhold, HOLD_DISTANCE_M, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Standing } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
@@ -115,6 +117,8 @@ const MAX_SLICE_M = 0.8;
 const SOLE_RADIUS_M = 0.12;
 const MAX_GROUND_DROP_M = 24;
 const RAY_EPS = 1e-3;
+/** The part of their radius people have at least while they walk along a wall. */
+const WALKING_ROOM = 0.75;
 const GROUND_SMOOTH_RATE = 18;
 /** A crouch starts gently, falls fast and settles without a bounce, in about a quarter of a second. */
 const CROUCH_RATE = 18;
@@ -131,7 +135,6 @@ const HEAD_CLEARANCE_M = 0.12;
 const LEDGE_JUMP_M = 0.65;
 /** Ladders are looked for this often, and only while pushing forward. */
 const HOLD_LOOK_SECONDS = 0.1;
-const HOLD_DISTANCE_M = 0.36;
 /** After letting go, nothing is grabbed again for this long. */
 const LET_GO_SECONDS = 0.5;
 const ease = (t: number) => THREE.MathUtils.smoothstep(t, 0, 1);
@@ -214,13 +217,6 @@ export function resolveGroundHeight(
   }
   return null;
 }
-
-/**
- * Heights above the foot where a guard's top rail is, metres: 34 to 45 in. A
- * rail is too thin for the body's two probes to meet, so these are closer
- * together than one is thick, straight ahead only: a rail runs across.
- */
-const GUARD_M: readonly number[] = Array.from({ length: 9 }, (_, i) => 0.87 + i * 0.034);
 
 interface HorizontalSweepHit {
   readonly distance: number;
@@ -453,6 +449,9 @@ function movementKeyFromCode(code: string): WalkKey | null {
   }
 }
 
+/** How much of a line of sight is tested at once. */
+const LOOK_STRETCH_M = 16;
+
 /**
  * First-person game-style architectural walkthrough controller.
  *
@@ -523,6 +522,9 @@ export class GameWalkController {
   private readonly spatialIndex = new ColliderSpatialIndex();
   private collidersDirty = true;
   private groundSettled = false;
+  private modelChanged = false;
+  /** The room round the walker before the model changed (`roomOf`), metres. Null when nobody looked. */
+  private hadRoom: number | null = null;
 
   private cleanupListeners: Array<() => void> = [];
 
@@ -620,17 +622,31 @@ export class GameWalkController {
 
   /** Test a nearby handle or control against the same visible geometry as movement. */
   reachHit(target: THREE.Vector3): THREE.Intersection | undefined {
-    if (!this.camera || !this.getColliders) return;
+    if (!this.camera) return;
+    const direction = target.clone().sub(this.camera.position);
+    const distance = direction.length();
+    return distance > 3 ? undefined : this.firstHit(direction, distance);
+  }
+
+  /** The nearest surface this way from the eye, against the same visible geometry as movement. Looks at the stretches of building along the way, nearest first, never the whole of it. */
+  firstHit(direction: THREE.Vector3, distance: number, view?: { readonly near: number; readonly planes: readonly THREE.Plane[] }): THREE.Intersection | undefined {
+    if (!this.camera || !this.getColliders || !distance) return;
     if (this.collidersDirty) {
       this.spatialIndex.rebuild(this.getColliders());
       this.collidersDirty = false;
     }
-    const origin = this.camera.position;
-    const direction = target.clone().sub(origin);
-    const distance = direction.length();
-    if (!distance || distance > 3) return;
-    const ray = new THREE.Raycaster(origin, direction.normalize(), 0, distance);
-    return interactionHit(ray.intersectObjects(this.spatialIndex.query(origin.x, origin.z, distance), false)[0]);
+    const ray = new THREE.Raycaster(this.camera.position, direction.clone().normalize());
+    const middle = new THREE.Vector3();
+    // Pointing follows the visible view. A hand still meets a wall hidden by a section cut.
+    for (let from = view?.near ?? 0; from < distance; from = ray.far) {
+      ray.near = from;
+      ray.far = Math.min(distance, from + LOOK_STRETCH_M);
+      ray.ray.at((from + ray.far) / 2, middle);
+      const hits = ray.intersectObjects(this.spatialIndex.query(middle.x, middle.z, (ray.far - from) / 2), false);
+      const hit = view?.planes.length ? firstKeptHit(hits, view.planes) : hits[0];
+      if (hit) return interactionHit(hit);
+    }
+    return undefined;
   }
 
   /** Changes each time the collider index is built. */
@@ -641,6 +657,37 @@ export class GameWalkController {
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */
   invalidateColliders(): void {
     this.collidersDirty = true;
+    this.groundSettled = false;
+  }
+
+  /** The model is about to be drawn again. Whoever has room now keeps it, whatever that brings (`keepClear`). */
+  modelChanging(): void {
+    if (this.active && this.camera && !this.collidersDirty) {
+      this.hadRoom = this.riding || this.flying || this.climb ? null : roomOf(this.spatialIndex, this.standing(this.camera.position));
+    }
+    this.modelChanged = true;
+    this.invalidateColliders();
+  }
+
+  private standing(at: THREE.Vector3): Standing {
+    const { eyeHeightM, collisionRadiusM: radiusM, maxStepUpM: stepM } = this.config;
+    return { foot: new THREE.Vector3(at.x, this.airborne ? this.footY : this.supportY, at.z), eyeHeightM, radiusM, stepM };
+  }
+
+  /** After the model changed: let go of a ladder that went, and step out of what is now where they stand. */
+  private keepClear(position: THREE.Vector3): void {
+    if (this.climb && "hold" in this.climb && !holds(this.spatialIndex, this.climber(position, this.climb.dir), this.climb.hold, this.climbable)) this.letGo();
+    if (this.climb || this.flying) return;
+    this.modelChanged = false;
+    const had = this.hadRoom ?? this.config.collisionRadiusM * WALKING_ROOM;
+    this.hadRoom = null;
+    const to = had > 0 ? roomNear(this.spatialIndex, this.standing(position), had) : null;
+    if (!to) return;
+    this.resetAir();
+    this.velocity.set(0, 0, 0);
+    this.footY = this.supportY = to.y;
+    position.set(to.x, to.y + this.currentEyeHeight, to.z);
+    this.hasSupport = true;
     this.groundSettled = false;
   }
 
@@ -683,6 +730,33 @@ export class GameWalkController {
   /** On a ladder, or on the way up onto a ledge. */
   isClimbing(): boolean {
     return this.climb !== null;
+  }
+
+  /** A climber's eyes, for their hands. Null while they hang on to nothing. */
+  climbingAt(): number | null {
+    return this.climb && "hold" in this.climb ? this.footY + this.config.eyeHeightM : null;
+  }
+
+  /** What a climber's hand could take on this side. */
+  handhold(side: -1 | 1, range: HandRange): HandHold | null {
+    const { climb, camera } = this;
+    return climb && "hold" in climb && camera ? handhold(this.spatialIndex, this.climber(camera.position, climb.dir), climb.hold, side, range) : null;
+  }
+
+  /** The climb over an edge a walker is on, the same one until they stand on it. */
+  pullingUp(): object | null {
+    const { climb } = this;
+    return climb && !("hold" in climb) && !climb.then && climb.to.y > climb.from.y ? climb : null;
+  }
+
+  /** Where this hand goes on that edge. */
+  edgeHold(side: -1 | 1): HandHold | null {
+    const { climb, camera } = this;
+    if (!climb || "hold" in climb || !camera) return null;
+    const dir = { x: climb.to.x - climb.from.x, z: climb.to.z - climb.from.z };
+    const far = Math.hypot(dir.x, dir.z);
+    if (far < 1e-3) return null;
+    return ledgeHold(this.spatialIndex, this.climber(camera.position, { x: dir.x / far, z: dir.z / far }), climb.to.y, side);
   }
 
   /** Sit down in something that moves: the keys steer it (`steering`), and `carry` puts the eyes where its seat goes. */
@@ -802,6 +876,15 @@ export class GameWalkController {
       typeof document !== "undefined" && domElement !== null && document.pointerLockElement === domElement;
 
     this.bindEvents(onLens);
+  }
+
+  /** Put the walker's feet here at once, facing `yaw` (null: as they are) and looking level. */
+  standAt(feet: { readonly x: number; readonly y: number; readonly z: number }, yaw: number | null): void {
+    if (!this.active || !this.camera) return;
+    this.camera.position.set(feet.x, feet.y + this.config.eyeHeightM, feet.z);
+    this.camera.quaternion.setFromEuler(new THREE.Euler(0, yaw ?? this.yaw, 0, "YXZ"));
+    this.camera.updateMatrixWorld();
+    this.resetFromCamera();
   }
 
   /** Adopt a new pose without releasing pointer lock or restarting the walk session. */
@@ -1134,6 +1217,8 @@ export class GameWalkController {
       this.collidersDirty = false;
     }
 
+    if (this.modelChanged) this.keepClear(camera.position);
+
     // Measure each step from the actual support. The smoothed eye can lag
     // several risers behind while sprinting or on a slow frame.
     let groundY: number | null = null;
@@ -1298,7 +1383,7 @@ export class GameWalkController {
     if (!hold) return;
     // Close enough to hold on, never pushed back into whatever is behind.
     const nearer = Math.max(0, hold.distance - HOLD_DISTANCE_M);
-    const to = new THREE.Vector3(position.x + dir.x * nearer, this.footY, position.z + dir.z * nearer);
+    const to = new THREE.Vector3(position.x + dir.x * nearer - dir.z * hold.aside, this.footY, position.z + dir.z * nearer + dir.x * hold.aside);
     this.glide(position, to, 0.16, { hold: { ...hold, distance: hold.distance - nearer }, dir });
   }
 
@@ -1308,10 +1393,10 @@ export class GameWalkController {
     if (!clearAhead(this.spatialIndex, position, this.footY, out, beyond)) return;
     const at = new THREE.Vector3(position.x + out.x * beyond, 0, position.z + out.z * beyond);
     const dir = { x: -out.x, z: -out.z };
-    const hold = findHold(this.spatialIndex, { ...this.climber(at, dir, this.footY - 1.3), radiusM: 0.6 }, this.climbable);
+    const hold = findHold(this.spatialIndex, this.climber(at, dir, this.footY - 1.3), this.climbable, 0.8);
     if (!hold) return;
     const nearer = Math.max(0, hold.distance - HOLD_DISTANCE_M);
-    at.set(at.x + dir.x * nearer, this.footY - 0.9, at.z + dir.z * nearer);
+    at.set(at.x + dir.x * nearer - dir.z * hold.aside, this.footY - 0.9, at.z + dir.z * nearer + dir.x * hold.aside);
     this.climbDown = this.heldKeys.has("forward");
     this.glide(position, at, 0.6, { hold: { ...hold, distance: hold.distance - nearer }, dir });
   }
@@ -1548,7 +1633,9 @@ export class GameWalkController {
     }
 
     if (dom) {
-      const onClick = () => {
+      const onClick = (e: MouseEvent) => {
+        // A finger looks by swiping and has no cursor to lock.
+        if ("pointerType" in e && e.pointerType === "touch") return;
         if (!this.active || this.pointerLocked || dragged || this.config.cursorMode === "visible") return;
         const lockFn = (dom as HTMLElement & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock;
         if (typeof lockFn === "function") {
@@ -1619,34 +1706,32 @@ export class GameWalkController {
       const gestures = ["gesturestart", "gesturechange", "gestureend"];
       for (const type of gestures) dom.addEventListener(type, onGesture, { passive: false });
 
-      if (this.config.cursorMode === "visible") {
-        // The movement button can own the primary touch. Steer with the first
-        // touch that starts on this canvas, using its implicit touch capture.
-        const beginSwipe = (e: PointerEvent) => {
-          if (e.pointerType !== "touch" || steering) return;
-          pauseHover();
-          steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
-        };
-        const swipe = (e: PointerEvent) => {
-          if (!steering || e.pointerId !== steering.id) return;
-          // Touch movementX/Y may be zero even when the finger moves.
-          this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
-          steering.x = e.clientX;
-          steering.y = e.clientY;
-        };
-        const endSwipe = (e: PointerEvent) => {
-          if (e.pointerId === steering?.id) steering = undefined;
-        };
-        const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
-        dom.addEventListener("pointerdown", beginSwipe);
-        dom.addEventListener("pointermove", swipe);
-        for (const type of ends) dom.addEventListener(type, endSwipe);
-        this.cleanupListeners.push(() => {
-          dom.removeEventListener("pointerdown", beginSwipe);
-          dom.removeEventListener("pointermove", swipe);
-          for (const type of ends) dom.removeEventListener(type, endSwipe);
-        });
-      }
+      // The movement button can own the primary touch. Steer with the first
+      // touch that starts on this canvas, using its implicit touch capture.
+      const beginSwipe = (e: PointerEvent) => {
+        if (e.pointerType !== "touch" || steering) return;
+        pauseHover();
+        steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      };
+      const swipe = (e: PointerEvent) => {
+        if (!steering || e.pointerId !== steering.id) return;
+        // Touch movementX/Y may be zero even when the finger moves.
+        this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
+        steering.x = e.clientX;
+        steering.y = e.clientY;
+      };
+      const endSwipe = (e: PointerEvent) => {
+        if (e.pointerId === steering?.id) steering = undefined;
+      };
+      const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+      dom.addEventListener("pointerdown", beginSwipe);
+      dom.addEventListener("pointermove", swipe);
+      for (const type of ends) dom.addEventListener(type, endSwipe);
+      this.cleanupListeners.push(() => {
+        dom.removeEventListener("pointerdown", beginSwipe);
+        dom.removeEventListener("pointermove", swipe);
+        for (const type of ends) dom.removeEventListener(type, endSwipe);
+      });
       dom.addEventListener("mouseleave", pauseHover);
       dom.addEventListener("click", onClick);
       dom.addEventListener("mousedown", onMouseDown);
