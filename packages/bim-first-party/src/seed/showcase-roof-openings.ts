@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, unitSystemOf, type Command, type ModelState, type PartTypeDefinition, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
+import { lengthText, type Command, type ModelState, type PartTypeDefinition, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { roofEdgeTakeoff } from "@permitzip/bim-pack-architecture";
 
 /**
@@ -168,16 +168,20 @@ export function showcaseRoofOpeningsSheet(ids: readonly string[]): readonly Comm
   ];
 }
 
-/** A-1109's edge lengths, measured from the roof. Run after `showcaseRoofOpeningsSheet`. */
+/**
+ * A-1109's edge lengths, measured from the roof. Run after `showcaseRoofOpeningsSheet`.
+ * A note is authored text and isn't re-measured, so each length is written in both unit systems
+ * and labelled as a snapshot: switching the model to metric or imperial never leaves it wrong.
+ */
 export function showcaseRoofEdgesNote(model: ModelState): Command {
   const [roof] = roofEdgeTakeoff(model.elements, [ROOF_OPENINGS_IDS.roof]).roofs;
   if (!roof) throw new Error("A-1109 needs its roof's edges");
-  const text = (mm: number): string => lengthText(mm, unitSystemOf(model));
+  const text = (mm: number): string => `${lengthText(mm, "imperial")} / ${lengthText(mm, "metric")}`;
   const cut = roof.edges.reduce((sum, e) => sum + (e.kind === "ridge" ? (e.openingsMm ?? 0) : 0), 0);
   return {
     type: "create_text_note", itemId: "note-a1109-roof-edges", ownerId: ROOF_OPENINGS_SHEET, at: { x: 19, y: 251 }, width: 325, textSize: 2.5,
     paragraphs: [
-      { runs: [{ text: `ROOF EDGES AT SETUP: RIDGE ${text(roof.totalsMm.ridge)} (LESS ${text(cut)} AT THE SKYLIGHT), EAVES ${text(roof.totalsMm.eave)}, RAKES ${text(roof.totalsMm.rake)} UP THE SLOPE.`, bold: true }] },
+      { runs: [{ text: `ROOF EDGES AT SETUP, IN BOTH UNITS: RIDGE ${text(roof.totalsMm.ridge)} (LESS ${text(cut)} AT THE SKYLIGHT), EAVES ${text(roof.totalsMm.eave)}, RAKES ${text(roof.totalsMm.rake)} UP THE SLOPE.`, bold: true }] },
       { runs: [{ text: "Run roof-edges with showcase = true for the current model, or cost.roofEdges for every roof." }] },
     ],
   };
