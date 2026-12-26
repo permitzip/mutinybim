@@ -5923,10 +5923,10 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "ci-2", typeId: "civil-inlet-grate", levelId: "L1", discipline: "civil", position: pt(-14 * FT, 38 * FT), offsetMm: -1900, rotationDeg: 90, mark: "CI-2", values: { barrel_height: barrelHeightForRim(ci2RimMm) } },
     { type: "place_part", partId: "smh-1", typeId: "civil-manhole-48", levelId: "L1", discipline: "civil", position: pt(-14 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "SMH-1", values: { barrel_height: barrelHeightForRim(smh1RimMm) } },
     { type: "place_part", partId: "of-1", typeId: "civil-outfall-hw", levelId: "L1", discipline: "civil", position: pt(-32 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "OF-1", values: { barrel_height: barrelHeightForRim(of1RimMm) } },
-    // Reinforced concrete storm pipes routed connector-to-connector on sys-storm with positive gravity slope (>= 0.55% min)
-    { type: "route_run", idPrefix: "st-101", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "ci-1", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_e" } },
-    { type: "route_run", idPrefix: "st-102", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "ci-2", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_n" } },
-    { type: "route_run", idPrefix: "st-103", levelId: "L1", domain: "pipe", size: rcpSize(18), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "smh-1", connectorId: "out" }, to: { kind: "part", partId: "of-1", connectorId: "in" } },
+    // Reinforced concrete storm pipes routed connector-to-connector on sys-storm. The structures' ports sit at one height, so the pipes are drawn level; the design fall (>= 0.55% min) is in the end inverts below.
+    { type: "route_run", idPrefix: "st-101", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], from: { kind: "part", partId: "ci-1", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_e" } },
+    { type: "route_run", idPrefix: "st-102", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], from: { kind: "part", partId: "ci-2", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_n" } },
+    { type: "route_run", idPrefix: "st-103", levelId: "L1", domain: "pipe", size: rcpSize(18), system: stormSys, points: [], from: { kind: "part", partId: "smh-1", connectorId: "out" }, to: { kind: "part", partId: "of-1", connectorId: "in" } },
     { type: "set_element_class", elementIds: ["ci-1", "ci-2"], classId: CIVIL_CLASS.stormInlet },
     { type: "set_element_class", elementIds: ["smh-1"], classId: CIVIL_CLASS.manhole },
     { type: "set_element_class", elementIds: ["of-1"], classId: CIVIL_CLASS.outfall },
@@ -6162,6 +6162,7 @@ function buildShowcase(modelId: string): ModelState {
   const sanCo1GradeMm = proposedGradeMm(-10, 6, -1.45);
   const sanMh2RimMm = proposedGradeMm(-10, -24, -1.95);
   const sanMh1RimMm = proposedGradeMm(70, -24, -1.48);
+  const san101InvertsFt = [[-7.30, -7.32], [-7.32, -7.39], [-7.39, -7.84], [-7.84, -7.87]] as const;
 
   m = runCmds(m, [
     // Dedicated 8" DIP Fire Main (y = 49', EL -5.60', >= 3.7' frost cover, >= 11' north of storm CI-2, > 40' clear of sanitary)
@@ -6271,7 +6272,6 @@ function buildShowcase(modelId: string): ModelState {
       from: { kind: "part", partId: "csan-co-1", connectorId: "out" },
       points: [pt(-10 * FT, 4 * FT), pt(-14 * FT, 4 * FT), pt(-14 * FT, -24 * FT)],
       to: { kind: "part", partId: "csan-mh-2", connectorId: "in_e" },
-      slopeInPerFt: 0.25,
     },
     {
       type: "route_run",
@@ -6311,11 +6311,15 @@ function buildShowcase(modelId: string): ModelState {
       elementIds: ["sys-san-site"],
       values: { [UTILITY_PARAM.sanitaryFlowGpd]: 1850, [UTILITY_PARAM.pipeClass]: "ASTM D3034 SDR-26 / SDR-35" },
     },
-    { type: "set_element_values", elementIds: ["san-site-100-s1"], values: { [START_INVERT_KEY]: Math.round(-6.75 * FT), [END_INVERT_KEY]: Math.round(-7.05 * FT) } },
-    { type: "set_element_values", elementIds: ["san-site-101-s1"], values: { [START_INVERT_KEY]: Math.round(-7.05 * FT), [END_INVERT_KEY]: Math.round(-7.62 * FT) } },
-    { type: "set_element_values", elementIds: ["san-site-102-s1"], values: { [START_INVERT_KEY]: Math.round(-7.72 * FT), [END_INVERT_KEY]: Math.round(-8.62 * FT) } },
-    { type: "set_element_values", elementIds: ["csan-mh-2"], values: { [CIVIL_PARAM.rimElevation]: sanMh2RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-7.72 * FT) } },
-    { type: "set_element_values", elementIds: ["csan-mh-1"], values: { [CIVIL_PARAM.rimElevation]: sanMh1RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-8.62 * FT) } },
+    // san-site-100 falls to CO-1 at the 1/4" per ft its route names, so the model gives its inverts. The reaches below run between
+    // structures whose ports sit at one height: they are drawn level and carry their design inverts, from CO-1's (-7.30') down.
+    // san-site-101 turns twice, so its fall (-7.30' to -7.87') is shared over its four pieces by length.
+    ...san101InvertsFt.map(([startFt, endFt], i): Command => (
+      { type: "set_element_values", elementIds: [`san-site-101-s${i + 1}`], values: { [START_INVERT_KEY]: Math.round(startFt * FT), [END_INVERT_KEY]: Math.round(endFt * FT) } }
+    )),
+    { type: "set_element_values", elementIds: ["san-site-102-s1"], values: { [START_INVERT_KEY]: Math.round(-7.97 * FT), [END_INVERT_KEY]: Math.round(-8.87 * FT) } },
+    { type: "set_element_values", elementIds: ["csan-mh-2"], values: { [CIVIL_PARAM.rimElevation]: sanMh2RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-7.97 * FT) } },
+    { type: "set_element_values", elementIds: ["csan-mh-1"], values: { [CIVIL_PARAM.rimElevation]: sanMh1RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-8.87 * FT) } },
     { type: "set_element_values", elementIds: ["cwmv-1"], values: { [CIVIL_PARAM.rimElevation]: wmv1GradeMm } },
     { type: "set_element_values", elementIds: ["cgv-1"], values: { [CIVIL_PARAM.rimElevation]: gv1GradeMm } },
     { type: "set_element_values", elementIds: ["cpiv-1"], values: { [CIVIL_PARAM.rimElevation]: piv1GradeMm } },

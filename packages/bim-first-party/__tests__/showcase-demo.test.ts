@@ -2312,6 +2312,11 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("PIV-1");
         expect(plainSvg).toContain("FDC-1");
         expect(plainSvg).toContain("SAN MH-1");
+        // The site sewer to CO-1 falls at the 1/4 in per ft its route names, and the schedule reads that from the model.
+        const sewer = model.elements["san-site-100-s1"];
+        if (sewer?.kind !== "run_segment") throw new Error("C-102's sewer to CO-1 is missing");
+        expect(((sewer.start.z - sewer.end.z) / (sewer.start.y - sewer.end.y)) * 12).toBeCloseTo(0.25, 3);
+        expect(plainSvg).toContain("2.08%");
         expect(plainSvg).toContain("1000 GPM");
         expect(plainSvg).not.toContain("Shallow");
         expect(plainSvg).not.toContain("No Surface");
