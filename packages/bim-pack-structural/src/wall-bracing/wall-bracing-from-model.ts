@@ -8,7 +8,9 @@ import { framingSetsByWall, openingsOf, wallFramingOf } from "../wood-framing/wa
 import { headerOf, type FramingOpeningInput } from "../wood-framing/wall-framing-members";
 import { alternatePanel, isAlternate, isContinuous, type AlternatePanel } from "./alternate-panels";
 import { crippleFactors, isSdcD, isTownhouseC, MAX_BETWEEN_PANELS_FT, MAX_FROM_END_FT, MAX_OFFSET_FT, MAX_WIND_MPH, MIN_TOTAL_IN, panelCredit, seismicFactors, seismicTableApplies, spacingLimit, veneerRule, windFactors, type Factor } from "./bracing-rules";
-import { needsConstruction, notVerified, panelConstruction, type FramedBeside, type PanelCheck } from "./panel-construction";
+import { isPortal, needsConstruction, notVerified, panelConstruction, type FramedBeside, type PanelCheck } from "./panel-construction";
+import { panelDetails, type FootingUnder } from "./panel-details";
+import { anchorRead, footingFinder, headerDesignOf, NO_ANCHOR, wallBelow } from "./panel-model";
 import { BRACING_METHODS, isWallBracing, readWallBracingSettings, type AlternatePanelBasis, type BracingMethod, type WallBracingBasis, type WallBracingLine, type WallBracingSettings, type WallBracingStory } from "./wall-bracing-settings";
 
 /**
@@ -121,7 +123,7 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WallBracin
   if (!b.upliftPath) find("warning", "uplift-path", "Say how roof uplift is resisted: Table R602.10.3(1) holds only with an uplift load path by R602.3.5 (R602.10.2.1)");
 
   const laid: Laid[] = [];
-  const shared: Shared = { unstated: [], framing: framingSetsByWall(elements), claimed: [], engineered: engineeredWalls(elements, depends) };
+  const shared: Shared = { unstated: [], framing: framingSetsByWall(elements), footings: footingFinder(elements), stories, claimed: [], engineered: engineeredWalls(elements, depends) };
   for (const spec of settings.lines) {
     const l = lay(elements, spec, settings, b, stories, find, dist, shared);
     for (const id of l.reads) depends.add(id);
@@ -221,7 +223,11 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WallBracin
 type Say = (severity: "error" | "warning" | "info", code: string, message: string, t?: number) => void;
 
 /** The least panel length, and what R602.10.6 found, for a panel of one of its methods. */
-export interface AlternatePanelRead { readonly stated: AlternatePanelBasis | null; readonly leastIn: number | null; readonly openingMm: number | null; readonly problem: AlternatePanel["problem"] }
+export interface AlternatePanelRead { readonly stated: AlternatePanelBasis | null; readonly leastIn: number | null; readonly openingMm: number | null; readonly problem: AlternatePanel["problem"];
+  /** The ends of the panel (`a`, `b`) with an opening. */
+  readonly openingAt: readonly ("a" | "b")[];
+  /** The footing drawn under it. */
+  readonly footing: FootingUnder | null }
 
 /** The line's panels from its walls: full-height pieces between openings, or the stretches the engineer names. */
 function lay(elements: Elements, spec: WallBracingLine, settings: WallBracingSettings, basis: WallBracingBasis, stories: number, find: (s: "error" | "warning" | "info", code: string, message: string, ids?: readonly string[], more?: { at?: Vec2; line?: string }) => void, dist: (mm: number) => string, shared: Shared): { readonly laid: Laid | null; readonly reads: readonly string[] } {
@@ -232,6 +238,7 @@ function lay(elements: Elements, spec: WallBracingLine, settings: WallBracingSet
   const reads: string[] = [];
   const panels: BracedPanel[] = [];
   const unstated = new Set<BracingMethod>();
+  const portals: { readonly at: number; readonly layout: "single" | "double"; readonly source: string | undefined; readonly far: readonly number[] }[] = [];
   const perp: number[] = [];
   const methods = new Set<BracingMethod>();
   let lo = Infinity, hi = -Infinity, thick = 0, topFt = 0;
@@ -295,11 +302,22 @@ function lay(elements: Elements, spec: WallBracingLine, settings: WallBracingSet
       const none = (why: string) => ({ counted: false, creditIn: 0, why, holds: 0 });
       const sized = over ? none(elsewhere ? `counts on line ${over.line} (R602.10.3)` : "overlaps another panel") : engineered ? none("an engineered shear wall") : alt ? { ...alt, holds: alt.counted ? 1 : 0 }
         : panelCredit({ method, lengthIn, wallHeightFt: height / FT, sdc: basis.seismic.sdc, ...(item.sides ? { sides: item.sides } : {}), ...(spec.minPanelIn ? { minPanelIn: spec.minPanelIn.in } : {}) });
-      const framed = framing?.beside(beside, p.s0) ?? null;
+      const framed = framing?.beside(beside, p.s0, p.s1) ?? null;
       const legFt = item.alternate?.headerFt ?? framing?.headerTopFt(beside) ?? height / FT;
-      const checks = [...panelConstruction({ method, stated: construction, framed, sdc: basis.seismic.sdc, storyAbove: story ? story.supports !== "roof" : false, legFt, lengthIn, besideOpening: beside.length > 0 }), ...headerTop(item.alternate, framing, beside), ...(method === "BV-WSP" ? veneerHoldDown(item.alternate) : [])];
+      // The figures of R602.10.6: what is under it, across its opening and beside it.
+      const narrow = isPortal(method) || method === "ABW" || method === "CS-G";
+      const mate = beside.length > 0 && beside.every((o) => use.some((q) => q !== p && q.s1 - q.s0 >= (alt?.leastIn ?? Infinity) * IN - 0.5 && (Math.abs(o.centerMm - o.widthMm / 2 - q.s1) < 5 || Math.abs(o.centerMm + o.widthMm / 2 - q.s0) < 5)));
+      const layout = mate ? "double" as const : "single" as const;
+      const strict = isSdcD(basis.seismic.sdc) || isTownhouseC(basis);
+      const footing = method === "ABW" || method === "PFH" ? shared.footings((level?.elevationMm ?? 0) + (profile ? Math.max(...profile.map((q) => q.baseMm)) : 0), { a, b: e }, beside.map((o) => ({ a: pt(o.centerMm - o.widthMm / 2), b: pt(o.centerMm + o.widthMm / 2) })), { x: -d.y, y: d.x }, reads) : null;
+      const holds = construction?.details?.holdDowns;
+      const details = !narrow ? [] : panelDetails({
+        method, stated: construction, alternate: item.alternate, framed, basis, stories: shared.stories, strict, openingFt: beside.length ? Math.max(...beside.map((o) => o.widthMm)) / FT : null, lengthIn, layout, footing,
+        over: wallBelow(elements, settings, levelId, { x: (a.x + e.x) / 2, y: (a.y + e.y) / 2 }), anchor: method === "ABW" || method === "PFH" ? anchorRead(elements, holds?.anchor, [a, e], reads) : NO_ANCHOR, farAnchor: method === "PFH" && layout === "single" ? anchorRead(elements, holds?.farAnchor, beside.map((o) => pt(o.centerMm + o.widthMm / 2 <= p.s0 + 5 ? o.centerMm - o.widthMm / 2 : o.centerMm + o.widthMm / 2)), reads) : NO_ANCHOR,
+      });
+      const checks = [...panelConstruction({ strict, layout, footing, method, stated: construction, framed, sdc: basis.seismic.sdc, storyAbove: story ? story.supports !== "roof" : false, legFt, lengthIn, besideOpening: beside.length > 0 }), ...headerTop(item.alternate, framing, beside), ...(method === "BV-WSP" ? veneerHoldDown(item.alternate) : []), ...details];
       const wrong = checks.filter((k) => k.status === "not_met" || (k.status === "missing" && needsConstruction(method)));
-      const say = (k: PanelCheck) => (k.status === "missing" ? `${k.what}: not stated` : `${k.what}: ${k.have}, and the least is ${k.need}`);
+      const say = (k: PanelCheck) => (k.status === "missing" ? `${k.what}: ${k.have ?? "not stated"}` : `${k.what}: ${k.have}, and the least is ${k.need}`);
       const built = sized.counted && wrong.length ? { ...none(`its construction: ${wrong.slice(0, 3).map(say).join("; ")}${wrong.length > 3 ? `; and ${wrong.length - 3} more` : ""}`), counted: false } : sized;
       if (built !== sized && built.why && !said.has(built.why)) {
         said.add(built.why);
@@ -309,12 +327,25 @@ function lay(elements: Elements, spec: WallBracingLine, settings: WallBracingSet
       // On an angled wall it counts for its length along the line.
       const c = straight ? built : { ...built, creditIn: built.creditIn * share, why: built.counted ? `at an angle: counts its ${dist(built.creditIn * share * IN)} along the line (R602.10.3)` : built.why };
       if (c.counted) shared.claimed.push({ wallId: w.id, u0: p.s0, u1: p.s1, line: spec.id });
+      if (isPortal(method)) portals.push({ at: panels.length, layout, source: construction?.source, far: beside.map((o) => (Math.abs(o.centerMm + o.widthMm / 2 - p.s0) < 5 ? o.centerMm - o.widthMm / 2 : o.centerMm + o.widthMm / 2)) });
+      if (narrow && framed?.endDrawn && construction?.posts && framed.endDrawn < construction.posts.atEnd) find("warning", "posts-drawn", `Line ${spec.id}, wall ${w.id}: ${construction.posts.atEnd} studs are stated at the panel's far end and ${framed.endDrawn} drawn there. The framing doesn't draw a doubled one: check it`, [w.id], { at: { x: (a.x + e.x) / 2, y: (a.y + e.y) / 2 }, line: spec.id });
       panels.push({
         key: `${spec.id}-${w.id}-${panels.filter((q) => q.wallId === w.id).length + 1}`, u0: p.s0, u1: p.s1, checks, standing: standing(method, item.alternate, construction?.source, alt?.problem ?? null, sized.counted, checks),
-        alternate: alt ? { stated: item.alternate ?? null, leastIn: alt.leastIn, openingMm: beside.length ? Math.max(...beside.map((o) => o.widthMm)) : null, problem: alt.problem } : null, lineId: spec.id, wallId: w.id, method, a, b: e,
+        alternate: alt ? { stated: item.alternate ?? null, leastIn: alt.leastIn, openingMm: beside.length ? Math.max(...beside.map((o) => o.widthMm)) : null, problem: alt.problem, openingAt: [...new Set(beside.map((o) => (o.centerMm < p.s0 ? "a" as const : "b" as const)))], footing } : null, lineId: spec.id, wallId: w.id, method, a, b: e,
         t0: Math.min(along(frame, a), along(frame, e)), t1: Math.max(along(frame, a), along(frame, e)), lengthMm: p.s1 - p.s0, creditMm: c.creditIn * IN, counted: c.counted, why: c.why, holds: c.holds,
       });
     });
+  }
+  // A portal frame leans on what is across its opening: its other leg, or the panel its figure puts there. Read once every panel is known.
+  const across0 = portals.map(({ at, far, layout, source: from }) => ({ at, from, row: farSide(panels, at, far, layout) }));
+  for (const { at, from, row } of across0) {
+    const p = panels[at];
+    if (!p || !row) continue;
+    const checks = [...p.checks, row];
+    const drops = p.counted && row.status !== "met";
+    const stated = p.alternate?.stated ?? undefined;
+    panels[at] = { ...p, checks, standing: standing(p.method, stated, from, p.alternate?.problem ?? null, p.standing.geometry === "checked", checks), ...(drops ? { counted: false, creditMm: 0, holds: 0, why: `its construction: ${row.what}: ${row.have}, and the least is ${row.need}` } : {}) };
+    if (drops) find("error", "panel-details", `Line ${spec.id}, wall ${p.wallId}: its ${p.method} panel doesn't count as built. ${row.what}: ${row.have}, and the least is ${row.need} (${row.clause})`, [p.wallId], { at: { x: (p.a.x + p.b.x) / 2, y: (p.a.y + p.b.y) / 2 }, line: spec.id });
   }
   if (unstated.size) shared.unstated.push({ line: spec.id, methods: [...unstated] });
   if (!perp.length || !levelId) return { laid: null, reads };
@@ -323,7 +354,7 @@ function lay(elements: Elements, spec: WallBracingLine, settings: WallBracingSet
   return { laid: { spec, frame, levelId, at: place(perp), lo, hi, panels, perp, methods: [...methods], thick, topFt }, reads };
 }
 
-interface Shared { readonly unstated: { readonly line: string; readonly methods: readonly BracingMethod[] }[]; readonly framing: ReadonlyMap<string, readonly BimElement[]>; readonly claimed: { readonly wallId: string; readonly u0: number; readonly u1: number; readonly line: string }[]; readonly engineered: readonly { readonly wallId: string; readonly u0: number; readonly u1: number; readonly system: string }[] }
+interface Shared { readonly unstated: { readonly line: string; readonly methods: readonly BracingMethod[] }[]; readonly framing: ReadonlyMap<string, readonly BimElement[]>; readonly footings: ReturnType<typeof footingFinder>; readonly stories: number; readonly claimed: { readonly wallId: string; readonly u0: number; readonly u1: number; readonly line: string }[]; readonly engineered: readonly { readonly wallId: string; readonly u0: number; readonly u1: number; readonly system: string }[] }
 /** R602.10.1.4. */
 const MAX_ANGLED_FT = 8;
 
@@ -357,7 +388,7 @@ function designed(elements: Elements, spec: WallBracingLine, depends: Set<string
   if (open || !read.capacity.length) say("error", "design-open", `its design in ${d.lateral} isn't complete: ${read.capacity.length ? `${open} checks or findings are over or open` : "it checks no capacity"}. Read structural.lateralSystemOf`);
 }
 
-interface FramedWall { headerTopFt(beside: readonly FramingOpeningInput[]): number | null; beside(openings: readonly FramingOpeningInput[], from: number): FramedBeside }
+interface FramedWall { headerTopFt(beside: readonly FramingOpeningInput[]): number | null; beside(openings: readonly FramingOpeningInput[], from: number, to: number): FramedBeside }
 /** What the wall's framing set shows, or null without one. */
 function framedWall(elements: Elements, set: BimElement | undefined, reads: string[]): FramedWall | null {
   const read = set ? wallFramingOf(elements, set) : null;
@@ -367,15 +398,41 @@ function framedWall(elements: Elements, set: BimElement | undefined, reads: stri
   const headers = (openings: readonly FramingOpeningInput[]) => openings.flatMap((o) => read.members.filter((m) => m.role === "header" && m.openingId === o.id));
   return {
     headerTopFt: (openings) => { const tops = headers(openings).map((m) => m.z1 / FT); return tops.length ? Math.max(...tops) : null; },
-    beside(openings, from) {
+    beside(openings, from, to) {
       const label = headers(openings)[0];
       const size = label ? headerOf(label.assembly ?? label.size) : null;
-      const posts = openings.map((o) => read.members.filter((m) => m.openingId === o.id && (m.role === "king_stud" || m.role === "jack_stud") && ((m.u0 + m.u1) / 2 > o.centerMm) === (from >= o.centerMm)).length);
+      const studs = openings.map((o) => read.members.filter((m) => m.openingId === o.id && (m.role === "king_stud" || m.role === "jack_stud") && ((m.u0 + m.u1) / 2 > o.centerMm) === (from >= o.centerMm)));
+      const posts = studs.map((s) => s.length);
+      const least = (role: "king_stud" | "jack_stud") => (studs.length ? Math.min(...studs.map((s) => s.filter((m) => m.role === role).length)) : null);
+      // Every jack runs up to the header's underside, and the header out over it.
+      const bears = openings.map((o, i) => { const head = read.members.find((m) => m.role === "header" && m.openingId === o.id); const jacks = studs[i]?.filter((m) => m.role === "jack_stud") ?? []; return head ? jacks.length > 0 && jacks.every((j) => Math.abs(j.z1 - head.z0) <= 1 && head.u0 <= j.u0 + 1 && head.u1 >= j.u1 - 1) : null; });
+      const designs = openings.flatMap((o) => { const r = headerDesignOf(elements, set.id, o.id, reads); return r ? [r] : []; });
+      // Full-height studs standing together at the edge away from the opening.
+      const start = openings.some((o) => o.centerMm > from) || !openings.length;
+      const tall = read.members.filter((m) => ["stud", "end_stud", "corner_stud", "king_stud"].includes(m.role) && m.u0 >= from - 1 && m.u1 <= to + 1).sort((m, q) => (start ? m.u0 - q.u0 : q.u1 - m.u1));
+      let endDrawn = 0;
+      for (const [i, m] of tall.entries()) { const last = tall[i - 1]; if (last && Math.abs(start ? m.u0 - last.u1 : last.u0 - m.u1) > 3) break; endDrawn = i + 1; }
       return {
+        endDrawn,
         header: size ? { widthIn: (size.plies * size.lumber.thicknessMm) / IN, depthIn: size.lumber.depthMm / IN, label: size.label } : null,
         studSize: studSize?.label ?? null, studSpacingIn: studSpacingMm ? studSpacingMm / IN : null, atOpening: posts.length ? Math.min(...posts) : null,
+        jacks: least("jack_stud"), kings: least("king_stud"), jacksBear: bears.some((b) => b === false) ? false : bears.length && bears.every((b) => b === true) ? true : null, headerDesign: designs.find((r) => !r.ok) ?? designs[0] ?? null,
       };
     },
+  };
+}
+/** What stands across a portal frame's opening. Method PFH with one leg has a post there, and its hold-down is a row of its own. */
+function farSide(panels: readonly BracedPanel[], at: number, far: readonly number[], layout: "single" | "double"): PanelCheck | null {
+  const p = panels[at];
+  if (!p?.counted || (layout === "single" && p.method === "PFH")) return null;
+  const found = far.map((u) => panels.find((q) => q !== p && q.wallId === p.wallId && (Math.abs(q.u0 - u) < 5 || Math.abs(q.u1 - u) < 5)));
+  const right = (q: BracedPanel | undefined) => !!q?.counted && (layout === "double" ? q.method === p.method : p.method === "PFG" ? !isContinuous(q.method) && !isAlternate(q.method) : isContinuous(q.method));
+  const wrong = found.find((q) => !right(q));
+  const ok = found.length > 0 && found.every(right);
+  return {
+    group: "geometry", key: "far-side", what: "across the opening", need: layout === "double" ? "the frame's other leg, and it counts" : p.method === "PFG" ? "a second leg, or an intermittent braced panel" : "a second leg, or a continuously sheathed panel",
+    have: ok ? `${found[0]?.method ?? ""}, counted` : wrong ? `${wrong.method}, ${wrong.counted ? "another kind" : "not counted"}` : "no panel", from: "model", status: ok ? "met" : "not_met",
+    clause: p.method === "PFH" ? "Figure R602.10.6.2" : p.method === "PFG" ? "Figure R602.10.6.3" : "Figure R602.10.6.4",
   };
 }
 const withHeaderTop = (stated: AlternatePanelBasis | undefined, framing: FramedWall, beside: readonly FramingOpeningInput[]): AlternatePanelBasis | undefined => { const top = framing.headerTopFt(beside); return top === null ? stated : { ...stated, headerFt: top }; };
@@ -413,7 +470,7 @@ function crippleWalls(elements: Elements, shared: Shared, l: Laid, laid: readonl
   if (heightIn > 48.05) say("info", "cripple-studs", "a cripple wall over 4 ft has the studs of one more story (R602.9). Size them so");
   if (c.asStory) return true;
   if (strict && l.methods.some((m) => m !== "WSP" && m !== "CS-WSP")) { say("error", "cripple-method", `Method ${l.methods.join(" and ")} on a cripple wall: in this seismic design category only WSP or CS-WSP (R602.10.10.1)`); return false; }
-  if (sdc === "D2") say("info", "cripple-d2", "in SDC D2 its length is Table R602.10.3(3)'s own row for a cripple wall, so the 1.15 of R602.10.10 isn't put on it (R602.10.10.2, as read here)");
+  if (sdc === "D2") say("info", "cripple-d2", "in SDC D2 its length is Table R602.10.3(3)'s own row for a cripple wall. The 1.15 of R602.10.10 is put on it too: R602.10.10.2 can be read either way, and this is the longer length");
   const z = (id: string) => { const e = elements[id]; return e?.kind === "level" ? e.elevationMm : 0; };
   const above = laid.filter((o) => z(o.levelId) > z(l.levelId) && Math.abs(across(l.frame, o.frame.u)) < 0.02 && Math.abs(o.at - l.at) <= MAX_OFFSET_FT * FT).sort((p, q) => z(p.levelId) - z(q.levelId))[0];
   if (!above) say("warning", "cripple-above", "no braced wall line stands over its cripple walls within 4 ft, so its method and length can't be compared with the wall above (R602.10.10)");
