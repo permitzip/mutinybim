@@ -40,6 +40,7 @@ import {
 import type { WalkState } from "@permitzip/bim-sync";
 import type { GameWalkController } from "./game-walk";
 import type { PartBodySolid } from "./native-geometry";
+import type { SkinShapes, WornSkins } from "./skin-meshes";
 import type { HandHold, Held } from "./walk-grip";
 import { HAND_LEAD_SECONDS, handGrip, holdSeconds } from "./walk-hold";
 import type { WalkRider } from "./walk-mover-point";
@@ -111,6 +112,8 @@ interface Ride {
   readonly from: THREE.Vector3;
   aboard: number;
   yaw: number;
+  /** What the driver holds the steering at, 1 left to -1 right. */
+  steer: number;
   /** Where the driver's eyes were last put. */
   readonly eye: THREE.Vector3;
   rolling: boolean;
@@ -126,6 +129,8 @@ interface PeerDrive {
   to: DrivePose;
   floor: DriveFloor;
   controls: Record<string, number>;
+  /** What they hold the steering at. Undefined: off it, or on a version that doesn't say. */
+  steer: number | undefined;
   /** Nobody here has seen it move yet, so it is put there at once. */
   first: boolean;
   rolling: boolean;
@@ -166,6 +171,8 @@ export interface WalkPlayHost {
   mesh(solid: PartBodySolid): THREE.Mesh;
   /** Where the part's own axes were placed, metres and Y up. Asked for one drawn as a single piece, which has no `solids`. */
   placed?(part: PartInstance): THREE.Matrix4 | null;
+  /** Its surfaces that follow several bodies (skin-meshes.ts), standing where `placed` says. */
+  skins?(part: PartInstance): SkinShapes | null;
   /** What other parts draw that goes along with this one, taken from where they are drawn until `restore`. */
   riders?(id: string, restore: (() => void)[]): readonly WalkRider[];
   /** Hide the part's still drawing. Returns what brings it back; empty when nothing of it is showing. */
@@ -196,6 +203,9 @@ export function mounted(part: PartInstance, out = new THREE.Matrix4()): THREE.Ma
 }
 
 
+/** Skins are drawn in metres, and a part's own frame is in millimetres. */
+const IN_MM = new THREE.Vector3(1000, 1000, 1000);
+
 /** A used part drawn as separate bodies, so moving one is a matrix and no new geometry. */
 class Rig {
   readonly meshes: THREE.Mesh[] = [];
@@ -215,6 +225,7 @@ class Rig {
   /** The values that put them there. */
   values: PartInstance["values"] = {};
   private readonly poser: ReturnType<typeof partPoser>;
+  private readonly skins: { readonly shapes: SkinShapes; readonly worn: WornSkins } | null;
 
   constructor(private readonly host: WalkPlayHost, readonly part: PartInstance, readonly definition: PartTypeDefinition) {
     this.poser = partPoser(definition, "fine", part.values);
@@ -234,6 +245,19 @@ class Rig {
     if (this.placed) this.still.applyMatrix4(this.placed);
     mounted(part, this.place);
     this.unplace = this.place.clone().invert();
+    const shapes = this.placed && host.skins?.(part);
+    this.skins = shapes ? { shapes, worn: shapes.worn() } : null;
+    this.skins?.worn.castShadows(true);
+    this.placeSkins();
+  }
+
+  /** Its skins stand where the part does. What bends them is the bodies' places (`pose`). */
+  private placeSkins(): void {
+    if (!this.skins || !this.placed) return;
+    const { root } = this.skins.worn;
+    root.matrix.multiplyMatrices(this.placed, this.place).scale(IN_MM);
+    if (this.carried) root.matrix.premultiply(this.carried);
+    root.updateMatrixWorld(true);
   }
 
   /** Put every body where these values place it. False when the part can't stand there. */
@@ -244,6 +268,7 @@ class Rig {
     if (!poses) return false;
     this.posed = poses;
     this.values = values;
+    this.skins?.worn.place(poses);
     for (const body of poses) {
       const meshes = this.bodies.get(body.id);
       if (!meshes) continue;
@@ -279,6 +304,7 @@ class Rig {
       if (uncarried) mesh.matrix.multiplyMatrices(by, uncarried);
       mesh.updateMatrixWorld(true);
     }
+    this.placeSkins();
   }
 
   /** The part's own frame, millimetres, to the scene where it was placed. */
@@ -293,6 +319,7 @@ class Rig {
       mesh.updateMatrixWorld(true);
       box.expandByObject(mesh);
     }
+    if (this.skins) box.union(this.skins.worn.bounds());
     const toScene = this.meshes.length === 0 && this.partToScene;
     if (!toScene) return box;
     for (const { drawnBounds } of partPieces(this.definition, this.part.values)) {
@@ -358,6 +385,7 @@ class Rig {
   /** A shadow is drawn again only when something settles, so what is rolling has none. */
   castShadows(on: boolean): void {
     for (const mesh of this.meshes) mesh.castShadow = on;
+    this.skins?.worn.castShadows(on);
   }
 
   /** Point `ray` at a spot on its surface from just outside, to ask whether the scene draws it there. */
@@ -402,7 +430,7 @@ class Rig {
   /** Swap the part's still drawing for this one. False when the part isn't showing. */
   show(root: THREE.Object3D): boolean {
     if (this.restore) return true;
-    if (this.meshes.length === 0) return false;
+    if (this.meshes.length === 0 && !this.skins) return false;
     const restore = this.host.hide(this.part.id);
     if (restore.length === 0) return false;
     const back = [...restore];
@@ -412,6 +440,7 @@ class Rig {
     // What just joined goes where the bodies are now, before anything carries them.
     if (this.meshes.length > own) this.pose(this.values);
     root.add(...this.meshes);
+    if (this.skins) root.add(this.skins.worn.root);
     return true;
   }
 
@@ -447,6 +476,8 @@ class Rig {
   dispose(restoreStill: boolean): void {
     if (restoreStill) for (const back of this.restore ?? []) back();
     this.restore = null;
+    this.skins?.worn.dispose();
+    this.skins?.shapes.dispose();
     dropMeshes(this.meshes);
   }
 }
@@ -628,6 +659,7 @@ export class WalkPlay implements SharedDriving {
   }
 
   private driveState(driven: DrivenPart, value: 0 | 1): WalkState | undefined {
+    const { ride } = this;
     const { id, drive } = driven;
     const { xMm, yMm, headingDeg } = this.peers.get(id)?.to ?? driven.state;
     const heard = this.peers.get(id)?.controls ?? {};
@@ -638,7 +670,7 @@ export class WalkPlay implements SharedDriving {
       const at = heard[param] ?? this.play.goalOf(id, param);
       return typeof at === "number" ? [[param, at] as const] : [];
     }));
-    return { id, use: DRIVE_USE_ID, value, drive: { pose: { xMm: hundredth(xMm), yMm: hundredth(yMm), headingDeg: hundredth(driveHeading(headingDeg)) }, floor: { backMm: hundredth(backMm), frontMm: hundredth(frontMm) }, controls } };
+    return { id, use: DRIVE_USE_ID, value, drive: { pose: { xMm: hundredth(xMm), yMm: hundredth(yMm), headingDeg: hundredth(driveHeading(headingDeg)) }, floor: { backMm: hundredth(backMm), frontMm: hundredth(frontMm) }, controls, ...(ride?.driven === driven && driven.followers?.steered ? { steer: hundredth(ride.steer) } : {}) } };
   }
 
   /**
@@ -670,7 +702,7 @@ export class WalkPlay implements SharedDriving {
       this.driven.set(id, driven);
       const controls = readDriveControls(definition, drive, said.controls ?? {});
       this.peers.set(id, {
-        by: aboard ? from : null, to: said.pose, floor: said.floor, first, rolling: known?.rolling ?? false,
+        by: aboard ? from : null, steer: aboard ? said.steer : undefined, to: said.pose, floor: said.floor, first, rolling: known?.rolling ?? false,
         // Each control by itself: someone may have worked the forks here before hearing where the truck was left.
         controls: aboard || theirs ? controls : Object.fromEntries(Object.entries(controls).filter(([param]) => !this.play.worked(id, param))),
       });
@@ -678,13 +710,17 @@ export class WalkPlay implements SharedDriving {
   }
 
   left(connection: string): void {
-    for (const peer of this.peers.values()) if (peer.by?.connection === connection) peer.by = null;
+    for (const peer of this.peers.values()) {
+      if (peer.by?.connection !== connection) continue;
+      peer.by = null;
+      peer.steer = undefined;
+    }
   }
 
   seatOf(connection: string): ReturnType<SharedDriving["seatOf"]> {
     for (const [id, { by, first }] of this.peers) {
       const driven = by?.connection === connection && !first ? this.driven.get(id) : undefined;
-      if (driven) return { eyes: driven.eye(this.eye), topM: driven.topM(), standing: driven.drive.standing === true };
+      if (driven) return { eyes: driven.eye(this.eye), topM: driven.topM(), standing: driven.drive.standing === true, hands: driven.hands };
     }
     return null;
   }
@@ -706,7 +742,7 @@ export class WalkPlay implements SharedDriving {
       const from = driven.state;
       const moved = driven.follow(peer.to, peer.floor, seconds, peer.first);
       if (moved) rig.carry(driven.carry);
-      const turned = this.turnWheels(driven, rig, peer.first ? { rolledMm: 0, seconds, steer: 0 } : { from, to: driven.state, seconds });
+      const turned = this.turnWheels(driven, rig, peer.first ? { rolledMm: 0, seconds, steer: 0 } : { from, to: driven.state, seconds, steer: peer.steer });
       const rolling = moved || turned;
       if (rolling !== peer.rolling) {
         peer.rolling = rolling;
@@ -834,7 +870,7 @@ export class WalkPlay implements SharedDriving {
       this.peers.delete(id);
     }
     this.ride = {
-      driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), eye: new THREE.Vector3(Infinity, Infinity, Infinity), rolling: false, redrawn: false,
+      driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), steer: 0, eye: new THREE.Vector3(Infinity, Infinity, Infinity), rolling: false, redrawn: false,
       stop: () => {
         page?.removeEventListener("keydown", press);
         page?.removeEventListener("keyup", release);
@@ -944,6 +980,7 @@ export class WalkPlay implements SharedDriving {
       }
     }
     const { throttle, steer, brake } = walker.steering();
+    ride.steer = steer;
     const moved = driven.step({ throttle, steer, brake }, seconds, near);
     if (moved) rig.carry(driven.carry);
     const turned = this.turnWheels(driven, rig, { ...driven.travel, steer });
