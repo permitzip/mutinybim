@@ -9,6 +9,7 @@ import type { BodyRecord } from "../../index-state";
 import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, partApproximation, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
 import { FIT_SLACK_MM, fitInStudSpace, studOverrunWords, withinWallHeights, type StudOverrun } from "../../stud-space";
 import { clip, feet } from "../format";
+import { emitNotChecked } from "../not-checked";
 import type { RuleContext, RuleDef } from "../registry";
 import { finish, type Steps } from "../../turns";
 import { linkedDrawingRules } from "./linked-drawings";
@@ -1011,6 +1012,11 @@ function plannedCount(model: ModelState): number {
   return n;
 }
 
+// The edit receipt matches failed checks by rule. An unread solid prevents both
+// overlap and clearance checks, even when the user enabled only one of them.
+const unreadClash = (rule: "clash-hard" | "clash-soft"): NonNullable<RuleDef["onUnreadBody"]> =>
+  (ctx, el, err) => emitNotChecked(ctx, rule, el.id, `${clip(ctx.name(el.id), 60)} not checked for clashes`, err);
+
 export const coordinationRules: readonly RuleDef[] = [
   {
     // Planned parts have no location, so the clash rules never see them; this says so instead of staying silent.
@@ -1046,6 +1052,7 @@ export const coordinationRules: readonly RuleDef[] = [
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment", "slab", "component", "beam"],
     pairObstacles: { kinds: ["slab", "component", "beam"] },
     prepare: pairSteps,
+    onUnreadBody: unreadClash("clash-hard"),
     run: (ctx, el) => {
       hardOrSelf(ctx, el, false);
       framingThroughShell(ctx, el, solidInWallOpening);
@@ -1105,6 +1112,7 @@ export const coordinationRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment"],
     prepare: pairSteps,
+    onUnreadBody: unreadClash("clash-soft"),
     run: (ctx, el) => {
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       const units = unitSystemOf(ctx.model);

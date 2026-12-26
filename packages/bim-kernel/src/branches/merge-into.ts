@@ -100,6 +100,8 @@ export interface BranchMergeIntoInput {
   readonly changedOnTarget: readonly ElementId[];
   /** A prior merge exists but its source line is no longer known. Do not restore reverted target work silently. */
   readonly reviewReverts?: boolean;
+  /** Settings that differed from the fork at least once on the target. */
+  readonly targetSettingsTouched?: ReadonlySet<string>;
   readonly connections?: { readonly source: ConnectionChanges; readonly target: ConnectionChanges };
   /** The target's schedules, viewports and tables, so a new source document can't duplicate one. */
   readonly targetDocuments?: Iterable<BimElement>;
@@ -309,10 +311,11 @@ export function planBranchMergeInto(input: BranchMergeIntoInput): BranchMergeInt
   }
 
   // Settings: `ours` on the whole of them keeps the target's when they don't conflict.
-  const settingsInitial = input.settings ? threeWayMergeSettings(input.settings.base, input.settings.target, input.settings.source, [], sides) : null;
+  const reviewRestoredKeys = input.reviewReverts ? input.targetSettingsTouched : undefined;
+  const settingsInitial = input.settings ? threeWayMergeSettings(input.settings.base, input.settings.target, input.settings.source, [], sides, reviewRestoredKeys) : null;
   const keepSettings = settingsInitial !== null && settingsInitial.conflict === null && settingsInitial.nextSettings !== null &&
     resolutions.some((r) => r.elementId === MODEL_SETTINGS_MERGE_ID && r.choose === "ours" && r.field === undefined);
-  const settings = input.settings && !keepSettings ? threeWayMergeSettings(input.settings.base, input.settings.target, input.settings.source, resolutions, sides) : null;
+  const settings = input.settings && !keepSettings ? threeWayMergeSettings(input.settings.base, input.settings.target, input.settings.source, resolutions, sides, reviewRestoredKeys) : null;
 
   // Locks on the target refuse the landing: say so now, never at apply.
   if (input.targetModel) {

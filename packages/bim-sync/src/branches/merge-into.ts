@@ -1,5 +1,6 @@
 import {
   ForkHistoryError,
+  changedSettingsKeys,
   elementsOfKind,
   lastMergeInto,
   mergeIntoBase,
@@ -117,13 +118,17 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
   const all = [...new Set<ElementId>([...onSource, ...onTarget])];
   const atBase = await readAt(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges, all);
   const baseSettings = await settingsOn(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges);
+  const reviewReverts = last !== null && base.kind === "fork";
   const plan = planBranchMergeInto({
     base: (id) => atBase[id] ?? null,
     target: (id) => targetModel.elements[id] ?? null,
     source: (id) => sourceModel.elements[id] ?? null,
     changedOnSource: onSource,
     changedOnTarget: onTarget,
-    reviewReverts: last !== null && base.kind === "fork",
+    reviewReverts,
+    ...(reviewReverts ? { targetSettingsTouched: new Set(targetChanges.flatMap(cs =>
+      cs.settings ? changedSettingsKeys(baseSettings, cs.settings) : [],
+    )) } : {}),
     connections: {
       source: netConnectionChanges(sourceChanges, base.sourceRevision, sourceHead),
       target: netConnectionChanges(targetChanges, base.targetFrom, targetHead),

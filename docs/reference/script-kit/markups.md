@@ -68,11 +68,9 @@ Topics: markups, redlines, sheets with markups, review, marker
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { kinds: ["sheet", "viewport", "view"] },
   parameters: {},
   run(ctx) {
-    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
-    markups.add(ctx, sh, { points: [{ x: 120, y: 120 }, { x: 260, y: 120 }], color: "#dc2626" });
     ctx.report("Marked sheets", markups.sheetsWithMarkups(ctx));
   },
 });
@@ -152,13 +150,11 @@ Topics: markups, redlines, all marked sheets, grab markups, render images, revis
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { kinds: ["sheet", "viewport", "view"] },
   parameters: {},
   run(ctx) {
-    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
-    markups.add(ctx, sh, { points: [{ x: 140, y: 150 }, { x: 280, y: 150 }] });
-    const res = markups.renderAllMarkedSheets(ctx);
-    ctx.report("Marked sheets", res.sheets);
+    const { sheets } = markups.renderAllMarkedSheets(ctx);
+    ctx.report("Marked sheets", sheets);
   },
 });
 ```

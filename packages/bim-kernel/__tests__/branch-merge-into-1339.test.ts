@@ -10,6 +10,7 @@
 import {
   DEFAULT_SETTINGS,
   MERGE_INTO_MAIN_REFUSED,
+  MODEL_SETTINGS_MERGE_ID,
   asConnectionId,
   asElementId,
   asRevision,
@@ -137,6 +138,52 @@ describe("planBranchMergeInto (#1339)", () => {
     const ordinary = planBranchMergeInto(input);
     expect(ordinary.conflicts).toEqual([]);
     expect(ordinary.writes[0]?.record).toMatchObject({ name: "Plant", elevationMm: 4000 });
+  });
+
+  test("a fallback merge cannot silently hide an element the target revealed again", () => {
+    const view = (...hiddenElementIds: string[]) => reader([{
+      id: asElementId("v"), kind: "view", name: "Plan", viewType: "floor_plan", props: { hiddenElementIds },
+    } as unknown as BimElement]);
+    const input = {
+      base: view(), source: view("p1", "p2"), target: view("p2"),
+      changedOnSource: ids("v"), changedOnTarget: ids("v"),
+    };
+    const plan = planBranchMergeInto({ ...input, reviewReverts: true });
+    expect(plan.writes).toEqual([]);
+    expect(plan.conflicts).toMatchObject([{ elementId: "v", fields: [{ path: "props.hiddenElementIds" }] }]);
+    expect(planBranchMergeInto(input).writes[0]?.record).toMatchObject({ props: { hiddenElementIds: ["p2", "p1"] } });
+  });
+
+  test("fallback cannot silently restore one reference the target removed", () => {
+    const view = (references: Record<string, unknown>) => reader([{
+      id: asElementId("v"), kind: "view", name: "Plan", viewType: "floor_plan", props: { references },
+    } as unknown as BimElement]);
+    const input = {
+      base: view({}), source: view({ a: { visible: false, halftone: false }, b: { visible: false, halftone: false } }), target: view({ b: { visible: false, halftone: false } }),
+      changedOnSource: ids("v"), changedOnTarget: ids("v"),
+    };
+    const plan = planBranchMergeInto({ ...input, reviewReverts: true });
+    expect(plan.writes).toEqual([]);
+    expect(plan.conflicts).toMatchObject([{ elementId: "v", fields: [{ path: "props.references" }] }]);
+  });
+
+  test("only previously changed settings require review when the target restored its units", () => {
+    const original = { ...DEFAULT_SETTINGS, unitSystem: "metric" as const };
+    const incoming = { ...DEFAULT_SETTINGS, unitSystem: "imperial" as const };
+    const input = {
+      base: reader([]), source: reader([]), target: reader([]), changedOnSource: [], changedOnTarget: [],
+      settings: { base: original, target: original, source: incoming },
+      reviewReverts: true, targetSettingsTouched: new Set(["unitSystem"]),
+    };
+    const plan = planBranchMergeInto(input);
+    expect(plan.settings).toBeNull();
+    expect(plan.conflicts).toMatchObject([{ elementId: MODEL_SETTINGS_MERGE_ID, fields: [{ path: "unitSystem" }] }]);
+    const resolve = (choose: "ours" | "theirs") => planBranchMergeInto({
+      ...input, resolutions: [{ elementId: MODEL_SETTINGS_MERGE_ID, field: "unitSystem", choose }],
+    });
+    expect(resolve("ours")).toMatchObject({ settings: null, conflicts: [] });
+    expect(resolve("theirs")).toMatchObject({ settings: { unitSystem: "imperial" }, conflicts: [] });
+    expect(planBranchMergeInto({ ...input, targetSettingsTouched: new Set<string>() }).settings).toMatchObject({ unitSystem: "imperial" });
   });
 
   test("disjoint fields on the same record auto-merge", () => {
