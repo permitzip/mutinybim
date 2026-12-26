@@ -15,6 +15,7 @@ import { DEFAULT_LINT_CONFIG, linkedIndexesFromSources, LintEngine } from "@perm
 import { fragmentReader, hostedSurfaces } from "@permitzip/bim-mcp/linked-ifc";
 import { building, routes, defineScript, modelSliceSchema, runScript, sliceModel, structural, units, type LinkedServiceContactsInfo, type LinkedServiceContactsOptions, type ScriptContext } from "@permitzip/bim-script";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
+import wholeHouse from "../../bim-script/examples/residential-whole-house";
 import { childProcessConverter } from "../src/linked-models";
 
 installFirstPartyAddOns();
@@ -206,3 +207,15 @@ it("a pipe of ours through a linked one is a clash by their own shapes, not by t
   // Two feet to the side is well inside the box round a pipe that lies at 45 degrees.
   expect(await crossing(610)).toBe(0);
 }, 60_000);
+
+it("the whole house example reads the services of a linked file against all of its framing", async () => {
+  // The link is moved to the example's own place, its pipes level with the middle of the joists there.
+  const linkedSources = await link("feet", { x: 2900 * 0.3048, y: -420 * 0.3048, z: 11.9 * 0.0254, rotationDeg: 0 });
+  const empty: ModelState = { modelId: "whole", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const slice = modelSliceSchema.parse(sliceModel(empty, wholeHouse.manifest.reads, [], FEATURES, {}, { linkedSources }));
+  const output = await withUpgradePolicy(() => true, () => runScript(wholeHouse, { slice, values: {}, scriptHash: "sha256:whole-house-linked" }));
+  if (output.kind !== "edits") throw new Error(JSON.stringify(output).slice(0, 400));
+  const said = output.report?.find((r) => r.label === "6d. Services in linked files")?.value as readonly string[];
+  // The pipe is inside the maker's stated hole rule, the duct is taller than it allows, and the bend is only known by its box.
+  expect([...new Set(said.map((t) => t.split(".")[0]))].sort()).toEqual(["insufficient: Bend", "permitted: Water pipe", "prohibited_cut: Supply duct"]);
+}, 120_000);
