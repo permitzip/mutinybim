@@ -2135,7 +2135,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "path-of-travel",
     title: "Path of travel from every seat of a full dining room",
-    builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.",
+    builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand, a wall base round the room and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.",
     topics: ["path of travel", "egress", "exit access", "travel distance", "accessible route", "wheelchair", "aisle", "occupied seating", "restaurant", "dining room", "furniture", "door clear width", "pinch point", "circulation"],
   },
   {
