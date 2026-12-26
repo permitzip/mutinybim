@@ -5420,6 +5420,7 @@ export interface SavedSliderRead {
 export interface MoveAnswer {
   state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
+  /** One row for each unbroken span in which an obstacle might be met. */
   unresolvedEvidence: readonly {obstacleId:string;reason:string;earliestPossibleMm:number;possibleSpanMm:readonly [number,number]|null}[];
   prefix: {distanceMm:number;includesLimit:boolean;limits:readonly {kind:"witness"|"uncertainty";obstacleId:string}[]};
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];

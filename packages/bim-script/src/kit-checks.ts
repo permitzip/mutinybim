@@ -1309,7 +1309,8 @@ export const checks = {
       const links = onUneditedInput(ctx, "checks.move", (_, slice) =>
         linkedMoveBounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete));
       return checkStraightMove(model, { partId: spec.partId, kind: spec.kind, localAxis: spec.localAxis,
-        fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm") }, links);
+        fromMm: measureIn(spec.from, "mm"), toMm: measureIn(spec.to, "mm"),
+        ...(spec.restsOn ? { restsOn: spec.restsOn } : {}) }, links);
     });
   },
   /** Attach the current sprinkler evidence tag to every dependent code note. */
