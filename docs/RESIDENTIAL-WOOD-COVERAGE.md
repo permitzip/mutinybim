@@ -19,7 +19,7 @@ recorded.
 | Load combinations | `wood-member/load-combinations.ts`; `wood-member` | Complete | ASCE 7-16 and 7-22, 2.3.1, 2.4.1 and 2.4.5. No official copy of 7-22 was read; compare it | The two winds are separate cases, so an uplift never cancels a downward wind |
 | Several supports, overhangs, patterns | `beam-analysis.ts`; `beam-analysis`, `gravity-continuous` | Complete | Prismatic, on rigid or stated spring supports | Stiffness method, checked against closed-form answers |
 | Engineered wood | `member-material.ts`; `wood-member` | Partial | Holes are judged where a service passes ([below](#connections-spaces-and-services)), not in the member check. Tapers aren't checked. All values are stated | No maker's table is in the code |
-| NDS 2024 | `nds-cite.ts`, `nds-edition.ts`; `wood-design-calcs`, `wood-connection` | Partial | `struct.wood_beam` takes 2018 only and refuses 2024 | Each edition cites its own clauses. Neither stands in for the other |
+| NDS 2024 | `nds-cite.ts`, `nds-edition.ts`; `wood-beam`, `wood-design-calcs`, `wood-connection` | Complete | `struct.wood_beam` run with no edition stated uses 2018 and says so | Each edition cites its own clauses. Neither stands in for the other |
 | Product library | `wood-products/`; `wood-products`, `wood-products-model`, `showcase-wood-products-s626`. A catalog keeps lumber and engineered wood values with their document, revision and terms | Complete | Every value is entered by the project; none is in the code. A new revision marks each design that used it stale and changes none | A design keeps its own copy of a record, so a catalog edit can't change a finished calculation |
 
 ## Framing

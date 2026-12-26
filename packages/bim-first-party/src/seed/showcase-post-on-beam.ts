@@ -154,7 +154,7 @@ export function showcasePostOnBeam(): readonly Command[] {
     },
     {
       type: "add_field_block", itemId: POST_ON_BEAM_CALC_BLOCK, sheetId: POST_ON_BEAM_SHEET, at: { x: 600, y: 225 }, textSize: 1.9,
-      block: { template: "Wood beam (NDS 2018)", title: "TB-1 WOOD BEAM CHECK, TP-9 AT MID-SPAN", subjectId: ids.beams[0], calc: { template: "struct.wood_beam", options: { ...TB1_CHECK } } },
+      block: { template: "Wood beam (NDS 2018 or 2024)", title: "TB-1 WOOD BEAM CHECK, TP-9 AT MID-SPAN", subjectId: ids.beams[0], calc: { template: "struct.wood_beam", options: { ...TB1_CHECK } } },
     },
   ];
 }
