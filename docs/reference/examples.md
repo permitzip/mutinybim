@@ -6791,7 +6791,7 @@ export default defineScript({
 
 ## DWV material transition
 
-Routes a 2 in. PVC drain and changes its middle 800 mm to cast iron at the same size, with a no-hub transition coupling named for each end (routes.resize with transition: { family: "dwv.transition_coupling" }). Set coupling off to read the refusal, which says a material change needs a transition fitting made for that pair. The router never picks a material-change fitting for you, and a coupling is made for one pair of materials at one size.
+Routes a 2 in. PVC drain and changes its middle 800 mm to cast iron at the same size, with a no-hub transition coupling named for each end (routes.resize with transition: { family: "dwv.transition_coupling" }). Then resizes the whole drain to 3 in. with keepMaterial, so the PVC stays PVC and the cast iron stays cast iron. Set coupling off to read the refusal, which says a material change needs a transition fitting made for that pair. The router never picks a material-change fitting for you, and a coupling is made for one pair of materials at one size.
 
 Run it: `npm run example -- dwv-material-transition`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dwv-material-transition.ts`](../../packages/bim-script/examples/dwv-material-transition.ts).
 
@@ -6830,6 +6830,13 @@ export default defineScript({
       size: routes.pipe(units.in(2), "cast_iron"),
       ...(coupling ? { transition: { family: "dwv.transition_coupling" } } : {}),
     });
+
+    // Then the whole drain goes up to 3". `keepMaterial` changes only the size: the PVC stays PVC and the
+    // cast iron stays cast iron, and both couplings take the new size.
+    if (coupling) {
+      const drain = ctx.model.ofKind("run_segment").filter((s) => s.systemId === system.id).map((s) => s.id);
+      routes.resize(ctx, { id: "demo-dwv-mat-3", segments: drain, size: routes.pipe(units.in(3), "pvc"), keepMaterial: true });
+    }
 
     ctx.note({ publicNote: "A cast iron stretch in a PVC drain, joined at each end by a named no-hub transition coupling. Check the coupling's listing and both pipe standards." });
     ctx.label("PVC drain with a cast iron stretch and two transition couplings");
@@ -13229,6 +13236,96 @@ export default defineScript({
 });
 ```
 
+## Where clashes and open questions cluster, by room
+
+Three rooms on a level of their own with duct crossings and open questions, a risk report that puts each finding once in its room (else its level) with counts and density per 1,000 sf, and a plan sheet hatching each room by density. Counts side by side, no score.
+
+Run it: `npm run example -- design-risk-report`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-risk-report.ts`](../../packages/bim-script/examples/design-risk-report.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Where the design is weakest: open clashes and open questions put in the
+ * room they are in, counted and divided by the room's area, then hatched on a
+ * plan. Three 20 x 20 ft rooms on a level of their own: the plant room has two
+ * duct crossings and a question, the corridor a question pinned to a point,
+ * the office nothing. A third crossing sits on the level but in no room: it
+ * is counted on the level, with no area, so no density. There is no score:
+ * the plan hatches by density and the table lists counts side by side; which
+ * room to fix first is the reader's call.
+ *
+ * The plan hatches each room: crosshatch for the densest, then diagonal, then
+ * dots. Line hatches let the ducts show through, and the sheet prints black
+ * on white.
+ *
+ * Run locally with `npm run example -- design-risk-report`.
+ */
+import { building, checks, defineScript, documents, drafting, routes, units, type RiskBucket } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const X0 = 900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
+const square = (x: number, y: number) => [at(x, y), at(x + 20, y), at(x + 20, y + 20), at(x, y + 20)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Show where clashes and open questions cluster, by room");
+    ctx.note({ publicNote: "Counted clashes and open questions by room on a sample level and hatched the plan by density." });
+    // A level of its own, so the report reads only this sample on a model that has others (the Showcase).
+    const level = building.level(ctx, { id: "risk-sample-level", name: "Risk sample level", elevation: ft(400) });
+    const rooms = {
+      plant: building.room(ctx, { level, number: "R-1", name: "Plant", outline: square(0, 0) }),
+      corridor: building.room(ctx, { level, number: "R-2", name: "Corridor", outline: square(20, 0) }),
+      office: building.room(ctx, { level, number: "R-3", name: "Office", outline: square(40, 0) }),
+    };
+
+    const size = routes.rect(units.in(20), units.in(12));
+    const cross = (tag: string, x: number, y: number) => {
+      const supply = routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-supply-${tag}`, kind: "supply_air", name: `Supply ${tag}` }, height: ft(9), points: [at(x - 4, y), at(x + 4, y)] });
+      routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-return-${tag}`, kind: "return_air", name: `Return ${tag}` }, height: ft(9), points: [at(x, y - 4), at(x, y + 4)] });
+      return supply.segment(1);
+    };
+    const plantDuct = cross("a", 6, 6);
+    cross("b", 14, 14);
+    cross("c", 30, 32);
+    documents.addQuestion(ctx, { text: "Can the supply duct drop 6 in. in the plant room?", askOf: "Mechanical", elementIds: [plantDuct] });
+    // A question's pin is plain millimetres.
+    documents.addQuestion(ctx, { text: "Is the corridor ceiling at 9 ft?", askOf: "Architect", point: { levelId: level, position: { x: (X0 + 30) * 304.8, y: 10 * 304.8 } } });
+
+    const risk = checks.riskReport(ctx, { levels: [level], clashes: { types: ["hard"] } });
+    ctx.report("Where findings cluster", risk);
+
+    // Plan and sheet: each room hatched by its density, crosshatch for the densest.
+    const plan = documents.planView(ctx, { level, name: "Risk sample level - findings by room", scale: 96, crop: { from: at(-4, -4), to: at(64, 40) } });
+    const densest = Math.max(0, ...risk.buckets.map((b) => b.density?.total ?? 0));
+    const hatchOf = (b: RiskBucket) => {
+      const d = b.density?.total ?? 0;
+      return d === 0 || densest === 0 ? null : d / densest > 2 / 3 ? "crosshatch" : d / densest > 1 / 3 ? "diagonal" : "dots";
+    };
+    const outlines: Record<string, ReturnType<typeof square>> = { [rooms.plant]: square(0, 0), [rooms.corridor]: square(20, 0), [rooms.office]: square(40, 0) };
+    const hatched: Record<string, string | null> = {};
+    for (const b of risk.buckets) {
+      const outline = b.roomId ? outlines[b.roomId] : undefined;
+      const hatch = hatchOf(b);
+      hatched[b.roomNumber ?? b.levelName] = hatch;
+      if (outline && hatch !== null) drafting.region(ctx, { view: plan, points: outline, hatch });
+    }
+    ctx.report("Hatch by room", hatched);
+
+    const sheet = documents.sheet(ctx, { number: "G-994", name: "DESIGN RISK BY ROOM (SAMPLE)", discipline: "general" });
+    documents.place(ctx, sheet, plan, { x: mm(200), y: mm(130) });
+    const row = (b: RiskBucket) => `${b.roomNumber ? `${b.roomNumber} ${b.roomName}` : `${b.levelName} (no room)`}: ${b.counts.clashes ?? 0} clashes, ${b.counts["questions:open"] ?? 0} open questions, ${b.density ? `${b.density.total} per ${risk.densityPer}` : "no area"}`;
+    drafting.note(ctx, {
+      view: sheet, at: { x: mm(30), y: mm(220) }, width: mm(300),
+      text: ["FINDINGS BY ROOM, MOST FIRST (COUNTS, NOT A SCORE)", ...risk.buckets.map(row), "Crosshatch: the most findings per floor area; diagonal, then dots, fewer."].join("\n"),
+    });
+  },
+});
+```
+
 ## Check rule settings
 
 Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.
@@ -13372,6 +13469,50 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
+  },
+});
+```
+
+## Separate stacked pipes beside a parallel run
+
+Compares two plans on one sheet. Three stacked pipes spread toward the clear side, keeping a fourth pipe visible at 3 mm paper spacing.
+
+Run it: `npm run example -- parallel-run-spacing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/parallel-run-spacing.ts`](../../packages/bim-script/examples/parallel-run-spacing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Compare the same four pipes in two plan views");
+    ctx.note({ publicNote: "Three pipes share an axis. Leave the adjacent pipe visible when separating them on paper." });
+    const level = building.level(ctx, { name: "Parallel pipes", elevation: units.mm(32000) });
+    for (const height of [950, 700, 450, 850]) {
+      const adjacent = height === 850;
+      const x = adjacent ? 150 : 0;
+      const system = adjacent
+        ? { id: "sample-cold", kind: "domestic_cold_water", name: "Cold" }
+        : { id: "sample-hot", kind: "domestic_hot_water", name: "Hot" };
+      routes.along(ctx, { id: "sample-run-" + height, level, domain: "pipe", size: routes.pipe(units.in(0.75), "copper"),
+        system, height: units.mm(height), points: [point(x, 0), point(x, 3000)] });
+    }
+
+    const sheet = documents.sheet(ctx, { id: "sample-spacing", number: "P-908", name: "Parallel pipes", discipline: "plumbing" });
+    for (const separate of [false, true]) {
+      const plan = documents.planView(ctx, {
+        id: separate ? "sample-separated" : "sample-axes", name: separate ? "Separated pipes" : "Pipe axes",
+        level, discipline: "plumbing", scale: 50, detailLevel: "medium", hideDrafting: ["run_labels"],
+        crop: { from: point(-3000, -1000), to: point(3000, 4000) },
+      });
+      documents.setView(ctx, plan, { offsetStackedRuns: separate, stackedRunSpacingMm: 3 });
+      documents.place(ctx, sheet, plan, point(separate ? 500 : 300, 250));
+    }
   },
 });
 ```
@@ -22573,6 +22714,168 @@ export default defineScript({
       ctx.report("4. Review", { reviewed: reviewed.review.state, verified: reviewed.bearings.filter((b) => b.basis === "verified").length, afterTheLoadChanged: changed.review.state, changed: changed.review.changed });
     }
     ctx.label(`Gravity load path: ${path.foundations.length} foundations reached, ${path.missing.length} loads reaching no support. SAMPLE loads, not for construction.`);
+  },
+});
+```
+
+## Residential lateral system: shear walls and diaphragms of a two-story wood house
+
+Builds a 30 ft x 24 ft two-story wood house on strip footings (a door and a window in the lower walls, the upper south wall stopping short of the corner so a chord lands mid-wall) and lays out its lateral system with structural.lateralSystem: a flexible roof and floor diaphragm with story forces in x and y for wind and seismic stated with their sources, four lines a storey, one shear wall type with its stated allowables. Reads back the segments between openings, line forces by case, collectors, diaphragm chords, unit shears, hold-down tensions stacked down through the floor, the footing reactions, equilibrium by case, the capacity checks and the findings (a chord through a wall below); then makes the roof rigid with 5% accidental eccentricity and reads the torsion. Forces and capacities are synthetic.
+
+Run it: `npm run example -- residential-lateral-system`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/residential-lateral-system.ts`](../../packages/bim-script/examples/residential-lateral-system.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The lateral load path of a small two-story wood house: shear walls,
+ * diaphragms, chords, hold-downs and footing reactions, under story forces
+ * an engineer states.
+ *
+ * A 30 ft x 24 ft house: 2x6 walls on continuous footings, a door and a
+ * window in the lower south wall, a window in the upper south wall, which
+ * stops 3 ft short of the east corner (a porch). The second floor and the
+ * roof are the diaphragms; four shear wall lines a storey.
+ *
+ * 0. The loading standard: the shear wall checks run only under a confirmed
+ *    ASCE 7 Code of Record. A model with none gets a SAMPLE ASCE 7-22 record.
+ * 1. Lay out the lateral system (structural.lateralSystem): the force basis,
+ *    each diaphragm's story forces in x and y for wind and seismic with their
+ *    sources, the engineer's lines and their walls, and one shear wall type
+ *    with its stated allowables. Nothing is computed or looked up.
+ * 2. Read it (structural.lateralSystemOf): the segments between the openings,
+ *    line forces by case, collector and chord forces, unit shears, hold-down
+ *    tensions stacked down through the floor, the footing reactions, the
+ *    equilibrium check, the capacity checks and the findings. Two upper chords
+ *    land mid-wall on the lower south wall: each needs a post and a tie,
+ *    which the engineer details. The script changes nothing to fix them.
+ * 3. Make the roof rigid with a 5% accidental eccentricity: the read gives
+ *    the centre of rigidity and the torsion, both ways.
+ *
+ * Every force and capacity is a SAMPLE number. A layout of lateral demands,
+ * not a design.
+ *
+ * Run it: `npm run example -- residential-lateral-system`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1300 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 360;
+const D = 288;
+const T = 2.75;
+const L1_WALL = 114;
+const L2_WALL = 96;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Build a two-story 30 ft x 24 ft wood house and lay out its shear walls and diaphragms under SAMPLE stated story forces and capacities; read the segments, hold-downs, chords, footing reactions, equilibrium and findings." },
+  run(ctx) {
+    // 0. The loading standard. Only a model with no ASCE 7 record gets the SAMPLE one.
+    const isAsce7 = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7";
+    const asce = ctx.model.ofKind("determination").find(isAsce7);
+    if (!asce) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7",
+        title: "Structural Code of Record — ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+        inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for the lateral example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no ASCE 7 Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-23T00:00:00Z", edition: "2022", confidence: "low",
+      });
+    }
+
+    const l1 = building.level(ctx, { name: "LAT Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "LAT Level 2", elevation: ft(10) });
+    const wall = (level: string, from: [number, number], to: [number, number], heightIn: number) =>
+      building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(heightIn) });
+    const s1 = wall(l1, [0, T], [W, T], L1_WALL);
+    const n1 = wall(l1, [0, D - T], [W, D - T], L1_WALL);
+    const w1 = wall(l1, [T, 2 * T], [T, D - 2 * T], L1_WALL);
+    const e1 = wall(l1, [W - T, 2 * T], [W - T, D - 2 * T], L1_WALL);
+    building.door(ctx, { wall: s1, along: ft(5.5), width: inch(36), height: inch(80) });
+    building.window(ctx, { wall: s1, along: ft(16), width: inch(48), height: inch(48), sill: inch(36) });
+    // The upper south wall stops 3 ft short of the east corner; the east upper wall steps in with it.
+    const s2 = wall(l2, [0, T], [W - 36, T], L2_WALL);
+    const n2 = wall(l2, [0, D - T], [W, D - T], L2_WALL);
+    const w2 = wall(l2, [T, 2 * T], [T, D - 2 * T], L2_WALL);
+    const e2 = wall(l2, [W - T, 36], [W - T, D - 2 * T], L2_WALL);
+    building.window(ctx, { wall: s2, along: ft(12), width: inch(48), height: inch(48), sill: inch(36) });
+
+    const strip = (cx: number, cy: number, wIn: number, dIn: number, mark: string) => building.footing(ctx, { level: l1, at: at(cx, cy), width: inch(wIn), depth: inch(dIn), thickness: inch(10), mark });
+    strip(W / 2, T, W + 24, 24, "F1");
+    strip(W / 2, D - T, W + 24, 24, "F2");
+    strip(T, D / 2, 24, D - 24, "F3");
+    strip(W - T, D / 2, 24, D - 24, "F4");
+
+    const floor = building.floor(ctx, { level: l2, thickness: inch(1), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const roof = building.roof(ctx, { level: l2, points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL) });
+
+    // 1. The engineer's lateral system. Every number is a SAMPLE with its source.
+    const forces = (wx: number, sx: number, wy: number, sy: number) => ({
+      x: { wind: { lb: wx, source: "SAMPLE wind story force, MWFRS directional procedure" }, seismic: { lb: sx, source: "SAMPLE seismic story force, ELF vertical distribution" } },
+      y: { wind: { lb: wy, source: "SAMPLE wind story force, MWFRS directional procedure" }, seismic: { lb: sy, source: "SAMPLE seismic story force, ELF vertical distribution" } },
+    });
+    const allowable = { wind: { plf: 420, source: SAMPLE }, seismic: { plf: 300, source: SAMPLE } };
+    const line = (id: string, direction: "x" | "y", supports: string, walls: readonly string[]) => ({ id, direction, supports, walls: walls.map((w) => ({ wall: w, type: "SW1" })) });
+    const spec = (roofDistribution: "flexible" | "rigid") => ({
+      basis: { basis: "asd" as const, source: "SAMPLE: ASD level forces (0.6W, 0.7E) as stated by the engineer" },
+      diaphragms: [
+        { id: roof, distribution: roofDistribution, forces: forces(2400, 1500, 3000, 1500), allowable, ...(roofDistribution === "rigid" ? { eccentricity: { ratio: 0.05, source: "SAMPLE accidental torsion, ASCE 7-22 12.8.4.2" } } : {}) },
+        { id: floor, distribution: "flexible" as const, forces: forces(2600, 1700, 3200, 1700), allowable },
+      ],
+      lines: [
+        line("RA", "x", roof, [s2]), line("RB", "x", roof, [n2]), line("R1", "y", roof, [w2]), line("R2", "y", roof, [e2]),
+        line("FA", "x", floor, [s1]), line("FB", "x", floor, [n1]), line("F1", "y", floor, [w1]), line("F2", "y", floor, [e1]),
+      ],
+      wallTypes: {
+        SW1: {
+          unitShear: { wind: { plf: 490, source: "SAMPLE: 7/16 in. OSB, 8d at 4 in. edges, as stated by the engineer" }, seismic: { plf: 350, source: "SAMPLE: 7/16 in. OSB, 8d at 4 in. edges, as stated by the engineer" } },
+          maxAspect: { ratio: 3.5, source: SAMPLE },
+          holdDown: { lb: 4500, source: "SAMPLE allowable from the hold-down maker's current report", product: "SAMPLE HD" },
+          sillAnchorage: { plf: 600, source: SAMPLE },
+          wallDead: { psf: 12, source: "SAMPLE wall dead load takeoff" },
+        },
+      },
+      options: { deadFactor: { factor: 0.6, source: "SAMPLE: 0.6D on the resisting dead load" }, holdDownOffsetIn: { in: 3, source: SAMPLE } },
+    });
+    const system = structural.lateralSystem(ctx, spec("flexible"));
+
+    // 2. The path.
+    const r = structural.lateralSystemOf(ctx, system);
+    const lbf = (m: { readonly value: number }) => Math.round(m.value / 4.4482216);
+    const plf = (m: { readonly value: number }) => Math.round(m.value * 0.0685218);
+    ctx.report("2. Lateral system", {
+      complete: r.complete,
+      codeOfRecord: r.codeOfRecord.text,
+      cases: r.cases,
+      lines: r.lines.map((l) => `${l.id} (${l.direction}) on ${l.standsOn}: ${Object.entries(l.forces).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+      segments: r.segments.map((s) => `${s.id}: ${Math.round((s.length.value / 0.3048) * 10) / 10} ft, h/b ${s.aspect}${s.counted ? "" : ` NOT COUNTED (${s.why})`}`),
+      unitShear: r.demands.filter((d) => d.case === "x-wind" || d.case === "y-wind").map((d) => `${d.segment} ${d.case}: v ${plf(d.unitShear)} plf, T ${lbf(d.tension)} lb`),
+      holdDowns: r.holdDowns.map((h) => `${h.segment} ${h.end}: ${lbf(h.tension)} lb`),
+      chords: [...new Set(r.chords.filter((c) => !c.to.startsWith("footing")).map((c) => `${c.from} -> ${c.to}`))],
+      foundations: r.foundations.filter((f) => f.case.endsWith("wind")).map((f) => `${f.id} ${f.case}: Vx ${lbf(f.shearX)}, Vy ${lbf(f.shearY)}, uplift ${lbf(f.uplift)} lb`),
+      equilibrium: r.equilibrium.map((e) => `${e.case}: applied ${lbf(e.applied)} = footings ${lbf(e.atFoundations)} + nothing ${lbf(e.unresolved)} (residual ${lbf(e.residual)})`),
+      vertical: r.equilibrium.map((e) => `${e.case}: factored dead load ${lbf(e.vertical.dead)} = footings ${lbf(e.vertical.atFoundations.asStated)} as stated, ${lbf(e.vertical.atFoundations.reversed)} reversed`),
+      capacity: r.capacity.filter((c) => c.status !== "ok").map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity ?? "-"} ${c.unit} ${c.status}`),
+      findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
+    });
+
+    // 3. A rigid roof with accidental torsion.
+    structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
+    const rigid = structural.lateralSystemOf(ctx, system);
+    ctx.report("3. Rigid roof", {
+      cases: rigid.cases.filter((c) => c.includes("e")),
+      // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
+      torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],
+      roofLines: rigid.lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id}: ${Object.entries(l.forces).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+      equilibrium: rigid.equilibrium.map((e) => `${e.case}: residual ${lbf(e.residual)} lb`),
+    });
+    ctx.label(`Lateral system: ${r.segments.filter((s) => s.counted).length} shear wall segments, ${r.holdDowns.length} hold-downs, ${r.findings.filter((f) => f.severity === "error").length} errors. SAMPLE forces, not for construction.`);
   },
 });
 ```

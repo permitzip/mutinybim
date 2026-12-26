@@ -803,7 +803,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - uppercase?: boolean
 - background?: "transparent"|"opaque"
 - color?: string
-- defaultFor?: "part_mark"|"link_label"|"tag"|"dimension"|"note"|"space_label"[]
+- defaultFor?: "part_mark"|"link_label"|"tag"|"dimension"|"note"|"space_label"|"view_title"[]
 
 ## create_view
 
@@ -1556,6 +1556,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - fromMm?: number
 - toMm?: number
 - size: { shape: "rect"; width: number; height: number; openWallMm?: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc"|"ser"|"seu" }
+- keepMaterial?: boolean
 - transition?: { family: string; params?: object }
 - slideHosted?: boolean
 - retypeEnd?: { partId: string; typeId: string; partType?: { familyName: string; typeName: string; typeMark?: string; category: "mechanical_equipment"|"air_terminal"|"duct_accessory"|"pipe_accessory"|"plumbing_fixture"|"electrical_equipment"|"electrical_device"|"lighting_fixture"|"generic"; description?: string; hosting?: "free"|"wall_face"|"ceiling"|"floor"; typeParams: {…}[]; typeValues: object; instanceParams: {…}[]; connectors: {…}[]; geometry: {…} | {…} | {…} | {…}[]; symbol: {…} | {…} | {…} | {…} | {…} | {…}[]; tagFields: string[]; source: {…} | {…} | {…} | {…} | {…}; model?: {…} | {…} | {…}; visualAsset?: {…}; datumFrames?: {…}[]; clearances?: {…}[]; positions?: {…}[]; interactions?: {…}[]; behaviors?: {…}[]; materials?: {…}[]; sections?: {…}[]; sectionLinks?: {…}[]; schematic?: {…}; curves?: object; scheduleKey?: string } }
@@ -2361,7 +2362,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - uppercase?: boolean
 - background?: "transparent"|"opaque"
 - color?: string | ""
-- defaultFor?: "part_mark"|"link_label"|"tag"|"dimension"|"note"|"space_label"[]
+- defaultFor?: "part_mark"|"link_label"|"tag"|"dimension"|"note"|"space_label"|"view_title"[]
 
 ## update_view_template
 
