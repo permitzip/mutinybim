@@ -192,44 +192,66 @@ export function designCfsWall(
   const known = new Set([...members.map((m) => m.key), ...pieces.map((x) => x.key)]);
   if (bracing && stud.ok && pieces.length) {
     const g = cfsGross(stud.shape);
-    const counted = pieces.filter((x) => bracing.anchored.includes("*") || bracing.anchored.includes(x.key));
-    const n = Math.max(1, rowsMm.length);
-    const lbIn = (loaded[0] ? longestGap(loaded[0].m.z0, loaded[0].m.z1, rowsMm) : 0) / IN;
+    const anchors = new Set(bracing.anchored);
+    const counted = pieces.filter((x) => anchors.has("*") || anchors.has(x.key));
     const checks: CfsCheck[] = [];
     const worst = { stud: 0, anchor: 0, stiff: 0 };
-    const good: BracePiece[] = [];
-    for (const piece of counted) {
-      const on = loaded.filter((x) => x.u >= piece.u0 - 1 && x.u <= piece.u1 + 1);
-      const own = on.map((x) => {
+    // A door can interrupt one row but leave the next continuous. Index only
+    // the anchored pieces reaching each stud, in height order.
+    const byStud = loaded.map((x) => ({
+      x, pieces: counted.filter((p) => x.u >= p.u0 - 1 && x.u <= p.u1 + 1 && p.z > x.m.z0 && p.z < x.m.z1).sort((a, b) => a.z - b.z),
+    }));
+    // When a piece fails, its neighbours take more wall. Remove failed
+    // pieces and check again until every remaining piece carries its load.
+    const failed = new Set<BracePiece>();
+    for (;;) {
+      const demand = new Map<BracePiece, { forces: number[]; stiffness: number }>();
+      held.clear();
+      for (const { x, pieces: atStud } of byStud) {
+        const active = atStud.filter((p) => !failed.has(p));
+        const n = active.length;
+        if (!n) continue;
+        const heights = active.map((p) => p.z);
+        held.set(x.m.key, heights);
+        const lbIn = longestGap(x.m.z0, x.m.z1, heights) / IN;
         const load = d.members[x.m.key];
         const axial = Math.max(0, load?.axialLb ?? x.axialLb);
         const plf = load?.uniformPlf ?? x.plf;
-        const sorted = [x.m.z0, ...rowsMm, x.m.z1].sort((a, b) => a - b);
-        const at = sorted.indexOf(piece.z);
-        const reachFt = ((sorted[at + 1] ?? piece.z) - (sorted[at - 1] ?? piece.z)) / 2 / FT;
-        // S240-15 B3.4.1: 2% of the axial load. S100 C2.2.1: 1.5 m/d of the transverse load, at each flange.
-        return { axial, force: 0.02 * axial + 1.5 * (g.mIn / stud.shape.depthIn) * plf * reachFt };
-      });
-      const most = Math.max(0, ...own.map((x) => x.force));
-      const run = own.map((x) => x.force).sort((a, b) => b - a).slice(0, bracing.studsPerAnchor ?? own.length).reduce((a, b) => a + b, 0);
-      // S100 C2.3, the stiffness that makes a point a brace.
-      const stiff = Math.max(0, ...own.map((x) => ((2 * (4 - 2 / n)) / lbIn) * (d.method === "ASD" ? 2 * x.axial : x.axial / 0.75)));
-      worst.stud = Math.max(worst.stud, most); worst.anchor = Math.max(worst.anchor, run); worst.stiff = Math.max(worst.stiff, stiff);
-      if (most <= bracing.perStudLb && run <= bracing.anchorLb && stiff <= bracing.stiffnessLbPerIn) good.push(piece);
+        // S100 C2.3, the stiffness that makes a point a brace.
+        const stiffness = ((2 * (4 - 2 / n)) / lbIn) * (d.method === "ASD" ? 2 * axial : axial / 0.75);
+        active.forEach((piece, i) => {
+          const reachFt = ((heights[i + 1] ?? x.m.z1) - (heights[i - 1] ?? x.m.z0)) / 2 / FT;
+          // S240-15 B3.4.1: 2% of the axial load. S100 C2.2.1: 1.5 m/d of the transverse load, at each flange.
+          const entry = demand.get(piece) ?? { forces: [] as number[], stiffness: 0 };
+          entry.forces.push(0.02 * axial + 1.5 * (g.mIn / stud.shape.depthIn) * plf * reachFt);
+          entry.stiffness = Math.max(entry.stiffness, stiffness);
+          demand.set(piece, entry);
+        });
+      }
+      const before = failed.size;
+      for (const [piece, { forces, stiffness }] of demand) {
+        forces.sort((a, b) => b - a);
+        const most = forces[0] ?? 0;
+        const run = forces.slice(0, bracing.studsPerAnchor ?? forces.length).reduce((a, b) => a + b, 0);
+        worst.stud = Math.max(worst.stud, most);
+        worst.anchor = Math.max(worst.anchor, run);
+        worst.stiff = Math.max(worst.stiff, stiffness);
+        if (most > bracing.perStudLb || run > bracing.anchorLb || stiffness > bracing.stiffnessLbPerIn) failed.add(piece);
+      }
+      if (failed.size === before) break;
     }
-    for (const piece of good) for (const x of loaded) if (x.u >= piece.u0 - 1 && x.u <= piece.u1 + 1) held.set(x.m.key, [...(held.get(x.m.key) ?? []), piece.z]);
-    const add = (key: string, label: string, demand: number, capacity: number, unit: string, clause: string) =>
-      checks.push({ key, label, status: demand <= capacity ? "ok" : "over", demand, capacity, unit: "lbf", ratio: demand / capacity, clause, how: `${unit}, as stated by ${bracing.source}` });
+    const add = (key: string, label: string, demand: number, capacity: number, unit: CfsCheck["unit"], basis: string, clause: string) =>
+      checks.push({ key, label, status: demand <= capacity ? "ok" : "over", demand, capacity, unit, ratio: demand / capacity, clause, how: `${basis}, as stated by ${bracing.source}` });
     if (counted.length) {
-      add("brace_stud", "Brace force at a stud, each flange", worst.stud, bracing.perStudLb, "strength at a stud", "S240-15 B3.4.1");
-      add("brace_anchor", "Brace force gathered at an anchorage", worst.anchor, bracing.anchorLb, "strength at the anchorage", "S240-15 B3.4.1");
-      add("brace_stiffness", "Brace stiffness, lb per in", worst.stiff, bracing.stiffnessLbPerIn, "stiffness at a stud", "C2.3");
+      add("brace_stud", "Brace force at a stud, each flange", worst.stud, bracing.perStudLb, "lbf", "strength at a stud", "S240-15 B3.4.1, S100 C2.2.1");
+      add("brace_anchor", "Brace force gathered at an anchorage", worst.anchor, bracing.anchorLb, "lbf", "strength at the anchorage", "S240-15 B3.4.1, S100 C2.2.1");
+      add("brace_stiffness", "Brace stiffness, lb per in", worst.stiff, bracing.stiffnessLbPerIn, "lbf/in", "stiffness at a stud", "C2.3");
     }
     const over = checks.filter((c) => c.status === "over");
     const designation = members.find((m) => m.role === "bridging" || m.role === "strap")?.designation ?? "-";
     rows.push({
       target: "Bridging as bracing", designation, members: counted.flatMap((x) => x.members), result: null, checks, unbracedMm: null,
-      ...(codeReason ? { status: "not_checked" as const, why: codeReason } : over.length ? { status: "over" as const, why: `${over.map((c) => `${c.label.toLowerCase()} at ${(c.ratio ?? 0).toFixed(2)}`).join(", ")}. The studs are checked without it` }
+      ...(codeReason ? { status: "not_checked" as const, why: codeReason } : over.length ? { status: "over" as const, why: `${over.map((c) => `${c.label.toLowerCase()} at ${(c.ratio ?? 0).toFixed(2)}`).join(", ")}. The studs are checked without the failed pieces` }
         : !counted.length ? { status: "not_checked" as const, why: `None of the pieces drawn is one stated as anchored: ${pieces.slice(0, 4).map((x) => x.key).join(", ")}.` }
         : { status: "ok" as const, why: `${counted.length} of ${pieces.length} pieces anchored, worst ratio ${Math.max(...checks.map((c) => c.ratio ?? 0)).toFixed(2)}` }),
     });
