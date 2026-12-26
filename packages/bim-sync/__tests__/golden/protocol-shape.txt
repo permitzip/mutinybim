@@ -8,6 +8,7 @@ actorsProvider = actors:provider
 analysisResults = analysis:results
 annotationLinkedAnchors = annotation:linked_anchors
 annotationTextStyles = annotation:text_styles
+asks = presence:asks
 blocksCalc = blocks:calc
 branchesDiscardChanges = branches:discard_changes
 branchesImport = branches:import
@@ -43,6 +44,7 @@ exactBatchRevision = commands:exact-batch-revision
 findingsLedger = findings:ledger
 gatesRecords = gates:records
 geometryPartMechanism1 = geometry:part_mechanism_1
+geometryPartSkin1 = geometry:part_skin_1
 geometrySolidProgram2 = geometry:solid_program_2
 graphDeterminations = graph:determinations
 historyCoverageRead = history:coverage_read
@@ -218,6 +220,7 @@ elements:linked_copy
 elements:types
 gates:records
 geometry:part_mechanism_1
+geometry:part_skin_1
 geometry:solid_program_2
 graph:determinations
 graph:document_evidence
@@ -375,6 +378,7 @@ elements:linked_copy
 elements:types
 gates:records
 geometry:part_mechanism_1
+geometry:part_skin_1
 geometry:solid_program_2
 graph:determinations
 graph:document_evidence
