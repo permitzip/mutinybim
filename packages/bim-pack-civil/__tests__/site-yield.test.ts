@@ -145,6 +145,15 @@ describe("site yield study", () => {
     expect(check(32 * FT).storeys).toBe(3);
   });
 
+  it("fits an 18 ft ground storey and a 10 ft storey under exactly 28 ft", () => {
+    const check = (value: number) => run(model, inputs({
+      controls: { ...inputs().controls, maxHeightMm: { value, ...src("height") } },
+      floorToFloor: { groundMm: 18 * FT, typicalMm: 10 * FT },
+    }));
+    expect(check(28 * FT)).toMatchObject({ storeys: 2, units: 28, stalls: 42 });
+    expect(check(28 * FT - 0.0000005)).toMatchObject({ storeys: 1, units: 14, stalls: 21 });
+  });
+
   it("rounds 2.9999995 units down and retains a full third unit when it fits", () => {
     // Each 54,864 × 24,384 mm storey holds exactly one unit at full efficiency.
     const unitSizeMm2 = 54_864 * 24_384;
@@ -188,7 +197,7 @@ describe("site yield study", () => {
     const { maxCoveragePct: _c, ...noCoverage } = inputs().controls!;
     const r = run(model, inputs({ controls: noCoverage, efficiency: undefined }));
     expect(r.state).toBe("not_checked");
-    expect(r.missing).toEqual([expect.stringContaining("controls.maxCoverage"), expect.stringContaining("efficiency")]);
+    expect(r.missing).toEqual([expect.stringContaining("controls.maxCoveragePct"), expect.stringContaining("efficiency")]);
     expect(r.grossAreaMm2).toBeNull();
     expect(r.units).toBeNull();
     expect(r.stalls).toBeNull();

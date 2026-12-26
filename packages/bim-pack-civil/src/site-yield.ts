@@ -25,6 +25,16 @@ const MM2_PER_M2 = 1e6;
 /** Allow roundoff in the area labels only. The smaller cap always sets the area. */
 const equalArea = (a: number, b: number) => Math.abs(a - b) <= 4 * Number.EPSILON * Math.max(a, b);
 
+/** Subtracting converted heights can leave an exact fit just short of a whole storey.
+ * Check the nearest whole count against the cap, allowing only roundoff at that height. */
+function storeysUnderCap(capMm: number, groundMm: number, typicalMm: number): number {
+  if (groundMm > capMm) return 0;
+  const aboveGround = (capMm - groundMm) / typicalMm;
+  const nearest = Math.round(aboveGround);
+  const differenceMm = groundMm + nearest * typicalMm - capMm;
+  return 1 + (Math.abs(differenceMm) <= 2 * Number.EPSILON * capMm ? nearest : Math.floor(aboveGround));
+}
+
 /** Round up if the whole stalls would fall short of the stated ratio.
  * Comparing per unit also keeps 100 × 0.07 at seven despite floating-point multiplication. */
 function requiredStalls(units: number, perUnit: number): number {
@@ -219,7 +229,7 @@ export function evaluateSiteYield(model: ModelState, input: SiteYieldInput, scop
     if (c.maxFar.verified !== true) unverified.push("FAR limit");
   }
   let coveragePct: number | null | undefined;
-  if (!c.maxCoveragePct) missing.push("controls.maxCoverage (the lot coverage limit, or { none: true } with its source)");
+  if (!c.maxCoveragePct) missing.push("controls.maxCoveragePct (the lot coverage limit, or { none: true } with its source)");
   else if ("none" in c.maxCoveragePct) {
     coveragePct = null;
     controls.push({ control: "coverage", label: "Lot coverage limit", value: "none applies", source: c.maxCoveragePct.source, verified: c.maxCoveragePct.verified === true });
@@ -250,7 +260,7 @@ export function evaluateSiteYield(model: ModelState, input: SiteYieldInput, scop
   }
 
   // 1. Storeys under the height cap: the ground storey, then typical storeys.
-  const storeys = groundMm > height.value ? 0 : 1 + Math.floor((height.value - groundMm) / typicalMm);
+  const storeys = storeysUnderCap(height.value, groundMm, typicalMm);
   const usedHeight = storeys === 0 ? 0 : groundMm + (storeys - 1) * typicalMm;
   // 2. Gross area per storey: the buildable footprint, or the coverage cap if smaller.
   const coverageCapMm2 = coveragePct === null ? null : (coveragePct / 100) * parcelAreaMm2;
