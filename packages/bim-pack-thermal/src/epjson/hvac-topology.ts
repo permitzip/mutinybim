@@ -1249,6 +1249,13 @@ export function compileHvacTopologyToEpJson(
     return undefined;
   };
 
+  // A return path can share the unit's link or duct network without supplying
+  // its room. Keep the existing mapping for terminals with no known air stream.
+  const drawsAirOnly = (rp: ResolvedPart): boolean =>
+    rp.kind === "air_terminal" &&
+    rp.def.connectors.some((c) => c.systemKind === "return_air" || c.systemKind === "exhaust_air") &&
+    !rp.def.connectors.some((c) => c.systemKind === "supply_air");
+
   /** The supply diffusers each unit reaches, by space. */
   const diffusersOf = new Map<ElementId, Map<ElementId, Set<ElementId>>>();
   // Keep evidence of authored service even when its targets are missing or
@@ -1295,7 +1302,7 @@ export function compileHvacTopologyToEpJson(
           }
         } else if (el.kind === "part") {
           const childRp = resolvedParts.get(el.id);
-          if (childRp && !PLANT_EQUIP_KINDS.has(childRp.kind)) {
+          if (childRp && !PLANT_EQUIP_KINDS.has(childRp.kind) && !drawsAirOnly(childRp)) {
             const sp = directSpaceOfPart(childRp);
             if (sp) {
               result.add(sp);
@@ -1321,6 +1328,7 @@ export function compileHvacTopologyToEpJson(
       if (!childRp) continue;
       if (childRp.kind === "air_terminal" || childRp.kind === "vav_box") {
         linked = true;
+        if (drawsAirOnly(childRp)) continue;
         const sp = directSpaceOfPart(childRp);
         if (sp) {
           result.add(sp);
