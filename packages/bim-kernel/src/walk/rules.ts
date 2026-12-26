@@ -98,6 +98,14 @@ export function walkActions(word: WalkDo, event: WalkHappening, now: WalkNow): r
   return row ? safely(() => row.does(word, now, event).slice(0, 8).filter((w) => isKnownWord("do", w)), []) : [];
 }
 
+/** Whether a rule may ask more of what set it off than who did it. The kernel's own words don't; an add-on's might. */
+export function walkRuleAsksWhat(rule: WalkRule): boolean {
+  return !(rule.if ?? []).every((w) => isKnownWord("if", w)) || !rule.do.every((w) => isKnownWord("do", w));
+}
+
+/** What a rule keeps while it waits: no more than it will ask, since everyone in the round keeps it too. */
+const toKeep = (rule: WalkRule, event: WalkHappening): WalkHappening => (walkRuleAsksWhat(rule) ? event : { kind: event.kind, ...(event.role !== undefined ? { role: event.role } : {}) });
+
 /** A rule waiting out its `afterSeconds`, and what set it off. */
 interface Waiting {
   /** Its own number in this play. */
@@ -143,7 +151,7 @@ export class WalkRules {
     for (const rule of this.byKind.get(event.kind) ?? []) {
       if (rule.stopped || !rule.spec.when.some((w) => walkHappened(w, event, this.now))) continue;
       if (rule.spec.afterSeconds !== undefined) {
-        if (this.waiting.length < WALK_RULES_MAX_WAITING) this.waiting.push({ n: ++this.waited, rule, event, at: at + rule.spec.afterSeconds });
+        if (this.waiting.length < WALK_RULES_MAX_WAITING) this.waiting.push({ n: ++this.waited, rule, event: toKeep(rule.spec, event), at: at + rule.spec.afterSeconds });
         else rule.stopped = true;
       } else yield* this.fire(rule, event);
     }

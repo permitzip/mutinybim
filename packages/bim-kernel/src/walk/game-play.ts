@@ -1,8 +1,8 @@
+import { EffectRun } from "../effects/run";
+import { effectLinksOf } from "../effects/uses";
 import { PartPlay, type PlayablePart, type UseEvent } from "../part-model/play";
 import type { RunPoint } from "../routing/types";
-import { elementsOfKind } from "../store";
 import type { BimElement } from "../types";
-import { usableKinds, usablesOf } from "../use/usable";
 import { stopShort, WALK_REACH_MM, WalkAisles } from "./aisles";
 import { crossedArea, inArea, WalkAreaIndex, type WalkArea } from "./areas";
 import { bindWalkGame, type BoundWalkGame } from "./bind";
@@ -12,7 +12,7 @@ import {
 } from "./game";
 import { walkCheckpointReached, walkDistanceMm } from "./place";
 import { walkActions, walkHappened, walkHolds, WalkRules } from "./rules";
-import { readWalkEntry, walkStateKey, walkStateKindOf, type WalkGameState, type WalkStateKind, type WalkStateOf, type WalkStateValue } from "./round";
+import { readWalkEntry, readWalkStateKey, walkStateKey, type WalkGameState, type WalkStateKind, type WalkStateOf, type WalkStateValue } from "./round";
 import type { WalkHappening, WalkNow } from "./word-point";
 import { DEFAULT_WALK_SAY_SECONDS, isKnownWord, isWalkSeatOf, WALK_GAME_MAX_SECONDS, walkRoleOf, WALK_SCORE, walkSeatName, type WalkDo, type WalkWhen } from "./words";
 
@@ -33,6 +33,8 @@ const SIMULATED_STEP_SECONDS = 0.1;
 const MAX_LOG = 500;
 /** Seconds too short to walk or wait in, left by adding decimals up. */
 const NO_TIME = 1e-9;
+/** Closer than this is there. Any more takes longer than `NO_TIME`, at any speed someone walks. */
+const SLIVER_MM = 1e-3;
 /** An NPC is told of again once it is this far from where the last word on it puts it, or turned this much. */
 const ASTRAY_MM = 250;
 const TURNED_DEG = 20;
@@ -319,6 +321,8 @@ export class WalkGamePlay {
   private followed: { ahead: number } | null = null;
   /** The parts the play itself moved, by the game's names. */
   private readonly sentParts = new Map<string, readonly [part: string, interaction: string]>();
+  /** Where someone else's play has a part, when it couldn't go there yet: what works it may still be being read. */
+  private readonly toSend = new Map<string, string | number>();
   /** What the opening rules move, until the first step: nobody can hear of it while this is being made. */
   private opening: (() => void)[] | null = [];
 
@@ -648,13 +652,13 @@ export class WalkGamePlay {
    * when they used it didn't change, so it sets nothing off again. While
    * someone else plays this, they hear it.
    */
-  heard({ element, use, value, state, cause, still }: UseEvent, roleId: string | null = null): void {
+  heard({ element, use, value, state, cause, still, without }: UseEvent, roleId: string | null = null): void {
     if (this.followed) return;
     const now = state !== undefined ? { kind: "state", state } : this.parts.readingOf(element, use) !== null ? { kind: "reading", value } : null;
     const press = this.pressing?.element === element && this.pressing.use === use ? this.pressing : { element, use };
     if (now && !still) for (const part of this.names.get(element) ?? []) this.happen({ ...now, part, interaction: use }, this.elapsed, press);
     const role = cause === "used" && roleId !== null ? this.roles.get(roleId) : undefined;
-    if (role && !role.npc && this.playing()) this.useCounts(role, press, state ?? null, this.elapsed);
+    if (role && !role.npc && this.playing()) this.useCounts(role, press, state ?? null, this.elapsed, without === undefined);
     this.settle();
   }
 
@@ -665,6 +669,11 @@ export class WalkGamePlay {
    * plays the same game as a fast one.
    */
   step(seconds: number, feet: ReadonlyMap<string, RunPoint> = new Map()): readonly WalkGameEffect[] {
+    if (this.followed) {
+      this.sendAgain();
+      // Nobody else says where things go from here on.
+      this.toSend.clear();
+    }
     if (this.playing()) {
       this.goOn();
       this.steps++;
@@ -787,7 +796,7 @@ export class WalkGamePlay {
     }
     this.penalties.forEach(({ id }, i) => { if (this.penaltyTimes[i]) say(this.penaltyTimes[i] ?? 0, "penalty", id); });
     for (const [part, interaction] of this.sentParts.values()) {
-      const is = this.now.reading(part, interaction) ?? this.now.state(part, interaction);
+      const is = this.toSend.get(`${part}:${interaction}`) ?? this.now.reading(part, interaction) ?? this.now.state(part, interaction);
       if (is !== undefined && is !== null) say(is, "part", part, interaction);
     }
     return out;
@@ -841,8 +850,7 @@ export class WalkGamePlay {
     const state = was.save();
     const tasks = new Set(was.tasks.map(({ spec }) => spec.id));
     const fresh = Object.entries(this.save()).filter(([key]) => {
-      const [, name = ""] = key.split(":");
-      const kind = walkStateKindOf(key);
+      const { kind, name = "" } = readWalkStateKey(key) ?? {};
       return kind === "objective" ? !tasks.has(name) : (kind === "seat" || kind === "npc" || kind === "does") && !was.casts.has(walkRoleOf(name));
     });
     const next = { ...Object.fromEntries(fresh), ...state };
@@ -864,7 +872,7 @@ export class WalkGamePlay {
     if (gone.length === 0 && Object.keys(set).length === 0) return;
     // Who there is comes first: other entries name them.
     const entries: [string, WalkStateValue | undefined][] = [...gone.map((key): [string, undefined] => [key, undefined]), ...Object.entries(set)];
-    const first = (key: string) => (walkStateKindOf(key) === "seat" ? 0 : 1);
+    const first = (key: string) => (readWalkStateKey(key)?.kind === "seat" ? 0 : 1);
     for (const [key, value] of entries.sort((a, b) => first(a[0]) - first(b[0]))) this.standAt(key, value);
     this.version++;
     this.left = 0;
@@ -888,9 +896,9 @@ export class WalkGamePlay {
 
   /** Stand one entry where it is told, or as the game starts it when it is gone. */
   private standAt(key: string, value: WalkStateValue | undefined): void {
-    const kind = walkStateKindOf(key);
-    if (!kind) return;
-    const [, name = "", more = ""] = key.split(":");
+    const entry = readWalkStateKey(key);
+    if (!entry) return;
+    const { kind, name, more } = entry;
     const read = <K extends WalkStateKind>(as: K): WalkStateOf<K> | null => (value === undefined ? null : readWalkEntry(as, value));
     switch (kind) {
       case "phase": {
@@ -986,8 +994,18 @@ export class WalkGamePlay {
         const is = partId === undefined ? undefined : this.parts.readingOf(partId, more) ?? this.parts.stateOf(partId, more);
         if (partId === undefined || is === undefined) return;
         this.sentParts.set(`${name}:${more}`, [name, more]);
-        if (to !== null && is !== to) this.parts.send(partId, more, to);
+        this.toSend.delete(`${name}:${more}`);
+        if (to !== null && is !== to && this.parts.send(partId, more, to) !== null) this.toSend.set(`${name}:${more}`, to);
       }
+    }
+  }
+
+  /** Parts that couldn't go where someone else's play has them go there once they can. */
+  private sendAgain(): void {
+    for (const [key, to] of this.toSend) {
+      const [name, use] = this.sentParts.get(key) ?? [];
+      const partId = name === undefined ? undefined : this.bound.parts.get(name);
+      if (partId === undefined || use === undefined || this.parts.send(partId, use, to) === null) this.toSend.delete(key);
     }
   }
 
@@ -1059,6 +1077,7 @@ export class WalkGamePlay {
    * nothing here sets anything off.
    */
   follow(seconds: number, feet: ReadonlyMap<string, RunPoint> = new Map()): readonly WalkGameEffect[] {
+    this.sendAgain();
     if (this.followed && this.playing()) {
       const { ahead } = this.followed;
       const bend = Math.max(-0.2 * seconds, Math.min(0.2 * seconds, ahead));
@@ -1165,6 +1184,7 @@ export class WalkGamePlay {
           const partId = this.bound.parts.get(act.part);
           if (partId === undefined) break;
           this.sentParts.set(`${act.part}:${act.interaction}`, [act.part, act.interaction]);
+          this.toSend.delete(`${act.part}:${act.interaction}`);
           const send = () => { this.parts.send(partId, act.interaction, act.state ?? act.to); };
           if (this.opening) this.opening.push(send);
           else send();
@@ -1312,12 +1332,12 @@ export class WalkGamePlay {
     this.count(WALK_SCORE, { by: -spec.points }, event, at);
   }
 
-  /** Someone used a part by hand. For a person, that does one objective, the first in the list. */
-  private useCounts(role: Role, press: Press, state: string | null, at: number): void {
+  /** Someone used a part by hand. For a person, that does one objective, the first in the list, unless it didn't work. */
+  private useCounts(role: Role, press: Press, state: string | null, at: number, worked = true): void {
     const { element: partId, use: interactionId } = press;
     const names = this.names.get(partId) ?? [];
     for (const part of names) this.happen({ kind: "used", role: role.id, part, interaction: interactionId, ...(state !== null ? { state } : {}) }, at, press);
-    if (role.npc) return;
+    if (role.npc || !worked) return;
     const i = [...role.cast.open].sort((a, b) => a - b).find((n) => {
       const spec = this.tasks[n]?.spec;
       return spec && isKnownObjective(spec) && spec.kind === "use" && spec.interaction === interactionId && names.includes(spec.part) && (spec.state === undefined || spec.state === state);
@@ -1332,6 +1352,7 @@ export class WalkGamePlay {
     const press: Press = { element: partId, use: use.interaction };
     this.pressing = press;
     this.sentParts.set(`${use.part}:${use.interaction}`, [use.part, use.interaction]);
+    this.toSend.delete(`${use.part}:${use.interaction}`);
     const refused = this.refusal(role.id, partId, use.interaction) ?? this.parts.send(partId, use.interaction, use.state, true);
     this.pressing = null;
     if (refused === null) this.useCounts(role, press, use.state ?? this.parts.stateOf(partId, use.interaction), at);
@@ -1548,8 +1569,8 @@ export class WalkGamePlay {
       doing.route = this.route(from, target, short);
       doing.next = 0;
     }
-    // A route often begins where they stand. That is no reason to call it walked.
-    while (doing.next < doing.route.length && walkDistanceMm(from, doing.route[doing.next] ?? from) === 0) doing.next++;
+    // A route often begins where they stand, and rounding can leave a sliver before a corner. Neither is a step, nor the end of the walk.
+    while (doing.next < doing.route.length && walkDistanceMm(from, doing.route[doing.next] ?? from) <= SLIVER_MM) doing.next++;
     const to = doing.route[doing.next];
     if (to) return this.stride(role, from, to, left, () => doing.next++);
     doing.route = null;
@@ -1651,29 +1672,32 @@ export interface WalkGameSimulationOptions {
  * The whole game played without a viewer, on the model's real parts: how long
  * it takes, how far each role walks, how long it waits, what the rules did,
  * and which objective never came about. Parts move as `PartPlay` moves them
- * on a walk, so a door that can't open is found here first. Nobody is stopped
+ * on a walk, with the model's own links between them, so a door that can't
+ * open or has no power is found here first. Nobody is stopped
  * by a closed door: walls and doors bar the way only in a viewer.
  */
 export function simulateWalkGame(game: WalkGame, elements: Readonly<Record<string, BimElement>>, options: WalkGameSimulationOptions = {}): WalkGameSimulation {
   const maxSeconds = Math.min(options.maxSeconds ?? WALK_GAME_MAX_SECONDS, WALK_GAME_MAX_SECONDS);
-  // Asked once each, and only about what the game or a signal reaches.
+  const { uses: index, graph } = effectLinksOf(elements);
+  // Asked once each, and only about what the game, a signal or a link reaches.
   const found = new Map<string, PlayablePart | null>();
   const find = (id: string): PlayablePart | null => {
     const known = found.get(id);
     if (known !== undefined) return known;
     const el = elements[id];
     const type = el?.kind === "part" ? elements[el.typeId] : undefined;
-    const uses = usablesOf(elements, id);
+    const uses = index.usesOf(id);
     const part = el?.kind === "part" && type?.kind === "part_type" ? { definition: type.definition, values: el.values, uses } : uses.length > 0 ? { uses, values: {} } : null;
     found.set(id, part);
     return part;
   };
-  const ids = () => [...usableKinds()].flatMap((kind) => elementsOfKind(elements, kind as BimElement["kind"]).map((el) => el.id));
-  const parts = new PartPlay(find, ids, (event) => {
+  const parts = new PartPlay(find, () => index.ids(), (event) => {
     const state = event.state ?? parts.readingOf(event.element, event.use);
     if (!event.still && state !== null) keep({ atSeconds: play.secondsPlayed(), type: "state", partId: event.element, interaction: event.use, state: String(state) });
     play.heard(event);
   });
+  parts.connect(new EffectRun(graph));
+  for (const id of index.withTrigger("follow")) parts.started(id);
   const play: WalkGamePlay = new WalkGamePlay(game, bindWalkGame(game, elements), { parts, ...(options.people ? { acts: options.people } : {}) });
   const log: WalkGameLogEntry[] = [];
   const keep = (entry: WalkGameLogEntry) => {
