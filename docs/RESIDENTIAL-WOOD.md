@@ -40,7 +40,7 @@ The same house is on Showcase sheets S-615 to S-618.
 | Walls | Studs, plates, corners, backing, headers, jacks, sills and cripples round openings; stud and header checks by the NDS | Lateral load on studs; fire design |
 | Floors | Joists, girders, posts, rims, blocking, headers and trimmers at holes | Openings hosted in the slab; cantilevers; vibration |
 | Roofs | Gable, hip and shed roofs; ridge board or beam; birdsmouth seats; openings; placed trusses checked for fit | Valleys, dormers and other non-convex roofs; truss design; hip member design |
-| Members | Sawn lumber, glulam with its volume factor, composite lumber and I-joists on stated values, simple spans | Continuous and cantilevered members; an I-joist's web holes; NDS 2024 |
+| Members | Sawn lumber, glulam with its volume factor, composite lumber and I-joists on stated values for simple spans. Shear at up to three declared I-joist web holes using the maker's reference resistance before load duration | Continuous and cantilevered members, web holes without ratings, NDS 2024 |
 | Gravity | Reactions from roof to footing, with equilibrium shown and posts still needed listed | Load combinations, live load reduction, trusses; a bearing is a place, not a strength |
 | Shear walls | Segmented, perforated and force transfer round openings; unit shear, aspect, chords, hold-downs, sill, collectors | Deflection with force transfer; two faces of sheathing; gypsum and other panels |
 | Diaphragms | Unit shear, chords, sloped chords, open fronts, deflection of a solid rectangle | Deflection with an opening or another shape; high-load diaphragms |
