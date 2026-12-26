@@ -100,7 +100,11 @@ export function connectorLoadVa(elements: Elements, part: PartInstance, connecto
   const type = typeOf(elements, part);
   if (!type) return null;
   const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connector);
-  return typeof c?.flow === "number" && Number.isFinite(c.flow) && c.flow > 0 ? c.flow : null;
+  if (typeof c?.flow !== "number" || !Number.isFinite(c.flow) || c.flow < 0) return null;
+  if (c.flow > 0) return c.flow;
+  // An unfilled load parameter can also resolve to zero. Only count a zero recorded for this connector.
+  const flow = type.definition.connectors.find((x) => x.id === connector)?.flow;
+  return typeof flow === "object" && "param" in flow && (part.values[flow.param] ?? type.definition.typeValues[flow.param]) === 0 ? 0 : null;
 }
 
 /** Use the circuit's member load once linked, otherwise the connector's declared VA. */

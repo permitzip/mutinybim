@@ -77,12 +77,12 @@ describe("electrical loads: the reference building, connected", () => {
   });
 });
 
-it("keeps an entered zero distinct from an unknown connected load", () => {
+it.each([false, true])("keeps an entered zero distinct from an unknown load (connected: %s)", (connected) => {
   const b = new Building();
   b.place("lp", "panel208");
   b.place("zero", "receptacle", { voltage: 120, load_va: 0 });
   b.place("unknown", "receptacle", { voltage: 120 });
-  b.ok({ type: "create_service_link", linkId: "ckt", sourceId: "lp", members: [{ elementId: "zero" }, { elementId: "unknown" }] });
+  if (connected) b.ok({ type: "create_service_link", linkId: "ckt", sourceId: "lp", members: [{ elementId: "zero" }, { elementId: "unknown" }] });
   const read = ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.device_load")!;
   expect(read.run(b.head, { partId: "zero" })).toEqual({ kind: "power_apparent", value: 0 });
   expect(read.run(b.head, { partId: "unknown" })).toBeNull();

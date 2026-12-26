@@ -650,8 +650,11 @@ function loadField(elements: Elements, part: PartInstance, field: string): Field
         return load ? { text: loadClassLabel(load.loadClass) } : null;
       }
       const load = deviceLoad(elements, part, connector, link);
-      // A parameter default must not turn an unknown member load into zero.
-      if (load === null) return link ? EMPTY : null;
+      // Keep nameplate fields on unlinked equipment, but never turn an unknown load into a default zero.
+      if (load === null) {
+        const entered = part.values[field] ?? typeOf(elements, part)?.definition.typeValues[field];
+        return link || (entered === undefined && raw(elements, part, field) === 0) ? EMPTY : null;
+      }
       const va = measureIn(load, "VA");
       return field === "load_kva" ? numbered(kva(va), measureIn(load, "kVA")) : numbered(n0(va), va);
     }
