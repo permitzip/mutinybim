@@ -8,7 +8,7 @@
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { FOUNDATION_LAYOUT_IDS, FOUNDATION_LAYOUT_INPUTS, FOUNDATION_LAYOUT_SHEET, FOUNDATION_LAYOUT_VIEWS } from "../src/seed/showcase-foundation-layout";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { scheduleV2Paper, sheetProof, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, scheduleV2Paper, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { FOUNDATION_CHECK_KEY, foundationCheckStale, storedFoundationCheck, foundationForOf, footingButt, planFoundation, wallSupportStatus } from "@permitzip/bim-pack-structural";
 
@@ -20,6 +20,14 @@ const FT3 = 304.8 ** 3;
 describe("Showcase S-624", () => {
   it("prints clean", () => {
     expect(withModelStatePacks(model, () => sheetProof(model, FOUNDATION_LAYOUT_SHEET).findings)).toEqual([]);
+  });
+
+  it("marks the strips that run into others beside them, not on the wall they meet", () => {
+    const text = withModelStatePacks(model, () => sceneToSvg(buildSheetSceneFor(model, FOUNDATION_LAYOUT_SHEET, { projectName: "Showcase" })));
+    for (const mark of ["F2", "F3", "F4", "F5", "F8", "F10", "L1", "L2"]) {
+      expect(text).toContain(`>S624-${mark}<`);
+      expect(text).not.toContain(`S624-${mark} (`);
+    }
   });
 
   it("schedules the concrete the plan worked out, by a separate measure", () => {

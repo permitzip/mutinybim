@@ -79,6 +79,17 @@ describe("angled walls", () => {
     sound(r, -26 * IN);
   });
 
+  it("ends two strips inside the third where three meet, and leaves no stub of either past it", () => {
+    // A runs along the top; B comes up to its end from below; C leaves the same corner at 34 degrees.
+    const r = planFoundation({ walls: [wall("A", [0, 288], [432, 288]), wall("B", [432, 0], [432, 288]), wall("C", [432, 288], [504, 336])], columns: [] });
+    expect(errors(r)).toEqual([]);
+    const strip = (id: string) => r.strips.find((s) => s.hostId === id)!;
+    expect([strip("B").buttsTo, strip("C").buttsTo, strip("B").shaped, strip("C").shaped]).toEqual([["A"], ["A"], false, false]);
+    // B's concrete is its 288 in and the 5.25 in past its free end, less the 8 in under A.
+    expect(strip("B").volumeMm3 / IN3).toBeCloseTo((288 + 5.25 - 8) * 16 * 8, 2);
+    sound(r, -26 * IN);
+  });
+
   it("lays an eight-sided bay as one closed ring", () => {
     const at = (i: number): Pt => [120 * Math.cos((i * Math.PI) / 4), 120 * Math.sin((i * Math.PI) / 4)];
     const r = planFoundation({ walls: Array.from({ length: 8 }, (_, i) => wall(`W${i}`, at(i), at((i + 1) % 8))), columns: [] });

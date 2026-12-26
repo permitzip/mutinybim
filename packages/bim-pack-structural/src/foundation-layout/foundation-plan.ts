@@ -58,7 +58,7 @@ const SQUARE = Math.sin(Math.PI / 180);
 const AREA = 100;
 /** The plan area two outlines share. The second is convex. */
 const overlap = (a: readonly Vec2[], b: readonly Vec2[]): number => { const both = clipPolygonToConvex(a, b); return both.length < 3 ? 0 : areaOf(both); };
-const turnOf = (d: Vec2): number => tidy((Math.atan2(d.y, d.x) * 180) / Math.PI + 360) % 180;
+const turnOf = (d: Vec2): number => tidy(tidy((Math.atan2(d.y, d.x) * 180) / Math.PI + 360) % 180);
 /** The sharpest angle two strips are laid at. */
 const SHARPEST = Math.sin(Math.PI / 6);
 
@@ -376,9 +376,30 @@ export function planFoundation(input: FoundationPlanInputs): FoundationPlan {
     ended.set(`${e.a}|${e.b}`, o.id);
     return true;
   };
+  /** Two strips that both butt to a third where all three meet: both end inside the third, when nothing they share is left outside it. */
+  const endInside = (e: { readonly a: string; readonly b: string }): boolean => {
+    const x = crossings.get(`${e.a}|${e.b}`);
+    if (!x || x.end[0] === "mid" || x.end[1] === "mid" || through.get(e.a)) return false;
+    const crossed = (l: Line, w: "start" | "end" | "mid", id: string) => {
+      const c = crossings.get(`${l.id}|${id}`) ?? crossings.get(`${id}|${l.id}`), i = c?.of[0].id === l.id ? 0 : 1;
+      return c && c.end[i] === w ? c.t[i] : null;
+    };
+    for (const id of next.get(e.a) ?? []) {
+      const under = outlines.get(id);
+      if (!through.get(id) || !next.get(e.b)?.includes(id) || !under) continue;
+      const cuts = x.of.map((l, i) => { const w = x.end[i] ?? "mid", t = crossed(l, w, id); return t === null || (w === "start" ? l.fixed0 : l.fixed1) ? null : { l, w, t }; });
+      const [p, q] = cuts;
+      if (!p || !q) continue;
+      const trial = ({ l, w, t }: { l: Line; w: string; t: number }): Line => (w === "start" ? { ...l, t0: t } : { ...l, t1: t });
+      if (sharedArea(lineOutline(trial(p)), lineOutline(trial(q)), [under]) > AREA) continue;
+      for (const { l, w, t } of [p, q]) { if (w === "start") { l.t0 = t; l.fixed0 = true; } else { l.t1 = t; l.fixed1 = true; } outlines.set(l.id, lineOutline(l)); }
+      return true;
+    }
+    return false;
+  };
   for (const e of live) {
     if (through.get(e.a) === through.get(e.b)) {
-      if (!endAt(e)) add("error", "no-through", [e.a, e.b], `The footings under ${name(e.a)} and ${name(e.b)} can't be butted: around this junction no choice of through strips works. Join them with building.joinFootings, or draw one outline.`);
+      if (!endInside(e) && !endAt(e)) add("error", "no-through", [e.a, e.b], `The footings under ${name(e.a)} and ${name(e.b)} can't be butted: around this junction no choice of through strips works. Join them with building.joinFootings, or draw one outline.`);
       continue;
     }
     const x = crossings.get(`${e.a}|${e.b}`);

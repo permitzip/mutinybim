@@ -2,7 +2,7 @@
 import type { Command } from "@permitzip/bim-kernel";
 import { BUILD_GRADING_SURFACE } from "@permitzip/bim-pack-civil";
 import { FOUNDATION_DEPTH_CATEGORY, FOUNDATION_DEPTH_CLASS, FOUNDATION_DEPTH_SHEET_ID, foundationDepthValues, FRAMING_KEYS, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS } from "@permitzip/bim-pack-structural";
-import { FOUNDATION_LAYOUT_GROUP, FOUNDATION_LAYOUT_IDS } from "./showcase-foundation-layout";
+import { foundationMarkTags, FOUNDATION_LAYOUT_GROUP, FOUNDATION_LAYOUT_IDS } from "./showcase-foundation-layout";
 
 /**
  * S-625: how deep S-624's footings bear below sloping ground, against a stated
@@ -70,6 +70,7 @@ export function showcaseFoundationDepthSheet(): readonly Command[] {
     { type: "create_group", groupId: FOUNDATION_DEPTH_GROUP, name: "S-625 Foundation Depth", description: "The ground, sill bolts and depth review of S-624's synthetic house; shown only on S-625.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: FOUNDATION_DEPTH_GROUP, ids: [ids.undisturbed, ids.finished, ...ids.framing, ids.review] },
     { type: "create_view", viewId: ids.plan, name: "Foundation Depth and Sill Bolts", viewType: "floor_plan", crop: { min: at(-12, -13), max: at(49, 35) }, props: { ...show, hiddenElementIds: [...above, ids.undisturbed, ids.finished], discipline: "structure", level: "Level 1", scale: 48, detailLevel: "medium" } } as Command,
+    ...foundationMarkTags(ids.plan, "tag-s618"),
     {
       type: "create_view", viewId: ids.section, name: "Across the Footings", viewType: "section", crop: { min: { x: 0, y: -4 * FT }, max: { x: 54 * FT, y: 1 * FT } },
       props: { ...show, hiddenElementIds: [...above, ids.undisturbed, ids.finished], discipline: "structure", scale: 48, section: { start: at(-6, 6), end: at(48, 6), depthMm: 8 * FT, direction: 1, referencingViewId: ids.plan, showInDisciplines: ["structure"] } },
