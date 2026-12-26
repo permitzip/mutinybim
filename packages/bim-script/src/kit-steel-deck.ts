@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { levelOf, surfaceFaceRow, type BimElement } from "@permitzip/bim-kernel";
 import {
-  CFS_FLOOR_CATEGORY, CFS_FLOOR_CLASS, CFS_ROOF_CATEGORY, CFS_ROOF_CLASS, cfsDeckCutList, cfsDeckDesignValues, cfsDeckIndex, cfsDeckKind, cfsDeckOf, cfsDeckTakeoff, cfsDeckValues, otherHostMaterial, planCfsDeckSave, planCfsDeckUnsave, readCfsDeckSettings, savedCfsDeckPartIds,
-  type CfsCheck, type CfsDeckCutRow, type CfsDeckItem, type CfsDeckKind, type CfsDeckSupportLoad, type CfsFloorSettingsInput, type CfsRoofSettingsInput, type CfsTakeoffRow,
+  CFS_FLOOR_CATEGORY, CFS_FLOOR_CLASS, CFS_ROOF_CATEGORY, CFS_ROOF_CLASS, cfsDeckCutList, cfsDeckDesignValues, cfsDeckFasteners, cfsDeckIndex, cfsDeckKind, cfsDeckOf, cfsDeckTakeoff, cfsDeckValues, otherHostMaterial, planCfsDeckSave, planCfsDeckUnsave, readCfsDeckSettings, savedCfsDeckPartIds,
+  type CfsCheck, type CfsDeckCutRow, type CfsDeckFastenerRow, type CfsDeckItem, type CfsDeckKind, type CfsDeckSupportLoad, type CfsFloorSettingsInput, type CfsRoofSettingsInput, type CfsTakeoffRow,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { elementsOf, unitsOf } from "./kit-wall-framing";
@@ -26,6 +26,8 @@ export interface SteelFloorSpec {
   readonly design?: CfsFloorSettingsInput["design"];
   readonly products?: CfsFloorSettingsInput["products"];
   readonly rollFormer?: CfsFloorSettingsInput["rollFormer"];
+  /** Screws to count for buying: how many at each kind of joint, and the waste. */
+  readonly fasteners?: CfsFloorSettingsInput["fasteners"];
   /** Change this set; leave out to create one. */
   readonly id?: string;
 }
@@ -38,6 +40,7 @@ export interface SteelRoofSpec {
   readonly design?: CfsRoofSettingsInput["design"];
   readonly products?: CfsRoofSettingsInput["products"];
   readonly rollFormer?: CfsRoofSettingsInput["rollFormer"];
+  readonly fasteners?: CfsRoofSettingsInput["fasteners"];
   readonly id?: string;
 }
 
@@ -64,6 +67,8 @@ export interface SteelDeckInfo {
   readonly openings: readonly { readonly id: string; readonly headerPlies: number; readonly trimmerPlies: number }[];
   readonly cutList: readonly CfsDeckCutRow[];
   readonly takeoff: readonly CfsTakeoffRow[];
+  /** Screws by joint, for buying. A joint nobody stated screws for has null counts. Empty with no fasteners stated. The deck's own are not in it. */
+  readonly screws: readonly CfsDeckFastenerRow[];
   readonly code: string;
   readonly design: readonly { readonly target: string; readonly designation: string; readonly members: readonly string[]; readonly governs: string; readonly spansFt: readonly number[]; readonly status: "ok" | "over" | "not_checked"; readonly worst: number | null; readonly why: string; readonly checks: readonly CfsCheck[]; readonly reactions: readonly { readonly id: string; readonly mostLb: number; readonly leastLb: number; readonly upliftLb: number }[] }[];
   readonly separate: readonly CfsDeckItem[];
@@ -77,8 +82,8 @@ export interface SteelDeckInfo {
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string }[];
 }
 
-const FLOOR_SPEC = knownOptionKeys<SteelFloorSpec>({ floor: true, layout: true, trusses: true, design: true, products: true, rollFormer: true, id: true });
-const ROOF_SPEC = knownOptionKeys<SteelRoofSpec>({ roof: true, layout: true, trusses: true, design: true, products: true, rollFormer: true, id: true });
+const FLOOR_SPEC = knownOptionKeys<SteelFloorSpec>({ floor: true, layout: true, trusses: true, design: true, products: true, rollFormer: true, fasteners: true, id: true });
+const ROOF_SPEC = knownOptionKeys<SteelRoofSpec>({ roof: true, layout: true, trusses: true, design: true, products: true, rollFormer: true, fasteners: true, id: true });
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
 
 /** A set by its own id, or by the floor or roof it frames. */
@@ -98,7 +103,7 @@ function info(ctx: ScriptContext, call: string, el: BimElement): SteelDeckInfo {
     id: r.id, hostId: r.hostId, complete: r.complete, engineering: r.engineering, openings: r.openings,
     trusses: r.trusses.map((t) => ({ part: t.partId, mark: t.mark, spanMm: t.spanMm, plies: t.plies, supplier: t.supplier, bearings: t.bearings.map((b) => ({ id: b.id, on: b.on })) })),
     members: r.members.map((m) => ({ key: m.key, id: m.id, role: m.role, designation: m.designation, lengthMm: m.lengthMm, slope: m.slope, beam: m.beam, plies: m.plies, openingId: m.openingId ?? null, from: point(m.a), to: point(m.b), topMm: round(m.zMax), bottomMm: round(m.zMin), supports: m.supports, by: by.get(m.key) ?? "" })),
-    cutList: cfsDeckCutList(r.members), takeoff: cfsDeckTakeoff(r), code: r.code.ok ? `AISI S100-${r.code.record.edition}` : r.code.reason,
+    cutList: cfsDeckCutList(r.members), takeoff: cfsDeckTakeoff(r), screws: cfsDeckFasteners(r), code: r.code.ok ? `AISI S100-${r.code.record.edition}` : r.code.reason,
     design: r.rows.map((d) => ({ target: d.target, designation: d.designation, members: d.members, governs: d.governs, spansFt: d.spansFt, status: d.status, worst: d.checks.reduce<number | null>((w, c) => (c.ratio === null ? w : Math.max(w ?? 0, c.ratio)), null), why: d.why, checks: d.checks, reactions: d.reactions })),
     separate: r.items, supportLoads: r.supportLoads, unresolved: r.unresolved, acceptance: r.choice === "none" ? null : { state: r.choice, despite: r.despite }, saved: r.saved, stale: r.stale,
     rolling: r.rolling.map((x) => ({ designation: x.designation, ...x.rolling })), findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message })),

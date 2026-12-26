@@ -4,6 +4,7 @@ import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from 
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
 import { evidenceOf, selectedProduct } from "./cfs-catalog";
+import { cfsDeckFasteners } from "./cfs-deck-fasteners";
 import { cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
 import { cfsDeckCutList, type CfsDeckMember } from "./cfs-deck-members";
 import {
@@ -156,7 +157,8 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
       ...(read.supportLoads.length ? [{ title: "Load brought to each support", headers: ["Support", "Most at one place, down", "Most at one place, up", "Places"], rows: read.supportLoads.slice(0, 24).map((x) => [print(x.id), lb(x.mostLb), x.upliftLb > 0.5 ? lb(x.upliftLb) : "-", String(x.places)]) }] : []),
       { title: "Items beyond the members", headers: ["Item", "Where it is settled"], rows: read.items.length ? read.items.map((i) => [print(i.label), i.status === "worked_out" ? `Worked out here: ${print(i.why)}` : i.status === "stated" ? `Stated elsewhere: ${print(i.why)}` : "NOT SETTLED"]) : [["-", "-"]] },
       ...(t ? [] : [{ title: "Cut list", headers: ["Section", "Use", "Length", "Slope", "Pieces"], rows: read.members.length ? cfsDeckCutList(read.members).map((c) => [print(c.designation), pretty(c.role), say(c.lengthMm), c.slope > 0 ? `${+(c.slope * 12).toFixed(2)}/12` : "-", String(c.count)]) : [["-", "-", "-", "-", "-"]] },
-      { title: "Takeoff (net)", headers: ["Section", "Pieces", "Total length", "Weight"], rows: read.members.length ? cfsDeckTakeoff(read).map((r) => [print(r.designation), String(r.pieces), say(r.lengthMm), r.weightLb === null ? "-" : lb(r.weightLb)]) : [["-", "-", "-", "-"]] }]),
+      { title: "Takeoff (net)", headers: ["Section", "Pieces", "Total length", "Weight"], rows: read.members.length ? cfsDeckTakeoff(read).map((r) => [print(r.designation), String(r.pieces), say(r.lengthMm), r.weightLb === null ? "-" : lb(r.weightLb)]) : [["-", "-", "-", "-"]] },
+      ...(s.fasteners ? [{ title: "Screws (a count, not a connection check)", headers: ["Use", "Places", "Screw", "Net", "To order"], rows: cfsDeckFasteners(read).map((r) => [print(r.use), String(r.places), r.screw === null ? "NOT STATED" : print(r.screw), r.net === null ? "-" : String(r.net), r.order === null ? "-" : String(r.order)]) }] : [])]),
       { title: "Open items", headers: ["Severity", "Item"], rows: read.findings.length ? [...read.findings.slice(0, 24).map((f) => [f.severity, print(f.message)]), ...(read.findings.length > 24 ? [["-", `AND ${read.findings.length - 24} MORE`]] : [])] : [["-", "none"]] },
     ],
     result: { key: "pieces", label: t ? "Trusses listed (a schedule, not a finding of compliance)" : "Pieces of steel framing (a schedule, not a finding of compliance)" },

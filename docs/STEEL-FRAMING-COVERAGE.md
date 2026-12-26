@@ -69,7 +69,7 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 | --- | --- | --- | --- |
 | Stable parts, saving, staleness, acceptance | `cfs-wall-acceptance`, `cfs-recompute` | Complete | A change to geometry, loads, products or edition makes an acceptance stale |
 | Wood and steel on one host | `wall-material.ts`; `showcase-steel-framing-s631` | Complete | The second set is refused |
-| Plans, sections, 3D, schedules, cut lists, screws, waste | S-631 and S-634 to S-640 | Complete | No shop drawings and no machine files |
+| Plans, sections, 3D, schedules, cut lists, screws, waste | S-631 and S-634 to S-640 | Complete | No shop drawings and no machine files. A valley plate's and the deck's own screws are not counted |
 | Services | Punchouts and passages are read with services; `cfs-wall-model` | Partial | A passage that isn't at a punchout is reported. Holes in joists are not placed |
 | IFC | Beams and members by role, trusses as assemblies; `steel-framing` in `bim-ifc` | Complete | Another program's members come in as its own, not as this framing |
 | Guest copies | Drawn steel only; `cfs-guest-shapes` | Complete | Loads, strengths, products and sources are left out |

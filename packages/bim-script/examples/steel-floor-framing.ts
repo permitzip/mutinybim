@@ -52,6 +52,13 @@ const settled: Partial<Design> = {
   vibration: { deflection: { pointLb: 225, mostIn: 0.12 }, source: "SAMPLE: floor criterion, by the project" },
 };
 
+/** Screws to buy. How many go at each place is the engineer's; the places come from the framing. */
+const at = (perPlace: number) => ({ size: "No. 10-16 x 3/4", perPlace, source: "SAMPLE: connection details, by the project" });
+const fasteners: NonNullable<SteelFloorSpec["fasteners"]> = {
+  joints: { joist_beam: at(8), tail_header: at(8), header_trimmer: at(12), girder_seat: at(12), post_ends: at(8) },
+  pairs: { size: "No. 10-16 x 3/4", source: "SAMPLE: screw calculation, by the project" }, wastePercent: 5,
+};
+
 function records(ctx: ScriptContext): void {
   for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
     const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
@@ -66,6 +73,7 @@ const story = (r: SteelDeckInfo) => ({
   framed: r.complete, engineering: r.engineering, members: r.members.length,
   cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in`),
   takeoff: r.takeoff.map((t) => `${t.designation}: ${t.pieces} pieces, ${Math.round(t.lengthMm / 304.8)} ft, ${t.weightLb === null ? "-" : Math.round(t.weightLb)} lb`),
+  screws: r.screws.map((x) => `${x.use}: ${x.places} places, ${x.net === null ? "no screw stated" : `${x.net} of ${x.screw}, order ${x.order}`}`),
   checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
   toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb at most at one place`),
   open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
@@ -106,20 +114,20 @@ export default defineScript({
     ctx.report("3. L-shaped floor on a flush beam", story(structural.steelFloorOf(ctx, second)));
 
     // 4. Connections and the rest stated, then accepted for these loads only.
-    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled), fasteners });
     structural.acceptSteelFloor(ctx, set);
     const accepted = structural.steelFloorOf(ctx, set).acceptance;
     structural.steelFloor(ctx, { floor: deck, layout, design: design(50, settled) });
     const heavier = structural.steelFloorOf(ctx, set).acceptance;
-    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
-    ctx.report("4. Acceptance", { accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled), fasteners });
+    ctx.report("4. Acceptance, and the screws to buy", { screws: story(structural.steelFloorOf(ctx, set)).screws, accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
 
     // 5. One floor is framed once, in one material; and nothing is guessed where a wall is missing.
     let refused = "";
     try { structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", rimSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east] }); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
     structural.steelFloor(ctx, { floor: deck, layout: { ...layout, supports: [west] }, design: design(40, settled) });
     const missing = structural.steelFloorOf(ctx, set);
-    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled), fasteners });
     ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
 
     // 6. An edge that leans 4 in 12, on a wall that follows it, and joists 24 in past the west wall.

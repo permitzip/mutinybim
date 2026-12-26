@@ -29,5 +29,6 @@ export { CFS_FLOOR_CATEGORY, CFS_FLOOR_CLASS, CFS_ROOF_CATEGORY, CFS_ROOF_CLASS,
 export { cfsDeckMemberId, cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
 export { cfsDeckCutList, type CfsDeckCutRow, type CfsDeckMember, type CfsDeckRole, type CfsPiece } from "./cfs-deck-members";
 export { type CfsDeckItem, type CfsDeckRow, type CfsDeckSupportLoad } from "./cfs-deck-design";
+export { cfsDeckFasteners, type CfsDeckFastenerRow } from "./cfs-deck-fasteners";
 export { planCfsDeckSave, planCfsDeckUnsave, savedCfsDeckPartIds } from "./cfs-deck-save";
 export { CFS_DECK_SHEET_ID, cfsDeckTakeoff } from "./cfs-deck-views";

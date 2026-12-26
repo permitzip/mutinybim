@@ -65,7 +65,7 @@ const CARRIES: ReadonlySet<CfsDeckRole> = new Set(["header", "girder", "hip_raft
 /** Where nothing else decides it: a member is worked out after everything that lands on it. */
 const ORDER: readonly CfsDeckRole[] = ["tail_joist", "tail_rafter", "header", "jack_rafter", "joist", "trimmer", "rafter", "valley_plate", "hip_rafter", "valley_rafter", "girder", "ridge_beam"];
 const NAMES: Partial<Record<CfsDeckRole, string>> = { joist: "Joists", tail_joist: "Tail joists", trimmer: "Trimmers", header: "Headers", girder: "Girder", rafter: "Rafters", jack_rafter: "Jack rafters", tail_rafter: "Tail rafters", hip_rafter: "Hips", valley_rafter: "Valleys", ridge_beam: "Ridge", rafter_tie: "Rafter ties", post: "Posts" };
-const CONNECTIONS: Readonly<Record<CfsConnectionKind, string>> = {
+export const CFS_CONNECTION_NAMES: Readonly<Record<CfsConnectionKind, string>> = {
   seat: "Joist held down at its bearing", joist_beam: "Joist hung on a beam", tail_header: "Tail to header", header_trimmer: "Header to trimmer", girder_seat: "Girder or ridge held at its bearing",
   rafter_wall: "Rafter to wall", rafter_ridge: "Rafter to ridge", rafter_hip: "Jack to hip", hip_wall: "Hip to wall", hip_ridge: "Hip to ridge", rafter_valley: "Jack to valley or its plate", valley_wall: "Valley to wall", valley_ridge: "Valley to ridge", valley_plate: "Valley plate to a rafter under it", ridge_ridge: "Ridge to ridge", tie_rafter: "Tie to rafter", post_ends: "Post ends",
 };
@@ -181,15 +181,9 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
   const strength = (designation: string) => { const p = selectedProduct(s.products, designation); return { designation, fyKsi: p?.fyKsi ?? d.fyKsi, fuKsi: p?.fuKsi ?? d.fuKsi, ...(p?.dimensions ? { dimensions: { ...p.dimensions, source: p.source } } : {}), materialSource: p ? `${p.maker}${p.productId ? ` ${p.productId}` : ""}, ${p.source}`.slice(0, 200) : d.materialSource }; };
   const placed = (d.placed ?? []).map((load) => ({ load, ...placeOnMembers(load, regions) }));
 
-  const carrierOf = (id: string, p: Vec2): Beam | null => {
-    const near = beams.filter((b) => (b.role === "header" && (id === `H-${b.first.openingId}` || id.startsWith(`${b.first.openingId}-header`))) || (b.role === "trimmer" && b.key.startsWith(id)) || (b.role === "girder" && b.first.carrierId === id) || b.key === id || (CARRIES.has(b.role) && ( b.key.replace(/-\d+$/, "") === id)) || (b.role === "post" && (b.key === id || `${b.first.carrierId}:post` === id)))
-      .map((b) => { const u = unit(b.a, b.b); const t = Math.max(0, Math.min(b.planMm, dot({ x: p.x - b.a.x, y: p.y - b.a.y }, u))); return { b, off: Math.hypot(b.a.x + u.x * t - p.x, b.a.y + u.y * t - p.y) }; })
-      .sort((x, y) => x.off - y.off);
-    return near[0]?.b ?? null;
-  };
+  const carrierOf = carrierAmong(beams);
 
   const tied = new Set(beams.flatMap((b) => b.first.ties?.rafters ?? []));
-  const at_ = (b: Beam, mm: number): Vec2 => { const u = unit(b.a, b.b); return { x: b.a.x + u.x * mm, y: b.a.y + u.y * mm }; };
   // Each after everything that lands on it: a small ridge hung on a larger one, a roof built over another before the rafters under it.
   const queue = beams.filter((b) => ORDER.includes(b.role)).sort((x, y) => ORDER.indexOf(x.role) - ORDER.indexOf(y.role));
   const onto = new Map(queue.map((b) => [b, [...new Set(b.supports.map((x) => carrierOf(x.id, at_(b, x.atMm))))].filter((c): c is Beam => c !== null && c !== b && ORDER.includes(c.role))] as const));
@@ -578,23 +572,42 @@ function alongSlope(i: CfsSpansParsed, longestFt: number, top: number | "held", 
   return r.checks.filter((c) => c.key === "compression" || c.key === "axial_bending").map((c) => (c.key === "compression" ? { ...c, label: "Push along the slope" } : { ...c, label: "Push along the slope with bending" }));
 }
 
-function connectionOf(b: Beam, x: CfsDeckSupport, carrier: Beam | null): CfsConnectionKind | null {
-  switch (b.role) {
+const at_ = (b: Beam, mm: number): Vec2 => { const u = unit(b.a, b.b); return { x: b.a.x + u.x * mm, y: b.a.y + u.y * mm }; };
+/** Which member of the set carries what lands at a place on plan: the nearest of those the id can mean. */
+const carrierAmong = (beams: readonly Beam[]) => (id: string, p: Vec2): Beam | null => {
+  const near = beams.filter((b) => (b.role === "header" && (id === `H-${b.first.openingId}` || id.startsWith(`${b.first.openingId}-header`))) || (b.role === "trimmer" && b.key.startsWith(id)) || (b.role === "girder" && b.first.carrierId === id) || b.key === id || (CARRIES.has(b.role) && ( b.key.replace(/-\d+$/, "") === id)) || (b.role === "post" && (b.key === id || `${b.first.carrierId}:post` === id)))
+    .map((b) => { const u = unit(b.a, b.b); const t = Math.max(0, Math.min(b.planMm, dot({ x: p.x - b.a.x, y: p.y - b.a.y }, u))); return { b, off: Math.hypot(b.a.x + u.x * t - p.x, b.a.y + u.y * t - p.y) }; })
+    .sort((x, y) => x.off - y.off);
+  return near[0]?.b ?? null;
+};
+
+function connectionOf(b: Beam, x: CfsDeckSupport, on: Beam | null): CfsConnectionKind | null {
+  const { role, first: { facetId } } = b;
+  const carrier = on?.role ?? null;
+  switch (role) {
     case "joist": return x.end === "seat" ? "seat" : "joist_beam";
     case "tail_joist": case "tail_rafter": case "trimmer": case "rafter": case "jack_rafter":
-      if (carrier?.role === "header") return "tail_header";
-      if (carrier?.role === "ridge_beam") return "rafter_ridge";
-      if (carrier?.role === "hip_rafter") return "rafter_hip";
-      if (carrier?.role === "valley_rafter" || carrier?.role === "valley_plate") return "rafter_valley";
-      if (b.first.facetId) return "rafter_wall";
+      if (carrier === "header") return "tail_header";
+      if (carrier === "ridge_beam" || carrier === "ridge_board") return "rafter_ridge";
+      if (carrier === "hip_rafter") return "rafter_hip";
+      if (carrier === "valley_rafter" || carrier === "valley_plate") return "rafter_valley";
+      if (facetId) return "rafter_wall";
       return x.end === "seat" ? "seat" : "joist_beam";
     case "header": return "header_trimmer";
-    case "hip_rafter": return carrier?.role === "ridge_beam" ? "hip_ridge" : "hip_wall";
-    case "valley_rafter": return carrier?.role === "ridge_beam" ? "valley_ridge" : "valley_wall";
-    case "ridge_beam": return carrier?.role === "ridge_beam" ? "ridge_ridge" : "girder_seat";
+    case "hip_rafter": return carrier === "ridge_beam" ? "hip_ridge" : "hip_wall";
+    case "valley_rafter": return carrier === "ridge_beam" ? "valley_ridge" : "valley_wall";
+    case "ridge_beam": return carrier === "ridge_beam" ? "ridge_ridge" : "girder_seat";
     case "girder": return "girder_seat";
     default: return null;
   }
+}
+
+/** Every joint of the framing by the connection that makes it. A valley plate's are along its length, and not listed. */
+export function cfsDeckJoints(members: readonly CfsDeckMember[]): readonly CfsConnectionKind[] {
+  const beams = beamsOf(members);
+  const carrierOf = carrierAmong(beams);
+  return beams.flatMap((b): CfsConnectionKind[] => (b.role === "post" ? ["post_ends", "post_ends"] : b.role === "rafter_tie" ? ["tie_rafter", "tie_rafter"]
+    : b.role === "valley_plate" ? [] : b.supports.flatMap((x) => connectionOf(b, x, carrierOf(x.id, at_(b, x.atMm))) ?? [])));
 }
 
 function connectionRow(kind: CfsConnectionKind, j: { readonly most: number; readonly up: number; readonly keys: ReadonlySet<string>; readonly at: string }, d: CfsDeckDesign, codeReason: string | null, steel: { readonly memberMils?: number; readonly memberFuKsi?: number }): CfsDeckRow {
@@ -605,7 +618,7 @@ function connectionRow(kind: CfsConnectionKind, j: { readonly most: number; read
     const r = checkCfsConnector({ product: stated.product, installed: { ...stated.installed, ...steel }, method: d.method, combination: d.combination, loadSource: d.loadSource, demand: { downLb: j.most > 0.5 ? j.most : 0, upLb: j.up > 0.5 ? j.up : 0, alongLb: 0, outLb: 0 } });
     const rows: readonly CfsCheck[] = "refused" in r ? [{ key: "product", label: stated.product.name, status: "not_checked", demand: null, capacity: null, unit: "lbf", ratio: null, clause: "J", how: r.refused }] : r.checks;
     const v = codeReason ? { status: "not_checked" as const, why: codeReason } : verdict(rows);
-    return { target: `Connection: ${CONNECTIONS[kind]}`, designation: "-", members: [...j.keys], governs: j.at, spansFt: [], checks: [...rows], reactions: [], ...v };
+    return { target: `Connection: ${CFS_CONNECTION_NAMES[kind]}`, designation: "-", members: [...j.keys], governs: j.at, spansFt: [], checks: [...rows], reactions: [], ...v };
   }
   const one = (key: string, label: string, demand: number, capacity: number | undefined, missing: string) => {
     if (demand <= 0.5) return;
@@ -618,7 +631,7 @@ function connectionRow(kind: CfsConnectionKind, j: { readonly most: number; read
   // Down and up are two things to state, so both are said.
   const missing = checks.filter((x) => x.status === "not_checked");
   const v = codeReason ? { status: "not_checked" as const, why: codeReason } : missing.length && !checks.some((x) => x.status === "over") ? { status: "not_checked" as const, why: missing.map((x) => `${x.label}: ${x.how}`).join(" ") } : checks.length ? verdict(checks) : { status: "ok" as const, why: "no load" };
-  return { target: `Connection: ${CONNECTIONS[kind]}`, designation: "-", members: [...j.keys], governs: j.at, spansFt: [], checks, reactions: [], ...v };
+  return { target: `Connection: ${CFS_CONNECTION_NAMES[kind]}`, designation: "-", members: [...j.keys], governs: j.at, spansFt: [], checks, reactions: [], ...v };
 }
 
 /** One row for the members that are alike, showing the worst of them. */

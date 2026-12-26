@@ -367,7 +367,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelFloor",
-    summary: "Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). An outline may be a rectangle, an L, turned on plan, or have angled edges: joists are cut and the track mitred to an edge at an angle, and a hole that is not square to the joists is framed as the smallest rectangle around it, with the deck between them left open. cantilevers runs joists past a support to a free end: { wallId: how far back they run, mm }. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; placed puts loads on part of the floor (an area in psf, even or falling along a line; a line in plf; a point in lb) and cases repeats the checks under other loads, keeping the worst. separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination. design.pairTies checks the fasteners between pairs back to back (S100 I1.1), and design.vibration a joist's movement under a point load and its natural frequency against limits you state. In place of layout, trusses takes supplier-designed steel trusses already placed (building.steelTruss, building.placeWoodTrusses): their fit, spacing, bearings and openings are checked, the loads asked for are compared with those their drawings state, and seat strengths with the supplier's reactions; what a drawing leaves out stays not checked.",
+    summary: "Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). An outline may be a rectangle, an L, turned on plan, or have angled edges: joists are cut and the track mitred to an edge at an angle, and a hole that is not square to the joists is framed as the smallest rectangle around it, with the deck between them left open. cantilevers runs joists past a support to a free end: { wallId: how far back they run, mm }. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; placed puts loads on part of the floor (an area in psf, even or falling along a line; a line in plf; a point in lb) and cases repeats the checks under other loads, keeping the worst. separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination. design.pairTies checks the fasteners between pairs back to back (S100 I1.1), and design.vibration a joist's movement under a point load and its natural frequency against limits you state. fasteners counts screws to buy at each joint, with waste. In place of layout, trusses takes supplier-designed steel trusses already placed (building.steelTruss, building.placeWoodTrusses): their fit, spacing, bearings and openings are checked, the loads asked for are compared with those their drawings state, and seat strengths with the supplier's reactions; what a drawing leaves out stays not checked.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "steel joist", "metal joist", "floor framing", "joist", "rim track", "girder", "header", "trimmer", "tail joist", "blocking", "bridging", "stair opening", "cut list", "takeoff", "commercial", "residential"],
     signature: "steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string",
     example: kitExampleSource("steel-floor-framing"),
@@ -3496,15 +3496,25 @@ export interface SteelTrussSet {
   /** Where each thing this doesn't work out is worked out instead. */
   readonly separately?: Readonly<Partial<Record<"truss_bracing" | "supports" | "diaphragm" | "other_loads", string>>>;
 }
+/** Screws to count for buying, not a check. The places are counted from the framing; you state the screw and how many go at each place, every ply together. */
+export interface SteelDeckScrews {
+  readonly joints?: Readonly<Partial<Record<Exclude<SteelDeckConnection, "valley_plate">, { readonly size: string; readonly perPlace: number; readonly source: string }>>>;
+  /** Between the halves of each pair back to back: two rows at design.pairTies' spacing. */
+  readonly pairs?: { readonly size: string; readonly source: string };
+  /** Each strap at each joist or rafter it crosses. */
+  readonly bridging?: { readonly size: string; readonly perPlace: number; readonly source: string };
+  /** Added to the net count when ordering. */
+  readonly wastePercent?: number;
+}
 export interface SteelFloorSpec {
   /** The floor to frame. Its underside is the top of the joists. */
   readonly floor: string; /** One of layout and trusses. */ readonly layout?: SteelFloorLayout; readonly trusses?: SteelTrussSet;
   /** Without it nothing is checked. */
-  readonly design?: SteelDeckDesign; readonly products?: readonly SteelProduct[]; readonly rollFormer?: SteelRollFormer; /** Change this set; leave out to create one. */ readonly id?: string;
+  readonly design?: SteelDeckDesign; readonly products?: readonly SteelProduct[]; readonly rollFormer?: SteelRollFormer; readonly fasteners?: SteelDeckScrews; /** Change this set; leave out to create one. */ readonly id?: string;
 }
 export interface SteelRoofSpec {
   /** The roof to frame. The underside of its deck is the top of the rafters. */
-  readonly roof: string; /** One of layout and trusses. */ readonly layout?: SteelRoofLayout; readonly trusses?: SteelTrussSet; readonly design?: SteelDeckDesign; readonly products?: readonly SteelProduct[]; readonly rollFormer?: SteelRollFormer; readonly id?: string;
+  readonly roof: string; /** One of layout and trusses. */ readonly layout?: SteelRoofLayout; readonly trusses?: SteelTrussSet; readonly design?: SteelDeckDesign; readonly products?: readonly SteelProduct[]; readonly rollFormer?: SteelRollFormer; readonly fasteners?: SteelDeckScrews; readonly id?: string;
 }
 export interface SteelDeckMember {
   readonly key: string; readonly id: string; readonly role: string; readonly designation: string; readonly lengthMm: number; readonly slope: number;
@@ -3528,6 +3538,8 @@ export interface SteelDeckInfo {
   readonly openings: readonly { readonly id: string; readonly headerPlies: number; readonly trimmerPlies: number }[];
   readonly cutList: readonly { readonly designation: string; readonly role: string; readonly lengthMm: number; readonly slope: number; /** The angle of each cut from square on plan, degrees, where an end is not square. */ readonly skewDeg?: readonly [number, number]; readonly count: number }[];
   readonly takeoff: readonly { readonly designation: string; readonly pieces: number; readonly lengthMm: number; readonly weightLb: number | null }[];
+  /** Screws by joint, for buying. A joint nobody stated screws for has nulls. Empty with no fasteners stated. The deck's own screws are not in it. */
+  readonly screws: readonly { readonly use: string; readonly places: number; readonly screw: string | null; readonly source: string | null; readonly net: number | null; readonly order: number | null }[];
   readonly code: string;
   readonly design: readonly { readonly target: string; readonly designation: string; readonly members: readonly string[]; readonly governs: string; readonly spansFt: readonly number[]; readonly status: "ok" | "over" | "not_checked"; readonly worst: number | null; readonly why: string; readonly checks: readonly SteelCheck[]; readonly reactions: readonly { readonly id: string; readonly mostLb: number; readonly leastLb: number; readonly upliftLb: number }[] }[];
   readonly separate: readonly { readonly item: SteelDeckItem; readonly label: string; readonly status: "stated" | "open" | "worked_out"; readonly why: string; readonly members: readonly string[] }[];

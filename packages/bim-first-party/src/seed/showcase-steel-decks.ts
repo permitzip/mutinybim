@@ -84,6 +84,8 @@ const HANGER: NonNullable<Design["connections"]>["tail_header"] = {
   },
   installed: { substrate: "steel", supportMils: 54, supportFuKsi: 65, memberScrews: { size: "No. 10", count: 8 }, supportScrews: { size: "No. 10", count: 8 }, edgeIn: 0.75, gapIn: 0.0625, source: SYN },
 };
+const SCREW = { size: "No. 10-16 x 3/4", source: SYN } as const;
+const screws = (n: number) => ({ ...SCREW, perPlace: n });
 const elsewhere = (keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, SYN]));
 const FLOOR: Design = {
   method: "ASD", combination: "D + L", loadSource: SYN, fyKsi: 50, fuKsi: 65, materialSource: "Synthetic: Grade 50 steel as stated", steadyPsf: 12, patternPsf: 40,
@@ -111,7 +113,9 @@ const STRAP = { widthIn: 1.5, mils: 43 } as const;
 const posts = (atIn: readonly number[]) => atIn.map((v) => v * IN);
 
 export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: CfsFloorSettingsInput | CfsRoofSettingsInput } = {
-  rect: { kind: "floor", hostId: STEEL_DECKS.rect.host, design: { ...FLOOR, connections: { ...FLOOR.connections, tail_header: HANGER }, vibration: { deflection: { pointLb: 225, mostIn: 0.1 }, source: SYN } }, layout: {
+  rect: { kind: "floor", hostId: STEEL_DECKS.rect.host,
+    fasteners: { joints: { joist_beam: screws(8), tail_header: screws(8), header_trimmer: screws(12), girder_seat: screws(12), post_ends: screws(8) }, pairs: SCREW, bridging: screws(2), wastePercent: 5 },
+    design: { ...FLOOR, connections: { ...FLOOR.connections, tail_header: HANGER }, vibration: { deflection: { pointLb: 225, mostIn: 0.1 }, source: SYN } }, layout: {
     joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [...STEEL_DECKS.rect.supports], headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true, bridging: { ...STRAP, rowsMm: [84 * IN, 252 * IN] }, coating: "G60",
     girders: [{ id: "G1", ...RECT(168, 96), size: "1000S250-97", plies: 2, postsMm: posts([2, 64, 128, 190]), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
   } },
