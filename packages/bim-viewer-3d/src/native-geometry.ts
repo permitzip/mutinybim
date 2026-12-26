@@ -36,8 +36,10 @@ import {
   partMaterialMeshes,
   partDrawnMeshes,
   partDrawnSkins,
+  partSkinSteps,
   partModelHasSkins,
   type PartDrawnSkin,
+  type Steps,
   partFeatureMeshes,
   partMesh,
   lyingMesh,
@@ -127,8 +129,10 @@ export type RenderGroup =
   | "insulation"
   /** A mounting plane: see-through, and a surface parts are placed on. */
   | "mounting_plane"
-  /** What fills a host's void by its class body (frames, leaves, sills, louvre blades). */
+  /** What fills a host's void by its class body (frames, sills, louvre blades). */
   | "filler"
+  /** What moves to close an opening: a leaf that swings, slides or folds, a section or curtain that lifts. */
+  | "closure"
   /** A class body's `glazing` parts: see-through. */
   | "glazing";
 
@@ -438,6 +442,12 @@ export function partBodySolids(part: PartInstance, rules: ElevationRules, model:
   }));
 }
 
+/** A placed part to carry about, whatever its type: body by body when it moves, else in one piece by finish. */
+export function partCarriedSolids(part: PartInstance, rules: ElevationRules, model: ModelState): PartBodySolid[] {
+  const bodies = partBodySolids(part, rules, model);
+  return bodies.length > 0 ? bodies : elementSolids(part, rules, model).map((solid) => ({ bodyId: GROUND_BODY, solid }));
+}
+
 /** Where a placed part's own axes stand: a solid with nothing in it. */
 export function partPlace(part: PartInstance, rules: ElevationRules, model: ModelState): Solid {
   const nothing = { positions: new Float32Array(), indices: new Uint32Array(), triangleCount: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0] } } as const;
@@ -512,6 +522,13 @@ export function partTypeSkins(definition: PartTypeDefinition, modelId: ModelStat
       })),
     }));
   });
+}
+
+/** What `partTypeSkins` builds, in small steps: after the last, it finds them built. */
+export function* partTypeSkinSteps(definition: PartTypeDefinition, modelId: ModelState["modelId"], values: PartInstance["values"] = {}): Steps<void> {
+  if (!partModelHasSkins(definition.model) || !partModelReady(definition)) return;
+  const steps = partSkinSteps(definition, values, SKIN_LEVELS);
+  while (!withModelPacks(modelId, () => steps.next()).done) yield;
 }
 const SKIN_LEVELS = ["fine", "medium", "coarse"] as const;
 
@@ -1496,7 +1513,7 @@ function groupOfKindShape(shape: KindSolidShape): RenderGroup {
 }
 
 function groupOfClassPart(part: ClassSolidPart): RenderGroup {
-  if (part.look === "glazing") return "glazing";
+  if (part.look === "glazing" || part.look === "closure") return part.look;
   // A part of a wall with its own finish is a frame in it (a storefront's bars), not the wall's face.
   if (part.shape.role === "architecture") return part.shape.category === "walls" && !part.materialId ? "wall" : "filler";
   return part.shape.role === "equipment" ? "equipment" : "pipe";
