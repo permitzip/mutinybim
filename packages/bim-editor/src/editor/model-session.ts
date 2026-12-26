@@ -30,7 +30,7 @@ import { hostForPlacement, placementOnSurface, routeStartOnSurface, type RouteSt
 import { toast } from 'sonner'
 import { isStructuralMember, leftBehindNotice, snapMemberMove } from './architecture/member-move'
 import { LOW_VIEW_DEG, connectEndToSideCommand, grabFor, grabHint, isVerticalAxis, isVerticalSegment, sideUnderEnd, type RunGrab } from './run-grab'
-import { resizeRequestFor } from './resize-scope'
+import { resizeRequestFor, type SelectionSize } from './resize-scope'
 import { faceHandleSides, isDrainService, isVerticalDirection, plusSpots, slopedSideHandles, tapOffsetFor, verticalStubElevationMm, type BranchFace } from './plus-tee'
 import type { FaceHandle } from './PlusHandles'
 import { riseHint, type RiseStyle } from './route-rise'
@@ -1470,6 +1470,14 @@ export class ModelSession {
     return this.copyCanManage === false ? MANAGER_ONLY : null
   }
 
+  /** Hosted models send private notes to the owner, even on a view-only
+   * copy. Hosts with no role distinction keep local access. During a new
+   * connection wait for the welcome before displaying a previous copy. */
+  privateNotesVisible(): boolean {
+    if (this.copyCanManage !== undefined) return this.copyCanManage === true
+    return !this.authority || (this.status !== 'connecting' && !this.capabilities?.requireWriteGrant)
+  }
+
   /** Require an explicit host grant. A host that says nothing about roles cannot offer this choice. */
   canSetBranchApprovals(): boolean {
     const head = this.confirmedModel()
@@ -2394,7 +2402,7 @@ export class ModelSession {
   }
 
   /** Resize or reshape what is selected (one piece, or every routed piece of a group) in one edit, with transitions where neighbours keep their size. */
-  resizeGroup(ids: readonly string[], size: RunSize, transition?: FittingChoice): string | null {
+  resizeGroup(ids: readonly string[], size: SelectionSize, transition?: FittingChoice): string | null {
     const view = this.view
     if (!view) return "Live editing isn't connected, so nothing can be resized."
     const req = resizeRequestFor(view, ids, size, newElementId('rs'), transition)
