@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-616: a garage in reinforced masonry on strip footings. Units
+ * Showcase S-632: a garage in reinforced masonry on strip footings. Units
  * follow the walls and openings, corners interlock without overlapping,
  * strength is checked only under the recorded TMS 402 edition, an acceptance
  * goes stale, and a guest gets no design.
@@ -13,7 +13,7 @@ import { MASONRY_WALL_CATEGORY, MASONRY_WALL_CLASS, masonrySolids, masonryWallOf
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { MASONRY_IDS, MASONRY_SHEET } from "../src/seed/showcase-masonry";
 
-const model = createShowcaseDemoModel("showcase-s616");
+const model = createShowcaseDemoModel("showcase-s632");
 const ids = MASONRY_IDS;
 const [south, north, west, east, inside] = ids.masonry;
 const el = (m: ModelState, id: string): BimElement => { const e = m.elements[id]; if (!e) throw new Error(`${id} missing`); return e; };
@@ -24,7 +24,7 @@ const run = (m: ModelState, ...cmds: Command[]): ModelState => withUpgradePolicy
 }, m));
 const read = (m: ModelState, id: string = south) => withModelStatePacks(m, () => masonryWallOf(m.elements, el(m, id), "imperial")!);
 /** The garage by itself: the checks of the whole Showcase take half a minute. */
-const alone = (m: ModelState): ModelState => ({ ...m, elements: Object.fromEntries(Object.entries(m.elements).filter(([id, e]) => /^(zz|s616)-|^det-code/.test(id) || e.kind === "level")) });
+const alone = (m: ModelState): ModelState => ({ ...m, elements: Object.fromEntries(Object.entries(m.elements).filter(([id, e]) => /^(zz|s632)-|^det-code/.test(id) || e.kind === "level")) });
 const lint = (whole: ModelState) => { const m = alone(whole); return withModelStatePacks(m, () => { const e = new LintEngine(); e.build(m, []); return e.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.elementIds.some((id) => (ids.masonry as readonly string[]).includes(id))); }); };
 const change = (m: ModelState, edit: (s: MasonryWallSettingsInput) => MasonryWallSettingsInput, id: string = south): ModelState => {
   const { settings: s } = readMasonryWallSettings(el(m, id));
@@ -38,15 +38,15 @@ const set = (elementId: string, s: MasonryWallSettingsInput): Command => {
   return { type: "create_element", elementId, levelId: "L1", kind: "component", category: MASONRY_WALL_CATEGORY, classId: MASONRY_WALL_CLASS, placement: { kind: "point", position: { x: 0, y: 0 }, rotationDeg: 0 }, size: { widthMm: 300, depthMm: 300 }, values: Object.fromEntries(Object.entries(out.values).filter(([, v]) => v !== null)) } as Command;
 };
 
-describe("Showcase S-616", () => {
+describe("Showcase S-632", () => {
   it("lays every wall on its footing and meets every check made", () => {
     for (const id of ids.masonry) expect(read(model, id)).toMatchObject({ complete: true, code: { ok: true }, support: { state: "supported" } });
     const r = read(model);
     expect(r.courses).toBe(15);
     expect(read(model, east).courses).toBe(6);
     expect(r.design.map((d) => [d.target, d.status])).toEqual([
-      ["Wall, each foot out of plane", "ok"], ["Strip before S616-D1", "ok"], ["Pier between S616-D1 and S616-N1", "ok"], ["Strip after S616-N1", "ok"],
-      ["Segment east of S616-N1, in plane", "ok"], ["Dowels at the base", "ok"], ["Lintel over S616-D1", "ok"], ["Lintel over S616-N1", "ok"],
+      ["Wall, each foot out of plane", "ok"], ["Strip before S632-D1", "ok"], ["Pier between S632-D1 and S632-N1", "ok"], ["Strip after S632-N1", "ok"],
+      ["Segment east of S632-N1, in plane", "ok"], ["Dowels at the base", "ok"], ["Lintel over S632-D1", "ok"], ["Lintel over S632-N1", "ok"],
     ]);
     expect(lint(model).filter((f) => f.severity === "error").map((f) => f.message)).toEqual([]);
     expect(lint(model).filter((f) => f.rule === "struct.masonry_wall_review").map((f) => f.message)).toEqual([]);
@@ -79,7 +79,7 @@ describe("Showcase S-616", () => {
     expect([status(model, east, /Anchor bolts/), item(model, east, "anchors")]).toEqual(["ok", "worked"]);
     expect(status(model, inside, /Junction/)).toBe("ok");
     // A footing bar moved under the dowels.
-    const moved = run(model, { type: "move_elements", ids: ["s616-f2-bar-2"], delta: { x: 0, y: 3 * 25.4 } } as Command);
+    const moved = run(model, { type: "move_elements", ids: ["s632-f2-bar-2"], delta: { x: 0, y: 3 * 25.4 } } as Command);
     expect([status(moved, north, /in the footing/), item(moved, north, "base")]).toEqual(["over", "open"]);
     const lifted = change(model, (s) => ({ ...s, design: { ...s.design!, anchors: { ...s.design!.anchors!, upliftPlf: 3000 } } }), east);
     expect([status(lifted, east, /Anchor bolts/), item(lifted, east, "anchors")]).toEqual(["over", "open"]);
@@ -92,7 +92,7 @@ describe("Showcase S-616", () => {
     const w = read(model, west);
     expect(w.units.filter((u) => u.kind === "precast_lintel")).toHaveLength(1);
     expect(w.lintels[0]?.groutedIn.map((x) => Math.round(x * 1000) / 1000)).toEqual([7.625, 7.625]);
-    expect(w.design.find((d) => d.target === "Lintel over S616-N2")?.status).toBe("ok");
+    expect(w.design.find((d) => d.target === "Lintel over S632-N2")?.status).toBe("ok");
   });
 
   it("interlocks four corners with no unit inside another", () => {
@@ -160,7 +160,7 @@ describe("Showcase S-616", () => {
     for (const [view, marks] of [[ids.section, ["L1", "L2"]], [ids.west, ["L3"]], [ids.lintel, ["L1"]]] as const) {
       const shown = text(view);
       for (const m of marks) expect(shown).toContainEqual({ text: m, tone: "ink" });
-      expect(shown.filter((t) => t.text === "SEE SCHEDULE S-616")).toHaveLength(marks.length);
+      expect(shown.filter((t) => t.text === "SEE SCHEDULE S-632")).toHaveLength(marks.length);
     }
   });
 

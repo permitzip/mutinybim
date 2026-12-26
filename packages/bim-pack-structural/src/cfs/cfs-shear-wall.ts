@@ -72,7 +72,7 @@ export interface CfsShearWallResult {
 }
 
 /** Ca for a Type II wall: F of equation C-E1.3.1.2-1 over the share of full-height sheathing, no more than one. */
-export function openingFactor(sheathedShare: number, openingShare: number): number {
+export function cfsOpeningFactor(sheathedShare: number, openingShare: number): number {
   const r = 1 / (1 + (openingShare * (1 - sheathedShare)) / sheathedShare);
   return Math.min(1, r / (3 - 2 * r) / sheathedShare);
 }
@@ -125,7 +125,7 @@ export function checkCfsShearWall(i: z.output<typeof cfsShearWallSchema>): CfsSh
 
   const slim = (w: number) => (h / w > 2 ? (2 * w) / h : 1);
   const unblocked = b.blocked ? 1 : b.material === "steel" ? 0.7 : 0.35;
-  const ca = two ? openingFactor(sheathed / i.lengthFt, (i.openingHeightFt ?? 0) / h) : 1;
+  const ca = two ? cfsOpeningFactor(sheathed / i.lengthFt, (i.openingHeightFt ?? 0) / h) : 1;
   const perFoot = b.nominalPlf * b.faces * unblocked;
   const nominal = ca * perFoot * segments.reduce((a, w) => a + w * slim(w), 0);
   const [omega, phi] = seismic ? [2.5, 0.6] : [2, 0.65];
