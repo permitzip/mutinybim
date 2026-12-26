@@ -819,7 +819,8 @@ describe("createShowcaseDemoModel", () => {
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four.
     expect(count("architecture.roof")).toBe(29);
-    expect(count("architecture.stair")).toBe(1);
+    // The building's own, and the one in S-623's framed bay.
+    expect(count("architecture.stair")).toBe(2);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
     expect(count("service_link")).toBeGreaterThanOrEqual(12);

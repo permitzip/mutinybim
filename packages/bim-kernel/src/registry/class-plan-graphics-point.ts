@@ -23,6 +23,8 @@ export interface ClassPlanGraphicsRow {
   readonly planGraphics: KindPlanGraphicsFace;
   /** Linework added over the record's body in a section (a ground line, a measured depth), whether or not its body reaches the cut. Null adds none. */
   readonly sectionGraphics?: KindSectionGraphicsFace;
+  /** The ids of the levels whose floor plans draw the record besides its own: what it states runs through several floors. Absent: its own level's only. */
+  readonly onLevels?: (el: BimElement, elements: Readonly<Record<string, BimElement>>) => readonly string[];
 }
 
 export const CLASS_PLAN_GRAPHICS_POINT = defineExtensionPoint<ClassPlanGraphicsRow>({
@@ -106,6 +108,11 @@ export const classSectionGraphicsFace = (el: BimElement, elements: Readonly<Reco
 export function classPlanGraphicsFace(el: BimElement, elements: Readonly<Record<string, BimElement>>, registry: Registry): KindPlanGraphicsFace | null {
   return classRowOf(el, elements, registry)?.planGraphics ?? null;
 }
+
+/** Whether any row in force draws records on levels besides their own, so a plan needs to look for them. */
+export const classesOnOtherLevels = (): ReadonlySet<string> => activePackSet().memo("kernel.class_plan_graphics#levels", (set) => new Set(set.items(CLASS_PLAN_GRAPHICS_POINT).flatMap((r) => (r.onLevels ? [r.classId] : []))));
+/** The levels a record of `classId` is drawn on besides its own. */
+export const classOnLevels = (classId: string, el: BimElement, elements: Readonly<Record<string, BimElement>>): readonly string[] => activePackSet().memo("kernel.class_plan_graphics#table", tableOf).rows.get(classId)?.onLevels?.(el, elements) ?? [];
 
 /** Plan graphics for `el` from its class's row, or null. */
 export function classPlanGraphicsOf(el: BimElement, ctx: PlanGraphicsContext, registry: Registry): readonly PlanGraphic[] | null {

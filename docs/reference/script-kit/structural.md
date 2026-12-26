@@ -5223,13 +5223,13 @@ export default defineScript({
 
 ## structural.fireBlocking
 
-Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record. State framing (wall and floor framing set ids), dwelling, material (an R302.11.1 item) and local amendments, each with its source. It cuts 2x blocks where a wall's stud spaces run past a floor or ceiling, counts plates that already close a wall, and asks for a decision wherever the model can't settle it (dropped ceilings, parallel rows of studs, stairs, two-family cornices, draftstopping over 1,000 sq ft). Answer with decisions: { at (the place's key), do: block or noted, note, source }, and floors for draftstopping: deciding block at a floor's draftstop place lays the fewest draftstops out beside its joists, in about equal areas of 1,000 sq ft at most. State what the model doesn't draw in spaces: a soffit, a stair's stringers, a chimney, a chase, the line between two dwelling units. Each is measured against the framing: stud spaces behind a soffit, blocks between stringers, framing inside a chimney's clearance (R1003.18, or its listing's), the space round it at each floor, which takes noncombustible material and never lumber (R1003.19), and the cornices the units' line crosses. Nothing is moved or cut. Each place says what closes it: fireblocking, draftstopping, noncombustible, or rated, which is a tested assembly to name and not worked out here. Example: residential-concealed-spaces. Structural blocking is counted apart, and no fire-resistance rating or penetration firestop is claimed. Give id to rewrite a set. Read component, wall, slab, ceiling, architecture.stair, part and determination.
+Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record. State framing (wall and floor framing set ids), dwelling, material (an R302.11.1 item) and local amendments, each with its source. It cuts 2x blocks where a wall's stud spaces run past a floor or ceiling, counts plates that already close a wall, and asks for a decision wherever the model can't settle it (dropped ceilings, parallel rows of studs, stairs, two-family cornices, draftstopping over 1,000 sq ft). Answer with decisions: { at (the place's key), do: block or noted, note, source }, and floors for draftstopping: deciding block at a floor's draftstop place lays the fewest draftstops out beside its joists, in about equal areas of 1,000 sq ft at most. State what the model doesn't draw in spaces: a soffit, a stair's stringers, a chimney, a chase, the line between two dwelling units, the space under a stair. Each is measured against the framing: stud spaces behind a soffit, blocks placed between stringers at the foot and head of each run, framing inside a chimney's clearance (R1003.18, or its listing's), the space round it at each floor, which takes noncombustible material and never lumber (R1003.19), and the cornices the units' line crosses. Nothing is moved or cut. Each place says what closes it: fireblocking, draftstopping, noncombustible, or rated. Under a stair, kind under_stair says whether the space is open, sealed or accessed by a door or panel (then R302.7 asks for 1/2 in. gypsum board on the enclosed side of its walls, the stair's underside and any soffits) and lists its linings; the wall faces and their areas are read from the model, and a door added or removed shows. Fireblocking never answers for that lining, and a lining is never read as a rating. A rated shaft, or a pipe or duct through a rated wall, stays unverified until assemblies lists a tested or listed assembly for it: its design, document, standard, hours, what it permits, its limits and who compared it. Each is checked against what is drawn, and a note never settles it. Example: residential-concealed-spaces. Structural blocking is counted apart, and no fire-resistance rating or penetration firestop is claimed. Give id to rewrite a set. Read component, wall, slab, ceiling, architecture.stair, part and determination.
 
 ```ts
 fireBlocking(ctx: ScriptContext, spec: FireBlockingSpec): string
 ```
 
-Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, residential
+Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, R302.7, under stairs, closet under stairs, gypsum board, listed assembly, firestop, rated shaft, chimney clearance, residential
 
 <details><summary>Example script</summary>
 
@@ -5432,7 +5432,7 @@ Read a fire blocking set as the model is now: each place with its IRC item and s
 fireBlockingOf(ctx: ScriptContext, id: string): FireBlockingInfo
 ```
 
-Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, residential
+Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, R302.7, under stairs, closet under stairs, gypsum board, listed assembly, firestop, rated shaft, chimney clearance, residential
 
 <details><summary>Example script</summary>
 
@@ -5635,7 +5635,7 @@ Every fire blocking set in the model, read as structural.fireBlockingOf reads on
 fireBlockingSets(ctx: ScriptContext): FireBlockingInfo[]
 ```
 
-Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, residential
+Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, R302.7, under stairs, closet under stairs, gypsum board, listed assembly, firestop, rated shaft, chimney clearance, residential
 
 <details><summary>Example script</summary>
 
@@ -5838,7 +5838,7 @@ Save a set's fire blocks as parts a person owns, each tagged with its set and bl
 saveFireBlocking(ctx: ScriptContext, id: string): readonly string[]
 ```
 
-Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, residential
+Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, R302.7, under stairs, closet under stairs, gypsum board, listed assembly, firestop, rated shaft, chimney clearance, residential
 
 <details><summary>Example script</summary>
 
@@ -6041,7 +6041,7 @@ Delete the parts a fire blocking set saved and work its blocks out from the fram
 unsaveFireBlocking(ctx: ScriptContext, id: string): void
 ```
 
-Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, residential
+Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping, draftstop, concealed space, stud space, stud cavity, balloon framing, soffit, stairs, penetration, blocking, cut list, IRC, IRC 2021, R302.11, R302.12, R302.7, under stairs, closet under stairs, gypsum board, listed assembly, firestop, rated shaft, chimney clearance, residential
 
 <details><summary>Example script</summary>
 

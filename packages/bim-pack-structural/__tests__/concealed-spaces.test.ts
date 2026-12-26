@@ -2,12 +2,13 @@
  * @jest-environment node
  *
  * Concealed spaces the engineer states (IRC 2021 R302.11 items 2, 3, 5 and 6, R1003.18, R1003.19, R1005.1), on a
- * small house built here. Counts, gaps and areas are worked by hand from its layout.
+ * small house built here, with the space under a stair (R302.7) and listed assemblies supplied for a rated chase
+ * (R302.4). Counts, gaps and areas are worked by hand from its layout.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, executeCommand, visibleViewLevelElements, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FireBlockingSpec, type ScriptContext } from "@permitzip/bim-script";
-import { chimneyClearance, corniceCrossings, FIRE_BLOCKING_PLAN_GRAPHICS, fireBlockingOf, fireBlockingSheetSpec, outlineGap, stringerBlocks, woodOrderOf } from "../src";
+import { assemblyProblems, chimneyClearance, corniceCrossings, FIRE_BLOCKING_PLAN_GRAPHICS, fireBlockingOf, fireBlockingSheetSpec, headroomUnder, outlineGap, placeStringerBlocks, planFireBlockingSave, ratingHours, stairShapeOf, undersideArea, woodOrderOf, type ListedAssembly, type StairShape } from "../src";
 
 installFirstPartyAddOns();
 const { ft, in: inch } = units;
@@ -22,10 +23,49 @@ describe("the geometry", () => {
     expect(outlineGap(a, rect(130, 140, 200, 200))).toBeCloseTo(50, 6);
     expect([rect(100, 0, 200, 100), rect(-50, 40, 150, 60), rect(20, 20, 30, 30), rect(-50, -50, 200, 200)].map((b) => outlineGap(a, b))).toEqual([0, 0, 0, 0]);
   });
-  it("cuts stringer blocks: a 36 in. stair on 3 stringers leaves two 15.75 in. spaces, at each end of each run", () => {
-    expect(stringerBlocks(36 * 25.4, 3, 1)).toEqual({ count: 4, lengthMm: expect.closeTo(15.75 * 25.4, 6) });
-    expect(stringerBlocks(36 * 25.4, 2, 2)).toEqual({ count: 4, lengthMm: expect.closeTo(33 * 25.4, 6) });
-    expect(stringerBlocks(50, 2, 1)).toBeNull();
+  // One run of 10 treads, 11 in. each, risers of 7 in.: its slope is sqrt(11² + 7²) / 11 = 1.18532.
+  const flight = { start: { x: 0, y: 0 }, u: { x: 1, y: 0 }, n: { x: 0, y: 1 }, widthMm: 36 * 25.4, runMm: 110 * 25.4, treadMm: 11 * 25.4, riserMm: 7 * 25.4, z0: 0, z1: 77 * 25.4, drawnDropMm: 215 };
+  const shape: StairShape = { flights: [flight], landings: [], baseMm: 0 };
+  it("places stringer blocks at each end of a run: 15.75 in. long in a 36 in. stair on 3 stringers, 6 in. high at the foot", () => {
+    const laid = placeStringerBlocks(shape, 3, "2x12");
+    if ("refused" in laid) throw new Error(laid.refused);
+    expect(laid.blocks.map((b) => [b.key, Math.round((b.lengthMm / 25.4) * 100) / 100])).toEqual([["run1/bottom/1", 15.75], ["run1/bottom/2", 15.75], ["run1/top/1", 15.75], ["run1/top/2", 15.75]]);
+    const [foot, , head] = laid.blocks;
+    // The foot: a 7 in. riser less the 1 in. tread. The head: 11.25 in. x 1.18532 = 13.335 in. plumb, less the 7 in. riser.
+    expect([foot!.z0, foot!.z1].map((z) => Math.round((z / 25.4) * 100) / 100)).toEqual([0, 6]);
+    expect((head!.z1 - head!.z0) / 25.4).toBeCloseTo(6.335, 2);
+    expect(head!.z1 / 25.4).toBeCloseTo(69, 6);
+    // Between the outer stringers, on either side of the middle one.
+    expect(laid.blocks.slice(0, 2).map((b) => [Math.max(...b.outline.map((p) => p.y)), Math.min(...b.outline.map((p) => p.y))].map((y) => Math.round((y / 25.4) * 100) / 100))).toEqual([[16.5, 0.75], [-0.75, -16.5]]);
+  });
+  it("refuses stringers with no room between them, or too shallow to block under the last tread", () => {
+    expect(placeStringerBlocks({ ...shape, flights: [{ ...flight, widthMm: 50 }] }, 2, "2x12")).toEqual({ refused: expect.stringMatching(/no room for 2/) });
+    // 7.25 in. x 1.18532 = 8.59 in. plumb, 1.59 in. past the riser; an 8 in. riser leaves less than a block.
+    expect(placeStringerBlocks({ ...shape, flights: [{ ...flight, riserMm: 8 * 25.4 }] }, 3, "2x8")).toEqual({ refused: expect.stringMatching(/no depth to block under the top tread/) });
+  });
+  it("measures the space under a stair: its headroom, and the sloped surface over it", () => {
+    // Under the end of the run: 7 + 70 - 1 - 13.335 = 62.665 in.; at the foot it is down on the floor; past the side, none.
+    expect(headroomUnder(shape, { x: 110 * 25.4, y: 0 }, "2x12")! / 25.4).toBeCloseTo(62.665, 2);
+    expect(headroomUnder(shape, { x: 10, y: 0 }, "2x12")).toBe(0);
+    expect(headroomUnder(shape, { x: 100, y: 5000 }, "2x12")).toBeNull();
+    // The underside leaves the floor 7.335 / 7 x 11 = 11.527 in. along: (110 - 11.527) x 1.18532 x 36 = 4202 sq in.
+    expect(undersideArea(shape, "2x12") / 645.16).toBeCloseTo(4202, -1);
+  });
+  const listed: ListedAssembly = { id: "A1", kind: "shaft", covers: ["chase:V1"], design: "TEST 000", document: "test listing", standard: "ASTM E119", hours: 1, permits: { host: "wall_or_floor" }, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
+  it("reads hours only as they are written, and takes a listing only where it fits", () => {
+    expect(["1 HR", "2-hour", "0.5 h", "rated"].map(ratingHours)).toEqual([1, 2, 0.5, null]);
+    const shaft = { kind: "shaft", host: "floor", rating: "1 hour", sizeIn: null } as const;
+    expect(assemblyProblems(listed, shaft)).toEqual([]);
+    expect(assemblyProblems(listed, { ...shaft, rating: "2 hour" })).toEqual([expect.stringMatching(/listed for 1 h and 2 h is asked for/)]);
+    expect(assemblyProblems({ ...listed, standard: "UL 1479" }, shaft)).toEqual([expect.stringMatching(/tests firestops/)]);
+    const { matched: _, ...unread } = listed;
+    expect(assemblyProblems(unread, shaft)).toEqual([expect.stringMatching(/nobody is stated to have compared/)]);
+    const stop: ListedAssembly = { ...listed, kind: "penetration", standard: "ASTM E814", permits: { host: "wall", penetrant: { what: "copper pipe", maxIn: 2 }, annularIn: { min: 0, max: 0.5 } }, builtAnnularIn: 0.25 };
+    const pipe = { kind: "penetration", host: "wall", rating: "1 HR", sizeIn: 1.125 } as const;
+    expect(assemblyProblems(stop, pipe)).toEqual([]);
+    expect(assemblyProblems(stop, { ...pipe, sizeIn: 4.5 })).toEqual([expect.stringMatching(/allows 2" \(50.8 mm\) across and 4.5" \(114.3 mm\) is drawn/)]);
+    expect(assemblyProblems({ ...stop, builtAnnularIn: 0.75 }, pipe)).toEqual([expect.stringMatching(/gap of 0" .* to 0.5" .* and 0.75"/)]);
+    expect(assemblyProblems(stop, { ...pipe, host: "floor" })).toEqual([expect.stringMatching(/listed for a wall, not a floor/)]);
   });
   it("takes a chimney's clearance from R1003.18, or from its listing, and has none for a factory-built one without a listing", () => {
     const listing = { text: "a listed one", clearanceIn: 0.5, source: "test" };
@@ -123,7 +163,10 @@ describe("stated stringers", () => {
     const spaces = (underside: "closed" | "open"): Space[] => [{ kind: "stringers", stair: ids.stair!, count: 3, size: "2x12", underside, source }];
     const closed = await restate({ spaces: spaces("closed") });
     expect(place(closed, "stairs")).toMatchObject([{ status: "blocked", spaces: 4, section: "R302.11(3)" }]);
-    expect(read(closed).stringerBlocks.map((b) => [b.size, Math.round(b.lengthMm / 25.4 * 100) / 100])).toEqual(Array(4).fill(["2x12", 15.75]));
+    expect(read(closed).blocks.map((b) => [b.size, b.stairId, Math.round(b.lengthMm / 25.4 * 100) / 100])).toEqual(Array(4).fill(["2x12", ids.stair, 15.75]));
+    // The foot on Level 1, the head just under Level 2: each on one plan, neither on both.
+    const marks = (levelId: string) => FIRE_BLOCKING_PLAN_GRAPHICS.planGraphics(closed.elements[ids.fb!]!, { elements: closed.elements, levelId, detail: "medium" } as never)!.filter((g) => g.form === "polyline" && g.closed).length;
+    expect([marks(ids.l1!), marks(ids.l2!)]).toEqual([2, 2]);
     expect(woodOrderOf(closed.elements, [ids.fb!]).cuts).toMatchObject([{ size: "2x12", count: 4 }]);
     expect(place(await restate({ spaces: spaces("open") }), "stairs")).toMatchObject([{ status: "met" }]);
   });
@@ -131,6 +174,102 @@ describe("stated stringers", () => {
     const m = await restate({ decisions: [{ at: `${ids.stair}/stairs`, do: "block", source }] });
     expect(place(m, "stairs")).toMatchObject([{ status: "input" }]);
     expect(read(m).findings.find((f) => f.code === "input-stairs")?.message).toMatch(/No block is cut here/);
+  });
+});
+
+describe("stairs of two runs, and more than one stair", () => {
+  const strings = (stair: string): Space => ({ kind: "stringers", stair, count: 3, size: "2x12", underside: "closed", source });
+  const build = (ctx: ScriptContext, form: "l_shape" | "u_shape", x: number) => {
+    const id = building.stair(ctx, { level: ids.l1!, from: at(x, 7), to: at(x + 5, 7), width: ft(3) });
+    ctx.edit({ type: "set_element_values", elementIds: [id], values: { "architecture.stair_form": form, "architecture.risers": 16 } });
+    return id;
+  };
+  it.each(["l_shape", "u_shape"] as const)("block both runs of an %s stair, the second from its landing", async (form) => {
+    let id = "";
+    const m = await restate({ spaces: [strings(ids.stair!)] }, await run(house, (ctx) => { id = build(ctx, form, 2); }));
+    const both = await restate({ spaces: [strings(ids.stair!), strings(id)] }, m);
+    const mine = read(both).blocks.filter((b) => b.stairId === id);
+    expect(place(both, "stairs").map((p) => [p.status, p.spaces]).sort()).toEqual([["blocked", 4], ["blocked", 8]]);
+    // 16 risers of 6.75 in.: the landing is 8 risers up, and the second run's lower blocks stand on it.
+    expect([...new Set(mine.filter((b) => b.key.includes("/run2/bottom/")).map((b) => Math.round(b.z0 / 25.4)))]).toEqual([54]);
+    expect(new Set(read(both).blocks.map((b) => b.id)).size).toBe(12);
+    // Saved, each is a part of its own size, and the set draws none itself.
+    const plan = planFireBlockingSave(both.elements, both.elements[ids.fb!]!);
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan.placed).toHaveLength(12);
+    const saved = apply(both, plan.commands);
+    expect(read(saved)).toMatchObject({ saved: true, stale: false });
+    // The stair changes: the saved blocks are out of date, and say so.
+    expect(read(apply(saved, [{ type: "set_element_values", elementIds: [id], values: { "architecture.risers": 18 } } as Command])).stale).toBe(true);
+  });
+});
+
+describe("the space under a stair (R302.7)", () => {
+  const board = (covers: readonly ("walls" | "underside" | "soffits")[], over: object = {}) => ({ covers: [...covers], material: "gypsum_board" as const, thicknessIn: 0.5, side: "enclosed" as const, source, ...over });
+  const inside = () => box(8.861, 2.5, 14.861, 5.5);
+  const under = (over: object = {}): Space => ({ kind: "under_stair", stair: ids.stair!, space: "accessed", outline: inside(), source, ...over } as Space);
+  let closet: ModelState;
+  beforeAll(async () => {
+    // The stair is drawn 15 treads of 280 mm, 13.78 ft from its foot at 2 ft. Along its north side from
+    // 8.861 ft to 14.861 ft, and across under it there, so a foot of open space is left past the wall; a 2 ft x 4 ft door near the high end.
+    closet = await run(house, (ctx) => {
+      ids.side = building.wall(ctx, { level: ids.l1!, from: at(8.861, 5.6875), to: at(14.861, 5.6875), thickness: inch(4.5), height: ft(8) });
+      ids.head = building.wall(ctx, { level: ids.l1!, from: at(15.049, 2.5), to: at(15.049, 5.5), thickness: inch(4.5), height: ft(8) });
+      ids.hatch = building.door(ctx, { wall: ids.side, along: ft(4.5), width: ft(2), height: ft(4), mark: "U1" });
+    });
+  }, 60_000);
+  it("is asked about where the model has a door into it, and fireblocking alone doesn't answer", async () => {
+    const m = await restate({ spaces: [{ kind: "stringers", stair: ids.stair!, count: 3, size: "2x12", underside: "closed", source }] }, closet);
+    expect(place(m, "stairs")).toMatchObject([{ status: "blocked" }]);
+    expect(place(m, "under_stair")).toMatchObject([{ status: "input", section: "R302.7", closure: "lining", ids: [ids.stair, ids.hatch] }]);
+    expect(place(house, "under_stair")).toEqual([]);
+  });
+  it("asks for 1/2 in. gypsum board on the enclosed side of the walls, the underside and any soffits", async () => {
+    const said = async (over: object) => place(await restate({ spaces: [under(over)] }, closet), "under_stair")[0]!;
+    expect(await said({})).toMatchObject({ status: "input", text: expect.stringMatching(/walls, nothing is stated.*underside, nothing is stated/) });
+    expect(await said({ linings: [board(["walls"])] })).toMatchObject({ status: "input", text: expect.stringMatching(/: underside, nothing/) });
+    expect(await said({ linings: [board(["walls", "underside"], { side: "outer" })] })).toMatchObject({ status: "input", text: expect.stringMatching(/on the outer side/) });
+    expect(await said({ linings: [board(["walls", "underside"], { thicknessIn: 0.375 })] })).toMatchObject({ status: "input", text: expect.stringMatching(/3\/8" \(9.5 mm\) thick, under the 1\/2"/) });
+    expect(await said({ linings: [board(["walls", "underside"], { material: "other", text: "plywood" })] })).toMatchObject({ status: "input", text: expect.stringMatching(/lined with plywood/) });
+    expect(await said({ linings: [board(["walls", "underside"])] })).toMatchObject({ status: "met" });
+    expect(await said({ soffits: true, linings: [board(["walls", "underside"])] })).toMatchObject({ status: "input", text: expect.stringMatching(/soffits, nothing/) });
+    expect(await said({ amended: { text: "5/8 in Type X", thicknessIn: 0.625, source }, linings: [board(["walls", "underside"])] })).toMatchObject({ status: "input", text: expect.stringMatching(/under the 5\/8"/) });
+    // It is never called a rating.
+    expect((await said({ linings: [board(["walls", "underside"])] })).text).not.toMatch(/hour|rated|rating/i);
+  });
+  it("measures the faces that look into the space, less the door", async () => {
+    const m = await restate({ spaces: [under({ linings: [board(["walls", "underside"])] }), { kind: "stringers", stair: ids.stair!, count: 3, size: "2x12", underside: "closed", source }] }, closet);
+    const u = read(m).underStairs[0]!;
+    expect(u.faces.map((f) => [f.wall, f.faces, f.access]).sort()).toEqual([[ids.head, "west", []], [ids.side, "south", [ids.hatch]]].sort());
+    const shape = stairShapeOf(m.elements, m.elements[ids.stair!]!)!;
+    const h = (x: number) => headroomUnder(shape, { x: x * 304.8, y: 4 * 304.8 }, "2x12")!;
+    // The side wall is a trapezoid 6 ft long, less a door 2 ft x 4 ft (cut by the slope where that is lower).
+    const door = Array.from({ length: 200 }, (_, i) => Math.min(4 * 304.8, h(12.361 + (i + 0.5) / 100))).reduce((a, b) => a + b, 0) * 3.048;
+    expect(u.faces.find((x) => x.wall === ids.side)!.areaMm2 / (((h(8.861) + h(14.861)) / 2) * 6 * 304.8 - door)).toBeCloseTo(1, 2);
+    // The underside over the closet: 6 ft up the slope, 3 ft wide.
+    const up = shape.flights[0]!;
+    expect(u.covers.find((c) => c.surface === "underside")!.areaMm2! / (18 * 304.8 ** 2 * Math.hypot(up.treadMm, up.riserMm) / up.treadMm)).toBeCloseTo(1, 1);
+    // Without its outline, the space past the head wall is taken in too, and that wall's far face with it.
+    const all = read(await restate({ spaces: [{ kind: "under_stair", stair: ids.stair!, space: "accessed", source }] }, closet)).underStairs[0]!;
+    expect(all.faces.filter((f) => f.wall === ids.head).map((f) => f.faces).sort()).toEqual(["east", "west"]);
+  });
+  it("follows the door: stated sealed with one in the model, or stated accessed with none, is said", async () => {
+    expect(place(await restate({ spaces: [under({ space: "sealed" })] }, closet), "under_stair")).toMatchObject([{ status: "input", text: expect.stringMatching(/stated sealed.*and the model has/) }]);
+    const shut = apply(closet, [{ type: "delete_elements", ids: [ids.hatch!], policy: "disconnect" } as Command]);
+    expect(place(await restate({ spaces: [under({ space: "sealed" })] }, shut), "under_stair")).toMatchObject([{ status: "met" }]);
+    expect(codes(await restate({ spaces: [under({ linings: [board(["walls", "underside"])] })] }, shut))).toContain("access-lost");
+    // Moved to the low end, clear of the space: the same door is no way in.
+    expect(place(await restate({ spaces: [under({ space: "open" })] }), "under_stair")).toMatchObject([{ status: "met" }]);
+  });
+  it("draws the lined faces on the stair's own plan, and lists them by wall and side", async () => {
+    const m = await restate({ spaces: [under({ linings: [board(["walls", "underside"])] })] }, closet);
+    const plan = (levelId: string) => FIRE_BLOCKING_PLAN_GRAPHICS.planGraphics(m.elements[ids.fb!]!, { elements: m.elements, levelId, detail: "medium" } as never)!;
+    expect(plan(ids.l1!).filter((g) => g.form === "line" && g.pen === "wide")).toHaveLength(2);
+    expect(plan(ids.l1!).flatMap((g) => (g.form === "text" ? [g.text] : []))).toEqual(["UNDER STAIR (R302.7)", "1/2\" GYPSUM BOARD INSIDE"]);
+    expect(plan(ids.l2!).filter((g) => g.form === "text")).toEqual([]);
+    const spec = fireBlockingSheetSpec(m, { subjectId: ids.fb! } as never);
+    if ("refused" in spec) throw new Error(spec.refused);
+    expect(spec.sections?.find((x) => x.title.startsWith("Lining under stairs"))?.rows.map((r) => r[1])).toEqual(["walls", "underside"]);
   });
 });
 
@@ -191,7 +330,19 @@ describe("a stated chase, and the line between two units", () => {
     expect(read(m).materialFaceMm2).toBeCloseTo(400 * 25.4 * 25.4, 0);
     const rated = await restate({ spaces: [chase({ rating: { text: "1 hour", source } })], decisions: [{ at: key, do: "block", source }] });
     expect(place(rated, "chase")).toMatchObject([{ status: "input", closure: "rated" }]);
-    expect(read(rated).findings.find((f) => f.code === "input-chase")?.message).toMatch(/tested assembly, not fireblocking/);
+    expect(read(rated).findings.find((f) => f.code === "input-chase")?.message).toMatch(/tested assembly, not fireblocking, and is unverified: no listed assembly is stated/);
+  });
+  it("takes a rated shaft only on a listing that fits it, never on a note", async () => {
+    const key = `chase:V1/${ids.floor}`;
+    const rated = chase({ rating: { text: "1 hour", source } });
+    const assembly = (over: object = {}): NonNullable<FireBlockingSpec["assemblies"]>[number] => ({ id: "A1", kind: "shaft", covers: [key], design: "TEST 000", document: "test listing", standard: "UL 263", hours: 1, permits: { host: "wall_or_floor" }, limits: "test limits", matched: { text: "compared with this shaft", source }, source, ...over });
+    const noted = await restate({ spaces: [rated], decisions: [{ at: key, do: "noted", note: "one hour shaft", source }] });
+    expect(place(noted, "chase")).toMatchObject([{ status: "input" }]);
+    expect(place(await restate({ spaces: [rated], assemblies: [assembly()] }), "chase")).toMatchObject([{ status: "noted", closure: "rated", text: expect.stringMatching(/TEST 000, UL 263, listed 1 h \(test listing\)/) }]);
+    const short = await restate({ spaces: [chase({ rating: { text: "2 hour", source } })], assemblies: [assembly()] });
+    expect(read(short).findings.find((f) => f.code === "input-chase")?.message).toMatch(/listed for 1 h and 2 h is asked for/);
+    expect(codes(await restate({ assemblies: [assembly()] }))).toContain("assembly-lost");
+    await expect(restate({ spaces: [rated], assemblies: [assembly(), assembly({ id: "A2" })] })).rejects.toThrow(/both cover/);
   });
   it("finds both cornices of a two-family dwelling with their 9.25 in. overhang, and ignores the line for one family", async () => {
     const line: Space = { kind: "unit_separation", from: at(12, -3), to: at(12, 19), source };
@@ -203,6 +354,20 @@ describe("a stated chase, and the line between two units", () => {
 });
 
 describe("the set as a whole", () => {
+  it("cuts one block where two places meet at one height in one stud space", async () => {
+    const soffit = (id: string, x0: number, x1: number): Space => ({ kind: "soffit", id, level: ids.l1!, what: "soffit", outline: box(x0, 0.23, x1, 2.23), underside: ft(7), source });
+    const all = await restate({ spaces: [soffit("K1", 2, 10), soffit("K2", 8, 14)], decisions: ["K1", "K2"].map((k) => ({ at: `${ids.south}/soffit:${k}/underside`, do: "block" as const, source })) });
+    const spots = read(all).blocks.map((b) => b.outline.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join());
+    // Spaces from 16 in. to 176 in. at 16 in.: ten of them, the two over the lap cut once.
+    expect(spots).toHaveLength(new Set(spots).size);
+    expect(place(all, "soffit").map((p) => p.spaces).reduce((a, b) => a + b, 0)).toBeGreaterThan(spots.length);
+  });
+  it("is drawn on every level its spaces reach, and on no other", async () => {
+    const m = await run(await restate({ spaces: [{ kind: "chase", id: "V1", level: ids.l1!, outline: square(20), source }] }), (ctx) => { ids.l3 = building.level(ctx, { name: "L3", elevation: ft(40) }); });
+    expect([...FIRE_BLOCKING_PLAN_GRAPHICS.onLevels!(m.elements[ids.fb!]!, m.elements)].sort()).toEqual([ids.l1, ids.l2].sort());
+    const drawn = (level: string) => visibleViewLevelElements(m, { kind: "view", id: "v", name: "v", viewType: "floor_plan", props: { level } } as never).some((e) => e.id === ids.fb);
+    expect(["L1", "L2", "L3"].map(drawn)).toEqual([true, true, false]);
+  });
   it("refuses a space stated twice, and reports one whose level or stair is gone", async () => {
     const s: Space = { kind: "stringers", stair: ids.stair!, count: 3, size: "2x12", underside: "closed", source };
     await expect(restate({ spaces: [s, s] })).rejects.toThrow(/stated twice/);

@@ -9,11 +9,13 @@ import { openingsOf, wallFramingOf, type PlacedMember, type WallFramingRead } fr
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
-import { dressedLumber } from "../wood-truss";
-import { chimneyClearance, corniceCrossings, holeRound, outlineGap, overlaps, ringArea, ringOf, stringerBlocks } from "./concealed-spaces";
+import { chimneyClearance, corniceCrossings, holeRound, outlineGap, overlaps, ringArea, ringOf } from "./concealed-spaces";
 import { FIRE_BLOCK_PART_KEYS, FIREBLOCK_MATERIALS, isFireBlocking, readFireBlockingSettings, savedValues, type FireBlockingDecision, type FireBlockingSettings } from "./fire-blocking-settings";
 import { draftstopLayout, type Draftstop } from "./draftstops";
+import { assemblyName, assemblyProblems } from "./listed-assemblies";
+import { placeStringerBlocks, stairFootprints, stairShapeOf, TREAD_MM } from "./stair-shape";
 import { openPlateLengths, studBays, type StudBay } from "./stud-bays";
+import { boardText, underStairCovers, underStairFaces, type FaceWall, type UnderStairRead } from "./under-stair";
 
 /**
  * Fire blocking worked out from the framing, by IRC 2021 R302.11 and R302.12.
@@ -29,7 +31,9 @@ import { openPlateLengths, studBays, type StudBay } from "./stud-bays";
  *
  * What it can't settle is asked, never assumed: a ceiling hung below the plate
  * (does the wall board carry on up?), two rows of studs side by side, stairs
- * (their stringers are not modeled), a two-family cornice, a floor over
+ * (their stringers are not modeled; once stated, the blocks between them are
+ * placed on the stair's own flights), what lines an enclosed space under a
+ * stair that a door opens into (R302.7), a two-family cornice, a floor over
  * 1,000 sq ft whose ceiling isn't stated (draftstopping; once it is, the
  * engineer can have draftstops laid out beside the joists). Soffits,
  * stringers, chimneys, chases and the line between two dwelling units are
@@ -51,9 +55,9 @@ const DRAFTSTOP_FT2 = 1000;
 const FT2 = 304.8 * 304.8;
 const LUMBER_MM = 38.1;
 
-export type FirePlaceKind = "plates" | "wall_at_floor" | "wall_at_ceiling" | "dropped_ceiling" | "parallel_studs" | "stairs" | "cornice" | "draftstop" | "soffit" | "chimney" | "chase";
-/** What closes a place. They are not interchangeable: fireblocking and draftstopping are the IRC's own, a chimney's takes noncombustible material, and a rated shaft is a tested assembly nobody works out here. */
-export type FireClosure = "fireblocking" | "draftstopping" | "noncombustible" | "rated";
+export type FirePlaceKind = "plates" | "wall_at_floor" | "wall_at_ceiling" | "dropped_ceiling" | "parallel_studs" | "stairs" | "cornice" | "draftstop" | "under_stair" | "soffit" | "chimney" | "chase";
+/** What closes a place. They are not interchangeable: fireblocking and draftstopping are the IRC's own, a chimney's takes noncombustible material, and a rated shaft is a tested assembly nobody works out here. A lining is the gypsum board under a stair (R302.7): neither fireblocking nor a rating. */
+export type FireClosure = "lining" | "fireblocking" | "draftstopping" | "noncombustible" | "rated";
 export interface FirePlace {
   readonly key: string;
   readonly kind: FirePlaceKind;
@@ -73,8 +77,11 @@ export interface FireBlock {
   readonly id: string;
   readonly key: string;
   readonly place: string;
+  /** The wall it is in; none for a block between stringers. */
   readonly wallId: string;
-  /** The studs' stock. */
+  /** The stair whose stringers it is between. */
+  readonly stairId?: string;
+  /** The studs' or stringers' stock. */
   readonly size: string;
   readonly lengthMm: number;
   readonly outline: readonly Vec2[];
@@ -82,8 +89,6 @@ export interface FireBlock {
   readonly z0: number;
   readonly z1: number;
 }
-/** A block between stringers: counted and cut, not placed, because the stringers are stated and not modeled. */
-export interface StringerBlock { readonly key: string; readonly place: string; readonly size: string; readonly lengthMm: number }
 /** The space round a chimney at one floor or ceiling, closed as stated. */
 export interface ChimneyRing { readonly place: string; readonly areaMm2: number; readonly material: string }
 /** A stated space's plan outline, for its own plan. */
@@ -96,7 +101,8 @@ export interface FireBlockingRead {
   readonly record: CodeRecordRead;
   readonly places: readonly FirePlace[];
   readonly blocks: readonly FireBlock[];
-  readonly stringerBlocks: readonly StringerBlock[];
+  /** Each stated space under a stair: where R302.7 applies, what it covers and what covers it. */
+  readonly underStairs: readonly UnderStairRead[];
   readonly chimneyRings: readonly ChimneyRing[];
   readonly outlines: readonly SpaceOutline[];
   /** Draftstops laid out where the engineer asked for them (R302.12). */
@@ -168,7 +174,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
   const blocks: FireBlock[] = [];
   const draftstops: FireBlockingRead["draftstops"][number][] = [];
   const walls: FireWall[] = [];
-  const betweenStringers: StringerBlock[] = [];
+  const underStairs: UnderStairRead[] = [];
   const chimneyRings: ChimneyRing[] = [];
   const outlines: SpaceOutline[] = [];
   let face = 0;
@@ -218,8 +224,14 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
 
     const lumber = scope.material.kind === "lumber_2x";
     /** A block, or its material's face, in each of these stud spaces. */
+    const filled = new Map<string, number[]>();
     const fill = (w: FireWall, f: Frame, base: number, bays: readonly StudBay[], z0: number, place: string): number => {
       for (const b of bays) {
+        // Two places that meet at one height in one stud space take one block between them.
+        const bay = `${w.set.id}|${b.key}`;
+        const had = filled.get(bay) ?? [];
+        if (had.some((z) => Math.abs(z - z0) < LUMBER_MM)) continue;
+        filled.set(bay, [...had, z0]);
         face += (b.u1 - b.u0) * (b.v1 - b.v0);
         if (!lumber) continue;
         const key = `${place}/${b.key}`;
@@ -296,6 +308,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
     }
 
     const stated = new Set<FireBlockingSettings["spaces"][number]>();
+    const assembliesUsed = new Set<string>();
     /** Every framing member listed, in world mm: what a chimney keeps clear of. */
     const combustible = [
       ...walls.flatMap((w) => w.read.members.map((m) => ({ id: w.read.wallId ?? w.set.id, role: m.role, outline: m.outline, z0: w.z + m.zBottom, z1: w.z + m.zTop }))),
@@ -305,7 +318,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
     /** Soffits, chimneys and chases: what is stated, against the framing it meets. */
     const readStated = (): void => {
       for (const s of settings.spaces) {
-        if (s.kind === "stringers" || s.kind === "unit_separation") continue;
+        if (s.kind === "stringers" || s.kind === "under_stair" || s.kind === "unit_separation") continue;
         const level = elements[s.level];
         if (level?.kind !== "level") continue;
         stated.add(s);
@@ -340,14 +353,27 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
           continue;
         }
         const top = s.topMm === undefined ? Infinity : base + s.topMm;
-        const rises = floors.filter((fl) => fl.top > base + 300 && fl.under < top && overlaps(shape, fl.outline));
+        const passes = floors.filter((fl) => fl.top > base + 300 && fl.under < top && overlaps(shape, fl.outline)).sort((a, b) => a.top - b.top);
+        // Two framed floors at one level that both reach the shape are one floor to close it at.
+        const rises = passes.filter((fl, i) => !passes.slice(0, i).some((o) => Math.abs(o.top - fl.top) < 150));
         // On its own plan, and on the plan of each floor it passes through.
-        for (const z of new Set([base, ...rises.map((fl) => levelOf(elements, fl.set)?.elevationMm ?? base)])) outlines.push({ word: s.kind.toUpperCase(), outline: shape, z });
+        const between = Number.isFinite(top) ? elementsOfKind(elements, "level").flatMap((l) => (l.kind === "level" && l.elevationMm > base && l.elevationMm < top - 300 ? [l.elevationMm] : [])) : [];
+        for (const z of new Set([base, ...between, ...rises.map((fl) => levelOf(elements, fl.set)?.elevationMm ?? base)])) outlines.push({ word: s.kind.toUpperCase(), outline: shape, z });
         if (s.kind === "chase") {
           if (!rises.length) find({ code: "space-meets-nothing", severity: "warning", ids: [el.id], at, z: base, message: `Chase ${s.id} passes through no listed floor framing. Check its outline and height.` });
           for (const fl of rises) {
             const p: Place = { key: `chase:${s.id}/${fl.set.id}`, kind: "chase", section: "R302.11(1.1)", ids: [fl.set.id], at, z: fl.under, text: `Chase ${s.id} runs through floor framing ${fl.set.id}, ${areaBoth(ringArea(shape))} open from one story into the next` };
-            if (s.rating) { ask({ ...p, closure: "rated", section: "R302.11(4), R302.4", text: `${p.text}. The project rates it ${s.rating.text} (${s.rating.source})` }, "A rated shaft is a tested assembly, not fireblocking: name its listing and who chose it."); continue; }
+            if (s.rating) {
+              const rated: Place = { ...p, closure: "rated", section: "R302.4", text: `${p.text}. The project rates it ${s.rating.text} (${s.rating.source})` };
+              const a = settings.assemblies.find((x) => x.covers.includes(p.key) || x.covers.includes(`chase:${s.id}`));
+              const open = a ? assemblyProblems(a, { kind: "shaft", host: "floor", rating: s.rating.text, sizeIn: null }) : ["no listed assembly is stated for it"];
+              decide(p.key);
+              if (a) assembliesUsed.add(a.id);
+              // A note can't stand in for a listing: only a documented, compared assembly settles a rated shaft.
+              if (a && !open.length) put({ ...rated, text: `${rated.text}: ${assemblyName(a)}, compared by ${a.matched?.source ?? "-"}. Limits: ${a.limits}` }, "noted");
+              else { put(rated, "input"); find({ code: "input-chase", severity: "warning", ids: [el.id, fl.set.id], at, z: fl.under, message: `${rated.text}. A rated shaft is a tested assembly, not fireblocking, and is unverified: ${open.join("; ")}.` }); }
+              continue;
+            }
             if (ask(p, "Say how it is closed at the floor and ceiling levels, or have the material counted there.", true)?.do !== "block") continue;
             put(p, "blocked", 1);
             face += ringArea(shape);
@@ -389,22 +415,71 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
     const near = [...floors.flatMap((fl) => [...fl.outline]), ...framed.flatMap((x) => [x.f.origin, world(x.f, x.f.length, 0)])];
     const [x0, x1, y0, y1] = [Math.min(...near.map((p) => p.x)) - 300, Math.max(...near.map((p) => p.x)) + 300, Math.min(...near.map((p) => p.y)) - 300, Math.max(...near.map((p) => p.y)) + 300];
     const inside = (p: Vec2) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+    /** The lining of the space under a stair (R302.7), told apart from the blocks between its stringers. */
+    const readUnder = (s: BimElement, from: Vec2 | null): void => {
+      const said = settings.spaces.find((x) => x.kind === "under_stair" && x.stair === s.id);
+      const level = levelOf(elements, s);
+      const shape = stairShapeOf(elements, s);
+      const strings = settings.spaces.find((x) => x.kind === "stringers" && x.stair === s.id);
+      const size = strings?.kind === "stringers" ? strings.size : null;
+      const p: Place = { key: `${s.id}/under`, kind: "under_stair", closure: "lining", section: "R302.7", ids: [s.id], at: from ?? { x: 0, y: 0 }, z: level?.elevationMm ?? 0, text: `The space under stair ${s.id}` };
+      if (said?.kind === "under_stair") stated.add(said);
+      if (!shape || !level) { if (said) ask({ ...p, text: `${p.text}: the stair has no flight to read` }, "Give it a level to rise to."); return; }
+      for (const l of elementsOfKind(elements, "level")) deps.add(l.id);
+      const reach = stairFootprints(shape).flat();
+      const [sx0, sx1, sy0, sy1] = [Math.min(...reach.map((q) => q.x)) - 1000, Math.max(...reach.map((q) => q.x)) + 1000, Math.min(...reach.map((q) => q.y)) - 1000, Math.max(...reach.map((q) => q.y)) + 1000];
+      const within = said?.kind === "under_stair" && said.outline ? ringOf(said.outline) : undefined;
+      const faceWalls = elementsOfKind(elements, "wall").flatMap((w): FaceWall[] => {
+        if (w.kind !== "wall" || levelOf(elements, w)?.elevationMm !== shape.baseMm) return [];
+        if (Math.max(w.start.x, w.end.x) < sx0 || Math.min(w.start.x, w.end.x) > sx1 || Math.max(w.start.y, w.end.y) < sy0 || Math.min(w.start.y, w.end.y) > sy1) return [];
+        return [{ id: w.id, start: w.start, end: w.end, thicknessMm: w.thickness, heightMm: w.height, openings: openingsOf(elements, w) }];
+      });
+      const faces = underStairFaces(shape, faceWalls, size, within);
+      for (const x of faces) { deps.add(x.wall); for (const o of faceWalls.find((w) => w.id === x.wall)?.openings ?? []) deps.add(o.id); }
+      const ways = [...new Set(faces.flatMap((x) => x.access))];
+      const wayText = `${ways.length === 1 ? "opening" : "openings"} ${ways.join(", ")}`;
+      const ids = [s.id, ...ways];
+      if (said?.kind !== "under_stair") {
+        // Nobody spoke of it: asked only where the model shows a way in under the stair.
+        if (ways.length) ask({ ...p, ids, text: `${p.text} has ${wayText} into it` }, "State it in spaces (under_stair): whether it is enclosed, and what lines its walls and underside. Fireblocking alone does not protect it.");
+        return;
+      }
+      const { requiredIn, covers } = underStairCovers(said, shape, faces, size, within);
+      const applies = said.space === "accessed";
+      underStairs.push({ stair: s.id, applies, faces: said.space === "open" ? [] : faces, requiredIn, covers: applies ? covers : [], footprints: within ? [within] : stairFootprints(shape), z: shape.baseMm });
+      if (!applies) {
+        if (ways.length) ask({ ...p, ids, text: `${p.text} is stated ${said.space === "open" ? "open" : "sealed, with no way in"} (${said.source}), and the model has ${wayText} into it` }, "Restate the space, or say what the opening is.");
+        else put({ ...p, text: `${p.text}: ${said.space === "open" ? "not enclosed" : "enclosed with no door or access panel"} (${said.source}), so R302.7 asks for no lining` }, "met");
+        return;
+      }
+      if (!ways.length) find({ code: "access-lost", severity: "warning", ids: [el.id, s.id], at: p.at, z: p.z, message: `The space under stair ${s.id} is stated to have a door or panel into it, and the model shows none in a wall beside it. Model the opening, or restate the space.` });
+      if (!faces.length) find({ code: "under-stair-walls", severity: "warning", ids: [el.id, s.id], at: p.at, z: p.z, message: `The space under stair ${s.id} is stated as enclosed, and no wall on its level faces it. Its walls are not measured.` });
+      const bad = covers.filter((c) => c.problem !== null);
+      const what = `${p.text}, enclosed with ${ways.length ? wayText : "a door or panel"} into it`;
+      if (bad.length) ask({ ...p, ids, text: `${what}: ${bad.map((c) => `${c.surface}, ${c.problem ?? ""}`).join("; ")}` }, `State ${boardText(requiredIn)} on the enclosed side of each${said.amended ? ` (${said.amended.text})` : ""}, or the approved alternative as noted.`);
+      else put({ ...p, ids, text: `${what}: ${covers.map((c) => `${c.surface}, ${c.by ?? ""}`).join("; ")}` }, "met");
+    };
     for (const s of recordsOfKinds(elements, ["architecture.stair"])) {
       const from = "start" in s ? s.start : null;
       if (!levelsOfWalls.has(levelOf(elements, s)?.id ?? "") || (from && !inside(from))) continue;
       deps.add(s.id);
       const p = { key: `${s.id}/stairs`, kind: "stairs" as const, section: "R302.11(3)", ids: [s.id], at: from ?? { x: 0, y: 0 }, z: levelOf(elements, s)?.elevationMm ?? 0 };
+      readUnder(s, from);
       const said = settings.spaces.find((x) => x.kind === "stringers" && x.stair === s.id);
       if (said?.kind !== "stringers") { ask({ ...p, text: `Stair ${s.id}: the spaces between its stringers are not modeled` }, "State its stringers in spaces, or say how they are blocked at the top and bottom of the run."); continue; }
       stated.add(said);
       if (said.underside === "open") { put({ ...p, text: `Stair ${s.id}: open under its ${said.count} stringers, so the spaces between them are not concealed (${said.source})` }, "met"); continue; }
-      const stair = s as { readonly widthMm?: number; readonly form?: string; readonly landingDepthMm?: number; readonly flight1Risers?: number };
-      const runs = (stair.form ?? "straight") !== "straight" || stair.landingDepthMm !== undefined || stair.flight1Risers !== undefined ? 2 : 1;
-      const cut = stringerBlocks(stair.widthMm ?? 0, said.count, runs);
-      if (!cut) { ask({ ...p, text: `Stair ${s.id} has no room for ${said.count} stringers` }, "State its stringers again."); continue; }
-      put({ ...p, text: `Stair ${s.id}: ${cut.count} spaces between ${said.count} ${said.size} stringers, at the top and bottom of ${runs === 1 ? "its run" : "each of its 2 runs"} (${said.source})` }, "blocked", cut.count);
-      face += cut.count * cut.lengthMm * (dressedLumber(said.size)?.widthMm ?? 0);
-      if (lumber) for (let i = 1; i <= cut.count; i++) betweenStringers.push({ key: `${p.key}/${i}`, place: p.key, size: said.size, lengthMm: cut.lengthMm });
+      const shape = stairShapeOf(elements, s);
+      const laid = shape ? placeStringerBlocks(shape, said.count, said.size) : { refused: "it has no flight to read: give it a level to rise to" };
+      if ("refused" in laid) { ask({ ...p, text: `Stair ${s.id}, ${said.count} ${said.size} stringers: ${laid.refused}` }, "State its stringers again."); continue; }
+      const runs = shape?.flights.length ?? 1;
+      for (const l of elementsOfKind(elements, "level")) deps.add(l.id);
+      put({ ...p, text: `Stair ${s.id}: ${laid.blocks.length} spaces between ${said.count} ${said.size} stringers, at the top and bottom of ${runs === 1 ? "its run" : `each of its ${runs} runs`} (${said.source}), treads taken ${both(TREAD_MM)} thick` }, "blocked", laid.blocks.length);
+      for (const b of laid.blocks) {
+        face += b.lengthMm * (b.z1 - b.z0);
+        const key = `${p.key}/${b.key}`;
+        if (lumber) blocks.push({ ...b, id: derivedId(`${el.id}~${key}`), key, place: p.key, wallId: "", stairId: s.id, size: said.size });
+      }
     }
     readStated();
     const line = settings.spaces.find((x) => x.kind === "unit_separation");
@@ -443,9 +518,11 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
       else ask({ ...p, text: `Floor framing ${fl.set.id} is ${Math.round(area)} sq ft` }, "Over 1,000 sq ft, draftstopping turns on its members and its ceiling: state both in floors.");
     }
 
-    for (const s of settings.spaces) if (!stated.has(s)) find({ code: "space-lost", severity: "warning", ids: [el.id], message: s.kind === "stringers" ? `Stringers are stated for stair ${s.stair}, which is not in this house.` : s.kind === "unit_separation" ? "A dwelling units' separation is stated, and the dwelling is not two-family: R302.11 item 6 doesn't apply." : `The ${s.kind === "soffit" ? s.what.replace("_", " ") : s.kind} ${s.id} is stated on ${s.level}, which is not a level in the model.` });
+    for (const s of settings.spaces) if (!stated.has(s)) find({ code: "space-lost", severity: "warning", ids: [el.id], message: s.kind === "stringers" || s.kind === "under_stair" ? `${s.kind === "stringers" ? "Stringers are" : "The space under it is"} stated for stair ${s.stair}, which is not in this house.` : s.kind === "unit_separation" ? "A dwelling units' separation is stated, and the dwelling is not two-family: R302.11 item 6 doesn't apply." : `The ${s.kind === "soffit" ? s.what.replace("_", " ") : s.kind} ${s.id} is stated on ${s.level}, which is not a level in the model.` });
     for (const d of settings.decisions) if (!used.has(d.at) && !d.at.startsWith("service:")) find({ code: "decision-lost", severity: "warning", ids: [el.id], message: `The decision at ${d.at} is about a place the model no longer has. Take it out, or restate it.` });
-    if (!scope.amendments) find({ code: "amendments-unstated", severity: "info", ids: [el.id], message: "Local amendments to IRC R302.11 and R302.12 are not stated: only the model code's text is applied." });
+    // One for a service is matched by the model check, which reads the services' bodies.
+    for (const a of settings.assemblies) if (!assembliesUsed.has(a.id) && !a.covers.some((c) => elements[c])) find({ code: "assembly-lost", severity: "warning", ids: [el.id], message: `Listed assembly ${a.id} covers ${a.covers.slice(0, 3).join(", ")}, which is not a rated chase of this set or an element in the model. Restate it.` });
+    if (!scope.amendments) find({ code: "amendments-unstated", severity: "info", ids: [el.id], message: "Local amendments to IRC R302.7, R302.11 and R302.12 are not stated: only the model code's text is applied." });
     if (!walls.length) find({ code: "no-walls", severity: "warning", ids: [el.id], message: "No wall framing is listed: stud spaces are not checked." });
     // Walls of the same storeys with no framing listed: said, not looked into.
     const listed = new Set(walls.map((w) => w.read.wallId));
@@ -462,7 +539,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
   const rank = (s: FireFinding["severity"]) => (s === "error" ? 0 : s === "warning" ? 1 : 2);
   findings.sort((a, b) => rank(a.severity) - rank(b.severity));
   return {
-    id: el.id, settings, record, places, blocks, stringerBlocks: betweenStringers, chimneyRings, outlines, draftstops, materialFaceMm2: face, structuralBlocking, walls, findings, saved: settings.saved !== null, stale, signature,
+    id: el.id, settings, record, places, blocks, underStairs, chimneyRings, outlines, draftstops, materialFaceMm2: face, structuralBlocking, walls, findings, saved: settings.saved !== null, stale, signature,
     complete: record.ok && scope !== null && !findings.some((f) => f.severity !== "info"), dependsOn: [...deps].filter((id) => id !== el.id && elements[id]).sort(),
   };
 }
@@ -495,13 +572,13 @@ export function planFireBlockingSave(elements: Elements, el: BimElement): { read
   for (const b of read.blocks) {
     const [p, q, r] = b.outline as [Vec2, Vec2, Vec2];
     const [du, dv, dz] = [r1(b.lengthMm), r1(Math.hypot(r.x - q.x, r.y - q.y)), r1(b.z1 - b.z0)];
-    const typeId = derivedId(`${el.id}~type~${b.size}-${du}x${dv}`);
+    const typeId = derivedId(`${el.id}~type~${b.size}-${du}x${dv}${b.stairId ? `x${dz}` : ""}`);
     const first = !types.has(typeId) && elements[typeId] === undefined;
     types.add(typeId);
     commands.push({
       type: "place_part", partId: b.id, typeId, levelId: level.id, position: { x: r1((p.x + r.x) / 2), y: r1((p.y + r.y) / 2) }, rotationDeg: Math.round(((Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI) * 1e6) / 1e6, offsetMm: r1(b.z0 - level.elevationMm), mark: "FB",
       ...(first ? { partType: {
-        familyName: "Fire block", typeName: `${b.size}, ${both(du)}`, category: "generic", hosting: "free", description: `A ${b.size} fire block between studs, saved from fire blocking.`, typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+        familyName: "Fire block", typeName: `${b.size}, ${both(du)}`, category: "generic", hosting: "free", description: `A ${b.size} fire block between ${b.stairId ? "stringers, ripped to fit" : "studs"}, saved from fire blocking.`, typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
         geometry: [{ kind: "extrusion", profile: [[-du / 2, -dv / 2], [du / 2, -dv / 2], [du / 2, dv / 2], [-du / 2, dv / 2]], z: 0, height: dz, material: STRUCTURAL_MATERIAL.framingLumber }], symbol: [{ kind: "rect", pen: "thin", center: [0, 0], size: [du, dv] }], tagFields: [], source: { kind: "script" },
       } as PartTypeDefinition } : {}),
     } as Command);

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { areaConvexPieces, pointInPolygon, segmentSpansInOutline, type Vec2 } from "@permitzip/bim-kernel";
 import { z } from "zod";
+import { underStair } from "./under-stair";
 
 /**
  * Concealed spaces the model doesn't draw, as the engineer states them: a
- * soffit, a stair's stringers, a chimney, a chase, and the line two dwelling
- * units are separated at. Each belongs to one item of IRC 2021 R302.11, and
- * what is stated is measured against the framing that is in the model.
+ * soffit, a stair's stringers, the space under it (under-stair.ts), a chimney,
+ * a chase, and the line two dwelling units are separated at. Each belongs to
+ * one item of IRC 2021 R302.11 or to R302.7, and what is stated is measured
+ * against the framing that is in the model.
  *
  * This file is what is stored and the plain geometry, in mm. The places it
  * makes are in fire-blocking-from-model.ts.
@@ -52,7 +54,7 @@ const chase = z.strictObject({
 });
 const separation = z.strictObject({ kind: z.literal("unit_separation"), from: point, to: point, source });
 
-export const concealedSpace = z.discriminatedUnion("kind", [soffit, stringers, chimney, chase, separation]);
+export const concealedSpace = z.discriminatedUnion("kind", [soffit, stringers, underStair, chimney, chase, separation]);
 export type ConcealedSpace = z.infer<typeof concealedSpace>;
 export type StatedSoffit = z.infer<typeof soffit>;
 export type StatedStringers = z.infer<typeof stringers>;
@@ -63,7 +65,7 @@ export type StatedChase = z.infer<typeof chase>;
 export function repeatedSpace(spaces: readonly ConcealedSpace[]): string | null {
   const seen = new Set<string>();
   for (const s of spaces) {
-    const k = s.kind === "stringers" ? `stair ${s.stair}` : s.kind === "unit_separation" ? "unit_separation" : `${s.kind} ${s.id}`;
+    const k = s.kind === "stringers" ? `stair ${s.stair}` : s.kind === "under_stair" ? `the space under stair ${s.stair}` : s.kind === "unit_separation" ? "unit_separation" : `${s.kind} ${s.id}`;
     if (seen.has(k)) return k;
     seen.add(k);
   }
@@ -103,12 +105,6 @@ export function chimneyClearance(c: Pick<StatedChimney, "build" | "stands" | "li
   if (c.listing) return { mm: c.listing.clearanceIn * IN, section: c.build === "masonry" ? "R1003.18 exception 1" : "R1005.1" };
   if (c.build === "factory_built") return null;
   return { mm: (c.stands === "outside" ? 1 : 2) * IN, section: "R1003.18" };
-}
-
-/** The blocks between a stair's stringers at the top and bottom of each run: evenly spaced stringers, the outer two at the stair's edges. */
-export function stringerBlocks(widthMm: number, count: number, runs: number, stringerMm = 1.5 * IN): { readonly count: number; readonly lengthMm: number } | null {
-  const lengthMm = (widthMm - count * stringerMm) / (count - 1);
-  return lengthMm > 0 ? { count: (count - 1) * 2 * runs, lengthMm } : null;
 }
 
 export interface CorniceCrossing { readonly at: Vec2; /** From the roof's edge to the outer face of the wall under it, along the line; null when no listed wall stands under it. */ readonly overhangMm: number | null }

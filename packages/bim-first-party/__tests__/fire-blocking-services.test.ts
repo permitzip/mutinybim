@@ -110,6 +110,52 @@ describe("services through fireblocked framing", () => {
   });
 });
 
+describe("services through the lining under a stair, a rated wall and a chimney's clearance", () => {
+  it("reports a pipe through the lining and one through a block between stringers, and moves neither", async () => {
+    let stair = ""; let side = "";
+    const closet = await run(house, (ctx) => {
+      stair = building.stair(ctx, { level: ids.l1!, from: at(1, 9), to: at(14.75, 9), width: ft(3) });
+      side = building.wall(ctx, { level: ids.l1!, from: at(8, 7.3125), to: at(14.75, 7.3125), thickness: inch(4.5), height: ft(8) });
+      building.door(ctx, { wall: side, along: ft(5), width: ft(2), height: ft(4), mark: "U1" });
+    });
+    const along = (ctx: ScriptContext, name: string, points: [number, number, number][]) => routes.along(ctx, {
+      level: ids.l1!, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: { id: `dcw-${name}`, kind: "domestic_cold_water", name }, height: ft(1), points: points.map(([x, y, z]) => ({ ...at(x, y), height: ft(z) })),
+    }).segment(1);
+    const pipes: string[] = [];
+    const piped = await run(closet, (ctx) => {
+      // Through the closet's wall 1 ft up; down through the stair over the closet; along the floor under the first tread; and clear of all of it.
+      pipes.push(along(ctx, "wall", [[11, 6, 1], [11, 8, 1]]), along(ctx, "soffit", [[12, 9, 2], [12, 9, 8.8]]), along(ctx, "foot", [[1.06, 8, 0.25], [1.06, 9, 0.25]]), along(ctx, "clear", [[11, 5, 1], [11, 6, 1]]));
+    });
+    const m = await run(piped, (ctx) => { fire(ctx, { spaces: [
+      { kind: "stringers", stair, count: 3, size: "2x12", underside: "closed", source: "test" },
+      { kind: "under_stair", stair, space: "accessed", linings: [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: "enclosed", source: "test" }], source: "test" },
+    ] }, ids.fb); });
+    const of = (id: string) => found(m, [SERVICES]).filter((f) => f.elementIds.includes(id)).map((f) => /lining under a stair|block between stair stringers/.exec(f.message)?.[0]);
+    expect(of(pipes[0]!)).toEqual(["lining under a stair"]);
+    expect(of(pipes[1]!)).toEqual(["lining under a stair"]);
+    expect(of(pipes[2]!)).toContain("block between stair stringers");
+    expect(of(pipes[3]!)).toEqual([]);
+    for (const p of pipes) expect(m.elements[p]).toEqual(piped.elements[p]);
+  });
+  it("lets only a listing that fits settle a pipe through a rated wall, never a note", async () => {
+    let id = "";
+    const m = await run(house, (ctx) => { id = pipe(ctx, "a", 2.6); ctx.edit({ type: "set_element_values", elementIds: [ids.south!], values: { "arch.fire_resistance": "1 HR" } }); });
+    const plate = async (over: Partial<FireBlockingSpec>) => found(await run(m, (ctx) => { fire(ctx, over, ids.fb); }), [SERVICES]).filter((f) => f.elementIds.includes(id) && f.message.includes("plate")).map((f) => f.message);
+    expect(await plate({ decisions: [{ at: `service:${id}`, do: "noted", note: "fire caulk", source: "test" }] })).toEqual([expect.stringMatching(/listed penetration firestop, not fireblocking$/)]);
+    const listed = { id: "F1", kind: "penetration" as const, covers: [id], design: "TEST 001", document: "test listing", standard: "UL 1479" as const, hours: 1, permits: { host: "wall" as const, penetrant: { what: "copper pipe", maxIn: 2 }, annularIn: { min: 0, max: 0.5 } }, builtAnnularIn: 0.25, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
+    expect(await plate({ assemblies: [listed] })).toEqual([]);
+    expect(await plate({ assemblies: [{ ...listed, permits: { ...listed.permits, penetrant: { what: "copper pipe", maxIn: 0.5 } } }] })).toEqual([expect.stringMatching(/assembly F1 doesn't settle it: it allows 0.5"/)]);
+  });
+  it("asks about a duct or pipe inside a chimney's clearance", async () => {
+    let id = "";
+    const chimney = (clear: number): Partial<FireBlockingSpec> => ({ spaces: [{ kind: "chimney", id: "CH", level: ids.l1!, build: "masonry", stands: "interior", outline: [at(7, 5.5), at(8, 5.5), at(8, 6.5), at(7, 6.5)], top: ft(17), source: "test", listing: { text: "listed lining", clearanceIn: clear, source: "test" }, closure: { material: "sheet steel", noncombustible: true, fastened: true, support: "metal_strips", source: "test" } }] });
+    const m = await run(house, (ctx) => { id = pipe(ctx, "c", 8.2, 6); });
+    const near = async (clear: number) => found(await run(m, (ctx) => { fire(ctx, chimney(clear), ids.fb); }), [SERVICES]).filter((f) => f.elementIds.includes(id)).map((f) => f.message);
+    expect(await near(1)).toEqual([]);
+    expect(await near(4)).toEqual([expect.stringMatching(/stands inside the clearance round chimney CH/)]);
+  });
+});
+
 describe("the live checks", () => {
   it("say after an edit what a full check does", async () => {
     let cn = ""; let cl = "";
