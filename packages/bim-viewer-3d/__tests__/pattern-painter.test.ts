@@ -97,6 +97,33 @@ it("paints on the page what a broken worker still owes, and everything after", a
   expect(workers).toHaveLength(1);
 });
 
+it("paints on the page what a worker that hangs still owes, but gives a slow one time for each pattern", async () => {
+  jest.useFakeTimers();
+  try {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    withWorker();
+    const wall = brick();
+    const floor = buildPbrMaterial({ group: "slab", color: 0x7a5a3c, roughness: 0.8, metalness: 0, physical: true, matDef: { id: "test.wood", name: "Wood", color: "#7a5a3c", pattern: "wood" } });
+    const widths = () => [wall, floor].map(({ map }) => canvasOf(map).width);
+    let ready = false;
+    const still = patternsPainted().then(() => { ready = true; });
+    jest.advanceTimersByTime(19_000);
+    expect(widths()).toEqual([1, 1]);
+    workers[0]!.paint();
+    jest.advanceTimersByTime(14_000);
+    expect(widths()).toEqual([512, 1]);
+    expect(workers[0]!.terminate).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(7_000);
+    expect(widths()).toEqual([512, 512]);
+    expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+    await still;
+    expect(ready).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("leaves a pattern alone that was let go before it was painted", () => {
   withWorker();
   const redraw = jest.fn();

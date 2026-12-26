@@ -18,6 +18,10 @@ let worker: Worker | null = null;
 const asked = new Map<number, Asked>();
 let last = 0;
 let idle: (() => void)[] = [];
+/** A worker that has answered nothing at this many looks in a row has hung. However long the page itself is busy, that is one look, and it reads the answers that came before the next. */
+const LOOKS = 4, LOOK_MS = 5000;
+let looks = 0;
+let watch: ReturnType<typeof setInterval> | undefined;
 
 const BYTES = 4;
 /** The worker's answer to one job, or null if it isn't that. */
@@ -36,6 +40,7 @@ function answerOf(data: unknown): { readonly id: number; readonly then: Paint; r
 function stop(): void {
   worker?.terminate();
   worker = null;
+  clearInterval(watch);
   const told = idle;
   idle = [];
   for (const then of told) then();
@@ -64,9 +69,12 @@ export function requestPattern(job: PatternJob, then: Paint): void {
   try {
     if (!worker) {
       const made = worker = create();
+      looks = 0;
+      watch = setInterval(() => { if (++looks >= LOOKS) giveUp("it stopped answering"); }, LOOK_MS);
       made.onmessage = ({ data }: MessageEvent<unknown>) => {
         const answer = answerOf(data);
         if (!answer) return giveUp("an answer nobody asked for");
+        looks = 0;
         asked.delete(answer.id);
         answer.then(answer.painted);
         if (asked.size === 0) stop();

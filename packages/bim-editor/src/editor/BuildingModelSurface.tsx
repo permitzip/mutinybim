@@ -159,7 +159,10 @@ const OriginOverlay = dynamic(() => import('./orientation/OriginOverlay').then((
 const MountingPlaneDialog = dynamic(() => import('./MountingPlaneDialog').then((m) => m.MountingPlaneDialog), { ssr: false })
 const SelectionContextMenu = dynamic(() => import('./views-sheets/SelectionContextMenu').then((m) => m.SelectionContextMenu), { ssr: false })
 const StaleAnswerNoticesHost = dynamic(() => import('./state/surface-store-hosts').then((m) => m.StaleAnswerNoticesHost), { ssr: false })
-const LevelTools = dynamic(() => import('./levels/LevelTools').then((m) => m.LevelTools), { ssr: false })
+const LevelTools = dynamic(() => import('./levels/LevelTools').then((m) => m.LevelTools), {
+  ssr: false,
+  activeRequest: ({ request, onRequest }) => request === null ? null : () => onRequest(null),
+})
 const DeleteConfirmDialog = dynamic(() => import('./DeleteConfirmDialog').then((m) => m.DeleteConfirmDialog), { ssr: false })
 const CodeStudyModelLinkHost = dynamic(() => import('./code-study/CodeStudyModelLinkHost').then((m) => m.CodeStudyModelLinkHost), { ssr: false })
 const SectionCutOverlay = dynamic(() => import('./views-sheets/SectionCutOverlay').then((m) => m.SectionCutOverlay), { ssr: false })
@@ -1449,6 +1452,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     onBranchChange({ branchId: connectedId, name: connectedName })
     return () => onBranchChange(null)
   }, [connectedId, connectedName, onBranchChange])
+  const [approvalsOnMain, setApprovalsOnMain] = useState(false)
   const showBranches = syncChannel !== null && (onBranch !== null || (socketLive && sessionChrome.branchesAvailable))
   const mergeBlocked = !canEdit ? blockedReason
     : !connectedBranch ? 'Wait for the branch to finish connecting.'
@@ -3978,6 +3982,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openCodes: () => openItem({ kind: 'hub', section: 'governance' }),
       openMessageUnits: () => setOrganizationDialog('message-units'),
       openTagStyles: () => setTagStylesOpen({ styleId: null, sampleElementId: null }),
+      openTextStyles: () => setTextStylesOpen(true),
     },
     route:
       tool === 'route'
@@ -4319,6 +4324,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               channel={syncChannel}
               connected={socketLive}
               canEdit={canEdit}
+              manager={sessionChrome.managesModel}
+              approvalsOnMain={approvalsOnMain}
+              onApprovalsOnMain={setApprovalsOnMain}
               revision={shown?.revision ?? null}
               {...(live && main && main.modelId === authorityModelId && shown?.modelId === main.modelId ? {
                 approvals: { main, pending: save.pending > 0, submit: rule => live.setBranchApprovals(main, rule) },
@@ -5174,6 +5182,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     projectId={projectId}
                     projectName={projectName ?? 'Building Model'}
                     model={hubModel}
+                    privateNotesVisible={sessionChrome.privateNotesVisible}
                     section={open.section}
                     onSectionChange={(section) => {
                       setHubFocusRecordId(null)
@@ -5746,6 +5755,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     canEdit={canEdit}
                     blockedReason={blockedReason ?? "Changing the checklist needs edit access to this project's model; ask a project lead."}
                     manageBlocked={sessionChrome.manageBlocked}
+                    privateNotesVisible={sessionChrome.privateNotesVisible}
                     actorName={userName}
                     submit={(command, label) => submitWithUndo(command, label)}
                     onWitness={setWitness}
