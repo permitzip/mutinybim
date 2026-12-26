@@ -50,6 +50,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.ndsCodeOfRecord`](#structuralndscodeofrecord): The project's NDS Code of Record as the wood designs read it: the one confirmed code_of_record.structural.nds record, its edition and its source. designed says whether the header and stud designs run for that edition (NDS 2018 and NDS 2024, each run with its own provisions, never one for the other), and reason says why not.
 - [`structural.woodCutList`](#structuralwoodcutlist): One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker.
 - [`structural.framingCuts`](#structuralframingcuts): What the pipes, ducts and conduits cut out of wood framing, against IRC 2021 R602.6, R602.6.1, R502.8, R802.7 and P2603.2.1.
+- [`structural.serviceContacts`](#structuralservicecontacts): Every meeting of a run, bend, fitting, box or other placed part with wood framing and placed wood trusses, under one class each, worst first: prohibited_cut, physical_clash, insufficient, review, clearance, permitted or intended.
+- [`structural.holeRules`](#structuralholerules): State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision.
+- [`structural.suggestServiceRoutes`](#structuralsuggestserviceroutes): Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from.
+- [`structural.useServiceRoute`](#structuraluseserviceroute): Put a route from structural.suggestServiceRoutes in place of its run, joined where the run was, as edits in this script's preview for a person to approve, then read it again.
 - [`structural.wallBracing`](#structuralwallbracing): Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record.
 - [`structural.wallBracingOf`](#structuralwallbracingof): Read a wall bracing set as the walls are now: each line's length, spacing, bracing needed and what governs it, bracing provided, adjustment factors, panels with what each counts for and why one doesn't, and findings with the line and clause.
 - [`structural.wallBracings`](#structuralwallbracings): Every wall bracing set in the model, read as structural.wallBracingOf reads one.
@@ -5992,7 +5996,7 @@ export default defineScript({
 
 ## structural.framingCuts
 
-What the pipes, ducts and conduits cut out of wood framing, against IRC 2021 R602.6, R602.6.1, R502.8, R802.7 and P2603.2.1. Each straight run through a wall, floor or roof framing set (one, or every set when framing is left out) gives the members it meets, hole, notch, severed or lengthwise, how much of the depth and how near the edge, its verdict (ok, review, over, not_covered, or not_checked with no confirmed IRC 2021 Code of Record), the clause, whether a steel shield plate is needed, and options for the trade and the structural engineer. A run that only touches a member cuts nothing. Read only. The model checks struct.framing_cut_limits and struct.framing_cut_review say the same.
+What the pipes, ducts and conduits cut out of wood framing, against IRC 2021 R602.6, R602.6.1, R502.8, R802.7 and P2603.2.1. Each run, flexible run, bend, fitting or placed part through a wall, floor or roof framing set (one, or every set when framing is left out) gives the members it meets, hole, notch, severed, lengthwise or stands_in, how much of the depth and how near the edge, its verdict (ok, review, over, not_covered, insufficient for engineered wood with no maker's hole rule stated, or not_checked with no confirmed IRC 2021 Code of Record), the same cut in the words of structural.serviceContacts (class), what is missing, how a body was approximated, the clause, whether a steel shield plate is needed, and options for the trade and the structural engineer. A run that only touches a member cuts nothing. Read only. The model checks struct.framing_cut_limits and struct.framing_cut_review say the same.
 
 ```ts
 framingCuts(ctx: ScriptContext, framing?: string): FramingCutInfo[]
@@ -6069,6 +6073,382 @@ export default defineScript({
     pipe("DCW-3", 2, 8, 100.2);
     ctx.report("5. A 2 in pipe 1 in off the joists' bottom", show().filter((g) => g.system.includes("DCW-3")));
     ctx.label("Runs through wood framing against IRC 2021 R602.6 and R502.8. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.serviceContacts
+
+Every meeting of a run, bend, fitting, box or other placed part with wood framing and placed wood trusses, under one class each, worst first: prohibited_cut, physical_clash, insufficient, review, clearance, permitted or intended. Sawn members go by the IRC 2021 limits structural.framingCuts reads. Engineered wood goes only by the maker's hole rows (structural.holeRules); with none, insufficient names the document that is missing. A service that touches a truss's chord, web or plate is a prohibited cut that names the supplier; one in the open web is permitted at the clearance you state, and left to review when you state none. Gives also what the trade or the structural engineer can do, and what wasn't checked. The strength of a member with a hole in it isn't worked out. Read only. The model checks and the sheet block struct.framing_cuts_schedule use the same words, so a permitted hole is no finding and nothing is listed twice.
+
+```ts
+serviceContacts(ctx: ScriptContext, options?: ServiceContactsOptions): ServiceContactsInfo
+```
+
+Topics: structural, wood, framing, coordination, clash, penetration, hole, stud, joist, I-joist, engineered wood, truss, open web, clearance, pipe, duct, conduit, box, flexible duct, IRC, R502.8
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Services through wood framing: what each contact is, the maker's hole rule
+ * for engineered joists, and another way for a pipe that cuts them.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. Two floors on walls: 2x10 joists, and SAMPLE I-joists.
+ * 3. Three pipes: one through the middle of the 2x10s, one that cuts their
+ *    bottom edge, and one through the I-joists' webs.
+ * 4. Sort every contact (structural.serviceContacts). The I-joists give
+ *    "insufficient": no hole rule is stated, and the missing document is named.
+ * 5. State the maker's hole row (structural.holeRules) and read again.
+ * 6. Ask for ways round for the pipe that cuts (structural.suggestServiceRoutes).
+ *    That changes nothing. A person picks one.
+ * 7. Set `use_route` to a rank to put that route in the preview, checked again.
+ *
+ * Run it: `npm run example -- wood-service-coordination`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -480];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const JOIST = "SAMPLE 9-1/2 I-JOIST";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { use_route: { type: "number", label: "Route to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame two small wood floors, run three pipes through them, say what each contact is, and suggest another way for the one that cuts the joists, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the service coordination example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "SC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "SC Level 2", elevation: ft(9) });
+    const deck = (y: number) => ({
+      supports: [y, y + 12].map((v) => building.wall(ctx, { level: l1, from: at(0, v), to: at(16, v), thickness: inch(5.5), height: inch(98) })),
+      floor: building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, y), at(16, y), at(16, y + 12), at(0, y + 12)] }),
+    });
+    const sawn = structural.frameFloor(ctx, { ...deck(0), joistSize: "2x10", spacing: inch(16), direction: 90 });
+    const engineered = structural.frameFloor(ctx, { ...deck(20), joistProduct: { kind: "i_joist", label: JOIST, manufacturer: "Example Wood Co.", series: "SAMPLE", width: inch(2.5), depth: inch(9.5) }, spacing: inch(16), direction: 90 });
+
+    // The 2x10s run from 98 to 107.25 in above Level 1; their middle is 102.6 in up.
+    const pipe = (name: string, y: number, up: number) => {
+      const height = inch(up);
+      return routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: { id: ctx.id(`system-${name}`), kind: "domestic_cold_water", name }, height, points: [{ ...at(2, y), height }, { ...at(9, y), height }] }).segment(1);
+    };
+    pipe("DCW-1", 3, 102.6);
+    const low = pipe("DCW-2", 6, 98.5);
+    pipe("DCW-3", 26, 102.75);
+
+    const clearance = inch(0.5);
+    const show = (host: string) => structural.serviceContacts(ctx, { hosts: [host], clearance }).contacts.map((c) => `${c.class}: ${c.role} ${c.size}. ${c.why}${c.missing ? ` Missing: ${c.missing}.` : ""}`);
+    ctx.report("4. 2x10 joists", [...new Set(show(sawn))]);
+    ctx.report("4. I-joists, no hole rule stated", [...new Set(show(engineered))]);
+    structural.holeRules(ctx, engineered, [{ members: [JOIST], shape: "round", max: inch(6), fromSupport: inch(12), spacing: inch(8), flange: inch(1.5), source: "SAMPLE hole chart; copy your maker's", revision: "A" }]);
+    ctx.report("5. I-joists, with the maker's row", [...new Set(show(engineered))]);
+
+    const found = structural.suggestServiceRoutes(ctx, { run: low, clearance });
+    ctx.report("6. Another way for DCW-2", {
+      status: found.status, message: found.message,
+      routes: found.suggestions.map((s) => ({ rank: s.rank, through: s.through, bends: s.bends, holes: s.holes, length: s.length })),
+      notChecked: found.notChecked,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("7. Used", structural.useServiceRoute(ctx, found, chosen));
+    ctx.label("Services through wood framing, sorted, with another way for one. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.holeRules
+
+State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.
+
+```ts
+holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void
+```
+
+Topics: structural, wood, framing, coordination, clash, penetration, hole, stud, joist, I-joist, engineered wood, truss, open web, clearance, pipe, duct, conduit, box, flexible duct, IRC, R502.8, hole chart, LVL, PSL, LSL, glulam, flange, manufacturer
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Services through wood framing: what each contact is, the maker's hole rule
+ * for engineered joists, and another way for a pipe that cuts them.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. Two floors on walls: 2x10 joists, and SAMPLE I-joists.
+ * 3. Three pipes: one through the middle of the 2x10s, one that cuts their
+ *    bottom edge, and one through the I-joists' webs.
+ * 4. Sort every contact (structural.serviceContacts). The I-joists give
+ *    "insufficient": no hole rule is stated, and the missing document is named.
+ * 5. State the maker's hole row (structural.holeRules) and read again.
+ * 6. Ask for ways round for the pipe that cuts (structural.suggestServiceRoutes).
+ *    That changes nothing. A person picks one.
+ * 7. Set `use_route` to a rank to put that route in the preview, checked again.
+ *
+ * Run it: `npm run example -- wood-service-coordination`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -480];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const JOIST = "SAMPLE 9-1/2 I-JOIST";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { use_route: { type: "number", label: "Route to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame two small wood floors, run three pipes through them, say what each contact is, and suggest another way for the one that cuts the joists, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the service coordination example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "SC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "SC Level 2", elevation: ft(9) });
+    const deck = (y: number) => ({
+      supports: [y, y + 12].map((v) => building.wall(ctx, { level: l1, from: at(0, v), to: at(16, v), thickness: inch(5.5), height: inch(98) })),
+      floor: building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, y), at(16, y), at(16, y + 12), at(0, y + 12)] }),
+    });
+    const sawn = structural.frameFloor(ctx, { ...deck(0), joistSize: "2x10", spacing: inch(16), direction: 90 });
+    const engineered = structural.frameFloor(ctx, { ...deck(20), joistProduct: { kind: "i_joist", label: JOIST, manufacturer: "Example Wood Co.", series: "SAMPLE", width: inch(2.5), depth: inch(9.5) }, spacing: inch(16), direction: 90 });
+
+    // The 2x10s run from 98 to 107.25 in above Level 1; their middle is 102.6 in up.
+    const pipe = (name: string, y: number, up: number) => {
+      const height = inch(up);
+      return routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: { id: ctx.id(`system-${name}`), kind: "domestic_cold_water", name }, height, points: [{ ...at(2, y), height }, { ...at(9, y), height }] }).segment(1);
+    };
+    pipe("DCW-1", 3, 102.6);
+    const low = pipe("DCW-2", 6, 98.5);
+    pipe("DCW-3", 26, 102.75);
+
+    const clearance = inch(0.5);
+    const show = (host: string) => structural.serviceContacts(ctx, { hosts: [host], clearance }).contacts.map((c) => `${c.class}: ${c.role} ${c.size}. ${c.why}${c.missing ? ` Missing: ${c.missing}.` : ""}`);
+    ctx.report("4. 2x10 joists", [...new Set(show(sawn))]);
+    ctx.report("4. I-joists, no hole rule stated", [...new Set(show(engineered))]);
+    structural.holeRules(ctx, engineered, [{ members: [JOIST], shape: "round", max: inch(6), fromSupport: inch(12), spacing: inch(8), flange: inch(1.5), source: "SAMPLE hole chart; copy your maker's", revision: "A" }]);
+    ctx.report("5. I-joists, with the maker's row", [...new Set(show(engineered))]);
+
+    const found = structural.suggestServiceRoutes(ctx, { run: low, clearance });
+    ctx.report("6. Another way for DCW-2", {
+      status: found.status, message: found.message,
+      routes: found.suggestions.map((s) => ({ rank: s.rank, through: s.through, bends: s.bends, holes: s.holes, length: s.length })),
+      notChecked: found.notChecked,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("7. Used", structural.useServiceRoute(ctx, found, chosen));
+    ctx.label("Services through wood framing, sorted, with another way for one. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.suggestServiceRoutes
+
+Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from. Both ends stay on what they join. It tries permitted holes through the members' middles, the bay beside, a truss's open web and under the framing, builds each on a copy with the kernel's own route command, and reads the copy: the framing by structural.serviceContacts, the clearance you state to every other body near, the model's clash rules and its routing zones. A drain keeps falling between its two ends, at its system's least slope or more. Clear routes come back ranked by length, then bends, then holes; the nearest misses say what stops them, and none_found says why. It never moves structure or another trade's element, and changes nothing. A run with a branch, a riser or a flexible run is unsupported. Needs reads: { all: true }.
+
+```ts
+suggestServiceRoutes(ctx: ScriptContext, spec: ServiceRoutesSpec): ServiceRouteSuggestions
+```
+
+Topics: structural, wood, framing, coordination, clash, penetration, hole, stud, joist, I-joist, engineered wood, truss, open web, clearance, pipe, duct, conduit, box, flexible duct, IRC, R502.8, route, reroute, suggest, alternative, drain, slope, bend, routing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Services through wood framing: what each contact is, the maker's hole rule
+ * for engineered joists, and another way for a pipe that cuts them.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. Two floors on walls: 2x10 joists, and SAMPLE I-joists.
+ * 3. Three pipes: one through the middle of the 2x10s, one that cuts their
+ *    bottom edge, and one through the I-joists' webs.
+ * 4. Sort every contact (structural.serviceContacts). The I-joists give
+ *    "insufficient": no hole rule is stated, and the missing document is named.
+ * 5. State the maker's hole row (structural.holeRules) and read again.
+ * 6. Ask for ways round for the pipe that cuts (structural.suggestServiceRoutes).
+ *    That changes nothing. A person picks one.
+ * 7. Set `use_route` to a rank to put that route in the preview, checked again.
+ *
+ * Run it: `npm run example -- wood-service-coordination`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -480];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const JOIST = "SAMPLE 9-1/2 I-JOIST";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { use_route: { type: "number", label: "Route to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame two small wood floors, run three pipes through them, say what each contact is, and suggest another way for the one that cuts the joists, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the service coordination example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "SC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "SC Level 2", elevation: ft(9) });
+    const deck = (y: number) => ({
+      supports: [y, y + 12].map((v) => building.wall(ctx, { level: l1, from: at(0, v), to: at(16, v), thickness: inch(5.5), height: inch(98) })),
+      floor: building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, y), at(16, y), at(16, y + 12), at(0, y + 12)] }),
+    });
+    const sawn = structural.frameFloor(ctx, { ...deck(0), joistSize: "2x10", spacing: inch(16), direction: 90 });
+    const engineered = structural.frameFloor(ctx, { ...deck(20), joistProduct: { kind: "i_joist", label: JOIST, manufacturer: "Example Wood Co.", series: "SAMPLE", width: inch(2.5), depth: inch(9.5) }, spacing: inch(16), direction: 90 });
+
+    // The 2x10s run from 98 to 107.25 in above Level 1; their middle is 102.6 in up.
+    const pipe = (name: string, y: number, up: number) => {
+      const height = inch(up);
+      return routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: { id: ctx.id(`system-${name}`), kind: "domestic_cold_water", name }, height, points: [{ ...at(2, y), height }, { ...at(9, y), height }] }).segment(1);
+    };
+    pipe("DCW-1", 3, 102.6);
+    const low = pipe("DCW-2", 6, 98.5);
+    pipe("DCW-3", 26, 102.75);
+
+    const clearance = inch(0.5);
+    const show = (host: string) => structural.serviceContacts(ctx, { hosts: [host], clearance }).contacts.map((c) => `${c.class}: ${c.role} ${c.size}. ${c.why}${c.missing ? ` Missing: ${c.missing}.` : ""}`);
+    ctx.report("4. 2x10 joists", [...new Set(show(sawn))]);
+    ctx.report("4. I-joists, no hole rule stated", [...new Set(show(engineered))]);
+    structural.holeRules(ctx, engineered, [{ members: [JOIST], shape: "round", max: inch(6), fromSupport: inch(12), spacing: inch(8), flange: inch(1.5), source: "SAMPLE hole chart; copy your maker's", revision: "A" }]);
+    ctx.report("5. I-joists, with the maker's row", [...new Set(show(engineered))]);
+
+    const found = structural.suggestServiceRoutes(ctx, { run: low, clearance });
+    ctx.report("6. Another way for DCW-2", {
+      status: found.status, message: found.message,
+      routes: found.suggestions.map((s) => ({ rank: s.rank, through: s.through, bends: s.bends, holes: s.holes, length: s.length })),
+      notChecked: found.notChecked,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("7. Used", structural.useServiceRoute(ctx, found, chosen));
+    ctx.label("Services through wood framing, sorted, with another way for one. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.useServiceRoute
+
+Put a route from structural.suggestServiceRoutes in place of its run, joined where the run was, as edits in this script's preview for a person to approve, then read it again. Refused, with nothing changed, when the run has changed since or something now stands in the way. Give it the suggestions and the route the person picked, and the same holeRules if you gave any.
+
+```ts
+useServiceRoute(ctx: ScriptContext, from: Pick<ServiceRouteSuggestions, "run" | "basis" | "clearance">, route: Pick<ServiceRouteCandidate, "points" | "slopeInPerFt" | "rank">, options?: { readonly holeRules?: readonly HoleRuleSpec[] }): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[] }
+```
+
+Topics: structural, wood, framing, coordination, clash, penetration, hole, stud, joist, I-joist, engineered wood, truss, open web, clearance, pipe, duct, conduit, box, flexible duct, IRC, R502.8, route, reroute, apply, alternative
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Services through wood framing: what each contact is, the maker's hole rule
+ * for engineered joists, and another way for a pipe that cuts them.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. Two floors on walls: 2x10 joists, and SAMPLE I-joists.
+ * 3. Three pipes: one through the middle of the 2x10s, one that cuts their
+ *    bottom edge, and one through the I-joists' webs.
+ * 4. Sort every contact (structural.serviceContacts). The I-joists give
+ *    "insufficient": no hole rule is stated, and the missing document is named.
+ * 5. State the maker's hole row (structural.holeRules) and read again.
+ * 6. Ask for ways round for the pipe that cuts (structural.suggestServiceRoutes).
+ *    That changes nothing. A person picks one.
+ * 7. Set `use_route` to a rank to put that route in the preview, checked again.
+ *
+ * Run it: `npm run example -- wood-service-coordination`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -480];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const JOIST = "SAMPLE 9-1/2 I-JOIST";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { use_route: { type: "number", label: "Route to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame two small wood floors, run three pipes through them, say what each contact is, and suggest another way for the one that cuts the joists, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the service coordination example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "SC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "SC Level 2", elevation: ft(9) });
+    const deck = (y: number) => ({
+      supports: [y, y + 12].map((v) => building.wall(ctx, { level: l1, from: at(0, v), to: at(16, v), thickness: inch(5.5), height: inch(98) })),
+      floor: building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, y), at(16, y), at(16, y + 12), at(0, y + 12)] }),
+    });
+    const sawn = structural.frameFloor(ctx, { ...deck(0), joistSize: "2x10", spacing: inch(16), direction: 90 });
+    const engineered = structural.frameFloor(ctx, { ...deck(20), joistProduct: { kind: "i_joist", label: JOIST, manufacturer: "Example Wood Co.", series: "SAMPLE", width: inch(2.5), depth: inch(9.5) }, spacing: inch(16), direction: 90 });
+
+    // The 2x10s run from 98 to 107.25 in above Level 1; their middle is 102.6 in up.
+    const pipe = (name: string, y: number, up: number) => {
+      const height = inch(up);
+      return routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: { id: ctx.id(`system-${name}`), kind: "domestic_cold_water", name }, height, points: [{ ...at(2, y), height }, { ...at(9, y), height }] }).segment(1);
+    };
+    pipe("DCW-1", 3, 102.6);
+    const low = pipe("DCW-2", 6, 98.5);
+    pipe("DCW-3", 26, 102.75);
+
+    const clearance = inch(0.5);
+    const show = (host: string) => structural.serviceContacts(ctx, { hosts: [host], clearance }).contacts.map((c) => `${c.class}: ${c.role} ${c.size}. ${c.why}${c.missing ? ` Missing: ${c.missing}.` : ""}`);
+    ctx.report("4. 2x10 joists", [...new Set(show(sawn))]);
+    ctx.report("4. I-joists, no hole rule stated", [...new Set(show(engineered))]);
+    structural.holeRules(ctx, engineered, [{ members: [JOIST], shape: "round", max: inch(6), fromSupport: inch(12), spacing: inch(8), flange: inch(1.5), source: "SAMPLE hole chart; copy your maker's", revision: "A" }]);
+    ctx.report("5. I-joists, with the maker's row", [...new Set(show(engineered))]);
+
+    const found = structural.suggestServiceRoutes(ctx, { run: low, clearance });
+    ctx.report("6. Another way for DCW-2", {
+      status: found.status, message: found.message,
+      routes: found.suggestions.map((s) => ({ rank: s.rank, through: s.through, bends: s.bends, holes: s.holes, length: s.length })),
+      notChecked: found.notChecked,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("7. Used", structural.useServiceRoute(ctx, found, chosen));
+    ctx.label("Services through wood framing, sorted, with another way for one. SAMPLE layout, not for construction.");
   },
 });
 ```

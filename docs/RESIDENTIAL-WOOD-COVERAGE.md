@@ -40,8 +40,11 @@ recorded.
 | Connectors | `connectors/`; `connectors` | Partial | The wood member at the connector isn't checked | |
 | Anchors in concrete | None for wood framing | Not started | | |
 | Fire blocking | `fire-blocking/`; `fire-blocking`, `concealed-spaces` | Partial | Under-stair protection; no rating is ever stated | |
-| Services through framing | `framing-cuts/`; `framing-cuts` | Partial | Engineered wood, trusses, flexible runs, boxes | |
-| Route suggestions round framing | None | Not started | | |
+| Services through framing | `framing-cuts/`; `wood-framing-cuts`, `wood-service-contacts`, `showcase-service-coordination-s627` | Partial | The strength of a member with a hole in it; a wall solid modeled beside its framing still clashes | One name for each contact, given by the wood check. The shared clash check asks it which pairs are settled, so no trade is named there |
+| Holes in engineered wood | `framing-cuts/hole-rules.ts`; `wood-service-contacts` | Partial | Judged only by the maker's rows the engineer states; none is built in | Rows sit on the framing set, or are handed to the check by a catalog |
+| Services through trusses | `framing-cuts/truss-contacts.ts`; `wood-service-contacts` | Partial | A truss redrawn by hand stays with the shared clash check | Any contact with a member or plate is refused and names the supplier |
+| Route suggestions round framing | `kit-service-routes.ts`; `wood-service-routes` | Partial | One straight run with fixed ends and square turns; no riser, branch or flexible run | Reuses the kernel's path search and route command. Nothing is applied without a person's approval |
+| Framing across two models | `shared-site-clashes.ts`; `wood-shared-site` | Partial | I-joist floors, saved parts and round runs by a box; linked IFC services not compared with members | |
 
 ## Trusses
 

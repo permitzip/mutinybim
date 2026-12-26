@@ -1307,6 +1307,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "notch", "bore", "stud", "joist", "pipe", "duct", "IRC 2021", "R602.6", "R502.8"],
   },
   {
+    name: "wood-service-coordination",
+    title: "Services through wood framing: each contact, hole rules and another way",
+    builds: "Frames a 2x10 floor and an I-joist floor, runs a pipe through each and one that cuts the 2x10s' bottom edge, and sorts every contact with structural.serviceContacts. States the I-joist maker's hole row with structural.holeRules and reads again. Then asks structural.suggestServiceRoutes for ways round for the pipe that cuts, which changes nothing, and puts one in the preview when use_route names its rank. Hole row and code record are SAMPLE values.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "I-joist", "engineered wood", "hole chart", "route", "reroute", "suggest", "pipe", "joist", "IRC 2021", "R502.8"],
+  },
+  {
     name: "residential-wall-bracing",
     title: "Prescriptive wall bracing of a two-story house (IRC 2021 R602.10)",
     builds: "Builds a 30 ft x 24 ft two-story wood house with doors and windows and checks its braced wall lines with structural.wallBracing: four lines a story, WSP panels between the openings, table lengths stated with their source. Reads back each line's spacing, factors, length needed and provided; then cuts in a 12 ft garage door that leaves the last panel too far from the corner, and shows the finding with its clause. Table lengths are SAMPLE numbers; read your own.",
