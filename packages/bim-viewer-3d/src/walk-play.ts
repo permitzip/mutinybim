@@ -45,9 +45,11 @@ import { HAND_LEAD_SECONDS, handGrip, holdSeconds } from "./walk-hold";
 import type { WalkRider } from "./walk-mover-point";
 import { findRoom, roomAt, type ClimbedPart } from "./walk-climb";
 import { DrivenPart } from "./walk-drive";
+import type { DriveCheck } from "./walk-guard";
 import { clearOfPeople, turnedBox } from "./walk-people";
 import { isTyping } from "./walk-keys";
 import { WalkNear, type WalkUsable } from "./walk-near";
+import { WalkPaint } from "./walk-paint";
 import type { SharedDriving, WalkSender } from "./walk-together";
 
 const MM = 0.001;
@@ -172,6 +174,12 @@ export interface WalkPlayHost {
   hide(id: string): readonly (() => void)[];
   /** A part came to rest somewhere new, or its drawing was swapped. */
   settled(): void;
+  /** An exact check for a part being driven, in the model as it stands. Absent or null: the walk's own look around is all there is. */
+  driveCheck?(id: string): DriveCheck | null;
+  /** The elements drawn within `radiusM` of a place in plan. */
+  drawnNear?(x: number, z: number, radiusM: number): Iterable<string>;
+  /** What to call an element a driver met, in words they know. */
+  nameOf?(id: string): string;
 }
 
 const handKey = (element: string, use: string) => `${element}\n${use}`;
@@ -279,6 +287,16 @@ class Rig {
       if (uncarried) mesh.matrix.multiplyMatrices(by, uncarried);
       mesh.updateMatrixWorld(true);
     }
+  }
+
+  /** From a body's own points to the part's frame as drawn, millimetres. */
+  get toDrawn(): THREE.Matrix4 {
+    return this.unplace;
+  }
+
+  /** What draws a body, without what another part draws on it. */
+  meshesOf(bodyId: string): readonly THREE.Mesh[] {
+    return this.bodies.get(bodyId)?.filter((mesh) => mesh.userData.carriedBy === undefined) ?? [];
   }
 
   /** The part's own frame, millimetres, to the scene where it was placed. */
@@ -464,6 +482,8 @@ export class WalkPlay implements SharedDriving {
   /** Whether this walker may use something by hand now. Null: always. */
   allows: ((id: string, useId: string) => boolean) | null = null;
   play: PartPlay;
+  /** Color on what this walker drives. */
+  readonly paint = new WalkPaint();
   /** What the model's links turn on and off in this walk. */
   private links: EffectRun | null = null;
   private readonly rigs = new Map<string, Rig>();
@@ -917,9 +937,9 @@ export class WalkPlay implements SharedDriving {
     if (!rig) return false;
     const near = (radius: number) => this.around(driven, walker, radius);
     driven.people = (this.host.people?.() ?? []).map(({ feet }) => feet);
+    driven.guard = this.guardOf(driven, rig);
     const straight = this.straight(driven);
     if (ride.redrawn) driven.lookRound(near);
-    ride.redrawn = false;
     let worked = false;
     for (const control of controls) {
       const direction = Number(keys.has(`Key${control.keys[0]}`)) - Number(keys.has(`Key${control.keys[1]}`));
@@ -943,6 +963,8 @@ export class WalkPlay implements SharedDriving {
         this.fit(driven, rig);
       }
     }
+    if (ride.redrawn || worked) driven.recheckStop(near);
+    ride.redrawn = false;
     const { throttle, steer, brake } = walker.steering();
     const moved = driven.step({ throttle, steer, brake }, seconds, near);
     if (moved) rig.carry(driven.carry);
@@ -962,6 +984,33 @@ export class WalkPlay implements SharedDriving {
     walker.carry(this.eye.lerpVectors(ride.from, this.eye, THREE.MathUtils.smoothstep(ride.aboard, 0, 1)), yaw - ride.yaw);
     ride.yaw = yaw;
     return true;
+  }
+
+  /** The host's exact check of one step. What this walk has moved isn't where the model has it, so the look around has that alone. */
+  private guardOf(driven: DrivenPart, rig: Rig): DrivenPart["guard"] {
+    const check = this.host.driveCheck?.(driven.id);
+    if (!check) return null;
+    let near: readonly string[] | undefined;
+    return (from, to, upMm) => {
+      if (!near) {
+        const { x, z } = driven.middle(this.middle);
+        near = [...this.host.drawnNear?.(x, z, driven.reach()) ?? []].filter((id) => !this.driven.has(id) && this.play.atHome(id));
+      }
+      return check.step(from, to, rig.values, upMm, near);
+    };
+  }
+
+  /** What stopped the part being driven. Without an exact check nothing is said, as before. */
+  private stoppedBy({ against, guard, state }: DrivenPart): string | null {
+    if (!against || !guard) return null;
+    const named = (id: string) => this.host.nameOf?.(id) || "something";
+    if ("found" in against) {
+      const { piece, obstacleId } = against.found;
+      const away = Math.round(Math.hypot(state.xMm, state.yMm)).toLocaleString("en-US");
+      return `${piece.charAt(0).toUpperCase()}${piece.slice(1)} meets ${named(obstacleId)}, ${away} mm from where it was placed`;
+    }
+    const id = this.host.partIdOf(against.hit);
+    return `Stopped at ${id === null ? "something" : named(id)}. Moves can't say exactly where they touch`;
   }
 
   /** Someone else in the walk used a part: move it here too. Refused unless it is within their reach. */
@@ -1014,11 +1063,13 @@ export class WalkPlay implements SharedDriving {
       this.runNear(camera.position);
       this.aim(walker, camera);
     }
-    return drove || followed || moved.length > 0;
+    const painted = this.paint.follow(this.ride && this.rig(this.ride.driven.id), this.ride?.driven.floorNow());
+    return painted || drove || followed || moved.length > 0;
   }
 
   /** The model was drawn again: put the parts still in use back where play has them. */
   redraw(walker: GameWalkController): void {
+    this.paint.drop();
     for (const rig of this.rigs.values()) rig.dispose(false);
     this.rigs.clear();
     this.standable = null;
@@ -1068,6 +1119,7 @@ export class WalkPlay implements SharedDriving {
 
   stop(): void {
     this.endRide(null);
+    this.paint.drop();
     this.straightening.clear();
     this.lastSaid = undefined;
     this.peers.clear();
@@ -1137,7 +1189,8 @@ export class WalkPlay implements SharedDriving {
     if (this.ride) {
       const { driven: { id, drive }, controls } = this.ride;
       const keys = controls.map((c) => ` · ${c.keys.join(" / ")} ${c.name}`).join("");
-      this.prompt = { partId: id, interactionId: DRIVE_USE_ID, name: `${drive.name}${keys} · Space Brake`, action: "Get off", at: eye.clone() };
+      const stopped = this.stoppedBy(this.ride.driven);
+      this.prompt = { partId: id, interactionId: DRIVE_USE_ID, name: `${drive.name}${keys} · Space Brake`, action: "Get off", at: eye.clone(), ...(stopped ? { text: `Get off · ${stopped}` } : {}) };
       return;
     }
     this.ray.set(eye, camera.getWorldDirection(this.direction));

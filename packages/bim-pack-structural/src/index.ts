@@ -52,6 +52,9 @@ export { PRECAST_FAMILIES, PRECAST_SECTIONS, doubleTeeOfWidth, doubleTeeWidthRan
 export { LIVE_LOAD_RATES, LIVE_LOAD_RATE_KEY, LIVE_LOAD_RATE_TARGET, ROOF_ORDINARY_USE, STRUCT_RATE_VALUES, STRUCT_SPACE_USES, liveLoadRate, type LiveLoadRate } from "./live-loads";
 export { simpleBeam, simpleBeamCalcInputSchema, SimpleBeamInputError, SIMPLE_BEAM_CALC_ID, SIMPLE_BEAM_CALC_VERSION, type PointLoad, type SimpleBeamInput, type SimpleBeamResult, type SimpleBeamCalcInput } from "./simple-beam";
 export { SIMPLE_BEAM_CALC, SIMPLE_BEAM_METHOD, runSimpleBeam } from "./calc";
+export { ARM_SAMPLE_MM, ARM_STRESS_CAVEAT, MIN_RAM_LEVER_MM, armBodies, armProblems, solveArm, type ArmAnswer, type ArmBox, type ArmCut, type ArmLink, type ArmLinkAnswer, type ArmPoint, type ArmRam, type ArmRamAnswer, type ArmSide, type ArmSpec } from "./arm-stress";
+export { ARM_BEHAVIOR, armOf, armSpecSchema } from "./arm-behavior";
+export { ARM_STRESS_CALC, ARM_STRESS_CALC_ID, ARM_STRESS_CALC_VERSION, type ArmStressTable } from "./arm-calc";
 export { GRAVITY_LOAD_PATH_CALC, GRAVITY_LOAD_PATH_CALC_ID, GRAVITY_LOAD_PATH_CALC_VERSION } from "./gravity-load-path-calc";
 export { straightBarMat, type RebarMatSpec } from "./rebar";
 export { REBAR, beta1, developmentLength, oneWayShearVc, requiredFlexuralSteel, slabMinSteelRatio, factoredFromService, LICENSED_REVIEW_NOTICE, type BarSize } from "./aci-concrete";

@@ -1150,6 +1150,47 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("check-showcase-moves names what stops each move on G-451 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-showcase-moves"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject(["RAIL-A", "COLUMN-A", "PALLET-A1"].map((meets) => ({ value: { state: "blocked", meets } })));
+  }, 120_000);
+
+  it("digger-stress reports a refusal instead of zero percent when the ram passes through its pin", async () => {
+    const model = freshShowcase();
+    const type = model.elements["showcase-digger-type"];
+    if (type?.kind !== "part_type") throw new Error("Missing Showcase digger type");
+    const behaviors = (type.definition.behaviors ?? []).map((behavior) => {
+      if (behavior.kind !== "struct.arm") return behavior;
+      const links = behavior.links as readonly { pin: readonly number[]; ram: Record<string, unknown> }[];
+      return { ...behavior, links: links.map((link, i) => i === 0 ? { ...link, ram: { ...link.ram, base: link.pin } } : link) };
+    });
+    const changed = { ...type, definition: { ...type.definition, behaviors } };
+    const start = { ...model, elements: { ...model.elements, [type.id]: changed } };
+    const result = await runExample(KIT_EXAMPLE_SOURCES["digger-stress"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(result.steps).toBe(0);
+    expect(result.report).toHaveLength(3);
+    for (const row of result.report as readonly { value: unknown }[]) {
+      expect(row.value).toMatchObject({ noReading: expect.stringContaining("passes too close to Boom's pin") });
+      expect(row.value).not.toHaveProperty("shareOfYield");
+    }
+  }, 120_000);
+
+  it("digger-stress works out the arm on G-453 far out and held close without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["digger-stress"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    // The arm's own test works these out by hand and a second way.
+    expect(result.report).toMatchObject([
+      { label: "DIGGER-1, as placed", value: { boomMpa: 50.735, stickMpa: 27.632, liftRamsKn: 487.85 } },
+      { label: "DIGGER-1, load far out", value: { boomMpa: 75.885, stickMpa: 78.564, stickRamKn: -243.7, leavesOut: expect.stringContaining("Not a rating.") } },
+      { label: "DIGGER-1, load held close", value: { boomMpa: 32.497, stickMpa: 13.195, liftRamsKn: 338.97, stickRamKn: 38.66 } },
+    ].map(({ label, value }) => ({ label, value: Object.fromEntries(Object.entries(value).map(([key, v]) => [key, typeof v === "number" ? expect.closeTo(v, 2) : v])) })));
+  }, 120_000);
+
   it("inspect-decision records four Showcase clash decisions across three edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["inspect-decision"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

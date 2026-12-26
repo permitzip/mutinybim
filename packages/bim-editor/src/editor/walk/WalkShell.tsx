@@ -18,6 +18,7 @@ import { MeetButton } from '../meet/MeetButton'
 import type { GuestInvite } from '../meet/use-guest-link'
 import { WalkControls } from '../WalkControls'
 import { WalkGames, type GameView } from '../WalkGameHud'
+import { WalkStressPanel } from './WalkStressPanel'
 import { WalkTools } from './WalkTools'
 import type { Walk } from './use-walk'
 
@@ -48,6 +49,7 @@ export function WalkShell({ walk, views, shown, units, link, invite, alone = fal
       {/* One column between the walk's own controls, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
       <div className={cn('pointer-events-none absolute bottom-26 left-1 top-12 z-30 flex max-w-[calc(100%-0.5rem)] flex-col items-start gap-2 overflow-y-auto p-2 pointer-coarse:bottom-48', alone && 'max-sm:top-32')} data-testid="walk-panels">
         {walking && viewer && shown && <WalkGames viewer={viewer} view={walk.view} views={views ?? NO_VIEWS} units={units} />}
+        {walking && viewer && shown && <WalkStressPanel viewer={viewer} />}
         {meet.room && walk.panelOpen && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} onClose={() => walk.setPanelOpen(false)} />}
       </div>
       {alone && viewer && (

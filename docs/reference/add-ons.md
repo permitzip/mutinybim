@@ -224,7 +224,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Block dependencies | 2 |
 | Bodies by class | 10 |
 | Calculation sheets | 4 |
-| Calculations | 8 |
+| Calculations | 9 |
 | Catalog record types | 1 |
 | Commands | 3 |
 | Derived-zone rules | 1 |
@@ -242,6 +242,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Pack reads | 2 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
+| Part behaviours | 1 |
 | Plan graphics by class | 12 |
 | Section parameters | 1 |
 | Services | 1 |
