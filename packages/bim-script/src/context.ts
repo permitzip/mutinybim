@@ -1,6 +1,7 @@
 import type { CalcDomain, RunRequest, RunResult } from "@permitzip/bim-calc";
 import {
   GRAPH_DETERMINATIONS_FEATURE,
+  isReadonlyArray,
   MAX_STORYBOOK_LIMIT,
   STORYBOOK_CHANGE_NOTE_KEY,
   acceptGhostsCommand,
@@ -899,7 +900,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (issue) throw new ScriptRunError(issue);
       if (request.points !== undefined) {
         const pts = request.points;
-        if (!Array.isArray(pts) || pts.length === 0 || pts.length > MAX_SCRIPT_LAYOUT_POINTS) {
+        if (!isReadonlyArray(pts) || pts.length === 0 || pts.length > MAX_SCRIPT_LAYOUT_POINTS) {
           throw new ScriptRunError(`ctx.export points is a list of 1 to ${MAX_SCRIPT_LAYOUT_POINTS} layout points { name, code, x, y, z } (documents.layoutPoints).`);
         }
         if (pts.some((p) => !p || typeof p.name !== "string" || typeof p.code !== "string" || ![p.x, p.y, p.z].every((v) => typeof v === "number" && Number.isFinite(v)))) {

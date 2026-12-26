@@ -9655,7 +9655,7 @@ function buildShowcase(modelId: string): ModelState {
   // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.
   m = runCmds(m, showcaseUnitEnergy(m));
   // Sheet G-945: Level 1 grid intersections and sleeves named and in site coordinates, as the layout point file has them.
-  m = runCmds(m, showcaseLayoutPointsSheet(m));
+  m = runCmds(m, showcaseLayoutPointsSheet());
   return runCmds(m, showcaseCo2Control(m));
 }
 

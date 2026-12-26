@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type Command, type ModelState } from "../src";
+import { DEFAULT_PARTITION, DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type Command, type ModelState } from "../src";
 import {
   LAYOUT_BASIS_MISSING,
   LAYOUT_POINTS_CSV_TARGET,
@@ -53,6 +53,25 @@ describe("layout points", () => {
     expect(points.find((p) => p.name === "B-2")).toMatchObject({ x: 8000, y: 10000, z: 0 });
     // The sleeve's centre: 2 m along the wall, 950 mm sill plus half its 100 mm height.
     expect(points.find((p) => p.name === "SL-1")).toMatchObject({ x: 2000, y: 0, z: 1000 });
+  });
+
+  it("projects shared grids onto an upper level without copying the walls or sleeves", () => {
+    const m = run(building(), [{ type: "create_level", levelId: "L2", name: "Upper", elevationMm: 4000 }]);
+    const read = readLayoutPoints(m, { levelId: "L2", gridIntersections: true, sleeves: true, wallCorners: ["w1"] });
+    expect(read.points.map(p => [p.name, p.z])).toEqual([["A-1", 4000], ["A-2", 4000], ["B-1", 4000], ["B-2", 4000]]);
+    expect(read.skipped).toHaveLength(2);
+  });
+
+  it("resolves wall ends and hosted sleeves through a legacy partition", () => {
+    const m = building();
+    const wall = m.elements.w1;
+    if (wall?.kind !== "wall") throw new Error("Missing wall");
+    const legacy = { ...wall, partition: { ...DEFAULT_PARTITION, level: "Level 1" } };
+    Reflect.deleteProperty(legacy, "levelId");
+    Reflect.deleteProperty(legacy, "placement");
+    const read = readLayoutPoints({ elements: { ...m.elements, w1: legacy } }, { levelId: "L1", wallCorners: ["w1"], sleeves: true });
+    expect(read.points.map(p => p.name)).toEqual(["w1-S", "w1-E", "SL-1"]);
+    expect(read.skipped).toEqual([]);
   });
 
   it("refuses a model with no saved survey basis and says what to set", () => {

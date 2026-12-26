@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { elementsOfKind, isReadonlyArray, layoutCoordinateText } from "@permitzip/bim-kernel";
 import { describeLayoutBasis, layoutBasisOf, layoutPointToSite, readLayoutPoints, type LayoutPoint } from "@permitzip/bim-kernel/formats";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptLayoutPoint } from "./output";
@@ -38,15 +39,15 @@ export interface LayoutPointSet {
   readonly skipped: readonly string[];
 }
 
-const r4 = (v: number) => Math.round(v * 10_000) / 10_000;
+const r4 = (v: number) => Number(layoutCoordinateText(v));
 
 export function layoutPoints(ctx: ScriptContext, spec: LayoutPointsSpec): LayoutPointSet {
   if (!spec || typeof spec.level !== "string" || !spec.level.trim()) throw new ScriptRunError('documents.layoutPoints needs a level: { level: "Level 1", include: ["grid_intersections"] }.');
-  if (!Array.isArray(spec.include) || spec.include.length === 0) throw new ScriptRunError('documents.layoutPoints needs include: ["grid_intersections", "sleeves", { walls: [ids] }].');
+  if (!isReadonlyArray(spec.include) || spec.include.length === 0) throw new ScriptRunError('documents.layoutPoints needs include: ["grid_intersections", "sleeves", { walls: [ids] }].');
   return onWorking(ctx, "documents.layoutPoints", (model): LayoutPointSet => {
     const wanted = spec.level.trim();
     const direct = model.elements[wanted];
-    const level = direct?.kind === "level" ? direct : Object.values(model.elements).find((el) => el.kind === "level" && el.name.toLowerCase() === wanted.toLowerCase());
+    const level = direct?.kind === "level" ? direct : elementsOfKind(model.elements, "level").find((el) => el.name.toLowerCase() === wanted.toLowerCase());
     if (!level || level.kind !== "level") throw new ScriptRunError(`Level "${spec.level}" was not found. Add levels: true to reads.`);
     let gridIntersections = false;
     let sleeves = false;
@@ -54,7 +55,7 @@ export function layoutPoints(ctx: ScriptContext, spec: LayoutPointsSpec): Layout
     for (const item of spec.include) {
       if (item === "grid_intersections") gridIntersections = true;
       else if (item === "sleeves") sleeves = true;
-      else if (item && typeof item === "object" && Array.isArray(item.walls) && (item.at === undefined || item.at === "corners")) wallCorners.push(...item.walls);
+      else if (item && typeof item === "object" && isReadonlyArray(item.walls) && item.walls.every(id => typeof id === "string" && id.trim()) && (item.at === undefined || item.at === "corners")) wallCorners.push(...item.walls);
       else throw new ScriptRunError(`documents.layoutPoints can't include ${JSON.stringify(item)}: use "grid_intersections", "sleeves" or { walls: [ids], at: "corners" }.`);
     }
     const read = readLayoutPoints(model, { levelId: level.id, gridIntersections, sleeves, wallCorners });
@@ -80,8 +81,8 @@ export function layoutPoints(ctx: ScriptContext, spec: LayoutPointsSpec): Layout
 
 /** The rows of a point set as an export request carries them. */
 export function layoutPointsForExport(points: LayoutPointSet | readonly LayoutPointRow[]): ScriptLayoutPoint[] {
-  const rows = Array.isArray(points) ? (points as readonly LayoutPointRow[]) : (points as LayoutPointSet)?.points;
-  if (!Array.isArray(rows) || rows.length === 0) throw new ScriptRunError("documents.exportModel points: give the result of documents.layoutPoints, or a non-empty list of { name, code, local: { x, y, z } }.");
+  const rows = isReadonlyArray(points) ? points : points?.points;
+  if (!isReadonlyArray(rows) || rows.length === 0) throw new ScriptRunError("documents.exportModel points: give the result of documents.layoutPoints, or a non-empty list of { name, code, local: { x, y, z } }.");
   return rows.map((r, i): LayoutPoint => {
     const local = r?.local;
     if (!r || typeof r.name !== "string" || typeof r.code !== "string" || !local || ![local.x, local.y, local.z].every((v) => typeof v === "number" && Number.isFinite(v))) {
