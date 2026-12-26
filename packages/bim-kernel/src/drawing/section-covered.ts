@@ -11,6 +11,7 @@ import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { reachesPlanBox } from "./plan-bounds";
 import { clipSegmentToPolygon } from "./polygon-clip";
 import { FaceIndex, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjPoint } from "./projection";
+import { seenCut } from "../section-cut";
 import { drawsCentreline } from "./runs";
 import { ceilingInSection } from "./section-cuts";
 import { elementSolid } from "./solids";
@@ -88,11 +89,12 @@ interface ShownInSection {
 }
 
 function shownInSection(model: ModelState, view: ViewElement, candidates: readonly BimElement[], drawn?: FaceIndex): ShownInSection | null {
-  const cut = view.viewType === "section" || view.viewType === "elevation" ? view.props?.section : undefined;
+  const stored = view.viewType === "section" || view.viewType === "elevation" ? view.props?.section : undefined;
   const props = view.props ?? {};
-  if (!cut || candidates.length === 0) return null;
+  if (!stored || candidates.length === 0) return null;
   const hidesNothing = props.visualStyle === "wireframe" || props.showHiddenLines === true;
   const dashed = new Set<string | null>(props.hiddenLineCategories ?? []);
+  const cut = seenCut(stored);
   const projector = sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
   const floor = viewFloor(model, view);
   const standing = organizationStanding(model, view);

@@ -114,6 +114,12 @@ describe("a tag's leader in an elevation", () => {
     within(tagLeaderTarget(m.head, { ...saved, cropMax: { x: 7000, y: 12_000 } }, spec("upper"), head), { x: 6800, y: 4900 }, { x: 7000, y: 5100 });
   });
 
+  it("ends in the same place when the cut line was drawn the other way and looks right of it", () => {
+    const head = { x: 11_000, y: 5000 };
+    const other = building({ section: { ...SECTION, start: SECTION.end, end: SECTION.start, direction: -1 } });
+    for (const id of ["upper", "roof", "rail"]) expect(end(other, id, head)).toEqual(end(building(), id, head));
+  });
+
   it("bends at a hand-placed elbow and still ends on the element", () => {
     const m = building();
     addTag(m, "upper", { x: 11_000, y: 9000 }, { elbow: { x: 10_000, y: 6000 } });
