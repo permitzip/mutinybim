@@ -2,6 +2,7 @@
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import type { z } from "zod";
 import type { CalcIssue, CalcValue } from "../aci-concrete";
+import { citeChecks, citeDemand } from "../calc-basis";
 import { cite } from "./cfs-cite";
 import { cfsPrescriptiveSchema, checkCfsPrescriptive, type CfsPrescriptive, type CfsPrescriptiveInput } from "./cfs-prescriptive";
 import { cfsStrapWallSchema, checkCfsStrapWall, type CfsStrapWallInput, type CfsStrapWallResult } from "./cfs-strap-wall";
@@ -24,15 +25,17 @@ export function runCfsMember(input: z.output<typeof cfsMemberSchema>): CalcOutpu
       steps: [], issues: [...NOT_CHECKED_ISSUES, { severity: "error", message: r.refused, cite: [] }], detail: null,
     };
   }
+  const all = citeChecks(r.checks, cite);
+  const governing = r.checks.find((c) => c.ratio !== null && c.ratio === r.worst);
   const values: CalcValue[] = [
-    { key: "passes", label: "Every check that applies is made and within its limit", value: r.passes, unit: null, cite: [] },
-    { key: "status", label: "Status", value: r.passes ? "passes" : r.checks.some((c) => c.status === "over") ? "fails" : "incomplete", unit: null, cite: [] },
-    { key: "worst", label: "Largest ratio", value: r.worst === null ? "none" : Math.round(r.worst * 1000) / 1000, unit: r.worst === null ? null : "1", cite: [] },
+    { key: "passes", label: "Every check that applies is made and within its limit", value: r.passes, unit: null, cite: all },
+    { key: "status", label: "Status", value: r.passes ? "passes" : r.checks.some((c) => c.status === "over") ? "fails" : "incomplete", unit: null, cite: all },
+    { key: "worst", label: "Largest ratio", value: r.worst === null ? "none" : Math.round(r.worst * 1000) / 1000, unit: r.worst === null ? null : "1", cite: governing ? cite(governing.clause) : all },
   ];
   for (const c of r.checks) {
     const digits = c.unit === "in" || c.unit === "1" ? 1000 : 1;
     const round = (v: number) => Math.round(v * digits) / digits;
-    if (c.demand !== null) values.push({ key: `${c.key}_demand`, label: `${c.label}, demand`, value: round(c.demand), unit: c.unit, cite: [] });
+    if (c.demand !== null) values.push({ key: `${c.key}_demand`, label: `${c.label}, demand`, value: round(c.demand), unit: c.unit, cite: citeDemand(c.unit, cite(c.clause)) });
     if (c.capacity !== null) values.push({ key: `${c.key}_capacity`, label: `${c.label}, ${c.unit === "in" ? "limit" : c.unit === "1" ? "limit" : "available strength"}`, value: round(c.capacity), unit: c.unit, cite: cite(c.clause) });
   }
   return {
@@ -76,8 +79,8 @@ export const CFS_SELECT_CALC = defineCalc({
     const best = rows[0]?.verdict === "fits" ? rows[0] : null;
     return {
       values: [
-        { key: "lightest", label: "Lightest section that fits", value: best?.designation ?? "none", unit: null, cite: [] },
-        { key: "fits", label: "Sections that fit", value: rows.filter((r) => r.verdict === "fits").length, unit: "1", cite: [] },
+        { key: "lightest", label: "Lightest section that fits", value: best?.designation ?? "none", unit: null, cite: cite("Chapters E to H") },
+        { key: "fits", label: "Sections that fit", value: rows.filter((r) => r.verdict === "fits").length, unit: "1", cite: cite("Chapters E to H") },
       ],
       steps: rows.map((r) => ({ label: r.designation, detail: `${r.verdict}${r.worst === null ? "" : `, ${r.worst.toFixed(3)} (${r.governs})`}. ${r.reason}`, cite: [] })),
       issues: [...NOT_CHECKED_ISSUES, ...(best ? [] : [{ severity: "error" as const, message: "No stated section fits.", cite: [] }])],
@@ -104,12 +107,14 @@ export const CFS_STRAP_WALL_CALC = defineCalc({
   run: (input): CalcOutput<CfsStrapWallResult | null> => {
     const r = checkCfsStrapWall(input);
     if ("refused" in r) return { values: [{ key: "status", label: "Status", value: "not checked", unit: null, cite: [] }], steps: [], issues: [{ severity: "error", message: r.refused, cite: [] }], detail: null };
-    const lb = (key: string, label: string, v: number): CalcValue => ({ key, label, value: Math.round(v), unit: "lbf", cite: [] });
+    // The strap's own strength sets most of these, so they rest on the clauses checked.
+    const all = citeChecks(r.checks, cite);
+    const lb = (key: string, label: string, v: number): CalcValue => ({ key, label, value: Math.round(v), unit: "lbf", cite: all });
     return {
       values: [
-        { key: "status", label: "Status", value: r.passes ? "passes" : r.checks.some((c) => c.status === "over") ? "fails" : "incomplete", unit: null, cite: [] },
+        { key: "status", label: "Status", value: r.passes ? "passes" : r.checks.some((c) => c.status === "over") ? "fails" : "incomplete", unit: null, cite: all },
         lb("strap_tension", "Strap tension the rest is designed for", r.designTensionLb), lb("chord_compression", "Chord compression", r.chordCompressionLb), lb("uplift", "Uplift at the hold-down", r.upliftLb),
-        { key: "deflection", label: "Deflection at the stated shear", value: Math.round(r.deflectionIn * 1000) / 1000, unit: "in", cite: [] },
+        { key: "deflection", label: "Deflection at the stated shear", value: Math.round(r.deflectionIn * 1000) / 1000, unit: "in", cite: all },
       ],
       steps: r.checks.map((c) => ({ label: c.label, detail: `${c.ratio === null ? c.status.replace("_", " ") : c.ratio.toFixed(3)}. ${c.how}`, cite: cite(c.clause) })),
       issues: [
