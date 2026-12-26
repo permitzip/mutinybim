@@ -267,6 +267,23 @@ describe("where a branch and Main last agreed after a landing (#963)", () => {
       expect(merged("x", base, main, branch)).toMatchObject({ writes: [], conflicts: [] });
     });
 
+    it("asks before overwriting Main's own value when an older version matches the landing exactly", () => {
+      const base = { x: x("1", { length: 5 }) };
+      const before = x("2", { length: 5 });
+      const combined = x("2", { length: 6 });
+      const branch = [same(11, { elements: [combined] }), same(12, { elements: [x("1", { length: 6 })] })];
+      // Main set mark 2 itself. Only the length changed in this landing, and both branch versions explain it.
+      const main = (source?: number) => [
+        same(11, { elements: [before] }),
+        { ...landed(source, { elements: [combined], before: { x: before } }), revision: 12 },
+      ] as Changeset[];
+      expect(merged("x", base, main(11), branch)).toMatchObject({ writes: [{ record: { mark: "1", length: 6 } }], conflicts: [] });
+      expect(merged("x", base, main(12), branch)).toMatchObject({ writes: [], conflicts: [] });
+      const ambiguous = { writes: [], conflicts: [{ elementId: "x", kind: "both_modified" }] };
+      expect(merged("x", base, main(), branch)).toMatchObject(ambiguous);
+      expect(merged("x", base, main().map(cs => ({ ...cs, before: undefined })), branch)).toMatchObject(ambiguous);
+    });
+
     it("settings and connections changed back are new changes too", () => {
       const metric: ModelSettings = { ...settings, unitSystem: "metric" };
       const imperial: ModelSettings = { ...settings, unitSystem: "imperial" };

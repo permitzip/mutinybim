@@ -375,15 +375,17 @@ function valuesByPath(el: BimElement | null): ReadonlyMap<string, string> {
 }
 
 /**
- * Where the two sides agreed at an older landing. Prefer the exact record,
- * else compare the versions explaining the most changes on Main. If equally
+ * Where the two sides agreed at an older landing. Compare the versions
+ * explaining the most changes on Main. If equally
  * supported versions imply different bases, a rollback can look unchanged.
  * Return undefined for that ambiguity. Null means they agreed on a deletion.
  */
 export function landedAgreement(versions: readonly (BimElement | null)[], prior: BimElement | null, before: BimElement | null | undefined, main: BimElement | null): BimElement | null | undefined {
   const landed = content(main);
   const same = versions.findLast((version) => content(version) === landed);
-  if (same !== undefined) return same;
+  // An exact match can be accidental when Main already had independent
+  // edits. In that case only the fields the landing changed distinguish versions.
+  if (same !== undefined && (main === null || before == null || sameMergeContent(prior, before))) return same;
   const was = valuesByPath(before === undefined ? prior : before), now = valuesByPath(main);
   const changed = [...new Set([...was.keys(), ...now.keys()])].filter((path) => was.get(path) !== now.get(path));
   // No matching change means no evidence to move the base.

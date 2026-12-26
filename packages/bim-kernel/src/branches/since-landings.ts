@@ -74,8 +74,8 @@ function sourceOfLanding(landing: Changeset, branchChanges: readonly Changeset[]
   return { revision: branchChanges.reduce((newest, cs) => (Date.parse(cs.committedAt) <= at ? Math.max(newest, cs.revision) : newest), baseRevision), recorded: false };
 }
 
-/** The branch's records for the ids its landings touched: at a revision, and every version up to it. */
-function branchRecords(input: SinceLandingsInput, landings: readonly Changeset[], branchChanges: readonly Changeset[]): { readonly changed: ReadonlySet<ElementId>; readonly at: (id: ElementId, revision: number) => BimElement | null; readonly createdAt: (id: ElementId) => number | undefined; readonly upTo: (id: ElementId, revision: number, from: number) => readonly (BimElement | null)[] } {
+/** Either side's records for the ids the landings touched: at a revision, and every version up to it. */
+function recordHistory(input: SinceLandingsInput, landings: readonly Changeset[], changes: readonly Changeset[]): { readonly changed: ReadonlySet<ElementId>; readonly at: (id: ElementId, revision: number) => BimElement | null; readonly createdAt: (id: ElementId) => number | undefined; readonly upTo: (id: ElementId, revision: number, from: number) => readonly (BimElement | null)[] } {
   const landed = new Set<ElementId>(landings.flatMap((cs) => [...cs.elements.map((el) => el.id), ...(cs.removedIds ?? [])]));
   const versions = new Map<ElementId, { readonly revision: number; readonly record: BimElement | null }[]>();
   const add = (id: ElementId, revision: number, record: BimElement | null) => {
@@ -84,7 +84,7 @@ function branchRecords(input: SinceLandingsInput, landings: readonly Changeset[]
     if (list) list.push({ revision, record });
     else versions.set(id, [{ revision, record }]);
   };
-  for (const cs of branchChanges) {
+  for (const cs of changes) {
     for (const id of cs.removedIds ?? []) add(id, cs.revision, null);
     for (const el of cs.elements) add(el.id, cs.revision, el);
   }
@@ -158,7 +158,15 @@ export function sinceLandings(input: SinceLandingsInput): SinceLandings {
   const branchChanges = [...input.branchChanges].sort((a, b) => a.revision - b.revision);
   const sources = new Map(landings.map((cs) => [cs, sourceOfLanding(cs, branchChanges, input.baseRevision)]));
   const sourceOf = (cs: Changeset): Source => sources.get(cs) ?? { revision: input.baseRevision, recorded: true };
-  const branch = branchRecords(input, landings, branchChanges);
+  const branch = recordHistory(input, landings, branchChanges);
+  // Histories predating undo may omit the before image. Reconstruct it
+  // from the target once, and only if a landing actually needs it.
+  let target: ReturnType<typeof recordHistory> | undefined;
+  const beforeOf = (cs: Changeset, id: ElementId) => {
+    if (cs.before !== undefined && Object.hasOwn(cs.before, id)) return cs.before[id];
+    target ??= recordHistory(input, landings, [...input.targetChanges].sort((a, b) => a.revision - b.revision));
+    return target.at(id, cs.revision - 1);
+  };
 
   const settingsUpTo = (revision: number): [ModelSettings, ...ModelSettings[]] => [input.baseSettings, ...branchChanges.flatMap((cs) => (cs.revision <= revision && cs.settings !== undefined ? [cs.settings] : []))];
 
@@ -176,7 +184,7 @@ export function sinceLandings(input: SinceLandingsInput): SinceLandings {
     let earliest = input.baseRevision;
     if (!sourceOf(cs).recorded) {
       for (const el of cs.elements) {
-        if (cs.before?.[el.id] !== null) continue;
+        if (beforeOf(cs, el.id) !== null) continue;
         const created = branch.createdAt(el.id);
         if (created !== undefined && created <= sourceOf(cs).revision) earliest = Math.max(earliest, created);
       }
@@ -184,7 +192,7 @@ export function sinceLandings(input: SinceLandingsInput): SinceLandings {
     for (const [id, onTarget] of after) {
       if (!branch.changed.has(id)) continue;
       const prior = agreed.has(id) ? agreed.get(id) ?? null : input.base(id);
-      const before = cs.before !== undefined && Object.hasOwn(cs.before, id) ? cs.before[id] : undefined;
+      const before = beforeOf(cs, id);
       const { revision, recorded } = sourceOf(cs);
       const now = recorded
         ? agreedRecord(prior, onTarget, branch.at(id, revision), before === null)
