@@ -54,6 +54,15 @@ describe("a plain 16 x 12 ft floor", () => {
     expect(joists.map((j) => j.key)).toEqual(["J1:wW>wE", "J2:wW>wE", "J3:wW>wE", "J4:wW>wE", "J5:wW>wE", "J6:wW>wE", "J7:wW>wE", "J8:wW>wE"]);
   });
 
+  it("looks past supports under the rims alone to find a seat under either end", () => {
+    const end = 16 * FT;
+    const rims = [wall("near", 0, 1.5 * IN, 0, 12 * FT), wall("far", end - 1.5 * IN, end, 0, 12 * FT)];
+    const seats = [wall("left", 1.5 * IN, 3 * IN, 0, 12 * FT), wall("right", end - 3 * IN, end - 1.5 * IN, 0, 12 * FT)];
+    const joist = (supports: FloorFramingInput["supports"]) => frameFloor(base({ supports })).members.find((m) => m.role === "joist");
+    expect(joist(rims)).toMatchObject({ ends: ["none", "none"], bearingMm: [0, 0] });
+    expect(joist([...rims, ...seats])).toMatchObject({ bearsOn: ["left", "right"], ends: ["seat", "seat"], bearingMm: [38.1, 38.1] });
+  });
+
   it("lays from the high edge when asked, with the same count", () => {
     const hi = frameFloor(base({ layoutFrom: "max" })).members.filter((m) => m.role === "joist");
     expect(hi).toHaveLength(8);
@@ -86,6 +95,13 @@ describe("a girder on posts and a framed opening", () => {
     // Rim inside face 38.1 to the girder centre 2438.4: 2400.3 mm; spans 2438.4 - 69.85 = 2368.55.
     expect(j1.map((m) => m.lengthMm)).toEqual([2400.3, 2400.3]);
     near(j1[0]?.spanMm ?? 0, 2368.55);
+  });
+
+  it.each([0, 1, 6 * 12, 6 * 12 + 1])("rejects a fourth post at %i inches overlapping another after placement", (at) => {
+    const result = frameFloor(base({ girders: [{ ...girders[0]!, postsAt: [0, 6 * FT, 12 * FT, at * IN] }] }));
+    expect(result.findings).toContainEqual(expect.objectContaining({ code: "post-overlap", incomplete: true }));
+    expect(result.members.filter((m) => m.role === "post")).toHaveLength(3);
+    expect(result.members.filter((m) => m.role === "girder").map((m) => m.lengthMm)).toEqual(Array(6).fill(1828.8));
   });
 
   it("builds the girder of three plies cut at the middle post, and posts down to their base", () => {
