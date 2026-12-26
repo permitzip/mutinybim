@@ -127,6 +127,35 @@ describe("accepting a steel wall", () => {
     expect((await of({ anchored: ["no-such-piece"] })).findings.map((f) => f.code)).toContain("orphan-member");
   });
 
+  it("computes each stud's force, stiffness and unsupported length only from the anchored pieces reaching it", async () => {
+    const of = async (anchored: string[], perStudLb = 200, door = false) => {
+      const bracing = { perStudLb, anchorLb: 1500, stiffnessLbPerIn: 2000, anchored, source: "Synthetic detail 4/S-900" };
+      const w = await wallOf(4877, { design: { bracing } }, door);
+      const { design } = await read(w.model, w.set);
+      const braces = design.find((d) => d.target === "Bridging as bracing")!;
+      const check = (key: string) => braces.checks.find((c) => c.key === key)!;
+      const gaps = design.filter((d) => d.target.startsWith("Common studs")).map((d) => d.unbracedMm!);
+      return { force: check("brace_stud"), stiffness: check("brace_stiffness"), gaps };
+    };
+    const both = await of(["bridge-1-start", "bridge-2-start"], 22);
+    const upper = await of(["bridge-2-start"], 22);
+    // The upper piece alone takes half the 9 ft height. Its 72 in gap
+    // controls stiffness. With two braces the longest gap is 48 in.
+    expect(both.force.status).toBe("ok");
+    expect(upper.force.status).toBe("over");
+    expect(upper.gaps[0]).toBeGreaterThan(2700);
+    expect(both.gaps[0]).toBeCloseTo(48 * 25.4, 0);
+    expect(upper.stiffness.unit).toBe("lbf/in");
+    expect(upper.stiffness.demand).toBeCloseTo(4 * 2 * 500 / 72, 1);
+    expect(both.stiffness.demand).toBeCloseTo(6 * 2 * 500 / 48, 1);
+    const upperStrong = await of(["bridge-2-start"]);
+    expect(upperStrong.gaps[0]).toBeCloseTo(72 * 25.4, 0);
+    const interrupted = await of(["bridge-1-start", "bridge-2-start"], 200, true);
+    // The 80 in door interrupts both channels. The pieces on its far
+    // side lack anchors, leaving their studs unbraced for the full height.
+    expect(interrupted.gaps).toEqual(expect.arrayContaining([both.gaps[0], upper.gaps[0]]));
+  });
+
   it("takes the bracing away when an opening cuts the row", async () => {
     const more = { design: { bracing: { perStudLb: 200, anchorLb: 1500, stiffnessLbPerIn: 2000, anchored: ["bridge-1-start", "bridge-2-start"], source: "Synthetic detail 4/S-900" } } };
     const w = await wallOf(4877, more);
