@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { buildSheetSceneFor } from "@permitzip/bim-kernel";
 import { RISK_REPORT_LEVEL, RISK_REPORT_PLAN, RISK_REPORT_QUESTIONS, RISK_REPORT_ROOMS, RISK_REPORT_SHADING, RISK_REPORT_SHEET } from "@permitzip/bim-first-party/seed";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { evaluateClashes, evaluateRiskReport } from "../src";
@@ -23,6 +24,17 @@ it("G-940 hatches each room as the risk report counts it, and lists the same buc
   // The hatches on the plan: crosshatch for the densest, none for the office.
   const fills = Object.values(model.elements).filter((el) => el.kind === "drawing_item" && "ownerId" in el && el.ownerId === RISK_REPORT_PLAN && "shape" in el && el.shape === "region");
   expect(fills.map((f) => ("fill" in f ? (f.fill as { pattern?: string }).pattern : undefined)).sort()).toEqual(["crosshatch", "dots"]);
+  // A general-discipline view can retain every hatch and hide all three
+  // crossings. Each 1:144 plan must draw the six 20-inch by 6-foot ducts.
+  const scene = buildSheetSceneFor(model, RISK_REPORT_SHEET, { projectName: "Risk" });
+  const visible = scene.primitives.filter(p => {
+    if (p.kind !== "fill" || p.points.length !== 4) return false;
+    const xs = p.points.map(q => q.x), ys = p.points.map(q => q.y);
+    const w = (Math.max(...xs) - Math.min(...xs)) * 144;
+    const h = (Math.max(...ys) - Math.min(...ys)) * 144;
+    return Math.abs(Math.min(w, h) - 508) < 1 && Math.abs(Math.max(w, h) - 1828.8) < 1;
+  });
+  expect(visible).toHaveLength(ducts.length * 2);
   const sheet = model.elements[RISK_REPORT_SHEET];
   expect(sheet && "number" in sheet ? sheet.number : undefined).toBe("G-940");
 }, 600_000);

@@ -90,24 +90,35 @@ export function showcaseRiskReportSheet(ids: readonly string[]): readonly Comman
     if (s.hatch === null) return [];
     return [{ type: "add_drawing_item", itemId: `g940-fill-${i}`, ownerId: RISK_REPORT_PLAN, shape: "region", points: square(ROOM_LABELS[room as keyof typeof ROOM_LABELS].x, 0), fill: { pattern: s.hatch } }];
   });
-  // Each room's counts on the density map, on a white box over the hatch.
+  // Give each plan the same boundaries, including the room without a hatch.
+  const boundaries = [RISK_REPORT_MODEL_PLAN, RISK_REPORT_PLAN].flatMap((ownerId) =>
+    Object.values(ROOM_LABELS).map(({ x }, i): Command => ({
+      type: "add_drawing_item", itemId: `${ownerId}-room-${i}`, ownerId, shape: "rect",
+      points: [at(x, 0), at(x + 20, 20)],
+    })));
+  // Keep the counts below the hatches so the darkest room stays legible.
   const labels = Object.values(ROOM_LABELS).map((l, i): Command => ({
-    type: "create_text_note", itemId: `g940-label-${i}`, ownerId: RISK_REPORT_PLAN, at: at(l.x + 1, 19.5), width: 20, textSize: 1.6,
+    type: "create_text_note", itemId: `g940-label-${i}`, ownerId: RISK_REPORT_PLAN, at: at(l.x + 1, -1), width: 38, textSize: 2.2,
     paragraphs: l.text.map((text, j) => ({ runs: [{ text, ...(j === 0 ? { bold: true } : {}) }] })),
   }));
   const plan = (viewId: string, name: string): Command => ({
     type: "create_view", viewId, name, viewType: "floor_plan",
-    crop: { min: at(-4, -4), max: at(64, 40) }, props: { level: "Level 2", discipline: "general", scale: 192, showLineCodes: false, groupDisplay: { [GROUP]: "show" } },
+    crop: { min: at(-4, -12), max: at(64, 40) },
+    props: {
+      level: "Level 2", discipline: "mechanical", scale: 144, showLineCodes: false, groupDisplay: { [GROUP]: "show" },
+      hiddenCategories: viewId === RISK_REPORT_MODEL_PLAN ? ["run_labels"] : ["run_labels", "space_labels"],
+    },
   });
   return [
     { type: "assign_elements_to_group", ids: [...ids], groupId: GROUP },
     plan(RISK_REPORT_MODEL_PLAN, "Design risk: what is there"),
     plan(RISK_REPORT_PLAN, "Design risk by room"),
     ...fills,
+    ...boundaries,
     ...labels,
     { type: "create_sheet", sheetId: RISK_REPORT_SHEET, number: "G-940", name: "DESIGN RISK BY ROOM", discipline: "general", group: "General", sortOrder: 940, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-g940-model", sheetId: RISK_REPORT_SHEET, viewId: RISK_REPORT_MODEL_PLAN, center: { x: 105, y: 150 } },
-    { type: "place_viewport", viewportId: "vp-g940-plan", sheetId: RISK_REPORT_SHEET, viewId: RISK_REPORT_PLAN, center: { x: 265, y: 150 } },
+    { type: "place_viewport", viewportId: "vp-g940-model", sheetId: RISK_REPORT_SHEET, viewId: RISK_REPORT_MODEL_PLAN, center: { x: 91, y: 165 } },
+    { type: "place_viewport", viewportId: "vp-g940-plan", sheetId: RISK_REPORT_SHEET, viewId: RISK_REPORT_PLAN, center: { x: 252, y: 165 } },
     {
       type: "create_text_note", itemId: "note-g940-design-risk", ownerId: RISK_REPORT_SHEET, at: { x: 19, y: 20 }, width: 150, textSize: 2.5,
       paragraphs: [
