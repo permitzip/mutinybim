@@ -246,5 +246,13 @@ describe("Showcase S-612: lateral load path", () => {
     const next = updatePlayCopy(playCopy(model), gone, [door.id]);
     expect(rods(gone)).not.toEqual(rods(model));
     expect(rods(next!.copy.model)).toEqual(rods(gone));
+    // A new copy never saw the door. Restoring it must still invalidate the host.
+    const fresh = playCopy(gone);
+    const affectedBy = (kind: BimElement["kind"]) => fresh.following.readers.touchedBy([{ id: "new-record", was: undefined, is: { kind } }]).has(ids.system);
+    expect(affectedBy("determination")).toBe(true);
+    expect(affectedBy("sheet")).toBe(false);
+    const restored = updatePlayCopy(fresh, model, [door.id]);
+    expect(rods(restored!.copy.model)).toEqual(rods(model));
+    expect(values(restored!.copy.model)).toEqual(["struct.lateral_hold_downs_drawn"]);
   });
 });
