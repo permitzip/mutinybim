@@ -308,7 +308,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { MAX_REFERENCE_HIDDEN_ELEMENTS, linkedGlobalIdSchema, referenceDisplaySchema, referenceSurfaceOf, withHiddenLinkedElements, withReferenceDisplay, type ReferenceDisplay } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
+import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -3174,6 +3174,10 @@ export const documents = {
   /** Visible title block guides in paper mm. Hidden sheets have no snap targets. */
   alignmentGuides(ctx: ScriptContext, sheet: string): AlignmentGrid | null {
     return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(resolveSheetElement(ctx, model, sheet)));
+  },
+  /** The title blocks this model's sheets print with, most used first: give a new sheet the first so it matches the set. */
+  titleBlocksInUse(ctx: ScriptContext): readonly TitleBlockUse[] {
+    return onWorking(ctx, "documents.titleBlocksInUse", (model) => kernelTitleBlocksInUse(documentIndex(model).sheets));
   },
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {

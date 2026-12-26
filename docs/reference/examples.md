@@ -11324,6 +11324,35 @@ export default defineScript({
 });
 ```
 
+## Add a sheet that matches the set
+
+One sheet with the title block most of the model's sheets already print with, or the built-in ARCH D when there are none.
+
+Run it: `npm run example -- sheet-matching-set`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-matching-set.ts`](../../packages/bim-script/examples/sheet-matching-set.ts).
+
+```ts
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const [house] = documents.titleBlocksInUse(ctx);
+    const sheet = documents.sheet(ctx, {
+      number: "G-NEXT",
+      name: "General notes",
+      discipline: "general",
+      titleBlock: house?.titleBlock,
+      titleBlockRow: house?.titleBlockRow,
+    });
+    ctx.report("Title block", documents.inspectSheet(ctx, sheet).titleBlock);
+    ctx.note({ publicNote: "Starts the next sheet with the title block the rest of the set uses." });
+    ctx.label("Add a sheet that matches the set");
+  },
+});
+```
+
 ## Use a four-column title block grid
 
 Places a two-column note using nonprinting alignment guides.

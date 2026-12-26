@@ -529,6 +529,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "title block", "long project name", "text fit", "wrap", "shrink", "overflow", "print proof", "drawing area", "viewport overhang", "issuable"],
   },
   {
+    name: "sheet-matching-set",
+    title: "Add a sheet that matches the set",
+    builds: "One sheet with the title block most of the model's sheets already print with, or the built-in ARCH D when there are none.",
+    topics: ["documents.titleBlocksInUse", "sheets", "title block", "office template", "firm standard", "match the set"],
+  },
+  {
     name: "sheet-guides",
     title: "Use a four-column title block grid",
     builds: "Places a two-column note using nonprinting alignment guides.",

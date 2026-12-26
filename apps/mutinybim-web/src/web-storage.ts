@@ -40,7 +40,7 @@ export interface WebModels extends Pick<ModelStore,
   changesSinceOn?(baseModelId: string, modelId: string, revision: number): Promise<readonly { readonly revision: number; readonly elements: readonly { readonly id: string }[]; readonly removedIds?: readonly string[] }[] | null>;
 }
 
-export type WebModelCreator = Pick<ModelCreator, "create" | "fork" | "forkReceipt" | "recover" | "cancel">;
+export type WebModelCreator = Pick<ModelCreator, "create" | "fork" | "fromTemplate" | "template" | "forkReceipt" | "recover" | "cancel">;
 
 /** One cohesive backend. A host must supply every member; no local fallback is mixed in. */
 export interface WebStorage<Models extends WebModels = WebModels> {

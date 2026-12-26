@@ -644,7 +644,7 @@ retention and removal in its own backend.
 #### Managed storage and IFC references
 
 The hosted Fly configuration sets `MUTINYBIM_WEB_UPLOAD_BACKEND=managed-v1`.
-Apply the web migrations through `20261218000001_ifc_references.sql` before
+Apply every web migration, through `20261223000000_model_templates.sql`, before
 deploying. Configure Supabase Postgres and Auth as above. The server uses its
 existing Supabase secret to provision and verify a private `mutinybim-files`
 bucket at startup and retry on first write. No client receives this secret. Do not grant direct
