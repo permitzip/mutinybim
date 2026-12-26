@@ -6240,6 +6240,59 @@ export default defineScript({
 });
 ```
 
+## View annotations
+
+Read annotation IDs and shapes on one view or sheet, in pages of at most 100 with the total count and the start of the next page. On Showcase compare view-plan-l1 with its A-101 sheet using sheet-a101.
+
+Run it: `npm run example -- view-annotations --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/view-annotations.ts`](../../packages/bim-script/examples/view-annotations.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Read stored annotations, not automatically generated graphics or sheet overlaps.
+// On Showcase the default is the floor plan placed on A-101. Pass sheet-a101
+// instead to list the notes on the paper itself. A busy view lists in pages:
+// `count` is the total, and `next` is the `start` for the next page (null at the end).
+import { defineScript } from "@permitzip/bim-script";
+
+// Limit both the count and the serialized size. Leave 2 KiB for the owner ID and report fields.
+const MAX_PAGE = 100;
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["view", "sheet", "drawing_item"] },
+  parameters: {
+    owner: { type: "text", label: "Exact view or sheet ID", default: "view-plan-l1" },
+    start: { type: "number", label: "First item to list (0 is the first)", default: 0, min: 0 },
+    page_size: { type: "number", label: `Items per page, at most ${MAX_PAGE}`, default: MAX_PAGE, min: 1, max: MAX_PAGE },
+  },
+  run(ctx, values) {
+    const ownerId = String(values.owner).trim();
+    const owner = ctx.model.find(ownerId);
+    if (!owner || (owner.kind !== "view" && owner.kind !== "sheet")) {
+      ctx.report("Annotations", { status: "owner_unavailable", ownerId });
+      return;
+    }
+    const all = ctx.model.ofKind("drawing_item").filter(item => item.ownerId === owner.id && !item.deleted);
+    const start = Math.max(0, Math.floor(Number(values.start) || 0));
+    const size = Math.min(MAX_PAGE, Math.max(1, Math.floor(Number(values.page_size) || MAX_PAGE)));
+    const items = [];
+    let remaining = 14 * 1024;
+    for (const { id, shape } of all.slice(start, start + size)) {
+      const item = { id, shape };
+      // Count the escaped JSON. A non-ASCII UTF-16 code unit takes at most three UTF-8 bytes.
+      const json = JSON.stringify(item);
+      let bytes = json.length + 1;
+      for (let i = 0; i < json.length; i++) if (json.charCodeAt(i) > 127) bytes += 2;
+      if (bytes > remaining) break;
+      remaining -= bytes;
+      items.push(item);
+    }
+    const next = start + items.length < all.length ? start + items.length : null;
+    ctx.report("Annotations", { status: "listed", ownerId, kind: owner.kind, count: all.length, start, next, items });
+  },
+});
+```
+
 ## Condensate stack
 
 Read the Stacks list on Showcase P-001 or name a synthetic condensate stack CD-1 on a new model.
@@ -12384,7 +12437,7 @@ export default defineScript({
     ctx.report("Circuit 3 off", outcome.changed);
     if (outcome.changed.length !== 1 || outcome.changed[0]?.part !== powerDoor.id) throw new Error("Only the door should have lost its power.");
     // The same with the things people use: the door stays shut without its circuit, and opens with it.
-    const played = use.play(ctx, [{ element: panel, use: "electrical:way:wired-door", to: "Off" }, { element: powerDoor }, { element: panel, use: "electrical:way:wired-door", to: "On" }, { element: powerDoor, wait: 2 }]);
+    const played = use.play(ctx, [{ element: panel, use: "way:3", to: "Off" }, { element: powerDoor }, { element: panel, use: "way:3", to: "On" }, { element: powerDoor, wait: 2 }]);
     ctx.report("Tried in order", played);
     if (played.stopped.length !== 1 || played.events.length !== 3) throw new Error("The door should have opened only once its circuit was back on.");
     ctx.label("Place a wired room: press W in 3D, then E at the switch, the panel or the door");
@@ -13414,6 +13467,75 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "S-101", name: "LEVEL 1 FRAMING PLAN", discipline: "structure" });
     documents.place(ctx, sheet, plan, { x: units.mm(400), y: units.mm(300) });
     ctx.report(`${numbered.length} numbered and ${lettered.length} lettered grid lines dimensioned on ${plan}`, { plan, sheet, bottom, bays: BAYS, overallFt: east });
+  },
+});
+```
+
+## One-page site summary for Parcel B-1 (G-011)
+
+Prints zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state. The unverified FAR limit marks the zoning block, the pro forma amounts are withheld, carbon reads not estimated, and Print Proof checks the page.
+
+Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-summary-sheet.ts`](../../packages/bim-script/examples/site-summary-sheet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A one-page site summary for Parcel B-1: zoning fit, yield, cost and carbon, each figure
+ * with its source and state, as on Showcase sheet G-011. Every zoning control is stated with
+ * its source. Floors outside the parcel prevent a parcel FAR comparison. The pro forma
+ * assumptions are PLACEHOLDERS. They stay in the script. The
+ * amounts print as "withheld" unless you turn showAmounts on. Carbon reads "not estimated".
+ * The page gives no verdict. Print Proof then checks the page and gives its print hash.
+ * It reads the model's first parcel; on a model with none, the zoning block says so.
+ *
+ * npm run example -- site-summary-sheet
+ */
+import { defineScript, documents, type ProFormaInput, type SiteSummarySheetSpec } from "@permitzip/bim-script";
+
+const TABLE = "Synthetic C-2 zoning table (made-up figures)";
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+
+const sources: SiteSummarySheetSpec["sources"] = {
+  far: { source: "FAR limit stored on the parcel, not yet checked against the code" },
+  impervious: { source: `${TABLE}, impervious coverage`, verified: true },
+  openSpace: { source: `${TABLE}, open space`, verified: true },
+  parking: { source: `${TABLE}, parking ratio`, verified: true },
+  ada: { source: "2010 ADA 208.2 table", verified: true },
+  setbacks: { source: `${TABLE}, yards`, verified: true },
+  easements: { source: "Synthetic plat easements (made up)", verified: true },
+};
+
+// PLACEHOLDER assumptions, for illustration only. Replace every figure with your own.
+const proForma: ProFormaInput = {
+  currency: "USD",
+  columns: "none",
+  capRate: 0.06,
+  vacancy: 0.05,
+  opex: { shareOfIncome: 0.35 },
+  softCostShare: 0.25,
+  land: usd(2_500_000),
+  uses: {
+    residential: { label: "Residential", hardCost: { amount: usd(190), per: "ft2" }, rent: { amount: usd(2_400), per: "unit", period: "month" }, units: 24 },
+    parking_garage: { label: "Structured parking", hardCost: { amount: usd(24_000), per: "stall" }, rent: { amount: usd(80), per: "stall", period: "month" } },
+    office_space: { label: "Office", hardCost: { amount: usd(240), per: "ft2" }, rent: { amount: usd(36), per: "ft2", period: "year" } },
+  },
+  ignore: ["struct.roof_ordinary", "corridor"],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
+  },
+  run(ctx, { showAmounts }) {
+    ctx.label("One-page site summary for Parcel B-1");
+    ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
+    const page = documents.siteSummarySheet(ctx, { number: "G-011A", name: "SITE SUMMARY (SCRIPT)", sources, proForma, showAmounts });
+    ctx.report("Blocks", page.blocks.map((b) => ({ block: b.name, state: b.state, rows: b.rows.map((r) => `${r.label}: ${r.value} (${r.state})`) })));
+    const proof = documents.proofSheet(ctx, page.sheetId);
+    ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof.counts);
+    ctx.report(`Sheet ${proof.sheetNumber} print hash`, proof.printHash);
   },
 });
 ```
@@ -22571,6 +22693,76 @@ export default defineScript({
 });
 ```
 
+## Civil site-plan colour and graphics controls
+
+Two civil site plans of one parcel on sheet C-110: the standard overlay, and coloured parcel and setback lines with contours, fills, hatching and zone labels hidden (civil.setSitePlanGraphics switches and zoneStyles, category overrides for colour and line weight, and a coloured drafting line).
+
+Run it: `npm run example -- civil-site-graphics`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/civil-site-graphics.ts`](../../packages/bim-script/examples/civil-site-graphics.ts).
+
+```ts
+/**
+ * Civil site-plan colour and graphics, per view.
+ *
+ * Two plans of one site. The first keeps the overlay's standard graphics. The
+ * second keeps coloured parcel and setback lines while hiding contours, fills,
+ * hatching and zone labels:
+ *
+ * - colour and line weight per civil class come from the view's category
+ *   overrides (`civil.parcel`, `civil.setback`, `civil.grading_surface`, …);
+ * - `civil.setSitePlanGraphics` switches fills, outlines, hatching and labels,
+ *   and `zoneStyles` restyles one zone;
+ * - `drafting.line` takes a `colour` for hand-drawn linework.
+ *
+ * Sheets print the colours unless the project prints black only.
+ *
+ * Run it: `npm run example -- civil-site-graphics`.
+ */
+import { defineScript, units, building, documents, civil, drafting } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const xy = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "view"] },
+  parameters: {},
+  notes: { publicNote: "Lays out two civil site plans of one parcel: standard graphics, and coloured boundaries with contours and fills hidden." },
+  run(ctx) {
+    ctx.label("Civil site-plan colour and graphics controls");
+    const level = building.level(ctx, { name: "Site", elevation: ft(0) });
+    const parcel = civil.siteZone(ctx, { name: "Parcel", purpose: "civil.parcel", level, outline: [xy(0, 0), xy(120, 0), xy(120, 80), xy(0, 80)] });
+    civil.siteZone(ctx, { name: "Setback", purpose: "civil.setback", level, outline: [xy(10, 10), xy(110, 10), xy(110, 70), xy(10, 70)] });
+    civil.siteZone(ctx, { name: "Utility easement", purpose: "civil.easement", level, outline: [xy(0, 62), xy(120, 62), xy(120, 76), xy(0, 76)] });
+    civil.siteZone(ctx, { name: "Drive", purpose: "civil.pavement_area", level, outline: [xy(44, 0), xy(68, 0), xy(68, 40), xy(44, 40)] });
+
+    // Leave room above the north parcel line for each plan’s legend.
+    const crop = { from: xy(-10, -10), to: xy(130, 102) };
+    const standard = documents.planView(ctx, { level, name: "Site Plan - standard", scale: 120, discipline: "civil", crop });
+    civil.setSitePlanGraphics(ctx, standard, { mode: "site_plan" });
+
+    const boundaries = documents.planView(ctx, { level, name: "Site Plan - boundaries", scale: 120, discipline: "civil", crop });
+    civil.setSitePlanGraphics(ctx, boundaries, {
+      mode: "site_plan",
+      showFills: false,
+      showHatching: false,
+      showZoneLabels: false,
+      zoneStyles: { [parcel]: { colour: "#c2410c", weight: "heavy" } },
+    });
+    documents.setView(ctx, boundaries, {
+      categoryOverrides: {
+        "civil.setback": { colour: "#15803d", lineWeights: { projection: "wide" } },
+        "civil.grading_surface": { visible: false },
+      },
+    });
+    drafting.line(ctx, { view: boundaries, from: xy(10, 40), to: xy(44, 40), colour: "#1d4ed8", weight: "wide" });
+
+    const sheet = documents.sheet(ctx, { number: "C-110", name: "Site Graphics", discipline: "civil", group: "Civil" });
+    documents.place(ctx, sheet, standard, { x: units.mm(210), y: units.mm(275) });
+    documents.place(ctx, sheet, boundaries, { x: units.mm(585), y: units.mm(275) });
+  },
+});
+```
+
 ## Fuel gas (hybrid 2 psi / 7 in. w.c.)
 
 A commercial kitchen and mechanical room supplied at 2 psi natural gas through a line pressure regulator to 7 in. w.c. appliances, with shutoff valve, drip leg, combustion exhaust/intake venting, IFGC 2021 zone-by-zone gas sizing, and a plan, live riser diagram, and gas schedules on sheet P-401.
@@ -23142,7 +23334,7 @@ export default defineScript({
       viewTopRef: "level_above",
       viewBottom: ft(0),
       viewDepth: ft(0),
-      browserGroup: "Plumbing",
+      browserGroup: "Plumbing / Domestic Water",
       sortOrder: 201,
       detailLevel: "medium",
     });
@@ -23152,6 +23344,7 @@ export default defineScript({
       // Keep fixture marks and pipe sizes. The pressure report still uses every fixture load.
       hints: { detail: "schematic", pipeLabels: ["size"] },
     });
+    documents.setDiagram(ctx, waterRiser, { discipline: "plumbing", browserGroup: "Plumbing / Domestic Water" });
     const fixtureSchedule = documents.schedule(ctx, {
       name: uniqueViewName("Plumbing Fixture Schedule"),
       category: "plumbing_fixture",
