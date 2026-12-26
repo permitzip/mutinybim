@@ -83,8 +83,8 @@ export function showcaseWoodPanelsSheets(model: ModelState): readonly Command[] 
       props: { ...show, detailLevel: "medium", section: { start: at(-2, -3), end: at(28, -3), depthMm: 6 * FT, direction: 1 } },
     } as Command,
     { type: "create_sheet", sheetId: WOOD_PANELS_SHEET_S630, number: "S-630", name: "PANEL LAYOUT AND CUTTING PLAN", discipline: "structure", group: "Structural", sortOrder: 367.999997 },
-    { type: "place_viewport", viewportId: "vp-s630-floor", sheetId: WOOD_PANELS_SHEET_S630, viewId: ids.plan, center: { x: 160, y: 120 } },
-    { type: "place_viewport", viewportId: "vp-s630-south", sheetId: WOOD_PANELS_SHEET_S630, viewId: ids.wall, center: { x: 160, y: 300 } },
+    { type: "place_viewport", viewportId: "vp-s630-floor", sheetId: WOOD_PANELS_SHEET_S630, viewId: ids.plan, center: { x: 166, y: 120 } },
+    { type: "place_viewport", viewportId: "vp-s630-south", sheetId: WOOD_PANELS_SHEET_S630, viewId: ids.wall, center: { x: 166, y: 300 } },
     { type: "add_field_block", itemId: "calc-s630-panels", sheetId: WOOD_PANELS_SHEET_S630, at: { x: 320, y: 24 }, textSize: 2.1, block: { template: "Panel layout and cutting plan", subjectId: ids.panels, title: "PANELS FOR S-613'S HOUSE (SYNTHETIC)", calc: { template: WOOD_PANELS_SHEET_ID } } } as Command,
     note("note-s630-basis", WOOD_PANELS_SHEET_S630, 390, "HOW TO READ THIS SHEET", [
       "1. EACH NUMBER IS A PANEL: ITS ROW AND PLACE ON THE FACE, THE SAME IN THE CUTTING PLAN.",
