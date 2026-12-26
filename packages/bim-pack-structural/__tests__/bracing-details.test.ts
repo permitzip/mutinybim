@@ -307,6 +307,18 @@ describe("the opening across from a leg", () => {
     const off = braced({ front: [item("front", "PFH", "B", ALT, [{ from: 0, to: 2 }, { from: 18, to: 19.2 }])] });
     expect(line(off).panels.map((p) => [p.counted, p.checks.some((c) => c.key === "far-anchor")])).toEqual([[true, true], [false, false]]);
   });
+  it("a leg that falls takes the leg leaning on it along", () => {
+    // Two doors: 6 to 10 ft and 12 to 16 ft, a leg at 4 to 6 ft and one between them. Nothing braced past the second.
+    const two = apply(garage, { type: "set_opening_size", elementIds: [id.door], widthMm: 4 * 304.8 } as Command);
+    const door = two.elements[id.door!]!;
+    if (door.kind !== "opening") throw new Error("no door");
+    const both = { ...two, elements: { ...two.elements, [door.id]: { ...door, offset: 8 * 304.8 }, door2: { ...door, id: "door2", offset: 14 * 304.8 } } } as ModelState;
+    const wall = (past: Item[]) => line(braced({ front: [item("front", "CS-PF", "B", ALT, [{ from: 4, to: 6 }, { from: 10, to: 12 }]), ...past] }, both));
+    const legs = (past: Item[]) => wall(past).panels.filter((p) => p.method === "CS-PF").map((p) => p.counted);
+    expect(legs([{ wall: id.front!, method: "CS-WSP", panels: [{ from: 16, to: 20 }] }])).toEqual([true, true]);
+    expect(legs([])).toEqual([false, false]);
+    expect(wall([]).providedFt).toBe(0);
+  });
   it("a portal opening is 2 ft wide at least", () => {
     const narrow = (w: number) => line(apply(braced({ built: [at(BUILT, "bolts.count", 3)] }), { type: "set_opening_size", elementIds: [id.door], widthMm: w * 304.8 } as Command)).panels[0]!;
     expect([narrow(2).counted, narrow(1.9).counted, narrow(1.9).why]).toEqual([true, false, expect.stringMatching(/under the 2 ft/)]);

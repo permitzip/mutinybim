@@ -337,7 +337,19 @@ function lay(elements: Elements, spec: WallBracingLine, settings: WallBracingSet
     });
   }
   // A portal frame leans on what is across its opening: its other leg, or the panel its figure puts there. Read once every panel is known.
-  const across0 = portals.map(({ at, far, layout, source: from }) => ({ at, from, row: farSide(panels, at, far, layout) }));
+  // One that falls takes what leans on it too, so read them again until none falls.
+  const standingNow = [...panels];
+  let across0: { readonly at: number; readonly from: string | undefined; readonly row: PanelCheck | null }[];
+  let fell: boolean;
+  do {
+    fell = false;
+    // Each frame is read as if it stood itself: only what is across from it can have fallen.
+    across0 = portals.map(({ at, far, layout, source: from }) => ({ at, from, row: farSide(standingNow, at, far, layout, panels[at]?.counted ?? false) }));
+    for (const { at, row } of across0) {
+      const p = standingNow[at];
+      if (p?.counted && row && row.status !== "met") { standingNow[at] = { ...p, counted: false }; fell = true; }
+    }
+  } while (fell);
   for (const { at, from, row } of across0) {
     const p = panels[at];
     if (!p || !row) continue;
@@ -422,9 +434,9 @@ function framedWall(elements: Elements, set: BimElement | undefined, reads: stri
   };
 }
 /** What stands across a portal frame's opening. Method PFH with one leg has a post there, and its hold-down is a row of its own. */
-function farSide(panels: readonly BracedPanel[], at: number, far: readonly number[], layout: "single" | "double"): PanelCheck | null {
+function farSide(panels: readonly BracedPanel[], at: number, far: readonly number[], layout: "single" | "double", counts: boolean): PanelCheck | null {
   const p = panels[at];
-  if (!p?.counted || (layout === "single" && p.method === "PFH")) return null;
+  if (!p || !counts || (layout === "single" && p.method === "PFH")) return null;
   const found = far.map((u) => panels.find((q) => q !== p && q.wallId === p.wallId && (Math.abs(q.u0 - u) < 5 || Math.abs(q.u1 - u) < 5)));
   const right = (q: BracedPanel | undefined) => !!q?.counted && (layout === "double" ? q.method === p.method : p.method === "PFG" ? !isContinuous(q.method) && !isAlternate(q.method) : isContinuous(q.method));
   const wrong = found.find((q) => !right(q));
