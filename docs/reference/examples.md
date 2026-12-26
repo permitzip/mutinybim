@@ -7704,8 +7704,8 @@ export default defineScript({
     const detail = drafting.view(ctx, { name: "Pipe plan offset correction", scale: 24, discipline: "plumbing" });
     const a = point(0, 0), b = point(k, 0), c = point(dx, dy);
     drafting.line(ctx, { view: detail, from: a, to: c, lineStyle: "hidden" });
-    drafting.line(ctx, { view: detail, from: a, to: b, lineStyle: "wide" });
-    drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide" });
+    drafting.line(ctx, { view: detail, from: a, to: b, lineStyle: "wide", colour: "#1d4ed8" });
+    drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide", colour: "#1d4ed8" });
     drafting.note(ctx, { view: detail, at: point(0, dy + 700),
       text: "DASHED: REFUSED DIRECT LEG. SOLID: LEVEL PLAN OFFSET WITH A 45 DEGREE ELBOW." });
     if (rise) drafting.note(ctx, { view: detail, at: point(0, dy + 950),
@@ -20727,14 +20727,14 @@ export default defineScript({
 
 ## Truck terrain on C-107 and C-108
 
-Reads six SU-30 paths and checks a custom yard truck on ramp B, without saving a vehicle to the feature line. Reports first conflicts for grade, cross slope, crest and overhangs.
+Reads seven SU-30 paths, compares default and requested 5 ft terrain sampling across a trench, and checks a custom yard truck on ramp B. Reports first conflicts for grade, cross slope, crest and overhangs.
 
 Run it: `npm run example -- civil-swept-terrain --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-swept-terrain.ts`](../../packages/bim-script/examples/civil-swept-terrain.ts).
 
 ```ts
 // Run with npm run example -- civil-swept-terrain --showcase.
-// C-107 compares ramp grades. C-108 isolates cross slope, crest clearance
-// and both overhangs. Each route checks one synthetic limit at sampled points.
+// C-107 compares ramp grades. C-108 isolates cross slope, crest clearance,
+// a trench and both overhangs. Each route checks one synthetic limit at sampled points.
 import { civil, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -20787,6 +20787,24 @@ export default defineScript({
         firstConflictMm: value("terrain_first_conflict_mm"),
         findings: result.run.issues.filter(issue => issue.severity === "error").map(issue => issue.message),
       });
+    }
+
+    // The 880 mm trench lies between the 10 ft and 15 ft stations.
+    const featureLineId = "fl-c108-trench";
+    if (ctx.model.find(featureLineId)) {
+      const terrain = { surfaceId: "gs-c108-trench", maxGradePct: 6 };
+      const compare = (options: { stepFt?: number; terrain?: typeof terrain }) => {
+        const result = civil.sweptPath(ctx, { vehicle: "su_30", featureLineId, ...options });
+        if (!result.ok) throw new Error(result.reason);
+        const value = (key: string) => result.run.values.find(row => row.key === key)?.value ?? null;
+        return { status: value("status"), firstConflictMm: value("terrain_first_conflict_mm") };
+      };
+      ctx.report("C-108 trench · 5 ft request", {
+        ...terrain, planOnly: compare({ stepFt: 5 }), defaultTerrain: compare({ terrain }),
+        coarseTerrain: compare({ terrain, stepFt: 5 }),
+      });
+    } else {
+      ctx.report(featureLineId, "Route missing. Open Showcase C-108 to compare terrain sampling.");
     }
   },
 });
