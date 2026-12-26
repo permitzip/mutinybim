@@ -35,7 +35,7 @@ export const WOOD_ENGINEERING_SHEETS = { member: "sheet-s643-member-checks", tru
 export const WOOD_ENGINEERING_GROUP = "group-s643-wood-engineering";
 export const WOOD_ENGINEERING_IDS = {
   joist: "s643-joist-check", bolts: "s643-bolt-group", analysis: "s644-analysis", trussType: "s644-t3", truss: "s644-truss", trussWalls: ["s644-w1", "s644-w2"],
-  floor: "s645-floor", walls: ["s645-south", "s645-north", "s645-west", "s645-east"], lateral: "s645-lateral",
+  floor: "s645-floor", walls: ["s645-south", "s645-north", "s645-west", "s645-east"], lateral: "s645-lateral", footings: ["s645-f1", "s645-f2", "s645-f3", "s645-f4"],
   joistView: "view-s643-joist", trussView: "view-s644-truss", plan: "view-s645-plan",
 } as const;
 const ids = WOOD_ENGINEERING_IDS;
@@ -62,6 +62,10 @@ export function showcaseWoodEngineering(): readonly Command[] {
   const under = { topSurface: { to: "structure", elementId: ids.floor, offsetMm: 0 } };
   const [south, north, west, east] = ids.walls;
   const b = (x: number, y: number) => at(BOX + x, y);
+  // A 24 in. strip under each wall, 10 in. thick.
+  const footing = (elementId: string, cx: number, cy: number, w: number, d: number): Command =>
+    ({ type: "create_element", elementId, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: b(cx, cy) }, size: { widthMm: Math.round(w * IN), depthMm: Math.round(d * IN) }, values: { "struct.footing_thickness_mm": Math.round(10 * IN), mark: elementId.toUpperCase() } } as Command);
+  const [f1, f2, f3, f4] = ids.footings;
   return [
     wall(ids.trussWalls[0], T, -48, T, 48, { heightMm: SEAT * IN }), wall(ids.trussWalls[1], SPAN - T, -48, SPAN - T, 48, { heightMm: SEAT * IN }),
     { type: "save_part_types", label: "S-644 truss", types: [{ typeId: ids.trussType, definition: truss() }] } as Command,
@@ -70,9 +74,10 @@ export function showcaseWoodEngineering(): readonly Command[] {
     // An 8 ft x 4 ft stair opening, off the middle.
     { type: "create_element", elementId: ids.floor, levelId: "L2", kind: "slab", placement: { kind: "area", outline: [b(0, 0), b(W, 0), b(W, D), b(0, D)], holes: [[b(96, 120), b(192, 120), b(192, 168), b(96, 168)]] }, size: { thicknessMm: Math.round(IN) }, values: { mark: "S645 FLOOR" } } as Command,
     wall(south, BOX, T, BOX + W, T, under), wall(north, BOX, D - T, BOX + W, D - T, under), wall(west, BOX + T, 2 * T, BOX + T, D - 2 * T, under), wall(east, BOX + W - T, 2 * T, BOX + W - T, D - 2 * T, under),
+    footing(f1, W / 2, T, W + 24, 24), footing(f2, W / 2, D - T, W + 24, 24), footing(f3, T, D / 2, 24, D - 24), footing(f4, W - T, D / 2, 24, D - 24),
     { type: "create_element", elementId: ids.lateral, levelId: "L1", kind: "component", category: LATERAL_SYSTEM_CATEGORY, classId: LATERAL_SYSTEM_CLASS, placement: { kind: "point", position: b(W / 2, D / 2), rotationDeg: 0 }, size: { widthMm: 300, depthMm: 300 }, values: lateral() } as Command,
     { type: "create_group", groupId: WOOD_ENGINEERING_GROUP, name: "S-643 Wood engineering checks", description: "Synthetic checks, a truss and a floor with a stair opening; shown only on S-643 to S-645.", defaultVisibility: "hide" },
-    { type: "assign_elements_to_group", groupId: WOOD_ENGINEERING_GROUP, ids: [...ids.trussWalls, ids.truss, ids.floor, ...ids.walls, ids.lateral] },
+    { type: "assign_elements_to_group", groupId: WOOD_ENGINEERING_GROUP, ids: [...ids.trussWalls, ids.truss, ids.floor, ...ids.walls, ...ids.footings, ids.lateral] },
   ];
 }
 

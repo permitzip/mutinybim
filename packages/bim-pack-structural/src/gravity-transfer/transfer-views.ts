@@ -128,4 +128,3 @@ export const GRAVITY_TRANSFER_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     return out;
   },
 };
-
