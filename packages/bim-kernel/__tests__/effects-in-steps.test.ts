@@ -231,6 +231,30 @@ describe("reading the links of a model a little at a time", () => {
     });
   });
 
+  it.each([0, 7, 5000])("goes from one model to the next, whose records have the same ids and are something else (%i answers in)", (steps) => {
+    withPackSet(PACKS, () => {
+      const pick = numbers(4242 + steps);
+      const model = (swap: boolean) => edited(start, Object.fromEntries([
+        ...ids.map((id) => [id, randomPart(pick, id)] as const),
+        ...Array.from({ length: LINKS }, (_, i) => [`l${i}`, randomLink(pick, `l${i}`)] as const),
+        // A link in one is a part in the other.
+        swap ? ["p1", randomLink(pick, "p1")] : ["l1", randomPart(pick, "l1")],
+      ]));
+      const [one, two] = [model(false), model(true)];
+      const now = reader([]);
+      now.uses.read(one);
+      now.index.change(one, now.uses);
+      for (let i = 0; i < steps && now.index.reading; i++) step(now);
+      now.uses.read(two);
+      now.index.change(two, now.uses);
+      step(now, () => true);
+      const fresh = whole(two, []);
+      expect(answers(now.run, ids)).toEqual(answers(fresh.run, ids));
+      expect(ids.map((id) => now.uses.usesOf(id).map((use) => use.id))).toEqual(ids.map((id) => fresh.uses.usesOf(id).map((use) => use.id)));
+      expect(now.index.graph.unstated).toEqual(fresh.index.graph.unstated);
+    });
+  });
+
   it("goes on from where it was when an add-on comes or goes on the way", () => {
     const { elements } = { elements: edited(start, { main: part("main"), ...board(0), ...board(1) }) };
     const now = reader([]);

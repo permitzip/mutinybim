@@ -807,6 +807,7 @@ Contract version: **1.38.0**
 - `registerKindLiftSteps`
 - `registerRevisionCarry`
 - `renderCalcSheet`
+- `requireStructuralRule`
 - `RESERVED_PACK_NAMESPACES`
 - `reservedToolInputProblem`
 - `type ResolvedDesignLimit`
@@ -815,6 +816,7 @@ Contract version: **1.38.0**
 - `resolveElementMaterial`
 - `resolvePackPins`
 - `resolveServiceHandoffs`
+- `resolveStructuralEdition`
 - `type Responsibility`
 - `RESPONSIBILITY_FEATURE`
 - `type ResponsibilityScope`
@@ -926,6 +928,10 @@ Contract version: **1.38.0**
 - `STARTER_ELEMENT_TYPE_POINT`
 - `type StarterElementTypeRow`
 - `stationRange`
+- `STRUCTURAL_CODE_EDITIONS`
+- `STRUCTURAL_CODE_IDENTITIES`
+- `type StructuralCodeFamily`
+- `type StructuralEditionResolution`
 - `type StudOverrun`
 - `studOverrunWords`
 - `type StudSpaceFit`

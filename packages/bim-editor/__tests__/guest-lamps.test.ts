@@ -4,7 +4,7 @@
  * (kernel `play/answers.ts`): the same lamps and breakers as for a member,
  * without the names, notes and light files they are read from.
  */
-import { EffectRun, effectLinksOf, elementsOfKind, elementValues, LampIndex, PartPlay, PLAY_MODEL_ID, playCopy, resolveViewProps, updatePlayCopy, type BimElement, type ModelState, type PartInstance, type ViewAtmosphere } from "@permitzip/bim-kernel";
+import { EffectRun, effectLinksOf, elementsOfKind, elementValues, LampIndex, PartPlay, PLAY_MODEL_ID, playCopy, resolveViewProps, simulateWalkGame, updatePlayCopy, type BimElement, type ModelState, type PartInstance, type ViewAtmosphere, type WalkGame } from "@permitzip/bim-kernel";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
@@ -170,3 +170,44 @@ test("the answers hold no name, note, description or circuit id of the project's
   expect(theirs.length).toBeGreaterThan(20);
   expect(theirs.filter((el) => JSON.stringify(el).includes(MARK)).map((el) => JSON.stringify(el).slice(0, 300))).toEqual([]);
 });
+
+test("an old name for a breaker in a saved game and a light goes no further, and changes nothing for a guest that it doesn't for a member", () => {
+  const CIRCUIT = "ckt-ZQOLD";
+  // A plain panel: its breakers are called by their place.
+  const plain = walker(model);
+  const lit = new Set(lampsOf(model).map((lamp) => lamp.elementId));
+  const link = elementsOfKind(model.elements, "service_link").find((el) => el.source && plain.uses.usesOf(el.source.elementId).some((use) => use.id === `way:${el.source?.positions?.[0]}`) && el.members.some((m) => lit.has(m.elementId)));
+  const panel = link?.source?.elementId;
+  const place = `way:${link?.source?.positions?.[0]}`;
+  if (!link || !panel) throw new Error("no plain panel with lights on it");
+  const old = `electrical:way:${CIRCUIT}`;
+  const renamed = JSON.parse(JSON.stringify(model.elements).replaceAll(JSON.stringify(link.id), JSON.stringify(CIRCUIT))) as ModelState["elements"];
+  const view = renamed[ROOM];
+  if (view?.kind !== "view") throw new Error("no view");
+  const game: WalkGame = {
+    version: 1, title: "Lights", bindings: { parts: { panel }, places: { here: { x: 61_000, y: 443_000 } } }, roles: [{ id: "one", name: "One", start: "here" }],
+    rules: [{ id: "old", when: [{ kind: "timer", seconds: 1 }], do: [{ kind: "set", part: "panel", interaction: old, state: "Off" }] }, { id: "now", when: [{ kind: "timer", seconds: 3 }], do: [{ kind: "set", part: "panel", interaction: place, state: "Off" }] }],
+  };
+  const light = part("showcase-power-light-5");
+  const of = withElements({ ...model, elements: renamed }, { ...view, props: { ...view.props, walkGame: game } }, { ...light, values: { ...light.values, "use.follows": `${panel}#${old}` } });
+  const theirs = playCopy(of, ROOM).model;
+  // The id is in what somebody typed, and nowhere else.
+  expect(elementValues(theirs.elements).filter((el) => JSON.stringify(el).includes("ZQOLD")).map((el) => el.id).sort()).toEqual([light.id, ROOM].sort());
+  const [member, guest] = [walker(of), walker(theirs)];
+  for (const { play, run, dark, uses } of [member, guest]) {
+    // It isn't there, in words, and the light is as it was without the setting.
+    expect(play.send(panel, old, "Off")).toBe(`it has no "${old}" that can be used while walking`);
+    expect([dark(), run.isRunning(light.id)]).toEqual([[], true]);
+    expect(uses.usesOf(panel).map((use) => use.id)).toContain(place);
+    expect(play.send(panel, place, "Off")).toBeNull();
+    expect(dark().length).toBeGreaterThan(0);
+  }
+  expect(guest.dark()).toEqual(member.dark());
+  for (const { modelId, elements } of [of, theirs]) {
+    const said = withModelPacks(modelId, () => effectLinksOf(elements)).graph.unstated.filter((text) => text.includes(old));
+    expect(said).toEqual([expect.stringMatching(/which has nothing by that name or number/)]);
+    // The game plays on: the rule with the old name does nothing, and the one with the new name works.
+    const { log } = withModelPacks(modelId, () => simulateWalkGame(game, elements, { maxSeconds: 6 }));
+    expect(log.filter((entry) => entry.type === "state").map((entry) => [entry.atSeconds >= 3, entry.partId, entry.interaction, entry.state])).toEqual([[true, panel, place, "Off"]]);
+  }
+}, 120_000);

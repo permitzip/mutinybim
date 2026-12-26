@@ -5,8 +5,8 @@
  * The lamps in a model, for any add-on (kernel `lamps/`): asked about once,
  * and again only after something an answer read has changed.
  */
-import { asElementId, draftElements, freezeElements, LAMP_SOURCE_POINT, LampIndex, lampReads, lampSourceRowProblems, type BimElement, type Lamp, type LampSourceRow, type ModelState } from "@permitzip/bim-kernel";
-import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { asElementId, DEFAULT_SETTINGS, draftElements, EFFECT_SOURCE_POINT, effectLinksOf, freezeElements, LAMP_SOURCE_POINT, LampIndex, lampReads, lampSourceRowProblems, playCopy, updatePlayCopy, type BimElement, type EffectSourceRow, type Lamp, type LampSourceRow, type ModelState } from "@permitzip/bim-kernel";
+import { bindModelPacks, contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 
 type Elements = ModelState["elements"];
 
@@ -58,6 +58,37 @@ it("says which record an add-on failed on, and keeps the lamps of the rest", () 
   const bad = edited(start, "b1", { broken: true });
   expect(inPack(() => new LampIndex(failed).read(bad)).map((lamp) => lamp.id)).toEqual(["b2", "b3"]);
   expect(failed).toHaveBeenCalledWith(BEACONS, "b1", expect.any(Error));
+});
+
+it("goes from one model to the next, whose records have the same ids and are something else", () => {
+  // `b1` is a beacon in both, `red` a pole in one and a beacon in the other, and `b2` no beacon any more.
+  const next = freezeElements(Object.fromEntries([
+    beacon("b1", { pole: "green" }), beacon("red", { pole: "green" }), ["green", { id: "green", kind: "acme.pole", version: 1, authoredRev: {}, color: 0x123456 }], ["b2", { id: "b2", kind: "acme.pole", version: 1, authoredRev: {}, color: 1 }],
+  ]) as unknown as Elements);
+  const index = new LampIndex();
+  const fresh = (of: Elements) => inPack(() => new LampIndex().read(of));
+  for (const of of [start, next, start]) expect(inPack(() => index.read(of))).toEqual(fresh(of));
+  expect(fresh(next).map((lamp) => [lamp.id, lamp.colorHex])).toEqual([["b1", 0x123456], ["red", 0x123456]]);
+});
+
+describe("in a guest's copy", () => {
+  /** One name for both of an add-on's rows, over the same records. */
+  const SWITCHED: EffectSourceRow = {
+    id: BEACONS.id, label: "Beacons", kinds: ["acme.beacon"],
+    read: ({ id }) => ({ nodes: [{ id: `acme:${id}`, name: "Beacon" }], uses: [{ elementId: id, node: `acme:${id}`, as: "supply" }], handles: [{ elementId: id, node: `acme:${id}`, name: "Beacon" }] }),
+  };
+  const both = PackSet.create([definePack({ id: "acme", name: "Acme (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(LAMP_SOURCE_POINT, [BEACONS]), contribute(EFFECT_SOURCE_POINT, [SWITCHED])])]);
+  const modelOf = (elements: Elements): ModelState => ({ modelId: "beacons", revision: 1, elements, connections: [], settings: DEFAULT_SETTINGS }) as unknown as ModelState;
+  bindModelPacks("beacons", both);
+  const seen = (elements: Elements) => ({ lamps: new LampIndex().read(elements).map((lamp) => [lamp.id, lamp.colorHex]), worked: ["b1", "b2", "b3", "b4"].filter((id) => effectLinksOf(elements).graph.hasHandles(id)) });
+
+  it("keeps the two answers about one record apart, also after an edit to it", () => {
+    const copy = withPackSet(both, () => playCopy(modelOf(start)));
+    expect(withPackSet(both, () => seen(copy.model.elements))).toEqual({ lamps: [["b1", 0xff0000], ["b2", 0xff0000], ["b3", 0x00ff00]], worked: ["b1", "b2", "b3", "b4"] });
+    const next = edited(start, "b1", { pole: "green" });
+    const after = withPackSet(both, () => updatePlayCopy(copy, modelOf(next), ["b1"]));
+    expect(withPackSet(both, () => seen(after?.copy.model.elements ?? {}))).toEqual({ lamps: [["b1", 0x00ff00], ["b2", 0xff0000], ["b3", 0x00ff00]], worked: ["b1", "b2", "b3", "b4"] });
+  });
 });
 
 it("has no lamps once the add-on is off", () => {

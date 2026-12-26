@@ -1,3 +1,4 @@
+import { opaqueName } from "../authorship/content-digest";
 import type { EffectRead, EffectSourceRow } from "../effects/graph";
 import type { Lamp, LampSourceRow } from "../lamps/lamps";
 import { GLOBAL_LEVEL } from "../partition";
@@ -15,7 +16,13 @@ import { asElementId, type BimElement, type ModelState } from "../types";
 type Elements = ModelState["elements"];
 
 export const ANSWER_KIND: string = "walk_answer";
-const MARKER = "walk-answers";
+/**
+ * Which record of the copy an answer is, by which extension point asked, which row
+ * answered and about what. What it is about has an id of its own, and that stays out of this one.
+ */
+export const answerId = (point: string, answer: string): string => `walk-answer-${opaqueName(`${point} ${answer}`)}`;
+/** Never a word somebody could have given a record as its id. */
+const MARKER = answerId("", "");
 
 export interface WalkAnswer {
   readonly effects?: EffectRead;

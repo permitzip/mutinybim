@@ -1,11 +1,10 @@
-import { opaqueName } from "../authorship/content-digest";
 import { EFFECT_SOURCE_POINT, sentNode, type EffectHandle, type EffectNode, type EffectRead, type EffectUse } from "../effects/graph";
 import { SourceReads } from "../effects/source-reads";
-import { LampIndex, type Lamp } from "../lamps/lamps";
+import { LAMP_SOURCE_POINT, LampIndex, type Lamp } from "../lamps/lamps";
 import { activePackSet } from "../packs/scope";
 import { changesBetween } from "../store";
 import type { BimElement, ModelState } from "../types";
-import { answerRecord } from "./answer-record";
+import { answerId, answerRecord } from "./answer-record";
 import { sentOf, type Decided } from "./named";
 
 type Elements = ModelState["elements"];
@@ -34,9 +33,6 @@ function effectsForGuests({ nodes = [], uses = [], handles = [] }: EffectRead, n
     ...(handles.length > 0 ? { handles: handles.map((handle) => ({ ...sentOf(handle, HANDLE), node: nameOf(handle.node) })) } : {}),
   };
 }
-
-/** Which record of the copy an answer is. What it is about has an id of its own, and that stays out of this one. */
-const recordId = (answer: string) => `walk-answer-${opaqueName(answer)}`;
 
 /**
  * What the add-ons in force say of a model's lamps and of what follows what,
@@ -86,7 +82,7 @@ export class PlayAnswers {
       if (piece === null) return null;
       const stated = source.stated.get(piece);
       const effects = stated && effectsForGuests(stated, this.nameOf);
-      const id = recordId(piece);
+      const id = answerId(EFFECT_SOURCE_POINT.id, piece);
       return [id, effects ? answerRecord(id, { effects }) : null];
     }
     const found = this.lamps.next();
@@ -96,7 +92,7 @@ export class PlayAnswers {
     this.plainLamps += plain - (this.plain.get(answer) ?? 0);
     if (plain > 0) this.plain.set(answer, plain);
     else this.plain.delete(answer);
-    const id = recordId(answer);
+    const id = answerId(LAMP_SOURCE_POINT.id, answer);
     return [id, lamps.length > 0 ? answerRecord(id, { lamps: lamps.map((lamp) => sentOf(lamp, lamp.shapeFromFile ? PLAIN_LAMP : LAMP)) }) : null];
   }
 }
