@@ -118,6 +118,23 @@ describe("fit for the connection", () => {
     expect(codes(dry, point(), { service: "wet" })).toEqual(["installation"]);
     expect(codes(dry, point(), { service: "Dry" })).toEqual([]);
   });
+  it("adds simultaneous loads in one direction before checking connector and anchorage", () => {
+    const a = load("down", 600, { combination: "A" });
+    const b = { ...a, source: "other reaction" };
+    const result = connectorChecks(hanger, {}, point({ demands: [a, b] }));
+    expect(result.checks).toMatchObject([{ status: "over", ratio: 1.2, demand: { lb: 1200 } }]);
+    expect(codes(hanger, point({ demands: [a, { ...b, combination: "B" }] }))).toEqual([]);
+    expect(codes(hanger, point({ demands: [a, { ...b, duration: null }] }))).toContain("demand-duration");
+    const up = load("up", 150, { duration: 1.6, combination: "wind" });
+    const base = point({ to: { kind: "foundation", id: "F1", widthIn: null }, demands: [up, up, load("down", 900)] });
+    expect(codes(hanger, base, { anchorage: { basis: "asd", up: 250, source: "anchor test" } })).toEqual(["over-capacity"]);
+  });
+  it("does not reuse a fastener group to satisfy two requirements", () => {
+    const group = { into: "header", type: "10d", count: 5 };
+    const split = { ...hanger, fasteners: [group, { ...group, type: "10D" }] };
+    expect(codes(split, point(), { fasteners: [group] })).toEqual(["fasteners-incompatible"]);
+    expect(codes(split, point(), { fasteners: [group, group] })).toEqual([]);
+  });
   it("adds two directions at once only by the source's own rule", () => {
     const strap: ConnectorProduct = { origin: "engineer", model: "TEST-T", source: "test calculation", use: ["tie"], basis: "asd", capacities: [{ direction: "up", lb: 500, duration: 1.6 }, { direction: "along", lb: 200, duration: 1.6 }], fasteners: [{ into: "plate", type: "8d", count: 5 }] };
     const wind = (d: ConnectorDemand["direction"], n: number) => load(d, n, { duration: 1.6, name: "0.6W", combination: "0.6W" });
