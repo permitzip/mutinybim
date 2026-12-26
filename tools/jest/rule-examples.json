@@ -40,11 +40,11 @@
     "struct.roof_framing_inputs",
     "struct.roof_framing_review"
   ],
-  "packages/bim-first-party/__tests__/showcase-steel-framing-s615.test.ts": [
+  "packages/bim-first-party/__tests__/showcase-steel-framing-s631.test.ts": [
     "struct.cfs_wall_inputs",
     "struct.cfs_wall_review"
   ],
-  "packages/bim-first-party/__tests__/showcase-masonry-s616.test.ts": [
+  "packages/bim-first-party/__tests__/showcase-masonry-s632.test.ts": [
     "struct.masonry_wall_inputs",
     "struct.masonry_wall_review"
   ],

@@ -3,7 +3,7 @@ import type { Command } from "@permitzip/bim-kernel";
 import { FRAMING_KEYS, MASONRY_LINTEL_SCHEDULE_DEFINITION, MASONRY_LINTEL_STYLE_NAME, MASONRY_LINTEL_TAG_PRESETS, MASONRY_SHEET_ID, MASONRY_WALL_CATEGORY, MASONRY_WALL_CLASS, masonryWallValues, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS, type MasonryWallSettingsInput } from "@permitzip/bim-pack-structural";
 
 /**
- * S-616: a small garage in reinforced concrete masonry on strip footings
+ * S-632: a small garage in reinforced concrete masonry on strip footings
  * (structural.masonryWall). Units, cuts, lintels, bond beams, grout, bars and
  * dowels come from the walls, a door and a window; the east wall is six
  * courses with a wood-framed wall bolted on top, and the west window has a
@@ -12,11 +12,11 @@ import { FRAMING_KEYS, MASONRY_LINTEL_SCHEDULE_DEFINITION, MASONRY_LINTEL_STYLE_
  * loads. The north wall has a movement joint, bed joint wire, brick outside and
  * a short wall tied to it; its dowels and the east wall's bolts are worked out.
  *
- * 24 ft x 16 ft, far from the campus, beside S-615. Every load, strength and unit dimension is synthetic.
+ * 24 ft x 16 ft, far from the campus and from every other sheet's building. Every load, strength and unit dimension is synthetic.
  */
 const IN = 25.4;
 const FT = 304.8;
-const X0 = 950_000;
+const X0 = 1_200_000;
 const Y0 = 820_000;
 /** Outside to outside: the module less one joint, and half a wall. */
 const W = 287.625;
@@ -26,30 +26,30 @@ const T = 7.625 / 2;
 const INSIDE = 99.8125;
 const SYN = "Synthetic, stated for this sheet";
 
-export const MASONRY_SHEET = "sheet-s616-masonry";
-export const MASONRY_GROUP = "group-s616-masonry";
+export const MASONRY_SHEET = "sheet-s632-masonry";
+export const MASONRY_GROUP = "group-s632-masonry";
 export const MASONRY_IDS = {
-  walls: ["s616-w-south", "s616-w-north", "s616-w-west", "s616-w-east", "s616-w-inside"],
-  wood: "s616-w-east-wood",
-  openings: ["s616-door", "s616-window", "s616-window-west"],
-  footings: ["s616-f1", "s616-f2", "s616-f3", "s616-f4", "s616-f5"],
-  masonry: ["s616-cmu-south", "s616-cmu-north", "s616-cmu-west", "s616-cmu-east", "s616-cmu-inside"],
-  woodFraming: "s616-wood-east",
+  walls: ["s632-w-south", "s632-w-north", "s632-w-west", "s632-w-east", "s632-w-inside"],
+  wood: "s632-w-east-wood",
+  openings: ["s632-door", "s632-window", "s632-window-west"],
+  footings: ["s632-f1", "s632-f2", "s632-f3", "s632-f4", "s632-f5"],
+  masonry: ["s632-cmu-south", "s632-cmu-north", "s632-cmu-west", "s632-cmu-east", "s632-cmu-inside"],
+  woodFraming: "s632-wood-east",
   record: "det-code-structural-tms402",
-  plan: "view-s616-plan",
-  section: "view-s616-section",
-  north: "view-s616-north",
-  west: "view-s616-west",
-  lintel: "view-s616-lintel",
-  lintels: "view-s616-lintel-schedule",
-  lintelTag: "tag-style-s616-lintel",
+  plan: "view-s632-plan",
+  section: "view-s632-section",
+  north: "view-s632-north",
+  west: "view-s632-west",
+  lintel: "view-s632-lintel",
+  lintels: "view-s632-lintel-schedule",
+  lintelTag: "tag-style-s632-lintel",
 } as const;
 const ids = MASONRY_IDS;
 // Not rounded: masonry closes on its module to the thirty-second of an inch.
 const at = (xIn: number, yIn: number) => ({ x: X0 + xIn * IN, y: Y0 + yIn * IN });
 type Values = Readonly<Record<string, string | number | null>>;
 const ok = (r: { readonly values: Values } | { readonly refused: string }): Record<string, string | number> => {
-  if ("refused" in r) throw new Error(`S-616: ${r.refused}`);
+  if ("refused" in r) throw new Error(`S-632: ${r.refused}`);
   return Object.fromEntries(Object.entries(r.values).flatMap(([k, v]) => (v === null ? [] : [[k, v]])));
 };
 const component = (elementId: string, category: string, classId: string, x: number, y: number, values: Values, size = { widthMm: 300, depthMm: 300 }, rotationDeg = 0): Command =>
@@ -87,23 +87,23 @@ export function showcaseMasonry(): readonly Command[] {
   return [
     {
       type: "record_determination", determinationId: ids.record, subject: { kind: "model" }, key: "code_of_record.structural.tms402", title: "Structural Code of Record — TMS 402-16", value: "TMS 402-16",
-      inputs: [{ key: "instrument", value: "TMS 402" }, { key: "edition", value: "2016" }, { key: "jurisdiction", value: "US-VA" }, { key: "source_reference", value: "Synthetic Showcase record for S-616; illustrative only" }],
+      inputs: [{ key: "instrument", value: "TMS 402" }, { key: "edition", value: "2016" }, { key: "jurisdiction", value: "US-VA" }, { key: "source_reference", value: "Synthetic Showcase record for S-632; illustrative only" }],
       reasoning: "Illustrative Structural Code of Record fixture; not a verified adoption record.", decidedBy: "Showcase fixture", decidedAt: "2026-12-26T12:00:00Z", edition: "2016", confidence: "high",
     } as Command,
-    footing(f1, W / 2, T, W + 16, 24, "S616-F1"), footing(f2, W / 2, D - T, W + 24, 24, "S616-F2"), footing(f3, T, D / 2, 24, D + 16, "S616-F3"), footing(f4, W - T, D / 2, 24, D + 16, "S616-F4"),
+    footing(f1, W / 2, T, W + 16, 24, "S632-F1"), footing(f2, W / 2, D - T, W + 24, 24, "S632-F2"), footing(f3, T, D / 2, 24, D + 16, "S632-F3"), footing(f4, W - T, D / 2, 24, D + 16, "S632-F4"),
     // Its bars, 3 in clear of the bottom, for the dowels to be laid out against.
-    ...[-8, -3, 3, 8].map((y, i): Command => ({ ...component(`s616-f2-bar-${i + 1}`, "rebar", "struct.rebar", W / 2, D - T + y, { mark: `S616-F2-${i + 1}` }, { widthMm: (W + 18) * IN, depthMm: 0.625 * IN }), baseOffsetMm: -8.6875 * IN } as Command)),
-    footing(f5, INSIDE, D - 2 * T - 42, 24, 84, "S616-F5"),
+    ...[-8, -3, 3, 8].map((y, i): Command => ({ ...component(`s632-f2-bar-${i + 1}`, "rebar", "struct.rebar", W / 2, D - T + y, { mark: `S632-F2-${i + 1}` }, { widthMm: (W + 18) * IN, depthMm: 0.625 * IN }), baseOffsetMm: -8.6875 * IN } as Command)),
+    footing(f5, INSIDE, D - 2 * T - 42, 24, 84, "S632-F5"),
     wall(south, [T, T], [W - T, T], 120), wall(north, [T, D - T], [W - T, D - T], 120), wall(west, [T, T], [T, D - T], 120), wall(east, [W - T, T], [W - T, D - T], 48),
     wall(inside, [INSIDE, D - 2 * T], [INSIDE, D - 2 * T - 72], 64),
     wall(ids.wood, [W - T, 2 * T], [W - T, D - 2 * T], 72, 5.5, 48),
-    { type: "create_hosted", elementId: ids.openings[0], kind: "opening", openingType: "door", hostId: south, s: 68 * IN, side: 1, mark: "S616-D1", size: { widthMm: 40.375 * IN, heightMm: 88 * IN } } as Command,
-    { type: "create_hosted", elementId: ids.openings[1], kind: "opening", openingType: "window", hostId: south, s: 188 * IN, side: 1, mark: "S616-N1", size: { widthMm: 48.375 * IN, heightMm: 48 * IN }, values: { "opening.sill_mm": 40 * IN } } as Command,
-    { type: "create_hosted", elementId: ids.openings[2], kind: "opening", openingType: "window", hostId: west, s: 72 * IN, side: 1, mark: "S616-N2", size: { widthMm: 24.375 * IN, heightMm: 24 * IN }, values: { "opening.sill_mm": 64 * IN } } as Command,
+    { type: "create_hosted", elementId: ids.openings[0], kind: "opening", openingType: "door", hostId: south, s: 68 * IN, side: 1, mark: "S632-D1", size: { widthMm: 40.375 * IN, heightMm: 88 * IN } } as Command,
+    { type: "create_hosted", elementId: ids.openings[1], kind: "opening", openingType: "window", hostId: south, s: 188 * IN, side: 1, mark: "S632-N1", size: { widthMm: 48.375 * IN, heightMm: 48 * IN }, values: { "opening.sill_mm": 40 * IN } } as Command,
+    { type: "create_hosted", elementId: ids.openings[2], kind: "opening", openingType: "window", hostId: west, s: 72 * IN, side: 1, mark: "S632-N2", size: { widthMm: 24.375 * IN, heightMm: 24 * IN }, values: { "opening.sill_mm": 64 * IN } } as Command,
     masonry(m1, W / 2, T, {
       wallId: south, layout: { ...layout, supportId: f1, junctions: low, openings: { [ids.openings[0]]: { lintelMark: "L1" }, [ids.openings[1]]: { lintelMark: "L2" } } },
       design: {
-        ...design, segments: [{ name: "east of S616-N1", fromIn: 216, toIn: 287.625, axialLb: 6000, shearLb: 2500, momentLbFt: 12_000, ductilityAxialLb: 6500, type: "ordinary", frictionMu: 0.7 }],
+        ...design, segments: [{ name: "east of S632-N1", fromIn: 216, toIn: 287.625, axialLb: 6000, shearLb: 2500, momentLbFt: 12_000, ductilityAxialLb: 6500, type: "ordinary", frictionMu: 0.7 }],
         lintels: { "*": { uniformPlf: 1100, service: { uniformPlf: 800, spanOver: 600 } } },
       },
     }),
@@ -161,8 +161,8 @@ export function showcaseMasonrySheet(): readonly Command[] {
   // The openings are the architect's, and would grey their lintels' tags with them.
   const show = { groupDisplay: { [MASONRY_GROUP]: "show" as const }, categoryOverrides: { "arch.door": { halftone: false }, "arch.window": { halftone: false } } };
   return [
-    { type: "create_group", groupId: MASONRY_GROUP, name: "S-616 Reinforced Masonry", description: "A synthetic garage in reinforced concrete masonry on strip footings, with one low wall under a wood wall; shown only on S-616.", defaultVisibility: "hide" },
-    { type: "assign_elements_to_group", groupId: MASONRY_GROUP, ids: [...ids.footings, ...[1, 2, 3, 4].map((i) => `s616-f2-bar-${i}`), ...ids.walls, ids.wood, ...ids.openings, ...ids.masonry, ids.woodFraming] },
+    { type: "create_group", groupId: MASONRY_GROUP, name: "S-632 Reinforced Masonry", description: "A synthetic garage in reinforced concrete masonry on strip footings, with one low wall under a wood wall; shown only on S-632.", defaultVisibility: "hide" },
+    { type: "assign_elements_to_group", groupId: MASONRY_GROUP, ids: [...ids.footings, ...[1, 2, 3, 4].map((i) => `s632-f2-bar-${i}`), ...ids.walls, ids.wood, ...ids.openings, ...ids.masonry, ids.woodFraming] },
     { type: "create_view", viewId: ids.plan, name: "Masonry Walls and Footings", viewType: "floor_plan", crop: { min: at(-30, -30), max: at(W + 30, D + 30) }, props: { ...show, discipline: "structure", level: "Level 1", scale: 32, detailLevel: "medium" } } as Command,
     {
       type: "create_view", viewId: ids.section, name: "South Wall Masonry", viewType: "section", crop: { min: { x: -FT, y: -2 * FT }, max: { x: 25 * FT, y: 11 * FT } },
@@ -183,26 +183,26 @@ export function showcaseMasonrySheet(): readonly Command[] {
       props: { ...show, discipline: "structure", scale: 12, hiddenElementIds: ["L1_CLG", ...ids.walls, ids.wood, ...ids.openings, ids.woodFraming, ...ids.masonry.slice(1)], section: { start: at(T + 86, -16), end: at(T + 86, 40), depthMm: FT, direction: 1, referencingViewId: ids.plan } },
     } as Command,
     // The lintels' marks, sizes and bars, in the views and in one schedule: both read the walls.
-    { type: "create_tag_style", styleId: ids.lintelTag, ...lintelStyle, mask: true, name: `S-616 ${MASONRY_LINTEL_STYLE_NAME.toLowerCase()}` } as Command,
+    { type: "create_tag_style", styleId: ids.lintelTag, ...lintelStyle, mask: true, name: `S-632 ${MASONRY_LINTEL_STYLE_NAME.toLowerCase()}` } as Command,
     lintelTag(ids.section, ids.openings[0], T + 68, 88, 32), lintelTag(ids.section, ids.openings[1], T + 188, 88, 32), lintelTag(ids.west, ids.openings[2], D - T - 72, 88, 16), lintelTag(ids.lintel, ids.openings[0], 16 + T, 88, 12, true),
     { type: "create_view", viewId: ids.lintels, name: "Masonry Lintel Schedule", viewType: "schedule", props: { ...show, discipline: "structure", scheduleV2: { ...MASONRY_LINTEL_SCHEDULE_DEFINITION, display: { textSizeMm: 2, emptyText: "NONE" } } } } as Command,
-    { type: "create_sheet", sheetId: MASONRY_SHEET, number: "S-616", name: "REINFORCED MASONRY WALLS", discipline: "structure", group: "Structural", sortOrder: 367.99609375 },
-    { type: "place_viewport", viewportId: "vp-s616-plan", sheetId: MASONRY_SHEET, viewId: ids.plan, center: { x: 165, y: 130 } },
-    { type: "place_viewport", viewportId: "vp-s616-section", sheetId: MASONRY_SHEET, viewId: ids.section, center: { x: 155, y: 340 } },
-    { type: "place_viewport", viewportId: "vp-s616-north", sheetId: MASONRY_SHEET, viewId: ids.north, center: { x: 155, y: 500 } },
-    { type: "place_viewport", viewportId: "vp-s616-west", sheetId: MASONRY_SHEET, viewId: ids.west, center: { x: 720, y: 160 } },
-    { type: "place_viewport", viewportId: "vp-s616-lintel", sheetId: MASONRY_SHEET, viewId: ids.lintel, center: { x: 722, y: 330 } },
-    { type: "place_viewport", viewportId: "vp-s616-lintels", sheetId: MASONRY_SHEET, viewId: ids.lintels, center: { x: 580, y: 484 } },
+    { type: "create_sheet", sheetId: MASONRY_SHEET, number: "S-632", name: "REINFORCED MASONRY WALLS", discipline: "structure", group: "Structural", sortOrder: 367.99609375 },
+    { type: "place_viewport", viewportId: "vp-s632-plan", sheetId: MASONRY_SHEET, viewId: ids.plan, center: { x: 165, y: 130 } },
+    { type: "place_viewport", viewportId: "vp-s632-section", sheetId: MASONRY_SHEET, viewId: ids.section, center: { x: 155, y: 340 } },
+    { type: "place_viewport", viewportId: "vp-s632-north", sheetId: MASONRY_SHEET, viewId: ids.north, center: { x: 155, y: 500 } },
+    { type: "place_viewport", viewportId: "vp-s632-west", sheetId: MASONRY_SHEET, viewId: ids.west, center: { x: 720, y: 160 } },
+    { type: "place_viewport", viewportId: "vp-s632-lintel", sheetId: MASONRY_SHEET, viewId: ids.lintel, center: { x: 722, y: 330 } },
+    { type: "place_viewport", viewportId: "vp-s632-lintels", sheetId: MASONRY_SHEET, viewId: ids.lintels, center: { x: 580, y: 484 } },
     {
-      type: "add_field_block", itemId: "calc-s616-south", sheetId: MASONRY_SHEET, at: { x: 320, y: 24 }, textSize: 1.4,
+      type: "add_field_block", itemId: "calc-s632-south", sheetId: MASONRY_SHEET, at: { x: 320, y: 24 }, textSize: 1.4,
       block: { template: "Masonry wall schedule and checks", subjectId: ids.masonry[0], title: "SOUTH WALL MASONRY (SYNTHETIC)", calc: { template: MASONRY_SHEET_ID } },
     } as Command,
     {
-      type: "add_field_block", itemId: "calc-s616-north", sheetId: MASONRY_SHEET, at: { x: 482, y: 84 }, textSize: 1.4,
+      type: "add_field_block", itemId: "calc-s632-north", sheetId: MASONRY_SHEET, at: { x: 482, y: 84 }, textSize: 1.4,
       block: { template: "Masonry wall schedule and checks", subjectId: ids.masonry[1], title: "NORTH WALL MASONRY (SYNTHETIC)", calc: { template: MASONRY_SHEET_ID } },
     } as Command,
     {
-      type: "create_text_note", itemId: "note-s616-basis", ownerId: MASONRY_SHEET, at: { x: 482, y: 24 }, width: 190, textSize: 2.1,
+      type: "create_text_note", itemId: "note-s632-basis", ownerId: MASONRY_SHEET, at: { x: 482, y: 24 }, width: 190, textSize: 2.1,
       paragraphs: [{ runs: [{ text: "MASONRY LAID FROM THE WALLS", bold: true }] }, ...[
         "1. THE ENGINEER STATES UNITS, GROUT, BARS, LINTELS, BOND BEAMS, SUPPORT, BEARING AND LOADS. UNITS AND CUTS FOLLOW THE WALL AND ITS OPENINGS, AND CHANGE WITH THEM.",
         "2. STRENGTH IS WORKED OUT BY TMS 402-16 STRENGTH DESIGN. ANOTHER EDITION, OR NONE RECORDED, IS NOT CHECKED. DETAILING LIMITS ARE LISTED APART.",

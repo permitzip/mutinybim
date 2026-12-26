@@ -551,8 +551,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s611-gravity-transfer", 4],
       ["group-s612-lateral", 4],
       ["group-s613-residential-design", 5],
-      ["group-s615-steel-framing", 4],
-      ["group-s616-masonry", 6],
+      ["group-s631-steel-framing", 4],
+      ["group-s632-masonry", 6],
       ["group-s617-foundation", 32],
     ] as const) {
       // The Level 1 plan is checked against Level 1 walls: a two-story study's upper walls aren't compared with it.
