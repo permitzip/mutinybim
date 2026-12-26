@@ -70,6 +70,9 @@ export function framingSetsByWall(elements: Elements): Map<string, BimElement[]>
   return out;
 }
 
+/** The framing sets of one wall. Worked out once for a model, so asking about every wall is no scan each. */
+export const framingSetsOfWall = (elements: Elements, wallId: string): readonly BimElement[] => indexOf(elements).setsByWall.get(wallId) ?? [];
+
 interface ModelIndex {
   readonly setsByWall: Map<string, BimElement[]>;
   readonly openingsByHost: Map<string, BimElement[]>;

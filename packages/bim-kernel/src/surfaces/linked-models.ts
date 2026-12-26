@@ -23,6 +23,19 @@ export function linkedIfcKind(ifcClass: string): string {
   return linkedKinds.get(ifcClass.toUpperCase()) ?? "other";
 }
 
+// Occurrence classes again, IFC2X3 names and IFC4's own. A class not listed here is not a service.
+const linkedServices = new Map<string, LinkedServiceKind>([
+  ...["IFCPIPESEGMENT", "IFCDUCTSEGMENT", "IFCCABLESEGMENT", "IFCCABLECARRIERSEGMENT", "IFCFLOWSEGMENT"].map((c) => [c, "run"] as const),
+  ...["IFCPIPEFITTING", "IFCDUCTFITTING", "IFCCABLEFITTING", "IFCCABLECARRIERFITTING", "IFCFLOWFITTING", "IFCJUNCTIONBOX"].map((c) => [c, "fitting"] as const),
+  ...["IFCVALVE", "IFCDAMPER", "IFCAIRTERMINAL", "IFCAIRTERMINALBOX", "IFCSANITARYTERMINAL", "IFCWASTETERMINAL", "IFCFIRESUPPRESSIONTERMINAL", "IFCOUTLET", "IFCSWITCHINGDEVICE", "IFCLIGHTFIXTURE", "IFCFAN", "IFCPUMP",
+    "IFCDUCTSILENCER", "IFCTANK", "IFCUNITARYEQUIPMENT", "IFCELECTRICDISTRIBUTIONBOARD", "IFCFLOWTERMINAL", "IFCFLOWCONTROLLER", "IFCFLOWMOVINGDEVICE", "IFCFLOWSTORAGEDEVICE", "IFCFLOWTREATMENTDEVICE", "IFCENERGYCONVERSIONDEVICE"].map((c) => [c, "equipment"] as const),
+]);
+export type LinkedServiceKind = "run" | "fitting" | "equipment";
+/** What a linked pipe, duct, conduit, fitting or unit is, by its occurrence class; null for anything else. */
+export function linkedServiceKind(ifcClass: string): LinkedServiceKind | null {
+  return linkedServices.get(ifcClass.toUpperCase()) ?? null;
+}
+
 export function isLinkedWall(el: LinkedSurfaceElement, inferred = linkedIfcKind(el.ifcClass)): boolean {
   const kind = el.kind.toLowerCase();
   return kind === "wall" || kind === "curtain_wall" || inferred === "wall";

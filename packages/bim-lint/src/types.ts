@@ -1,4 +1,4 @@
-import { checkRuleOverridesSchema, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import { checkRuleOverridesSchema, linkedServiceKind, type LinkedStraightBody, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import type { Aabb, Convex, P3 } from "./geometry/convex";
 import { RULESETS } from "./rulesets";
@@ -123,6 +123,8 @@ export interface LinkedElement {
   readonly hull?: readonly number[];
   /** All faces of this occurrence in the host frame, nine coordinates per triangle. Missing means bounds only. */
   readonly trianglesMm?: readonly number[];
+  /** A service run's own axis and outside size, where the host could fit one to its faces. */
+  readonly straight?: LinkedStraightBody;
 }
 
 export interface LinkedStorey {
@@ -175,10 +177,12 @@ export function linkedIndexesFromSources(sources: readonly LinkedSurfaceSource[]
         globalId: el.globalId,
         name: el.name,
         ifcClass: el.ifcClass,
-        kind: normalizeLinkedKind(el.kind),
+        // A pipe, duct or conduit whose own shape is known is a service to coordinate with. One known by its box alone stays out: a box round a sloped or turned run reaches past it.
+        kind: el.straight && linkedServiceKind(el.ifcClass) ? "mep" : normalizeLinkedKind(el.kind),
         storey: el.storey ?? null,
         box: el.box,
         ...(el.trianglesMm ? { trianglesMm: el.trianglesMm } : {}),
+        ...(el.straight ? { straight: el.straight } : {}),
         ...(el.hull !== undefined ? { hull: el.hull } : {}),
       })),
     };

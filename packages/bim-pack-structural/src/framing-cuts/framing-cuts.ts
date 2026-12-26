@@ -9,7 +9,7 @@ import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type MemberCut } from "./cutting-rules";
-import { judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule } from "./hole-rules";
+import { iJoistOutline, judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule } from "./hole-rules";
 
 /**
  * What the services cut out of a wood framing set: each pipe, duct, conduit,
@@ -206,6 +206,14 @@ export function boxSolid(b: CutBox): Convex {
   return loftConvex(end(0), end(b.length));
 }
 
+/** A member's own solids: an I-joist's two flanges and web where its maker's rows give them, otherwise its box. */
+export function memberSolids(b: CutBox, rules: readonly HoleRule[]): readonly Convex[] {
+  const cut = b.engineered?.product === "i_joist" ? iJoistOutline(b.size, rules) : null;
+  if (!cut || cut.flangeMm * 2 >= b.depth || cut.webMm >= b.thickness) return [boxSolid(b)];
+  const slab = (d: number, depth: number, t: number, thickness: number) => boxSolid({ ...b, corner: { x: b.corner.x + b.d.x * d + b.t.x * t, y: b.corner.y + b.d.y * d + b.t.y * t, z: b.corner.z + b.d.z * d + b.t.z * t }, depth, thickness });
+  return [slab(0, cut.flangeMm, 0, b.thickness), slab(b.depth - cut.flangeMm, cut.flangeMm, 0, b.thickness), slab(cut.flangeMm, b.depth - 2 * cut.flangeMm, (b.thickness - cut.webMm) / 2, cut.webMm)];
+}
+
 /** A service as this reader sees it: a straight run by its axis, anything else by the solids the clash checks use. */
 export interface ServiceBody {
   readonly service: FramingService;
@@ -355,7 +363,11 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
     boxes.forEach((box, i) => {
       if (!aabbOverlap(solids[i] ?? whole, body.box)) return;
       const hit = body.line ? cutOf(box, body.line) : cutOfBody(box, body);
-      if (hit) all.push({ body, box, hit });
+      if (!hit) return;
+      // Inside an I-joist's box and clear of its flanges and web: it lies in the recess, and takes no wood.
+      const real = memberSolids(box, stated.rules);
+      if (real.length > 1 && !body.pieces().some((p) => real.some((r) => penetration(p, r) > CONTACT_MM))) return;
+      all.push({ body, box, hit });
     });
   }
   // A coupling or an elbow in a hole its own pipe already makes is the same hole.
