@@ -42,7 +42,7 @@ const PATHS = [
   { path: "masonry.lintel.clear", label: "Lintel clear opening", heading: "CLEAR", example: "3'-4 3/8\"" },
   { path: "masonry.lintel.bearing", label: "Lintel bearing at each end", heading: "BEARING, EACH END", example: "7 5/8\"" },
   { path: "masonry.lintel.bars", label: "Lintel reinforcement", heading: "REINFORCEMENT", example: "1-NO. 5 BOTTOM" },
-  { path: "masonry.lintel.schedule", label: "Sheets its lintel schedule is on", heading: "SCHEDULE", example: "S-616" },
+  { path: "masonry.lintel.schedule", label: "Sheets its lintel schedule is on", heading: "SCHEDULE", example: "S-632" },
 ] as const;
 type Path = (typeof PATHS)[number]["path"];
 

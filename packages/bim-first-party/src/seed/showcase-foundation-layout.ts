@@ -11,7 +11,7 @@ import { checkFoundation, stemPieces, FOOTING_CHECK_SCHEDULE, FOOTING_OUTLINE_KE
  * post and one pad under two. The closet partition isn't named, so nothing is
  * under it. The schedules read the elements themselves.
  *
- * 36 ft x 24 ft, far from the campus, beside S-616. Every size is synthetic.
+ * 36 ft x 24 ft, far from the campus. Every size is synthetic.
  * Its elements' ids keep the number the sheet first had, 617.
  */
 const IN = 25.4;
