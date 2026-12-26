@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from '@permitzip/bim-kernel'
+import { asElementId, DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from '@permitzip/bim-kernel'
 import { proposedSolids } from '../src/editor/meet/proposed'
 
 function after(model: ModelState, command: Command): ModelState {
@@ -35,7 +35,7 @@ it('draws what comes and what goes, and nothing else of the building', async () 
 
 it('stops at what a walk can draw, and says that it did', async () => {
   const one = drawn(model, 'old')
-  const many = Array.from({ length: 900 }, (_, i) => ({ ...one, id: `w${i}` }))
+  const many = Array.from({ length: 900 }, (_, i) => ({ ...one, id: asElementId(`w${i}`) }))
   const found = await drawnOf( [{ id: 'one', count: 900, drawn: { elements: many, removed: [] } }])
   expect(found.comes.length).toBeLessThanOrEqual(600)
   expect(found.comes.length).toBeGreaterThan(500)
@@ -54,7 +54,7 @@ it('shows what moves where it is and where it would be, and what only changes in
 
 it('lets the page go on while a long list is worked out, and stops when nobody needs it', async () => {
   const one = drawn(model, 'old')
-  const many = Array.from({ length: 600 }, (_, i) => ({ ...one, id: `w${i}` }))
+  const many = Array.from({ length: 600 }, (_, i) => ({ ...one, id: asElementId(`w${i}`) }))
   let clock = 0
   jest.spyOn(performance, 'now').mockImplementation(() => (clock += 1))
   const rested = jest.spyOn(globalThis, 'setTimeout')
