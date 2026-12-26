@@ -1289,6 +1289,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "reactions", "foundation reactions", "equilibrium", "bearing wall", "header", "girder", "post", "concentrated load", "missing support", "multi-story", "review", "stale", "residential"],
   },
   {
+    name: "wood-product-catalog",
+    title: "Lumber and engineered wood values from a document: read, compare, design, revise",
+    builds: "Reads a made-up table of lumber, LVL and I-joist design values (CSV) into a catalog with its document, revision and terms of use, leaving out one bad row with its reason. Tries the lumber grades on a framed floor's girder, designs and saves it with the one picked, reads the I-joist's hole rows for two spans, then previews a revision that lowers a value, writes it and shows the saved girder stale. SAMPLE values throughout.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "I-joist", "engineered wood", "hole table", "import", "CSV", "compare", "revision", "stale", "girder", "residential"],
+  },
+  {
     name: "residential-wood-load-path",
     title: "Supplier trusses to footings: stud packs and members designed from the load path (NDS 2024)",
     builds: "Builds a 24 ft x 24 ft two-story wood house under supplier trusses and a two-ply girder truss, each with its reactions by load case, wind uplift included. Carries them down with structural.gravityTransfer, proposes and sets a stud pack under each concentrated load, then designs the packs, common studs, jacks, kings, the post and the floor girder under what the path gives each (struct.wood_beam_column, struct.wood_member; NDS 2024 with ASCE 7-22). Revises the girder truss and shows which designs go stale. Reactions and design values are SAMPLE numbers.",

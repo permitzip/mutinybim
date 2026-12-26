@@ -154,6 +154,7 @@ export * from "./wood-roof";
 export * from "./gravity-transfer";
 export * from "./lateral";
 export * from "./connectors";
+export * from "./wood-products";
 export * from "./fire-blocking";
 export * from "./wall-bracing";
 export * from "./framing-cuts";

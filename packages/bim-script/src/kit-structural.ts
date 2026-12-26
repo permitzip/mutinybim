@@ -14,6 +14,7 @@ import { framingCuts } from "./kit-framing-cuts";
 import { woodOrder } from "./kit-wood-order";
 import { woodDesign } from "./kit-wood-design";
 import { woodMembers } from "./kit-wood-member";
+import { woodProducts } from "./kit-wood-products";
 import { measureIn, qty, to, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { StructuralLoadCriteriaReadResult as StructuralPackLoadCriteriaReadResult, StructuralLoadCriterionKey } from "@permitzip/bim-pack-structural";
 
@@ -222,4 +223,4 @@ function equipmentMass(ctx: ScriptContext, partId: string): Measure | null {
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...woodMembers, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...wallBracing, ...framingCuts, ...woodOrder });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...wallBracing, ...framingCuts, ...woodOrder });

@@ -429,6 +429,62 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("residential-wood-load-path"),
   },
   {
+    name: "structural.woodProductRecords",
+    summary: "Read wood member records from a CSV table's text, one row for each grade or product. record, family (sawn_lumber, lvl, psl, lsl, glulam, i_joist) and table are needed; the rest are the family's own design values in psi, or an I-joist's resistances, with lists written as size_factors 2x10 fb 1.1 fc 1; 2x8 fb 1.2, volume_factors 9.5: 1.03; 11.875: 1 and end_reactions 1.75: 1000; 3.5 with stiffeners: 1300. compared_on is the day the values were compared with the document. A column it doesn't know refuses the file. A row with anything wrong is left out and listed in refused with its number and why. Hole tables are entered in the script. Use only a table the project has the right to use.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductRecords(ctx: ScriptContext, csv: string): { readonly records: WoodProductRecords; readonly refused: readonly { readonly record: string; readonly row: number; readonly why: string }[] }",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductCatalog",
+    summary: "Keep the lumber, LVL, PSL, LSL, glulam and I-joist design values of one document in the model: source (maker, document, revision, and obtained: how the project came by the values and on what terms), and records by name, each with its values, table, verification, limitations and, for I-joists and composite lumber, the maker's hole table. No design values come with the kit. With the id of a catalog, rewrites it: no design changes by that, and each saved one that used a changed record reads as stale. A new one needs a level.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductCatalog(ctx: ScriptContext, spec: WoodProductCatalogSpec): string",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductChanges",
+    summary: "Tell what a new revision would change in a wood member catalog before writing it: records added, removed and changed, each design value that goes down, and the saved designs that used them. It writes nothing.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductChanges(ctx: ScriptContext, id: string, next: { readonly source: WoodProductSource; readonly records: WoodProductRecords }): WoodProductChangeInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductCatalogs",
+    summary: "Every wood member catalog in the model, with its document, its records and the saved designs that used them. Each says whether it used an older record (stale), or values changed after they were copied, never compared with their document, or from a superseded one.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductCatalogs(ctx: ScriptContext): WoodProductCatalogInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.findWoodProducts",
+    summary: "Search the wood member catalogs: by family, words, depth, nominal lumber size, least values (atLeast: { fb_psi: 2400 }), values compared with their document, or a hole table.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "findWoodProducts(ctx: ScriptContext, filter?: WoodProductFilter): WoodProductInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.compareWoodProducts",
+    summary: "Put wood member records side by side. With member, a structural.designPathMember spec without its values, each is tried on that member of the load path: those that pass come first. with gives what one record needs besides, such as plies. The order is no recommendation. It saves and chooses none.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "compareWoodProducts(ctx: ScriptContext, records: readonly { readonly catalog: string; readonly record: string; readonly with?: Readonly<Record<string, unknown>> }[], options?: { readonly member?: PathMemberDesignSpec }): WoodProductComparisonInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductValues",
+    summary: "A catalog record as design values, carrying where it came from. Give it as values to structural.designPathMember, checkWoodMember, checkWoodColumn or designWallStud, or in value_sets to designWallHeader. A design saved with it reads as stale when the record changes.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductValues(ctx: ScriptContext, record: { readonly catalog: string; readonly record: string }): Readonly<Record<string, unknown>> & { readonly from: { readonly catalog: string; readonly record: string; readonly digest: string } }",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodHoleRules",
+    summary: "The maker's hole table rows for a member designed with a record's values, by its depth and span: shape and largest size, distance from a support and how it is measured, spacing, zone, source and limitations. state is stated, none, stale or unsupported, with why. Rows for a shorter span are left out and notes says so. It judges no hole.",
+    topics: ["structural", "wood", "hole", "I-joist", "LVL", "web hole", "services", "manufacturer", "hole table", "spacing", "stale"],
+    signature: "woodHoleRules(ctx: ScriptContext, values: unknown, member: { readonly depthIn: number; readonly spanFt?: number }): WoodHoleRules",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
     name: "structural.proposeStudPacks",
     summary: "The stud packs a gravity path needs under its concentrated loads (a girder, a girder truss, a post or a jamb above) and doesn't have: where each stands along its wall, what lands on it, its load by case and the fewest plies that pass struct.wood_beam_column, with every count tried. Give the column inputs once; they apply to each. No count passing, or an input missing, gives plies: null and says why. Proposes only: structural.setStudPacks puts them in.",
     topics: ["structural", "wood", "stud pack", "bearing post", "concentrated load", "point load", "girder", "girder truss", "proposal", "beam pocket"],
@@ -2547,6 +2603,47 @@ export interface WoodMemberCheckInfo {
   readonly checks: readonly { readonly key: string; readonly label: string; readonly utilisation: number; readonly words: string }[];
   readonly problems: readonly string[]; readonly steps: readonly { readonly label: string; readonly words: string }[]; readonly input: Readonly<Record<string, unknown>>;
 }
+/** Who publishes the values, which document, and how the project came to hold them. */
+export interface WoodProductSource {
+  readonly maker: string; readonly document: string; readonly revision: string; readonly validUntil?: string;
+  readonly obtained: { readonly how: "typed_from_document" | "file_from_maker" | "licensed_dataset"; readonly statement: string };
+  readonly supersededBy?: string;
+}
+export type WoodProductFamily = "sawn_lumber" | "lvl" | "psl" | "lsl" | "glulam" | "i_joist";
+export interface WoodHoleRow {
+  readonly shape: "round" | "square" | "rectangular"; /** Needed where the record covers more than one depth. */ readonly depthIn?: number;
+  readonly maxHeightIn: number; /** Only for a rectangular hole. */ readonly maxWidthIn?: number; readonly minFromSupportIn: number; readonly maxSpanFt?: number; readonly zone?: string;
+}
+export interface WoodHoleTable {
+  readonly source: string; readonly measuredFrom: "support_face" | "support_center"; readonly measuredTo: "hole_edge" | "hole_center";
+  readonly minSpacing: { readonly inches?: number; readonly timesLarger?: number }; readonly minEdgeIn?: number; readonly rows: readonly WoodHoleRow[]; readonly conditions?: readonly string[];
+}
+/** By name. values is a wood design's own value set without id and source, and without manufacturer for lvl, psl, lsl and i_joist: the catalog states those. */
+export type WoodProductRecords = Readonly<Record<string, {
+  readonly values: { readonly family: WoodProductFamily } & Readonly<Record<string, unknown>>; readonly table: string;
+  readonly verification: { readonly status: "not_compared" } | { readonly status: "compared_with_document"; /** 2026-01-31 */ readonly on: string; readonly note?: string };
+  readonly limitations?: readonly string[]; readonly holes?: WoodHoleTable;
+}>>;
+export interface WoodProductCatalogSpec { readonly source: WoodProductSource; readonly records: WoodProductRecords; readonly level?: string; readonly id?: string }
+export interface WoodProductCatalogInfo {
+  readonly id: string; readonly source: WoodProductSource | null; readonly records: WoodProductRecords; readonly problems: readonly string[];
+  readonly uses: readonly { readonly design: string; readonly member: string; readonly record: string; readonly status: string; readonly stale: boolean; readonly issue: string | null }[];
+}
+export interface WoodProductChangeInfo { readonly record: string; readonly change: "added" | "removed" | "changed"; readonly fields: readonly string[]; readonly lower: readonly string[]; readonly affects: readonly string[] }
+export interface WoodProductFilter {
+  readonly catalogs?: readonly string[]; readonly family?: WoodProductFamily | readonly WoodProductFamily[]; readonly text?: string;
+  /** Not for lumber: give size. */ readonly depthIn?: number; readonly size?: string; readonly atLeast?: Readonly<Record<string, number>>; readonly compared?: boolean; readonly holes?: boolean;
+}
+export interface WoodProductInfo {
+  readonly catalog: string; readonly record: string; readonly family: WoodProductFamily; readonly maker: string; readonly document: string; readonly revision: string;
+  readonly values: WoodProductRecords[string]["values"]; readonly words: string; readonly limitations: readonly string[]; readonly comparedOn: string | null; readonly superseded: boolean; readonly holes: boolean;
+}
+export interface WoodProductComparisonInfo extends WoodProductInfo {
+  readonly design: { readonly status: string; readonly size: string | null; readonly maxUtilisation: number | null; readonly governing: string | null; readonly problems: readonly string[] } | null;
+}
+export type WoodHoleRules =
+  | { readonly state: "stated"; readonly rules: { readonly catalog: string; readonly record: string; readonly family: WoodProductFamily; readonly product: string; readonly source: string; readonly depthIn: number; readonly table: Omit<WoodHoleTable, "rows">; readonly rows: readonly WoodHoleRow[]; readonly limitations: readonly string[]; readonly compared: boolean; readonly notes: readonly string[] } }
+  | { readonly state: "none" | "stale" | "unsupported"; readonly why: string };
 /** A wood member's design values, sizes, supports, bracing and limits, as struct.wood_member or struct.wood_beam_column takes them. */
 export type PathMemberDesignSpec = {
   readonly transfer: string; readonly member: string;
