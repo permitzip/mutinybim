@@ -2353,7 +2353,7 @@ export default defineScript({
   },
   {
     name: "building.curtainWall",
-    summary: "A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial`; returns its id. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`).",
+    summary: "A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial`; returns its id. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`). Set in a `building.wallOpening` of another wall, it counts as that wall's glass in the envelope and load tools, with `architecture.thermal_transmittance` (W/(m²·K)) and `architecture.shgc` from its `values` (example `storefront-in-wall-opening`).",
     signature: "curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly mullions?: MullionSpec }): string",
     example: layout(`    building.curtainWall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.in(5), height: units.ft(11), mullionMaterial: "architecture.bronze_mullion" });`),
     topics: ["curtain wall", "storefront", "storefront door", "glazing", "facade", "mullion", "architecture"],
@@ -2619,7 +2619,7 @@ export default defineScript({
   },
   {
     name: "building.wallOpening",
-    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.",
+    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). To outdoors with nothing in it, it is not glass: the loads count it as wall, and `building.envelopeAudit` names it. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.",
     signature: "wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string",
     example: layout(`${WALLS}\n    building.wallOpening(ctx, { wall: walls.element(1), along: units.ft(6), diameter: units.in(4), sill: units.ft(3), mark: "SL-1" });`),
     topics: ["round wall bore", "core drill wall", "opening", "sleeve", "penetration", "wall opening", "pipe through wall", "duct through wall", "louver opening", "wall cap", "opening too small", "beam pocket", "girder pocket", "architecture", "coordination"],
@@ -2861,17 +2861,17 @@ export default defineScript({
   },
   {
     name: "building.spaceBoundaries",
-    summary: "Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model.",
+    summary: "Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model. A storefront (`building.curtainWall`) standing in a `building.wallOpening` of another wall is a `curtain_wall` sub-surface of that wall, with its own U-value and SHGC; its doors and windows are their own sub-surfaces.",
     signature: "spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport",
     example: layout(`    const bounds = building.spaceBoundaries(ctx);\n    ctx.report("Envelope totals", bounds.totals);`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
-    topics: ["space", "boundaries", "3d surfaces", "envelope", "wwr", "window to wall ratio", "watertight", "convexity", "shading", "energyplus", "thermal"],
+    topics: ["space", "boundaries", "3d surfaces", "envelope", "wwr", "window to wall ratio", "storefront", "curtain wall", "watertight", "convexity", "shading", "energyplus", "thermal"],
   },
   {
     name: "building.envelopeAudit",
-    summary: "Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, and overall WWR.",
+    summary: "Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, openings to outdoors with nothing in them (`unfilledOpenings`), and overall WWR. A storefront set in a wall opening counts as glass of that wall.",
     signature: "envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport",
     example: layout(`    const audit = building.envelopeAudit(ctx);\n    ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length });`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
-    topics: ["envelope", "audit", "non-convex", "reflex", "unclosed", "u-value", "legacy text", "wwr", "energyplus", "thermal readiness"],
+    topics: ["envelope", "audit", "non-convex", "reflex", "unclosed", "u-value", "legacy text", "wwr", "storefront", "empty opening", "energyplus", "thermal readiness"],
   },
   {
     name: "equipment.setPosition",

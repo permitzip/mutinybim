@@ -7665,6 +7665,14 @@ export interface AnalyticalSubSurface {
   readonly overlapsSiblingIds: readonly string[];
   readonly uValue: ParsedThermalValue;
   readonly shgc: ParsedThermalValue;
+  /** Set when this fills a plain opening of the wall (a storefront's glass, door or window): that opening. */
+  readonly inOpeningId?: string;
+  /** Which piece of the same element this is, when the glass around a door is several. The first has none. */
+  readonly part?: number;
+  /** Set on a storefront's glass, with that wall's own R-value and layer set. */
+  readonly glazedWall?: "curtain_function" | "glazing_material" | "glazing_layer_set" | "authored_shgc";
+  readonly rValue?: ParsedThermalValue;
+  readonly materialLayerSetId?: string;
 }
 export type BoundaryConditionOverride = "exterior" | "adiabatic" | "air_boundary" | "interior_virtual";
 export type SpaceRole = "occupied" | "void_open_to_below" | "plenum" | "shaft" | "unconditioned";
@@ -7740,6 +7748,8 @@ export interface EnvelopeAuditReport {
   readonly ambiguousHeightSpaces: readonly { readonly spaceId: string; readonly spaceNumber: string; readonly spaceName: string; readonly fallbackHeightMm: number }[];
   readonly legacyThermalValues: readonly { readonly elementId: string; readonly surfaceCategory: string; readonly field: "uValue" | "rValue" | "shgc"; readonly originalText: string; readonly parsedNumericSi?: number }[];
   readonly openingGeometryIssues: readonly { readonly elementId: string; readonly hostSurfaceId: string; readonly withinHostBounds: boolean; readonly overlapsSiblingIds: readonly string[] }[];
+  /** Openings to outdoors with nothing in all or part of them, and that part's area. It is not glass: the loads count it as the wall around it. */
+  readonly unfilledOpenings: readonly { readonly elementId: string; readonly spaceId: string; readonly hostSurfaceId: string; readonly areaM2: number }[];
 }
 export interface SiteCrs {
   readonly crsCode?: string; readonly crsLabel?: string;

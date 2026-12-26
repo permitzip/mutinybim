@@ -57,6 +57,7 @@ import {
   occupancyOf,
   executeCommand,
   extractModelAnalyticalBoundaries,
+  unfilledExteriorOpenings,
   extractSpaceAnalyticalBoundaries,
   floorRoomCoverage,
   nativeLevelCoverage,
@@ -4418,7 +4419,9 @@ export const building = {
    * extracted 3D space boundaries: flags non-convex spaces (reflex corners),
    * unclosed spaces, ambiguous default heights, legacy text thermal values
    * (e.g. text glazing U-values needing upgrade), out-of-bounds or overlapping
-   * hosted openings, and per-space / overall WWR.
+   * hosted openings, openings to outdoors with nothing in them, and per-space /
+   * overall WWR. A storefront standing in a plain opening of another wall is
+   * that wall's glass; its doors and windows count as themselves.
    */
   envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport {
     return onWorking(ctx, "building.envelopeAudit", (model) => {
@@ -4519,6 +4522,7 @@ export const building = {
         ambiguousHeightSpaces,
         legacyThermalValues,
         openingGeometryIssues,
+        unfilledOpenings: unfilledExteriorOpenings(extracted.spaces),
       };
     });
   },
@@ -4884,6 +4888,8 @@ export interface EnvelopeAuditReport {
     readonly withinHostBounds: boolean;
     readonly overlapsSiblingIds: readonly string[];
   }[];
+  /** Openings to outdoors with nothing in all or part of them, and that part's area. It is not glass: the loads count it as the wall around it. */
+  readonly unfilledOpenings: readonly { readonly elementId: string; readonly spaceId: string; readonly hostSurfaceId: string; readonly areaM2: number }[];
 }
 
 export interface SiteLocationSpec {
