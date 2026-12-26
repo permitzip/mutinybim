@@ -8598,7 +8598,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
   m = runCmds(m, showcaseSteelFraming());
   m = runCmds(m, showcaseSteelFramingSheet());
-  // S-616: a small garage in reinforced concrete masonry on strip footings, checked to TMS 402-16 from stated synthetic loads.
+  // S-632: a small garage in reinforced concrete masonry on strip footings, checked to TMS 402-16 from stated synthetic loads.
   m = runCmds(m, showcaseMasonry());
   m = runCmds(m, showcaseMasonrySheet());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
