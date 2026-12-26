@@ -2,7 +2,8 @@
 /**
  * Concealed spaces the model doesn't draw, by IRC 2021 R302.11
  * (structural.fireBlocking with spaces): a soffit, a stair's stringers, a
- * chimney, a chase, and the line between two dwelling units.
+ * chimney, a chase, and the line between two dwelling units. Also the closet
+ * under the stair (R302.7), and a listed assembly supplied for a rated chase.
  *
  * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
  * 2. A 24 ft x 16 ft two-family house: two framed walls, a framed floor with a
@@ -14,8 +15,16 @@
  * 5. The chimney drawn 26 in. square, not 24: the framing is then 1 in. away
  *    where R1003.18 asks for 2. It is reported, and nothing is moved.
  *
- * Fireblocking, draftstopping, a chimney's noncombustible closure and a rated
- * shaft are four different things here. No fire rating is stated or worked out.
+ * 6. The closet under the stair: its door is in the model, so the set asks what
+ *    lines it. 1/2 in. gypsum board on the wrong side doesn't answer; on the
+ *    enclosed side of its walls and the stair's underside it does.
+ * 7. The chase stated as a 1 hour shaft. A note never settles it. A listed
+ *    assembly does, once its design, hours and limits fit what is drawn. The
+ *    SAMPLE listing here is made up and names no real design.
+ *
+ * Fireblocking, draftstopping, a chimney's noncombustible closure, the lining
+ * under a stair and a rated shaft are five different things here. No rating is
+ * worked out: hours come only from a listing that is supplied.
  *
  * Run it: `npm run example -- residential-concealed-spaces`.
  */
@@ -54,6 +63,13 @@ export default defineScript({
     const studs = { studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 } as const;
     const walls = [south, north].map((w) => structural.frameWall(ctx, { wall: w, ...studs }));
     const stair = building.stair(ctx, { level: l1, from: at(2, 11), to: at(12, 11), width: ft(3) });
+    // Under the stair's high end: a wall along each side, one across each end, and a door in.
+    const closetWall = (from: [number, number], to: [number, number], heightFt = 8) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(4.5), height: ft(heightFt) });
+    const side = closetWall([7, 9.3125], [12, 9.3125]);
+    closetWall([12.1875, 9.5], [12.1875, 12.5]);
+    closetWall([7, 12.6875], [12, 12.6875]);
+    closetWall([6.8125, 9.5], [6.8125, 12.5], 2);
+    building.door(ctx, { wall: side, along: ft(3.5), width: ft(2), height: ft(4), mark: "CS1" });
     const top = building.roof(ctx, { level: l2, points: [at(0, -1), at(24, -1), at(24, 17), at(0, 17)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(12) });
     const roof = structural.frameRoof(ctx, { roof: top, rafterSize: "2x8", spacing: inch(16), supports: [south, north], ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), inch(285)], postSize: "6x6", postBase: ft(9) } });
 
@@ -67,16 +83,25 @@ export default defineScript({
       { kind: "chase", id: "V1", level: l1, outline: square(20.5, 8, 24), top: ft(9.1), source: SAMPLE },
       { kind: "unit_separation", from: at(12, -3), to: at(12, 19), source: SAMPLE },
     ];
+    // Lined on the side stated, or with nothing stated yet.
+    const underStair = (sideLined?: "enclosed" | "outer"): NonNullable<FireBlockingSpec["spaces"]>[number] => ({
+      kind: "under_stair", stair, space: "accessed", outline: box(7, 9.5, 12, 12.5), source: SAMPLE,
+      linings: sideLined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: sideLined, source: SAMPLE }] : [],
+    });
     const base = { framing: [...walls, floor, roof], dwelling: { kind: "two_family", source: SAMPLE }, material: { kind: "lumber_2x", source: SAMPLE }, amendments: { text: "none", source: SAMPLE } } as const;
-    const id = structural.fireBlocking(ctx, { ...base, spaces: spaces(24) });
+    const id = structural.fireBlocking(ctx, { ...base, spaces: [...spaces(24), underStair()] });
     const asked = structural.fireBlockingOf(ctx, id);
-    const openPlaces = asked.places.filter((p) => p.status === "input");
+    const openPlaces = asked.places.filter((p) => p.status === "input" && p.kind !== "under_stair");
     ctx.report("3. What the set asks", openPlaces.map((p) => ({ at: p.at, section: p.section, closedBy: p.closure, text: p.text })));
 
     const decisions = openPlaces.map((p) => p.kind === "cornice"
       ? { at: p.at, do: "noted" as const, note: "2x blocking in the cornice on the units' line", source: SAMPLE }
       : { at: p.at, do: "block" as const, source: SAMPLE });
-    const state = (chimneyIn: number) => { structural.fireBlocking(ctx, { ...base, spaces: spaces(chimneyIn), decisions, id }); return structural.fireBlockingOf(ctx, id); };
+    const state = (chimneyIn: number, more: { readonly lined?: "enclosed" | "outer"; readonly hour?: boolean; readonly assemblies?: FireBlockingSpec["assemblies"] } = {}) => {
+      const stated = spaces(chimneyIn).map((s) => (s.kind === "chase" && more.hour ? { ...s, rating: { text: "1 hour", source: SAMPLE } } : s));
+      structural.fireBlocking(ctx, { ...base, spaces: [...stated, underStair(more.lined ?? "enclosed")], decisions, ...(more.assemblies ? { assemblies: more.assemblies } : {}), id });
+      return structural.fireBlockingOf(ctx, id);
+    };
     const inches = (m: { readonly value: number }) => `${Math.round((m.value / 0.0254) * 100) / 100} in`;
     const done = state(24);
     ctx.report("4. Decided", {
@@ -85,6 +110,17 @@ export default defineScript({
       chimney: done.chimneyRings.map((c) => ({ squareInches: Math.round(c.area.value / 0.0254 ** 2), material: c.material })),
     });
     ctx.report("5. A 26 in. chimney in the same opening", state(26).findings.filter((f) => f.severity !== "info").map((f) => f.message));
+    const under = (s: ReturnType<typeof state>) => s.places.filter((p) => p.kind === "under_stair").map((p) => `${p.section} ${p.status}: ${p.text}`);
+    const lined = state(24);
+    ctx.report("6. The closet under the stair", { asked: under(asked), outerSide: under(state(24, { lined: "outer" })), enclosedSide: under(lined), faces: lined.underStairs });
+    const chase = done.places.find((p) => p.kind === "chase");
+    if (!chase) throw new Error("The set reads no chase.");
+    const listing = (hours: number): NonNullable<FireBlockingSpec["assemblies"]> => [{
+      id: "SAMPLE-SHAFT", kind: "shaft", covers: [chase.at], design: "SAMPLE DESIGN 000", document: "SAMPLE listing, not a real one", standard: "UL 263", hours,
+      permits: { host: "wall_or_floor" }, limits: "SAMPLE limits", matched: { text: "SAMPLE comparison with this shaft", source: SAMPLE }, source: SAMPLE,
+    }];
+    const rated = (assemblies?: FireBlockingSpec["assemblies"]) => state(24, { hour: true, ...(assemblies ? { assemblies } : {}) }).places.filter((p) => p.kind === "chase").map((p) => `${p.status}: ${p.text}`);
+    ctx.report("7. The chase as a 1 hour shaft", { noted: rated(), shortListing: rated(listing(0.5)), listingThatFits: rated(listing(1)) });
     state(24);
     ctx.label("Concealed spaces by IRC 2021 R302.11. SAMPLE statements, not for construction.");
   },

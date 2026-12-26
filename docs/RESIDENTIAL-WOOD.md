@@ -22,7 +22,16 @@ sheet S-624):
 npm run example -- residential-wood-load-path
 ```
 
-A third sorts the services through two floors and finds another way for a pipe
+Wood products and connections have two of their own (Showcase sheet S-626): a
+catalog of design values and what a new revision does to a design, and the
+anchors in concrete under sills, hold-downs and posts:
+
+```bash
+npm run example -- wood-product-catalog
+npm run example -- wood-anchors
+```
+
+Another sorts the services through two floors and finds another way for a pipe
 that cuts the joists (Showcase sheet S-627):
 
 ```bash
@@ -34,10 +43,14 @@ npm run example -- wood-service-coordination
 1. Record the codes: NDS 2018 or 2024, SDPWS 2021, IRC 2021 and ASCE 7, each with its
    source ([Code of Record](STRUCTURAL-CODE-OF-RECORD.md)). A check whose
    edition isn't confirmed is refused. No edition stands in for another.
-2. Frame the walls, floors and roof: `structural.frameWall`, `frameFloor`,
-   `frameRoof`. Openings get headers, jacks, trimmers and cripples.
+2. Frame the house: state the lumber and spans, read
+   `structural.proposeHouseFraming` and store it with `applyHouseFraming` (in
+   the editor, **Set up house framing**). Or frame one at a time:
+   `structural.frameWall`, `frameFloor`, `frameRoof`. Openings get headers, jacks, trimmers and cripples.
 3. Check members: `structural.designWallStud`, `designWallHeader`,
-   `designFloorMember`, `designRoofMember`.
+   `designFloorMember`, `designRoofMember`, and `designRafterTies` where rafters
+   push on a ridge board. Keep the design values in a
+   `structural.woodProductCatalog`, and take a copy with `woodProductValues`.
 4. Carry loads down: `structural.gravityTransfer`. Put packs under the
    concentrated loads with `proposeStudPacks` and `setStudPacks`, and design
    what the path loads with `designPathMember`. Then
@@ -45,10 +58,13 @@ npm run example -- wood-service-coordination
 5. Brace by rule where the house allows it: `structural.wallBracing`. It is an
    alternative to designed shear walls, not an addition.
 6. Connect it: `structural.connectors`, `checkWoodConnection`,
-   `checkWoodBearing`.
+   `checkWoodBearing`. Then the wood it fastens to,
+   `structural.connectionMember`, and the anchors in the concrete,
+   `structural.connectorAnchorage`.
 7. Coordinate it: `structural.fireBlocking`, `structural.serviceContacts` and
    `checks.clashes`. State the maker's hole rows for engineered wood with
-   `structural.holeRules`. For a run that cuts too much, ask
+   `structural.holeRules` (`structural.catalogHoleRules` takes them from a
+   product catalog). For a run that cuts too much, ask
    `structural.suggestServiceRoutes` for another way.
 8. Order it: `structural.woodCutList`, and the schedules on sheets.
 
@@ -56,18 +72,18 @@ npm run example -- wood-service-coordination
 
 | Subject | Works | Refused, or not looked at |
 | --- | --- | --- |
-| Walls | Studs, plates, corners, backing, headers, jacks, sills and cripples round openings; stud and header checks by the NDS; stud packs under concentrated loads, with wind on the wall | Fire design |
-| Floors | Joists, girders, posts, rims, blocking, headers and trimmers at holes | Openings hosted in the slab; cantilevers; vibration |
-| Roofs | Gable, hip and shed roofs; ridge board or beam; birdsmouth seats; openings; placed trusses checked for fit, with the supplier's reactions by load case | Valleys, dormers and other non-convex roofs; truss design; hip member design |
-| Members | Sawn lumber, glulam with its volume factor, composite lumber and I-joists on stated values, by NDS 2018 or 2024. Beams over any number of supports, with overhangs, live load patterns and uplift. Studs, posts and packs with axial load and bending together. ASD, and LRFD where the values are stated for it | An I-joist's web holes; tapered and curved members; `struct.wood_beam` is still NDS 2018 only |
+| Walls | Studs, plates with stated laps and splices, corner and tee details, backing for fixtures, beam pockets, headers, jacks, sills and cripples round openings; stud and header checks by the NDS; stud packs under concentrated loads, with wind on the wall | Fire design |
+| Floors | Joists, girders, posts, rims, blocking, headers and trimmers at holes (drawn or hosted), stated cantilevers, edges at an angle | Curved edges; sloped floors; vibration |
+| Roofs | Gable, hip and shed roofs; gables that cross, on valley rafters or built over; rafter and collar ties; purlins; ridge board or beam; birdsmouth seats; openings; placed trusses checked for fit, with the supplier's reactions by load case | Dormer walls standing on rafters; truss design; the skew at a hip or valley hanger |
+| Members | Sawn lumber, glulam with its volume factor, composite lumber and I-joists on stated values, by NDS 2018 or 2024. Beams over any number of supports, with overhangs, live load patterns and uplift. Studs, posts and packs with axial load and bending together. ASD, and LRFD where the values are stated for it | An I-joist's web holes against its maker's table; tapered and curved members; `struct.wood_beam` is still NDS 2018 only |
 | Gravity | Reactions from roof to footing, one load case at a time, with equilibrium shown and posts still needed listed. Truss reactions enter as the supplier states them. The ASCE 7-16 and 7-22 basic combinations and live load reduction are applied when a member is designed | Wind, snow and seismic loads that nobody stated; the sideways half of a truss reaction goes no further than its bearing, and is reported |
-| Shear walls | Segmented, perforated and force transfer round openings; unit shear, aspect, chords, hold-downs, sill, collectors | Deflection with force transfer; two faces of sheathing; gypsum and other panels |
+| Shear walls | Segmented, perforated and force transfer round openings; unit shear, one or both faces sheathed, aspect, chords, hold-downs, sill, washers, collectors | Deflection with force transfer; sheathing other than wood structural panels, but for gypsum wallboard opposite them |
 | Diaphragms | Unit shear, chords, sloped chords, open fronts, deflection of a solid rectangle | Deflection with an opening or another shape; high-load diaphragms |
 | Stories | Drift of walls and diaphragm together, story-to-story strength, torsional irregularity | Forces: the engineer states them. Drift where either part above is refused |
-| Prescriptive bracing | R602.10.1 to R602.10.5: lines, spacing, panels, partial credit, adjustments, ends. R602.10.6: portal frames and alternate panels, on stated hold-down and strap forces | How a portal frame's figure is built, veneer above the first story, cripple walls, angled walls |
-| Connections | Nails, screws, lag screws and bolts by NDS Chapters 11 and 12; bearing by 3.10; stated product capacities against the reaction at the real end | Any manufacturer's catalog; anchors in concrete; the wood member at a connector |
+| Prescriptive bracing | R602.10.1 to R602.10.5: lines, spacing, panels, partial credit, adjustments, ends, mixed methods, walls at an angle. R602.10.6: portal frames, alternate panels and veneer above the first story, on stated hold-down and strap forces, with each panel's construction compared with its figure. R602.9 and R602.10.10: cripple walls. A line designed as a shear wall instead | Panel connections (R602.10.8) and supports (R602.10.9), SDC E, wind of 140 mph or more, a townhouse in SDC D with veneer above the first story |
+| Connections | Nails, screws, lag screws and bolts by NDS Chapters 11 and 12; bearing by 3.10; stated product capacities against the reaction at the real end; the wood member there (net section, tear-out, shear near the end); cast-in anchors in concrete by ACI 318-19 at strength level | Any manufacturer's catalog; load across the grain at a connection; anchors under seismic load in Seismic Design Category C to F, post-installed anchors and a hooked bolt's pullout |
 | Services | Runs, flexible runs, bends, fittings, boxes and other placed parts against each member, by R602.6, R502.8, R802.7 and P2603.2.1. Engineered wood by the maker's hole rows you state. Trusses by their own chords, webs and plates. Other ways for one straight run | The strength of a member with a hole in it; any cut in a truss; a maker's hole chart nobody stated; another way for a riser, a flexible run or a run with branches |
-| Fire blocking | R302.11 places and blocks, R302.12 draftstops on request, services through a block. Stated by the engineer and measured against the framing: soffits, stair stringers, chimneys (R1003.18, R1003.19), chases, two-family cornices | Finding a chimney, chase or soffit nobody stated; any fire rating; under-stair protection (R302.7) |
+| Fire blocking | R302.11 places and blocks, R302.12 draftstops on request, services through a block. Stated by the engineer and measured against the framing: soffits, blocks placed between stair stringers, chimneys (R1003.18, R1003.19), chases, two-family cornices, the lining of a space under a stair (R302.7). A listed assembly you supply is checked against the rated shaft or wall it is for | Finding a chimney, chase or soffit nobody stated; working out any fire rating; reading a listing for you; the lining's joints, fasteners and finish |
 | Lumber | Cuts by size, stock to buy, pieces too long for stock | Waste, sheathing, fasteners, trusses |
 
 ## Meant to touch, or a clash

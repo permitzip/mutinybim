@@ -14,7 +14,7 @@ import {
  */
 const IN = 25.4;
 const FT = 304.8;
-const X0 = 1_060_000;
+const X0 = 1_120_000;
 const Y0 = 820_000;
 /** Each bay is 16 ft along x and 12 ft deep, 20 ft from the next. */
 const W = 192;

@@ -1,8 +1,8 @@
 /**
  * @jest-environment node
  *
- * Showcase S-623: a soffit, a chimney and a chase the model doesn't draw, stated and measured
- * against the framing (IRC 2021 R302.11, R1003.18, R1003.19).
+ * Showcase S-623: a soffit, a chimney, a chase and a stair's stringers the model doesn't draw, stated and measured
+ * against the framing (IRC 2021 R302.11, R1003.18, R1003.19), and the closet under the stair (R302.7).
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
@@ -24,10 +24,21 @@ describe("Showcase S-623: concealed spaces", () => {
   it("closes every space it states, each with its own kind of closure", () => {
     const r = read(model);
     expect(r.findings.filter((f) => f.severity !== "info").map((f) => f.message)).toEqual([]);
-    expect(r.places.filter((p) => p.status === "blocked").map((p) => [p.kind, p.closure, p.spaces]).sort()).toEqual([["chase", "fireblocking", 1], ["chimney", "noncombustible", 1], ["soffit", "fireblocking", 8]]);
+    expect(r.places.filter((p) => p.status === "blocked").map((p) => [p.kind, p.closure, p.spaces]).sort()).toEqual([["chase", "fireblocking", 1], ["chimney", "noncombustible", 1], ["soffit", "fireblocking", 8], ["stairs", "fireblocking", 4]]);
     // 28 in. square opening less a 24 in. square chimney: 208 sq in.
     expect(r.chimneyRings.map((c) => Math.round(c.areaMm2 / 645.16))).toEqual([208]);
     expect(lint(model)).toEqual([]);
+  });
+  it("lines the closet under its stair on the inside faces, and asks again when nothing is stated or its door goes", () => {
+    const u = read(model).underStairs[0]!;
+    expect(u).toMatchObject({ stair: ids.stair, applies: true, requiredIn: 0.5 });
+    expect(u.faces.map((f) => [f.wall, f.faces, f.access]).sort()).toEqual([[ids.closet.end, "west", []], [ids.closet.side, "north", [ids.closet.door]], ["s623-closet-foot", "east", []], [ids.walls.north, "south", []]].sort());
+    expect(u.covers.map((c) => [c.surface, c.problem])).toEqual([["walls", null], ["underside", null]]);
+    const bare = run(model, { type: "set_element_values", elementIds: [ids.fireBlocking], values: concealedSpacesValues(24, false) } as Command);
+    expect(read(bare).findings.filter((f) => f.severity !== "info").map((f) => f.code)).toEqual(["input-under_stair"]);
+    expect(lint(bare).map((f) => f.rule)).toEqual(["struct.fire_blocking_review"]);
+    const shut = run(model, { type: "delete_elements", ids: [ids.closet.door], policy: "disconnect" } as Command);
+    expect(read(shut).findings.filter((f) => f.severity !== "info").map((f) => f.code)).toEqual(["access-lost"]);
   });
   it("draws the chimney 2 in. larger, and the model check reports the framing inside its clearance", () => {
     const big = run(model, { type: "set_element_values", elementIds: [ids.fireBlocking], values: concealedSpacesValues(26) } as Command);
@@ -36,6 +47,12 @@ describe("Showcase S-623: concealed spaces", () => {
   });
   it("prints clean on its sheet, and a guest's copy holds no statement", () => {
     expect(sheetProof(model, CONCEALED_SPACES_SHEET, { projectName: "Showcase" }).findings.map((f) => f.message)).toEqual([]);
-    expect(JSON.stringify(playCopy(model).model)).not.toMatch(/26 gauge sheet steel/);
+    const guest = playCopy(model).model;
+    expect(JSON.stringify(guest)).not.toMatch(/26 gauge sheet steel|under_stair/);
+    // The guest still sees the blocks, and a refreshed copy follows the stair.
+    const drawn = (m: ModelState) => JSON.parse(String((m.elements[ids.fireBlocking] as { values?: Record<string, unknown> }).values?.["struct.fire_blocks_drawn"] ?? "[]")) as number[][];
+    expect(drawn(guest)).toHaveLength(12);
+    const taller = run(model, { type: "set_element_values", elementIds: [ids.stair], values: { "architecture.risers": 20 } } as Command);
+    expect(drawn(playCopy(taller).model)).not.toEqual(drawn(guest));
   });
 });

@@ -2,6 +2,7 @@
 export { cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type CutVerdict, type MemberCut } from "./cutting-rules";
 export { boxSolid, cutBoxesOf, cutOf, framingCutsOf, isWoodFramingSet, serviceBodyOf, type CutBox, type FramingCut, type FramingCutGroup, type FramingCutOptions, type FramingCutsRead, type FramingService, type ServiceBody } from "./framing-cuts";
 export { HOLE_RULES, holeRulesSchema, holeRuleValues, judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule, type HoleVerdict } from "./hole-rules";
+export { holeRowsFromCatalog, type CatalogHoleRows } from "./hole-rules-from-catalog";
 export { classOfCut, CONTACT_LABELS, CONTACT_ORDER, isContactHost, NOT_CHECKED, serviceContactsOf, worstClass, type ServiceContact, type ServiceContactClass, type ServiceContactOptions, type ServiceContactsRead } from "./service-contacts";
 export { isWoodTruss, trussContactsOf, trussPiecesOf, type TrussContact, type TrussContactsRead, type TrussPiece } from "./truss-contacts";
 export { FRAMING_CUTS_LIMIT_RULE_ID, FRAMING_CUTS_REVIEW_RULE_ID, savedFramingMember } from "./framing-cuts-lint";

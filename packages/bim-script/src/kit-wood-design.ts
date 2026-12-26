@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   designHeader, floorDesignRecordId, isGravityTransfer, pathDesignRecordId, roofDesignRecordId, GEOMETRY_KEYS, headerGeometryOf, isRefused, ndsBasisOf, ndsCodeOfRecord, ndsRuleFor, WOOD_HEADER_DESIGN_CALC_ID, openingOverrideValues, readFramingSettings, saveWoodDesignCommand, studGeometryOf,
-  runWoodBearing, runWoodConnection, woodDesignRecordId, woodDesignRecords, woodDesignState, woodStud, type HeaderDesignResult, type OpeningOverride, type WoodStudResult,
+  runWoodBearing, codeRecordFor, runWoodAnchorage, runWoodConnectedMember, runWoodConnection, WOOD_ANCHORAGE_CALC_ID, WOOD_ANCHORAGE_RULES, woodDesignRecordId, woodDesignRecords, woodDesignState, woodStud, type HeaderDesignResult, type OpeningOverride, type WoodStudResult,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { elementsOf, framingElement, unitsOf } from "./kit-wall-framing";
@@ -161,18 +161,21 @@ export interface WoodCheckInfo {
   readonly input: Readonly<Record<string, unknown>>;
 }
 
-function checkInfo(ctx: ScriptContext, call: string, spec: Readonly<Record<string, unknown>>, run: typeof runWoodConnection | typeof runWoodBearing): WoodCheckInfo {
-  if (spec.nds !== undefined) fail(call, "leave out nds: the project's confirmed NDS Code of Record gives the edition and its source.");
-  const code = ndsOf(ctx);
-  if ("missing" in code) return { status: "incomplete", governing: null, maxUtilisation: null, checks: [], problems: [code.missing], values: {}, input: { ...spec } };
-  const input = { ...spec, nds: code.nds };
-  const out = run(input);
+function outputInfo(out: { readonly values: ReturnType<typeof runWoodBearing>["values"]; readonly steps: ReturnType<typeof runWoodBearing>["steps"]; readonly issues: ReturnType<typeof runWoodBearing>["issues"] }, input: Readonly<Record<string, unknown>>): WoodCheckInfo {
   const values = Object.fromEntries(out.values.map((v) => [v.key, typeof v.value === "object" ? JSON.stringify(v.value) : v.value]));
   const status = values.status === "passes" || values.status === "fails" || values.status === "refused" ? values.status : "incomplete";
   return {
     status, governing: typeof values.governing === "string" ? values.governing : null, maxUtilisation: typeof values.max_utilisation === "number" ? r3(values.max_utilisation) : null,
     checks: out.steps.map((s) => ({ label: s.label, words: s.detail })), problems: out.issues.filter((i) => i.severity === "error").map((i) => i.message), values, input,
   };
+}
+
+function checkInfo(ctx: ScriptContext, call: string, spec: Readonly<Record<string, unknown>>, run: typeof runWoodConnection | typeof runWoodBearing | typeof runWoodConnectedMember): WoodCheckInfo {
+  if (spec.nds !== undefined) fail(call, "leave out nds: the project's confirmed NDS Code of Record gives the edition and its source.");
+  const code = ndsOf(ctx);
+  if ("missing" in code) return { status: "incomplete", governing: null, maxUtilisation: null, checks: [], problems: [code.missing], values: {}, input: { ...spec } };
+  const input = { ...spec, nds: code.nds };
+  return outputInfo(run(input), input);
 }
 
 /** The project's NDS Code of Record as the wood designs read it. */
@@ -232,10 +235,34 @@ export const woodDesign = {
    * Check one dowel-type wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nails, wood
    * screws, lag screws or bolts in single or double shear, in the face, end grain or toe-nailed, with withdrawal. Give the
    * fastener, both members, the layout, the load, CD and the moisture service, each with its source. A spacing or distance
-   * under the NDS's least is refused. The member itself (its net section, splitting) is not checked. Changes nothing.
+   * under the NDS's least is refused. The member itself is checkWoodConnectedMember's. Changes nothing.
    */
   checkWoodConnection(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo {
     return checkInfo(ctx, "structural.checkWoodConnection", spec, runWoodConnection);
+  },
+
+  /**
+   * Check the wood member beside its fasteners with struct.wood_connected_member (NDS 11.1.2, ASD or LRFD): net section,
+   * row and group tear-out for a pull along the grain, or shear at the bolts or concealed hanger that hold a bending
+   * member. Each load carries the fasteners' own capacity, shown apart; the worse side is the connection's, and with
+   * either side unchecked the result is incomplete. Changes nothing.
+   */
+  checkWoodConnectedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo {
+    return checkInfo(ctx, "structural.checkWoodConnectedMember", spec, runWoodConnectedMember);
+  },
+
+  /**
+   * Check the cast-in anchors under wood framing with struct.wood_anchorage (ACI 318-19 Chapter 17): sill bolts, a
+   * hold-down's rod, a post base. State the concrete, the anchors and strength-level loads; the edition is the project's
+   * confirmed ACI 318 Code of Record. A mode it doesn't have makes it incomplete and is named. Changes nothing.
+   */
+  checkWoodAnchorage(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo {
+    const call = "structural.checkWoodAnchorage";
+    if (spec.aci !== undefined) fail(call, "leave out aci: the project's confirmed ACI 318 Code of Record gives the edition and its source.");
+    const code = codeRecordFor(elementsOf(ctx), "aci318", WOOD_ANCHORAGE_CALC_ID, WOOD_ANCHORAGE_RULES);
+    if (!code.ok) return { status: "incomplete", governing: null, maxUtilisation: null, checks: [], problems: [`aci: ${code.reason}`], values: {}, input: { ...spec } };
+    const input = { ...spec, aci: { edition: code.record.edition, source_reference: code.record.source } };
+    return outputInfo(runWoodAnchorage(input), input);
   },
 
   /**

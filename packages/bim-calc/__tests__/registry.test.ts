@@ -170,6 +170,7 @@ describe("the catalogue", () => {
       "struct.gravity_load_path",
       "struct.pad_footing_assembly",
       "struct.prestressed_member",
+      "struct.rafter_ties",
       "struct.rc_column",
       "struct.simple_beam",
       "struct.spread_footing",

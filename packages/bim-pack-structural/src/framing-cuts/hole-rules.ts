@@ -71,6 +71,8 @@ export interface EngineeredMember {
   readonly lengthMm: number;
   /** How far each end sits on its support, 0 at a hanger; null where the framing doesn't say what carries it. */
   readonly bearingMm: readonly [number, number] | null;
+  /** It reaches past a support, or runs over one between its ends. A hole's distance from that support isn't worked out here. */
+  readonly pastSupport?: boolean;
 }
 export interface HoleVerdict {
   readonly status: "ok" | "over" | "insufficient";
@@ -99,6 +101,7 @@ export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: reado
   const shape = c.round ? "round" : "rectangular";
   const rows = mine.filter((r) => r.shape === shape);
   if (rows.length === 0) return { status: "insufficient", why: `the rules stated for ${m.label} have no ${shape} hole`, missing: chart };
+  if (m.pastSupport) return { status: "insufficient", why: "it reaches past a support, or runs over one between its ends, and a hole's distance from that one isn't worked out here", missing: `${m.maker ?? `the maker of ${m.label}`}: its rule for a hole in a continuous or cantilevered ${m.label}` };
   if (m.bearingMm === null && rows.every((r) => r.from_support_mm > 0)) return { status: "insufficient", why: "the framing doesn't say what carries this member, so its distance from a support isn't known", missing: "the member's supports" };
   const size = to - from;
   const [b0, b1] = m.bearingMm ?? [0, 0];

@@ -117,6 +117,28 @@ describe("in the model", () => {
     }), [irc]);
   }, 90_000);
 
+  it("a joist that runs past its support is never passed by a distance from its end", async () => {
+    const got: Record<string, string> = {};
+    const m = await run(house, (ctx) => {
+      const floor = (y: number, name: string, spec: Partial<Parameters<typeof structural.frameFloor>[1]>) => {
+        const walls = [y, y + 12].map((v) => building.wall(ctx, { level: ids.l1!, from: at(0, v), to: at(16, v), thickness: inch(5.5), height: inch(98) }));
+        const deck = building.floor(ctx, { level: ids.l2!, thickness: inch(0.75), points: [at(0, y), at(16, y), at(16, y + 14), at(0, y + 14)] });
+        got[name] = structural.frameFloor(ctx, { floor: deck, spacing: inch(16), direction: 90, supports: walls, cantilevers: [{ over: walls[1]!, backspan: ft(8) }], ...spec });
+      };
+      floor(100, "sawn", { joistSize: "2x10" });
+      floor(120, "ijoist", { joistProduct: { kind: "i_joist", label: JOIST, manufacturer: "Example Wood Co.", series: "SAMPLE", width: inch(2.5), depth: inch(9.5) } });
+      structural.holeRules(ctx, got.ijoist!, [{ members: [JOIST], shape: "round", max: inch(6), fromSupport: inch(12), spacing: inch(8), flange: inch(1.5), source: "SAMPLE hole chart", revision: "A" }]);
+      // Six inches behind the wall the joists cantilever over: 30 in. from their end.
+      pipe(ctx, "CI", 4, 131.5, 98 + 4.75);
+      // Notches up from below, 3 ft behind that wall and in the part past it.
+      pipe(ctx, "CS", 1, 109, 98 + 0.5);
+      pipe(ctx, "CP", 1, 113, 98 + 0.5);
+    });
+    const of = (id: string, name: string) => new Set(contacts(m, [id]).contacts.filter((c) => c.systemId === `s-${name}`).map((c) => `${c.class}: ${c.why}`));
+    expect([...of(got.ijoist!, "CI")]).toEqual([expect.stringMatching(/^insufficient: it reaches past a support/)]);
+    expect([...of(got.sawn!, "CS")]).toEqual([expect.stringMatching(/^permitted: .*outside the middle third/)]);
+    expect([...of(got.sawn!, "CP")]).toEqual([expect.stringMatching(/^review: .*past it/)]);
+  }, 60_000);
   it("a permitted hole is no finding; past the limit it is one finding, not two", async () => {
     const good = await run(house, (ctx) => { ids.p = pipe(ctx, "P", 2, 6, MID); });
     expect(new Set(contacts(good, [ids.floor!]).contacts.map((c) => c.class))).toEqual(new Set(["permitted"]));

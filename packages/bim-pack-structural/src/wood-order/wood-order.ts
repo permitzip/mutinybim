@@ -97,7 +97,7 @@ export function woodOrderOf(elements: Elements, ids: readonly string[], options:
     } else if (isFireBlocking(el)) {
       const read = fireBlockingOf(elements, el);
       for (const d of read?.dependsOn ?? []) deps.add(d);
-      for (const b of [...(read?.blocks ?? []), ...(read?.stringerBlocks ?? [])]) pieces.push({ size: b.size, lengthMm: b.lengthMm, use: "fire block", source: id, key: b.key });
+      for (const b of read?.blocks ?? []) pieces.push({ size: b.size, lengthMm: b.lengthMm, use: "fire block", source: id, key: b.key });
       if (read && !read.record.ok) notes.push("Fire blocks are not worked out: there is no confirmed IRC 2021 Code of Record.");
     } else notes.push(`${id} is not a wood wall, floor or roof framing set, or a fire blocking set.`);
   }

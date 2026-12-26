@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isCodeRecordOf } from "../code-record";
-import { elementsOfKind, unitSystemOf, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, unitSystemOf, type BimElement, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
 import { areaBoth, fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
+import { assemblyName } from "./listed-assemblies";
+import { boardText } from "./under-stair";
 import { FIRE_BLOCKING_CLASS, FIRE_BLOCKS_DRAWN_KEY, FIREBLOCK_MATERIALS, isFireBlocking, readDrawnBlocks } from "./fire-blocking-settings";
 
 /**
@@ -28,19 +30,29 @@ export const FIRE_BLOCKING_BODY: ClassSolidsRow = {
     });
   },
 };
+/** The levels whose plans show any of it: the walls', and each a stated space stands on or passes through. */
+function levelsShown(elements: Readonly<Record<string, BimElement>>, el: BimElement): string[] {
+  const read = fireBlockingOf(elements, el);
+  if (!read) return [];
+  const at = [...read.walls.map((w) => w.z), ...read.outlines.map((o) => o.z), ...read.underStairs.map((u) => u.z), ...(read.saved ? [] : read.blocks.map((b) => b.z0 + FRAMING_MM))];
+  const levels = elementsOfKind(elements, "level").flatMap((l) => (l.kind === "level" ? [l] : [])).sort((a, b) => a.elevationMm - b.elevationMm);
+  return levels.filter((l, i) => at.some((z) => z >= l.elevationMm - 1 && z < (levels[i + 1]?.elevationMm ?? Infinity) - 1)).map((l) => l.id);
+}
 /** A block at a floor's ceiling level hangs this far, at most, under that floor's level. */
 const FRAMING_MM = 900;
 export const FIRE_BLOCKING_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   classId: FIRE_BLOCKING_CLASS, label: "Fire blocking",
+  onLevels: (el, elements) => levelsShown(elements, el),
   planGraphics(el, ctx) {
     const read = ctx.detail === "coarse" ? null : fireBlockingOf(ctx.elements, el);
-    if (!read || read.saved) return [];
+    if (!read) return [];
     const here = ctx.elements[ctx.levelId];
     const base = here?.kind === "level" ? here.elevationMm : 0;
     const next = elementsOfKind(ctx.elements, "level").flatMap((l) => (l.kind === "level" && l.elevationMm > base + 1 ? [l.elevationMm] : [])).sort((a, b) => a - b)[0] ?? Infinity;
     const out: PlanGraphic[] = [];
     const drawn = new Set<string>();
-    for (const b of read.blocks) {
+    // Saved, the blocks are parts that draw themselves; the spaces are still the set's.
+    for (const b of read.saved ? [] : read.blocks) {
       if (b.z0 < base - FRAMING_MM || b.z0 >= next - FRAMING_MM) continue;
       // The floor-level block stands over the ceiling-level one: one mark for both.
       const k = b.outline.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join();
@@ -55,6 +67,17 @@ export const FIRE_BLOCKING_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     for (const s of read.outlines) if (Math.abs(s.z - base) < 1) {
       const n = s.outline.length || 1;
       out.push({ form: "polyline", points: s.outline, closed: true, pen: "medium", ...(s.word === "CHIMNEY" ? {} : { dash: "4 2" }) }, { form: "text", at: { x: s.outline.reduce((t, p) => t + p.x, 0) / n, y: s.outline.reduce((t, p) => t + p.y, 0) / n }, text: s.word, heightMm: 2, rotationDeg: 0, anchor: "middle" });
+    }
+    // The space under a stair: its outline, and a heavy line on the face of each wall that is lined (R302.7).
+    for (const u of read.underStairs) if (Math.abs(u.z - base) < 1 && u.applies) {
+      const open = u.covers.some((c) => c.problem !== null);
+      const all = u.footprints.flat();
+      const n = all.length || 1;
+      for (const points of u.footprints) out.push({ form: "polyline", points, closed: true, pen: "thin", dash: "4 2" });
+      for (const f of u.faces) out.push({ form: "line", a: f.a, b: f.b, pen: "wide", ...(open ? { dash: "3 3" } : {}) });
+      // In short lines, clear of the stair's centerline and its arrow.
+      const mid = { x: all.reduce((t, p) => t + p.x, 0) / n, y: all.reduce((t, p) => t + p.y, 0) / n };
+      for (const [text, up] of [["UNDER STAIR (R302.7)", 190], [open ? "LINING TO DECIDE" : `${boardText(u.requiredIn, ctx.unitSystem ?? "imperial").toUpperCase()} INSIDE`, -190]] as const) out.push({ form: "text", at: { x: mid.x, y: mid.y + up }, text, heightMm: 1.6, rotationDeg: 0, anchor: "middle" });
     }
     return out;
   },
@@ -81,11 +104,12 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
   const open = read.places.filter((p) => p.status === "input").length;
   return {
     template: FIRE_BLOCKING_SHEET_ID, title: `Fire blocking ${el.id}: ${!read.record.ok ? "NOT WORKED OUT" : open || !read.complete ? `${open} PLACES TO DECIDE` : "every place found is met, blocked or noted"}`,
-    inputs: [{ key: "blocks", label: "Fire blocks", unit: "1", bind: { from: "typed", value: read.blocks.length + read.stringerBlocks.length }, basis: "one per open stud or stringer space" }], lookups: [], steps: [], checks: [],
+    inputs: [{ key: "blocks", label: "Fire blocks", unit: "1", bind: { from: "typed", value: read.blocks.length }, basis: "one per open stud or stringer space" }], lookups: [], steps: [], checks: [],
     citations: [
       { section: "IRC 2021 R302.11, R302.11.1, R302.12", note: "Fireblocking locations 1, 2, 3, 5 and 6, its materials, and draftstopping over 1,000 sq ft. Item 4 (openings around services) is the model check struct.fire_blocking_services." },
-      { section: "IRC 2021 R1003.18, R1003.19, R1005.1", note: "A chimney's clearance to the listed framing, and noncombustible fireblocking round it. A factory-built chimney goes by its listing, as stated. Soffits, stringers, chimneys and chases are stated by the engineer, not modeled." },
-      { section: "Not a rating", note: "Fireblocking slows fire in concealed spaces. It is not a tested fire-resistance rating or a listed penetration firestop, and none is stated here." },
+      ...(read.underStairs.length ? [{ section: "IRC 2021 R302.7", note: "An enclosed space under a stair with a door or access panel into it: its walls, the stair's underside and any soffits are lined on the enclosed side. Fireblocking between the stringers (R302.11 item 3) is a separate rule and does not stand in for it." }] : []),
+      { section: "IRC 2021 R1003.18, R1003.19, R1005.1", note: "A chimney's clearance to the listed framing, and noncombustible fireblocking round it. A factory-built chimney goes by its listing, as stated. Soffits, stringers, linings, chimneys and chases are stated by the engineer, not modeled." },
+      { section: "Not a rating", note: "Fireblocking slows fire in concealed spaces. It is not a tested fire-resistance rating or a listed penetration firestop, and none is worked out here. A listed assembly below is what someone supplied." },
     ],
     sections: [
       { title: "Basis (stated)", headers: ["Item", "Value", "Source"], rows: [
@@ -95,8 +119,14 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
         ["Local amendments", print(scope?.amendments?.text ?? "NOT STATED: model code only"), print(scope?.amendments?.source ?? "-")],
         ["Structural blocking in the floors", `${read.structuralBlocking} pieces`, "not counted as fire blocking"],
       ] },
-      { title: "Places", headers: ["Place", "Section", "Closed by", "Status", "Spaces"], rows: read.places.slice(0, 60).map((p) => [print(p.text), p.section, p.closure === "rated" ? "rated assembly" : p.closure, p.status === "input" ? "TO DECIDE" : p.status, p.spaces ? String(p.spaces) : "-"]) },
-      { title: "Fire block cut list", headers: ["Size", "Length", "Count"], rows: read.blocks.length + read.stringerBlocks.length ? fireBlockCuts([...read.blocks, ...read.stringerBlocks]).map((r) => [r.size, lengthText(r.lengthMm, units), String(r.count)]) : [["-", read.materialFaceMm2 ? `${quantityText(units, "area", read.materialFaceMm2 / 1e6)} of material` : "none", "-"]] },
+      { title: "Places", headers: ["Place", "Section", "Closed by", "Status", "Spaces"], rows: read.places.slice(0, 60).map((p) => [print(p.text), p.section, p.closure === "rated" ? "rated assembly" : p.closure === "lining" ? "gypsum board" : p.closure, p.status === "input" ? "TO DECIDE" : p.status, p.spaces ? String(p.spaces) : "-"]) },
+      { title: "Fire block cut list", headers: ["Size", "Length", "Count"], rows: read.blocks.length ? fireBlockCuts(read.blocks).map((r) => [r.size, lengthText(r.lengthMm, units), String(r.count)]) : [["-", read.materialFaceMm2 ? `${quantityText(units, "area", read.materialFaceMm2 / 1e6)} of material` : "none", "-"]] },
+      ...(read.underStairs.some((u) => u.applies) ? [{ title: "Lining under stairs, on the enclosed side (IRC R302.7; not fireblocking, not a rating)", headers: ["Stair", "Surface", "Where", "Area", "Covered by"], rows: read.underStairs.filter((u) => u.applies).flatMap((u) => u.covers.map((c) => [
+        print(u.stair), c.surface, c.surface === "walls" ? print(u.faces.map((f) => `${f.wall}, ${f.faces} face`).join("; ") || "none in the model") : c.surface === "underside" ? "stringers and landing" : "as built", c.areaMm2 === null ? "NOT MEASURED" : areaBoth(c.areaMm2), c.by ? print(c.by) : `TO DECIDE: ${print(c.problem ?? "")}`,
+      ])) }] : []),
+      ...(read.settings.assemblies.length ? [{ title: "Listed assemblies supplied (hours are the listing's, as stated)", headers: ["For", "Assembly", "Permits", "Limits", "Compared by"], rows: read.settings.assemblies.map((a) => [
+        print(a.covers.join(", ")), print(assemblyName(a)), print(`${a.permits.host.replace(/_/g, " ")}${a.permits.penetrant ? `, ${a.permits.penetrant.what} to ${a.permits.penetrant.maxIn} in` : ""}${a.permits.annularIn ? `, gap ${a.permits.annularIn.min} to ${a.permits.annularIn.max} in` : ""}`), print(a.limits), a.matched ? print(`${a.matched.text} (${a.matched.source})`) : "NOT COMPARED",
+      ]) }] : []),
       ...(read.chimneyRings.length ? [{ title: "Noncombustible fireblocking round chimneys (never lumber)", headers: ["Place", "Material", "Area"], rows: read.chimneyRings.map((r) => [print(r.place), print(r.material), r.areaMm2 ? areaBoth(r.areaMm2) : "NO OPENING FRAMED"]) }] : []),
       ...(read.draftstops.length ? [{ title: "Draftstops (1/2 in gypsum board, 3/8 in wood structural panel or another R302.12.1 material, fastened to the framing)", headers: ["Draftstop", "Floor framing", "Length", "Height"], rows: read.draftstops.map((d, i) => [`D${i + 1}`, print(d.place.split("/")[0] ?? ""), lengthText(d.lengthMm, units), lengthText(d.top - d.under, units)]) }] : []),
       { title: "Findings", headers: ["Severity", "Finding"], rows: read.findings.length ? read.findings.slice(0, 40).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },

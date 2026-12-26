@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { unitSystemOf } from "@permitzip/bim-kernel";
 import {
-  classOfCut, framingCutsOf, holeRulesSchema, holeRuleValues, isContactHost, isWoodFramingSet, serviceContactsOf,
+  classOfCut, framingCutsOf, holeRowsFromCatalog, holeRulesOf, holeRulesSchema, holeRuleValues, isContactHost, isWoodFramingSet, serviceContactsOf,
   type FramingCutGroup, type FramingService, type HoleRule, type ServiceContact, type ServiceContactClass,
 } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -20,6 +20,7 @@ import { onWorkingIfAny } from "./working";
  * same reading the model checks use.
  *
  * structural.holeRules: states the maker's hole rows on a framing set.
+ * structural.catalogHoleRules: those rows from a wood product catalog's record.
  *
  * No run is moved and no member is cut.
  */
@@ -70,6 +71,15 @@ export interface HoleRuleSpec {
   /** The maker's document, and its revision. */
   readonly source: string;
   readonly revision: string;
+}
+export interface CatalogHoleRulesSpec {
+  /** The labels the framing gives the member. */
+  readonly members: readonly string[];
+  readonly depth: Measure;
+  /** Its span. Rows that hold only up to a span are left out without it. */
+  readonly span?: Measure;
+  /** An I-joist's flange depth, which a hole table rarely gives. */
+  readonly flange?: Measure;
 }
 export interface ServiceContactInfo {
   readonly service: string;
@@ -147,6 +157,23 @@ export const framingCuts = {
     const stored = holeRuleValues(holeRuleRows("structural.holeRules", rules));
     if ("refused" in stored) throw new ScriptRunError(`structural.holeRules: ${stored.refused}`);
     ctx.edit({ type: "set_element_values", elementIds: [framing], values: stored.values });
+  },
+  /** A catalog record's hole table as the rows `holeRules` takes. Refused, in words, when there is no table, it is stale, or it can't be measured. */
+  catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] } {
+    const helper = "structural.catalogHoleRules";
+    assertKnownOptions(member, knownOptionKeys<CatalogHoleRulesSpec>({ members: true, depth: true, span: true, flange: true }), helper);
+    const depthIn = measureIn(member.depth, "in");
+    const read = holeRulesOf(elementsOf(ctx), values, { depthIn, ...(member.span ? { spanFt: measureIn(member.span, "ft") } : {}) });
+    if (read.state !== "stated") throw new ScriptRunError(`${helper}: ${read.why}`);
+    const made = holeRowsFromCatalog(read.rules, member.members, member.flange ? measureIn(member.flange, "in") : undefined);
+    if ("refused" in made) throw new ScriptRunError(`${helper}: ${made.refused}.`);
+    return {
+      rules: made.rows.map((r) => ({
+        members: r.members, shape: r.shape, max: mm(r.max_mm), ...(r.max_length_mm === undefined ? {} : { maxLength: mm(r.max_length_mm) }), fromSupport: mm(r.from_support_mm), spacing: mm(r.spacing_mm),
+        ...(r.flange_mm === undefined ? {} : { flange: mm(r.flange_mm) }), ...(r.zone ? { zone: { depthFrom: r.zone.depth_from ?? 0, depthTo: r.zone.depth_to ?? 1 } } : {}), source: r.source, revision: r.revision,
+      })),
+      notes: made.notes,
+    };
   },
   /** Every run through one wall, floor or roof framing set, or through all of them, worst first. */
   framingCuts(ctx: ScriptContext, framing?: string): FramingCutInfo[] {

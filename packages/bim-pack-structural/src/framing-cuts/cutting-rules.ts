@@ -33,6 +33,8 @@ export interface CutMember {
   readonly lengthIn: number;
   /** Studs and top plates: the wall's stated classification, or null. */
   readonly bearing: "bearing" | "non_bearing" | null;
+  /** Where its span runs between its supports, inches along it, when it reaches past one; "several" when it runs over a support between its ends. Left out: from end to end. */
+  readonly span?: readonly [number, number] | "several";
 }
 /** `ok`: within the limits. `review`: allowed only with something the model doesn't show. `over`: past a limit. `insufficient`: something it takes to judge isn't stated. `not_covered`: the code gives this member no limit. */
 export type CutStatus = "ok" | "review" | "over" | "insufficient" | "not_covered";
@@ -96,7 +98,11 @@ function joist(m: CutMember, c: MemberCut, say: SayLength): CutVerdict {
     if (size > most + EPS) return { status: "over", clause, why: `notch ${say(size)} deep: ${say(most)} (1/${atEnd ? 4 : 6} of the depth) is the most ${atEnd ? "at an end" : "along the member"}` };
     if (atEnd) return { status: "ok", clause, why: `end notch ${say(size)} deep (${say(most)} allowed)` };
     if (long > m.depthIn / 3 + EPS) return { status: "over", clause, why: `notch ${say(long)} long: ${say(m.depthIn / 3)} (1/3 of the depth) is the most` };
-    if (c.alongTo > m.lengthIn / 3 && c.alongFrom < (2 * m.lengthIn) / 3) return { status: "over", clause, why: "a notch in the middle third of the span isn't allowed" };
+    if (m.span === "several") return { status: "review", clause, why: "it runs over a support between its ends: keep the notch out of the middle third of each span" };
+    const [s0, s1] = m.span ?? [0, m.lengthIn];
+    if (m.span && (c.alongFrom < s0 || c.alongTo > s1)) return { status: "review", clause, why: "it is over a support or in the part past it: the clause places notches by the span" };
+    const third = (s1 - s0) / 3;
+    if (c.alongTo > s0 + third && c.alongFrom < s1 - third) return { status: "over", clause, why: "a notch in the middle third of the span isn't allowed" };
     if (c.edge === "bottom" && m.thicknessIn >= 3.5 - EPS) return { status: "over", clause, why: "a member 4 in or more thick (nominal) isn't notched on its tension side, except at its ends" };
     return { status: "ok", clause, why: `notch ${say(size)} deep (${say(most)} allowed), outside the middle third` };
   }
