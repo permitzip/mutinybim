@@ -108,7 +108,7 @@ test("a walk rests while nothing in it moves, and draws the frame anything does"
     gameWalk: { step: () => moves.walker },
     walkPlay: { step },
     walkEffects: { reading: false },
-    walkUse: { step: () => moves.hands, show: noop },
+    walkUse: { step: () => moves.hands, warm: noop, show: noop },
     avatars: { step: () => moves.avatar, group: {} },
     marks: { step: () => moves.mark, group: {} },
   });
