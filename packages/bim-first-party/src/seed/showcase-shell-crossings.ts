@@ -171,7 +171,8 @@ export function showcaseShellCrossings(): readonly Command[] {
     { type: "assign_elements_to_group", groupId, ids: Object.values(ids).flat() },
     {
       type: "create_view", viewId: planId, name: "Shell Crossings Plan", viewType: "floor_plan", crop: { min: at(-3, -3), max: at(end + 3, DEPTH_FT + 3) },
-      props: { level: "Level 1", scale: 64, discipline: "architecture", groupDisplay: { [groupId]: "show" } },
+      // The sheet is about this framing, so the plan shows it above its cut too.
+      props: { level: "Level 1", scale: 64, discipline: "architecture", showReferenceDisciplines: ["architecture", "structure"], groupDisplay: { [groupId]: "show" } },
     },
     // Along the five bays through the trusses, looking north.
     {
@@ -194,7 +195,7 @@ export function showcaseShellCrossings(): readonly Command[] {
     { type: "set_3d_crop_box", viewId: threeDId, box: { center: { ...at(end / 2, DEPTH_FT / 2), z: 10 * FT }, halfSize: { x: (end / 2 + 4) * FT, y: 10 * FT, z: 12 * FT }, rotationDeg: 0 } },
     { type: "create_sheet", sheetId, number: "A-203", name: "CEILINGS AND FRAMING AGAINST THE SHELL", discipline: "architecture", group: "Architectural", sortOrder: 203 },
     { type: "place_viewport", viewportId: "vp-a203-section", sheetId, viewId: sectionId, center: { x: 297, y: 120 } },
-    { type: "place_viewport", viewportId: "vp-a203-plan", sheetId, viewId: planId, center: { x: 285, y: 270 } },
+    { type: "place_viewport", viewportId: "vp-a203-plan", sheetId, viewId: planId, center: { x: 285, y: 255 } },
     { type: "place_viewport", viewportId: "vp-a203-3d", sheetId, viewId: threeDId, center: { x: 285, y: 440 } },
     {
       type: "create_text_note", itemId: "note-a203-shell", ownerId: sheetId, at: { x: 580, y: 215 }, width: 205, textSize: 3,

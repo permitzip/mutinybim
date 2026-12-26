@@ -177,6 +177,8 @@ export interface BranchMergeIntoResult {
   readonly edits: readonly string[];
   readonly deletes: readonly string[];
   readonly autoMergedIds: readonly string[];
+  /** A selection can change connections without writing either endpoint. */
+  readonly connectionCounts?: { readonly added: number; readonly removed: number };
   /** Each conflict; `locked_on_target` names an element a lock on the target holds (`lock`: its kind, reason and who locked it). */
   readonly conflicts: readonly MergeConflict[];
   /** What became of each supplied resolution (`applied`, `not_applied`, `unmatched`), in the order given. Absent when none were supplied, and from older servers. */

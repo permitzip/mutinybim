@@ -530,7 +530,11 @@ export class BranchService {
     const { plan } = computed;
     if (plan.groupedKeepRefusal) throw new BranchRefusal(plan.groupedKeepRefusal);
     const where = `${msg.includeIds ? "selected elements from " : ""}"${source.name}" into "${target.name}"`;
-    const counts = `${plan.creates.length} new, ${plan.edits.length} changed, ${plan.deletes.length} removed`;
+    const connectionCounts = msg.includeIds && (plan.addConnections.length || plan.removeConnections.length)
+      ? { added: plan.addConnections.length, removed: plan.removeConnections.length }
+      : null;
+    const connections = connectionCounts ? `, connections added ${connectionCounts.added}, connections removed ${connectionCounts.removed}` : "";
+    const counts = `${plan.creates.length} new, ${plan.edits.length} changed, ${plan.deletes.length} removed${connections}`;
     const answer = {
       type: "branch_merge_into_result" as const,
       requestId,
@@ -543,6 +547,7 @@ export class BranchService {
       edits: plan.edits,
       deletes: plan.deletes,
       autoMergedIds: plan.autoMergedIds,
+      ...(connectionCounts ? { connectionCounts } : {}),
       conflicts: plan.conflicts,
       ...(plan.resolutions.length > 0 ? { resolutions: plan.resolutions } : {}),
     };

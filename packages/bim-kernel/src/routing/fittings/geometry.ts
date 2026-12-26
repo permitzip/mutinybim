@@ -1,5 +1,5 @@
 import { asElementId, type BimElement } from "../../types";
-import { add3, dir3, dot3, flatOvalSection, hostedPoints, len3, p3, partConnector, portInfo, scale3, segmentAxis, sub3, unit3, worldConnector } from "../geometry";
+import { add3, dir3, dot3, flatOvalSection, hostedPoints, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldConnector } from "../geometry";
 import { isBranchTakeoff } from "../topology";
 import type { PortRef, RunFitting, RunPoint, RunSegment, RunSize } from "../types";
 import { activePackSet } from "../../packs/scope";
@@ -1072,15 +1072,7 @@ export function segmentCutback(elements: Elements, seg: RunSegment, port: "start
 /** A segment's straight duct after the fittings at both ends take their share: start, end and length. */
 export function straightPiece(elements: Elements, seg: RunSegment): { start: RunPoint; end: RunPoint; lengthMm: number; cutStart: number; cutEnd: number } {
   if (seg.flex) {
-    // Flex: its whole length along the curve, end to end.
-    const pts = [seg.start, ...seg.flex.path, seg.end];
-    let lengthMm = 0;
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1];
-      const b = pts[i];
-      if (a && b) lengthMm += len3(sub3(b, a));
-    }
-    return { start: seg.start, end: seg.end, lengthMm, cutStart: 0, cutEnd: 0 };
+    return { start: seg.start, end: seg.end, lengthMm: segmentAxisLengthMm(seg), cutStart: 0, cutEnd: 0 };
   }
   const axis = sub3(seg.end, seg.start);
   const total = len3(axis);

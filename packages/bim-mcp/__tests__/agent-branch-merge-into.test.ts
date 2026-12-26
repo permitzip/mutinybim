@@ -281,6 +281,7 @@ describe("branch to branch through the core MCP tools (#1339)", () => {
     expect(preview).toMatchObject({ status: "previewed", merge_into: { creates: ["chosen"] } });
     const saved = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
     expect(saved).toMatchObject({ status: "saved", merge_into: { creates: ["chosen"] } });
+    expect(prompts.at(-1)).toContain('1 selected element ("chosen")');
     const elements = (await models.head(`${model_id}~${id}`))?.elements;
     expect(elements?.chosen).toBeDefined();
     expect(elements?.deferred).toBeUndefined();

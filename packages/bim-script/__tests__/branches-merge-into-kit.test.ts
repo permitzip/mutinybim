@@ -47,6 +47,10 @@ describe("branches kit: branch to branch (#1339)", () => {
     ]);
   });
 
+  it.each(["merge only selected walls", "branch merge", "merge selected elements"])("finds a selective merge for %s", query => {
+    expect(searchReference(query, 3).map(hit => hit.name)).toContain("branches.mergeInto");
+  });
+
   it("requires a bounded explicit selection and never silently changes it to a full merge", async () => {
     const target = "Unified set";
     const includeIds = ["wall-1"];
@@ -67,6 +71,18 @@ describe("branches kit: branch to branch (#1339)", () => {
     const typo = { target: "Unified set", resolutons: [{ elementId: "item-1", choose: "ours" }] };
     await expect(run(ctx => branches.mergeInto(ctx, typo))).rejects.toThrow(/resolutons.*did you mean "resolutions"/);
     expect(() => parseScriptOutput({ kind: "branch_action", label: "Review", branchAction: { action: "merge_into", ...scoped } })).toThrow();
+  });
+
+  it("rejects unsupported proposal filters before requesting review of the whole branch", async () => {
+    const scoped = { summary: "Review the selected wall", onlyIds: ["wall-1"] };
+    await expect(run(ctx => branches.proposeMerge(ctx, scoped))).rejects.toThrow(
+      /Unknown branches\.proposeMerge option "onlyIds".*summary/,
+    );
+    expect(() => parseScriptOutput({ kind: "branch_action", label: "Review", branchAction: { action: "propose_merge", ...scoped } })).toThrow();
+    const valid = { summary: "Review the whole branch", onlyIds: undefined };
+    expect(await run(ctx => branches.proposeMerge(ctx, valid))).toMatchObject({
+      branchAction: { action: "propose_merge", summary: valid.summary },
+    });
   });
 
   it("emits merge_into with resolutions and closeSource; it parses and checks", async () => {

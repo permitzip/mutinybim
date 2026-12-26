@@ -70,6 +70,8 @@ describe("Showcase A-203: ceilings and framing against the shell", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, SHELL_CROSSINGS_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("CEILINGS AND FRAMING AGAINST THE SHELL");
     expect(svg).toContain("BAY 5");
+    // The plan asks for the framing above its cut: each truss is marked in the plan and in the section.
+    for (const mark of ["T-1", "T-2", "T-3"]) expect(svg.split(`>${mark}<`)).toHaveLength(3);
     expect(sheetProof(model, SHELL_CROSSINGS_SHEET, { projectName: "Showcase" }).counts).toMatchObject({ unit_leak: 0, collision: 0, viewport_overlap: 0, viewport_overhang: 0 });
   });
 });

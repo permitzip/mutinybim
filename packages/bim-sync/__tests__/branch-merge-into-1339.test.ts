@@ -26,8 +26,8 @@ import { storeHistory } from "../src/branches/history";
 import { attach, avery, expectAnswer, jordan, settle, startHost, type Attached } from "./support/b8-branch-host";
 
 function airflowOf(el: BimElement | undefined): number {
-  const rec = el as { values?: Record<string, unknown>; cfm?: unknown } | undefined;
-  const raw = rec?.values?.["mechanical.airflow"] ?? rec?.cfm;
+  const rec = el as { values?: Record<string, unknown>; cfm?: unknown; flowCfm?: unknown } | undefined;
+  const raw = rec?.values?.["mechanical.airflow"] ?? rec?.cfm ?? rec?.flowCfm;
   if (typeof raw !== "number") throw new Error(`Missing airflow on ${el?.id ?? "undefined"}`);
   return raw;
 }
@@ -305,6 +305,24 @@ describe("merge a branch into another branch (#1339)", () => {
       "request_refused",
     );
     expect(stale.reason).toBe(MERGE_INTO_STALE);
+  });
+
+  it("previews a selected disconnection and recalculates totals only when it lands", async () => {
+    const { main, b, host, aId, bId, aModel } = await unifiedSet();
+    b.client.submit({ type: "delete_elements", ids: ["sd-1"], policy: "disconnect" });
+    await settle();
+    const request = { type: "branch_merge_into" as const, source: bId, target: aId, includeIds: ["sd-1", "seg-run-1"] };
+    const preview = expectAnswer(await main.client.request({ ...request, preview: true }), "branch_merge_into_result");
+    expect(preview.status).toBe("preview");
+    expect(preview.message).toContain("connections removed 1");
+    expect(preview.connectionCounts).toEqual({ added: 0, removed: 1 });
+    expect(airflowOf((await headOf(host, aModel)).elements["seg-trunk"])).toBe(650);
+    const expectHeads = { sourceHead: preview.sourceHead, targetHead: preview.targetHead };
+    const merged = expectAnswer(await main.client.request({ ...request, expect: expectHeads }), "branch_merge_into_result");
+    expect(merged.status).toBe("merged");
+    const after = await headOf(host, aModel);
+    expect(after.connections.some(c => c.a.elementId === "sd-1" || c.b.elementId === "sd-1")).toBe(false);
+    expect(airflowOf(after.elements["seg-trunk"])).toBe(300);
   });
 
   it("refuses stale, unknown and closing selections before any landing", async () => {
