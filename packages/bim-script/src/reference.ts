@@ -3022,6 +3022,42 @@ export interface WoodPurchaseInfo {
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
   readonly csv: string;
 }
+export interface WoodPiecesSpec {
+  /** The framing sets whose pieces are listed. */
+  readonly framing: readonly string[];
+  /** Which pieces are drawn, by role. Left out, every piece that isn't cut square. widthIn: the paper they are laid out on, inches, 4 to 40. */
+  readonly draw?: { readonly roles?: readonly string[]; readonly widthIn?: number };
+  readonly level?: string; readonly id?: string;
+}
+export type WoodScheduleKind = "member" | "truss" | "connection" | "anchor" | "shear_wall" | "braced_line" | "diaphragm" | "panel" | "fire_block" | "penetration";
+export interface WoodPieceEndInfo { readonly kind: "square" | "plumb" | "cheek" | "double_cheek" | "on_plate" | "angled"; readonly to: string | null; /** Marked across the wide face, off square. */ readonly markDeg: number; /** The saw's tilt. */ readonly tiltDeg: number; readonly longSide: "left" | "right" | null; readonly words: string }
+/** Inches throughout. */
+export interface WoodPieceInfo {
+  readonly mark: string; readonly role: string; readonly size: string; readonly plyOf: string | null; readonly count: number;
+  /** The square-ended stick it is cut from, and its longest edge. */
+  readonly cutFromIn: number; readonly longestIn: number;
+  readonly ends: readonly [WoodPieceEndInfo, WoodPieceEndInfo];
+  readonly seats: readonly { readonly on: string; readonly alongIn: number; readonly seatIn: number; readonly heelIn: number; readonly leftPlumbIn: number; readonly leftSquareIn: number }[];
+  readonly backing: { readonly deg: readonly number[]; readonly dropIn: number } | null;
+  readonly wood: string | null; readonly hardware: readonly string[]; readonly joints: readonly string[];
+  readonly services: readonly { readonly member: string; readonly service: string; readonly class: string }[];
+  readonly design: "passes" | "fails" | "stale" | "open" | "none"; readonly designWhy: string; readonly revision: "not_issued" | "issued" | "new" | "changed_count"; readonly drawn: boolean;
+  readonly members: readonly { readonly set: string; readonly key: string }[];
+  readonly open: readonly string[];
+}
+export interface WoodPiecesInfo {
+  readonly id: string; readonly complete: boolean; readonly stale: boolean; readonly issued: { readonly revision: string; readonly date: string } | null;
+  readonly pieces: readonly WoodPieceInfo[];
+  /** Issued marks the framing no longer has. */
+  readonly gone: readonly { readonly mark: string; readonly count: number }[];
+  readonly trusses: readonly { readonly mark: string; readonly count: number; readonly spanIn: number; readonly plies: number; readonly supplier: string | null }[];
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
+}
+export interface WoodSchedulesInfo {
+  readonly rows: readonly { readonly kind: WoodScheduleKind; readonly set: string; readonly id: string; readonly quantity: number; readonly size: string; readonly source: string; readonly design: string; readonly revision: string }[];
+  /** Kinds the model has nothing for. */
+  readonly none: readonly WoodScheduleKind[];
+}
 export interface WoodHouseOptions { readonly framing: readonly string[] }
 export type WoodHouseState = "fail" | "stale" | "incomplete" | "unsupported" | "not_started" | "review_required" | "pass";
 export type WoodHouseStage = "framing" | "member_design" | "gravity" | "lateral" | "connections" | "anchors" | "concealed_spaces" | "services" | "lumber" | "panels" | "purchase" | "fabrication";
