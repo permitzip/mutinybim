@@ -355,9 +355,13 @@ const PART_TEXTS = {
   "model.closures[].line": "body",
   "model.closures[].point": "body",
   "model.closures[].solve": "joints[]",
-  "model.features[]": "axis features[] id material name plane profile profiles[] sketch",
+  // A skin follows body IDs. Its patches and spans refer to materials, like a solid does.
+  "model.features[]": "axis features[] follow[] id material name plane profile profiles[] sketch",
   "model.features[].body": "contentHash fileId format",
+  "model.features[].patches[]": "material",
+  "model.features[].patches[].materials[]": "material",
   "model.features[].path": "edges[] sketch",
+  "model.features[].regions[]": "body",
   "model.joints[]": "child id name parent",
   "model.profiles[]": "id name sketch",
   "model.profiles[].holes[]": "edges[]",
@@ -372,6 +376,31 @@ const PART_TEXTS = {
   "model.types[]": "name values{}",
   "visualAsset": "digest uri",
 };
+
+test("a guest keeps a skin's body and material references without its private feature name", () => {
+  const truck = model.elements["showcase-drive-truck"];
+  const type = truck?.kind === "part" ? model.elements[truck.typeId] : undefined;
+  if (!truck || type?.kind !== "part_type" || !type.definition.model) throw new Error("Missing the truck drawing");
+  const drawing = type.definition.model;
+  const at = { x: 0, y: 0, z: 0 };
+  const skin = {
+    kind: "skin", id: "cover", name: "Private workshop name", operation: "join",
+    follow: ["ground"], regions: [{ body: "ground", at, radius: 25 }],
+    patches: [{
+      rings: [{ at, radius: 20 }, { at: { ...at, z: 100 }, radius: 20 }],
+      material: "#112233", materials: [{ material: "#445566", points: [0, 1] }],
+    }],
+  };
+  const definition = { ...type.definition, model: { ...drawing, features: [...drawing.features, skin] } };
+  expect(storedPartTypeDefinitionSchema.safeParse(definition).success).toBe(true);
+  const altered = { ...type, definition } as BimElement;
+  const guest = playCopy({ ...model, elements: { [type.id]: altered, [truck.id]: truck } } as ModelState).model;
+  const kept = guest.elements[type.id];
+  expect(kept?.kind === "part_type" && kept.definition.model?.features).toContainEqual(expect.objectContaining({
+    id: skin.id, name: skin.id, follow: skin.follow, regions: skin.regions, patches: skin.patches,
+  }));
+  expect(JSON.stringify(guest)).not.toContain(skin.name);
+});
 
 test("every text a part's drawing can hold is known here, so a new one is decided about before a guest gets it", () => {
   const found: Record<string, string[]> = {};

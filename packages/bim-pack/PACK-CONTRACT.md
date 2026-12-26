@@ -1250,6 +1250,12 @@ own words. Every name is trade-neutral.
   says nobody sees the kind in a walk. A kind that says nothing stays out, and the host is told how many
   there are. `kernel.play_values` (`PLAY_VALUES_POINT`) names the `values` that go. An element ID, a
   type ID and a level always go, so don't put anything private in an ID.
+- 1.32.0 (Dec 24 2026), additive: a part model feature may be a `skin` (`PartFeature2`), one smooth
+  surface through rings of points that follows several bodies of the part at once. It is written only
+  to peers advertising `geometry:part_skin_1`. Code that goes through a part's features by kind meets
+  one more kind. The built-in part behaviour `avatar` may say which points stay planted (`plants`),
+  small movements on top of the others (`layers`), a parameter that turns the head first (`turn`),
+  what its hands hold (`holds`) and a `sit` motion. A reader that doesn't know them keeps them.
 - 1.31.0 (Dec 24 2026), additive: `kernel.effect_source` (`EFFECT_SOURCE_POINT`), so an add-on says
   what its links turn on and off in a walk. An interaction or a usable may say `needsSupply` and
   `turns`, and `run` and `follow` are triggers; a reader that doesn't know them keeps them.
@@ -1286,6 +1292,7 @@ own words. Every name is trade-neutral.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
 - 1.33.0: what a guest's copy of the building holds.
+- 1.32.0: surfaces that follow several bodies of a part, and what an avatar does with them.
 - 1.31.0: what is on and off in a model, and what follows it.
 - 1.29.0: an add-on's own words for the rules of a walk game.
 - 1.28.0: what a hand holds while people walk.
