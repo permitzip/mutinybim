@@ -99,7 +99,9 @@ npm run example -- wood-engineering-checks
 6. Connect it: `structural.connectors`, `checkWoodConnection`,
    `checkWoodBearing`. Then the wood it fastens to,
    `structural.connectionMember`, and the anchors in the concrete,
-   `structural.connectorAnchorage`.
+   `structural.connectorAnchorage`. Keep a maker's document as a catalog with
+   `structural.connectorCatalog`, search it with `findConnectors`, and try its
+   products on a connection with `compareConnectors`.
 7. Coordinate it: `structural.fireBlocking`, `structural.serviceContacts` and
    `checks.clashes`. State the maker's hole rows for engineered wood with
    `structural.holeRules` (`structural.catalogHoleRules` takes them from a
@@ -141,6 +143,28 @@ npm run example -- wood-engineering-checks
 | Fire blocking | R302.11 places and blocks, R302.12 draftstops on request, services through a block. Stated by the engineer and measured against the framing: soffits, blocks placed between stair stringers, chimneys (R1003.18, R1003.19), chases, two-family cornices, the lining of a space under a stair (R302.7). A listed assembly you supply is checked against the rated shaft or wall it is for | Finding a chimney, chase or soffit nobody stated; working out any fire rating; reading a listing for you; the lining's joints, fasteners and finish |
 | Lumber and quantities | Cuts by size, stock to buy with the spare you state, pieces too long for stock; faces to sheathe, connectors, anchors and fire blocks | Truss parts, concrete |
 | Pieces and schedules | Each piece with its length, plies, end cuts, bevels, birdsmouths, hip and valley cuts, notches and holes; drawn piece by piece; one register of schedules | A file for a saw; a truss's own shop drawing |
+
+## Two product catalogs, kept one way
+
+A wood member catalog holds lumber, glulam, composite lumber and I-joists. A
+connector catalog holds hangers, ties, straps and hold-downs. Both start empty
+and work the same way:
+
+| | Wood members | Connectors |
+| --- | --- | --- |
+| Read a table (CSV) | `woodProductRecords` | `connectorRecords` |
+| Keep it, with its document, revision and terms of use | `woodProductCatalog` | `connectorCatalog` |
+| Write it out again | `woodProductRecordsCsv` | `connectorRecordsCsv` |
+| Search | `findWoodProducts` | `findConnectors` |
+| Compare on a real member or connection | `compareWoodProducts` | `compareConnectors` |
+| See what a new revision changes, before writing it | `woodProductChanges` | `connectorCatalogChanges` |
+| Take a record into a design | `woodProductValues` | `adoptConnector`, then `chooseConnector` |
+
+Each record says whether its values were compared with the document, and on what
+day. A design keeps its own copy of the record it used. When the document is
+revised, dropped or superseded, or somebody edits the copy, the design says so
+and keeps its numbers until you choose again. Recording a comparison date
+changes no design.
 
 ## Meant to touch, or a clash
 

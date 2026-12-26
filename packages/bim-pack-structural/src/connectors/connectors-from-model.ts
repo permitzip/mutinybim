@@ -10,6 +10,7 @@ import { lateralSystemOf, type LateralSystemRead } from "../lateral/lateral-from
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { connectorChecks, gravityCombinations, loadFactorOf, type ConnectionPoint, type ConnectorCheck, type ConnectorDemand } from "./connector-design";
+import { adoptedProduct, catalogIssue, connectorCatalogs, isConnectorCatalog, readConnectorCatalog } from "./connector-catalog";
 import { isConnectorSet, readConnectorSettings, type ConnectorConnection, type ConnectorProduct, type ConnectorSettings } from "./connector-settings";
 import { copiedValuesIn } from "../wood-products/member-catalog";
 import { anchorageOf, type AnchorageRead } from "./anchorage-side";
@@ -210,7 +211,7 @@ const stated = (c: Pick<ConnectorConnection, "id" | "demands">): ConnectorDemand
 
 function signatureOf(c: ConnectorConnection, product: ConnectorProduct | null, points: readonly PlacedPoint[]): string {
   const r = (v: number | null) => (v === null ? null : Math.round(v * 100) / 100);
-  return inputDigest([product, c.service ?? null, c.fasteners ?? null, points.map((p) => [p.id, p.kind, r(p.widthIn), r(p.depthIn), p.to.kind, p.to.id, r(p.to.widthIn), p.hung, r(p.skewDeg), r(p.slopeDeg), p.demands.map((d) => [d.name, d.direction, Math.round(d.lb), d.basis, loadFactorOf(d.basis, d)])])]);
+  return inputDigest([product, c.service ?? null, c.fasteners ?? null, ...(c.sg ? [c.sg.value] : []), points.map((p) => [p.id, p.kind, r(p.widthIn), r(p.depthIn), p.to.kind, p.to.id, r(p.to.widthIn), p.hung, r(p.skewDeg), r(p.slopeDeg), p.demands.map((d) => [d.name, d.direction, Math.round(d.lb), d.basis, loadFactorOf(d.basis, d)])])]);
 }
 
 const anchoragesFor = (src: Source, connection: string, points: readonly PlacedPoint[]): AnchorageRead[] =>
@@ -238,17 +239,19 @@ function readConnection(src: Source, c: ConnectorConnection, find: (f: Connector
   }
   // Anchors worked out for this connection stand for a stated anchorage while they pass. Their own findings say when they don't.
   const anchored = anchoragesFor(src, c.id, points).some((a) => a.status === "passes" && a.state === "current");
+  const { restrictionsMet, ...own } = c;
+  const asked = restrictionsMet?.product === c.product ? c : own;
   const checks: (ConnectorCheck & { point: string })[] = [];
   const grouped = new Map<string, { code: string; severity: ConnectorFinding["severity"]; message: string; at: PlacedPoint; labels: string[]; ratio: number }>();
   let bad = lost.length > 0 || !points.length;
   for (const p of points) {
-    const r = connectorChecks(product, c, p);
+    const r = connectorChecks(product, asked, p);
     checks.push(...r.checks.map((k) => ({ ...k, point: p.id })));
     if (r.checks.some((k) => k.status !== "ok")) bad = true;
     const ratio = Math.max(0, ...r.checks.map((k) => k.ratio ?? 0));
     for (const i of r.issues) {
       if (i.code === "anchorage-unverified" && anchored) continue;
-      if (i.severity === "error" || i.code === "demand-missing" || i.code === "anchorage-unverified") bad = true;
+      if (i.severity === "error" || i.code === "demand-missing" || i.code === "anchorage-unverified" || i.code === "restriction-open") bad = true;
       // One finding per connection and kind of problem, told at its worst place.
       const key = i.code === "over-capacity" ? i.code : `${i.code}|${i.message}`;
       const had = grouped.get(key);
@@ -296,6 +299,11 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): Connect
   if ((src.transfer || (src.lateral && src.lateral.settings.basis?.basis !== "strength")) && !settings.scope.duration) find({ code: "no-duration", severity: "error", ids: [el.id], message: "The load duration factors (NDS Table 2.3.2) are not stated, so no published ASD capacity can be matched to a load. State scope.duration with its source." });
   if (src.transfer && !src.transfer.complete) find({ code: "path-incomplete", severity: "warning", ids: [el.id, src.transfer.id], message: `Gravity transfer ${src.transfer.id} has errors: some reactions its connectors are checked for may be missing load.` });
 
+  // A product nothing uses can't mislead a design, so only those on a connection are told of.
+  for (const [name, p] of Object.entries(settings.library)) {
+    const issue = settings.connections.some((c) => c.product === name) ? catalogIssue(elements, name, p) : null;
+    if (issue) find({ ...issue, ids: [el.id, ...(p.from ? [p.from.catalog] : [])] });
+  }
   const connections = settings.connections.map((c) => withMember(elements, readConnection(src, c, find, el.id), settings, find, el.id));
   for (const m of settings.memberSides ?? []) if (!connections.some((c) => c.id === m.connection)) find({ code: "member-side-lost", severity: "error", ids: [el.id], message: `A wood member is stated for connection ${m.connection}, which is not in the set.` });
   const anchorages = (settings.anchorages ?? []).map((a) => {
@@ -329,6 +337,7 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): Connect
   const deps = new Set<string>([...(src.transfer ? [src.transfer.id, ...src.transfer.dependsOn] : []), ...(src.lateral ? [src.lateral.id, ...src.lateral.dependsOn] : []), ...elementsOfKind(elements, "determination").filter((d) => d.kind === "determination" && d.determination.key === std.determinationKey).map((d) => d.id),
     ...(settings.memberSides?.length ? [...ndsCodeOfRecordIds(elements), ...settings.memberSides.flatMap((m) => copiedValuesIn(m.member).flatMap((v) => (v.from ? [v.from.catalog] : [])))] : [])]);
   if (anchorages.length) for (const id of codeRecordIds(elements, "aci318")) deps.add(id);
+  for (const p of Object.values(settings.library)) if (p.from) deps.add(p.from.catalog);
   return { id: el.id, settings, connections, anchorages, unconnected: unconnected.map((p) => p.id), findings, complete: !findings.some((f) => f.severity === "error") && connections.every((c) => c.status === "ok" && c.memberSides.every((m) => m.status === "passes" && m.state !== "stale")) && anchorages.every((a) => a.status === "passes" && a.state !== "stale"), dependsOn: [...deps].filter((id) => id !== el.id && elements[id]).sort() };
 }
 
@@ -344,6 +353,15 @@ export function connectorPoints(elements: Elements, el: BimElement, units: UnitS
 
 export interface ConnectorOption { readonly productId: string; readonly model: string; readonly fits: boolean; readonly worst: number | null; readonly why: readonly string[]; readonly signature: string }
 
+/** One product tried on a connection as it stands, and why it doesn't pass. */
+function tryOn(src: Source, c: ConnectorConnection, productId: string, setId: string): { readonly read: ProductSide; readonly why: readonly string[] } {
+  const why: string[] = [];
+  const { chosenFor: _chosenFor, ...rest } = c;
+  const read = readConnection(src, { ...rest, product: productId }, (f) => { if (f.severity !== "info") why.push(f.message); }, setId);
+  return { read, why };
+}
+const byFit = (a: { readonly fits: boolean; readonly worst: number | null }, b: { readonly fits: boolean; readonly worst: number | null }) => Number(b.fits) - Number(a.fits) || (b.worst ?? 0) - (a.worst ?? 0);
+
 /** Every product of the library tried on a connection, those that pass first. It chooses none. */
 export function connectorOptions(elements: Elements, el: BimElement, connectionId: string, units: UnitSystem = "imperial"): ConnectorOption[] | null {
   const read = connectorSetOf(elements, el, units);
@@ -351,8 +369,46 @@ export function connectorOptions(elements: Elements, el: BimElement, connectionI
   if (!read || !c) return null;
   const src = sourceOf(elements, read.settings, units);
   return Object.keys(read.settings.library).map((productId): ConnectorOption => {
-    const why: string[] = [];
-    const r = readConnection(src, { id: c.id, at: c.at, product: productId, ...(c.service ? { service: c.service } : {}), ...(c.fasteners ? { fasteners: c.fasteners } : {}), ...(c.demands ? { demands: c.demands } : {}), ...(c.anchorage ? { anchorage: c.anchorage } : {}) }, (f) => { if (f.severity !== "info") why.push(f.message); }, el.id);
+    const { read: r, why } = tryOn(src, c, productId, el.id);
     return { productId, model: r.product?.model ?? productId, fits: r.status === "ok", worst: r.worst, why, signature: r.signature };
-  }).sort((a, b) => Number(b.fits) - Number(a.fits) || (b.worst ?? 0) - (a.worst ?? 0) || a.productId.localeCompare(b.productId));
+  }).sort((a, b) => byFit(a, b) || a.productId.localeCompare(b.productId));
+}
+
+export interface ConnectorComparisonRow {
+  /** Its name in the set's library; null for a catalog's record that isn't in it. */
+  readonly productId: string | null;
+  /** The catalog it is in, or was copied from. */
+  readonly catalog: string | null;
+  readonly model: string;
+  readonly product: ConnectorProduct;
+  readonly fits: boolean;
+  readonly worst: number | null;
+  /** The check with the least room, or the first that can't be made. */
+  readonly governing: (ConnectorCheck & { readonly point: string }) | null;
+  readonly why: readonly string[];
+}
+
+/** The library's products and the catalogs' other records side by side on one connection. It adopts and chooses none. */
+export function compareConnectors(elements: Elements, el: BimElement, connectionId: string, catalogs: readonly string[] = connectorCatalogs(elements).map((c) => c.id), units: UnitSystem = "imperial"): ConnectorComparisonRow[] | null {
+  const read = connectorSetOf(elements, el, units);
+  const c = read?.settings.connections.find((x) => x.id === connectionId);
+  if (!read || !c) return null;
+  const { library } = read.settings;
+  const copied = new Set(Object.values(library).flatMap((p) => (p.from ? [`${p.from.catalog}|${p.from.model}`] : [])));
+  const tried = new Map(Object.entries(library).map(([productId, product]) => [productId, { productId: productId as string | null, catalog: product.from?.catalog ?? null, product }]));
+  for (const id of catalogs) {
+    const at = elements[id];
+    const catalog = at && isConnectorCatalog(at) ? readConnectorCatalog(at).catalog : null;
+    for (const name of Object.keys(catalog?.records ?? {})) {
+      const product = catalog && !copied.has(`${id}|${name}`) ? adoptedProduct(id, catalog, name) : null;
+      if (product) tried.set(`${id}|${name}`, { productId: null, catalog: id, product });
+    }
+  }
+  const src = sourceOf(elements, { ...read.settings, library: Object.fromEntries([...tried].map(([key, t]) => [key, t.product])) }, units);
+  const rank = (k: ConnectorCheck) => (k.status === "over" ? 0 : k.status === "ok" ? 2 : 1);
+  return [...tried].map(([key, t]): ConnectorComparisonRow => {
+    const { read: r, why } = tryOn(src, c, key, el.id);
+    const governing = [...r.checks].sort((a, b) => rank(a) - rank(b) || (b.ratio ?? 0) - (a.ratio ?? 0))[0] ?? null;
+    return { ...t, model: t.product.model, fits: r.status === "ok", worst: r.worst, governing, why };
+  }).sort((a, b) => byFit(a, b) || a.model.localeCompare(b.model) || (a.catalog ?? "").localeCompare(b.catalog ?? ""));
 }

@@ -181,3 +181,4 @@ export {
 } from "./stem-walls";
 export { FOOTING_SURFACE_FACE_ROW, STEM_WALL_SUPPORT_RULE_ID, stemWallSupportRule } from "./stem-wall-rules";
 export * from "./house-framing";
+export { comparedOn, type CatalogSource, type CatalogVerification } from "./catalog-source";

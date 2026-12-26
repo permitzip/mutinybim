@@ -217,6 +217,9 @@ export function wrapTextToWidth(text: string, widthMm: number, textSizeMm: numbe
   return lines.length > 0 ? lines : [""];
 }
 
+/** The narrowest column that keeps each word of its heading on one line. */
+const headerWordRoomMm = (header: string, textSizeMm: number, padXMm: number): number => Math.max(0, ...header.split(/\s+/).map((w) => estimateTextWidthMm(w, textSizeMm, true))) + padXMm * 2 + 0.05;
+
 /**
  * Widens any column whose header has a word that would not fit on one line
  * (`VALUE` in a narrow calc block), taking the room from the `donors` (the
@@ -225,7 +228,7 @@ export function wrapTextToWidth(text: string, widthMm: number, textSizeMm: numbe
  * nothing to give.
  */
 function withHeaderWordRoom(widths: readonly number[], headers: readonly string[], textSizeMm: number, padXMm: number, donors: readonly number[]): number[] {
-  const need = headers.map((h) => Math.max(0, ...h.split(/\s+/).map((w) => estimateTextWidthMm(w, textSizeMm, true))) + padXMm * 2 + 0.05);
+  const need = headers.map((h) => headerWordRoomMm(h, textSizeMm, padXMm));
   const short = widths.map((w, i) => (donors.includes(i) ? 0 : Math.max(0, need[i]! - w)));
   const shortfall = short.reduce((a, b) => a + b, 0);
   if (shortfall <= 0) return [...widths];
@@ -254,7 +257,10 @@ function computeColumnWidths(headers: readonly string[], rows: ReadonlyArray<rea
   });
   const sum = weights.reduce((a, b) => a + b, 0) || cols;
   const raw = weights.map((w) => (totalWidthMm * w) / sum);
-  if (cols < 6) return raw;
+  if (cols < 6) {
+    // A narrow column of short words still keeps its heading whole; the columns with room to spare give it.
+    return withHeaderWordRoom(raw, headers, textSizeMm, padXMm, headers.flatMap((h, i) => ((raw[i] ?? 0) >= headerWordRoomMm(h, textSizeMm, padXMm) ? [i] : [])));
+  }
   const padX = 1.6;
   const minWidths = headers.map((h, ci) => {
     const isNum = looksNumericColumn(rows, ci);
@@ -477,7 +483,8 @@ export function renderStructuredTablePrimitives(
     }
 
     const subHeaders = headings(sec.headers);
-    const sColWidths = computeColumnWidths(subHeaders, sec.rows, widthMm);
+    // Up to five columns are measured at the size they print, so a heading stays whole. Wider tables keep the widths they had.
+    const sColWidths = subHeaders.length < 6 ? computeColumnWidths(subHeaders, sec.rows, widthMm, baseTextSize) : computeColumnWidths(subHeaders, sec.rows, widthMm);
     const sColLefts: number[] = [];
     let sx = origin.x;
     for (const w of sColWidths) {

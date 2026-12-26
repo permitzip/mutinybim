@@ -20,3 +20,14 @@ export function csvCells(text: string): string[][] | number {
   if (cell || rows[rows.length - 1]?.length) endCell(); else rows.pop();
   return rows;
 }
+
+/** One line of a CSV text, a cell quoted where it needs to be. A leading = + - or @ gets an apostrophe, so a spreadsheet reads it as text and not as a formula. */
+export const csvLine = (cells: readonly string[]): string => cells.map((t) => (/^[=+\-@\t\r]/.test(t) ? `'${t}` : t)).map((c) => (/[",\n\r]|^\s|\s$/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(",");
+/** A cell as it was before csvLine guarded it. */
+export const csvPlain = (cell: string): string => cell.trim().replace(/^'(?=[=+\-@])/, "");
+
+/** A table's columns that hold anything, in `columns` order, as CSV text. */
+export function csvTable(columns: readonly string[], rows: readonly Readonly<Record<string, string | undefined>>[]): string {
+  const used = columns.filter((c) => rows.some((r) => r[c]));
+  return `${[used, ...rows.map((r) => used.map((c) => r[c] ?? ""))].map(csvLine).join("\n")}\n`;
+}
