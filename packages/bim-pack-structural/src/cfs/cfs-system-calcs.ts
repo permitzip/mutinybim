@@ -4,6 +4,7 @@ import type { z } from "zod";
 import type { CalcIssue, CalcValue } from "../aci-concrete";
 import { cfsBuiltUpColumnSchema, cfsHeaderSchema, checkBuiltUpColumn, checkCfsHeader, type CfsBuiltUpColumnInput, type CfsHeaderInput, type CfsBuiltUpColumn, type CfsHeader } from "./cfs-built-up";
 import type { CfsCheck } from "./cfs-check";
+import { citeChecks, FROM_STATED_LOADS } from "../calc-basis";
 import { cite } from "./cfs-cite";
 import { cfsShearWallSchema, checkCfsShearWall, type CfsShearWallInput, type CfsShearWallResult } from "./cfs-shear-wall";
 import { cfsSpansSchema, checkCfsSpans, type CfsSpansInput, type CfsSpansResult } from "./cfs-spans";
@@ -20,8 +21,8 @@ function report<R extends Checked>(r: R | { readonly refused: string }, review: 
   const worst = r.checks.reduce<CfsCheck | null>((big, c) => ((c.ratio ?? -1) > (big?.ratio ?? -1) ? c : big), null);
   return {
     values: [
-      { key: "status", label: "Status", value: r.passes ? "passes" : r.checks.some((c) => c.status === "over") ? "fails" : "incomplete", unit: null, cite: [] },
-      { key: "worst", label: `Largest ratio${worst ? `, ${worst.label.toLowerCase()}` : ""}`, value: worst?.ratio == null ? "none" : Math.round(worst.ratio * 1000) / 1000, unit: worst?.ratio == null ? null : "1", cite: worst ? cite(worst.clause) : [] },
+      { key: "status", label: "Status", value: r.passes ? "passes" : r.checks.some((c) => c.status === "over") ? "fails" : "incomplete", unit: null, cite: citeChecks(r.checks, cite) },
+      { key: "worst", label: `Largest ratio${worst ? `, ${worst.label.toLowerCase()}` : ""}`, value: worst?.ratio == null ? "none" : Math.round(worst.ratio * 1000) / 1000, unit: worst?.ratio == null ? null : "1", cite: citeChecks(worst ? [worst] : r.checks, cite) },
       ...more(r),
     ],
     steps: r.checks.map((c) => ({ label: c.label, detail: `${c.ratio === null ? c.status.replace("_", " ") : c.ratio.toFixed(3)}. ${c.how}`, cite: cite(c.clause) })),
@@ -33,7 +34,7 @@ function report<R extends Checked>(r: R | { readonly refused: string }, review: 
     detail: r,
   };
 }
-const lb = (key: string, label: string, v: number): CalcValue => ({ key, label, value: Math.round(v), unit: "lbf", cite: [] });
+const lb = (key: string, label: string, v: number): CalcValue => ({ key, label, value: Math.round(v), unit: "lbf", cite: FROM_STATED_LOADS });
 const AID = "A design aid, not a finding of compliance. Compare the loads, material, stated strengths and results with the project's own calculations before relying on them.";
 const steel = { fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 Grade 50", method: "ASD" as const, combination: "SAMPLE: D + L", loadSource: "SAMPLE" };
 
@@ -46,7 +47,7 @@ export const CFS_SPANS_CALC = defineCalc({
   summary: "One lipped C-section joist, girt or stud over up to six spans with overhangs at either end: moments both ways, shear, the web at every support, each with the moment there, uplift at a support, and deflection. Live load is placed on every combination of spans. Rigid supports, one section throughout, and no moment redistribution.",
   codeFamily: null, needsModel: false, input: cfsSpansSchema, example: SPANS_EXAMPLE,
   run: (input: z.output<typeof cfsSpansSchema>) => report<CfsSpansResult>(checkCfsSpans(input), AID, (r): CalcValue[] => [
-    { key: "sagging", label: "Largest sagging moment", value: Math.round(r.momentsLbFt.sagging), unit: "lbf.ft", cite: [] }, { key: "hogging", label: "Largest hogging moment", value: Math.round(r.momentsLbFt.hogging), unit: "lbf.ft", cite: [] },
+    { key: "sagging", label: "Largest sagging moment", value: Math.round(r.momentsLbFt.sagging), unit: "lbf.ft", cite: FROM_STATED_LOADS }, { key: "hogging", label: "Largest hogging moment", value: Math.round(r.momentsLbFt.hogging), unit: "lbf.ft", cite: FROM_STATED_LOADS },
     ...r.reactions.map((x, i) => lb(`reaction_${i + 1}`, `Most on support ${i + 1}, at ${x.atFt.toFixed(1)} ft`, x.mostLb)),
   ]),
 });
@@ -59,11 +60,11 @@ export const CFS_BUILT_UP_COLUMN_CALC = defineCalc({
   id: "struct.cfs_built_up_column", version: "1.0.0", domain: "struct", title: "Two studs back to back as a column (AISI S100-16 I1.2)",
   summary: "Two equal lipped C-sections with their webs together. They count as one section only where the fasteners' spacing and strength and the tied ends meet I1.2, with the slenderness it adjusts. Otherwise the pair is two studs side by side, and the result says why.",
   codeFamily: null, needsModel: false, input: cfsBuiltUpColumnSchema, example: COLUMN_EXAMPLE,
-  run: (input: z.output<typeof cfsBuiltUpColumnSchema>) => report<CfsBuiltUpColumn>(checkBuiltUpColumn(input), AID, (r): CalcValue[] => [{ key: "acts", label: "The pair acts", value: r.acts, unit: null, cite: cite("I1.2") }, ...r.why.slice(0, 1).map((w): CalcValue => ({ key: "why", label: "Why", value: w, unit: null, cite: [] }))]),
+  run: (input: z.output<typeof cfsBuiltUpColumnSchema>) => report<CfsBuiltUpColumn>(checkBuiltUpColumn(input), AID, (r): CalcValue[] => [{ key: "acts", label: "The pair acts", value: r.acts, unit: null, cite: cite("I1.2") }, ...r.why.slice(0, 1).map((w): CalcValue => ({ key: "why", label: "Why", value: w, unit: null, cite: cite("I1.2") }))]),
 });
 
 const HEADER_EXAMPLE: CfsHeaderInput = {
-  ...steel, designation: "1000S162-54", assembly: "box", detail: "SAMPLE: detail 4/S-900", spanFt: 6.25, uniformPlf: 900, bearingIn: 1.5, concentrated: { loadLb: 1200, lengthIn: 1.625 }, topTrack: { thicknessIn: 0.0566, flangeIn: 1.25, flanges: "down_over_header" },
+  ...steel, designation: "1000S162-97", assembly: "box", detail: "SAMPLE: detail 4/S-900", spanFt: 6.25, uniformPlf: 900, bearingIn: 1.5, concentrated: { loadLb: 1200, lengthIn: 1.625 }, topTrack: { thicknessIn: 0.0566, flangeIn: 1.25, flanges: "down_over_header" },
   service: { uniformPlf: 600, spanOver: 360, source: "SAMPLE" },
 };
 export const CFS_HEADER_CALC = defineCalc({
@@ -78,7 +79,7 @@ export const CFS_TRACK_CALC = defineCalc({
   id: "struct.cfs_track", version: "1.0.0", domain: "struct", title: "Track in bending (AISI S100-16, S240-15)",
   summary: "A track bent by a load that lands between two studs, by studs that pull between its anchors, or across an opening by load on the wall. Weak-axis and strong-axis bending of the plain channel with local and lateral buckling, shear, and both together. A load within 3/4 in of a stud's center is in line and bends nothing.",
   codeFamily: null, needsModel: false, input: cfsTrackSchema, example: TRACK_EXAMPLE,
-  run: (input: z.output<typeof cfsTrackSchema>) => report<CfsTrackResult>(checkCfsTrack(input), AID, (r): CalcValue[] => [lb("reaction", "Most on one support", r.reactionLb), { key: "moment", label: "Moment under the load", value: Math.round(r.momentsLbFt.underLoad), unit: "lbf.ft", cite: [] }]),
+  run: (input: z.output<typeof cfsTrackSchema>) => report<CfsTrackResult>(checkCfsTrack(input), AID, (r): CalcValue[] => [lb("reaction", "Most on one support", r.reactionLb), { key: "moment", label: "Moment under the load", value: Math.round(r.momentsLbFt.underLoad), unit: "lbf.ft", cite: FROM_STATED_LOADS }]),
 });
 
 const UPLIFT_EXAMPLE: CfsUpliftInput = {
@@ -106,7 +107,7 @@ export const CFS_SHEAR_WALL_CALC = defineCalc({
   run: (input: z.output<typeof cfsShearWallSchema>) => report<CfsShearWallResult>(checkCfsShearWall(input), AID, (r): CalcValue[] => [
     lb("nominal", "Nominal shear strength", r.nominalLb), lb("design_shear", "Shear the chords and hold-downs are designed for", r.designShearLb), lb("chord_compression", "Chord compression", r.chordCompressionLb), lb("uplift", "Uplift at the hold-down", r.upliftLb),
     ...(r.openingFactor < 1 ? [<CalcValue>{ key: "opening_factor", label: "Factor for openings", value: Math.round(r.openingFactor * 1000) / 1000, unit: "1", cite: cite("S400-15 C-E1.3.1.2") }] : []),
-    ...(r.deflectionIn === null ? [] : [<CalcValue>{ key: "deflection", label: "Deflection at the stated shear", value: Math.round(r.deflectionIn * 1000) / 1000, unit: "in", cite: [] }]),
+    ...(r.deflectionIn === null ? [] : [<CalcValue>{ key: "deflection", label: "Deflection at the stated shear", value: Math.round(r.deflectionIn * 1000) / 1000, unit: "in", cite: citeChecks(r.checks, cite) }]),
   ]),
 });
 
