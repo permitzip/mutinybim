@@ -1226,6 +1226,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1103",
       "A-1104",
       "A-1105",
+      "A-1108",
       "A-1109",
       "A-1110",
       "A-151",
@@ -1334,6 +1335,7 @@ describe("createShowcaseDemoModel", () => {
       "G-923",
       "G-924",
       "G-940",
+      "G-945",
       "G-950",
       "M-101",
       "M-152",
@@ -1940,6 +1942,13 @@ describe("createShowcaseDemoModel", () => {
         expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
         expect(labels).toEqual(expect.arrayContaining(["MV-C1", "MV-C2", "MV-C3", "MV-C4", "GRAND TOTAL", `40'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s532-basis")).toBe(true);
+      } else if (sh.number === "A-1108") {
+        // Two walls and their labels: a sparse plan. The note quotes the wall type thickness finding.
+        const printed = sceneToSvg(scene).replace(/<[^>]*>/g, " ").replace(/[\s\u00a0]+/g, " ").replace(/&quot;/g, "\"");
+        expect(printed).toContain("WALL: WARNING");
+        expect(printed).toContain("WALL: MATCHES");
+        expect(printed).toContain("(1.5\" thinner)");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-204") {
         // Four walls in plan, what stands in them, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -2167,6 +2176,7 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("A BRANCH AWAITING MERGE APPROVAL IS NEVER LOST");
         expect(plainSvg).toContain("Review the merge proposal under it.");
         expect(plainSvg).toContain("Merged or closed, each with its state");
+        expect(plainSvg).toContain("Merge approved parts lands those and the branch stays open");
         expect(plainSvg).toContain("run the branch-proposals example");
         expect(plainSvg).toContain("pullRequests.conflicts(ctx)");
         expect(plainSvg).toContain("names them");
@@ -2574,9 +2584,9 @@ describe("createShowcaseDemoModel", () => {
     // Isolated S-605 checks bearing separately. Preserve the campus count below.
     const study = Object.values(model.elements).filter((el) => el.groupId === "group-s605-secondary-girder");
     const studyIds = new Set<string>(study.map(el => el.id));
-    expect(lp.columns.filter(c => studyIds.has(c.id))).toHaveLength(4);
+    expect(lp.columns.filter(c => studyIds.has(c.id))).toHaveLength(6);
     const studyPads = lp.footings.filter(f => studyIds.has(f.id));
-    expect(studyPads).toHaveLength(4);
+    expect(studyPads).toHaveLength(6);
     for (const pad of studyPads) expect(pad.load.total).toBeGreaterThan(0);
     for (const id of studyIds) bay.add(id);
     // S-603's tees and A-202's tee bear on two walls each, which the load path doesn't follow yet (#1214).

@@ -250,6 +250,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
 
+  it("persists the W-beam section through the core preview and approved apply transaction", async () => {
+    // runExample uses the normal check → preview → bim_apply_output path with
+    // the local example runner's explicit approval adapter. This verifies
+    // committed model state, not just command construction; it is not a live
+    // human-approval/UI test.
+    const result = await run("w-beam-design-workflow");
+    const beam = Object.values(result.model.elements).find((element) => element.id === "EXAMPLE-W-BEAM-SIZING");
+    if (beam?.kind !== "beam") throw new Error("The applied example did not retain its W-beam.");
+    // W16X26 is 5.50 in wide and 15.70 in deep. The same approved edit must redraw it.
+    expect(beam).toMatchObject({ sectionName: "W16X26", widthMm: 139.7, depthMm: 398.8 });
+    expect(beam.values).toMatchObject({
+      "struct.section": "W16X26",
+      "struct.w_beam.sizing_state": "calculation_selected",
+      "struct.w_beam.sizing_section": "W16X26",
+    });
+    expect(result.steps).toBeGreaterThan(0);
+    expect(result.model.revision).toBeGreaterThan(0);
+  }, 120_000);
+
   it("pocket-and-casing creates a leafless passage and a pocket door on one wall", async () => {
     const result = await run("pocket-and-casing");
     expect(ofKind(result.model, "wall")).toHaveLength(1);
@@ -761,12 +780,15 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("type-edit-touches-instances checks both placed frames of the edited type, and the save's verification counts the clash both ways", async () => {
     const source = KIT_EXAMPLE_SOURCES["type-edit-touches-instances"]!;
-    const clashes = { scope: "touched", types: ["hard"], detail: "compact" };
+    const clashes = { scope: "touched", types: ["hard"], detail: "compact", compare: true };
     const pair = ["g911-cornice", "g911-pergola-1"];
     const sorted = (ids: readonly string[]) => [...ids].sort();
     const lowered = await runScriptThroughCoreTools(freshShowcase("type-edit-reach"), source, { repoRoot: REPO_ROOT, apply: true, clashes });
     expect(lowered.preview).toMatchObject({ status: "previewed", clashes: { scope: "touched", total: 1, by_rule: { "clash-hard": 1 } } });
     expect(lowered.preview?.report).toContainEqual({ label: "G-911 | touched-scope clashes", value: [pair] });
+    const changes = (lowered.preview?.clashes as ClashReport).changes;
+    expect(changes).toMatchObject({ introduced: 1, retained: 0, resolved: 0, findings: [{ change: "introduced" }] });
+    expect(lowered.preview?.report).toContainEqual({ label: "G-911 | clash changes", value: changes });
     const shown = (lowered.preview?.clashes as ClashReport).findings ?? [];
     expect(shown.map((f) => sorted("elements" in f ? f.elements : f.elementIds))).toEqual([pair]);
     expect(lowered.applied).toMatchObject({ status: "saved", verification: { verdict: "verified with new findings", findings: { resolved: 0 } } });
@@ -774,7 +796,9 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(introduced.map((f) => [f.rule, sorted(f.element_ids)])).toEqual([["clash-hard", pair]]);
 
     const raised = await runScriptThroughCoreTools(lowered.model, source, { repoRoot: REPO_ROOT, apply: true, clashes, values: { lower_mm: -300 } });
-    expect(raised.preview).toMatchObject({ status: "previewed", clashes: { total: 0 } });
+    expect(raised.preview).toMatchObject({ status: "previewed", clashes: { total: 0, changes: {
+      introduced: 0, retained: 0, resolved: 1, findings: [{ change: "resolved", elementIds: expect.arrayContaining(pair) }],
+    } } });
     expect(raised.applied).toMatchObject({ status: "saved", verification: { verdict: "verified", findings: { introduced: [], resolved: 1 } } });
   }, 180_000);
 
@@ -925,7 +949,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(footings.length).toBeGreaterThan(0);
     for (const footing of footings) expect(start.elements[footing.id]?.kind).toBe("component");
     // Every report fits the run's size limit, and every footing is named once: with its load, or with why it has none.
-    expect(report.map((r) => r.label)).toEqual(["Beam reactions (kips)", "Footing loads (kips)", "Footings with no load to report", "Load path notes"]);
+    expect(report.map((r) => r.label)).toEqual(["Beam reactions (kips)", "Beams with incomplete live load", "Footing loads (kips)", "Footings with no load to report", "Load path notes"]);
     const unloaded = report.find((r) => r.label === "Footings with no load to report")?.value as Record<string, string[]>;
     expect(unloaded["Its column carries no counted load"]).toContain("s508-ftg-1");
     expect([...footings.map((f) => f.id), ...Object.values(unloaded).flat()].sort()).toEqual(structuralLoadPath(start).footings.map((f) => f.id).sort());
@@ -2761,6 +2785,24 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(out.parameters?.map((p) => p.name)).toEqual(["code_basis", "landing_depth_in", "width_allowance_in"]);
   }, 120_000);
 
+  it("wall-type-thickness: warns on the wall drawn thinner than its type, names both thicknesses, and clears once the wall takes its type", async () => {
+    type Out = { rule?: { id: string; severity: string; pack: string } | null; findings?: { severity: string; elements: string[]; message: string }[]; afterFix?: string[] | null };
+    const r = await run("wall-type-thickness");
+    const out = (r.report?.find((x) => x.label === "Wall thickness against its type")?.value ?? {}) as Out;
+    expect(out.rule).toMatchObject({ id: "wall-thickness-differs-from-type", severity: "warning", pack: "coordination" });
+    expect(out.findings).toHaveLength(1);
+    expect(out.findings?.[0]).toMatchObject({ severity: "warning" });
+    expect(out.findings?.[0]?.elements).toContain("example-partition-p6");
+    expect(out.findings?.[0]?.message).toMatch(/is 4\.5" thick, but its type Partition P6 is 6" \(1\.5" thinner\)/);
+    expect(r.label).toBe("1 wall differs from its type: 4 1/2 in. wall, 6 in. type (the report has the message)");
+    const walls = ofKind(r.model, "wall").filter((w) => field<string>(w, "typeId") === "example-partition-p6");
+    expect(walls.map((w) => field<number>(w, "thickness")).sort()).toEqual([114.3, 152.4]);
+    // With fix, building.setType puts the thinner wall on its type's 6 in. and the warning clears.
+    const fixed = await runExample((KIT_EXAMPLE_SOURCES["wall-type-thickness"] ?? "").replace("default: false", "default: true"), { repoRoot: REPO_ROOT, modelId: "wall-type-thickness-fix" });
+    expect(fixed.label).toBe("Thinner wall set to its type: 0 finding(s) left");
+    expect(ofKind(fixed.model, "wall").filter((w) => field<string>(w, "typeId") === "example-partition-p6").map((w) => field<number>(w, "thickness"))).toEqual([152.4, 152.4]);
+  }, 120_000);
+
   it("title-block-fit: long values wrap to fit and pass Print Proof; a value too long for any slot and a plan under the title block are reported", async () => {
     const r = await run("title-block-fit");
     expect(r.label).toBe("Fit long title block values and proof the sheets");
@@ -3175,6 +3217,26 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect([...zip.keys()].filter((n) => n.endsWith(".png"))).toHaveLength(13);
     expect([decodePng(zip.get("frame-0013.png")!).width, decodePng(zip.get("frame-0013.png")!).height]).toEqual([320, 180]);
     expect(report?.[0]?.value).toMatchObject({ still: { width: 640, height: 360 }, frames: { frames: 13, fps: 6 } });
+  }, 120_000);
+
+  it("layout-points writes Showcase's Level 1 grid intersections and sleeves as a CSV point file in site coordinates", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["layout-points"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["layout-points-csv", "text/csv", "L1-layout.csv"]);
+    const listed = report?.find((r) => r.label === "Layout points")?.value as { name: string; code: string; northing: number }[];
+    expect(file?.metadata).toMatchObject({ counts: { points: listed.length } });
+    expect(String(file?.metadata?.summary)).toContain("EPSG:2283");
+    expect(String(file?.metadata?.summary)).toContain("grid scale factor 0.99995");
+    const lines = (await readFile(file!.filePath!, "utf8")).trim().split("\r\n");
+    expect(lines[0]).toBe("name,northing,easting,elevation,code");
+    expect(lines.slice(1).map((l) => l.split(",")[0])).toEqual(listed.map((p) => p.name));
+    expect(lines).toContain(`A-1,0.0000,0.0000,${(102 * 304.8 / (1_200_000 / 3937)).toFixed(4)},grid`);
+  }, 120_000);
+
+  it("layout-points on a model with no survey basis lists the points it can, says what to set and writes no file", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["layout-points"] ?? "", { repoRoot: REPO_ROOT, modelId: "layout-no-basis", start: "starter" });
+    expect(exported).toBeUndefined();
+    expect(String(report?.find((r) => r.label === "Point file")?.value)).toMatch(/no saved survey basis/);
   }, 120_000);
 
   it("schedule-footer-notes: sets, patches, and removes list schedule footer notes in one undo step (#1334)", async () => {

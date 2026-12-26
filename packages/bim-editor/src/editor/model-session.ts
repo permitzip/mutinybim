@@ -1478,6 +1478,11 @@ export class ModelSession {
     return !this.authority || (this.status !== 'connecting' && !this.capabilities?.requireWriteGrant)
   }
 
+  /** Whether this person manages the model: null while the host hasn't said, and on a host without roles. */
+  managesModel(): boolean | null {
+    return this.copyCanManage ?? null
+  }
+
   /** Require an explicit host grant. A host that says nothing about roles cannot offer this choice. */
   canSetBranchApprovals(): boolean {
     const head = this.confirmedModel()
