@@ -1907,6 +1907,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(trusses("Example truss schedule")).toEqual([9, 1]);
   }, 120_000);
 
+  it("hollow-metal-opening: one change to the wall moves the placed door, the frame apart and every flat blank", async () => {
+    const { report, model } = await run("hollow-metal-opening");
+    expect(report?.find((r) => r.label.startsWith("One change"))?.value).toEqual({
+      before: { depth: 154, throat: 128, blank: 295.75, hole: "991 x 2182" }, after: { depth: 220, throat: 194, blank: 361.75, hole: "991 x 2182" },
+    });
+    expect(ofKind(model, "part")).toHaveLength(28);
+    expect(ofKind(model, "opening")).toHaveLength(1);
+  }, 120_000);
+
   it.each(["steel frame parts clash with the wall they stand in", "mark a part as structure"])("%s finds equipment.setClass or its example", (query) => {
     expect(searchReference(query, 5).map(hit => hit.name).some((name) => name === "equipment.setClass" || name === "structural-frame-parts")).toBe(true);
   });

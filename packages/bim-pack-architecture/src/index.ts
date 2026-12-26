@@ -62,3 +62,11 @@ export { roomResponse, previewImpulse, type ResponsePreview } from "./room-respo
 export { MAX_WAVE_BYTES, readMonoWave, earlyTrace, octaveDecay, type MonoWave } from "./response-import";
 export { listeningMap, compareListeningMaps, samePositions, type ListeningMap, type ListeningStudy, type ListeningChange } from "./listening-map";
 export { readFieldSummary, checkReadingFile, reviewReading, compareDecay, type FieldReading } from "./field-review";
+export {
+  HOLLOW_METAL_DEFAULT, hollowMetalDetail, hollowMetalForLeaf, hollowMetalKeySide, hollowMetalLatch, hollowMetalOpeningSchema,
+  type FaceId, type FlatHole, type FoldedCut, type HollowMetalDetail, type HollowMetalFitting, type HollowMetalHand, type HollowMetalLatch,
+  type HollowMetalMechanism, type HollowMetalMember, type HollowMetalOpening, type HollowMetalPiece, type HollowMetalPrep, type HollowMetalProfile,
+  type HollowMetalResult, type HollowMetalSize, type MemberId, type ProfileBend, type ProfileFace,
+} from "./hollow-metal";
+export { HOLLOW_METAL_BODY, HOLLOW_METAL_DATA_PARAM, HOLLOW_METAL_FRAME_GROUP, hollowMetalApartType, hollowMetalOpeningType, readHollowMetal } from "./hollow-metal-part";
+export { HOLLOW_METAL_CUT_LIST, HOLLOW_METAL_OPTIONAL_PIECES, HOLLOW_METAL_PIECE_GROUP, hollowMetalPieceTypes, hollowMetalTypeIs, type HollowMetalPieceType } from "./hollow-metal-pieces";

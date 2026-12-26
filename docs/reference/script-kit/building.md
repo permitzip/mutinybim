@@ -41,6 +41,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.placeWoodTrusses`](#buildingplacewoodtrusses): Places a run of one wood truss: `at` is the first truss's left end on the middle of its thickness, `rotationDeg` the way its span runs, `height` its seat (the top of the plate) over the level. `count` trusses stand at `spacing` (default the truss's own), to the `left` or `right` of the first looking along the span.
 - [`building.woodTrussData`](#buildingwoodtrussdata): What is stored for a wood truss, by its type or a placed truss: `data` (points, chords, webs, plates, bearings, reactions, loads, supplier; millimetres, newtons, pascals), cut `members`, and `warnings`, which name any figure changed by hand on the type. `data` is a copy: change it and pass it to `building.setWoodTrussData`.
 - [`building.setWoodTrussData`](#buildingsetwoodtrussdata): Saves changed truss data to its type: every placed truss of that mark is cut again, checked as `building.woodTruss` checks it.
+- [`building.hollowMetalFrame`](#buildinghollowmetalframe): A pressed-steel (hollow metal) door frame and its leaf from one set of inputs: `wall` thickness and `hand` (from the pull side, hinges are left for `LHR` and `RH`, right for `RHR` and `LH`; the key is on the pull side for `LHR` and `RHR`, else the push side).
 - [`building.stemWall`](#buildingstemwall): A concrete stem wall along one continuous footing; returns its id.
 - [`building.stemWallRun`](#buildingstemwallrun): Stem walls around several continuous footings in order, one wall per footing; returns their ids.
 - [`building.structuralWall`](#buildingstructuralwall): A structural concrete wall (class `struct.wall`; `kind: "stem"` makes it a stem wall) not tied to a footing.
@@ -1680,6 +1681,36 @@ export default defineScript({
     });
     const { data } = building.woodTrussData(ctx, t.type);
     building.setWoodTrussData(ctx, t.type, { ...data, webs: data.webs.map((w) => (w.id === "W2" ? { ...w, size: "2x6", depthMm: 139.7 } : w)) });
+  },
+});
+```
+
+</details>
+
+## building.hollowMetalFrame
+
+A pressed-steel (hollow metal) door frame and its leaf from one set of inputs: `wall` thickness and `hand` (from the pull side, hinges are left for `LHR` and `RH`, right for `RHR` and `LH`; the key is on the pull side for `LHR` and `RHR`, else the push side). The frame's depth comes from the wall, or give `depth` or `throat`; `face` and `steel` default to 50 and 1.6 mm, `leafWidth` and `leafHeight` to 915 and 2134 mm (a taller leaf gets more hinges), and `closer: false` leaves out the closer's plate, which a thin wall has no room for. Returns part types to place with `equipment.place`: `opening` (a frame and a door that swings, `open_deg` 0 to 90; its origin is mid-opening at the floor on the pull face, the wall toward +y), `apart` (the same frame in pieces) and `pieces` (each piece of steel flat, with holes, bend lines and `qty`). A cut list counts the flats you place, not the openings: `qty` is for one frame, so lay one set flat for every opening of that type. It also returns `holeWidth` and `holeHeight` for `building.wallOpening`, `wallCenter` from the pull face, `blankWidth`, `profile` (the folded section, face by face), `preps` (every hinge, strike and lock place, up from the floor and across the flat), and `notes` to check. Hinge and strike places don't move when the wall changes. The frame wraps the wall's edge on purpose, and a clash check knows it: it asks for that hole and a wall that fits the throat, and the frame's own steel must clear the wall. Refuses in words a wall too thick for the throat, a prep on a bend and a leaf that binds. Call it again with the same `id` and every one placed follows; a piece the frame no longer has is deleted with every one placed, and `notes` names them and any new piece to lay flat. Keep `part_type` and `part` in `reads.kinds`. The leaf is 45 mm thick. Sizes are typical, to check with the shop: no rating, listing or code approval is claimed.
+
+```ts
+hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo
+```
+
+Topics: hollow metal, hollow metal frame, hollow metal door, pressed steel frame, steel door frame, door frame, frame shop drawing, door shop drawing, throat, jamb depth, rabbet, soffit, flat blank, flat pattern, bend allowance, k-factor, brake, sheet metal, cut list, hinge prep, strike prep, hardware prep, mortise lock prep, anchor, welded frame, handing, LHR, RHR
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const frame = building.hollowMetalFrame(ctx, { mark: "HM-1", hand: "LHR", wall: units.mm(124) });
+    const wall = building.wall(ctx, { level: "L1", from: { x: units.mm(-1500), y: frame.wallCenter }, to: { x: units.mm(1500), y: frame.wallCenter }, thickness: units.mm(124), height: units.mm(2700) });
+    building.wallOpening(ctx, { wall, along: units.mm(1500), width: frame.holeWidth, height: frame.holeHeight, sill: units.mm(0) });
+    equipment.place(ctx, { level: "L1", type: frame.opening, mark: "HM-1", at: { x: units.mm(0), y: units.mm(0) } });
+    ctx.report("Cut list", frame.pieces.map((p) => p.qty + " x " + p.mark + " " + p.name));
   },
 });
 ```
