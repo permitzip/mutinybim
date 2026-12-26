@@ -5,6 +5,7 @@
  * up the same as reading all of it at once.
  */
 import {
+  sentNode,
   asElementId, draftElements, EFFECT_SOURCE_POINT, EffectIndex, EffectRun, exampleFoldingLeaves, freezeElements, UsableIndex,
   type BimElement, type EffectNode, type EffectSourceRow, type EffectUse, type ModelState,
 } from "../src";
@@ -177,7 +178,9 @@ describe("reading the links of a model a little at a time", () => {
       now.index.near(["b250"]);
       while (now.index.reading && now.uses.usesOf("b250").length === 0) step(now);
       expect(Object.keys(many).filter((id) => now.index.graph.answers(id)).sort()).toEqual(["b250", "lamp250-0", "lamp250-1", "lamp250-2", "lamp250-3", "lamp250-4", "main"]);
-      expect(now.uses.usesOf("b250").map((use) => use.id)).toEqual(["out:b250", "way:way250"]);
+      expect(now.uses.usesOf("b250").map((use) => use.works?.node).sort()).toEqual(["out:b250", "way:way250"]);
+      // Two handles with no number: told apart, and the same for whoever has other names for the nodes.
+      expect(now.uses.usesOf("b250").map((use) => use.id)).toEqual(now.uses.usesOf("b250").map((use) => `way:main:${sentNode(use.works?.node ?? "").slice(-8)}`));
       expect([now.run.without("lamp250-0"), now.run.isRunning("lamp7-0")]).toEqual(["Nothing here", null]);
       expect(told.flat()).toEqual(expect.arrayContaining(["lamp250-0", "lamp250-4"]));
       expect([...now.index.takeLinked()]).toEqual(["b250"]);
