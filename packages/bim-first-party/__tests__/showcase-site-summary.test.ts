@@ -24,7 +24,9 @@ describe("Showcase G-011: site summary", () => {
       ["zoning", "unverified"], ["yield", "computed"], ["cost", "withheld"], ["carbon", "not_estimated"],
     ]);
     const zoning = summary.blocks[0]!;
-    expect(zoning.rows.filter((r) => r.state === "unverified").map((r) => r.key)).toEqual(["far"]);
+    expect(zoning.rows.filter((r) => r.state === "unverified").map((r) => r.key)).toEqual(["far", "impervious"]);
+    expect(zoning.rows.find((r) => r.key === "impervious")).toMatchObject({ result: null, value: "Check model areas against parcel" });
+    expect(zoning.notes.some((note) => note.includes("Impervious areas sum to"))).toBe(true);
     expect(zoning.rows.find((r) => r.key === "far")).toMatchObject({ limit: "max 0.65", result: "does_not_meet" });
     expect(summary.blocks[2]!.rows.every((r) => r.value === "Withheld")).toBe(true);
     expect(model.elements[SITE_SUMMARY_SHEET]).toMatchObject({ kind: "sheet", number: "G-011" });

@@ -3117,8 +3117,16 @@ export const documents = {
     const proForma = spec.proForma ? cost.proForma(ctx, spec.proForma) : null;
     const summary = siteSummary({ basis, zoning, sources, proForma, ...(spec.showAmounts !== undefined ? { showAmounts: spec.showAmounts } : {}) });
     const sheetId = spec.id ?? ctx.id("sheet");
+    // A caller can catch a layout refusal and retry on the same sheet number.
+    let notes: readonly Command[];
+    try {
+      notes = siteSummaryNoteCommands(summary, sheetId, `${sheetId}-summary`);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new ScriptRunError(`documents.siteSummarySheet: ${error.message}`);
+    }
     ctx.edit({ type: "create_sheet", sheetId, number, name, discipline: "general", group: "General" });
-    for (const command of siteSummaryNoteCommands(summary, sheetId, `${sheetId}-summary`)) ctx.edit(command);
+    for (const command of notes) ctx.edit(command);
     return { ...summary, sheetId, number };
   },
 

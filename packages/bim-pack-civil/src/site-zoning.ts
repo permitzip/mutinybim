@@ -474,6 +474,20 @@ export interface SiteStatisticsOptions {
 }
 
 export interface SiteStatisticsResult {
+  /** Inputs before preliminary defaults, and the scope of the geometry checks. */
+  readonly controlBasis: {
+    readonly parcelCount: number;
+    readonly hasParcelArea: boolean;
+    readonly imperviousExceedsParcel: boolean;
+    readonly openSpaceAreaConflict: boolean;
+    readonly zoningDistrict: string | null;
+    readonly maxFar: number | null;
+    readonly maxImperviousPct: number | null;
+    readonly minOpenSpacePct: number | null;
+    readonly parkingRatioPer1000Sf: number | null;
+    readonly setbacksChecked: boolean;
+    readonly easementsChecked: boolean;
+  };
   readonly parcelId: string | null;
   readonly parcelName: string;
   readonly parcelNumber: string;
@@ -682,11 +696,19 @@ export function evaluateSiteStatistics(
     if (out) lodAreaSqFt += outlineAreaMm2(out) / SQMM_PER_SQFT;
   }
 
-  // Zoning limits
-  const maxFar = options.maxFar ?? numVal(parcel?.values, SITE_LAYOUT_PARAM.maxFar) ?? 0.5;
-  const maxImperviousPct = options.maxImperviousPct ?? numVal(parcel?.values, SITE_LAYOUT_PARAM.maxImperviousPct) ?? 75;
-  const minOpenSpacePct = options.minOpenSpacePct ?? numVal(parcel?.values, SITE_LAYOUT_PARAM.minOpenSpacePct) ?? 20;
-  const ratioPer1000Sf = options.parkingRatioPer1000Sf ?? numVal(parcel?.values, SITE_LAYOUT_PARAM.parkingRatioPer1000Sf) ?? 3.0;
+  // Keep declared controls separate from the preliminary assumptions used by
+  // existing calculations and lints. A stated zero is a real limit.
+  const stated = {
+    zoningDistrict: strVal(parcel?.values, SITE_LAYOUT_PARAM.zoningDistrict),
+    maxFar: options.maxFar ?? numVal(parcel?.values, SITE_LAYOUT_PARAM.maxFar),
+    maxImperviousPct: options.maxImperviousPct ?? numVal(parcel?.values, SITE_LAYOUT_PARAM.maxImperviousPct),
+    minOpenSpacePct: options.minOpenSpacePct ?? numVal(parcel?.values, SITE_LAYOUT_PARAM.minOpenSpacePct),
+    parkingRatioPer1000Sf: options.parkingRatioPer1000Sf ?? numVal(parcel?.values, SITE_LAYOUT_PARAM.parkingRatioPer1000Sf),
+  };
+  const maxFar = stated.maxFar ?? 0.5;
+  const maxImperviousPct = stated.maxImperviousPct ?? 75;
+  const minOpenSpacePct = stated.minOpenSpacePct ?? 20;
+  const ratioPer1000Sf = stated.parkingRatioPer1000Sf ?? 3.0;
   const requiredLoading = options.requiredLoadingSpaces ?? Math.round(numVal(parcel?.values, SITE_LAYOUT_PARAM.requiredLoadingSpaces) ?? 0);
 
   const providedFar = parcelAreaSqFt > 0 ? building.totalGfaSqFt / parcelAreaSqFt : 0;
@@ -703,9 +725,11 @@ export function evaluateSiteStatistics(
   // Setback encroachment check: every vertex of a ground building footprint must lie inside the drawn buildable setback envelope
   const setbackZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.setback));
   const encroachments: { readonly setbackId: string; readonly buildingId: string; readonly buildingName: string }[] = [];
+  let checkedEnvelopes = 0;
   for (const sb of setbackZones) {
     const sbOut = zoneOutlineOf(sb);
     if (!sbOut) continue;
+    if (outlineAreaMm2(sbOut) > 0) checkedEnvelopes++;
     for (const fp of building.groundFootprints) {
       const outside = fp.outline.some((v) => !pointInPolygon(v, sbOut));
       if (outside) {
@@ -774,11 +798,25 @@ export function evaluateSiteStatistics(
   const passSetbacks = encroachments.length === 0;
   const overallPass = passFar && passImpervious && passOpenSpace && passParking && passAda && passLoading && passSetbacks && passEasements;
 
+  // The room fallback retains only one outline, so it cannot prove a site-wide check.
+  const hasFootprints = building.groundFootprints.length > 0 &&
+    building.groundFootprints.every((fp) => model.elements[fp.elementId]?.kind === "slab");
   return {
+    controlBasis: {
+      ...stated,
+      parcelCount: parcelZones.length,
+      hasParcelArea: parcelAreaSqFt > 0,
+      // Check the sums before rounding or clamping. Where open space is inferred
+      // by subtraction, an oversized impervious area invalidates that read too.
+      imperviousExceedsParcel: totalImperviousSqFt > parcelAreaSqFt + 1e-6,
+      openSpaceAreaConflict: (dedicatedOpenSpaceSqFt > 0 ? dedicatedOpenSpaceSqFt : totalImperviousSqFt) > parcelAreaSqFt + 1e-6,
+      setbacksChecked: hasFootprints && checkedEnvelopes > 0 && checkedEnvelopes === setbackZones.length,
+      easementsChecked: hasFootprints && easements.length > 0 && easements.every((e) => e.areaSqFt > 0 && e.easementType !== "temporary_construction"),
+    },
     parcelId: parcel?.id ?? null,
     parcelName: parcel?.name ?? "Site Parcel",
     parcelNumber: strVal(parcel?.values, SITE_LAYOUT_PARAM.parcelNumber) ?? "LOT-1",
-    zoningDistrict: strVal(parcel?.values, SITE_LAYOUT_PARAM.zoningDistrict) ?? "C-2",
+    zoningDistrict: stated.zoningDistrict ?? "C-2",
     deedRef: strVal(parcel?.values, SITE_LAYOUT_PARAM.deedRef) ?? "Synthetic Plat",
     parcelAreaSqFt: round(parcelAreaSqFt, 1),
     parcelAreaAcres: round(parcelAreaAcres, 4),

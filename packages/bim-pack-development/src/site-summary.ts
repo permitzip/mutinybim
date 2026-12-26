@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command } from "@permitzip/bim-kernel";
+import { layoutNote, NOTE_LIMITS, noteContentProblem, sheetDrawingArea, type Command } from "@permitzip/bim-kernel";
 import { formatMoney } from "@permitzip/bim-units";
 import type { ProFormaReport } from "./schematic-pro-forma";
 
@@ -16,6 +16,20 @@ import type { ProFormaReport } from "./schematic-pro-forma";
 
 /** The civil site statistics fields the zoning and yield blocks read. */
 export interface SiteSummaryZoningRead {
+  /** Inputs before preliminary defaults, and the scope of the geometry checks. */
+  readonly controlBasis: {
+    readonly parcelCount: number;
+    readonly hasParcelArea: boolean;
+    readonly imperviousExceedsParcel: boolean;
+    readonly openSpaceAreaConflict: boolean;
+    readonly zoningDistrict: string | null;
+    readonly maxFar: number | null;
+    readonly maxImperviousPct: number | null;
+    readonly minOpenSpacePct: number | null;
+    readonly parkingRatioPer1000Sf: number | null;
+    readonly setbacksChecked: boolean;
+    readonly easementsChecked: boolean;
+  };
   readonly parcelId: string | null;
   readonly parcelName: string;
   readonly zoningDistrict: string;
@@ -127,44 +141,72 @@ function control(
   label: string,
   limit: string | null,
   value: string,
-  pass: boolean,
+  pass: boolean | null,
   sources: SiteSummaryInput["sources"],
+  exceedsParcel = false,
 ): SiteSummaryRow {
   const stated = sources?.[key];
-  const source = stated?.source.trim() || DEFAULT_SOURCE[key];
-  if (limit === null) return { key, label, limit: null, value, result: null, source, state: "not_set" };
-  return { key, label, limit, value, result: pass ? "meets" : "does_not_meet", source, state: stated?.verified === true ? "computed" : "unverified" };
+  const source = stated?.source.trim() || (limit === null ? "No limit supplied" : DEFAULT_SOURCE[key]);
+  if (exceedsParcel) {
+    return { key, label, limit, value: "Check model areas against parcel", result: null, source, state: limit === null ? "not_set" : "unverified" };
+  }
+  if (limit === null || pass === null) return { key, label, limit, value, result: null, source, state: "not_set" };
+  return { key, label, limit, value, result: pass ? "meets" : "does_not_meet", source, state: stated?.verified === true && stated.source.trim() ? "computed" : "unverified" };
 }
 
 function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInput["sources"]): SiteSummaryBlock {
-  const title = read?.parcelId ? `Zoning fit: ${read.parcelName} (${read.zoningDistrict || "no district"})` : "Zoning fit";
+  const basis = read?.controlBasis;
+  const title = read?.parcelId ? `Zoning fit: ${read.parcelName} (${basis?.zoningDistrict ?? "district not set"})` : "Zoning fit";
   if (!read || !read.parcelId) {
     return { name: "zoning", title, state: "not_set", rows: [], notes: ["No parcel in the model: draw a parcel zone and state its zoning controls."] };
   }
+  // Civil selects a parcel for its limits, but measures buildings and parking
+  // across the whole model. Selecting an id does not allocate those quantities.
+  if (!basis || basis.parcelCount !== 1 || !basis.hasParcelArea) {
+    const reason = basis && basis.parcelCount > 1
+      ? "Multiple parcels share the model. Zoning comparisons need quantities assigned to this parcel."
+      : "Parcel area or stated control information is unavailable.";
+    return { name: "zoning", title, state: "not_set", rows: [], notes: [reason] };
+  }
   const { imperviousBreakdown: imp, openSpace: os, parking: pk, setbacks: sb } = read;
+  const hasFloors = read.totalGfaSqFt > 0;
+  const parkingKnown = basis.parkingRatioPer1000Sf !== null && (hasFloors || basis.parkingRatioPer1000Sf === 0);
+  // Civil sizes accessible parking from the greater of required and supplied
+  // spaces. Its preliminary parking ratio cannot support an ADA comparison.
+  const adaKnown = parkingKnown && (pk.providedTotal > 0 || pk.requiredTotal > 0);
   const setbackParts = [["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt]].filter((p): p is [string, number] => typeof p[1] === "number");
   const crossing = sb.encroachments.length;
   const rows: SiteSummaryRow[] = [
-    control("far", "Floor area ratio", read.maxFar === null ? null : `max ${num(read.maxFar, 2)}`, num(read.providedFar, 2), read.passFar, sources),
-    control("impervious", "Impervious coverage", imp.maxImperviousPct === null ? null : `max ${pct(imp.maxImperviousPct)}`, pct(imp.imperviousPct), imp.passImpervious, sources),
-    control("openSpace", "Open space", os.minOpenSpacePct === null ? null : `min ${pct(os.minOpenSpacePct)}`, pct(os.openSpacePct), os.passOpenSpace, sources),
-    control("parking", "Parking stalls", pk.ratioPer1000Sf > 0 ? `${num(pk.requiredTotal)} required` : null, `${num(pk.providedTotal)} provided`, pk.passParking, sources),
-    control("ada", "Accessible stalls", `${num(pk.requiredAda)} (${num(pk.requiredAdaVan)} van) required`, `${num(pk.providedAda)} (${num(pk.providedAdaVan)} van) provided`, pk.passAda, sources),
-    control("setbacks", "Setbacks", setbackParts.length ? setbackParts.map(([side, ft]) => `${side} ${num(ft)} ft`).join(", ") : null, crossing === 0 ? "no footprint crosses" : `${num(crossing)} footprint${crossing === 1 ? "" : "s"} cross`, sb.passSetbacks, sources),
-    control("easements", "Easements", read.easements.length ? `${num(read.easements.length)} drawn` : null, read.passEasements ? "no footprint overlaps" : "a footprint overlaps", read.passEasements, sources),
+    control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
+      hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources),
+    control("impervious", "Impervious coverage", basis.maxImperviousPct === null ? null : `max ${pct(basis.maxImperviousPct)}`, pct(imp.imperviousPct), imp.passImpervious, sources, basis.imperviousExceedsParcel),
+    control("openSpace", "Open space", basis.minOpenSpacePct === null ? null : `min ${pct(basis.minOpenSpacePct)}`, pct(os.openSpacePct), os.passOpenSpace, sources, basis.openSpaceAreaConflict),
+    control("parking", "Parking stalls", parkingKnown ? `${num(pk.requiredTotal)} required` : null, `${num(pk.providedTotal)} provided`, pk.passParking, sources),
+    control("ada", "Accessible stalls", adaKnown ? `${num(pk.requiredAda)} (${num(pk.requiredAdaVan)} van) required` : null,
+      `${num(pk.providedAda)} (${num(pk.providedAdaVan)} van) provided`, pk.passAda, sources),
+    control("setbacks", "Setbacks", setbackParts.length ? setbackParts.map(([side, ft]) => `${side} ${num(ft)} ft`).join(", ") : null,
+      !basis.setbacksChecked ? "Not checked" : crossing === 0 ? "no footprint crosses" : `${num(crossing)} footprint${crossing === 1 ? "" : "s"} cross`,
+      basis.setbacksChecked ? sb.passSetbacks : null, sources),
+    control("easements", "Easements", read.easements.length ? `${num(read.easements.length)} drawn` : null,
+      !basis.easementsChecked ? "Not checked" : read.passEasements ? "no footprint overlaps" : "a footprint overlaps",
+      basis.easementsChecked ? read.passEasements : null, sources),
   ];
-  const notes = rows.filter((r) => r.state === "not_set").map((r) => `${r.label}: no limit set, so there is no result.`);
-  const unverified = rows.filter((r) => r.state === "unverified").map((r) => r.label);
+  const notes: string[] = [];
+  const missing = rows.filter((r) => r.state === "not_set").map((r) => r.label);
+  if (missing.length) notes.push(`Missing limits or geometry for ${missing.join(", ")}.`);
+  if (basis.imperviousExceedsParcel) notes.push(`Impervious areas sum to ${pct(imp.imperviousPct)} of the parcel. Check overlaps and boundaries before comparing coverage.`);
+  if (basis.openSpaceAreaConflict) notes.push("Open space cannot be verified from the area totals. Check overlaps and boundaries.");
+  const unverified = rows.filter((r) => r.state === "unverified" && r.result !== null).map((r) => r.label);
   if (unverified.length) notes.push(`Not checked against the code: ${unverified.join(", ")}.`);
   return { name: "zoning", title, state: blockState(rows), rows, notes };
 }
 
-function yieldBlock(read: SiteSummaryZoningRead | null, pf: ProFormaReport | null): SiteSummaryBlock {
+function yieldBlock(read: SiteSummaryZoningRead | null, pf: ProFormaReport | null, wholeModel: boolean): SiteSummaryBlock {
   const gfa = read ? read.totalGfaSqFt : 0;
   const rows: SiteSummaryRow[] = [
     gfa > 0
-      ? { key: "gross_area", label: "Gross floor area", limit: null, value: `${num(gfa)} sf`, result: null, source: "Floors drawn in the model", state: "computed" }
-      : { key: "gross_area", label: "Gross floor area", limit: null, value: "Not set: no floors drawn", result: null, source: "Floors drawn in the model", state: "not_set" },
+      ? { key: "gross_area", label: "Gross floor area", limit: null, value: `${num(gfa)} sf`, result: null, source: "Model floor slabs or room and space areas", state: "computed" }
+      : { key: "gross_area", label: "Gross floor area", limit: null, value: "Not set: no floors drawn", result: null, source: "Model floor slabs or room and space areas", state: "not_set" },
   ];
   if (pf) {
     const unitSources = pf.sources.filter((s) => s.quantity === "units");
@@ -183,15 +225,16 @@ function yieldBlock(read: SiteSummaryZoningRead | null, pf: ProFormaReport | nul
   rows.push(stalls !== null
     ? { key: "stalls", label: "Parking stalls", limit: null, value: num(stalls), result: null, source: "Parking bays drawn on the site", state: "computed" }
     : { key: "stalls", label: "Parking stalls", limit: null, value: "Not set: no site read", result: null, source: "Parking bays drawn on the site", state: "not_set" });
-  return { name: "yield", title: "Yield", state: blockState(rows), rows, notes: [] };
+  return { name: "yield", title: wholeModel ? "Yield (whole model)" : "Yield", state: blockState(rows), rows, notes: [] };
 }
 
-function costBlock(pf: ProFormaReport | null, showAmounts: boolean): SiteSummaryBlock {
+function costBlock(pf: ProFormaReport | null, showAmounts: boolean, wholeModel: boolean): SiteSummaryBlock {
+  const title = wholeModel ? "Cost (whole model)" : "Cost";
   const source = "Pro forma from the party's own assumptions, not stored in the model";
   const labels = [["tdc", "Total development cost"], ["yield_on_cost", "Yield on cost"], ["residual_land", "Residual land value"]] as const;
   if (!pf) {
     const rows = labels.map(([key, label]): SiteSummaryRow => ({ key, label, limit: null, value: "Not set: no pro forma given", result: null, source, state: "not_set" }));
-    return { name: "cost", title: "Cost", state: "not_set", rows, notes: ["Give the script a pro forma to fill this block."] };
+    return { name: "cost", title, state: "not_set", rows, notes: ["Give the script a pro forma to fill this block."] };
   }
   const t = pf.total;
   const figures: Readonly<Record<(typeof labels)[number][0], string | null>> = {
@@ -200,15 +243,15 @@ function costBlock(pf: ProFormaReport | null, showAmounts: boolean): SiteSummary
     residual_land: formatMoney(t.residualLandValue),
   };
   const rows = labels.map(([key, label]): SiteSummaryRow => {
+    if (!showAmounts) return { key, label, limit: null, value: "Withheld", result: null, source, state: "withheld" };
     const figure = figures[key];
     if (figure === null) return { key, label, limit: null, value: "Not set: total development cost is zero", result: null, source, state: "not_set" };
-    if (!showAmounts) return { key, label, limit: null, value: "Withheld", result: null, source, state: "withheld" };
     return { key, label, limit: null, value: figure, result: null, source, state: "computed" };
   });
   const notes: string[] = [];
   if (!showAmounts) notes.push("Amounts are withheld from the printed page. The script that ran the pro forma holds them.");
   if (pf.warnings.length) notes.push(`The pro forma has ${num(pf.warnings.length)} warning${pf.warnings.length === 1 ? "" : "s"}; see its report.`);
-  return { name: "cost", title: "Cost", state: blockState(rows), rows, notes };
+  return { name: "cost", title, state: blockState(rows), rows, notes };
 }
 
 function carbonBlock(): SiteSummaryBlock {
@@ -223,6 +266,7 @@ function carbonBlock(): SiteSummaryBlock {
 export function siteSummary(input: SiteSummaryInput): SiteSummary {
   const read = input.zoning;
   const pf = input.proForma ?? null;
+  const wholeModel = (read?.controlBasis?.parcelCount ?? 0) > 1;
   const footer = [
     "No verdict. Go or no-go is the reader's call: this page lines up the facts.",
     `Figures read at model revision ${input.basis.revision}. Run the script again after a change to refresh them.`,
@@ -231,8 +275,13 @@ export function siteSummary(input: SiteSummaryInput): SiteSummary {
   return {
     schema: "site-summary/1",
     basis: { modelId: input.basis.modelId, revision: input.basis.revision },
-    parcel: read?.parcelId ? { id: read.parcelId, name: read.parcelName, district: read.zoningDistrict } : null,
-    blocks: [zoningBlock(read, input.sources), yieldBlock(read, pf), costBlock(pf, input.showAmounts === true), carbonBlock()],
+    parcel: read?.parcelId ? { id: read.parcelId, name: read.parcelName, district: read.controlBasis?.zoningDistrict ?? "" } : null,
+    blocks: [
+      zoningBlock(read, input.sources),
+      yieldBlock(read, pf, wholeModel),
+      costBlock(pf, input.showAmounts === true, wholeModel),
+      carbonBlock(),
+    ],
     footer,
   };
 }
@@ -260,7 +309,6 @@ export function siteSummaryBlockLines(block: SiteSummaryBlock, index: number): r
 const LEFT = 45;
 const WIDTH = 700;
 const BODY = 3.5;
-const LINE = BODY * 1.8;
 const GAP = 10;
 
 /**
@@ -269,19 +317,28 @@ const GAP = 10;
  */
 export function siteSummaryNoteCommands(summary: SiteSummary, sheetId: string, idPrefix: string): readonly Command[] {
   const notes: Command[] = [];
-  const note = (id: string, y: number, size: number, paragraphs: readonly { readonly text: string; readonly bold: boolean }[]): Command => ({
-    type: "create_text_note", itemId: `${idPrefix}-${id}`, ownerId: sheetId, at: { x: LEFT, y }, width: WIDTH,
-    textSize: size, paragraphs: paragraphs.map((p) => ({ runs: [{ text: p.text, bold: p.bold }] })),
-  });
+  // Both the script and Showcase create a sheet with the default title block.
+  const area = sheetDrawingArea({});
+  let y = 42;
+  function note(id: string, size: number, lines: readonly { readonly text: string; readonly bold: boolean }[]): void {
+    if (lines.some((line) => line.text.length > NOTE_LIMITS.maxRunChars)) throw new RangeError("A site summary row is too long. Shorten the text.");
+    const paragraphs = lines.map((p) => ({ runs: [{ text: p.text, bold: p.bold }] }));
+    const problem = noteContentProblem(paragraphs);
+    if (problem) throw new RangeError(problem);
+    const { height } = layoutNote(paragraphs, { width: WIDTH, height: null, size });
+    if (LEFT < area.min.x || LEFT + WIDTH > area.max.x || y < area.min.y || y + height > area.max.y) {
+      throw new RangeError("The site summary does not fit on one sheet. Shorten the parcel name or source citations.");
+    }
+    notes.push({
+      type: "create_text_note", itemId: `${idPrefix}-${id}`, ownerId: sheetId, at: { x: LEFT, y }, width: WIDTH,
+      textSize: size, paragraphs,
+    });
+    y += height + GAP;
+  }
   const parcel = summary.parcel ? `${summary.parcel.name.toUpperCase()}   /   SITE SUMMARY` : "SITE SUMMARY";
-  notes.push(note("title", 42, 6, [{ text: parcel, bold: true }]));
-  notes.push(note("scope", 60, BODY, [{ text: "Zoning fit, yield, cost and carbon on one page, each figure with its source and state. A block with missing, unverified or withheld inputs says so in words, not with a number.", bold: false }]));
-  let y = 78;
-  summary.blocks.forEach((block, i) => {
-    const lines = siteSummaryBlockLines(block, i);
-    notes.push(note(block.name, y, BODY, lines));
-    y += lines.length * LINE + GAP;
-  });
-  notes.push(note("footer", y, BODY, summary.footer.map((text, i) => ({ text, bold: i === 0 }))));
+  note("title", 6, [{ text: parcel, bold: true }]);
+  note("scope", BODY, [{ text: "Zoning fit, yield, cost and carbon on one page, each figure with its source and state. A block with missing, unverified or withheld inputs says so in words, not with a number.", bold: false }]);
+  summary.blocks.forEach((block, i) => note(block.name, BODY, siteSummaryBlockLines(block, i)));
+  note("footer", BODY, summary.footer.map((text, i) => ({ text, bold: i === 0 })));
   return notes;
 }

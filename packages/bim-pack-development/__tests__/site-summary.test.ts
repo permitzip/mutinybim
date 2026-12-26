@@ -6,8 +6,9 @@
  * an unstated source reads "unverified", amounts are withheld unless asked for,
  * and carbon is never a number. No verdict anywhere.
  */
+import { layoutNote, sheetDrawingArea } from "@permitzip/bim-kernel";
 import type { ProFormaReport, SiteSummaryBlock, SiteSummaryZoningRead } from "../src";
-import { siteSummary, siteSummaryBlockLines, siteSummaryNoteCommands } from "../src";
+import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryBlockLines, siteSummaryNoteCommands } from "../src";
 
 const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
 const BASIS = { modelId: "site-summary-test", revision: 42 };
@@ -15,6 +16,12 @@ const BASIS = { modelId: "site-summary-test", revision: 42 };
 function zoning(over: Partial<SiteSummaryZoningRead> = {}): SiteSummaryZoningRead {
   return {
     parcelId: "parcel-1", parcelName: "Lot 7", zoningDistrict: "R-4",
+    controlBasis: {
+      parcelCount: 1, hasParcelArea: true, zoningDistrict: "R-4", maxFar: 2,
+      maxImperviousPct: 70, minOpenSpacePct: 20, parkingRatioPer1000Sf: 1.2,
+      setbacksChecked: true, easementsChecked: true,
+      imperviousExceedsParcel: false, openSpaceAreaConflict: false,
+    },
     totalGfaSqFt: 30_000, providedFar: 1.5, maxFar: 2, passFar: true,
     imperviousBreakdown: { imperviousPct: 55, maxImperviousPct: 70, passImpervious: true },
     openSpace: { openSpacePct: 25, minOpenSpacePct: 20, passOpenSpace: true },
@@ -65,11 +72,63 @@ describe("site summary blocks", () => {
   });
 
   it("prints a control with no limit as not set, with no result", () => {
-    const s = siteSummary({ basis: BASIS, zoning: zoning({ maxFar: null }) });
+    const s = siteSummary({ basis: BASIS, zoning: zoning({ controlBasis: { ...zoning().controlBasis, maxFar: null } }) });
     const far = block(s.blocks, "zoning").rows[0]!;
     expect(far).toMatchObject({ limit: null, result: null, state: "not_set" });
     expect(block(s.blocks, "zoning").state).toBe("not_set");
     expect(siteSummaryBlockLines(block(s.blocks, "zoning"), 0).map((l) => l.text).join("\n")).toContain("no limit set   /   1.50   /   no result");
+  });
+
+  it("does not turn preliminary assumptions into parcel controls even with a verified source", () => {
+    const input = zoning();
+    const read = zoning({ controlBasis: {
+      ...input.controlBasis, zoningDistrict: null, maxFar: null, maxImperviousPct: null,
+      minOpenSpacePct: null, parkingRatioPer1000Sf: null, setbacksChecked: false, easementsChecked: false,
+    } });
+    const verified = { source: "Code 4.2", verified: true };
+    const s = siteSummary({ basis: BASIS, zoning: read, sources: { far: verified, parking: verified, ada: verified, setbacks: verified } });
+    const z = block(s.blocks, "zoning");
+    expect(s.parcel?.district).toBe("");
+    expect(z.title).toContain("district not set");
+    expect(z.rows).toHaveLength(7);
+    for (const r of z.rows) expect(r).toMatchObject({ state: "not_set", result: null });
+    for (const r of z.rows.slice(0, 5)) expect(r.limit).toBeNull();
+    expect(z.rows[5]).toMatchObject({ limit: "front 20 ft, side 5 ft", value: "Not checked" });
+    expect(z.rows[6]?.value).toBe("Not checked");
+  });
+
+  it("withholds both comparisons when open space is derived from oversized impervious areas", () => {
+    const read = zoning({
+      controlBasis: { ...zoning().controlBasis, imperviousExceedsParcel: true, openSpaceAreaConflict: true },
+      imperviousBreakdown: { imperviousPct: 100, maxImperviousPct: 70, passImpervious: false },
+      openSpace: { openSpacePct: 0, minOpenSpacePct: 20, passOpenSpace: false },
+    });
+    const verified = { source: "Table 4", verified: true };
+    const z = block(siteSummary({ basis: BASIS, zoning: read, sources: { impervious: verified, openSpace: verified } }).blocks, "zoning");
+    for (const key of ["impervious", "openSpace"]) {
+      expect(z.rows.find((r) => r.key === key)).toMatchObject({ result: null, state: "unverified" });
+    }
+  });
+
+  it("keeps an explicit zero parking ratio and checks accessible stalls against supplied parking", () => {
+    const input = zoning();
+    const read = zoning({
+      controlBasis: { ...input.controlBasis, parkingRatioPer1000Sf: 0 },
+      parking: { ...input.parking, ratioPer1000Sf: 0, requiredTotal: 0, passParking: true },
+    });
+    const z = block(siteSummary({ basis: BASIS, zoning: read }).blocks, "zoning");
+    expect(z.rows[3]).toMatchObject({ limit: "0 required", result: "meets" });
+    expect(z.rows[4]).toMatchObject({ limit: "2 (1 van) required", result: "meets" });
+  });
+
+  it("withholds parcel comparisons and labels model totals when more than one parcel is present", () => {
+    const read = zoning({ controlBasis: { ...zoning().controlBasis, parcelCount: 2 } });
+    const s = siteSummary({ basis: BASIS, zoning: read, proForma: proForma(), showAmounts: true });
+    expect(s.parcel?.id).toBe("parcel-1");
+    expect(block(s.blocks, "zoning")).toMatchObject({ state: "not_set", rows: [] });
+    expect(block(s.blocks, "zoning").notes.join(" ")).toContain("Multiple parcels");
+    expect(block(s.blocks, "yield").title).toContain("whole model");
+    expect(block(s.blocks, "cost").title).toContain("whole model");
   });
 
   it("says not set in words when there is no parcel, no floors or no pro forma", () => {
@@ -105,6 +164,13 @@ describe("site summary blocks", () => {
     expect(block(s.blocks, "yield").rows[1]).toMatchObject({ value: "Not set: no units drawn or assumed", state: "not_set" });
   });
 
+  it("keeps a zero cost private even in the explanation for an undefined yield", () => {
+    const hidden = (pf: ProFormaReport) => siteSummary({ basis: BASIS, zoning: zoning(), proForma: pf });
+    const zero = hidden(proForma({ totalDevelopmentCost: usd(0), yieldOnCost: null }));
+    expect(block(zero.blocks, "cost")).toEqual(block(hidden(proForma()).blocks, "cost"));
+    expect(JSON.stringify(siteSummaryNoteCommands(zero, "sheet", "ss"))).not.toContain("cost is zero");
+  });
+
   it("never prints a number for carbon, and gives no verdict", () => {
     const s = siteSummary({ basis: BASIS, zoning: zoning(), proForma: proForma(), showAmounts: true });
     const carbon = block(s.blocks, "carbon");
@@ -116,10 +182,18 @@ describe("site summary blocks", () => {
     expect(text).not.toMatch(/\b(GO|NO GO|RECOMMEND)\b/);
   });
 
-  it("stacks one note per block between a title and a footer, with unique ids", () => {
-    const s = siteSummary({ basis: BASIS, zoning: zoning(), proForma: proForma() });
-    const notes = siteSummaryNoteCommands(s, "sheet-1", "ss") as unknown as { itemId: string; at: { y: number } }[];
+  it("keeps wrapped titles and citations clear of the next note and the footer on the sheet", () => {
+    const sources = Object.fromEntries(SITE_SUMMARY_CONTROLS.map((key) => [key, { source: "Table 4.2 ".repeat(25), verified: true }]));
+    const s = siteSummary({ basis: BASIS, zoning: zoning({ parcelName: "West ".repeat(50) }), sources, proForma: proForma() });
+    const notes = siteSummaryNoteCommands(s, "sheet-1", "ss").filter((c) => c.type === "create_text_note");
     expect(notes.map((n) => n.itemId)).toEqual(["ss-title", "ss-scope", "ss-zoning", "ss-yield", "ss-cost", "ss-carbon", "ss-footer"]);
-    for (let i = 1; i < notes.length; i++) expect(notes[i]!.at.y).toBeGreaterThan(notes[i - 1]!.at.y);
+    let bottom = sheetDrawingArea({}).min.y;
+    for (const n of notes) {
+      const measured = layoutNote(n.paragraphs, { width: n.width, height: null, size: n.textSize! });
+      if (n.itemId === "ss-title" || n.itemId === "ss-zoning") expect(measured.lines.length).toBeGreaterThan(n.paragraphs.length);
+      expect(n.at.y).toBeGreaterThan(bottom);
+      bottom = n.at.y + measured.height;
+    }
+    expect(bottom).toBeLessThanOrEqual(sheetDrawingArea({}).max.y);
   });
 });

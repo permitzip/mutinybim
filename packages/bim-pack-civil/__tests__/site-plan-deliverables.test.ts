@@ -172,6 +172,43 @@ function baseSiteModel(): ModelState {
 }
 
 describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
+  test("site statistics distinguish stated controls from defaults and identify model-wide totals", () => {
+    const m = runCmds(baseSiteModel(), [
+      { type: "create_zone", zoneId: "parcel-2", name: "Second parcel", purpose: SITE_LAYOUT_CLASS.parcel,
+        outline: { levelId: "L1", outline: [pt(200, 0), pt(400, 0), pt(400, 150), pt(200, 150)] } },
+    ]);
+    const calc = runPackCalc(CIVIL_SET, { calc: "civil.site_statistics", inputs: { parcelId: "parcel-2" }, model: m });
+    expect(calc).toMatchObject({ ok: true, run: { detail: {
+      parcelId: "parcel-2",
+      controlBasis: {
+        parcelCount: 2, hasParcelArea: true, zoningDistrict: null, maxFar: null, maxImperviousPct: null,
+        minOpenSpacePct: null, parkingRatioPer1000Sf: null,
+      },
+      // Existing preliminary consumers still get their customary assumptions.
+      maxFar: 0.5, parking: { ratioPer1000Sf: 3 },
+    } } });
+    const explicit = evaluateSiteStatistics(m, { parcelId: "parcel-1", parkingRatioPer1000Sf: 0 });
+    expect(explicit.controlBasis).toMatchObject({
+      parcelCount: 2, zoningDistrict: "C-2", maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 0,
+    });
+    expect(explicit.parking.requiredTotal).toBe(0);
+  });
+
+  test("setback distances alone do not establish that a footprint check ran", () => {
+    const model = runCmds(baseSiteModel(), [
+      { type: "set_element_values", elementIds: ["parcel-1"], values: {
+        [SITE_LAYOUT_PARAM.frontSetbackFt]: 20, [SITE_LAYOUT_PARAM.parkingRatioPer1000Sf]: 0,
+      } },
+      { type: "delete_elements", ids: ["setback-1"], policy: "refuse" },
+    ]);
+    const read = evaluateSiteStatistics(model);
+    expect(read.controlBasis).toMatchObject({ parcelCount: 1, parkingRatioPer1000Sf: 0, setbacksChecked: false, easementsChecked: true });
+    expect(read.setbacks.frontFt).toBe(20);
+    expect(read.parking.requiredTotal).toBe(0);
+    const noBuilding = runCmds(baseSiteModel(), [{ type: "delete_elements", ids: ["slab-bldg"], policy: "refuse" }]);
+    expect(evaluateSiteStatistics(noBuilding).controlBasis).toMatchObject({ setbacksChecked: false, easementsChecked: false });
+  });
+
   test("Live Site Statistics, Zoning Compliance, Metes-and-Bounds, 2010 ADA §208.2 & ITE Trips", () => {
     const m = baseSiteModel();
     const stats = evaluateSiteStatistics(m);

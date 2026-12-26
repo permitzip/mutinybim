@@ -1965,7 +1965,7 @@ export interface SiteSummarySheetSpec {
   readonly sources?: Partial<Record<SiteSummaryControl, SiteSummarySource>>;
   /** Assumptions for cost.proForma, never stored; without them the cost block reads not set. */
   readonly proForma?: ProFormaInput;
-  /** Print the cost amounts. Default false: the cost rows read withheld. */
+  /** Set true to save amounts in visible sheet notes. By default the sheet withholds them. */
   readonly showAmounts?: boolean;
 }
 export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string };
