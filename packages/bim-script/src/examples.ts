@@ -420,6 +420,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["space redraw", "held room", "region guard", "reviewed changes"],
   },
   {
+    name: "spot-elevation",
+    title: "One elevation datum for runs and parts",
+    builds: "Places a duct and part 8 ft above a level at +14 ft and labels both at +22 ft.",
+    topics: ["spot elevation", "project datum", "pipe", "duct", "annotation"],
+  },
+  {
     name: "audience-calendar-review",
     title: "Consultant calendar review",
     builds: "Projects only synthetic consultant dates, showing fixed dates, explicit calendar- and business-day offsets, pending events and estimated windows. Run report-only or preview an unissued review sheet.",

@@ -2236,6 +2236,18 @@ describe("createShowcaseDemoModel", () => {
         expect(svg).toContain("PHOTOMETRIC SUMMARY SCHEDULE");
         expect(svg).toContain("EMERGENCY / EGRESS LIGHTING COMPLIANCE SCHEDULE");
       }
+      if (sh.number === "M-301") {
+        // Level 2 and the grille offset are stored separately at 3 658 mm and 2 591 mm.
+        const metric = sceneToSvg(buildSheetSceneFor(showcaseInUnits(model, "metric"), sh.id, { projectName: "MutinyBIM Showcase" }));
+        for (const [drawing, spot, height] of [[svg, "+20'-6&quot;", "8'-6&quot;"], [metric, "+6 249 mm", "2 591 mm"]] as const) {
+          const text = drawing.replace(/\u00a0/g, " ");
+          expect(text).toContain("PROJECT SPOT ELEVATIONS");
+          expect(text).toContain("Sample duct midpoint   EL. " + spot);
+          expect(text).toContain("Exhaust grille insertion   EL. " + spot);
+          expect(text).toContain("Height above this floor   " + height);
+          expect(text.split("EL. " + spot)).toHaveLength(3);
+        }
+      }
       if (sh.number === "M-101") {
         // Level 1 Mech HVAC plan uses viewTopRef: "level_above" so 10'-8" plenum trunks show cleanly,
         // and Air Device Schedule + plan display canonical Type Marks (SD-1, RG-1, EG-1).

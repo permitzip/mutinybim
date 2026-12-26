@@ -4117,6 +4117,11 @@ export interface SurfaceContactsResult {
     readonly pointMm: { readonly x: number; readonly y: number; readonly z: number };
   }[];
 }
+export interface SpotElevationSpec {
+  readonly elementId: string;
+  readonly anchor?: "start" | "mid" | "end" | "insertion";
+  readonly label?: { readonly view: string; readonly head: { readonly x: Measure; readonly y: Measure }; readonly id?: string };
+}
 export interface Point3Spec { readonly x: Measure; readonly y: Measure; readonly z: Measure }
 /** A point in the model: east, north and height. */
 export interface ModelPoint3 { readonly x: Measure; readonly y: Measure; readonly z: Measure }
