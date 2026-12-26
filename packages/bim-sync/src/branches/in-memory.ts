@@ -12,6 +12,8 @@ import {
   type Changeset,
   type ModelState,
   type PullRules,
+  elementCount,
+  timedWork,
 } from "@permitzip/bim-kernel";
 import {
   assertLineageAncestry,
@@ -424,7 +426,7 @@ export class InMemoryBranchHost {
     const fork = asBranchState(forkState(parentHead, pin, pin < parentHead.revision ? await parent.store.changesSince(pin) : []), modelId);
     const own = this.ownLog.get(modelId) ?? [];
     const checkpoint = this.lineageOptions.checkpoints && own.length > 0 ? await this.lineageOptions.checkpoints.latest(modelId, Math.max(...own.map((c) => c.revision))) : null;
-    const opened = openLineageHead({ fork, checkpoint, own });
+    const opened = timedWork("rebuild a branch", elementCount(fork.elements), () => openLineageHead({ fork, checkpoint, own }));
     // The copy's own changesets stay in its log, so a later reopen, undo or save still has them.
     const store = InMemoryBranchHost.storeFor(opened.model, own, this.persistence);
     const sequencer = await Sequencer.start(store);
@@ -578,7 +580,7 @@ export class InMemoryBranchHost {
         if (revision - last < every) return;
         last = revision;
         // Off the commit path: the commit is already durable; a failed checkpoint is logged and retried at the next interval.
-        this.checkpoint(modelId).catch((err) => console.error("[bim-sync] copy checkpoint failed; will try again at the next interval", { modelId, revision, err }));
+        this.checkpoint(modelId).catch((err: unknown) => console.error("[bim-sync] copy checkpoint failed; will try again at the next interval", { modelId, revision, err }));
       });
     }
     // Only a successfully opened copy should retain a registry listener.
