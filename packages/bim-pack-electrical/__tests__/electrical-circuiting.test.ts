@@ -659,14 +659,23 @@ describe("built-in electrical parts", () => {
     b.ok({ type: "place_part", partId: "ds", typeId: "ds-type", partType, levelId: "lvl-1", position: { x: 4000, y: 1000 }, mark: "DS-1" });
     const feed = { type: "create_service_link", linkId: "f-ds", sourceId: "l1", positions: [3], members: [{ elementId: "ds" }] } satisfies Command;
     expect(b.refused({ ...feed, sourceId: "h1" })).toMatch(/needs 120 V.*277\/480 V/);
+    expect(b.refused({ ...feed, positions: [3, 5] })).toMatch(/needs 1 pole/);
     b.ok(feed);
     b.place("fan", "mech1", { voltage: 120, load_va: 600 });
     b.ok({ type: "create_service_link", linkId: "c-fan", sourceId: "ds", members: [{ elementId: "fan" }] });
     expect(panelSchedule(b.head.elements, "l1")?.circuits[0]).toMatchObject({ name: "L1-3", role: "feeder", feeds: { name: "DS-1" } });
     expect(phaseState(b.head.elements, "l1")?.va).toEqual([0, 600, 0]);
-    const report = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY).report(b.head, "l1");
+    const engine = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY);
+    const report = engine.report(b.head, "l1");
     expect(report?.links[0]).toMatchObject({ feeds: "ds", phases: [1], refusals: [] });
     expect(report?.connectedVa).toBe(600);
+    // 600 VA / 120 V = 5 A on the selected leg, including after a move from B to C.
+    expect(report?.perPhase.map(p => p.amps)).toEqual([0, 5, 0]);
+    expect(engine.report(b.head, "ds")?.connectedA).toBe(5);
+    const move = b.ok({ type: "edit_service_link", linkId: "f-ds", positions: [5] });
+    engine.advance(b.head, move.elements.map(e => e.id));
+    expect(engine.report(b.head, "l1")?.perPhase.map(p => p.amps)).toEqual([0, 0, 5]);
+    expect(phaseState(b.head.elements, "l1")?.va).toEqual([0, 0, 600]);
     b.valid();
   });
 
