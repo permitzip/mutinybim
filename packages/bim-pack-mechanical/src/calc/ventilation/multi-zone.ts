@@ -175,7 +175,7 @@ export interface MultiZoneIssue {
   readonly message: string;
   readonly cite: readonly VentilationCite[];
   /** `unit_short`: the shortage of the unit's own outdoor air. `below_minimum`: it is under the minimum the unit states. */
-  readonly code?: "unit_short" | "below_minimum" | "missing_splits";
+  readonly code?: "unit_short" | "below_minimum" | "missing_splits" | "inconsistent_airflow";
 }
 
 export interface MultiZoneStep {
@@ -582,12 +582,28 @@ export function evaluateMultiZoneVentilation(input: MultiZoneVentilationInput): 
       issues.push({ severity: "error", message: `${z.name}: Vbz (${String(z.vbzCfm)} cfm) must be non-negative.`, cite: [citesMap.vou] });
     }
 
-    const vbzCfm =
-      z.vbzCfm !== undefined
-        ? z.vbzCfm
-        : rpPzCfm !== null && raAzCfm !== null
-          ? rpPzCfm + raAzCfm
-          : z.vozCfm * ez;
+    // Before diversity, Vbz = Voz × Ez = Rp·Pz + Ra·Az. Both a model
+    // reader and an explicit script can supply redundant, conflicting values.
+    const fromZone = z.vozCfm * ez;
+    const known = (rpPzCfm ?? 0) + (raAzCfm ?? 0);
+    const complete = rpPzCfm !== null && raAzCfm !== null;
+    const vbzCfm = z.vbzCfm ?? (complete ? known : fromZone);
+    // Allow a thousandth of a cfm for sums of rounded room flows, plus
+    // half a unit in the sixth decimal of the model's effective Ez.
+    const flowTolerance = 0.001;
+    const zoneMismatch = Math.abs(vbzCfm - fromZone) > flowTolerance + 0.5e-6 * z.vozCfm;
+    const splitMismatch = complete ? Math.abs(known - vbzCfm) > flowTolerance : known > vbzCfm + flowTolerance;
+    if (zoneMismatch || splitMismatch) {
+      hasBlockingError = true;
+      issues.push({
+        severity: "error",
+        code: "inconsistent_airflow",
+        message: zoneMismatch
+          ? `${z.name}: check the outdoor air inputs. Vbz (${round6(vbzCfm)} cfm) must equal Voz × Ez (${round6(fromZone)} cfm) before diversity.`
+          : `${z.name}: check the people and area flows. Their stated ${complete ? "total" : "portion"} is ${round6(known)} cfm. Together they must equal Vbz (${round6(vbzCfm)} cfm) before diversity.`,
+        cite: [standardCite(std, "vbz"), standardCite(std, "voz")],
+      });
+    }
 
     normalized.push({
       zoneId: z.zoneId,
@@ -1423,6 +1439,9 @@ function withHeatingCheck(cooled: MultiZoneVentilationResult, heatingCfm: number
 
 /** Compares the outdoor air the unit states with the need: `outdoor_cfm` with cool supply air, and its own airflow for heating with warm. */
 function withUnitCheck(from: MultiZoneVentilationResult, need: SystemNeed, zoned: SystemZones, cite: VentilationCite, heatingCfm: number | null): MultiZoneVentilationResult {
+  // Contradictory inputs cannot establish even a lower bound for the unit.
+  const conflict = from.issues.find((issue) => issue.code === "inconsistent_airflow");
+  if (conflict) return { ...from, unitCheck: { coolVotCfm: null, undecided: [conflict.message] } };
   const cooled = withCoolingCheck(from, need, zoned, cite, heatingCfm !== null);
   return heatingCfm === null ? cooled : withHeatingCheck(cooled, heatingCfm, need, zoned, cite);
 }

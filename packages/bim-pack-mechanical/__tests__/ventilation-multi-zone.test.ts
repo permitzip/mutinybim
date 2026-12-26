@@ -30,6 +30,7 @@ import {
   evaluateMultiZoneSystemFromModel,
   evaluateMultiZoneVentilation,
   type MultiZoneVentilationResult,
+  type MultiZoneZoneInput,
 } from "../src/calc/ventilation/multi-zone";
 import { MULTI_ZONE_VENTILATION_CALCS, ventilationMultiZoneCalc } from "../src/calc/ventilation/multi-zone-plugin";
 import { installMechanicalRowsOnly } from "./mechanical-rows";
@@ -216,6 +217,31 @@ describe("evaluateMultiZoneVentilation — classic ASHRAE 62.1-2019 3-zone AHU",
     expect(full.unitComparison).toBe("short");
     expect(full.votCfm).toBe(evaluateMultiZoneVentilation({ ...spec, occupantDiversityD: 1, zones: split }).votCfm);
     expect(evaluateMultiZoneVentilation({ ...spec, zones: [zones[0]!] }).unitComparison).toBe("meets");
+  });
+
+  it("rejects contradictory zone totals and splits before comparing the unit", () => {
+    const zone = { zoneId: "w", name: "West", vozCfm: 200, primaryAirflowVpzCfm: 500 };
+    const east = { ...zone, zoneId: "e", name: "East", vozCfm: 0, rpPzCfm: 0, raAzCfm: 0 };
+    const check = (west: MultiZoneZoneInput) =>
+      evaluateMultiZoneVentilation({ occupantDiversityD: 0.8, unitOutdoorAirCfm: 0, zones: [west, east] });
+
+    for (const conflict of [
+      { rpPzCfm: 0, raAzCfm: 0 },
+      { ez: 0.8, rpPzCfm: 100, raAzCfm: 100 },
+      { vbzCfm: 200, rpPzCfm: 100, raAzCfm: 90 },
+      { vbzCfm: 0 },
+      { raAzCfm: 201 },
+    ]) {
+      const result = check({ ...zone, ...conflict });
+      expect(result).toMatchObject({ unitComparison: "unknown", votCfm: null, vot: null, unitMarginCfm: null });
+      expect(result.issues).toContainEqual(expect.objectContaining({ severity: "error", message: expect.stringMatching(/West.*Vbz/) }));
+    }
+
+    // A real zero is valid. 200 cfm at Ez 0.8 needs 160 cfm of breathing-zone air.
+    expect(check({ ...zone, vozCfm: 0, rpPzCfm: 0, raAzCfm: 0 })).toMatchObject({ unitComparison: "meets", votCfm: 0 });
+    expect(check({ ...zone, ez: 0.8, rpPzCfm: 0, raAzCfm: 160 })).toMatchObject({ unitComparison: "short", vouCfm: 160 });
+    // Model readers round effective Ez to six places. 160 / 240 becomes 0.666667.
+    expect(check({ ...zone, vozCfm: 240, ez: 0.666667, vbzCfm: 160, rpPzCfm: 100, raAzCfm: 60 })).toMatchObject({ unitComparison: "short", vouCfm: 140 });
   });
 
   it("applies exact Equation 6-6 Vou = D·Σ(Rp·Pz) + Σ(Ra·Az) with occupant diversity D < 1", () => {
@@ -467,6 +493,30 @@ describe("evaluateMultiZoneSystemFromModel & ventilationMultiZoneCalc end-to-end
   // Kitchen: 25×20 = 500 ft², 10 people -> Vbz = Voz = 135 cfm (both IMC & ASHRAE 62.1).
   const dining = () => space("sp-dining", "101", "Dining", 0, 0, 40, 25, { use: pinned("restaurant_dining") });
   const kitchen = () => space("sp-kitchen", "102", "Kitchen", 50, 0, 25, 20, { use: pinned("kitchen_cooking") });
+
+  it("does not use contradictory room components as a minimum intake in model mode", () => {
+    const full = new VentilationEngine({ uses: catalog });
+    const m = model([
+      dining(), kitchen(),
+      zone("z-dining", "Dining", ["sp-dining"], "rtu-1", { supply_cfm: 1200 }),
+      zone("z-kitchen", "Kitchen", ["sp-kitchen"], "rtu-1", { supply_cfm: 800 }),
+      part("rtu-1", "type-rtu", "RTU-1", -10, 0, { outdoor_cfm: 800 }),
+    ]);
+    const result = evaluateMultiZoneSystemFromModel(m.elements, asElementId("rtu-1"), {
+      standard: "ashrae_62_1",
+      engine: {
+        id: full.id,
+        zone: (els, id) => full.zone(els, id),
+        // The reader reports a new population alongside the old breathing-zone total.
+        space: (els, id) => {
+          const room = full.space(els, id);
+          return room && { ...room, occupants: 100 };
+        },
+      },
+    });
+    expect(result).toMatchObject({ unitComparison: "unknown", votCfm: null, unitCheck: { coolVotCfm: null } });
+    expect(result.unitCheck?.undecided[0]).toMatch(/Vbz/);
+  });
 
   it("keeps missing splits visible when the model checks the unit and its minimum again", () => {
     const full = new VentilationEngine({ uses: catalog });
