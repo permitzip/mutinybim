@@ -264,7 +264,9 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 11 |
+| Block dependencies | 1 |
 | Built-in part types | 17 |
+| Calculation sheets | 1 |
 | Calculations | 16 |
 | Commands | 6 |
 | Element classes | 48 |

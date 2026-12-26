@@ -1241,6 +1241,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
   },
   {
+    name: "site-yield-sheet",
+    title: "Live site yield block on a sheet (C-118)",
+    fixture: "showcase",
+    builds: "Places Parcel B-1's yield study on a new sheet as a live calculation block that works the read again each time the sheet draws or prints, then raises the parcel's stored FAR and reads the new figures the block prints.",
+    topics: ["civil.placeYieldStudy", "civil.yieldStudy", "site yield", "live yield sheet", "calculation block", "sheet", "C-118"],
+  },
+  {
     name: "civil-site-constraints",
     title: "Civil site constraints",
     builds: "Creates a synthetic terrain, parcel, phase limits, access and drainage lines, and a utility run. Checks exact native evidence against supplied criteria and reports missing external evidence separately.",

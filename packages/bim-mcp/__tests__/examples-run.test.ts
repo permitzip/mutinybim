@@ -573,6 +573,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("site-yield-sheet places a live yield block whose figures follow the parcel's stored FAR", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report).toMatchObject([
+      { label: "Live yield block", value: {
+        before: { units: 26, binding: ["far"] },
+        after: { units: 40, binding: ["far"], bindingMessage: "FAR limits this site to 42,000 sf, below the 126,000 sf the height and lot coverage allow." },
+      } },
+    ]);
+    const blockId = (result.report?.[0]?.value as { block: string }).block;
+    const block = result.model.elements[blockId];
+    expect(block).toMatchObject({ kind: "drawing_item", shape: "field_block", block: { subjectId: "civil-parcel-1", calc: { template: "civil.site_yield_study", options: { display: "imperial", maxFar: "parcel", maxCoveragePct: 60 } } } });
+  }, 120_000);
+
   it("hosted-finish draws the approved patch and the upper slab on the G-915 section", async () => {
     const { model } = await run("hosted-finish");
     const source = KIT_EXAMPLE_SOURCES["hosted-finish"] ?? "";

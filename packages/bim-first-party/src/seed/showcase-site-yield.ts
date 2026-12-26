@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command, ModelState, ViewProps } from "@permitzip/bim-kernel";
-import { evaluateSiteYield, type SiteYieldInput } from "@permitzip/bim-pack-civil";
+import { SITE_YIELD_SHEET_ID, evaluateSiteYield, siteYieldSheetOptions, type SiteYieldInput } from "@permitzip/bim-pack-civil";
 
 /**
- * C-118: the site yield of Parcel B-1, worked at seed time by the read behind
- * `civil.yieldStudy`, from the parcel and setback zone the C-100 site plan
- * draws. The controls are made up and labelled as such. The FAR is the value
- * stored on the parcel and is left unverified, so the sheet shows the study
- * as not checked, with its figures, as the read reports it.
+ * C-118: the site yield of Parcel B-1, from the parcel and setback zone the
+ * C-100 site plan draws. The figures are a live calculation block
+ * (`civil.site_yield_study`): each time the sheet draws or prints, it works
+ * the same read `civil.yieldStudy` runs on the model as it is, so an edit to
+ * the parcel, its stored FAR or the setback envelope (or an undo) shows on
+ * the sheet. The controls are made up and labelled as such. The FAR is the
+ * value stored on the parcel and is left unverified, so the sheet shows the
+ * study as not checked, with its figures, as the read reports it.
  */
 export const SITE_YIELD_SHEET = "sheet-c118";
 export const SITE_YIELD_VIEW = "view-c118";
+export const SITE_YIELD_BLOCK = "c118-yield";
 
 const TABLE = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
 const FT = 304.8;
@@ -37,12 +41,11 @@ export function showcaseSiteYield(model: ModelState, categoryOverrides: NonNulla
   if ("refused" in study) throw new Error(`Showcase C-118: ${study.refused}`);
   if (study.state === "blocked" || study.missing.length > 0) throw new Error(`Showcase C-118: ${study.reasons.join(" ")}`);
   const sheetId = SITE_YIELD_SHEET;
+  const yieldBlock = siteYieldSheetOptions(SHOWCASE_SITE_YIELD_INPUT);
   const note = (id: string, y: number, size: number, paragraphs: readonly { readonly text: string; readonly bold?: boolean }[]): Command => ({
     type: "create_text_note", itemId: "c118-" + id, ownerId: sheetId, at: { x: 45, y }, width: 700,
     textSize: size, paragraphs: paragraphs.map((p) => ({ runs: [{ text: p.text, bold: p.bold === true }] })),
   });
-  const state = study.state === "computed" ? "COMPUTED" : "NOT CHECKED (UNVERIFIED)";
-  const binding = (study.binding ?? []).map((b) => b.toUpperCase()).join(" + ");
   return [
     {
       // The parcel and the setback envelope the study reads, as the C-100 site plan draws them.
@@ -60,22 +63,14 @@ export function showcaseSiteYield(model: ModelState, categoryOverrides: NonNulla
     { type: "place_viewport", viewportId: "vp-c118", sheetId, viewId: SITE_YIELD_VIEW, center: { x: 385, y: 378 }, scale: 300, title: "none" },
     note("title", 42, 6, [{ text: "PARCEL B-1   /   How much can this lot hold?", bold: true }]),
     note("scope", 62, 3.5, [{ text: "The most floor area, homes and stalls the zoning envelope allows, before any massing. The buildable footprint is the C-100 setback envelope. Existing buildings are not counted. Nothing is assumed: each control below is stated with its source." }]),
-    note("controls", 84, 3.5, [
-      { text: "CONTROLS   /   value   /   source   /   checked", bold: true },
-      ...study.controls.map((c) => ({ text: `${c.label}   /   ${c.value}   /   ${c.source}   /   ${c.verified ? "verified" : "UNVERIFIED"}` })),
-    ]),
-    note("steps", 124, 3.5, [
-      { text: "YIELD, STEP BY STEP   /   figure   /   source", bold: true },
-      ...study.steps.map((s) => ({ text: `${s.label}   /   ${s.value}   /   ${s.source}` })),
-    ]),
-    note("binding", 214, 4.5, [
-      { text: `BINDING CONTROL: ${binding}`, bold: true },
-      { text: study.bindingMessage ?? "", bold: true },
-    ]),
-    note("state", 238, 4, [
-      { text: `RESULT: ${state}`, bold: true },
-      ...study.reasons.map((r) => ({ text: r })),
-    ]),
-    note("replay", 500, 3.5, [{ text: "Made-up figures for the Showcase. Run the site-yield-study example (civil.yieldStudy) to work the same study from a script, in imperial or metric. It reads the parcel and writes nothing." }]),
+    {
+      // The controls, every step with its source, the binding control and the result, worked live from the model.
+      type: "add_field_block", itemId: SITE_YIELD_BLOCK, sheetId, at: { x: 45, y: 84 }, textSize: 2.2,
+      block: {
+        template: "Site yield study, Parcel B-1", title: "YIELD, STEP BY STEP (LIVE FROM THE PARCEL AND SETBACK ZONE)",
+        subjectId: yieldBlock.subjectId, calc: { template: SITE_YIELD_SHEET_ID, options: { ...yieldBlock.options } },
+      },
+    },
+    note("replay", 500, 3.5, [{ text: "Made-up figures for the Showcase. The table above is worked again from the parcel each time the sheet draws or prints. Run the site-yield-study example (civil.yieldStudy) to work the same study from a script, in imperial or metric." }]),
   ];
 }

@@ -737,13 +737,89 @@ interface SiteYieldReadResult extends Omit<CivilYieldStudy, "parcelArea" | "buil
 
 const YIELD_OPTIONS = knownOptionKeys<CivilYieldStudySpec>({ display: true, controls: true, floorToFloor: true, efficiency: true, unitSize: true, parkingPerUnit: true, buildableZone: true, basis: true });
 
-function yieldLength(value: Measure, what: string): number {
-  if (value?.kind !== "length") throw new ScriptRunError(`civil.yieldStudy: ${what} must be a length measure such as units.ft(10.5).`);
+function yieldLength(value: Measure, what: string, fn = "civil.yieldStudy"): number {
+  if (value?.kind !== "length") throw new ScriptRunError(`${fn}: ${what} must be a length measure such as units.ft(10.5).`);
   return measureIn(value, "mm");
 }
 
 function yieldArea(mm2: number | null): Measure | null {
   return mm2 === null ? null : measure("area", mm2, "mm2");
+}
+
+/** The `civil.site_yield_study` read's input, as `civil.yieldStudy` sends it and a yield sheet stores it (lengths in mm, areas in mm²). */
+interface YieldReadInput {
+  readonly parcelId: string;
+  readonly display: "imperial" | "metric";
+  readonly buildableZoneId?: string;
+  readonly basis?: string;
+  readonly controls: {
+    readonly maxHeightMm?: CivilYieldSource & { readonly value: number };
+    readonly maxFar?: NonNullable<CivilYieldStudySpec["controls"]>["maxFar"];
+    readonly maxCoveragePct?: CivilYieldControl<number>;
+  };
+  readonly floorToFloor: { readonly groundMm?: number; readonly typicalMm?: number };
+  readonly efficiency?: number;
+  readonly unitSizeMm2?: number;
+  readonly parkingPerUnit?: number;
+}
+
+function yieldReadInput(parcelId: string, spec: CivilYieldStudySpec, fn: string): YieldReadInput {
+  assertKnownOptions(spec, YIELD_OPTIONS, fn);
+  const c = spec.controls;
+  const height = c?.maxHeight;
+  const length = (value: Measure, what: string) => yieldLength(value, what, fn);
+  const unitSize = spec.unitSize;
+  if (unitSize !== undefined && unitSize?.kind !== "area") throw new ScriptRunError(`${fn}: unitSize must be an area measure such as units.of("area", 850, "ft2").`);
+  return {
+    parcelId,
+    display: spec.display,
+    ...(spec.buildableZone !== undefined ? { buildableZoneId: spec.buildableZone } : {}),
+    ...(spec.basis !== undefined ? { basis: spec.basis } : {}),
+    controls: {
+      ...(height !== undefined ? { maxHeightMm: { ...height, value: length(height.value, "controls.maxHeight.value") } } : {}),
+      ...(c?.maxFar !== undefined ? { maxFar: c.maxFar } : {}),
+      ...(c?.maxCoveragePct !== undefined ? { maxCoveragePct: c.maxCoveragePct } : {}),
+    },
+    floorToFloor: {
+      ...(spec.floorToFloor?.ground !== undefined ? { groundMm: length(spec.floorToFloor.ground, "floorToFloor.ground") } : {}),
+      ...(spec.floorToFloor?.typical !== undefined ? { typicalMm: length(spec.floorToFloor.typical, "floorToFloor.typical") } : {}),
+    },
+    ...(spec.efficiency !== undefined ? { efficiency: spec.efficiency } : {}),
+    ...(unitSize !== undefined ? { unitSizeMm2: measureIn(unitSize, "mm2") } : {}),
+    ...(spec.parkingPerUnit !== undefined ? { parkingPerUnit: spec.parkingPerUnit } : {}),
+  };
+}
+
+/**
+ * The flat block options a live yield sheet (`civil.site_yield_study` calculation block) stores for a read input.
+ * Block options are flat strings, numbers and booleans; the civil add-on reads them back into the same input.
+ */
+function yieldSheetOptions(input: YieldReadInput): Record<string, string | number | boolean> {
+  const o: Record<string, string | number | boolean> = { display: input.display };
+  if (input.buildableZoneId !== undefined) o.buildableZoneId = input.buildableZoneId;
+  if (input.basis !== undefined) o.basis = input.basis;
+  const { maxHeightMm, maxFar, maxCoveragePct } = input.controls;
+  if (maxHeightMm) {
+    o.maxHeightMm = maxHeightMm.value;
+    o.maxHeightSource = maxHeightMm.source;
+    if (maxHeightMm.verified !== undefined) o.maxHeightVerified = maxHeightMm.verified;
+  }
+  if (maxFar) {
+    o.maxFar = "fromParcel" in maxFar ? "parcel" : "none" in maxFar ? "none" : maxFar.value;
+    if (maxFar.source !== undefined) o.maxFarSource = maxFar.source;
+    if (maxFar.verified !== undefined) o.maxFarVerified = maxFar.verified;
+  }
+  if (maxCoveragePct) {
+    o.maxCoveragePct = "none" in maxCoveragePct ? "none" : maxCoveragePct.value;
+    o.maxCoverageSource = maxCoveragePct.source;
+    if (maxCoveragePct.verified !== undefined) o.maxCoverageVerified = maxCoveragePct.verified;
+  }
+  if (input.floorToFloor.groundMm !== undefined) o.groundMm = input.floorToFloor.groundMm;
+  if (input.floorToFloor.typicalMm !== undefined) o.typicalMm = input.floorToFloor.typicalMm;
+  if (input.efficiency !== undefined) o.efficiency = input.efficiency;
+  if (input.unitSizeMm2 !== undefined) o.unitSizeMm2 = input.unitSizeMm2;
+  if (input.parkingPerUnit !== undefined) o.parkingPerUnit = input.parkingPerUnit;
+  return o;
 }
 
 function evidenceLength(value: Measure, what: string): number {
@@ -1039,38 +1115,39 @@ export const civil = {
    * with no figures; a control not marked `verified: true` gives `not_checked` with the figures. Writes nothing.
    */
   yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy {
-    assertKnownOptions(spec, YIELD_OPTIONS, "civil.yieldStudy");
-    const c = spec.controls;
-    const height = c?.maxHeight;
-    const out = ctx.read<SiteYieldReadResult>("civil.site_yield_study", {
-      parcelId,
-      display: spec.display,
-      ...(spec.buildableZone !== undefined ? { buildableZoneId: spec.buildableZone } : {}),
-      ...(spec.basis !== undefined ? { basis: spec.basis } : {}),
-      controls: {
-        ...(height !== undefined ? { maxHeightMm: { ...height, value: yieldLength(height.value, "controls.maxHeight.value") } } : {}),
-        ...(c?.maxFar !== undefined ? { maxFar: c.maxFar } : {}),
-        ...(c?.maxCoveragePct !== undefined ? { maxCoveragePct: c.maxCoveragePct } : {}),
-      },
-      floorToFloor: {
-        ...(spec.floorToFloor?.ground !== undefined ? { groundMm: yieldLength(spec.floorToFloor.ground, "floorToFloor.ground") } : {}),
-        ...(spec.floorToFloor?.typical !== undefined ? { typicalMm: yieldLength(spec.floorToFloor.typical, "floorToFloor.typical") } : {}),
-      },
-      ...(spec.efficiency !== undefined ? { efficiency: spec.efficiency } : {}),
-      ...(spec.unitSize !== undefined ? {
-        unitSizeMm2: (() => {
-          if (spec.unitSize?.kind !== "area") throw new ScriptRunError('civil.yieldStudy: unitSize must be an area measure such as units.of("area", 850, "ft2").');
-          return measureIn(spec.unitSize, "mm2");
-        })(),
-      } : {}),
-      ...(spec.parkingPerUnit !== undefined ? { parkingPerUnit: spec.parkingPerUnit } : {}),
-    });
+    const out = ctx.read<SiteYieldReadResult>("civil.site_yield_study", yieldReadInput(parcelId, spec, "civil.yieldStudy"));
     const { parcelAreaMm2, buildableFootprintMm2, footprintPerStoreyMm2, envelopeGrossMm2, farCapMm2, grossAreaMm2, netAreaMm2, ...rest } = out;
     return {
       ...rest,
       parcelArea: yieldArea(parcelAreaMm2), buildableFootprint: yieldArea(buildableFootprintMm2), footprintPerStorey: yieldArea(footprintPerStoreyMm2),
       envelopeGross: yieldArea(envelopeGrossMm2), farCap: yieldArea(farCapMm2), grossArea: yieldArea(grossAreaMm2), netArea: yieldArea(netAreaMm2),
     };
+  },
+
+  /**
+   * Places the yield study on a sheet as a live calculation block (`civil.site_yield_study`): the controls with their
+   * sources, every step, the binding control and the result. The block stores the parcel and the stated controls and
+   * assumptions, never the figures: each time the sheet draws or prints it works the same read as `civil.yieldStudy`
+   * on the model as it is, so an edit to the parcel, its stored FAR or its setback zone, or an undo, shows on the sheet.
+   * `at` is the block's top-left corner on the sheet. Returns the block's id.
+   */
+  placeYieldStudy(
+    ctx: ScriptContext,
+    sheet: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    parcelId: string,
+    spec: CivilYieldStudySpec,
+    options: { readonly id?: string; readonly title?: string; readonly textSize?: Measure } = {},
+  ): string {
+    const input = yieldReadInput(parcelId, spec, "civil.placeYieldStudy");
+    return documents.placeCalcBlock(ctx, sheet, "civil.site_yield_study", at, {
+      subjectId: parcelId,
+      title: options.title ?? "SITE YIELD STUDY",
+      caption: `Site yield study, ${parcelId}`,
+      options: yieldSheetOptions(input),
+      ...(options.id !== undefined ? { id: options.id } : {}),
+      ...(options.textSize !== undefined ? { textSize: options.textSize } : {}),
+    });
   },
 
   /** Places the live HEC-22 Inlet Capacity Curve sheet chart (`civil.inlet_capacity_curve`) onto `sheet`. */
