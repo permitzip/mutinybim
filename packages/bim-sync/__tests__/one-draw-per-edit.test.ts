@@ -14,7 +14,7 @@ function open(host: Host, actor: Actor, { copies = false, refuses = false } = {}
     const asked = JSON.parse(data) as ClientMessage;
     if (!refuses || asked.type !== "command") return void host.main.hub.handle(conn, data);
     const outcome: CommitOutcome = { status: "rejected", authorizationRevision: "1", error: { code: "forbidden", message: "View only", elementIds: [] } };
-    setTimeout(() => { client.receive(JSON.stringify({ type: "outcome", idempotencyKey: asked.request.idempotencyKey, outcome })); });
+    queueMicrotask(() => { client.receive(JSON.stringify({ type: "outcome", idempotencyKey: asked.request.idempotencyKey, outcome })); });
   };
   const client: SyncClient = new SyncClient(
     { send, close: () => { host.main.hub.leave(conn); } },
