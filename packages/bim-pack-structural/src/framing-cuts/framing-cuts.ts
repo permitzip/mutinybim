@@ -55,6 +55,8 @@ export interface FramingCut {
   readonly depthMm: number;
   /** World place of the cut, mm. */
   readonly at: P3;
+  /** Where it is in the member, inches: across the depth from its lower edge, and along it from its start. */
+  readonly inMember: MemberCut;
   /** `not_checked`: no confirmed IRC 2021 Code of Record, so only the size is given. */
   readonly status: CutStatus | "not_checked";
   readonly clause: string;
@@ -370,7 +372,7 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
       const member: CutMember = { kind: box.kind, bearing: box.bearing, depthIn: box.depth / IN, thicknessIn: box.thickness / IN, lengthIn: box.length / IN, ...(box.span ? { span: box.span === "several" ? box.span : [box.span[0] / IN, box.span[1] / IN] as const } : {}) };
       const others = found.filter((o) => o.body !== body && o.box === box && o.hit.shape !== "lengthwise" && o.hit.shape !== "stands_in" && !(o.body.systemId === body.systemId && meets(cut, o.hit.cut))).map((o) => o.hit.cut);
       const base = {
-        member: box.key, role: box.role, size: box.size, shape: hit.shape, cutMm: (cut.to - cut.from) * IN, edgeMm: Math.max(0, Math.min(cut.from, member.depthIn - cut.to)) * IN, depthMm: box.depth, at: hit.at,
+        member: box.key, role: box.role, size: box.size, shape: hit.shape, cutMm: (cut.to - cut.from) * IN, edgeMm: Math.max(0, Math.min(cut.from, member.depthIn - cut.to)) * IN, depthMm: box.depth, at: hit.at, inMember: cut,
         shieldPlate: false, ...(body.approximation ? { approximation: body.approximation } : {}),
       };
       if (hit.shape === "stands_in") return { ...base, status: "over", clause: "", why: "it stands inside the member" };

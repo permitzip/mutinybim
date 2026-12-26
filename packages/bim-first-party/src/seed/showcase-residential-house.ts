@@ -106,7 +106,11 @@ function lateral(): Record<string, string | number> {
 
 /** The same walls by the prescriptive code, as the engineer would state it: table lengths typed, not held here. */
 function bracing(): Record<string, string | number> {
-  const line = (id: string, direction: "x" | "y", wall: string, ft: number, spacingFt: number) => ({ id, direction, walls: [{ wall, method: "WSP" as const }], wind: { ft, spacingFt, source: "Synthetic, in place of Table R602.10.3(1)'s" }, gypsumInside: true, blocked: true });
+  // R602.10.8 and R602.10.9, for one wall: what its panels stand on and are fastened to.
+  const joined = {
+    bottom: { to: "foundation" as const, anchoredByCode: true }, top: { to: "floor" as const, joists: "perpendicular" as const, member: "rim_or_band" as const, platesByTable: true }, support: { on: "foundation" as const }, source: SYN,
+  };
+  const line = (id: string, direction: "x" | "y", wall: string, ft: number, spacingFt: number) => ({ id, direction, walls: [{ wall, method: "WSP" as const, ...(id === "1A" ? { connection: joined } : {}) }], wind: { ft, spacingFt, source: "Synthetic, in place of Table R602.10.3(1)'s" }, gypsumInside: true, blocked: true });
   return ok(wallBracingValues({
     basis: {
       dwelling: { kind: "detached", source: SYN }, wind: { mph: 115, exposure: "B", source: SYN }, seismic: { sdc: "B", source: SYN }, veneer: { kind: "none", source: SYN }, alsoDesigned: { lateral: ids.lateral, source: "Both checks are run in full for comparison" }, upliftPath: { text: "roof ties at each rafter, straps between stories", source: SYN },

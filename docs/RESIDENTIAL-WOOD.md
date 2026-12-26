@@ -52,6 +52,14 @@ made-up prices, then widens a window (sheets S-630 and S-631):
 npm run example -- wood-panels-and-purchase
 ```
 
+One more keeps engineering checks with the model: a joist at the pipes through
+it, bolts loaded beside their centre, a truss and a rafter pair (Showcase sheets
+S-643 and S-644):
+
+```bash
+npm run example -- wood-engineering-checks
+```
+
 ## The order of work
 
 1. Record the codes: NDS 2018 or 2024, SDPWS 2021, IRC 2021 and ASCE 7, each with its
@@ -86,7 +94,11 @@ npm run example -- wood-panels-and-purchase
    and anchors. Add prices with `structural.woodPrices`, or send the list out
    as CSV and read it back. `structural.woodTakeoff` is the same count with no
    prices.
-9. At any point, ask `structural.woodHouseStatus` what is done and what isn't.
+9. Keep the checks that belong to one member or joint with
+   `structural.woodEngineering`: a sawn member at its holes, a group of
+   fasteners, a truss. Each is run again on every read. Hand a truss's
+   reactions to the load path with `trussReactions`.
+10. At any point, ask `structural.woodHouseStatus` what is done and what isn't.
 
 ## What works, and where it stops
 
@@ -94,15 +106,15 @@ npm run example -- wood-panels-and-purchase
 | --- | --- | --- |
 | Walls | Studs, plates with stated laps and splices, corner and tee details, backing for fixtures, beam pockets, headers, jacks, sills and cripples round openings; stud and header checks by the NDS; stud packs under concentrated loads, with wind on the wall | Fire design |
 | Floors | Joists, girders, posts, rims, blocking, headers and trimmers at holes (drawn or hosted), stated cantilevers, edges at an angle | Curved edges; sloped floors; vibration |
-| Roofs | Gable, hip and shed roofs; gables that cross, on valley rafters or built over; rafter and collar ties; purlins; ridge board or beam; birdsmouth seats; openings; placed trusses checked for fit, with the supplier's reactions by load case | Dormer walls standing on rafters; truss design; the skew at a hip or valley hanger |
-| Members | Sawn lumber, glulam with its volume factor, composite lumber and I-joists on stated values, by NDS 2018 or 2024. Beams over any number of supports, with overhangs, live load patterns and uplift. Studs, posts and packs with axial load and bending together. ASD, and LRFD where the values are stated for it | The strength left at a hole in an I-joist (its maker's rows say where a hole may go); tapered and curved members; `struct.wood_beam` is still NDS 2018 only |
+| Roofs | Gable, hip and shed roofs; gables that cross, on valley rafters or built over; rafter and collar ties; purlins; ridge board or beam; birdsmouth seats; openings; placed trusses checked for fit, with the supplier's reactions by load case | Dormer walls standing on rafters; a truss's plates without stated values; the skew at a hip or valley hanger |
+| Members | Sawn lumber, glulam with its volume factor, composite lumber and I-joists on stated values, by NDS 2018 or 2024. Beams over any number of supports, with overhangs, live load patterns and uplift. Studs, posts and packs with axial load and bending together. Sawn members on what a hole or notch leaves of them. Rafters, hips and valleys with the push along them, their rafter ties and collar ties. ASD, and LRFD where the values are stated for it | The strength left at a hole in an I-joist (its maker's rows say where a hole may go); a hole in sawn lumber that isn't round or is past the IRC's limits; curved members |
 | Gravity | Reactions from roof to footing, one load case at a time, with equilibrium shown and posts still needed listed. Truss reactions enter as the supplier states them. The ASCE 7-16 and 7-22 basic combinations and live load reduction are applied when a member is designed | Wind, snow and seismic loads that nobody stated; the sideways half of a truss reaction goes no further than its bearing, and is reported |
-| Shear walls | Segmented, perforated and force transfer round openings; unit shear, one or both faces sheathed, aspect, chords, hold-downs, sill, washers, collectors | Deflection with force transfer; sheathing other than wood structural panels, but for gypsum wallboard opposite them |
-| Diaphragms | Unit shear, chords, sloped chords, open fronts, deflection of a solid rectangle | Deflection with an opening or another shape; high-load diaphragms |
+| Shear walls | Segmented, perforated and force transfer round openings; unit shear, one or both faces sheathed, aspect, chords, hold-downs, sill, washers, collectors; gypsum board alone, on a stated nominal value; deflection with force transfer | Sheathing other than wood structural panels and gypsum board |
+| Diaphragms | Unit shear, chords, sloped chords, open fronts, deflection of a solid rectangle; shear and ties beside an opening; rigid, flexible or the larger of the two; high-load diaphragms on stated values | Deflection with an opening or another shape |
 | Stories | Drift of walls and diaphragm together, story-to-story strength, torsional irregularity | Forces: the engineer states them. Drift where either part above is refused |
-| Prescriptive bracing | R602.10.1 to R602.10.5: lines, spacing, panels, partial credit, adjustments, ends, mixed methods, walls at an angle. R602.10.6: portal frames, alternate panels and veneer above the first story, on stated hold-down and strap forces, with each panel's construction compared with its figure. R602.9 and R602.10.10: cripple walls. A line designed as a shear wall instead | Panel connections (R602.10.8) and supports (R602.10.9), SDC E, wind of 140 mph or more, a townhouse in SDC D with veneer above the first story |
-| Connections | Nails, screws, lag screws and bolts by NDS Chapters 11 and 12; bearing by 3.10; stated product capacities against the reaction at the real end; the wood member there (net section, tear-out, shear near the end); cast-in anchors in concrete by ACI 318-19 at strength level | Any manufacturer's catalog; load across the grain at a connection; anchors under seismic load in Seismic Design Category C to F, post-installed anchors and a hooked bolt's pullout |
-| Services | Runs, flexible runs, bends, fittings, boxes and other placed parts against each member, by R602.6, R502.8, R802.7 and P2603.2.1. Engineered wood by the maker's hole rows you state. Trusses by their own chords, webs and plates. Other ways for one straight run | The strength of a member with a hole in it; any cut in a truss; a maker's hole chart nobody stated; another way for a riser, a flexible run or a run with branches |
+| Prescriptive bracing | R602.10.1 to R602.10.5: lines, spacing, panels, partial credit, adjustments, ends, mixed methods, walls at an angle. R602.10.6: portal frames, alternate panels and veneer above the first story, on stated hold-down and strap forces, with each panel's construction compared with its figure. R602.9 and R602.10.10: cripple walls. A line designed as a shear wall instead. Panel connections (R602.10.8) and supports (R602.10.9), as you state them | SDC E, wind of 140 mph or more, a townhouse in SDC D with veneer above the first story |
+| Connections | Nails, screws, lag screws and bolts by NDS Chapters 11 and 12; bearing by 3.10; stated product capacities against the reaction at the real end; the wood member there (net section, tear-out, shear near the end); groups loaded off their centre; anchors in concrete by ACI 318-19 at strength level, hooked, off centre, in Seismic Design Category C to F, or post-installed on their report's values | Any manufacturer's catalog; a strength for wood pulled across its grain; brittle anchors |
+| Services | Runs, flexible runs, bends, fittings, boxes and other placed parts against each member, by R602.6, R502.8, R802.7 and P2603.2.1. Engineered wood by the maker's hole rows you state. Trusses by their own chords, webs and plates. Other ways for one straight run | Any cut in a truss; a maker's hole chart nobody stated; another way for a riser, a flexible run or a run with branches |
 | Quantities and prices | Panels cut from each real face, by a cutting plan; nails counted where they go; one purchase list with your prices, kinds kept apart, and a quotation that goes out of date when the house changes | A price nobody gave; tax, delivery and labour; whether a panel spans its supports |
 | Fire blocking | R302.11 places and blocks, R302.12 draftstops on request, services through a block. Stated by the engineer and measured against the framing: soffits, blocks placed between stair stringers, chimneys (R1003.18, R1003.19), chases, two-family cornices, the lining of a space under a stair (R302.7). A listed assembly you supply is checked against the rated shaft or wall it is for | Finding a chimney, chase or soffit nobody stated; working out any fire rating; reading a listing for you; the lining's joints, fasteners and finish |
 | Lumber and quantities | Cuts by size, stock to buy with the spare you state, pieces too long for stock; faces to sheathe, connectors, anchors and fire blocks | Prices, panel layout, nails and other fasteners, trusses, concrete |
