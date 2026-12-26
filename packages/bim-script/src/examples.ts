@@ -659,6 +659,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["IFC4", "interchange", "shared coordinates", "opening geometry", "wall", "door", "window"],
   },
   {
+    name: "asset-register",
+    title: "Asset register for handover",
+    builds: "Draws a plant room with a water heater, a pump and a panel, stores each type's warranty, expected life and maintenance tasks, gives the pump its own warranty start, then reads the register (each value with its basis, the missing counts and a summary) and creates a live asset register schedule.",
+    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
+  },
+  {
     name: "bill-of-materials",
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
