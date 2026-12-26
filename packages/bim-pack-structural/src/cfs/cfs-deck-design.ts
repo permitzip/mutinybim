@@ -6,7 +6,7 @@ import { checkCfsMember, type CfsCheck } from "./cfs-member";
 import type { DeckArea } from "./cfs-deck-from-model";
 import { unit, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport } from "./cfs-deck-members";
 import type { CfsConnectionKind, CfsDeckDesign, CfsDeckItemKind, CfsDeckSettings } from "./cfs-deck-settings";
-import { checkCfsBeam, placeLoads, type CfsPointLoad, type CfsSpansParsed, type CfsStripLoad } from "./cfs-spans";
+import { checkCfsBeam, placeReactions, type CfsPointLoad, type CfsSpansParsed, type CfsStripLoad } from "./cfs-spans";
 
 /**
  * The strength work of a steel floor or roof: the stated loads on plan, taken
@@ -222,10 +222,10 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
     const spots = at.map((x) => x * 12);
     if (breaks.length > 7) return open("It runs over more than six spans. Cut it, or check it apart.");
     const case_ = (n: 0 | 1 | 2 | 3 | 4) => ({ steadyPlf: 0, patternPlf: 0, points: points.map((p) => ({ atFt: p.atFt, loadLb: p.lb[n] })).filter((p) => p.loadLb !== 0), strips: lines.map((x) => ({ fromFt: x.from, toFt: x.to, steadyPlf: x.plf[n], patternPlf: 0 })) });
-    const reach = (n: 0 | 2 | 4) => placeLoads(breaks, spots, case_(n), 1, 1)[0]?.reactions ?? [];
-    const live = (n: 1 | 3) => { const c = case_(n); const runs = placeLoads(breaks, spots, { ...c, points: [], patternPoints: c.points, strips: c.strips.map((x) => ({ ...x, steadyPlf: 0, patternPlf: x.steadyPlf })) }, 1, 1); return spots.map((_, i) => ({ most: Math.max(0, ...runs.map((r) => r.reactions[i] ?? 0)), least: Math.min(0, ...runs.map((r) => r.reactions[i] ?? 0)) })); };
+    const reach = (n: 0 | 2 | 4) => placeReactions(breaks, spots, case_(n), 1).map((x) => x.most);
+    const live = (n: 1 | 3) => { const c = case_(n); return placeReactions(breaks, spots, { ...c, points: [], patternPoints: c.points, strips: c.strips.map((x) => ({ ...x, steadyPlf: 0, patternPlf: x.steadyPlf })) }, 1); };
     const [r0, r1, r2, r3, r4] = [reach(0), live(1), reach(2), live(3), reach(4)];
-    const rLift = lifted.length ? (placeLoads(breaks, spots, { steadyPlf: 0, patternPlf: 0, points: lifted }, 1, 1)[0]?.reactions ?? []) : [];
+    const rLift = lifted.length ? placeReactions(breaks, spots, { steadyPlf: 0, patternPlf: 0, points: lifted }, 1).map((x) => x.most) : [];
     // Square to the member, over its cosine, is the load that goes down.
     const reactions = rest.map((x, i) => {
       const lb: Five = [(r0[i] ?? 0) * 1000 * b.k, (r1[i]?.most ?? 0) * 1000 * b.k, (r2[i] ?? 0) * 1000 * b.k, (r3[i]?.most ?? 0) * 1000 * b.k, (r4[i] ?? 0) * 1000];
