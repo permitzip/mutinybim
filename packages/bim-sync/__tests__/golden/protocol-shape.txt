@@ -8,6 +8,7 @@ actorsProvider = actors:provider
 analysisResults = analysis:results
 annotationLinkedAnchors = annotation:linked_anchors
 annotationTextStyles = annotation:text_styles
+annotationViewTitleStyle = annotation:view_title_style
 asks = presence:asks
 blocksCalc = blocks:calc
 branchesDiscardChanges = branches:discard_changes
@@ -33,6 +34,7 @@ draftingCadStandards = drafting:cad_standards
 draftingCallouts = drafting:callouts
 draftingComponentOptions = drafting:component_options
 draftingDetailSource = drafting:detail_source
+draftingLineColour = drafting:line_colour
 elementTypes = elements:types
 elementsCeilings = elements:ceilings
 elementsCore = elements:core
@@ -190,6 +192,7 @@ annotation:tag_mask_leader
 annotation:tag_slope_arrow
 annotation:tag_structural_styles
 annotation:text_styles
+annotation:view_title_style
 blocks:calc
 commands:exact-batch-revision
 construction:stages
@@ -211,6 +214,7 @@ drafting:cad_standards
 drafting:callouts
 drafting:component_options
 drafting:detail_source
+drafting:line_colour
 elements:ceilings
 elements:core
 elements:create
@@ -347,6 +351,7 @@ annotation:tag_mask_leader
 annotation:tag_slope_arrow
 annotation:tag_structural_styles
 annotation:text_styles
+annotation:view_title_style
 blocks:calc
 branches:state_broadcast
 commands:exact-batch-revision
@@ -369,6 +374,7 @@ drafting:cad_standards
 drafting:callouts
 drafting:component_options
 drafting:detail_source
+drafting:line_colour
 elements:ceilings
 elements:core
 elements:create
