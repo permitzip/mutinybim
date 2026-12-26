@@ -45,6 +45,14 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.chooseConnector`](#structuralchooseconnector): Choose a product for a connection and record what it was chosen for, so a later change to its loads, members or values reads as stale.
 - [`structural.connectorsOf`](#structuralconnectorsof): Read a wood connector set as the model is now: each connection's places, status (ok, over, incomplete, not_chosen), whether its choice is current or stale, each check with its demand, capacity, ratio and how it was worked out; hung ends and lifting chords with no connection (unconnected); findings.
 - [`structural.connectorSets`](#structuralconnectorsets): Every wood connector set in the model, read as structural.connectorsOf reads one.
+- [`structural.connectorRecords`](#structuralconnectorrecords): Read a maker's connector records from a CSV table's text: one row for each capacity.
+- [`structural.connectorRecordsCsv`](#structuralconnectorrecordscsv): Write a connector catalog's records as the CSV text structural.connectorRecords reads, one row for each capacity, to keep in a file or take to another project that has the right to use them. leftOut names what a record holds that has no column.
+- [`structural.findConnectors`](#structuralfindconnectors): Search the connector catalogs: by use, words, the sizes a product takes (fits), a least stated capacity in one direction (atLeast), or values compared with their document.
+- [`structural.connectorCatalog`](#structuralconnectorcatalog): Keep the records of one manufacturer's document in the model: source (maker, document, revision, and obtained: how the project came by the values and on what terms) and records by model number.
+- [`structural.connectorCatalogChanges`](#structuralconnectorcatalogchanges): Tell what a new revision would change in a catalog before writing it: models added, removed and changed, each capacity that goes down, and the connections using a copy.
+- [`structural.connectorCatalogs`](#structuralconnectorcatalogs): Every connector catalog in the model, with its document, its records and the connector sets that hold copies of them, each with what is out of date (revised, dropped, edited, superseded).
+- [`structural.compareConnectors`](#structuralcompareconnectors): Try a connector set's library and the catalogs' records side by side on one connection: those that pass first, with the governing load and capacity, how many fasteners, and why the others don't pass.
+- [`structural.adoptConnector`](#structuraladoptconnector): Copy a catalog's record into a connector set's library so structural.chooseConnector can choose it.
 - [`structural.fireBlocking`](#structuralfireblocking): Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record.
 - [`structural.fireBlockingOf`](#structuralfireblockingof): Read a fire blocking set as the model is now: each place with its IRC item and status (met, blocked, input, noted), the blocks with stable ids, their cut list and material area, whether saved blocks are stale, and findings.
 - [`structural.fireBlockingSets`](#structuralfireblockingsets): Every fire blocking set in the model, read as structural.fireBlockingOf reads one.
@@ -98,6 +106,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.pathMembers`](#structuralpathmembers): The members of a gravity transfer set that structural.designPathMember can design, by key: pack:<wall>/<pack>, jack: and king:<wall>/<opening>/start or end, stud:<wall> (its most loaded common stud), post:<id> and beam:<id>.
 - [`structural.designPathMember`](#structuraldesignpathmember): Design one member of a gravity path under the load that really reaches it.
 - [`structural.woodProductRecords`](#structuralwoodproductrecords): Read wood member records from a CSV table's text, one row for each grade or product. record, family (sawn_lumber, lvl, psl, lsl, glulam, i_joist) and table are needed; the rest are the family's own design values in psi, or an I-joist's resistances, with lists written as size_factors 2x10 fb 1.1 fc 1; 2x8 fb 1.2, volume_factors 9.5: 1.03; 11.875: 1 and end_reactions 1.75: 1000; 3.5 with stiffeners: 1300. compared_on is the day the values were compared with the document.
+- [`structural.woodProductRecordsCsv`](#structuralwoodproductrecordscsv): Write a wood member catalog's records as the CSV text structural.woodProductRecords reads. leftOut names what a record holds that has no column: a hole table stays in the model.
 - [`structural.woodProductCatalog`](#structuralwoodproductcatalog): Keep the lumber, LVL, PSL, LSL, glulam and I-joist design values of one document in the model: source (maker, document, revision, and obtained: how the project came by the values and on what terms), and records by name, each with its values, table, verification, limitations and, for I-joists and composite lumber, the maker's hole table.
 - [`structural.woodProductChanges`](#structuralwoodproductchanges): Tell what a new revision would change in a wood member catalog before writing it: records added, removed and changed, each design value that goes down, and the saved designs that used them.
 - [`structural.woodProductCatalogs`](#structuralwoodproductcatalogs): Every wood member catalog in the model, with its document, its records and the saved designs that used them.
@@ -4644,10 +4653,10 @@ export default defineScript({
 
 ## structural.chooseConnector
 
-Choose a product for a connection and record what it was chosen for, so a later change to its loads, members or values reads as stale. A product that fails a check is refused unless despite gives the engineer's reason; its findings stay. Nothing else ever chooses or swaps a connector.
+Choose a product for a connection and record what it was chosen for, so a later change to its loads, members or values reads as stale. A product that fails a check is refused unless despite gives the engineer's reason; its findings stay. A product with restrictions from its source passes only when restrictionsMet says what confirms them here. Nothing else ever chooses or swaps a connector.
 
 ```ts
-chooseConnector(ctx: ScriptContext, id: string, choice: { readonly connection: string; readonly product: string; readonly despite?: string }): void
+chooseConnector(ctx: ScriptContext, id: string, choice: { readonly connection: string; readonly product: string; readonly despite?: string; readonly restrictionsMet?: string }): void
 ```
 
 Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, strap, tie, hurricane tie, post base, post cap, roof to wall, anchor, fastener, nail, manufacturer, evaluation report, capacity, demand, uplift, load duration, residential
@@ -5245,6 +5254,1102 @@ export default defineScript({
     const parts = blocking.blocks.length ? structural.saveFireBlocking(ctx, fire) : [];
     ctx.report("4. Fire blocking", { record: blocking.codeOfRecord.text, places: blocking.places.map((p) => `${p.status} (${p.section}): ${p.text}`), cutList: blocking.cutList.map((c) => `${c.count} x ${c.size} at ${Math.round(units.in_(c.length, "in") * 100) / 100} in.`), saved: parts.length, findings: blocking.findings.map((f) => `${f.severity}: ${f.message}`) });
     ctx.label(`Wood design: ${chosen.connections.length} connections, ${parts.length} fire blocks. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.connectorRecords
+
+Read a maker's connector records from a CSV table's text: one row for each capacity. Columns: model, use, basis, direction, capacity_lb, fasteners (14 x 16d common into header; 6 x 16d common into joist) are needed; duration or time_effect, sg (the least wood specific gravity), width_min_in to onto_max_in, skew_max_deg, slope_max_deg, service, restrictions, interaction and page as its source gives them, and compared_on, the day the values were compared with the document. A column it doesn't know refuses the file. A record with anything wrong is left out whole and listed in refused with its row and why. Use only a table the project has the right to use.
+
+```ts
+connectorRecords(ctx: ScriptContext, csv: string): { readonly records: ConnectorRecords; readonly refused: readonly { readonly model: string; readonly row: number; readonly why: string }[] }
+```
+
+Topics: structural, wood, connector, catalog, manufacturer, evaluation report, hanger, hold-down, post base, hardware, capacity, revision, import, CSV, compare
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood connectors from a maker's document: read, compared, copied, chosen,
+ * and what happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor with a stair hole, on two bearing walls. Its
+ * hung headers and tail joists need hangers.
+ *
+ * 1. structural.connectorRecords reads a table of records. One row in it is
+ *    wrong on purpose: that record is left out and named, not guessed.
+ * 2. structural.connectorCatalog keeps the rest with the document they are
+ *    from and the terms the project has them on, and when each was compared
+ *    with it. structural.findConnectors searches it, and
+ *    structural.connectorRecordsCsv writes it out again as the same table.
+ * 3. structural.compareConnectors tries them all on each connection: the ones
+ *    published only for denser wood, too small, or with a condition nobody has
+ *    confirmed say so.
+ * 4. structural.adoptConnector copies the ones the engineer picks into the
+ *    set's library, and structural.chooseConnector chooses them.
+ * 5. A revision lowers a capacity. structural.connectorCatalogChanges tells
+ *    what it touches before it is written. Written, it changes no design: the
+ *    product on the connection reads as out of date until it is copied again.
+ *
+ * The maker, the document and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- connector-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1600 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+
+/** SAMPLE table: one row for each capacity. The last record's fasteners can't be read. */
+const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page,compared_on
+SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12,2026-01-15
+SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,,
+SAMPLE-A210H,joist_hanger,asd,down,980,1,0.5,1.5,1.5,7.25,9.25,0,0,14 x 10d common into header; 6 x 10d x 1-1/2 into joist,,p. 12
+SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14,2026-01-15
+SAMPLE-C210-2,joist_hanger,asd,down,1900,1,0.42,3,3.1,7.25,9.25,0,0,18 x 16d common into header; 8 x 16d common into joist,Header at least 3 in. thick,p. 15
+SAMPLE-D210,joist_hanger,asd,down,700,1,0.42,1.5,1.5,7.25,9.25,0,0,eight nails,,p. 16
+`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE maker's connector table into a catalog, compare its hangers on the hung headers, copy and choose them, then revise the catalog and see what it touches." },
+  run(ctx) {
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7", title: "Structural Code of Record: ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+      inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2022", confidence: "low",
+    });
+    const l1 = building.level(ctx, { name: "CC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CC Level 2", elevation: ft(9) });
+    const wall = (y: number) => building.wall(ctx, { level: l1, from: at(0, y), to: at(W, y), thickness: inch(5.5), height: inch(98) });
+    const walls = [wall(T), wall(D - T)];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, headerPlies: 2, trimmerPlies: 2 });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const { records, refused } = structural.connectorRecords(ctx, TABLE);
+    const source = {
+      maker: "Sample Connector Co. (made up)", document: "SAMPLE report 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.connectorCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: refused.map((r) => `row ${r.row}, ${r.model}: ${r.why}`) });
+
+    ctx.report("1b. Found: 1-1/2 in. joists, 600 lb down or more, compared with the document", structural.findConnectors(ctx, { use: "joist_hanger", fits: { widthIn: 1.5, depthIn: 9.25 }, atLeast: { direction: "down", lb: 600, basis: "asd" }, compared: true }).map((r) => `${r.model}, compared ${r.comparedOn}: ${r.words}`));
+    const file = structural.connectorRecordsCsv(ctx, catalog);
+    ctx.report("1c. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.length, readBack: Object.keys(structural.connectorRecords(ctx, file.csv).records) });
+
+    // 3. Where hangers are needed, and what fits there.
+    const scope = { gravityTransfer: transfer, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const sg = { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" };
+    const set = structural.connectors(ctx, { scope, library: {}, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = (end: string) => hung.filter((p) => p.widthIn === 1.5 && p.end === end).map((p) => p.key);
+    structural.connectors(ctx, { id: set, scope, library: {}, connections: [
+      { id: "H1", at: { framing: floor, members: headers, end: "both" }, sg },
+      ...(["a", "b"] as const).flatMap((end) => (tails(end).length ? [{ id: `H2${end}`, at: { framing: floor, members: tails(end), end }, sg }] : [])),
+    ] });
+    const connections = structural.connectorsOf(ctx, set).connections.map((c) => c.id);
+    const compared = connections.map((id) => ({ id, rows: structural.compareConnectors(ctx, set, id, { catalogs: [catalog] }) }));
+    ctx.report("2. Compared", Object.fromEntries(compared.map(({ id, rows }) => [id, rows.map((r) => `${r.model}: ${r.fits ? `passes at ${r.worst}` : `no, ${r.why[0] ?? ""}`}`)])));
+
+    // 4. The engineer's own pick: here the first that passes.
+    for (const { id, rows } of compared) {
+      const pick = rows.find((r) => r.fits);
+      if (!pick) continue;
+      const library = structural.connectorCatalogs(ctx).flatMap((c) => c.uses).filter((u) => u.set === set).map((u) => u.product);
+      const product = library.includes(pick.model) ? pick.model : structural.adoptConnector(ctx, set, { catalog, model: pick.model });
+      structural.chooseConnector(ctx, set, { connection: id, product });
+    }
+    const status = () => { const s = structural.connectorsOf(ctx, set); return { connections: s.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), findings: s.findings.map((f) => `${f.severity}: ${f.message}`) }; };
+    ctx.report("3. Chosen", status());
+
+    // 5. Revision B lowers the single hanger's value.
+    const next = {
+      source: { ...source, revision: "Rev B, 2026-09" },
+      records: { ...records, "SAMPLE-A210": { ...records["SAMPLE-A210"], capacities: [{ direction: "down" as const, lb: 90, duration: 1, sg: 0.42 }] } },
+    } as Parameters<typeof structural.connectorCatalogChanges>[2];
+    ctx.report("4. What Rev B would change", { changes: structural.connectorCatalogChanges(ctx, catalog, next).map((c) => `${c.model}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. On ${c.affects.join(", ") || "nothing"}`) });
+    structural.connectorCatalog(ctx, { id: catalog, ...next });
+    ctx.report("5. Written, and nothing swapped", status());
+    for (const u of structural.connectorCatalogs(ctx).flatMap((c) => c.uses)) if (u.set === set) structural.adoptConnector(ctx, set, { catalog, model: u.model, as: u.product, replace: true });
+    ctx.report("6. Copied again: check and choose again", status());
+    ctx.label(`Connector catalog: ${Object.keys(records).length} SAMPLE records, ${connections.length} connections. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.connectorRecordsCsv
+
+Write a connector catalog's records as the CSV text structural.connectorRecords reads, one row for each capacity, to keep in a file or take to another project that has the right to use them. leftOut names what a record holds that has no column.
+
+```ts
+connectorRecordsCsv(ctx: ScriptContext, id: string): { readonly csv: string; readonly leftOut: readonly { readonly model: string; readonly what: string }[] }
+```
+
+Topics: structural, wood, connector, catalog, manufacturer, evaluation report, hanger, hold-down, post base, hardware, capacity, revision, import, CSV, compare
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood connectors from a maker's document: read, compared, copied, chosen,
+ * and what happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor with a stair hole, on two bearing walls. Its
+ * hung headers and tail joists need hangers.
+ *
+ * 1. structural.connectorRecords reads a table of records. One row in it is
+ *    wrong on purpose: that record is left out and named, not guessed.
+ * 2. structural.connectorCatalog keeps the rest with the document they are
+ *    from and the terms the project has them on, and when each was compared
+ *    with it. structural.findConnectors searches it, and
+ *    structural.connectorRecordsCsv writes it out again as the same table.
+ * 3. structural.compareConnectors tries them all on each connection: the ones
+ *    published only for denser wood, too small, or with a condition nobody has
+ *    confirmed say so.
+ * 4. structural.adoptConnector copies the ones the engineer picks into the
+ *    set's library, and structural.chooseConnector chooses them.
+ * 5. A revision lowers a capacity. structural.connectorCatalogChanges tells
+ *    what it touches before it is written. Written, it changes no design: the
+ *    product on the connection reads as out of date until it is copied again.
+ *
+ * The maker, the document and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- connector-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1600 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+
+/** SAMPLE table: one row for each capacity. The last record's fasteners can't be read. */
+const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page,compared_on
+SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12,2026-01-15
+SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,,
+SAMPLE-A210H,joist_hanger,asd,down,980,1,0.5,1.5,1.5,7.25,9.25,0,0,14 x 10d common into header; 6 x 10d x 1-1/2 into joist,,p. 12
+SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14,2026-01-15
+SAMPLE-C210-2,joist_hanger,asd,down,1900,1,0.42,3,3.1,7.25,9.25,0,0,18 x 16d common into header; 8 x 16d common into joist,Header at least 3 in. thick,p. 15
+SAMPLE-D210,joist_hanger,asd,down,700,1,0.42,1.5,1.5,7.25,9.25,0,0,eight nails,,p. 16
+`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE maker's connector table into a catalog, compare its hangers on the hung headers, copy and choose them, then revise the catalog and see what it touches." },
+  run(ctx) {
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7", title: "Structural Code of Record: ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+      inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2022", confidence: "low",
+    });
+    const l1 = building.level(ctx, { name: "CC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CC Level 2", elevation: ft(9) });
+    const wall = (y: number) => building.wall(ctx, { level: l1, from: at(0, y), to: at(W, y), thickness: inch(5.5), height: inch(98) });
+    const walls = [wall(T), wall(D - T)];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, headerPlies: 2, trimmerPlies: 2 });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const { records, refused } = structural.connectorRecords(ctx, TABLE);
+    const source = {
+      maker: "Sample Connector Co. (made up)", document: "SAMPLE report 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.connectorCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: refused.map((r) => `row ${r.row}, ${r.model}: ${r.why}`) });
+
+    ctx.report("1b. Found: 1-1/2 in. joists, 600 lb down or more, compared with the document", structural.findConnectors(ctx, { use: "joist_hanger", fits: { widthIn: 1.5, depthIn: 9.25 }, atLeast: { direction: "down", lb: 600, basis: "asd" }, compared: true }).map((r) => `${r.model}, compared ${r.comparedOn}: ${r.words}`));
+    const file = structural.connectorRecordsCsv(ctx, catalog);
+    ctx.report("1c. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.length, readBack: Object.keys(structural.connectorRecords(ctx, file.csv).records) });
+
+    // 3. Where hangers are needed, and what fits there.
+    const scope = { gravityTransfer: transfer, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const sg = { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" };
+    const set = structural.connectors(ctx, { scope, library: {}, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = (end: string) => hung.filter((p) => p.widthIn === 1.5 && p.end === end).map((p) => p.key);
+    structural.connectors(ctx, { id: set, scope, library: {}, connections: [
+      { id: "H1", at: { framing: floor, members: headers, end: "both" }, sg },
+      ...(["a", "b"] as const).flatMap((end) => (tails(end).length ? [{ id: `H2${end}`, at: { framing: floor, members: tails(end), end }, sg }] : [])),
+    ] });
+    const connections = structural.connectorsOf(ctx, set).connections.map((c) => c.id);
+    const compared = connections.map((id) => ({ id, rows: structural.compareConnectors(ctx, set, id, { catalogs: [catalog] }) }));
+    ctx.report("2. Compared", Object.fromEntries(compared.map(({ id, rows }) => [id, rows.map((r) => `${r.model}: ${r.fits ? `passes at ${r.worst}` : `no, ${r.why[0] ?? ""}`}`)])));
+
+    // 4. The engineer's own pick: here the first that passes.
+    for (const { id, rows } of compared) {
+      const pick = rows.find((r) => r.fits);
+      if (!pick) continue;
+      const library = structural.connectorCatalogs(ctx).flatMap((c) => c.uses).filter((u) => u.set === set).map((u) => u.product);
+      const product = library.includes(pick.model) ? pick.model : structural.adoptConnector(ctx, set, { catalog, model: pick.model });
+      structural.chooseConnector(ctx, set, { connection: id, product });
+    }
+    const status = () => { const s = structural.connectorsOf(ctx, set); return { connections: s.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), findings: s.findings.map((f) => `${f.severity}: ${f.message}`) }; };
+    ctx.report("3. Chosen", status());
+
+    // 5. Revision B lowers the single hanger's value.
+    const next = {
+      source: { ...source, revision: "Rev B, 2026-09" },
+      records: { ...records, "SAMPLE-A210": { ...records["SAMPLE-A210"], capacities: [{ direction: "down" as const, lb: 90, duration: 1, sg: 0.42 }] } },
+    } as Parameters<typeof structural.connectorCatalogChanges>[2];
+    ctx.report("4. What Rev B would change", { changes: structural.connectorCatalogChanges(ctx, catalog, next).map((c) => `${c.model}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. On ${c.affects.join(", ") || "nothing"}`) });
+    structural.connectorCatalog(ctx, { id: catalog, ...next });
+    ctx.report("5. Written, and nothing swapped", status());
+    for (const u of structural.connectorCatalogs(ctx).flatMap((c) => c.uses)) if (u.set === set) structural.adoptConnector(ctx, set, { catalog, model: u.model, as: u.product, replace: true });
+    ctx.report("6. Copied again: check and choose again", status());
+    ctx.label(`Connector catalog: ${Object.keys(records).length} SAMPLE records, ${connections.length} connections. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.findConnectors
+
+Search the connector catalogs: by use, words, the sizes a product takes (fits), a least stated capacity in one direction (atLeast), or values compared with their document. It checks nothing on a connection: structural.compareConnectors does.
+
+```ts
+findConnectors(ctx: ScriptContext, filter?: ConnectorProductFilter): ConnectorProductInfo[]
+```
+
+Topics: structural, wood, connector, catalog, manufacturer, evaluation report, hanger, hold-down, post base, hardware, capacity, revision, import, CSV, compare, search
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood connectors from a maker's document: read, compared, copied, chosen,
+ * and what happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor with a stair hole, on two bearing walls. Its
+ * hung headers and tail joists need hangers.
+ *
+ * 1. structural.connectorRecords reads a table of records. One row in it is
+ *    wrong on purpose: that record is left out and named, not guessed.
+ * 2. structural.connectorCatalog keeps the rest with the document they are
+ *    from and the terms the project has them on, and when each was compared
+ *    with it. structural.findConnectors searches it, and
+ *    structural.connectorRecordsCsv writes it out again as the same table.
+ * 3. structural.compareConnectors tries them all on each connection: the ones
+ *    published only for denser wood, too small, or with a condition nobody has
+ *    confirmed say so.
+ * 4. structural.adoptConnector copies the ones the engineer picks into the
+ *    set's library, and structural.chooseConnector chooses them.
+ * 5. A revision lowers a capacity. structural.connectorCatalogChanges tells
+ *    what it touches before it is written. Written, it changes no design: the
+ *    product on the connection reads as out of date until it is copied again.
+ *
+ * The maker, the document and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- connector-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1600 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+
+/** SAMPLE table: one row for each capacity. The last record's fasteners can't be read. */
+const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page,compared_on
+SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12,2026-01-15
+SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,,
+SAMPLE-A210H,joist_hanger,asd,down,980,1,0.5,1.5,1.5,7.25,9.25,0,0,14 x 10d common into header; 6 x 10d x 1-1/2 into joist,,p. 12
+SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14,2026-01-15
+SAMPLE-C210-2,joist_hanger,asd,down,1900,1,0.42,3,3.1,7.25,9.25,0,0,18 x 16d common into header; 8 x 16d common into joist,Header at least 3 in. thick,p. 15
+SAMPLE-D210,joist_hanger,asd,down,700,1,0.42,1.5,1.5,7.25,9.25,0,0,eight nails,,p. 16
+`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE maker's connector table into a catalog, compare its hangers on the hung headers, copy and choose them, then revise the catalog and see what it touches." },
+  run(ctx) {
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7", title: "Structural Code of Record: ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+      inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2022", confidence: "low",
+    });
+    const l1 = building.level(ctx, { name: "CC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CC Level 2", elevation: ft(9) });
+    const wall = (y: number) => building.wall(ctx, { level: l1, from: at(0, y), to: at(W, y), thickness: inch(5.5), height: inch(98) });
+    const walls = [wall(T), wall(D - T)];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, headerPlies: 2, trimmerPlies: 2 });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const { records, refused } = structural.connectorRecords(ctx, TABLE);
+    const source = {
+      maker: "Sample Connector Co. (made up)", document: "SAMPLE report 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.connectorCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: refused.map((r) => `row ${r.row}, ${r.model}: ${r.why}`) });
+
+    ctx.report("1b. Found: 1-1/2 in. joists, 600 lb down or more, compared with the document", structural.findConnectors(ctx, { use: "joist_hanger", fits: { widthIn: 1.5, depthIn: 9.25 }, atLeast: { direction: "down", lb: 600, basis: "asd" }, compared: true }).map((r) => `${r.model}, compared ${r.comparedOn}: ${r.words}`));
+    const file = structural.connectorRecordsCsv(ctx, catalog);
+    ctx.report("1c. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.length, readBack: Object.keys(structural.connectorRecords(ctx, file.csv).records) });
+
+    // 3. Where hangers are needed, and what fits there.
+    const scope = { gravityTransfer: transfer, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const sg = { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" };
+    const set = structural.connectors(ctx, { scope, library: {}, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = (end: string) => hung.filter((p) => p.widthIn === 1.5 && p.end === end).map((p) => p.key);
+    structural.connectors(ctx, { id: set, scope, library: {}, connections: [
+      { id: "H1", at: { framing: floor, members: headers, end: "both" }, sg },
+      ...(["a", "b"] as const).flatMap((end) => (tails(end).length ? [{ id: `H2${end}`, at: { framing: floor, members: tails(end), end }, sg }] : [])),
+    ] });
+    const connections = structural.connectorsOf(ctx, set).connections.map((c) => c.id);
+    const compared = connections.map((id) => ({ id, rows: structural.compareConnectors(ctx, set, id, { catalogs: [catalog] }) }));
+    ctx.report("2. Compared", Object.fromEntries(compared.map(({ id, rows }) => [id, rows.map((r) => `${r.model}: ${r.fits ? `passes at ${r.worst}` : `no, ${r.why[0] ?? ""}`}`)])));
+
+    // 4. The engineer's own pick: here the first that passes.
+    for (const { id, rows } of compared) {
+      const pick = rows.find((r) => r.fits);
+      if (!pick) continue;
+      const library = structural.connectorCatalogs(ctx).flatMap((c) => c.uses).filter((u) => u.set === set).map((u) => u.product);
+      const product = library.includes(pick.model) ? pick.model : structural.adoptConnector(ctx, set, { catalog, model: pick.model });
+      structural.chooseConnector(ctx, set, { connection: id, product });
+    }
+    const status = () => { const s = structural.connectorsOf(ctx, set); return { connections: s.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), findings: s.findings.map((f) => `${f.severity}: ${f.message}`) }; };
+    ctx.report("3. Chosen", status());
+
+    // 5. Revision B lowers the single hanger's value.
+    const next = {
+      source: { ...source, revision: "Rev B, 2026-09" },
+      records: { ...records, "SAMPLE-A210": { ...records["SAMPLE-A210"], capacities: [{ direction: "down" as const, lb: 90, duration: 1, sg: 0.42 }] } },
+    } as Parameters<typeof structural.connectorCatalogChanges>[2];
+    ctx.report("4. What Rev B would change", { changes: structural.connectorCatalogChanges(ctx, catalog, next).map((c) => `${c.model}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. On ${c.affects.join(", ") || "nothing"}`) });
+    structural.connectorCatalog(ctx, { id: catalog, ...next });
+    ctx.report("5. Written, and nothing swapped", status());
+    for (const u of structural.connectorCatalogs(ctx).flatMap((c) => c.uses)) if (u.set === set) structural.adoptConnector(ctx, set, { catalog, model: u.model, as: u.product, replace: true });
+    ctx.report("6. Copied again: check and choose again", status());
+    ctx.label(`Connector catalog: ${Object.keys(records).length} SAMPLE records, ${connections.length} connections. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.connectorCatalog
+
+Keep the records of one manufacturer's document in the model: source (maker, document, revision, and obtained: how the project came by the values and on what terms) and records by model number. No maker's values come with the kit. With the id of a catalog, rewrites it; no connector set changes by that. A new one needs a level.
+
+```ts
+connectorCatalog(ctx: ScriptContext, spec: ConnectorCatalogSpec): string
+```
+
+Topics: structural, wood, connector, catalog, manufacturer, evaluation report, hanger, hold-down, post base, hardware, capacity, revision, import, CSV, compare
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood connectors from a maker's document: read, compared, copied, chosen,
+ * and what happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor with a stair hole, on two bearing walls. Its
+ * hung headers and tail joists need hangers.
+ *
+ * 1. structural.connectorRecords reads a table of records. One row in it is
+ *    wrong on purpose: that record is left out and named, not guessed.
+ * 2. structural.connectorCatalog keeps the rest with the document they are
+ *    from and the terms the project has them on, and when each was compared
+ *    with it. structural.findConnectors searches it, and
+ *    structural.connectorRecordsCsv writes it out again as the same table.
+ * 3. structural.compareConnectors tries them all on each connection: the ones
+ *    published only for denser wood, too small, or with a condition nobody has
+ *    confirmed say so.
+ * 4. structural.adoptConnector copies the ones the engineer picks into the
+ *    set's library, and structural.chooseConnector chooses them.
+ * 5. A revision lowers a capacity. structural.connectorCatalogChanges tells
+ *    what it touches before it is written. Written, it changes no design: the
+ *    product on the connection reads as out of date until it is copied again.
+ *
+ * The maker, the document and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- connector-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1600 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+
+/** SAMPLE table: one row for each capacity. The last record's fasteners can't be read. */
+const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page,compared_on
+SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12,2026-01-15
+SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,,
+SAMPLE-A210H,joist_hanger,asd,down,980,1,0.5,1.5,1.5,7.25,9.25,0,0,14 x 10d common into header; 6 x 10d x 1-1/2 into joist,,p. 12
+SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14,2026-01-15
+SAMPLE-C210-2,joist_hanger,asd,down,1900,1,0.42,3,3.1,7.25,9.25,0,0,18 x 16d common into header; 8 x 16d common into joist,Header at least 3 in. thick,p. 15
+SAMPLE-D210,joist_hanger,asd,down,700,1,0.42,1.5,1.5,7.25,9.25,0,0,eight nails,,p. 16
+`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE maker's connector table into a catalog, compare its hangers on the hung headers, copy and choose them, then revise the catalog and see what it touches." },
+  run(ctx) {
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7", title: "Structural Code of Record: ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+      inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2022", confidence: "low",
+    });
+    const l1 = building.level(ctx, { name: "CC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CC Level 2", elevation: ft(9) });
+    const wall = (y: number) => building.wall(ctx, { level: l1, from: at(0, y), to: at(W, y), thickness: inch(5.5), height: inch(98) });
+    const walls = [wall(T), wall(D - T)];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, headerPlies: 2, trimmerPlies: 2 });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const { records, refused } = structural.connectorRecords(ctx, TABLE);
+    const source = {
+      maker: "Sample Connector Co. (made up)", document: "SAMPLE report 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.connectorCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: refused.map((r) => `row ${r.row}, ${r.model}: ${r.why}`) });
+
+    ctx.report("1b. Found: 1-1/2 in. joists, 600 lb down or more, compared with the document", structural.findConnectors(ctx, { use: "joist_hanger", fits: { widthIn: 1.5, depthIn: 9.25 }, atLeast: { direction: "down", lb: 600, basis: "asd" }, compared: true }).map((r) => `${r.model}, compared ${r.comparedOn}: ${r.words}`));
+    const file = structural.connectorRecordsCsv(ctx, catalog);
+    ctx.report("1c. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.length, readBack: Object.keys(structural.connectorRecords(ctx, file.csv).records) });
+
+    // 3. Where hangers are needed, and what fits there.
+    const scope = { gravityTransfer: transfer, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const sg = { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" };
+    const set = structural.connectors(ctx, { scope, library: {}, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = (end: string) => hung.filter((p) => p.widthIn === 1.5 && p.end === end).map((p) => p.key);
+    structural.connectors(ctx, { id: set, scope, library: {}, connections: [
+      { id: "H1", at: { framing: floor, members: headers, end: "both" }, sg },
+      ...(["a", "b"] as const).flatMap((end) => (tails(end).length ? [{ id: `H2${end}`, at: { framing: floor, members: tails(end), end }, sg }] : [])),
+    ] });
+    const connections = structural.connectorsOf(ctx, set).connections.map((c) => c.id);
+    const compared = connections.map((id) => ({ id, rows: structural.compareConnectors(ctx, set, id, { catalogs: [catalog] }) }));
+    ctx.report("2. Compared", Object.fromEntries(compared.map(({ id, rows }) => [id, rows.map((r) => `${r.model}: ${r.fits ? `passes at ${r.worst}` : `no, ${r.why[0] ?? ""}`}`)])));
+
+    // 4. The engineer's own pick: here the first that passes.
+    for (const { id, rows } of compared) {
+      const pick = rows.find((r) => r.fits);
+      if (!pick) continue;
+      const library = structural.connectorCatalogs(ctx).flatMap((c) => c.uses).filter((u) => u.set === set).map((u) => u.product);
+      const product = library.includes(pick.model) ? pick.model : structural.adoptConnector(ctx, set, { catalog, model: pick.model });
+      structural.chooseConnector(ctx, set, { connection: id, product });
+    }
+    const status = () => { const s = structural.connectorsOf(ctx, set); return { connections: s.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), findings: s.findings.map((f) => `${f.severity}: ${f.message}`) }; };
+    ctx.report("3. Chosen", status());
+
+    // 5. Revision B lowers the single hanger's value.
+    const next = {
+      source: { ...source, revision: "Rev B, 2026-09" },
+      records: { ...records, "SAMPLE-A210": { ...records["SAMPLE-A210"], capacities: [{ direction: "down" as const, lb: 90, duration: 1, sg: 0.42 }] } },
+    } as Parameters<typeof structural.connectorCatalogChanges>[2];
+    ctx.report("4. What Rev B would change", { changes: structural.connectorCatalogChanges(ctx, catalog, next).map((c) => `${c.model}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. On ${c.affects.join(", ") || "nothing"}`) });
+    structural.connectorCatalog(ctx, { id: catalog, ...next });
+    ctx.report("5. Written, and nothing swapped", status());
+    for (const u of structural.connectorCatalogs(ctx).flatMap((c) => c.uses)) if (u.set === set) structural.adoptConnector(ctx, set, { catalog, model: u.model, as: u.product, replace: true });
+    ctx.report("6. Copied again: check and choose again", status());
+    ctx.label(`Connector catalog: ${Object.keys(records).length} SAMPLE records, ${connections.length} connections. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.connectorCatalogChanges
+
+Tell what a new revision would change in a catalog before writing it: models added, removed and changed, each capacity that goes down, and the connections using a copy. It writes nothing.
+
+```ts
+connectorCatalogChanges(ctx: ScriptContext, id: string, next: { readonly source: ConnectorCatalogSource; readonly records: ConnectorRecords }): ConnectorCatalogChangeInfo[]
+```
+
+Topics: structural, wood, connector, catalog, manufacturer, evaluation report, hanger, hold-down, post base, hardware, capacity, revision, import, CSV, compare
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood connectors from a maker's document: read, compared, copied, chosen,
+ * and what happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor with a stair hole, on two bearing walls. Its
+ * hung headers and tail joists need hangers.
+ *
+ * 1. structural.connectorRecords reads a table of records. One row in it is
+ *    wrong on purpose: that record is left out and named, not guessed.
+ * 2. structural.connectorCatalog keeps the rest with the document they are
+ *    from and the terms the project has them on, and when each was compared
+ *    with it. structural.findConnectors searches it, and
+ *    structural.connectorRecordsCsv writes it out again as the same table.
+ * 3. structural.compareConnectors tries them all on each connection: the ones
+ *    published only for denser wood, too small, or with a condition nobody has
+ *    confirmed say so.
+ * 4. structural.adoptConnector copies the ones the engineer picks into the
+ *    set's library, and structural.chooseConnector chooses them.
+ * 5. A revision lowers a capacity. structural.connectorCatalogChanges tells
+ *    what it touches before it is written. Written, it changes no design: the
+ *    product on the connection reads as out of date until it is copied again.
+ *
+ * The maker, the document and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- connector-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1600 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+
+/** SAMPLE table: one row for each capacity. The last record's fasteners can't be read. */
+const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page,compared_on
+SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12,2026-01-15
+SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,,
+SAMPLE-A210H,joist_hanger,asd,down,980,1,0.5,1.5,1.5,7.25,9.25,0,0,14 x 10d common into header; 6 x 10d x 1-1/2 into joist,,p. 12
+SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14,2026-01-15
+SAMPLE-C210-2,joist_hanger,asd,down,1900,1,0.42,3,3.1,7.25,9.25,0,0,18 x 16d common into header; 8 x 16d common into joist,Header at least 3 in. thick,p. 15
+SAMPLE-D210,joist_hanger,asd,down,700,1,0.42,1.5,1.5,7.25,9.25,0,0,eight nails,,p. 16
+`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE maker's connector table into a catalog, compare its hangers on the hung headers, copy and choose them, then revise the catalog and see what it touches." },
+  run(ctx) {
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7", title: "Structural Code of Record: ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+      inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2022", confidence: "low",
+    });
+    const l1 = building.level(ctx, { name: "CC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CC Level 2", elevation: ft(9) });
+    const wall = (y: number) => building.wall(ctx, { level: l1, from: at(0, y), to: at(W, y), thickness: inch(5.5), height: inch(98) });
+    const walls = [wall(T), wall(D - T)];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, headerPlies: 2, trimmerPlies: 2 });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const { records, refused } = structural.connectorRecords(ctx, TABLE);
+    const source = {
+      maker: "Sample Connector Co. (made up)", document: "SAMPLE report 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.connectorCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: refused.map((r) => `row ${r.row}, ${r.model}: ${r.why}`) });
+
+    ctx.report("1b. Found: 1-1/2 in. joists, 600 lb down or more, compared with the document", structural.findConnectors(ctx, { use: "joist_hanger", fits: { widthIn: 1.5, depthIn: 9.25 }, atLeast: { direction: "down", lb: 600, basis: "asd" }, compared: true }).map((r) => `${r.model}, compared ${r.comparedOn}: ${r.words}`));
+    const file = structural.connectorRecordsCsv(ctx, catalog);
+    ctx.report("1c. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.length, readBack: Object.keys(structural.connectorRecords(ctx, file.csv).records) });
+
+    // 3. Where hangers are needed, and what fits there.
+    const scope = { gravityTransfer: transfer, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const sg = { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" };
+    const set = structural.connectors(ctx, { scope, library: {}, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = (end: string) => hung.filter((p) => p.widthIn === 1.5 && p.end === end).map((p) => p.key);
+    structural.connectors(ctx, { id: set, scope, library: {}, connections: [
+      { id: "H1", at: { framing: floor, members: headers, end: "both" }, sg },
+      ...(["a", "b"] as const).flatMap((end) => (tails(end).length ? [{ id: `H2${end}`, at: { framing: floor, members: tails(end), end }, sg }] : [])),
+    ] });
+    const connections = structural.connectorsOf(ctx, set).connections.map((c) => c.id);
+    const compared = connections.map((id) => ({ id, rows: structural.compareConnectors(ctx, set, id, { catalogs: [catalog] }) }));
+    ctx.report("2. Compared", Object.fromEntries(compared.map(({ id, rows }) => [id, rows.map((r) => `${r.model}: ${r.fits ? `passes at ${r.worst}` : `no, ${r.why[0] ?? ""}`}`)])));
+
+    // 4. The engineer's own pick: here the first that passes.
+    for (const { id, rows } of compared) {
+      const pick = rows.find((r) => r.fits);
+      if (!pick) continue;
+      const library = structural.connectorCatalogs(ctx).flatMap((c) => c.uses).filter((u) => u.set === set).map((u) => u.product);
+      const product = library.includes(pick.model) ? pick.model : structural.adoptConnector(ctx, set, { catalog, model: pick.model });
+      structural.chooseConnector(ctx, set, { connection: id, product });
+    }
+    const status = () => { const s = structural.connectorsOf(ctx, set); return { connections: s.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), findings: s.findings.map((f) => `${f.severity}: ${f.message}`) }; };
+    ctx.report("3. Chosen", status());
+
+    // 5. Revision B lowers the single hanger's value.
+    const next = {
+      source: { ...source, revision: "Rev B, 2026-09" },
+      records: { ...records, "SAMPLE-A210": { ...records["SAMPLE-A210"], capacities: [{ direction: "down" as const, lb: 90, duration: 1, sg: 0.42 }] } },
+    } as Parameters<typeof structural.connectorCatalogChanges>[2];
+    ctx.report("4. What Rev B would change", { changes: structural.connectorCatalogChanges(ctx, catalog, next).map((c) => `${c.model}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. On ${c.affects.join(", ") || "nothing"}`) });
+    structural.connectorCatalog(ctx, { id: catalog, ...next });
+    ctx.report("5. Written, and nothing swapped", status());
+    for (const u of structural.connectorCatalogs(ctx).flatMap((c) => c.uses)) if (u.set === set) structural.adoptConnector(ctx, set, { catalog, model: u.model, as: u.product, replace: true });
+    ctx.report("6. Copied again: check and choose again", status());
+    ctx.label(`Connector catalog: ${Object.keys(records).length} SAMPLE records, ${connections.length} connections. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.connectorCatalogs
+
+Every connector catalog in the model, with its document, its records and the connector sets that hold copies of them, each with what is out of date (revised, dropped, edited, superseded).
+
+```ts
+connectorCatalogs(ctx: ScriptContext): ConnectorCatalogInfo[]
+```
+
+Topics: structural, wood, connector, catalog, manufacturer, evaluation report, hanger, hold-down, post base, hardware, capacity, revision, import, CSV, compare
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood connectors from a maker's document: read, compared, copied, chosen,
+ * and what happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor with a stair hole, on two bearing walls. Its
+ * hung headers and tail joists need hangers.
+ *
+ * 1. structural.connectorRecords reads a table of records. One row in it is
+ *    wrong on purpose: that record is left out and named, not guessed.
+ * 2. structural.connectorCatalog keeps the rest with the document they are
+ *    from and the terms the project has them on, and when each was compared
+ *    with it. structural.findConnectors searches it, and
+ *    structural.connectorRecordsCsv writes it out again as the same table.
+ * 3. structural.compareConnectors tries them all on each connection: the ones
+ *    published only for denser wood, too small, or with a condition nobody has
+ *    confirmed say so.
+ * 4. structural.adoptConnector copies the ones the engineer picks into the
+ *    set's library, and structural.chooseConnector chooses them.
+ * 5. A revision lowers a capacity. structural.connectorCatalogChanges tells
+ *    what it touches before it is written. Written, it changes no design: the
+ *    product on the connection reads as out of date until it is copied again.
+ *
+ * The maker, the document and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- connector-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1600 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+
+/** SAMPLE table: one row for each capacity. The last record's fasteners can't be read. */
+const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page,compared_on
+SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12,2026-01-15
+SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,,
+SAMPLE-A210H,joist_hanger,asd,down,980,1,0.5,1.5,1.5,7.25,9.25,0,0,14 x 10d common into header; 6 x 10d x 1-1/2 into joist,,p. 12
+SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14,2026-01-15
+SAMPLE-C210-2,joist_hanger,asd,down,1900,1,0.42,3,3.1,7.25,9.25,0,0,18 x 16d common into header; 8 x 16d common into joist,Header at least 3 in. thick,p. 15
+SAMPLE-D210,joist_hanger,asd,down,700,1,0.42,1.5,1.5,7.25,9.25,0,0,eight nails,,p. 16
+`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE maker's connector table into a catalog, compare its hangers on the hung headers, copy and choose them, then revise the catalog and see what it touches." },
+  run(ctx) {
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7", title: "Structural Code of Record: ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+      inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2022", confidence: "low",
+    });
+    const l1 = building.level(ctx, { name: "CC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CC Level 2", elevation: ft(9) });
+    const wall = (y: number) => building.wall(ctx, { level: l1, from: at(0, y), to: at(W, y), thickness: inch(5.5), height: inch(98) });
+    const walls = [wall(T), wall(D - T)];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, headerPlies: 2, trimmerPlies: 2 });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const { records, refused } = structural.connectorRecords(ctx, TABLE);
+    const source = {
+      maker: "Sample Connector Co. (made up)", document: "SAMPLE report 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.connectorCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: refused.map((r) => `row ${r.row}, ${r.model}: ${r.why}`) });
+
+    ctx.report("1b. Found: 1-1/2 in. joists, 600 lb down or more, compared with the document", structural.findConnectors(ctx, { use: "joist_hanger", fits: { widthIn: 1.5, depthIn: 9.25 }, atLeast: { direction: "down", lb: 600, basis: "asd" }, compared: true }).map((r) => `${r.model}, compared ${r.comparedOn}: ${r.words}`));
+    const file = structural.connectorRecordsCsv(ctx, catalog);
+    ctx.report("1c. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.length, readBack: Object.keys(structural.connectorRecords(ctx, file.csv).records) });
+
+    // 3. Where hangers are needed, and what fits there.
+    const scope = { gravityTransfer: transfer, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const sg = { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" };
+    const set = structural.connectors(ctx, { scope, library: {}, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = (end: string) => hung.filter((p) => p.widthIn === 1.5 && p.end === end).map((p) => p.key);
+    structural.connectors(ctx, { id: set, scope, library: {}, connections: [
+      { id: "H1", at: { framing: floor, members: headers, end: "both" }, sg },
+      ...(["a", "b"] as const).flatMap((end) => (tails(end).length ? [{ id: `H2${end}`, at: { framing: floor, members: tails(end), end }, sg }] : [])),
+    ] });
+    const connections = structural.connectorsOf(ctx, set).connections.map((c) => c.id);
+    const compared = connections.map((id) => ({ id, rows: structural.compareConnectors(ctx, set, id, { catalogs: [catalog] }) }));
+    ctx.report("2. Compared", Object.fromEntries(compared.map(({ id, rows }) => [id, rows.map((r) => `${r.model}: ${r.fits ? `passes at ${r.worst}` : `no, ${r.why[0] ?? ""}`}`)])));
+
+    // 4. The engineer's own pick: here the first that passes.
+    for (const { id, rows } of compared) {
+      const pick = rows.find((r) => r.fits);
+      if (!pick) continue;
+      const library = structural.connectorCatalogs(ctx).flatMap((c) => c.uses).filter((u) => u.set === set).map((u) => u.product);
+      const product = library.includes(pick.model) ? pick.model : structural.adoptConnector(ctx, set, { catalog, model: pick.model });
+      structural.chooseConnector(ctx, set, { connection: id, product });
+    }
+    const status = () => { const s = structural.connectorsOf(ctx, set); return { connections: s.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), findings: s.findings.map((f) => `${f.severity}: ${f.message}`) }; };
+    ctx.report("3. Chosen", status());
+
+    // 5. Revision B lowers the single hanger's value.
+    const next = {
+      source: { ...source, revision: "Rev B, 2026-09" },
+      records: { ...records, "SAMPLE-A210": { ...records["SAMPLE-A210"], capacities: [{ direction: "down" as const, lb: 90, duration: 1, sg: 0.42 }] } },
+    } as Parameters<typeof structural.connectorCatalogChanges>[2];
+    ctx.report("4. What Rev B would change", { changes: structural.connectorCatalogChanges(ctx, catalog, next).map((c) => `${c.model}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. On ${c.affects.join(", ") || "nothing"}`) });
+    structural.connectorCatalog(ctx, { id: catalog, ...next });
+    ctx.report("5. Written, and nothing swapped", status());
+    for (const u of structural.connectorCatalogs(ctx).flatMap((c) => c.uses)) if (u.set === set) structural.adoptConnector(ctx, set, { catalog, model: u.model, as: u.product, replace: true });
+    ctx.report("6. Copied again: check and choose again", status());
+    ctx.label(`Connector catalog: ${Object.keys(records).length} SAMPLE records, ${connections.length} connections. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.compareConnectors
+
+Try a connector set's library and the catalogs' records side by side on one connection: those that pass first, with the governing load and capacity, how many fasteners, and why the others don't pass. The order is no recommendation. It copies and chooses none.
+
+```ts
+compareConnectors(ctx: ScriptContext, id: string, connection: string, options?: { readonly catalogs?: readonly string[] }): ConnectorComparisonInfo[]
+```
+
+Topics: structural, wood, connector, catalog, manufacturer, evaluation report, hanger, hold-down, post base, hardware, capacity, revision, import, CSV, compare
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood connectors from a maker's document: read, compared, copied, chosen,
+ * and what happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor with a stair hole, on two bearing walls. Its
+ * hung headers and tail joists need hangers.
+ *
+ * 1. structural.connectorRecords reads a table of records. One row in it is
+ *    wrong on purpose: that record is left out and named, not guessed.
+ * 2. structural.connectorCatalog keeps the rest with the document they are
+ *    from and the terms the project has them on, and when each was compared
+ *    with it. structural.findConnectors searches it, and
+ *    structural.connectorRecordsCsv writes it out again as the same table.
+ * 3. structural.compareConnectors tries them all on each connection: the ones
+ *    published only for denser wood, too small, or with a condition nobody has
+ *    confirmed say so.
+ * 4. structural.adoptConnector copies the ones the engineer picks into the
+ *    set's library, and structural.chooseConnector chooses them.
+ * 5. A revision lowers a capacity. structural.connectorCatalogChanges tells
+ *    what it touches before it is written. Written, it changes no design: the
+ *    product on the connection reads as out of date until it is copied again.
+ *
+ * The maker, the document and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- connector-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1600 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+
+/** SAMPLE table: one row for each capacity. The last record's fasteners can't be read. */
+const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page,compared_on
+SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12,2026-01-15
+SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,,
+SAMPLE-A210H,joist_hanger,asd,down,980,1,0.5,1.5,1.5,7.25,9.25,0,0,14 x 10d common into header; 6 x 10d x 1-1/2 into joist,,p. 12
+SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14,2026-01-15
+SAMPLE-C210-2,joist_hanger,asd,down,1900,1,0.42,3,3.1,7.25,9.25,0,0,18 x 16d common into header; 8 x 16d common into joist,Header at least 3 in. thick,p. 15
+SAMPLE-D210,joist_hanger,asd,down,700,1,0.42,1.5,1.5,7.25,9.25,0,0,eight nails,,p. 16
+`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE maker's connector table into a catalog, compare its hangers on the hung headers, copy and choose them, then revise the catalog and see what it touches." },
+  run(ctx) {
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7", title: "Structural Code of Record: ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+      inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2022", confidence: "low",
+    });
+    const l1 = building.level(ctx, { name: "CC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CC Level 2", elevation: ft(9) });
+    const wall = (y: number) => building.wall(ctx, { level: l1, from: at(0, y), to: at(W, y), thickness: inch(5.5), height: inch(98) });
+    const walls = [wall(T), wall(D - T)];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, headerPlies: 2, trimmerPlies: 2 });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const { records, refused } = structural.connectorRecords(ctx, TABLE);
+    const source = {
+      maker: "Sample Connector Co. (made up)", document: "SAMPLE report 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.connectorCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: refused.map((r) => `row ${r.row}, ${r.model}: ${r.why}`) });
+
+    ctx.report("1b. Found: 1-1/2 in. joists, 600 lb down or more, compared with the document", structural.findConnectors(ctx, { use: "joist_hanger", fits: { widthIn: 1.5, depthIn: 9.25 }, atLeast: { direction: "down", lb: 600, basis: "asd" }, compared: true }).map((r) => `${r.model}, compared ${r.comparedOn}: ${r.words}`));
+    const file = structural.connectorRecordsCsv(ctx, catalog);
+    ctx.report("1c. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.length, readBack: Object.keys(structural.connectorRecords(ctx, file.csv).records) });
+
+    // 3. Where hangers are needed, and what fits there.
+    const scope = { gravityTransfer: transfer, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const sg = { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" };
+    const set = structural.connectors(ctx, { scope, library: {}, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = (end: string) => hung.filter((p) => p.widthIn === 1.5 && p.end === end).map((p) => p.key);
+    structural.connectors(ctx, { id: set, scope, library: {}, connections: [
+      { id: "H1", at: { framing: floor, members: headers, end: "both" }, sg },
+      ...(["a", "b"] as const).flatMap((end) => (tails(end).length ? [{ id: `H2${end}`, at: { framing: floor, members: tails(end), end }, sg }] : [])),
+    ] });
+    const connections = structural.connectorsOf(ctx, set).connections.map((c) => c.id);
+    const compared = connections.map((id) => ({ id, rows: structural.compareConnectors(ctx, set, id, { catalogs: [catalog] }) }));
+    ctx.report("2. Compared", Object.fromEntries(compared.map(({ id, rows }) => [id, rows.map((r) => `${r.model}: ${r.fits ? `passes at ${r.worst}` : `no, ${r.why[0] ?? ""}`}`)])));
+
+    // 4. The engineer's own pick: here the first that passes.
+    for (const { id, rows } of compared) {
+      const pick = rows.find((r) => r.fits);
+      if (!pick) continue;
+      const library = structural.connectorCatalogs(ctx).flatMap((c) => c.uses).filter((u) => u.set === set).map((u) => u.product);
+      const product = library.includes(pick.model) ? pick.model : structural.adoptConnector(ctx, set, { catalog, model: pick.model });
+      structural.chooseConnector(ctx, set, { connection: id, product });
+    }
+    const status = () => { const s = structural.connectorsOf(ctx, set); return { connections: s.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), findings: s.findings.map((f) => `${f.severity}: ${f.message}`) }; };
+    ctx.report("3. Chosen", status());
+
+    // 5. Revision B lowers the single hanger's value.
+    const next = {
+      source: { ...source, revision: "Rev B, 2026-09" },
+      records: { ...records, "SAMPLE-A210": { ...records["SAMPLE-A210"], capacities: [{ direction: "down" as const, lb: 90, duration: 1, sg: 0.42 }] } },
+    } as Parameters<typeof structural.connectorCatalogChanges>[2];
+    ctx.report("4. What Rev B would change", { changes: structural.connectorCatalogChanges(ctx, catalog, next).map((c) => `${c.model}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. On ${c.affects.join(", ") || "nothing"}`) });
+    structural.connectorCatalog(ctx, { id: catalog, ...next });
+    ctx.report("5. Written, and nothing swapped", status());
+    for (const u of structural.connectorCatalogs(ctx).flatMap((c) => c.uses)) if (u.set === set) structural.adoptConnector(ctx, set, { catalog, model: u.model, as: u.product, replace: true });
+    ctx.report("6. Copied again: check and choose again", status());
+    ctx.label(`Connector catalog: ${Object.keys(records).length} SAMPLE records, ${connections.length} connections. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.adoptConnector
+
+Copy a catalog's record into a connector set's library so structural.chooseConnector can choose it. A name already there is refused unless replace is true; connections using it then read as stale until chosen again.
+
+```ts
+adoptConnector(ctx: ScriptContext, id: string, record: { readonly catalog: string; readonly model: string; readonly as?: string; readonly replace?: boolean }): string
+```
+
+Topics: structural, wood, connector, catalog, manufacturer, evaluation report, hanger, hold-down, post base, hardware, capacity, revision, import, CSV, compare
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood connectors from a maker's document: read, compared, copied, chosen,
+ * and what happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor with a stair hole, on two bearing walls. Its
+ * hung headers and tail joists need hangers.
+ *
+ * 1. structural.connectorRecords reads a table of records. One row in it is
+ *    wrong on purpose: that record is left out and named, not guessed.
+ * 2. structural.connectorCatalog keeps the rest with the document they are
+ *    from and the terms the project has them on, and when each was compared
+ *    with it. structural.findConnectors searches it, and
+ *    structural.connectorRecordsCsv writes it out again as the same table.
+ * 3. structural.compareConnectors tries them all on each connection: the ones
+ *    published only for denser wood, too small, or with a condition nobody has
+ *    confirmed say so.
+ * 4. structural.adoptConnector copies the ones the engineer picks into the
+ *    set's library, and structural.chooseConnector chooses them.
+ * 5. A revision lowers a capacity. structural.connectorCatalogChanges tells
+ *    what it touches before it is written. Written, it changes no design: the
+ *    product on the connection reads as out of date until it is copied again.
+ *
+ * The maker, the document and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- connector-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1600 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+
+/** SAMPLE table: one row for each capacity. The last record's fasteners can't be read. */
+const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page,compared_on
+SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12,2026-01-15
+SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,,
+SAMPLE-A210H,joist_hanger,asd,down,980,1,0.5,1.5,1.5,7.25,9.25,0,0,14 x 10d common into header; 6 x 10d x 1-1/2 into joist,,p. 12
+SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14,2026-01-15
+SAMPLE-C210-2,joist_hanger,asd,down,1900,1,0.42,3,3.1,7.25,9.25,0,0,18 x 16d common into header; 8 x 16d common into joist,Header at least 3 in. thick,p. 15
+SAMPLE-D210,joist_hanger,asd,down,700,1,0.42,1.5,1.5,7.25,9.25,0,0,eight nails,,p. 16
+`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE maker's connector table into a catalog, compare its hangers on the hung headers, copy and choose them, then revise the catalog and see what it touches." },
+  run(ctx) {
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.asce7")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-asce7-sample", subject: { kind: "model" }, key: "code_of_record.structural.asce7", title: "Structural Code of Record: ASCE 7-22 (SAMPLE)", value: "ASCE 7-22",
+      inputs: [{ key: "instrument", value: "ASCE 7" }, { key: "edition", value: "2022" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2022", confidence: "low",
+    });
+    const l1 = building.level(ctx, { name: "CC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "CC Level 2", elevation: ft(9) });
+    const wall = (y: number) => building.wall(ctx, { level: l1, from: at(0, y), to: at(W, y), thickness: inch(5.5), height: inch(98) });
+    const walls = [wall(T), wall(D - T)];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, headerPlies: 2, trimmerPlies: 2 });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const { records, refused } = structural.connectorRecords(ctx, TABLE);
+    const source = {
+      maker: "Sample Connector Co. (made up)", document: "SAMPLE report 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.connectorCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: refused.map((r) => `row ${r.row}, ${r.model}: ${r.why}`) });
+
+    ctx.report("1b. Found: 1-1/2 in. joists, 600 lb down or more, compared with the document", structural.findConnectors(ctx, { use: "joist_hanger", fits: { widthIn: 1.5, depthIn: 9.25 }, atLeast: { direction: "down", lb: 600, basis: "asd" }, compared: true }).map((r) => `${r.model}, compared ${r.comparedOn}: ${r.words}`));
+    const file = structural.connectorRecordsCsv(ctx, catalog);
+    ctx.report("1c. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.length, readBack: Object.keys(structural.connectorRecords(ctx, file.csv).records) });
+
+    // 3. Where hangers are needed, and what fits there.
+    const scope = { gravityTransfer: transfer, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const sg = { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" };
+    const set = structural.connectors(ctx, { scope, library: {}, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = (end: string) => hung.filter((p) => p.widthIn === 1.5 && p.end === end).map((p) => p.key);
+    structural.connectors(ctx, { id: set, scope, library: {}, connections: [
+      { id: "H1", at: { framing: floor, members: headers, end: "both" }, sg },
+      ...(["a", "b"] as const).flatMap((end) => (tails(end).length ? [{ id: `H2${end}`, at: { framing: floor, members: tails(end), end }, sg }] : [])),
+    ] });
+    const connections = structural.connectorsOf(ctx, set).connections.map((c) => c.id);
+    const compared = connections.map((id) => ({ id, rows: structural.compareConnectors(ctx, set, id, { catalogs: [catalog] }) }));
+    ctx.report("2. Compared", Object.fromEntries(compared.map(({ id, rows }) => [id, rows.map((r) => `${r.model}: ${r.fits ? `passes at ${r.worst}` : `no, ${r.why[0] ?? ""}`}`)])));
+
+    // 4. The engineer's own pick: here the first that passes.
+    for (const { id, rows } of compared) {
+      const pick = rows.find((r) => r.fits);
+      if (!pick) continue;
+      const library = structural.connectorCatalogs(ctx).flatMap((c) => c.uses).filter((u) => u.set === set).map((u) => u.product);
+      const product = library.includes(pick.model) ? pick.model : structural.adoptConnector(ctx, set, { catalog, model: pick.model });
+      structural.chooseConnector(ctx, set, { connection: id, product });
+    }
+    const status = () => { const s = structural.connectorsOf(ctx, set); return { connections: s.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), findings: s.findings.map((f) => `${f.severity}: ${f.message}`) }; };
+    ctx.report("3. Chosen", status());
+
+    // 5. Revision B lowers the single hanger's value.
+    const next = {
+      source: { ...source, revision: "Rev B, 2026-09" },
+      records: { ...records, "SAMPLE-A210": { ...records["SAMPLE-A210"], capacities: [{ direction: "down" as const, lb: 90, duration: 1, sg: 0.42 }] } },
+    } as Parameters<typeof structural.connectorCatalogChanges>[2];
+    ctx.report("4. What Rev B would change", { changes: structural.connectorCatalogChanges(ctx, catalog, next).map((c) => `${c.model}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. On ${c.affects.join(", ") || "nothing"}`) });
+    structural.connectorCatalog(ctx, { id: catalog, ...next });
+    ctx.report("5. Written, and nothing swapped", status());
+    for (const u of structural.connectorCatalogs(ctx).flatMap((c) => c.uses)) if (u.set === set) structural.adoptConnector(ctx, set, { catalog, model: u.model, as: u.product, replace: true });
+    ctx.report("6. Copied again: check and choose again", status());
+    ctx.label(`Connector catalog: ${Object.keys(records).length} SAMPLE records, ${connections.length} connections. Made-up values, not for construction.`);
   },
 });
 ```
@@ -8793,6 +9898,9 @@ export default defineScript({
     };
     const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
 
     // 3. Search, then try the lumber on one piece of the girder.
     const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
@@ -12531,6 +13639,149 @@ export default defineScript({
     const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
 
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+    ctx.report("4b. For structural.holeRules", structural.catalogHoleRules(ctx, joistValues, { members: ["SAMPLE J-20"], depth: inch(11.875), span: ft(16), flange: inch(1.5) }));
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.woodProductRecordsCsv
+
+Write a wood member catalog's records as the CSV text structural.woodProductRecords reads. leftOut names what a record holds that has no column: a hole table stays in the model.
+
+```ts
+woodProductRecordsCsv(ctx: ScriptContext, id: string): { readonly csv: string; readonly leftOut: readonly { readonly record: string; readonly what: string }[] }
+```
+
+Topics: structural, wood, catalog, design values, lumber, species, grade, LVL, PSL, LSL, glulam, I-joist, engineered wood, manufacturer, revision, stale, import, CSV, compare, search
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span, and
+ *    structural.catalogHoleRules gives them to the service check's own form.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
+
     // 3. Search, then try the lumber on one piece of the girder.
     const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
     const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
@@ -12667,6 +13918,9 @@ export default defineScript({
     };
     const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
 
     // 3. Search, then try the lumber on one piece of the girder.
     const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
@@ -12805,6 +14059,9 @@ export default defineScript({
     const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
 
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
+
     // 3. Search, then try the lumber on one piece of the girder.
     const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
     const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
@@ -12941,6 +14198,9 @@ export default defineScript({
     };
     const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
 
     // 3. Search, then try the lumber on one piece of the girder.
     const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
@@ -13079,6 +14339,9 @@ export default defineScript({
     const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
 
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
+
     // 3. Search, then try the lumber on one piece of the girder.
     const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
     const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
@@ -13215,6 +14478,9 @@ export default defineScript({
     };
     const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
 
     // 3. Search, then try the lumber on one piece of the girder.
     const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
@@ -13353,6 +14619,9 @@ export default defineScript({
     const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
 
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
+
     // 3. Search, then try the lumber on one piece of the girder.
     const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
     const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
@@ -13489,6 +14758,9 @@ export default defineScript({
     };
     const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    const file = structural.woodProductRecordsCsv(ctx, catalog);
+    ctx.report("1b. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.map((x) => `${x.record}: ${x.what}`), readBack: Object.keys(structural.woodProductRecords(ctx, file.csv).records) });
 
     // 3. Search, then try the lumber on one piece of the girder.
     const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
