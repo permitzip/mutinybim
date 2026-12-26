@@ -1,3 +1,5 @@
+import { useSettingsProblem } from "../use/settings";
+import { glazingMaterialProblem } from "../materials";
 import { z } from "zod";
 import { finish, refuse, type ExecuteResult } from "../command-core";
 import { gridAxisFamily } from "../datums/rows";
@@ -273,6 +275,8 @@ function drawnAs(kind: string, as: "line" | "polyline" | "area" | "point" | "cha
  */
 function checkValueLengths(kind: string, values: Readonly<Record<string, unknown>> | undefined): void {
   if (!values) return;
+  const useWhy = useSettingsProblem(values);
+  if (useWhy) refuse("invalid_value", useWhy);
   const face = DRAWN[kind] === undefined ? kindRowOf(kind)?.create : undefined;
   for (const [key, value] of Object.entries(values)) {
     if (typeof value !== "string") continue;
@@ -282,6 +286,12 @@ function checkValueLengths(kind: string, values: Readonly<Record<string, unknown
       refuse("invalid_value", `${article(words(kind))}'s ${key} can't take text longer than ${PARAM_TEXT_DEFAULT_MAX} characters yet: the model server this model is open on is an older version. Try again once the server is updated`);
     }
   }
+}
+
+/** Refuses glass this model doesn't have, or a material that isn't glass, where it would otherwise be saved and never drawn. */
+function checkGlazing(d: Draft, values: Readonly<Record<string, unknown>> | undefined): void {
+  const why = glazingMaterialProblem(d.working, values);
+  if (why) refuse("invalid_value", why);
 }
 
 function gate(kind: string): void {
@@ -498,7 +508,8 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
         placement: checkedKindPlacement(placement, eid),
         ...(type ? { typeId: type.id } : {}),
         ...(input.values ? { values: input.values } : {}),
-        ...(input.size ? { size: input.size } : {}),
+        // A kind that takes shared types draws at its type's size unless the command gives its own.
+        ...(kindRowOf(input.kind)?.applyTypeSize && Object.keys(size).length > 0 ? { size } : input.size ? { size: input.size } : {}),
         ...(input.label !== undefined ? { label: input.label } : {}),
       },
       d.working,
@@ -675,6 +686,7 @@ function createOne(d: Draft, c: CreateElement): string {
   drawnAs(c.kind, c.placement.kind);
   gate(c.kind);
   checkValueLengths(c.kind, c.values);
+  checkGlazing(d, c.values);
   const level = levelOf(d, c.levelId, c.kind);
   const el = draw(d, c.elementId, level, c, c.placement);
   return `Drew ${el.kind === "grid" ? `grid line ${el.label}` : `${words(c.kind).toLowerCase()} ${el.id}`} on ${level.name}`;
@@ -700,6 +712,7 @@ function createChain(d: Draft, c: CreateElements): string {
   drawnAs(c.kind, "chain");
   gate(c.kind);
   checkValueLengths(c.kind, c.values);
+  checkGlazing(d, c.values);
   const level = levelOf(d, c.levelId, c.kind);
   const corners = c.points.map(roundVec);
   const n = c.closed ? corners.length : corners.length - 1;
@@ -727,6 +740,7 @@ function createHosted(d: Draft, c: CreateHosted): string {
   if (openingType === undefined) refuse("invalid_value", "Say what the opening is: a door or a window");
   const what = openingType.replace(/_/g, " ");
   gate(c.kind);
+  checkGlazing(d, c.values);
   const host = d.working[asElementId(c.hostId)] ?? d.reader.find(asElementId(c.hostId));
   const line = host ? hostLineOf(host, d.working) : null;
   if (!host || !line) refuse(host ? "wrong_kind" : "element_not_found", `${article(what)} needs a wall to sit in; click a wall`, host ? [host.id] : []);

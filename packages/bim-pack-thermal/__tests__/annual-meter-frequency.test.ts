@@ -25,6 +25,18 @@ describe("annual facility meters with more than one reporting frequency", () => 
     }
   });
 
+  it("filters out power and non-facility columns before selecting monthly energy", () => {
+    const meterCsv = [
+      "Date/Time,NetElectricity:Facility [kWh](Monthly),Electricity:Facility [W](Monthly),Electricity:Facility [J](Daily),Electricity:Facility [kBtu](Monthly)",
+      "01/31,900,40,3600000,34.12142",
+      "02/28,900,40,3600000,",
+    ].join("\n");
+    const report = parseAnnualEnergyResults({ summaryJson: { monthlyKwh: [7, 9] }, meterCsv }, 100);
+    expect(report.monthlyKwh.slice(0, 2)).toEqual([10, 9]);
+    expect(report.endUses.electricityTotalKwh).toBe(10);
+    expect(report.warnings.join(" ")).toContain("reports power");
+  });
+
   it("keeps daily district readings out of the monthly totals", () => {
     const meterCsv = [
       "Date/Time,DistrictCooling:Facility [kWh](Daily),DistrictCooling:Facility [kWh](Monthly),DistrictHeatingWater:Facility [kWh](Monthly)",
@@ -73,6 +85,12 @@ describe("annual facility meters with more than one reporting frequency", () => 
     expect(skipped.monthlyKwh[6]).toBe(744);
     expect(skipped.monthlyKwh[11]).toBe(0);
     expect(skipped.warnings.join(" ")).toContain("Missing readings in Electricity:Facility");
+
+    // Missing readings must not overwrite real site evidence with zero.
+    const overlay = parseAnnualEnergyResults({
+      summaryJson: { monthlyKwh: [90, 55] }, meterCsv: incomplete,
+    }, 100);
+    expect(overlay.monthlyKwh.slice(0, 2)).toEqual([0, 55]);
 
     const gas = meterCsv.replace("Electricity:Facility [J]", "NaturalGas:Facility [J]");
     const separate = parseAnnualEnergyResults({ meterCsv: gas }, 100);

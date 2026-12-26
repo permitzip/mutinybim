@@ -28,8 +28,8 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { toolFamily } from "@permitzip/bim-mcp";
-import { KIT_EXAMPLE_SOURCES, starterScriptItems } from "@permitzip/bim-script";
+import { outputHash, toolFamily } from "@permitzip/bim-mcp";
+import { KIT_EXAMPLE_SOURCES, parseScriptOutput, starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { AgentSession } from "@permitzip/bim-sync";
 import WebSocket from "ws";
@@ -40,6 +40,7 @@ import { branchApprovalsOf } from "@permitzip/bim-kernel";
 import { confirmAddress, shareByInvitation } from "../__fixtures__/invitation";
 import { seedTeamShare } from "../__fixtures__/team-share";
 import { ApprovalNotices } from "../client/ApprovalNotices";
+import { Approvals } from "../client/approvals";
 import { createApp, type App } from "../src/app";
 import { approvalStanding, type ApprovalPlanEvidence } from "../src/approval-plan";
 import { webRest } from "../src/db-supabase";
@@ -47,7 +48,7 @@ import { ifcReferences } from "../src/ifc-references";
 import { managedFiles } from "../src/managed-files";
 import { createUploads } from "../src/uploads";
 import { createLocalWebStorage } from "../src/web-storage";
-import { hostedSurfaces } from "../src/ifc-surfaces";
+import { hostedSurfaces } from "@permitzip/bim-mcp/linked-ifc";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
 import type { WebConfig } from "../src/config";
@@ -56,7 +57,9 @@ import { localScripts, type HostedScripts } from "../src/script-sandbox";
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const REDIRECT = "https://assistant.example/oauth/callback";
 const EDIT_FAMILY = toolFamily("bim_create_level") ?? "";
-const scripts: HostedScripts = localScripts(new LocalScriptRunner({ repoRoot: REPO_ROOT }));
+const runner = new LocalScriptRunner({ repoRoot: REPO_ROOT });
+const scripts: HostedScripts = localScripts(runner);
+afterAll(() => runner.dispose());
 
 let dataDir = "";
 let port = 0;
@@ -184,7 +187,7 @@ async function approveInEditor(cookie: string, modelId: string, modelName: strin
   });
   try {
     const onSignedOut = jest.fn();
-    const ui = render(createElement(ApprovalNotices, { modelId, modelName, onSignedOut }));
+    const ui = render(createElement(ApprovalNotices, { approvals: new Approvals(), modelId, modelName, onSignedOut }));
     const button = await ui.findByRole("button", { name: "Approve" });
     expect(ui.getByRole("region", { name: "Waiting for your approval" }).textContent).toContain("to change this model");
     expect(ui.getByRole("link", { name: "See exactly what changes" }).getAttribute("href")).toBe(`/approvals/${requestId}`);
@@ -826,7 +829,10 @@ test("#1401: a pending approval on a person's own branch names that branch and s
     expect(moved.status).toBe("committed");
     const conflictPage = await (await fetch(`${base}/approvals/${secondId}`, { headers: { cookie: owner } })).text();
     expect(conflictPage).toContain('data-testid="approval-conflict"');
-    expect(conflictPage).toContain("branch-wall");
+    const notice = new JSDOM(conflictPage).window.document;
+    // The wall has no name or mark, so it is counted: a raw id means nothing to a person.
+    expect(notice.querySelector('[data-testid="approval-conflict"]')?.textContent).toMatch(/^Another change saved after this preview touched the same item, so .* Nothing was saved from it\. /);
+    expect(notice.querySelector('[data-testid="approve"]')).toBeNull();
     expect((await post(`/approvals/${secondId}`, { decision: "approve" }, owner)).status).toBe(409);
     const refused = await call(client, "bim_apply_output", secondArgs);
     expect(refused).toMatchObject({ status: "stale_preview" });
@@ -1466,7 +1472,7 @@ test("a request that goes stale while it waits says so on every notice, and its 
     for (let i = 0; i < 50 && !shown.some((w) => w.outdated); i++) { await new Promise((r) => setTimeout(r, 200)); shown = await waiting(); }
     expect(shown.filter((w) => w.outdated).map((w) => w.id)).toEqual([second.id]);
     const words = shown.find((w) => w.id === second.id)!.outdated!;
-    expect(words).toMatch(/can't be approved.*Nothing was saved.*new preview/);
+    expect(words).toBe("Another change saved after this preview touched the same item (Shared finish), so this request can't be approved any more. Nothing was saved from it. If you still need the change, ask your assistant for a new preview.");
     expect(await get("/approvals")).toContain("Out of date");
     for (const page of ["/models", "/approvals"]) {
       const dom = new JSDOM(await get(page));
@@ -1494,6 +1500,129 @@ test("a request that goes stale while it waits says so on every notice, and its 
     expect(await ending(apart.args)).toMatchObject({ status: "saved" });
     const end = (await app!.models.head(modelId))!;
     expect([end.elements["wall-a"], end.elements["wall-b"], end.elements["wall-c"]].map(Boolean)).toEqual([true, false, true]);
+  } finally {
+    await client.close();
+    await poller.close();
+  }
+}, 120_000);
+
+test("two different outside outputs with identical provenance never close each other as saved", async () => {
+  await app?.close();
+  await start(60_000, 400);
+  const owner = await signUp("outside-owner@example.test", "Owner");
+  const modelId = await makeModel(owner, "Outside edits");
+  const head = (await app!.models.head(modelId))!;
+  const levelId = Object.values(head.elements).find((e) => e.kind === "level")!.id;
+  const client = await connect(await signInAssistant(owner));
+  const ask = async (elementId: string, y: number) => {
+    const label = "Add a wall";
+    const command = { type: "create_element", kind: "wall", elementId, levelId, placement: { kind: "line", start: { x: 0, y }, end: { x: 3000, y } }, size: { thicknessMm: 150 } };
+    const output = parseScriptOutput({ kind: "edits", label, steps: 1, batches: [{ type: "batch_edits", label, commands: [command] }] });
+    const pending = await waitForApplyApproval(client, {
+      project_id: HOSTED_PROJECT_ID, model_id: modelId, base_revision: head.revision, output, output_hash: outputHash(output),
+      provenance: { script_hash: `sha256:${"a".repeat(64)}`, kit_version: "0.1.0", client: "outside" },
+      label, steps: 1, changes: { creates: 1, edits: 0, deletes: 0 }, approval: "ask_every_time",
+    });
+    return String(pending.approval_url).split("/").at(-1)!;
+  };
+  try {
+    const older = await ask("wall-left", 0);
+    const newer = await ask("wall-right", 1500);
+    expect(newer).not.toBe(older);
+    await approveOnPage(owner, newer);
+    for (let i = 0; i < 100 && (await app!.db.assistantApproval(newer))?.state === "approved"; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await app!.db.assistantApproval(newer)).toMatchObject({ state: "landed" });
+    const after = (await app!.models.head(modelId))!;
+    expect(after.elements["wall-right"]).toBeDefined();
+    expect(after.elements["wall-left"]).toBeUndefined();
+    const pressed = await post(`/approvals/${older}`, { decision: "approve" }, owner);
+    expect(pressed.status).toBe(409);
+    expect(await pressed.text()).toContain('data-testid="approval-stale"');
+    expect(await app!.db.assistantApproval(older)).toMatchObject({ state: "waiting", outcome: null });
+    await post(`/approvals/${older}`, { decision: "decline" }, owner);
+  } finally { await client.close(); }
+}, 120_000);
+
+test("once a newer preview of the same script is saved, the older page says so with the revision and can't be approved", async () => {
+  await app?.close();
+  await start(60_000, 400);
+  const owner = await signUp("again-owner@example.test", "Owner");
+  const stranger = await signUp("again-stranger@example.test", "Stranger");
+  const modelId = await makeModel(owner, "Previewed twice");
+  const access = await signInAssistant(owner);
+  const client = await connect(access);
+  const poller = await connect(access);
+  const script = (wall: string, y: number) => `import { defineScript, rendering } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+      const levelId = ctx.model.levels()[0].id;
+      rendering.defineMaterial(ctx, { id: "project.shared_finish", name: "Shared finish", category: "finish", color: "#cc3333", roughness: 0.8 });
+      ctx.edit({ type: "create_element", kind: "wall", elementId: "${wall}", levelId, placement: { kind: "line", start: { x: 0, y: ${y} }, end: { x: 3000, y: ${y} } }, size: { thicknessMm: 150 } });
+    } });`;
+  const ask = async (source: string) => {
+    const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source } });
+    expect(preview).toMatchObject({ status: "previewed" });
+    const args = (preview.apply_with as { args: Body }).args;
+    return { args, id: String((await waitForApplyApproval(client, args)).approval_url).split("/").at(-1)! };
+  };
+  const ending = async (args: Body) => {
+    let answer = await call(poller, "bim_apply_output", args);
+    for (let i = 0; i < 80 && answer.status === "pending"; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      answer = await call(poller, "bim_apply_output", args);
+    }
+    return answer;
+  };
+  const open = async (id: string, cookie = owner) => {
+    const response = await fetch(`${base}/approvals/${id}`, { headers: { cookie } });
+    return { status: response.status, document: new JSDOM(await response.text()).window.document };
+  };
+  const said = (document: Document, id: string) => document.querySelector(`[data-testid="${id}"]`)?.textContent;
+  try {
+    const older = await ask(script("wall-mine", 0));
+    const other = await ask(script("wall-other", 1500));
+    // Another script saves first. The older page is out of date, and nothing of its own was saved.
+    const first = await ask(script("wall-first", 3000));
+    await approveOnPage(owner, first.id);
+    expect(await ending(first.args)).toMatchObject({ status: "saved" });
+    const outOfDate = (await open(older.id)).document;
+    expect(said(outOfDate, "approval-conflict")).toContain("touched the same item (Shared finish)");
+    expect(said(outOfDate, "approval-already-saved")).toBeUndefined();
+
+    // The assistant previews the same script again, and that one is approved and saved.
+    const newer = await ask(script("wall-mine", 0));
+    expect(newer.id).not.toBe(older.id);
+    await approveOnPage(owner, newer.id);
+    const saved = await ending(newer.args);
+    expect(saved).toMatchObject({ status: "saved", revision: expect.any(Number) });
+    const head = (await app!.models.head(modelId))!;
+    expect(head.revision).toBe(saved.revision);
+
+    const words = `Already saved as Rev ${head.revision}, from a newer preview of the same script. There is nothing left to approve here.`;
+    let page = await open(older.id);
+    for (let i = 0; i < 50 && !said(page.document, "approval-already-saved"); i++) { await new Promise((r) => setTimeout(r, 100)); page = await open(older.id); }
+    expect(said(page.document, "approval-already-saved")).toBe(words);
+    expect(page.document.querySelector("form button[name=decision]")).toBeNull();
+    expect(page.document.body.textContent).not.toContain("new preview.");
+    // Pressing Approve on the page that was still open changes nothing and says the same.
+    const pressed = await post(`/approvals/${older.id}`, { decision: "approve" }, owner);
+    expect(said(new JSDOM(await pressed.text()).window.document, "approval-already-saved")).toBe(words);
+    expect(await app!.models.head(modelId)).toEqual(head);
+
+    // A different script that conflicts is still refused, and never reads as saved.
+    const conflicting = (await open(other.id)).document;
+    expect(said(conflicting, "approval-conflict")).toContain("Nothing was saved from it.");
+    expect(said(conflicting, "approval-already-saved")).toBeUndefined();
+    expect((await post(`/approvals/${other.id}`, { decision: "approve" }, owner)).status).toBe(409);
+    expect(await app!.models.head(modelId)).toEqual(head);
+    const left = await (await fetch(`${base}/api/hosted/approvals/waiting`, { headers: { cookie: owner } })).json() as { waiting: { id: string }[] };
+    expect(left.waiting.map((w) => w.id)).toEqual([other.id]);
+
+    // Nobody else learns anything from either page.
+    for (const id of [older.id, newer.id]) {
+      const hidden = await open(id, stranger);
+      expect(hidden.status).toBe(404);
+      expect(hidden.document.body.textContent).not.toContain("Already saved");
+    }
   } finally {
     await client.close();
     await poller.close();
@@ -2465,6 +2594,42 @@ test("hosted consent for a nested copy respects a parent's read grant withdrawn 
   } finally { main.close(); await Promise.all([guest.close(), control.close()]); }
 }, 120_000);
 
+test("a branch a person can't see, or no longer sees, reads like a name no branch has", async () => {
+  const ownerEmail = "names-owner@example.test";
+  const editorEmail = "names-editor@example.test";
+  const owner = await signUp(ownerEmail, "Names owner");
+  const editor = await signUp(editorEmail, "Names editor");
+  const stranger = await signUp("names-stranger@example.test", "Names stranger");
+  const modelId = await makeModel(owner, "Workshop");
+  await shareByInvitation(base, dataDir, { owner, recipient: editor, modelId, email: editorEmail, role: "edit" });
+  const editorRow = (await app!.db.userByEmail(editorEmail))!;
+  const main = await openMain(owner, modelId, (await app!.db.userByEmail(ownerEmail))!);
+  const made = await main.lineageRequest({ type: "lineage_create", name: "Private study", role: "private_option" }).finally(() => main.close());
+  if (made.type !== "lineage_saved") throw new Error(JSON.stringify(made));
+  const { id } = made.lineage;
+  const share = (data: Record<string, string>) => post(`/models/${modelId}/copy-access/${id}`, data, owner);
+  const [ownerClient, editorClient, strangerClient] = await Promise.all([owner, editor, stranger].map(async (cookie) => connect(await signInAssistant(cookie))));
+  if (!ownerClient || !editorClient || !strangerClient) throw new Error("not signed in");
+  const named = (client: Client, branch: string) => call(client, "bim_model_summary", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch });
+  const unknown = (branch: string) => ({ message: `No hosted branch "${branch}" found. No open hosted branches exist on this model yet. Pass "main" to target Main.` });
+  try {
+    expect(await named(ownerClient, "Private study")).toMatchObject({ current_branch: { id } });
+    for (const name of ["Private study", id, "No such branch"]) expect(await named(editorClient, name)).toEqual(unknown(name));
+
+    expect((await share({ email: editorEmail, copy_access: "read" })).status).toBe(303);
+    expect(await named(editorClient, "Private study")).toMatchObject({ current_branch: { id } });
+    expect((await share({ recipient: editorRow.id, copy_access: "remove" })).status).toBe(303);
+    expect(await named(editorClient, "Private study")).toEqual(unknown("Private study"));
+
+    // Without the model, the branch isn't looked for at all. The same once access to it ends mid-session.
+    const refused = await named(strangerClient, "Private study");
+    expect(refused).toEqual({ message: expect.stringContaining("The model server refused access") });
+    expect(await named(strangerClient, "No such branch")).toEqual(refused);
+    expect((await post(`/models/${modelId}/share/${editorRow.id}/delete`, {}, owner)).ok).toBe(true);
+    expect(await named(editorClient, "Private study")).toEqual(refused);
+  } finally { await Promise.all([ownerClient.close(), editorClient.close(), strangerClient.close()]); }
+}, 120_000);
+
 test("CLI saves only to the approved copy or explicitly authorized Main", async () => {
   const email = "cli@example.test";
   const author = await signUp(email, "CLI owner");
@@ -2483,7 +2648,20 @@ test("CLI saves only to the approved copy or explicitly authorized Main", async 
     await writeFile(file, LEVEL_SCRIPT(id, id, onMain ? 5000 : 4000));
     const flags = onMain ? ["--main"] : ["--branch", branch];
     const run = () => cli(access, "run", file, "--model", baseId, ...flags, "--apply");
-    await expect(run()).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining("not_approved") });
+    // execFile also rejects on startup and transport failures. Distinguish those from a refusal
+    // without printing stderr, which can contain the server address or private data.
+    const failure = await run().then(() => null, (error: unknown) => error);
+    if (failure && typeof failure === "object" && "stdout" in failure && failure.stdout === "") {
+      const stderr = "stderr" in failure && typeof failure.stderr === "string" ? failure.stderr : "";
+      const step = stderr.includes("Review the proposed change at") ? "after preview" : "before the approval prompt";
+      const reason = stderr.includes("timed out") ? "timeout"
+        : stderr.includes("Cannot read the CLI account") ? "account request failed"
+        : stderr.includes("Unexpected response") ? "unexpected response"
+        // The CLI writes this line from safe facts only: a code or an HTTP status, never a message or address.
+        : /^Remote command failed.*$/m.exec(stderr)?.[0] ?? "no JSON output";
+      throw new Error(`CLI on ${onMain ? "Main" : "the copy"} failed ${step}: ${reason}`);
+    }
+    expect(failure).toMatchObject({ code: 1, stdout: expect.stringContaining("not_approved") });
     expect((await app.models.headFor(baseId, target))?.elements[id]).toBeUndefined();
     await approveOnPage(author, await waitingApproval(author));
     expect(await run()).toMatchObject({ status: "saved" });
