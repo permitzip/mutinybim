@@ -51,7 +51,7 @@ it("says every limit is built-in when the parcel names none, and keeps the figur
     ["parkingRatioPer1000Sf", 3, "built_in"], ["requiredLoadingSpaces", 0, "built_in"],
   ]);
   const stats = evaluateSiteStatistics(model);
-  expect(stats).toMatchObject({ maxFar: 0.5, passFar: true, allLimitsSet: false, overallPass: true, imperviousBreakdown: { maxImperviousPct: 75 }, openSpace: { minOpenSpacePct: 20 }, parking: { ratioPer1000Sf: 3, requiredTotal: 15, requiredLoading: 0 } });
+  expect(stats).toMatchObject({ maxFar: 0.5, passFar: true, allLimitsSet: false, overallPass: false, imperviousBreakdown: { maxImperviousPct: 75 }, openSpace: { minOpenSpacePct: 20 }, parking: { ratioPer1000Sf: 3, requiredTotal: 15, requiredLoading: 0 } });
   const run = calc(model);
   // It passes every stand-in, and still isn't reported as a pass.
   expect(run.status).toBe("CHECK");
@@ -121,7 +121,7 @@ it("never passes a site whose parcel has no area, whatever limits are given", ()
 it("says whether a failure is against a limit set for the site or a built-in one", () => {
   const tight = { [SITE_LAYOUT_PARAM.maxFar]: 0.01 };
   const { other } = calc(site(tight), { parkingRatioPer1000Sf: 100 });
-  expect(other).toEqual([expect.stringMatching(/^Provided FAR .* exceeds maximum 0\.01\.$/), expect.stringMatching(/^Provided parking .* required \(480\)\.$/), expect.stringContaining("ADA")]);
+  expect(other).toEqual([expect.stringMatching(/^Provided FAR .* exceeds maximum 0\.01\.$/), expect.stringMatching(/^Provided parking .* required \(480\)\.$/)]);
   // The same site with nothing set, and no stalls: 15 are asked for by the built-in ratio.
   const bare = site({});
   const { park: _gone, ...elements } = bare.elements;
@@ -138,11 +138,33 @@ it("does not substitute the first parcel for a missing or unrelated parcel ID", 
   if (!second.ok) throw new Error(second.error.message);
   expect(evaluateSiteStatistics(second.model, { parcelId: "second" })).toMatchObject({ parcelId: "second", parcelMeasured: true, allLimitsSet: false });
   expect(calc(second.model, { parcelId: "second" }).status).toBe("CHECK");
+  const all = { maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 3, requiredLoadingSpaces: 0 };
+  expect(calc(second.model, { parcelId: "second", ...all })).toMatchObject({ status: "CHECK", unset: [], other: [expect.stringContaining("model totals")] });
+  const { lot: _lot, ...elements } = second.model.elements;
+  const offsite = { ...second.model, elements };
+  const rows = formRows(offsite).grid.rows;
+  expect(rows.find(([label]) => label?.startsWith("Floor Area Ratio"))?.[3]).toBe("CHECK SCOPE");
+  expect(rows.find(([label]) => label?.startsWith("Accessible /"))?.[3]).toBe("CHECK SCOPE");
   for (const parcelId of ["missing", "park"]) {
     const result = evaluateSiteStatistics(model, { parcelId });
     expect(result).toMatchObject({ parcelId: null, parcelMeasured: false, overallPass: false });
     expect(calc(model, { parcelId })).toMatchObject({ status: "CHECK", other: [expect.stringContaining("requested parcel")] });
   }
+});
+
+it("keeps the model-wide parking deficit out of an unrelated parcel's lint", () => {
+  const model = site({ ...ALL, [SITE_LAYOUT_PARAM.parkingRatioPer1000Sf]: 20 }, { stalls: 26, accessible: 1 });
+  const lot = model.elements.lot;
+  if (lot?.kind !== "zone" || lot.bounds?.kind !== "outline") throw new Error("no lot");
+  const away = { ...model, elements: { ...model.elements, lot: { ...lot, bounds: { ...lot.bounds, outline: [pt(210, 0), pt(410, 0), pt(410, 150), pt(210, 150)] } } } };
+  const warning = (m: ModelState) => runPackLint(m, SET).find((f) => f.rule === "civil.parking_ada_compliance");
+  expect(warning(model)?.message).toContain("ADA 1/2");
+  expect(warning(away)).toBeUndefined();
+  expect(calc(away)).toMatchObject({ status: "CHECK", other: [expect.stringContaining("model totals")] });
+});
+
+it("explains a shortfall in stated loading spaces", () => {
+  expect(calc(site(ALL), { requiredLoadingSpaces: 1 })).toMatchObject({ status: "CHECK", other: [expect.stringContaining("loading spaces (0)")] });
 });
 
 it("keeps a built-in parking estimate out of the ADA stall count", () => {
@@ -161,13 +183,15 @@ it("keeps a built-in parking estimate out of the ADA stall count", () => {
   expect(adaRow(short)?.slice(2)).toEqual([">= 2 ADA (1 Van)", "FAIL"]);
   expect(lint(short)?.message).toContain("ADA 1/2");
   // An explicit ratio, even the same number, still applies to the planned supply.
-  expect(evaluateSiteStatistics(model, { parkingRatioPer1000Sf: 3 }).parking.requiredAda).toBe(2);
-  expect(adaRow(site({ [SITE_LAYOUT_PARAM.parkingRatioPer1000Sf]: 3 }, lot))?.slice(2)).toEqual([">= 2 ADA (1 Van)", "FAIL"]);
+  expect(evaluateSiteStatistics(model, { parkingRatioPer1000Sf: 3 }).parking).toMatchObject({ requiredAda: 1, passAda: true, adaAtParkingTarget: { ada: 2, van: 1 } });
+  expect(adaRow(site({ [SITE_LAYOUT_PARAM.parkingRatioPer1000Sf]: 3 }, lot))?.slice(2)).toEqual([">= 1 ADA (1 Van)", "PASS"]);
 });
 
 it("prints no PASS or FAIL against a limit nobody set, on the sheet form", () => {
   const text = (model: ModelState) => JSON.stringify(formRows(model));
   const bare = text(site({}));
+  expect(evaluateSiteStatistics(site({}))).toMatchObject({ zoningDistrict: "", parcelNumber: "", deedRef: "" });
+  expect(bare).not.toMatch(/C-2|LOT-1|Commercial/);
   expect(bare.match(/LIMIT NOT SET/g)).toHaveLength(4);
   expect(bare).toContain("<= 0.50 (built-in)");
   const complete = text(site(ALL));
