@@ -49,9 +49,9 @@ export { memberFrame, stationRange, frameBox, framePoint, frameStations, engaged
 export { wallHeightsAt } from "./shapes";
 export { UniformGrid } from "./spatial/grid";
 export { aabbOfPoints, aabbOverlap } from "./geometry/convex";
-export { p3 } from "./geometry/convex";
+export { p3, pointsInBand } from "./geometry/convex";
 export { classSolidConvexes, partPieces, partPrimitives, placedFloor } from "./shapes";
-export { elementShape, elementName, convexHull2 } from "./shapes";
+export { elementShape, elementName, convexHull2, partApproximation } from "./shapes";
 export { pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 export { compareSharedSiteClashes } from "./shared-site-clashes";
 export { MERGE_CHECKS_VERSION, MERGE_CHECK_KINDS, ProposalCheckReuse, SHEET_PROOF_SEVERITY, changedSheets, mergeProposalChecks, mergeProposalChecksAsync, mergeCheckScopeWords, mergeCheckRemovalWords, onlyMergeRemovals, type MergeCheckScope, type MergeCheckCounts, type MergeCheckFinding, type MergeCheckKind, type MergeCheckSummary, type MergeProposalCheckOptions, type MergeProposalChecks } from "./proposal-checks";

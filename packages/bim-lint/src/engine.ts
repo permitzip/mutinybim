@@ -370,7 +370,11 @@ export class LintEngine {
     }
     const rules = rulesFor(this.rules, opts.config).filter((r) => (!only || only.has(r.id)) && (!r.available || r.available(avail) === null));
     const found = new Map<string, Finding>();
-    const ctx = this.context(model, state, opts, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null, scope.changedKinds);
+    // Who speaks for a pair: only a rule that this run will really call on that obstacle.
+    const subjects = new Set<string>();
+    const settling = rules.filter((r) => r.settles && r.scope === "element");
+    const settlers = (obstacle: BimElement) => !subjects.has(obstacle.id) ? [] : settling.filter((r) => (!r.kinds || r.kinds.some((k) => k === obstacle.kind)) && (!r.pairsOnly || !scope.pairsFrom || scope.pairsFrom.includes(obstacle.id)));
+    const ctx: RuleContext = this.context(model, state, opts, settlers, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null, scope.changedKinds);
     const tick = () => {
       if (opts.deadline !== undefined && performance.now() > opts.deadline) throw new LintDeadline();
     };
@@ -421,6 +425,7 @@ export class LintEngine {
     const ids: string[] = [];
     for (const [id, el] of inScope) if (rulesHere(id, el.kind).length > 0) ids.push(id);
     ids.sort();
+    for (const id of ids) subjects.add(id);
     for (const id of ids) {
       const el = inScope.get(id);
       if (!el) continue;
@@ -718,7 +723,7 @@ export class LintEngine {
     return [...targets].sort();
   }
 
-  private context(model: ModelState, state: IndexState, opts: LintRunOptions, found: Map<string, Finding>, changed: ReadonlySet<string>, pairsFrom: ReadonlySet<string> | null, changedKinds?: ReadonlySet<string>): RuleContext {
+  private context(model: ModelState, state: IndexState, opts: LintRunOptions, settlers: (obstacle: BimElement) => readonly RuleDef[], found: Map<string, Finding>, changed: ReadonlySet<string>, pairsFrom: ReadonlySet<string> | null, changedKinds?: ReadonlySet<string>): RuleContext {
     const elements: Elements = model.elements;
     const neighbourCache = new Map<string, Set<string>>();
     const near = (id: string): Set<string> => {
@@ -763,7 +768,7 @@ export class LintEngine {
     const bodiesNear = (box: Aabb): BodyRecord[] => recordsAt(state.grid.query(box));
     // Whole-model reads a rule asks for by name: made once per run, shared by every rule call in it.
     const onceValues = new Map<string, unknown>();
-    return {
+    const ctx: RuleContext = {
       model,
       config: opts.config,
       readIssue: opts.readIssue,
@@ -813,6 +818,7 @@ export class LintEngine {
         }
         return nextToBend(elements[a], elements[b]) || nextToBend(elements[b], elements[a]);
       },
+      settled: (obstacle, el, measure) => settlers(obstacle).some((r) => r.settles?.(ctx, obstacle, el, measure) === true),
       coexists: (a, b) => coexist(model, a, b),
       levelNameOf: (el) => this.levelNameOf(model, el),
       elevationOfLevel: (name) => state.elevationOfLevel(name),
@@ -836,6 +842,7 @@ export class LintEngine {
         found.set(id, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
       },
     };
+    return ctx;
   }
 
   /** True when the scope box meets any of these boxes (callers decide whether an edit can matter). */
