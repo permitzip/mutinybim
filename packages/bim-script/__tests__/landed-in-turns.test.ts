@@ -103,6 +103,23 @@ describe("the check after a save", () => {
     expect(await verifyLandedInTurns(input, { endsAt: Infinity, clashStepMs: Infinity })).toEqual(once);
   });
 
+  it("lists both newly hit files in the same order even when their GlobalIds match", async () => {
+    const segment = Object.values(base.elements).find(el => el.kind === "run_segment");
+    if (!segment) throw new Error("Missing return duct");
+    const moved = edit({ type: "move_elements", ids: [segment.id], delta: { x: 10 * FT, y: 0 } });
+    const linked = ["West", "East"].map((modelId): LinkedSurfaceSource => ({
+      modelId, label: modelId,
+      elements: [{ globalId: "shared", name: modelId, ifcClass: "IfcWall", kind: "wall", box: [40 * FT - 500, 4000, 0, 40 * FT + 500, 4200, 3600] }],
+    }));
+    const once = verifyLanded({ ...moved, linked });
+    expect(once.findings.introduced).toEqual(["East", "West"].map(name => expect.objectContaining({
+      id: `clash-hard:${segment.id}|linked:shared`, message: expect.stringContaining(name),
+    })));
+    const reversed = { ...moved, linked: [...linked].reverse() };
+    expect(verifyLanded(reversed)).toEqual(once);
+    expect(await verifyLandedInTurns(reversed, { endsAt: Infinity, clashStepMs: Infinity })).toEqual(once);
+  });
+
   it("answers others between its steps, and never does two of the heavy ones in one", async () => {
     const order: string[] = [];
     const build = LintEngine.prototype.buildSteps;

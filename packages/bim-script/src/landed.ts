@@ -1,7 +1,6 @@
 import { canonicalJson, isLiveElement, readAuthorRef, validateModel, withTypeInstances, writeAuthorRef, type BimElement, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { finish, inTurns, LintDeadline, stepsWithin, type Finding, type Severity, type Steps } from "@permitzip/bim-lint";
-import { clashComparisonKey } from "./clash-comparison-key";
+import { clashComparisonKey, finish, inTurns, LintDeadline, stepsWithin, type Finding, type Severity, type Steps } from "@permitzip/bim-lint";
 import { clashChecksRead, clashSteps, type RawClashReportOptions } from "./kit-checks";
 import { touchedScopeWarning } from "./touched-scope";
 
