@@ -322,7 +322,7 @@ export function parseAnnualEnergyResults(
   let waterSystemsKwh = 0;
   let otherKwh = 0;
   let electricityTotalKwh: number | undefined;
-  let monthlyElectricityKwh = 0;
+  const tabularElectricity = new Map<number, number>();
   let fuelTotalKwh = 0;
 
   let source: AnnualEnergyReport["source"] = tabularCsv || meterCsv ? "energyplus_csv" : "energyplus_json";
@@ -380,7 +380,6 @@ export function parseAnnualEnergyResults(
     let systemCoolingHours: number | null = null;
     let monthlyPeakKw: number | null = null;
     let demandReport = false;
-    const electricityMonths = new Set<number>();
     let entireFacility: boolean | undefined;
 
     for (const rawLine of tabularCsv.split(/\r?\n/)) {
@@ -570,9 +569,8 @@ export function parseAnnualEnergyResults(
             const kwh = finiteNum(cells[c], NaN) * unitScaleToKwh(h);
             if (!Number.isFinite(kwh)) continue;
             if (/^electricity(?::facility)?\s*\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]$/i.test(h)) {
-              if (electricityMonths.has(mIdx)) continue;
-              electricityMonths.add(mIdx);
-              monthlyElectricityKwh += kwh;
+              if (tabularElectricity.has(mIdx)) continue;
+              tabularElectricity.set(mIdx, kwh);
             }
             sumMonth = (sumMonth ?? 0) + kwh;
           }
@@ -663,7 +661,19 @@ export function parseAnnualEnergyResults(
     const fullMeterYear = meterMonthly.size === 12 && monthlySum > 0;
     totalSiteKwh = fullMeterYear || endUseSum <= 0 ? monthlySum : endUseSum;
   }
-  electricityTotalKwh ??= monthlyElectricityKwh;
+  if (electricityTotalKwh === undefined) {
+    electricityTotalKwh = 0;
+    // Site energy includes other fuels. Keep a smaller electric reading, but
+    // don't price a conflicting one or invent a replacement from the site total.
+    for (const [month, kwh] of tabularElectricity) {
+      const site = monthly[month] ?? 0;
+      if (summaryMonths.has(month) && roundN(kwh, 2) > roundN(site, 2)) {
+        warnings.push(`Skipped tabular electricity for month ${month + 1} because it exceeds site energy. Check the monthly readings before using the cost estimate.`);
+        continue;
+      }
+      electricityTotalKwh += kwh;
+    }
+  }
   if (electricityTotalKwh === 0 && fuelTotalKwh === 0 && totalSiteKwh > 0) {
     // District heat and cooling can account for the whole site. The fallback
     // price below does not identify the energy source.
