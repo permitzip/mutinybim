@@ -3,7 +3,7 @@ import { DEFAULT_WALKER_BODY, walkerBody, type WalkerAbility, type WalkerBody, t
 import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { firstKeptHit } from "./crop-box";
 import { standsAcross, supportAcross } from "./footing";
-import { isInstancedMesh } from "./scene-objects";
+import { placeOfHit } from "./solid-batch";
 import type { HandHold } from "./walk-grip";
 import { clearAhead, findHold, findLedge, GUARD_M, handhold, HOLD_DISTANCE_M, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Ledge, type Standing } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
@@ -163,6 +163,10 @@ export { ColliderSpatialIndex };
 
 const SHARED_GROUND_RAYCASTER = new THREE.Raycaster();
 const SHARED_GROUND_ORIGIN = new THREE.Vector3();
+const FLOOR_RAYCASTER = new THREE.Raycaster();
+const FLOOR_ORIGIN = new THREE.Vector3();
+/** Feet can be this far into a floor they are looked under for. */
+const OVER_FEET_M = 0.1;
 const SWEEP_DIRECTION = new THREE.Vector3();
 const SHARED_HORIZ_RAYCASTER = new THREE.Raycaster();
 const SHARED_HORIZ_ORIGIN = new THREE.Vector3();
@@ -279,12 +283,7 @@ function sweepHorizontalRays(
 
         const worldNormal = new THREE.Vector3();
         if (hit.face) {
-          let world = hit.object.matrixWorld;
-          if (hit.instanceId !== undefined && isInstancedMesh(hit.object)) {
-            hit.object.getMatrixAt(hit.instanceId, SHARED_INSTANCE_WORLD);
-            world = SHARED_INSTANCE_WORLD.premultiply(world);
-          }
-          SHARED_NORMAL_MATRIX.getNormalMatrix(world);
+          SHARED_NORMAL_MATRIX.getNormalMatrix(placeOfHit(hit, SHARED_INSTANCE_WORLD));
           worldNormal.copy(hit.face.normal).applyMatrix3(SHARED_NORMAL_MATRIX);
           // A band can meet a ramp inside the body's clearance radius. Let the
           // ground probe handle floor-like faces within reach at the end of
@@ -731,7 +730,19 @@ export class GameWalkController {
 
   /** What a ray from near this point could touch. Targets can stand in for part of a mesh, so read `userData`. */
   collidersNear(x: number, z: number, radius: number): THREE.Object3D[] {
+    // A rider skips advance(), which normally refreshes this index after a model edit.
+    if (this.riding && this.collidersDirty && this.getColliders) {
+      this.spatialIndex.rebuild(this.getColliders());
+      this.collidersDirty = false;
+    }
     return this.spatialIndex.query(x, z, radius);
+  }
+
+  /** The height of the floor at most this far under a point, null for none. One short ray at what is near. */
+  floorUnder({ x, y, z }: Readonly<THREE.Vector3>, reachM: number): number | null {
+    FLOOR_RAYCASTER.set(FLOOR_ORIGIN.set(x, y + OVER_FEET_M, z), DOWN_DIR);
+    FLOOR_RAYCASTER.far = reachM + OVER_FEET_M;
+    return FLOOR_RAYCASTER.intersectObjects(this.collidersNear(x, z, 0.1), false)[0]?.point.y ?? null;
   }
 
   /** Where the walker's feet rest, in scene metres; null in the air or over nothing. */

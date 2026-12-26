@@ -20,11 +20,13 @@ import {
   type BranchRef,
   type BranchBase,
   type Changeset,
+  type Command,
   type ElementKindTable,
   type Interest,
   type ModelState,
   type PartTypeDefinition,
   type PlayLeftOut,
+  type Revision,
   timedWork,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, modelStatePackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
@@ -138,6 +140,8 @@ export interface ConnectionPrincipal {
   readonly canManage?: boolean;
   /** Only a host that verified this person's account may establish private-note origin. */
   readonly verifiedNoteAccountId?: string;
+  /** Set by a host that withholds private record notes from this connection. */
+  readonly privateNotesHidden?: true;
   /** Tell the editor its effective permissions for this copy. Defaults to on for role-aware hosts. */
   readonly reportWriteAccess?: boolean;
   /** Round 11 (W11): what the person holds on the copy this hub serves and every copy above it. Absent: a host that decides per model only. */
@@ -284,6 +288,11 @@ export class SyncHub {
       const conn = this.connections.get(id);
       if (conn) this.sendTo(conn, { type: "meeting", event });
     },
+    asSeenBy: (id, changeset) => {
+      const out = this.outgoing(id, changeset);
+      return out && this.unreadableOutgoing(id, changeset, out) === null ? out : null;
+    },
+    plan: (id, command, actor) => this.planAsk(id, command, actor),
     now: () => Date.now(),
   });
   private readonly guests: GuestRoom;
@@ -375,6 +384,7 @@ export class SyncHub {
       }
       this.metrics.broadcasts += 1;
       this.broadcastChangeset(changeset);
+      this.asks.saved(changeset);
     });
     sequencer.onDurable((revision, committed) => {
       this.durable = Math.max(this.durable, revision);
@@ -630,6 +640,23 @@ export class SyncHub {
     return this.meeting.people();
   }
 
+  /** Work out what a ready change would do. It is planned like a save, and nothing is saved. */
+  private async planAsk(id: string, command: Command, actor: Actor): Promise<Changeset | null> {
+    try {
+      const decision = await this.sequencer.propose({ idempotencyKey: `ask-${id}`, baseRevision: 0 as Revision, actor, command });
+      return decision.ok ? decision.changeset : null;
+    } catch (err) {
+      // The request itself is as it was: it is approved from the assistant's own preview.
+      console.error("[bim-sync] couldn't work out a change to show in the meeting", { id, err });
+      return null;
+    }
+  }
+
+  /** The app's own approval was answered: a request in the meeting that waited for it goes with it. */
+  approvalAnswered(approvalId: string, saved: boolean): void {
+    this.asks.answered(approvalId, saved);
+  }
+
   /** The run of a person's assistant this connection is, and whose requests it hears: null for someone the server can't name. */
   private assistantRun(connectionId: string, principal: ConnectionPrincipal): { readonly id: string; readonly hearer: string | null } | null {
     const verified = principal.actorId !== "*";
@@ -727,7 +754,7 @@ export class SyncHub {
     }
     if (isBranchClientMessage(msg)) {
       const branches = this.options.branches;
-      const reply = branches ? await branches.handle(msg, principal, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
+      const reply = branches ? await branches.handle(msg, { ...principal, current: () => this.principalOf(conn.id) }, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
       if (reply.type === "branch_rebase_result" && reply.status === "rebased") {
         await this.broadcastWelcome();
       }
@@ -839,12 +866,17 @@ export class SyncHub {
         this.origin.set(key, conn.id);
         let outcome;
         try {
-          const notManager = principal.canManage === false ? { managerRequired: true as const } : {};
+          const restrictions = {
+            ...(principal.canManage === false ? { managerRequired: true as const } : {}),
+            ...(principal.privateNotesHidden ? { privateNotesHidden: true as const } : {}),
+          };
           // A discard is decided on Main at this branch's start, read here, never sent by the client (#1335).
           const discard = request.command.type === "discard_branch_changes" ? await this.discardBase(request.command.ids) : {};
-          outcome = readOnlyReason
-            ? await this.sequencer.submit(request, { readOnlyReason, ...notManager, ...discard })
-            : await this.sequencer.submit(request, principal.verifiedNoteAccountId || principal.canManage === false || "branchBase" in discard ? { ...(principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : {}), ...notManager, ...discard } : undefined);
+          const context = {
+            ...restrictions, ...discard,
+            ...(readOnlyReason ? { readOnlyReason } : principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : {}),
+          };
+          outcome = await this.sequencer.submit(request, Object.keys(context).length ? context : undefined);
         } catch (err) {
           if (this.origin.get(key) === conn.id) this.origin.delete(key);
           // Not decided, not saved: say so plainly and let the client retry with the same key.
@@ -971,10 +1003,15 @@ export class SyncHub {
         return;
       }
       case "asks_listen":
+      case "ask_approval":
       case "ask_report": {
         const run = this.assistantRun(conn.id, principal);
         if (!run) this.sendTo(conn, { type: "request_refused", requestId: msg.requestId, reason: "Only a person's own assistant can hear what they ask for." });
-        else this.asks.handle(conn.id, run.id, run.hearer, msg, (answer) => this.sendTo(conn, answer));
+        else {
+          this.asks.handle(conn.id, run.id, run.hearer, msg, (answer) => this.sendTo(conn, answer));
+          const actor = principal.canonicalActor ?? this.actors.get(conn.id);
+          if (msg.type === "ask_report" && msg.id && msg.command && actor && principal.canWrite && this.asks.wants(run.hearer, msg.id)) this.asks.propose(msg.id, msg.command, actor);
+        }
         return;
       }
       case "schedule_open":
