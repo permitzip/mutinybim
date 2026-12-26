@@ -105,6 +105,36 @@ describe("planBranchMergeInto (#1339)", () => {
     expect(whole.resolutions.map((r) => r.outcome)).toEqual(["not_applied", "applied", "not_applied"]);
   });
 
+  test("a fallback merge reviews a target's partially restored record", () => {
+    const level = (name: string, elevationMm: number): BimElement =>
+      ({ id: asElementId("L1"), kind: "level", name, elevationMm, version: 1 } as unknown as BimElement);
+    const input = {
+      base: reader([level("Original", 0)]),
+      target: reader([level("Plant", 0)]),
+      source: reader([level("Plant", 4000)]),
+      changedOnSource: ids("L1"),
+      changedOnTarget: ids("L1"),
+    };
+    const review = planBranchMergeInto({ ...input, reviewReverts: true });
+    expect(review.writes).toEqual([]);
+    expect(review.conflicts).toEqual([expect.objectContaining({
+      elementId: "L1", kind: "both_modified",
+      fields: [{ path: "elevationMm", base: 0, ours: 0, theirs: 4000 }],
+    })]);
+    const settle = (choose: "ours" | "theirs") => planBranchMergeInto({
+      ...input, reviewReverts: true, resolutions: [{ elementId: asElementId("L1"), field: "elevationMm", choose }],
+    });
+    const ours = settle("ours");
+    expect(ours.conflicts).toEqual([]);
+    expect(ours.writes[0]?.record).toMatchObject({ name: "Plant", elevationMm: 0 });
+    const theirs = settle("theirs");
+    expect(theirs.conflicts).toEqual([]);
+    expect(theirs.writes[0]?.record).toMatchObject({ name: "Plant", elevationMm: 4000 });
+    const ordinary = planBranchMergeInto(input);
+    expect(ordinary.conflicts).toEqual([]);
+    expect(ordinary.writes[0]?.record).toMatchObject({ name: "Plant", elevationMm: 4000 });
+  });
+
   test("disjoint fields on the same record auto-merge", () => {
     const b = [part("p1", { cfm: 100, serves: "A" })];
     const plan = planBranchMergeInto({

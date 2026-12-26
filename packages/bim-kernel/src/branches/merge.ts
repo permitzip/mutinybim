@@ -171,6 +171,7 @@ function mergeObjectThreeWay(
   skipIgnoredTopLevel: boolean,
   derivedKeys?: ReadonlySet<string>,
   viewProps = false,
+  reviewReverts = false,
 ): Record<string, unknown> {
   const keys = new Set<string>([...Object.keys(baseObj), ...Object.keys(oursObj), ...Object.keys(theirsObj)]);
   const out: Record<string, unknown> = {};
@@ -195,6 +196,13 @@ function mergeObjectThreeWay(
       continue;
     }
     if (!oursChanged) {
+      // The target touched this record, but the prior source line cannot be verified.
+      // A field equal to the fork may be a deliberate restoration after landing.
+      if (reviewReverts) {
+        conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+        if (oHas) out[key] = ov;
+        continue;
+      }
       if (tHas) out[key] = tv;
       continue;
     }
@@ -221,12 +229,12 @@ function mergeObjectThreeWay(
     }
     if (skipIgnoredTopLevel && baseObj.kind === "view" && key === "props" &&
         (bv === undefined || isPlainRecord(bv)) && isPlainRecord(ov) && isPlainRecord(tv)) {
-      out[key] = mergeObjectThreeWay(bv ?? {}, ov, tv, path, conflicts, false, undefined, true);
+      out[key] = mergeObjectThreeWay(bv ?? {}, ov, tv, path, conflicts, false, undefined, true, reviewReverts);
       continue;
     }
     // Both sides changed this key differently — recurse into nested plain maps (`values`, `props`, `fields`)
     if (isPlainRecord(bv) && isPlainRecord(ov) && isPlainRecord(tv) && (key === "values" || key === "props" || key === "fields" || key === "typeValues")) {
-      out[key] = mergeObjectThreeWay(bv, ov, tv, path, conflicts, false);
+      out[key] = mergeObjectThreeWay(bv, ov, tv, path, conflicts, false, undefined, false, reviewReverts);
       continue;
     }
     conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
@@ -786,6 +794,8 @@ export function threeWayMerge(
         fieldConflicts,
         true,
         derivedKeys,
+        false,
+        reviewReverts,
       ) as unknown as BimElement;
       if (fieldConflicts.length === 0) {
         if (content(mergedRecord) === content(ours)) {
