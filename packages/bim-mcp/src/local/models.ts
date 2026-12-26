@@ -3,13 +3,12 @@ import { AgentSession, PROTOCOL_FEATURES, agentActor } from "@permitzip/bim-sync
 import { editResultBody, explain, failure, text } from "../answers";
 import { editIdempotencyKey, savedApplyKey, type ResolveBimCaller } from "../caller";
 import { approvalIoFromRequest, type ApprovalGate } from "../approvals";
-import { withAreaSessionVia, interestOf } from "../area";
+import { NO_AREA, withAreaSessionVia, interestOf } from "../area";
 import {
   BRANCH_REBASED,
+  branchIdNamed,
   callerBranchKey,
-  listSessionBranches,
   normalizeBranchModelArgs,
-  resolveBranchTarget,
   sessionBranchStart,
   type ActiveBranchStore,
 } from "../branches";
@@ -75,15 +74,8 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
       if (norm.branch.trim().toLowerCase() === "main") {
         return { baseModelId, sessionModelId: baseModelId };
       }
-      const resolvedBranchId = await openRaw(baseModelId, undefined, async (probe) => {
-        if (!probe.branchesAvailable()) {
-          throw new Error(`This model server does not support hosted branches; cannot target branch "${norm.branch}".`);
-        }
-        const known = await listSessionBranches(probe);
-        const resolved = resolveBranchTarget(known, norm.branch!);
-        if (!resolved.ok) throw new Error(resolved.message);
-        return resolved.branchId;
-      });
+      const name = norm.branch;
+      const resolvedBranchId = await openRaw(baseModelId, interestOf(NO_AREA, undefined), (probe) => branchIdNamed(probe, name));
       return {
         baseModelId,
         sessionModelId: resolvedBranchId ? branchModelId(baseModelId, resolvedBranchId) : baseModelId,
