@@ -1,4 +1,4 @@
-import { AvatarGait, AvatarReach, avatarOf, exampleFoldingLeaves, materialOf, partBodyPoses, partPoser, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_BEHAVIORS_FEATURE, type AvatarStep, type PartAvatar, type PartTypeDefinition } from "../src";
+import { AvatarFooting, AvatarGait, AvatarReach, avatarOf, avatarSteps, exampleFoldingLeaves, finishSteps, materialOf, partBodyPoses, partPoser, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_BEHAVIORS_FEATURE, type AvatarStep, type PartAvatar, type PartTypeDefinition } from "../src";
 import { motionCycle } from "../src/part-model/avatar-cycle";
 
 const leaves = exampleFoldingLeaves();
@@ -179,6 +179,18 @@ describe("feet that stay where they land", () => {
     expect(slips(walk(true), 450).x).toBeLessThan(20);
   });
 
+  it("is worked out in small steps to the same walk, and places only the bodies asked for on the way", () => {
+    const [one, two] = [worn(walk(true), hopper), worn(walk(true), hopper)];
+    let steps = 0;
+    for (const _ of avatarSteps(one, avatarOf(one)!)) steps++;
+    expect(steps).toBeGreaterThan(40);
+    const [stepped, atOnce] = [one, two].map((def) => motionCycle(def, avatarOf(def)!, avatarOf(def)!.motions![0]!));
+    expect(stepped).toEqual(atOnce);
+    const pose = partPoser(one)!;
+    const values = { hip: 12, knee: 30 };
+    expect(pose(values, new Set(["foot"]))).toEqual(pose(values)!.filter((b) => b.id === "foot"));
+  });
+
   it("works a walk out once for a type, whoever wears it", () => {
     const def = worn(walk(true), hopper);
     const avatar = avatarOf(def)!;
@@ -275,5 +287,65 @@ describe("feet that stay where they land", () => {
     gait.step({ ...STILL, far: true, movedMm: 10 });
     gait.step({ ...STILL, far: true, lookDeg: 5 });
     expect(gait.moving).toBe(true);
+  });
+});
+
+describe("what an avatar stands on", () => {
+  // A trunk on two legs a metre long, each turning about its top, with a sole 200 mm long.
+  const leg = (y: number) => [0, y, 1000, -50, y, 0, 150, y, 0];
+  const footing = finishSteps(AvatarFooting.steps([
+    { body: "trunk", positions: [0, 0, 1000, 0, 0, 1800, 400, 0, 1500] },
+    { body: "left", positions: leg(100) },
+    { body: "right", positions: leg(-100) },
+  ]));
+  type Placed = Parameters<AvatarFooting["lift"]>[0][number];
+  /** Turned about its top, toes up for more than zero, and moved up. */
+  const turned = (id: string, deg: number, up = 0): Placed => {
+    const [c, s] = [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)];
+    return { id, transform: [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 1000 * s, 0, 1000 * (1 - c) + up, 1] };
+  };
+
+  it("is moved so the lower foot is where it was drawn, heel or toe, up or down", () => {
+    expect(footing.lift([turned("trunk", 0), turned("left", 0), turned("right", 0)])).toBeCloseTo(0);
+    // Both swung: the foot behind stands on its toes.
+    const [back, front] = [turned("left", -10), turned("right", 15)];
+    const heightOf = ({ transform: m }: Placed) => Math.min(...[-50, 150].map((x) => m[2] * x + m[14]));
+    const lift = footing.lift([front, back]);
+    expect(lift).toBeCloseTo(-Math.min(heightOf(back), heightOf(front)));
+    expect(Math.abs(lift)).toBeGreaterThan(5);
+    expect(footing.lift([turned("left", 0, -12), turned("right", 40)])).toBeCloseTo(12);
+  });
+
+  it("touches the ground with what is down, whichever way it lies, and with nothing that lifted", () => {
+    const at = (...pose: Placed[]) => footing.touches(pose, footing.lift(pose));
+    const flat = at(turned("trunk", 0), turned("left", 0), turned("right", 0));
+    expect(flat).toHaveLength(2);
+    expect(flat[0]).toMatchObject({ x: expect.closeTo(50), y: expect.closeTo(100), long: expect.closeTo(100), firm: expect.closeTo(1) });
+    expect(Math.sin(flat[0]?.turn ?? 1)).toBeCloseTo(0);
+    // On its heel: only the heel, and the other foot is up.
+    const heel = at(turned("left", 20), turned("right", 20, 30));
+    expect(heel).toHaveLength(1);
+    expect(heel[0]?.long).toBeLessThan(20);
+    expect(at(turned("left", 0, 400), turned("right", 0, 400))).toEqual([]);
+  });
+
+  it("touches it right under a wheel, however far it rolled", () => {
+    const ring = Array.from({ length: 72 }, (_, i) => (i * Math.PI) / 36).flatMap((a) => [-50, 50].flatMap((y) => [300 * Math.sin(a), y, 300 - 300 * Math.cos(a)]));
+    const wheel = finishSteps(AvatarFooting.steps([{ body: "wheel", positions: ring }, { body: "seat", positions: [0, 0, 1200] }]));
+    for (let deg = 0; deg < 360; deg += 7) {
+      const [c, s] = [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)];
+      const pose = [{ id: "wheel", transform: [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, -300 * s, 0, 300 * (1 - c), 1] }] satisfies Placed[];
+      const [touch, ...more] = wheel.touches(pose, wheel.lift(pose));
+      expect(more).toEqual([]);
+      expect(Math.abs(touch?.x ?? 999)).toBeLessThan(30);
+      expect(Math.max(touch?.long ?? 999, touch?.wide ?? 999)).toBeLessThan(100);
+      expect(touch?.firm).toBeCloseTo(1);
+    }
+  });
+
+  it("leaves a hop a hop, and doesn't stand it on a hand that hangs lower than its feet", () => {
+    expect(footing.lift([turned("left", 0, 400), turned("right", 0, 400)])).toBe(-80);
+    expect(footing.lift([turned("trunk", 0, -1500), turned("left", 0), turned("right", 0)])).toBeCloseTo(0);
+    expect(footing.lift([])).toBe(0);
   });
 });

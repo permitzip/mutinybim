@@ -4,7 +4,7 @@
  * building to look at and use, and nothing else that was written in it.
  */
 import { z } from "zod";
-import { AvatarGait, avatarOf, canonicalJson, elementsOfKind, elementValues, GLOBAL_LEVEL, partDrawnSkins, partOwnMaterial, partPoser, type PartTypeDefinition, playCopy, simulateWalkGame, storedPartTypeDefinitionSchema, updatePlayCopy, usablesOf, walkGameSchema, type BimElement, type ModelState, type PartMaterial, type WalkGame } from "@permitzip/bim-kernel";
+import { asElementId, AvatarGait, avatarOf, canonicalJson, driveOf, elementsOfKind, elementValues, forkLoadOf, GLOBAL_LEVEL, partDrawnSkins, partOwnMaterial, partPoser, type PartTypeDefinition, playCopy, simulateWalkGame, storedPartTypeDefinitionSchema, updatePlayCopy, usablesOf, walkGameSchema, type BimElement, type ModelState, type PartMaterial, type WalkGame } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { liveView, modelSolids, type Solid } from "@permitzip/bim-viewer-3d";
@@ -92,6 +92,45 @@ test("a guest's copy draws exactly what the model does, but for files they can't
   for (const id of fromFile) for (const map of [full, own]) map.delete(id);
   expect(differences(full, own, model)).toEqual([]);
   expect(full.size).toBeGreaterThan(500);
+});
+
+test("a guest gets framing geometry only for the set, wall and openings it belongs to", () => {
+  const frame = model.elements["s607-f-north"];
+  const wall = model.elements["s607-w-north"];
+  const window = model.elements["s607-w1"];
+  const door = model.elements["s607-d1"];
+  if (frame?.kind !== "component" || wall?.kind !== "wall" || window?.kind !== "opening" || door?.kind !== "opening") throw new Error("missing S-607 framing");
+  const secret = "Private project note";
+  const overrides = JSON.stringify({
+    [window.id]: { header_size: "2-2x12", jacks_per_side: 2 },
+    [door.id]: { header_size: "2-2x8" }, [secret]: { skip: true },
+  });
+  const values = { ...frame.values, "struct.framing_openings": overrides, "struct.framing_header_size": secret, "struct.framing_future": secret };
+  const example = (extra: object, classId = frame.classId) => {
+    const set = { ...frame, classId, values: { ...values, ...extra } };
+    return { ...model, elements: { [frame.id]: set, [wall.id]: wall, [window.id]: window, [door.id]: door } } as ModelState;
+  };
+  const sent = (own: ModelState) => {
+    const el = own.elements[frame.id];
+    if (el?.kind !== "component") throw new Error("missing framing set");
+    expect(JSON.stringify(el)).not.toContain(secret);
+    return el.values;
+  };
+  const from = example({});
+  const guest = playCopy(from);
+  expect(sent(guest.model)?.["struct.framing_openings"]).toBe(JSON.stringify({ [window.id]: { header_size: "2-2x12", jacks_per_side: 2 } }));
+  expect(sent(playCopy(example({}, "arch.component")).model)).toEqual({});
+  expect(sent(playCopy(example({ "struct.framing_wall_id": secret })).model)).toEqual({});
+  expect(sent(playCopy(example({ "struct.framing_wall_id": door.id })).model)).toEqual({});
+  expect(sent(playCopy(example({ "struct.framing_openings": JSON.stringify({ [window.id]: { header_size: secret } }) })).model)?.["struct.framing_openings"]).toBeDefined();
+  const saved = sent(playCopy(example({ "struct.framing_saved": secret })).model);
+  expect(saved?.["struct.framing_saved"]).toBe("saved");
+  expect(saved?.["struct.framing_openings"]).toBeUndefined();
+  // An opening moved to another wall no longer belongs in the projection.
+  const moved = { ...from, elements: { ...from.elements, [window.id]: { ...window, hostId: door.hostId } } };
+  const update = updatePlayCopy(guest, moved, [window.id]);
+  expect(update).not.toBeNull();
+  expect(sent(guest.model)?.["struct.framing_openings"]).toBeUndefined();
 });
 
 test("a finish that looks different is seen to be different, and never shares its number", () => {
@@ -267,8 +306,10 @@ test("no other text in the model reaches a guest, in any field of any kind", () 
   look({ ...own, elements: undefined }, "model");
   for (const el of elementValues(own.elements)) look(el, el.kind);
   expect([...found]).toEqual([]);
-  // The marker must not have broken the copy: it holds as much as the real one does.
-  expect(elementValues(own.elements).length).toBe(elementValues(copy.model.elements).length);
+  // The marker must not have broken the copy: it holds as much as the real one does. What the add-ons answer is made from
+  // the very words it spoils, so guest-lamps.test.ts looks for those in the answers.
+  const records = (of: ModelState) => elementValues(of.elements).filter((el) => (el.kind as string) !== "walk_answer").length;
+  expect(records(own)).toBe(records(copy.model));
 });
 
 const GAME_VIEW = "view-g443-walk-game";
@@ -297,10 +338,12 @@ test("a game keeps its words and names, and leaves behind sounds at an address a
   const when = [
     { kind: "begin" }, { kind: "used", ...use, role: "me" }, { kind: "state", ...use }, { kind: "reading", part: "door", interaction: "door", ...range }, { kind: "enter", place: "hall", role: "me" }, { kind: "leave", place: "hall" },
     { kind: "timer", seconds: 5, every: true }, { kind: "counter", counter: "found", ...range }, { kind: "pick", part: "key", role: "me" }, { kind: "drop", part: "key", place: "hall" }, { kind: "done", objective: "go" },
+    { kind: "near", other: "it", role: "me", withinMm: 900, sees: true },
   ];
   const holds = [
     { kind: "counter", counter: "found", ...range, not: true }, { kind: "state", ...use }, { kind: "reading", part: "door", interaction: "door", ...range }, { kind: "holds", part: "key", role: "me" },
     { kind: "role", role: "me" }, { kind: "inside", place: "hall" }, { kind: "done", objective: "go" },
+    { kind: "near", other: "it", withinMm: 900, sees: true, not: true },
   ];
   const does = [
     { kind: "set", ...use }, { kind: "count", counter: "found", by: 1 }, { kind: "say", text: "Who's there?", seconds: 3, place: "hall" }, { kind: "sound", sound: "chime", place: "hall" },
@@ -317,11 +360,15 @@ test("a game keeps its words and names, and leaves behind sounds at an address a
     const extra = spoil ? secret : {};
     const loud = { kind: "sound", sound: spoil ? address : "none" };
     const strange = more([added]);
+    const fog = { visibilityMm: 4000, color: "#223344" };
+    // A sky at an address stays behind; the light it goes with doesn't.
+    const look = { kind: "look", atmosphere: { darkness: 0.8, flicker: 0.5, hdriMode: spoil ? "custom" : "auto", hdriUri: spoil ? `https://skies.example/${MARK}.hdr` : null, fog: { ...fog, ...extra }, flashlight: { on: true, ...extra }, ...extra } };
     return walkGameSchema.parse({
       version: 1, title: "Lights out", intro: "Find the key.", timeLimitSeconds: 90, ordered: true, pointsPerSecondLeft: 1, ...extra,
       bindings: { ...extra, levels: { floor: "L1" }, parts: { door: "d1", key: null }, places: { hall: { level: "floor", x: 1, y: 2, radiusMm: 900, ...extra } }, aisles: more([{ level: "floor", points: more([{ x: 0, y: 0 }, { x: 1, y: 1 }]) }]) },
       counters: more([{ id: "found", label: "Found", start: 0 }]),
-      roles: more([{ id: "me", name: "Guard", start: "hall", avatar: "person", speedMmPerSec: 900, npc: false, does: [...more([...moves, ...does]), { ...loud, ...extra }, ...strange] }]),
+      roles: more([{ id: "me", name: "Guard", start: "hall", avatar: "person", speedMmPerSec: 900, npc: false, does: [...more([...moves, ...does]), { ...loud, ...extra }, ...strange] },
+        { id: "it", name: "Shadow", start: "hall", npc: true, away: true, chases: { roles: ["me"], seesMm: 9000, nearMm: 500, speedMmPerSec: 3000, lookSeconds: 3, avoids: ["hall"], if: [...more(holds), ...strange], ...extra } }]),
       items: more([{ part: "key", name: "Rusty key", at: "hall" }]),
       objectives: more([
         { id: "go", kind: "reach", at: "hall", ...step }, { id: "use", kind: "use", at: "hall", ...use, ...step, after: ["go"] }, { id: "bring", kind: "bring", part: "key", at: "hall", heightMm: 10, ...step }, { id: "stay", kind: "stay", at: "hall", seconds: 3, ...step },
@@ -329,7 +376,9 @@ test("a game keeps its words and names, and leaves behind sounds at an address a
       ]),
       penalties: more([{ id: "slip", label: "Too loud", points: 2, role: "me", when: [...more(when), ...strange], if: more(holds) }]),
       locks: more([{ part: "door", interaction: "door", if: [...more(holds), ...strange], say: "It is stuck" }]),
-      rules: more([{ id: "all", when: more(when), if: more(holds), do: [...more(does), { ...loud, ...extra }, ...strange], afterSeconds: 1, times: 2 }]),
+      hides: more([{ place: "hall", if: [...more(holds), ...strange] }]),
+      rules: more([{ id: "soft", when: more([{ kind: "begin" }]), if: more([{ kind: "gentle", not: true }]), do: [{ ...look, ...extra }] },
+        { id: "boo", when: more([{ kind: "begin" }]), do: more([{ kind: "move", before: "me", aheadMm: 900, role: "it" }, { kind: "away", role: "it" }]) }, { id: "all", when: more(when), if: more(holds), do: [...more(does), { ...loud, ...extra }, ...strange], afterSeconds: 1, times: 2 }]),
     });
   };
   const view = model.elements[GAME_VIEW as BimElement["id"]];
@@ -520,12 +569,28 @@ test("after any edit a guest's copy is the one they would get afresh, or they ar
   expect(followed).toBeGreaterThan(20);
 }, 600_000);
 
-test("only what someone can use keeps its mark, and only who someone can walk as keeps its name", () => {
+test("a guest gets the same forklift and loads as everyone else", () => {
+  const typeOf = ({ elements }: Pick<ModelState, "elements">, id: string) => {
+    const part = elements[asElementId(id)];
+    const type = part?.kind === "part" ? elements[part.typeId] : undefined;
+    if (part?.kind !== "part" || type?.kind !== "part_type") throw new Error(`the Showcase lost ${id}`);
+    return { mark: part.mark, drive: driveOf(type.definition), load: forkLoadOf(type.definition) };
+  };
+  for (const id of ["showcase-carry-truck", "showcase-carry-crate-1", "showcase-carry-crate-4"]) expect(typeOf(copy.model, id)).toEqual(typeOf(model, id));
+  expect(typeOf(copy.model, "showcase-carry-truck").drive?.forks).toEqual({ body: "forks", capacityKg: 2000 });
+  expect(typeOf(copy.model, "showcase-carry-crate-4")).toMatchObject({ mark: "CRATE-4", load: { massKg: 3400 } });
+  // What only stands in the way still keeps what it is called to itself.
+  expect(typeOf(copy.model, "showcase-carry-gate").mark).toBe("");
+});
+
+test("only what someone can use or lift keeps its mark, and only who someone can walk as keeps its name", () => {
   let marks = 0;
   let names = 0;
   for (const el of elementValues(copy.model.elements)) {
     if ((el.kind === "part" || el.kind === "opening") && el.mark) {
-      expect([el.id, usablesOf(model.elements, el.id).length > 0]).toEqual([el.id, true]);
+      const type = el.kind === "part" ? model.elements[el.typeId] : undefined;
+      const lifts = type?.kind === "part_type" && forkLoadOf(type.definition) !== null;
+      expect([el.id, lifts || usablesOf(model.elements, el.id).length > 0]).toEqual([el.id, true]);
       marks += 1;
     }
     if (el.kind === "part_type" && el.definition.typeName !== "Part") {
