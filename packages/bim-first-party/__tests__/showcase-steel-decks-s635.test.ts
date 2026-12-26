@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-635 to S-640: floors and roofs framed in cold-formed steel. The
+ * Showcase S-635 to S-641: floors and roofs framed in cold-formed steel. The
  * members follow the floor, roof and walls, every check is worked out, wood
  * can't frame the same floor, and a guest gets the drawn steel and no more.
  */
@@ -10,7 +10,7 @@ import { commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy,
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { cfsDeckOf, cfsDeckValues, type CfsFloorSettingsInput } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { STEEL_DECKS, STEEL_DECK_SETTINGS, STEEL_DECK_SHEETS } from "../src/seed/showcase-steel-decks";
+import { STEEL_DECKS, STEEL_DECK_SETTINGS, STEEL_DECK_SHEETS, STEEL_TRUSSES } from "../src/seed/showcase-steel-decks";
 
 const model = createShowcaseDemoModel("showcase-s635");
 type Key = keyof typeof STEEL_DECKS;
@@ -24,11 +24,12 @@ const run = (m: ModelState, ...cmds: Command[]): ModelState => withUpgradePolicy
 const deck = (m: ModelState, key: Key) => withModelStatePacks(m, () => cfsDeckOf(m.elements, el(m, STEEL_DECKS[key].set), "imperial")!);
 const lint = (m: ModelState) => {
   const mine = new Set<string>(Object.values(STEEL_DECKS).flatMap((d) => [d.host, d.set, ...d.supports]));
+  for (const id of STEEL_TRUSSES) mine.add(id);
   return withModelStatePacks(m, () => { const e = new LintEngine(); e.build(m, []); return e.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.elementIds.some((id) => mine.has(id))); });
 };
 const without = (id: string) => run(model, { type: "delete_elements", ids: [id], policy: "disconnect" } as Command);
 
-describe("Showcase S-635 to S-640", () => {
+describe("Showcase S-635 to S-641", () => {
   it.each(KEYS)("frames the %s completely, with every member and connection checked", (key) => {
     const r = deck(model, key);
     expect(r).toMatchObject({ complete: true, engineering: "complete", unresolved: [] });
@@ -45,6 +46,8 @@ describe("Showcase S-635 to S-640", () => {
     for (const r of ["valley_rafter", "jack_rafter", "ridge_beam"]) expect([...roles("cross")]).toContain(r);
     expect(deck(model, "lean").members.some((m) => m.skew)).toBe(true);
     for (const r of ["rafter_tie", "ridge_board"]) expect([...roles("tied")]).toContain(r);
+    // Supplier's trusses, and nothing framed in their place.
+    expect([deck(model, "truss").trusses?.length, deck(model, "truss").members.length]).toEqual([11, 0]);
   });
 
   it("raises no error in the model check", () => {

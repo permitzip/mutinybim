@@ -15,7 +15,7 @@ const S = "Synthetic test load";
 const { service: _s, uplift: _u, ...ROOF_BARE } = ROOF_DESIGN;
 const { service: _t, ...BARE } = DESIGN;
 const only = (placed: Placed[], more: object = {}, o: FloorOptions = {}) => floor({ holes: [], ...o, spec: { design: { ...BARE, steadyPsf: 0, patternPsf: 0, placed, ...more } as never } });
-const total = (r: CfsDeckRead) => r.supportLoads.reduce((sum, x) => sum + x.steadyLb, 0);
+const total = (r: CfsDeckRead) => r.supportLoads.reduce((sum, x) => sum + (x.steadyLb ?? 0), 0);
 const landed = (r: CfsDeckRead, id: string) => r.supportLoads.find((x) => x.id === id)?.steadyLb ?? 0;
 /** Reactions of the wall-to-wall span, whose bearings are centred 5.5/2 in from the floor's edges. */
 const share = (xFt: number) => (189.25 - xFt * 12) / 186.5;

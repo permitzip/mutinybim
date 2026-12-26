@@ -47,7 +47,7 @@ export interface CfsDeckRow {
 export interface CfsDeckItem { readonly item: CfsDeckItemKind; readonly label: string; readonly status: "stated" | "open" | "worked_out"; readonly why: string; readonly members: readonly string[] }
 export interface CfsDeckCoverage { readonly key: string; readonly role: CfsDeckRole; readonly by: "checked" | "item" | "not_structural"; readonly where: string }
 /** What the framing brings to a wall, a beam or a post's foot: the most at one place, and all of it. */
-export interface CfsDeckSupportLoad { readonly id: string; readonly mostLb: number; readonly upliftLb: number; readonly places: number; /** All that is always there, over every place. */ readonly steadyLb: number }
+export interface CfsDeckSupportLoad { readonly id: string; readonly mostLb: number; readonly upliftLb: number; readonly places: number; /** All that is always there, over every place. Null where a truss supplier gives no dead reaction by itself. */ readonly steadyLb: number | null }
 export interface CfsDeckDesignRead {
   readonly rows: readonly CfsDeckRow[];
   readonly items: readonly CfsDeckItem[];
@@ -630,7 +630,7 @@ function itemsOf(s: CfsDeckSettings, d: CfsDeckDesign | null, members: readonly 
   if (plates.length) list.push(["valley_plates", "Plates along the valleys of the roof built over", "each spreads what stands on it to the rafters it crosses, and its own bending between them is not worked out", plates]);
   return list.map(([item, label, open, own]): CfsDeckItem => {
     if (item === "uplift" && d?.uplift) return { item, label, status: "worked_out", why: `${d.uplift.netPsf} psf square to the roof, ${d.uplift.source}, to each wall`, members: own };
-    const where = d?.separately[item];
+    const where = (d?.separately as Partial<Record<CfsDeckItemKind, string>> | undefined)?.[item];
     return { item, label, status: where ? "stated" : "open", why: where ?? open, members: own };
   });
 }

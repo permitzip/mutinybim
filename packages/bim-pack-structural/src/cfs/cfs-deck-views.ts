@@ -7,7 +7,7 @@ import { selectedProduct } from "./cfs-catalog";
 import { cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
 import { cfsDeckCutList, type CfsDeckMember } from "./cfs-deck-members";
 import {
-  CFS_FLOOR_CLASS, CFS_ROOF_CLASS, cfsDeckGuestKeys, cfsDeckGuestRecord, cfsDeckKind, drawnDeckDimensions, drawnDeckSection, isCfsDeck, readCfsDeckSettings, type CfsDeckKind,
+  CFS_FLOOR_CLASS, CFS_ROOF_CLASS, CFS_TRUSS_LOADS, cfsDeckGuestKeys, cfsDeckGuestRecord, cfsDeckKind, drawnDeckDimensions, drawnDeckSection, isCfsDeck, readCfsDeckSettings, type CfsDeckKind,
 } from "./cfs-deck-settings";
 import { cfsGross, designationKey, STEEL_LB_PER_IN3, type CfsEnteredDimensions } from "./cfs-section";
 import type { CfsTakeoffRow } from "./cfs-wall-views";
@@ -100,6 +100,17 @@ export const CFS_DECK_SHEET_ID = "struct.cfs_deck_schedule";
 const pretty = (role: string) => role.replace(/_/g, " ");
 const lb = (v: number) => `${Math.round(v).toLocaleString("en-US")} lb`;
 
+const TRUSS_LOADS: Readonly<Record<(typeof CFS_TRUSS_LOADS)[number], string>> = { topLivePsf: "Top chord live", topSnowPsf: "Top chord snow", topDeadPsf: "Top chord dead", bottomLivePsf: "Bottom chord live", bottomDeadPsf: "Bottom chord dead" };
+/** One line a truss mark: how many, how long, and whose drawing it is. */
+function trussRows(read: CfsDeckRead, say: (mm: number) => string): string[][] {
+  const marks = new Map<string, CfsDeckRead["trusses"][number][]>();
+  for (const f of read.trusses) marks.set(f.mark, [...(marks.get(f.mark) ?? []), f]);
+  return [
+    ...[...marks].map(([mark, [one, ...rest]]) => [`Truss ${print(mark)}`, one ? `${rest.length + 1} of ${say(one.spanMm)} span${one.plies > 1 ? `, ${one.plies} plies` : ""}${one.data.spacingMm ? `, designed at ${say(one.data.spacingMm)}` : ""}. ${one.supplier ? print(one.supplier) : "NO SUPPLIER NAMED"}` : "-"]),
+    ["Bears on", read.settings.trusses?.supports.join(", ") || "NOTHING STATED"], ["Trusses", "By their supplier. Not framed or sized here"],
+  ];
+}
+
 export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
   const el = request.subjectId ? model.elements[request.subjectId] : undefined;
   const units = unitSystemOf(model);
@@ -113,23 +124,24 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
   const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS OR GEOMETRY" : "not accepted";
   const made = (designation: string) => { const x = selectedProduct(s.products, designation); return x ? `${print(designation)}, ${print(x.maker)}${x.productId ? ` ${print(x.productId)}` : ""} (${x.status})` : print(designation); };
   const braced = (b: NonNullable<typeof d>["bracing"]) => { const side = (v: number | "held" | undefined) => (v === undefined ? "none" : v === "held" ? "held" : `${v} in`); return b ? `top flange ${side(b.topIn)}, bottom ${side(b.bottomIn)}: ${print(b.source)}` : "none counted"; };
-  const layoutRows: string[][] = !l ? [["-", "NOT STATED"]] : [
+  const layoutRows: string[][] = s.trusses ? trussRows(read, say) : !l ? [["-", "NOT STATED"]] : [
     ...(s.floor ? [["Joists", `${made(s.floor.joist)} at ${say(s.floor.spacingMm)}${s.floor.continuous ? ", continuous over dropped supports" : ""}`], ["Rim track", made(s.floor.rim)], ...s.floor.girders.map((g) => [`Girder ${g.id}`, `${g.plies}-${made(g.size)}`])] : []),
     ...(s.roof ? [["Rafters", `${made(s.roof.rafter)} at ${say(s.roof.spacingMm)}`], ...(s.roof.ridge ? [["Ridge", `${s.roof.ridge.plies}-${made(s.roof.ridge.size)}`]] : []), ...(s.roof.hip ? [["Hips", `${s.roof.hip.plies}-${made(s.roof.hip.size)}`]] : []), ...(s.roof.ties ? [["Rafter ties", `${made(s.roof.ties.size)}, at every pair; the ridge carries nothing`]] : []), ...(s.roof.joined ? [["Framed with", s.roof.joined.join(", ")]] : []), ...(s.roof.valley ? [["Valleys", s.roof.valley.kind === "rafters" ? `${s.roof.valley.plies}-${made(s.roof.valley.size)}` : `built over, on ${made(s.roof.valley.size)} laid flat`]] : [])] : []),
     ["Bears on", l.supports.join(", ") || "NOTHING STATED"], ["Acceptance", print(accepted)], ["Coating", l.coating ? print(l.coating) : "NOT STATED"],
     ["Bridging", l.bridging ? `${l.bridging.widthIn} in x ${l.bridging.mils} mil strap, both flanges, ${l.bridging.rowsMm.length} rows` : "none stated"],
     ["Joist and rafter bracing", braced(d?.bracing)], ["Header, girder, hip and ridge bracing", braced(d?.carrierBracing)],
   ];
-  const loadRows = !d ? [["-", "NO LOADS STATED"]] : [
+  const t = s.trusses;
+  const loadRows = t ? [...(t.loads ? [...CFS_TRUSS_LOADS.flatMap((k) => (t.loads?.[k] === undefined ? [] : [[TRUSS_LOADS[k], `${t.loads[k]} psf on plan`]])), ["Source", print(t.loads.source)]] : [["-", "NO LOADS STATED"]]), ["What fastens each bearing", t.seat ? `${t.seat.downLb === undefined ? "down not stated" : `${lb(t.seat.downLb)} down`}, ${t.seat.upliftLb === undefined ? "up not stated" : `${lb(t.seat.upliftLb)} up`}: ${print(t.seat.source)}` : "NOT STATED"]] : !d ? [["-", "NO LOADS STATED"]] : [
     ["Method and combination", `${d.method}, ${print(d.combination)}`], ["Always there", `${d.steadyPsf} psf on plan`], ["On any spans", `${d.patternPsf} psf on plan`], ["Service", d.service ? `${d.service.steadyPsf} + ${d.service.patternPsf} psf, span / ${d.service.spanOver}` : "NOT STATED"],
     ...(read.kind === "roof" ? [["Net uplift", d.uplift ? `${d.uplift.netPsf} psf, ${print(d.uplift.combination)}` : "NOT STATED"]] : []), ["Source", print(d.loadSource)],
   ];
   return {
     template: CFS_DECK_SHEET_ID,
     title: `Steel framing of ${read.kind} ${read.hostId ?? "?"}: ${state}`,
-    inputs: [{ key: "pieces", label: "Pieces", unit: "1", bind: { from: "typed", value: read.members.length }, basis: `worked out from the ${read.kind}, its openings and its supports` }],
+    inputs: [{ key: "pieces", label: t ? "Trusses" : "Pieces", unit: "1", bind: { from: "typed", value: read.members.length + read.trusses.length }, basis: t ? "the placed trusses this set lists" : `worked out from the ${read.kind}, its openings and its supports` }],
     lookups: [], steps: [], checks: [],
-    citations: [
+    citations: t ? [{ section: "Supplier's design", note: "Loads, reactions and geometry are the supplier's, as entered from the shop drawing. No truss member, joint or deflection is worked out." }, { section: "Not covered", note: "Bracing of the trusses, the deck, bearing walls and footings, and fabrication." }] : [
       { section: "Section sizes", note: "Dimensions follow the designation, with the trade's usual lip and bend radius unless a maker's are entered. Webs are taken without holes." },
       { section: "AISI S100-16 (2020) with S2-20; S240-15 B1.3.2", note: "Effective Width Method. A pair counts as the sum of its two sections." },
       { section: "Not covered", note: "Connections other than by their stated strength, twist, the deck, bearing walls and footings, and members with holes in their webs." },
@@ -143,17 +155,21 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
       }) : [["-", "-", "-", "-", "NO LOADS STATED"]] },
       ...(read.supportLoads.length ? [{ title: "Load brought to each support", headers: ["Support", "Most at one place, down", "Most at one place, up", "Places"], rows: read.supportLoads.slice(0, 24).map((x) => [print(x.id), lb(x.mostLb), x.upliftLb > 0.5 ? lb(x.upliftLb) : "-", String(x.places)]) }] : []),
       { title: "Items beyond the members", headers: ["Item", "Where it is settled"], rows: read.items.length ? read.items.map((i) => [print(i.label), i.status === "worked_out" ? `Worked out here: ${print(i.why)}` : i.status === "stated" ? `Stated elsewhere: ${print(i.why)}` : "NOT SETTLED"]) : [["-", "-"]] },
-      { title: "Cut list", headers: ["Section", "Use", "Length", "Slope", "Pieces"], rows: read.members.length ? cfsDeckCutList(read.members).map((c) => [print(c.designation), pretty(c.role), say(c.lengthMm), c.slope > 0 ? `${+(c.slope * 12).toFixed(2)}/12` : "-", String(c.count)]) : [["-", "-", "-", "-", "-"]] },
-      { title: "Takeoff (net)", headers: ["Section", "Pieces", "Total length", "Weight"], rows: read.members.length ? cfsDeckTakeoff(read).map((r) => [print(r.designation), String(r.pieces), say(r.lengthMm), r.weightLb === null ? "-" : lb(r.weightLb)]) : [["-", "-", "-", "-"]] },
+      ...(t ? [] : [{ title: "Cut list", headers: ["Section", "Use", "Length", "Slope", "Pieces"], rows: read.members.length ? cfsDeckCutList(read.members).map((c) => [print(c.designation), pretty(c.role), say(c.lengthMm), c.slope > 0 ? `${+(c.slope * 12).toFixed(2)}/12` : "-", String(c.count)]) : [["-", "-", "-", "-", "-"]] },
+      { title: "Takeoff (net)", headers: ["Section", "Pieces", "Total length", "Weight"], rows: read.members.length ? cfsDeckTakeoff(read).map((r) => [print(r.designation), String(r.pieces), say(r.lengthMm), r.weightLb === null ? "-" : lb(r.weightLb)]) : [["-", "-", "-", "-"]] }]),
       { title: "Open items", headers: ["Severity", "Item"], rows: read.findings.length ? [...read.findings.slice(0, 24).map((f) => [f.severity, print(f.message)]), ...(read.findings.length > 24 ? [["-", `AND ${read.findings.length - 24} MORE`]] : [])] : [["-", "none"]] },
     ],
-    result: { key: "pieces", label: "Pieces of steel framing (a schedule, not a finding of compliance)" },
+    result: { key: "pieces", label: t ? "Trusses listed (a schedule, not a finding of compliance)" : "Pieces of steel framing (a schedule, not a finding of compliance)" },
   };
 }
 
 export const CFS_DECK_SHEET: CalcSheetTemplateRow = { id: CFS_DECK_SHEET_ID, label: "Steel floor or roof framing schedule and checks", discipline: "structure", subjectKinds: ["component"], build: (model, request) => cfsDeckSheet(model, request) };
 /** What a floor or roof set's own answer can change with. */
 export const CFS_DECK_READS: readonly BimElement["kind"][] = ["slab", "footprint_roof", "wall", "beam", "opening", "component", "determination"] as BimElement["kind"][];
+const listsTruss = (elements: Readonly<Record<string, BimElement>>, set: BimElement | undefined, candidate: BimElement): boolean => {
+  const parts = set ? readCfsDeckSettings(set).settings.trusses?.parts : undefined;
+  return parts !== undefined && (candidate.kind === "part_type" ? parts.some((id) => { const p = elements[id]; return p?.kind === "part" && p.typeId === candidate.id; }) : parts.includes(candidate.id));
+};
 export const CFS_DECK_BLOCK_DEPENDENCY: BlockDependencyDef = {
   id: CFS_DECK_SHEET_ID,
   collect(elements, id, out) {
@@ -163,5 +179,6 @@ export const CFS_DECK_BLOCK_DEPENDENCY: BlockDependencyDef = {
     for (const dep of cfsDeckOf(elements, el)?.dependsOn ?? []) { const other = elements[dep]; if (other) out.add(other.id); }
     return true;
   },
-  couldRead: (elements, id, candidate) => isCfsDeck(elements[id]) && (CFS_DECK_READS.includes(candidate.kind) || surfaceFaceRow(candidate.kind)?.role === "roof"),
+  couldRead: (elements, id, candidate) => isCfsDeck(elements[id]) && (candidate.kind === "part" || candidate.kind === "part_type"
+    ? listsTruss(elements, elements[id], candidate) : CFS_DECK_READS.includes(candidate.kind) || surfaceFaceRow(candidate.kind)?.role === "roof"),
 };

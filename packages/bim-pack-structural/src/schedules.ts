@@ -1,7 +1,7 @@
 import type { LibraryRow, ScheduleColumnDef, ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { slabQuantitySchedule } from "./slab-types";
 import { CONCRETE_QUANTITY_SUMMARY, CONTINUOUS_FOOTING_SCHEDULE, FOUNDATION_PEDESTAL_TYPE_SCHEDULE, PAD_FOOTING_SCHEDULE, PIER_SCHEDULE } from "./foundation-types";
-import { WOOD_TRUSS_CLASS } from "./wood-truss";
+import { CFS_TRUSS_CLASS, WOOD_TRUSS_CLASS } from "./wood-truss";
 
 /**
  * Structural schedule templates (`kernel.library_rows`), contributed by the
@@ -141,6 +141,8 @@ export const WOOD_TRUSS_SCHEDULE: ScheduleDefinitionV2 = {
   ),
   itemize: false,
 };
+/** The same columns for steel trusses. */
+export const STEEL_TRUSS_SCHEDULE: ScheduleDefinitionV2 = { ...WOOD_TRUSS_SCHEDULE, name: "STEEL TRUSS SCHEDULE", source: { kind: "classes", classes: [CFS_TRUSS_CLASS], includeSubclasses: true } };
 
 const template = (key: string, definition: ScheduleDefinitionV2, description: string, revision = 1, deprecated = false): LibraryRow => ({
   section: "scheduleTemplates",
@@ -168,5 +170,6 @@ export const STRUCTURAL_SCHEDULE_TEMPLATES: readonly LibraryRow[] = [
   template("pier_schedule", PIER_SCHEDULE, "One row per pier type: mark, diameter, penetration, vertical reinforcement and hoop ties. Numbered notes go below the table."),
   template("slab_quantity_schedule", slabQuantitySchedule(), "Solid concrete slabs by type mark, including a NO TYPE row for unmarked slabs. Total volume includes the edge concrete shown separately."),
   template("wood_truss_schedule", WOOD_TRUSS_SCHEDULE, "One row per prefabricated wood truss mark: how many are placed, configuration, span, pitch, heel, height, plies and spacing, and the first two bearings' reactions and uplift as the truss supplier states them."),
+  template("steel_truss_schedule", STEEL_TRUSS_SCHEDULE, "One row per prefabricated cold-formed steel truss mark, with the same columns as the wood truss schedule. Reactions and uplift are the supplier's."),
   template("concrete_quantity_summary", CONCRETE_QUANTITY_SUMMARY, "Concrete by type: footprint area and gross volume summed over every placed pad footing, continuous footing, pedestal, pier and flagged slab on grade. No deductions."),
 ];

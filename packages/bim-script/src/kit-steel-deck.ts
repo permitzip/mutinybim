@@ -19,7 +19,9 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 export interface SteelFloorSpec {
   /** The floor to frame. Its underside is the top of the joists. */
   readonly floor: string;
-  readonly layout: CfsFloorSettingsInput["layout"];
+  readonly layout?: CfsFloorSettingsInput["layout"];
+  /** In place of layout: steel trusses a supplier designed, already placed. They are checked for fit and against what their drawings state. */
+  readonly trusses?: CfsFloorSettingsInput["trusses"];
   /** Loads, material, bracing and connection strengths, each with its source. Without it nothing is checked. */
   readonly design?: CfsFloorSettingsInput["design"];
   readonly products?: CfsFloorSettingsInput["products"];
@@ -30,7 +32,9 @@ export interface SteelFloorSpec {
 export interface SteelRoofSpec {
   /** The roof to frame. The underside of its deck is the top of the rafters. */
   readonly roof: string;
-  readonly layout: CfsRoofSettingsInput["layout"];
+  readonly layout?: CfsRoofSettingsInput["layout"];
+  /** In place of layout: steel trusses a supplier designed, already placed. */
+  readonly trusses?: CfsRoofSettingsInput["trusses"];
   readonly design?: CfsRoofSettingsInput["design"];
   readonly products?: CfsRoofSettingsInput["products"];
   readonly rollFormer?: CfsRoofSettingsInput["rollFormer"];
@@ -55,6 +59,8 @@ export interface SteelDeckInfo {
   /** none: no loads stated. open: something is unchecked or unsettled. over: something fails. complete: every member, connection and item is settled. */
   readonly engineering: "none" | "open" | "over" | "complete";
   readonly members: readonly SteelDeckMember[];
+  /** Supplier trusses in place of members: what each bearing sits on. */
+  readonly trusses: readonly { readonly part: string; readonly mark: string; readonly spanMm: number; readonly plies: number; readonly supplier: string | null; readonly bearings: readonly { readonly id: string; readonly on: string | null }[] }[];
   readonly openings: readonly { readonly id: string; readonly headerPlies: number; readonly trimmerPlies: number }[];
   readonly cutList: readonly CfsDeckCutRow[];
   readonly takeoff: readonly CfsTakeoffRow[];
@@ -71,8 +77,8 @@ export interface SteelDeckInfo {
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string }[];
 }
 
-const FLOOR_SPEC = knownOptionKeys<SteelFloorSpec>({ floor: true, layout: true, design: true, products: true, rollFormer: true, id: true });
-const ROOF_SPEC = knownOptionKeys<SteelRoofSpec>({ roof: true, layout: true, design: true, products: true, rollFormer: true, id: true });
+const FLOOR_SPEC = knownOptionKeys<SteelFloorSpec>({ floor: true, layout: true, trusses: true, design: true, products: true, rollFormer: true, id: true });
+const ROOF_SPEC = knownOptionKeys<SteelRoofSpec>({ roof: true, layout: true, trusses: true, design: true, products: true, rollFormer: true, id: true });
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
 
 /** A set by its own id, or by the floor or roof it frames. */
@@ -90,6 +96,7 @@ function info(ctx: ScriptContext, call: string, el: BimElement): SteelDeckInfo {
   const point = (p: { readonly x: number; readonly y: number }) => ({ x: round(p.x), y: round(p.y) });
   return {
     id: r.id, hostId: r.hostId, complete: r.complete, engineering: r.engineering, openings: r.openings,
+    trusses: r.trusses.map((t) => ({ part: t.partId, mark: t.mark, spanMm: t.spanMm, plies: t.plies, supplier: t.supplier, bearings: t.bearings.map((b) => ({ id: b.id, on: b.on })) })),
     members: r.members.map((m) => ({ key: m.key, id: m.id, role: m.role, designation: m.designation, lengthMm: m.lengthMm, slope: m.slope, beam: m.beam, plies: m.plies, openingId: m.openingId ?? null, from: point(m.a), to: point(m.b), topMm: round(m.zMax), bottomMm: round(m.zMin), supports: m.supports, by: by.get(m.key) ?? "" })),
     cutList: cfsDeckCutList(r.members), takeoff: cfsDeckTakeoff(r), code: r.code.ok ? `AISI S100-${r.code.record.edition}` : r.code.reason,
     design: r.rows.map((d) => ({ target: d.target, designation: d.designation, members: d.members, governs: d.governs, spansFt: d.spansFt, status: d.status, worst: d.checks.reduce<number | null>((w, c) => (c.ratio === null ? w : Math.max(w ?? 0, c.ratio)), null), why: d.why, checks: d.checks, reactions: d.reactions })),
@@ -106,7 +113,7 @@ function frame(ctx: ScriptContext, call: string, hostId: string, id: string | un
   const existing = cfsDeckIndex(elements).get(hostId)?.[0];
   const main = existing ? readCfsDeckSettings(elements[existing] as BimElement).settings.hostId : null;
   if (existing && main !== hostId) fail(call, `${kind} ${hostId} is framed as a joined roof by ${existing}. Change that set through its main roof ${main}, or delete it first.`);
-  for (const joined of (input.kind === "roof" ? input.layout.joined : undefined) ?? []) {
+  for (const joined of (input.kind === "roof" ? input.layout?.joined : undefined) ?? []) {
     if (joined === hostId || !elements[joined] || surfaceFaceRow(elements[joined].kind)?.role !== "roof") fail(call, `the joined roof ${joined} is not another roof in the model. Read roofs in the script's reads.`);
     const by = cfsDeckIndex(elements).get(joined)?.find((x) => x !== (id ?? existing));
     if (by) fail(call, `the joined roof ${joined} is already framed by ${by}. Delete that set first.`);
@@ -118,6 +125,8 @@ function frame(ctx: ScriptContext, call: string, hostId: string, id: string | un
   if (other) fail(call, `${other.words}.`);
   const had = elements[id ?? existing ?? ""];
   if (had && cfsDeckKind(had) !== kind) fail(call, `${had.id} is a ${had.kind}, not a steel ${kind} framing set.`);
+  if (had && input.trusses && readCfsDeckSettings(had).settings.saved) fail(call, `${had.id} has members saved as parts. Delete them with structural.unsaveSteel${kind === "floor" ? "Floor" : "Roof"} before framing with trusses.`);
+  for (const t of input.trusses?.parts ?? []) if (elements[t]?.kind !== "part") fail(call, `truss ${t} is not a placed part. Read parts and part types in the script's reads, and place steel trusses with building.placeWoodTrusses.`);
   // An earlier acceptance stays with the set, so new loads or sizes make it stale instead of dropping it.
   const { acceptedFor, acceptedDespite } = (had ? readCfsDeckSettings(had).settings.design : null) ?? {};
   const encoded = cfsDeckValues((input.design ? { ...input, design: { ...input.design, acceptedFor, acceptedDespite } } : input) as CfsFloorSettingsInput | CfsRoofSettingsInput);
@@ -140,6 +149,7 @@ function accept(ctx: ScriptContext, call: string, kind: CfsDeckKind, id: string,
   const r = cfsDeckOf(elementsOf(ctx), el, unitsOf(ctx)) ?? fail(call, `${id} can't be read.`);
   const { settings, problems } = readCfsDeckSettings(el);
   if (problems.length) fail(call, `${id} can't be read: ${problems.join("; ")}.`);
+  if (settings.trusses) return fail(call, `${id} is framed with trusses their supplier designs. Their acceptance is outside this model: record the reviewed drawing as its source.`);
   if (!settings.design) return fail(call, `${id} states no loads.`);
   if (!r.members.length) return fail(call, `${id} frames nothing: ${r.findings.find((f) => f.severity === "error")?.message ?? "see its findings"}`);
   const despite = options?.despite?.trim();

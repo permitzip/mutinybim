@@ -95,6 +95,7 @@ export function planCfsDeckSave(elements: Elements, set: BimElement, levelId: st
   if (!kind || !read) return { ok: false, reason: `${set.id} is not a steel floor or roof framing set.` };
   if (read.settings.drawingOnly) return { ok: false, reason: "This copy shares the drawing only. Save the framing in the owner's model." };
   if (read.duplicateOf) return { ok: false, reason: `${set.id} is a duplicate: ${kind} ${read.hostId} is framed by ${read.duplicateOf}. Save that one, and delete this one.` };
+  if (read.settings.trusses) return { ok: false, reason: `${set.id} is framed with trusses, which are parts already. There is nothing to save.` };
   if (!read.complete) return { ok: false, reason: `The framing of ${kind} ${read.hostId ?? "?"} is incomplete, and is not saved as if it were complete: ${read.findings.filter((f) => f.severity === "error" || f.incomplete).map((f) => f.message).join(" ")}` };
   const level = elements[levelId];
   const levelMm = level?.kind === "level" ? level.elevationMm : (levelOf(elements, set)?.elevationMm ?? 0);

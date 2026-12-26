@@ -4,8 +4,8 @@ import { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, FOOTING_STEPS_KEY, OUTLINE_MAX
 import { ANCHOR_ASSEMBLY_CLASS, PATTERN_MAX_LENGTH, RODS_MAX_LENGTH } from "./anchorage";
 import { BLOCKOUTS_MAX_LENGTH } from "./blockouts";
 import { WIDE_FLANGE_SECTIONS } from "./sections";
-import { WOOD_TRUSS_CLASS } from "./wood-truss";
-import { WOOD_TRUSS_DATA_PARAM } from "./wood-truss-part";
+import { CFS_TRUSS_CLASS, WOOD_TRUSS_CLASS } from "./wood-truss";
+import { CFS_TRUSS_DATA_PARAM, WOOD_TRUSS_DATA_PARAM } from "./wood-truss-part";
 import { PRECAST_SECTIONS } from "./sections-precast";
 import { SECTION_DEFINITION_KEY, SECTION_DEFINITION_MAX_LENGTH } from "./sections-stated";
 import { framingPartParameters, WALL_FRAMING_CLASS, wallFramingParameters } from "./wood-framing/wall-framing-settings";
@@ -72,6 +72,7 @@ export const STRUCT_CLASSES: readonly PackClass[] = [
   { id: WALL_BRACING_CLASS, label: "Wall bracing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "A house's prescriptive wall bracing by IRC 2021 R602.10: the braced wall lines the engineer names, each with the length its table gives, checked against the panels, spacing and ends of the walls as they are drawn. An alternative to a designed lateral system, for buildings the section covers." },
   { id: LUMBER_ORDER_CLASS, label: "Lumber order", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "What an engineer states to buy lumber for wood framing and fire blocking: the sets, the species, grade and treatment of each size, the lengths sold and the saw cut. The lengths to buy and a cutting plan for each stick are worked out from the framing on every read. It draws nothing and changes no framing." },
   { id: WOOD_TRUSS_CLASS, label: "Wood trusses", discipline: "structure", parent: FRAMING_PART_CLASS_ID, ifc: { entity: "IfcElementAssembly", predefinedType: "TRUSS", typeEntity: "IfcElementAssemblyType", exportOnly: true }, recognize: { elementKinds: ["part"], where: [{ path: `type.param.${WOOD_TRUSS_DATA_PARAM}`, op: "present" }] }, drawsUnder: "structure", drawsJoints: true, description: "A prefabricated wood truss with metal connector plates, made from its shop drawing with building.woodTruss: its chords, webs, plates and bearings, and the reactions and loads its supplier states." },
+  { id: CFS_TRUSS_CLASS, label: "Steel trusses", discipline: "structure", parent: FRAMING_PART_CLASS_ID, ifc: { entity: "IfcElementAssembly", predefinedType: "TRUSS", typeEntity: "IfcElementAssemblyType", exportOnly: true }, recognize: { elementKinds: ["part"], where: [{ path: `type.param.${CFS_TRUSS_DATA_PARAM}`, op: "present" }] }, drawsUnder: "structure", drawsJoints: true, description: "A prefabricated cold-formed steel truss, made from its shop drawing with building.steelTruss: its chords, webs and bearings, and the reactions and loads its supplier states." },
 ];
 
 const MEMBERS = ["struct.beam_steel", "struct.column_steel"];

@@ -23,12 +23,12 @@ export const CFS_DECK_FIELD_PROVIDER: FieldProvider = {
   id: "struct.cfs_deck",
   fields: [
     row("steel_framed_host", "Frames", (r) => (r.hostId ? `${r.kind === "floor" ? "Floor" : "Roof"} ${r.hostId}` : "Nothing: no floor or roof is named")),
-    row("steel_framing_section", "Section", (r) => r.settings.floor?.joist ?? r.settings.roof?.rafter ?? null),
-    row("steel_framing_pieces", "Pieces", (r) => String(r.members.length)),
+    row("steel_framing_section", "Section", (r) => r.settings.floor?.joist ?? r.settings.roof?.rafter ?? (r.trusses.length ? `Trusses ${[...new Set(r.trusses.map((t) => t.mark))].join(", ")}` : null)),
+    row("steel_framing_pieces", "Pieces", (r) => String(r.members.length + r.trusses.length)),
     row("steel_framing_layout", "Layout", (r) => (r.complete ? "Complete" : "Not complete")),
     row("steel_framing_engineering", "Engineering", (r) => (r.settings.drawingOnly ? `Not shown: ${NOT_SHARED}` : ENGINEERING[r.engineering])),
     row("steel_framing_open", "Open items", (r) => { if (r.settings.drawingOnly) return null; const all = [...new Set([...r.findings.map((f) => f.message), ...r.unresolved])]; return all.length ? `${all.length}: ${all[0]}` : "None"; }),
-    row("steel_framing_acceptance", "Acceptance", (r) => (r.settings.drawingOnly ? null : CHOICE[r.choice])),
-    row("steel_framing_saved", "Saved parts", (r) => (!r.saved ? "None" : r.stale ? "Out of date: the floor, roof, supports or settings changed since" : "Up to date")),
+    row("steel_framing_acceptance", "Acceptance", (r) => (r.settings.drawingOnly ? null : r.settings.trusses ? "The supplier's design, accepted outside this model" : CHOICE[r.choice])),
+    row("steel_framing_saved", "Saved parts", (r) => (r.settings.trusses ? "The trusses are parts already" : !r.saved ? "None" : r.stale ? "Out of date: the floor, roof, supports or settings changed since" : "Up to date")),
   ],
 };

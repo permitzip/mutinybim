@@ -108,7 +108,7 @@ describe("loads and checks", () => {
       // Beside a hip each piece is taken at its wider end: more, and never less.
       expect(strips / whole).toBeGreaterThan(0.99);
       expect(strips / whole).toBeLessThan(1.08);
-      const down = r.supportLoads.reduce((sum, x) => sum + x.steadyLb, 0) / (whole * ROOF_DESIGN.steadyPsf);
+      const down = r.supportLoads.reduce((sum, x) => sum + (x.steadyLb ?? 0), 0) / (whole * ROOF_DESIGN.steadyPsf);
       expect(down).toBeGreaterThan(0.98);
       expect(down).toBeLessThan(1.08);
     }

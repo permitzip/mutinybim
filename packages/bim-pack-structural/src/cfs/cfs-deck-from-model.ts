@@ -10,6 +10,8 @@ import { readRoofHost, ROOF_BEARING_TOLERANCE_MM, roofSupportOf, type RoofHost }
 import { frameRoof, planeZ, type RoofMember, type RoofOpeningInput, type RoofSupportInput } from "../wood-roof/roof-framing-members";
 import { canRoll, selectedProduct, twiceSelected, type CfsRolling } from "./cfs-catalog";
 import { designCfsDeck, type CfsDeckDesignRead } from "./cfs-deck-design";
+import { layTrusses } from "./cfs-deck-trusses";
+import type { RoofTrussFit } from "../truss-fit";
 import { cfsPieces, cfsPostPieces, cfsPlatePieces, deckStrip, unit, webSide, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport, type CfsPiece, type CfsSkew } from "./cfs-deck-members";
 import { cfsDeckIndex, cfsDeckKind, drawnDeckSection, readCfsDeckSettings, type CfsDeckKind, type CfsDeckSettings } from "./cfs-deck-settings";
 import { studTrackMisfit, type CfsShape } from "./cfs-section";
@@ -31,6 +33,8 @@ export interface CfsDeckRead extends CfsDeckDesignRead {
   readonly hostId: string | null;
   readonly settings: CfsDeckSettings;
   readonly members: readonly CfsDeckMember[];
+  /** Supplier trusses in place of members, each with what it bears on. */
+  readonly trusses: readonly RoofTrussFit[];
   readonly findings: readonly FramingFinding[];
   /** The floor or roof could be framed: nothing about its geometry was left out. Says nothing of strength. */
   readonly complete: boolean;
@@ -103,7 +107,7 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
   const records = [...codeRecordIds(elements, "aisi_s100"), ...codeRecordIds(elements, "aisi_s240")];
   const { hostId } = settings;
   const base = {
-    id: el.id, kind, hostId, settings, code, members: [], openings: [], rows: [], items: [], coverage: [], orphans: [], supportLoads: [], engineering: "none" as const, unresolved: [`the ${kind} is not framed`],
+    id: el.id, kind, hostId, settings, code, members: [], trusses: [], openings: [], rows: [], items: [], coverage: [], orphans: [], supportLoads: [], engineering: "none" as const, unresolved: [`the ${kind} is not framed`],
     choice: "none" as const, despite: null, digest: "", rolling: [], duplicateOf: null, saved: settings.saved !== null,
   };
   const fail = (all: readonly FramingFinding[], more: readonly string[] = [], extra: Partial<CfsDeckRead> = {}): CfsDeckRead => {
@@ -116,6 +120,25 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
   const twins = cfsDeckIndex(elements).get(hostId) ?? [];
   const first = twins[0];
   if (first && first !== el.id) return fail([...findings, error("duplicate-set", `The ${kind} ${hostId} is already framed by ${first}. This set frames nothing: delete it.`)], [first], { duplicateOf: first });
+  const onTrusses = (set: NonNullable<CfsDeckSettings["trusses"]>): CfsDeckRead => {
+    if (settings.floor ?? settings.roof) return fail([...findings, error("bad-setting", "This set states both a layout and trusses. State one.")], [...set.supports, ...set.parts]);
+    if (settings.saved) return fail([...findings, error("saved-stale", `Members of an earlier layout are still saved as parts. Delete them with structural.unsaveSteel${kind === "floor" ? "Floor" : "Roof"}.`)], [...set.supports, ...set.parts]);
+    if (findings.length) return fail(findings, [...set.supports, ...set.parts]);
+    const deck = layTrusses(elements, host, set, units);
+    const all: FramingFinding[] = [...deck.findings, ...(twins.length > 1 ? [{ code: "framed-twice", severity: "warning" as const, message: `The ${kind} ${hostId} also has steel framing sets ${twins.slice(1).join(", ")}, which frame nothing. Delete them.` }] : [])];
+    const complete = isComplete(all) && deck.fits.length > 0;
+    for (const row of deck.design.rows) {
+      if (row.status === "over") all.push({ code: "design-over", severity: "error", subject: row.target, message: `${row.target}: ${row.why}.` });
+      else if (row.status === "not_checked") all.push({ code: "design-open", severity: "warning", subject: row.target, message: `${row.target} is not fully checked: ${row.why}` });
+    }
+    const open = deck.design.items.filter((i) => i.status === "open");
+    if (open.length) all.push({ code: "design-separate", severity: "warning", subject: "separately", message: `Not settled, and nobody says where it is: ${open.map((i) => i.label.toLowerCase()).join("; ")}.` });
+    return {
+      ...base, ...deck.design, trusses: deck.fits, findings: all, complete, signature: deck.signature, stale: false,
+      unresolved: [...(complete ? [] : [`trusses do not fit: ${all.find((f) => f.severity === "error")?.message ?? "see its findings"}`]), ...deck.design.rows.filter((r) => r.status !== "ok").map((r) => `${r.target}: ${r.why}`), ...open.map((i) => `${i.label}: ${i.why}`)],
+      dependsOn: [...new Set([hostId, ...deck.reads, ...twins, ...records])].filter((id) => id !== el.id),
+    };
+  };
   const conflict = otherHostMaterial(elements, hostId, "steel");
   if (conflict) return fail([...findings, error("framed-in-wood", `Not framed: ${conflict.words}.`)], conflict.setIds);
   for (const id of settings.roof?.joined ?? []) {
@@ -126,6 +149,7 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
     if (wood) return fail([...findings, error("framed-in-wood", `Not framed: ${wood.words}.`)], [id, ...wood.setIds]);
   }
   if (settings.drawingOnly && settings.saved) return fail([{ code: "no-loads", severity: "info", message: `Steel framing of ${kind} ${hostId} is saved as parts: ${NOT_SHARED}.` }], [], { stale: false });
+  if (settings.trusses) return onTrusses(settings.trusses);
   const layout = kind === "floor" ? settings.floor : settings.roof;
   const supports = layout?.supports ?? [];
   if (!layout || findings.length) return fail([...findings, ...(layout ? [] : [error("no-layout", kind === "floor" ? "State the steel floor's joists, rim track, spacing, direction and supports." : "State the steel roof's rafters, spacing and supports.")])], supports);

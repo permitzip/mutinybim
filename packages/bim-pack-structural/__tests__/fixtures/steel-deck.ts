@@ -80,7 +80,7 @@ export const ROOF_DESIGN = { ...DESIGN, combination: "D + S", steadyPsf: 12, pat
 export const PLUMB = 8 * Math.sqrt(1.25);
 export const EAVE_WALL = 96;
 export interface RoofOptions { readonly form?: "gable" | "hip"; readonly layout?: Partial<SteelRoofSpec["layout"]>; readonly spec?: Partial<SteelRoofSpec>; readonly holes?: ReturnType<typeof hole>[]; readonly walls?: (ctx: ScriptContext) => void; readonly outline?: readonly (readonly [number, number])[]; readonly skipFrame?: boolean }
-export const RIDGE: NonNullable<SteelRoofSpec["layout"]["ridge"]> = { size: "1200S250-97", plies: 2, postsMm: [2.75 * IN, 180 * IN, 357.25 * IN], post: "600S250-97", postPlies: 2, postBaseMm: 0 };
+export const RIDGE: NonNullable<NonNullable<SteelRoofSpec["layout"]>["ridge"]> = { size: "1200S250-97", plies: 2, postsMm: [2.75 * IN, 180 * IN, 357.25 * IN], post: "600S250-97", postPlies: 2, postBaseMm: 0 };
 /** A 30 ft x 24 ft roof at 6/12 with 12 in eaves on 8 ft walls: a gable on two, or a hip on four. */
 export async function roof(o: RoofOptions = {}): Promise<ModelState> {
   const hip = o.form === "hip";

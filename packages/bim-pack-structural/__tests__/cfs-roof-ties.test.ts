@@ -59,7 +59,7 @@ describe("tied rafters", () => {
     const between = Math.max(full.ridge, arch(a, L, 74, 24).ridge);
     expect(check(r, "Connection: Rafter to ridge", "down").demand! / between).toBeCloseTo(1, 1);
     // Every pound still reaches the two walls, whichever way it leans.
-    const down = r.supportLoads.reduce((s, x) => s + x.steadyLb, 0);
+    const down = r.supportLoads.reduce((s, x) => s + (x.steadyLb ?? 0), 0);
     expect(down / (12 * 30 * 26)).toBeGreaterThan(0.99);
     expect(down / (12 * 30 * 26)).toBeLessThan(1.06);
     expect(r.supportLoads.map((x) => x.id)).toEqual(["wN-1", "wS-1"]);

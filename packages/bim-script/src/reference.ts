@@ -367,7 +367,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelFloor",
-    summary: "Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). An outline may be a rectangle, an L, turned on plan, or have angled edges: joists are cut and the track mitred to an edge at an angle, and a hole that is not square to the joists is framed as the smallest rectangle around it, with the deck between them left open. cantilevers runs joists past a support to a free end: { wallId: how far back they run, mm }. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; placed puts loads on part of the floor (an area in psf, even or falling along a line; a line in plf; a point in lb) and cases repeats the checks under other loads, keeping the worst. separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination.",
+    summary: "Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). An outline may be a rectangle, an L, turned on plan, or have angled edges: joists are cut and the track mitred to an edge at an angle, and a hole that is not square to the joists is framed as the smallest rectangle around it, with the deck between them left open. cantilevers runs joists past a support to a free end: { wallId: how far back they run, mm }. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; placed puts loads on part of the floor (an area in psf, even or falling along a line; a line in plf; a point in lb) and cases repeats the checks under other loads, keeping the worst. separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination. In place of layout, trusses takes supplier-designed steel trusses already placed (building.steelTruss, building.placeWoodTrusses): their fit, spacing, bearings and openings are checked, the loads asked for are compared with those their drawings state, and seat strengths with the supplier's reactions; what a drawing leaves out stays not checked.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "steel joist", "metal joist", "floor framing", "joist", "rim track", "girder", "header", "trimmer", "tail joist", "blocking", "bridging", "stair opening", "cut list", "takeoff", "commercial", "residential"],
     signature: "steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string",
     example: kitExampleSource("steel-floor-framing"),
@@ -409,7 +409,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelRoof",
-    summary: "Frame a shed, gable or hip roof in cold-formed steel from its planes, alone or with the roofs that meet it in valleys. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), ties (size, netAreaIn2: a tie on the walls across every pair of rafters of a plain gable, whose ridge then carries nothing and has no posts), hip (size, plies: needed by hip roofs), joined (ids of other roofs that meet this one, such as a cross gable or a dormer's roof) and valley (needed wherever two planes meet in a valley: { kind: rafters, size, plies } for members that carry the jacks of both, or { kind: overbuilt, size } to stand the other roof on a track laid flat over this one), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. A roof built over another carries its own snow and wind, and leaves only dead load on the deck under it. A pyramid, an angled roof edge, a rafter bearing on a dormer's cheek wall, and ties on anything but a plain gable without openings are reported as not framed. A truss is its supplier's: it is never framed as rafters. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.",
+    summary: "Frame a shed, gable or hip roof in cold-formed steel from its planes, alone or with the roofs that meet it in valleys. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), ties (size, netAreaIn2: a tie on the walls across every pair of rafters of a plain gable, whose ridge then carries nothing and has no posts), hip (size, plies: needed by hip roofs), joined (ids of other roofs that meet this one, such as a cross gable or a dormer's roof) and valley (needed wherever two planes meet in a valley: { kind: rafters, size, plies } for members that carry the jacks of both, or { kind: overbuilt, size } to stand the other roof on a track laid flat over this one), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. A roof built over another carries its own snow and wind, and leaves only dead load on the deck under it. A pyramid, an angled roof edge, a rafter bearing on a dormer's cheek wall, and ties on anything but a plain gable without openings are reported as not framed. A truss is its supplier's: it is never framed as rafters. A roof framed in wood is refused. Read wall, component, determination and architecture.roof. In place of layout, trusses takes supplier-designed steel trusses already placed (building.steelTruss, building.placeWoodTrusses): their fit, spacing, bearings and openings are checked, the loads asked for are compared with those their drawings state, and seat strengths with the supplier's reactions; what a drawing leaves out stays not checked.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "steel rafter", "metal rafter", "roof framing", "rafter", "jack rafter", "hip", "valley", "cross gable", "dormer", "ridge", "gable", "shed roof", "header", "trimmer", "skylight", "uplift", "bridging", "cut list", "takeoff", "commercial", "residential"],
     signature: "steelRoof(ctx: ScriptContext, spec: SteelRoofSpec): string",
     example: kitExampleSource("steel-roof-framing"),
@@ -3441,7 +3441,7 @@ export interface SteelRoofLayout {
 /** What holds each flange, and how far apart in inches, or "held" for something along all of it. */
 export interface SteelDeckBracing { readonly topIn?: number | "held"; readonly bottomIn?: number | "held"; /** The free end past the last support can't move sideways or twist. */ readonly freeEndHeld?: boolean; readonly source: string }
 export type SteelDeckConnection = "seat" | "joist_beam" | "tail_header" | "header_trimmer" | "girder_seat" | "rafter_wall" | "rafter_ridge" | "rafter_hip" | "hip_wall" | "hip_ridge" | "rafter_valley" | "valley_wall" | "valley_ridge" | "valley_plate" | "ridge_ridge" | "tie_rafter" | "post_ends";
-export type SteelDeckItem = "edges" | "supports" | "diaphragm" | "built_up" | "uplift" | "other_loads" | "vibration" | "valley_plates" | "ties";
+export type SteelDeckItem = "truss_design" | "truss_bracing" | "edges" | "supports" | "diaphragm" | "built_up" | "uplift" | "other_loads" | "vibration" | "valley_plates" | "ties";
 export interface SteelDeckDesign {
   readonly method: "ASD" | "LRFD"; readonly combination: string; readonly loadSource: string; readonly fyKsi: number; readonly fuKsi: number; readonly materialSource: string;
   /** On plan, in the stated combination: what is always there, and what may sit on any spans. */
@@ -3474,15 +3474,26 @@ export interface SteelPlacedLoad {
 export interface SteelOnPlan { readonly steadyPsf: number; readonly patternPsf: number; readonly service?: { readonly steadyPsf?: number; readonly patternPsf: number } }
 /** everywhere replaces the first loads; planes does so on one roof plane, by its id (f0, f1, and r2f0 on the first joined roof), as a member's key begins. */
 export interface SteelLoadCase { readonly id: string; readonly label: string; readonly everywhere?: SteelOnPlan; readonly planes?: Readonly<Record<string, SteelOnPlan>>; readonly source: string }
+/** Steel trusses a supplier designed, already placed. Their own strength is the supplier's. */
+export interface SteelTrussSet {
+  /** The placed trusses, and the walls and beams they bear on. */
+  readonly parts: readonly string[]; readonly supports: readonly string[];
+  /** What they must have been designed for, on plan and unfactored, compared with what their drawings state. */
+  readonly loads?: { readonly topLivePsf?: number; readonly topSnowPsf?: number; readonly topDeadPsf?: number; readonly bottomLivePsf?: number; readonly bottomDeadPsf?: number; readonly source: string };
+  /** What fastens each bearing, compared with the supplier's reactions. */
+  readonly seat?: { readonly downLb?: number; readonly upliftLb?: number; readonly source: string };
+  /** Where each thing this doesn't work out is worked out instead. */
+  readonly separately?: Readonly<Partial<Record<"truss_bracing" | "supports" | "diaphragm" | "other_loads", string>>>;
+}
 export interface SteelFloorSpec {
   /** The floor to frame. Its underside is the top of the joists. */
-  readonly floor: string; readonly layout: SteelFloorLayout;
+  readonly floor: string; /** One of layout and trusses. */ readonly layout?: SteelFloorLayout; readonly trusses?: SteelTrussSet;
   /** Without it nothing is checked. */
   readonly design?: SteelDeckDesign; readonly products?: readonly SteelProduct[]; readonly rollFormer?: SteelRollFormer; /** Change this set; leave out to create one. */ readonly id?: string;
 }
 export interface SteelRoofSpec {
   /** The roof to frame. The underside of its deck is the top of the rafters. */
-  readonly roof: string; readonly layout: SteelRoofLayout; readonly design?: SteelDeckDesign; readonly products?: readonly SteelProduct[]; readonly rollFormer?: SteelRollFormer; readonly id?: string;
+  readonly roof: string; /** One of layout and trusses. */ readonly layout?: SteelRoofLayout; readonly trusses?: SteelTrussSet; readonly design?: SteelDeckDesign; readonly products?: readonly SteelProduct[]; readonly rollFormer?: SteelRollFormer; readonly id?: string;
 }
 export interface SteelDeckMember {
   readonly key: string; readonly id: string; readonly role: string; readonly designation: string; readonly lengthMm: number; readonly slope: number;
@@ -3501,6 +3512,8 @@ export interface SteelDeckInfo {
   /** none: no loads stated. open: something is unchecked or unsettled. over: something fails. complete: every member, connection and item is settled. */
   readonly engineering: "none" | "open" | "over" | "complete";
   readonly members: readonly SteelDeckMember[];
+  /** Supplier trusses in place of members, and what each bearing sits on. */
+  readonly trusses: readonly { readonly part: string; readonly mark: string; readonly spanMm: number; readonly plies: number; readonly supplier: string | null; readonly bearings: readonly { readonly id: string; readonly on: string | null }[] }[];
   readonly openings: readonly { readonly id: string; readonly headerPlies: number; readonly trimmerPlies: number }[];
   readonly cutList: readonly { readonly designation: string; readonly role: string; readonly lengthMm: number; readonly slope: number; /** The angle of each cut from square on plan, degrees, where an end is not square. */ readonly skewDeg?: readonly [number, number]; readonly count: number }[];
   readonly takeoff: readonly { readonly designation: string; readonly pieces: number; readonly lengthMm: number; readonly weightLb: number | null }[];
@@ -3508,7 +3521,7 @@ export interface SteelDeckInfo {
   readonly design: readonly { readonly target: string; readonly designation: string; readonly members: readonly string[]; readonly governs: string; readonly spansFt: readonly number[]; readonly status: "ok" | "over" | "not_checked"; readonly worst: number | null; readonly why: string; readonly checks: readonly SteelCheck[]; readonly reactions: readonly { readonly id: string; readonly mostLb: number; readonly leastLb: number; readonly upliftLb: number }[] }[];
   readonly separate: readonly { readonly item: SteelDeckItem; readonly label: string; readonly status: "stated" | "open" | "worked_out"; readonly why: string; readonly members: readonly string[] }[];
   /** What the framing brings to each wall, beam and post foot: the most at one place, and over all of them what is always there. */
-  readonly supportLoads: readonly { readonly id: string; readonly mostLb: number; readonly upliftLb: number; readonly places: number; readonly steadyLb: number }[];
+  readonly supportLoads: readonly { readonly id: string; readonly mostLb: number; readonly upliftLb: number; readonly places: number; /** Null when trusses state no dead load case. */ readonly steadyLb: number | null }[];
   readonly unresolved: readonly string[];
   readonly acceptance: { readonly state: "current" | "stale"; readonly despite: string | null } | null;
   /** Saved as parts, and whether those no longer match. */
@@ -4190,10 +4203,10 @@ export interface WoodTrussMemberInfo { readonly id: string; readonly role: "top_
 export interface WoodTrussInfo { readonly type: string; readonly mark: string; readonly members: readonly WoodTrussMemberInfo[]; readonly warnings: readonly string[] }
 /** A wood truss as stored: millimetres, newtons and pascals. */
 export interface WoodTrussData {
-  schema: 1; mark: string; configuration: string; plies: number; plyThicknessMm: number; spanMm: number; pitch?: string; slope?: number; heelMm?: number;
+  schema: 1; mark: string; /** Left out for wood. */ material?: "steel"; configuration: string; plies: number; plyThicknessMm: number; spanMm: number; pitch?: string; slope?: number; heelMm?: number;
   points: Record<string, [number, number]>;
-  chords: { id: string; from: string; to: string; size: string; depthMm: number; grade?: string; kind: "top" | "bottom"; startCut?: "plumb" | "square"; endCut?: "plumb" | "square" }[];
-  webs: { id: string; from: string; to: string; size: string; depthMm: number; grade?: string; line?: "center" | "left" | "right" }[];
+  chords: { id: string; from: string; to: string; size: string; depthMm: number; steel?: { flangeMm: number; thicknessMm: number; lipMm: number }; grade?: string; kind: "top" | "bottom"; startCut?: "plumb" | "square"; endCut?: "plumb" | "square" }[];
+  webs: { id: string; from: string; to: string; size: string; depthMm: number; steel?: { flangeMm: number; thicknessMm: number; lipMm: number }; grade?: string; line?: "center" | "left" | "right" }[];
   plates: { xMm: number; zMm: number; lengthMm: number; widthMm: number; angleDeg: number; face: "both" | "front" | "back"; thicknessMm: number; at?: string; type?: string }[];
   bearings: { id: string; fromMm: number; widthMm: number; elevationMm: number; support?: string; downN?: number; upliftN?: number; horizontalN?: number; cases?: { case: string; verticalN: number; horizontalN?: number }[] }[];
   designLoads?: { topLivePa?: number; topSnowPa?: number; topDeadPa?: number; bottomLivePa?: number; bottomDeadPa?: number; windMps?: number; notes?: string };
@@ -4201,6 +4214,14 @@ export interface WoodTrussData {
   source?: string; quantity?: number; spacingMm?: number;
 }
 export interface WoodTrussRecord extends WoodTrussInfo { readonly data: WoodTrussData }
+/** building.steelTruss: a truss of cold-formed C-sections, which a supplier designed. */
+export interface SteelTrussSpec extends Omit<WoodTrussSpec, "lumber" | "members" | "plates" | "chords" | "webs"> {
+  /** By designation, such as "350S162-54". */
+  readonly sections: { readonly topChord: string; readonly bottomChord: string; readonly webs?: string };
+  readonly members?: Readonly<Record<string, string>>;
+  readonly chords?: readonly (Omit<WoodTrussChordSpec, "lumber"> & { readonly section?: string })[];
+  readonly webs?: readonly (Omit<WoodTrussWebSpec, "lumber"> & { readonly section?: string })[];
+}
 export interface PlaceWoodTrussesSpec {
   readonly truss: string; readonly level: string; readonly at: PlanPoint; readonly rotationDeg?: number; readonly height: Measure;
   readonly count?: number; readonly spacing?: Measure; readonly side?: "left" | "right"; readonly id?: string;

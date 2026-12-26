@@ -15,7 +15,7 @@ import { crossGable, EAVE_WALL, edit, empty, ft, inch, PLUMB, wall, errorsOf, fa
 const area = (ring: readonly Vec2[]) => Math.abs(ring.reduce((s, p, i) => { const q = ring[(i + 1) % ring.length]!; return s + p.x * q.y - q.x * p.y; }, 0)) / 2;
 const roles = (r: ReturnType<typeof read>) => r.members.reduce<Record<string, number>>((n, m) => ({ ...n, [m.role]: (n[m.role] ?? 0) + 1 }), {});
 const layoutErrors = (r: ReturnType<typeof read>) => errorsOf(r).filter((e) => !e.startsWith("design-over"));
-const steady = (r: ReturnType<typeof read>) => r.supportLoads.reduce((s, x) => s + x.steadyLb, 0);
+const steady = (r: ReturnType<typeof read>) => r.supportLoads.reduce((s, x) => s + (x.steadyLb ?? 0), 0);
 
 describe("two gables that cross, on valley members", () => {
   it("frames both roofs as one, with each jack on the valley or the ridge it meets", async () => {

@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: Apache-2.0
+import { beamTopZ, catalogueSectionOf, clipConvexHalfPlane, levelOf, sectionOutlineBox, signedPolygonArea, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
+import { beamSectionBox } from "./wood-floor/floor-framing-from-model";
+import type { FramingFinding } from "./wood-framing/wall-framing-members";
+import type { WoodTrussData } from "./wood-truss";
+import { readWoodTruss } from "./wood-truss-part";
+
+/**
+ * Trusses from a supplier's shop drawings, checked for fit where they are placed: what each bearing sits on, the way
+ * they span, how far apart they stand, and whether they fit under the roof or floor they carry. Wood roof framing and
+ * steel floor and roof framing read them here. The supplier designs them, and nothing here sizes or replaces one.
+ */
+type Elements = Readonly<Record<string, BimElement>>;
+
+/** How far the top of a support may be from a truss's seat. */
+export const TRUSS_SEAT_TOLERANCE_MM = 13;
+/** A truss's peak must sit this close to the roof's underside. */
+const TRUSS_FIT_MM = 25;
+
+export interface TrussSupport {
+  readonly id: string;
+  /** Convex on plan. */
+  readonly footprint: readonly Vec2[];
+  readonly topAt: (p: Vec2) => number | null;
+}
+export interface RoofTrussFit {
+  readonly partId: string;
+  readonly mark: string;
+  readonly supplier: string | null;
+  readonly spanMm: number;
+  readonly plies: number;
+  /** Each bearing: the wall it sits on, or null. */
+  readonly bearings: readonly { readonly id: string; readonly on: string | null; readonly at: Vec2; readonly zMm: number }[];
+  /** What its shop drawing says, as entered. */
+  readonly data: WoodTrussData;
+}
+/** What steel floors and roofs hold a truss to besides. */
+export interface TrussFitStrict {
+  readonly host: "floor" | "roof";
+  readonly holes: readonly (readonly Vec2[])[];
+}
+export interface TrussFitInput {
+  readonly ids: readonly string[];
+  readonly supports: readonly TrussSupport[];
+  readonly footprint: readonly Vec2[];
+  /** The ways the roof's planes rise on plan. Empty for a floor. */
+  readonly rises: readonly Vec2[];
+  /** The underside of the roof or floor over a place, world mm. */
+  readonly underAt: (p: Vec2) => number | null;
+  readonly say: (mm: number) => string;
+  readonly strict?: TrussFitStrict;
+}
+export interface TrussFits {
+  readonly fits: readonly RoofTrussFit[];
+  readonly findings: readonly FramingFinding[];
+  /** By part: the greatest distance to a parallel truss beside it, or null with none. Only with `strict`. */
+  readonly gaps: ReadonlyMap<string, number>;
+}
+
+export function insideConvex(poly: readonly Vec2[], p: Vec2, margin = 0): boolean {
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [a, b] = [poly[i], poly[(i + 1) % poly.length]];
+    if (!a || !b) continue;
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const c = ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / l;
+    if (Math.abs(c) <= margin) continue;
+    const sg = Math.sign(c);
+    if (sign === 0) sign = sg;
+    else if (sg !== sign) return false;
+  }
+  return true;
+}
+
+/** How much of a line from `a` along `d` for `length` lies over a convex footprint. */
+function lengthOver(poly: readonly Vec2[], a: Vec2, d: Vec2, length: number): number {
+  const turn = signedPolygonArea(poly) >= 0 ? 1 : -1;
+  let [from, to] = [0, length];
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length] ?? p;
+    const n = { x: -(q.y - p.y) * turn, y: (q.x - p.x) * turn };
+    const [at, along] = [(a.x - p.x) * n.x + (a.y - p.y) * n.y, d.x * n.x + d.y * n.y];
+    if (Math.abs(along) < 1e-9) { if (at < 0) to = from; return; }
+    const t = -at / along;
+    if (along > 0) from = Math.max(from, t); else to = Math.min(to, t);
+  });
+  return Math.max(0, to - from);
+}
+
+/** A beam's top as something a truss sits on, or why it can't be. */
+export function trussBeamSupport(elements: Elements, id: string): TrussSupport | { readonly error: string } {
+  const el = elements[id];
+  if (el?.kind !== "beam") return { error: `support ${id} is ${el ? `a ${el.kind}` : "not in the model"}: list walls and beams` };
+  const section = catalogueSectionOf(el, elements);
+  const size = beamSectionBox(el) ?? (section ? sectionOutlineBox(section.outline) : null);
+  if (!size) return { error: `beam ${id} has no section size to bear on` };
+  if (el.placement?.kind === "line" && (el.placement.rollDeg ?? 0) % 360 !== 0) return { error: `beam ${id} is rolled, so its top is not level across` };
+  const z = beamTopZ(el, levelOf(elements, el)?.elevationMm ?? 0, size.depth);
+  const l = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) || 1;
+  const d = { x: (el.end.x - el.start.x) / l, y: (el.end.y - el.start.y) / l };
+  const n = { x: (-d.y * size.width) / 2, y: (d.x * size.width) / 2 };
+  return {
+    id, footprint: [{ x: el.start.x + n.x, y: el.start.y + n.y }, { x: el.end.x + n.x, y: el.end.y + n.y }, { x: el.end.x - n.x, y: el.end.y - n.y }, { x: el.start.x - n.x, y: el.start.y - n.y }],
+    topAt: (p) => z.start + (z.end - z.start) * Math.min(1, Math.max(0, ((p.x - el.start.x) * d.x + (p.y - el.start.y) * d.y) / l)),
+  };
+}
+
+export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits {
+  const { supports, say, strict } = input;
+  const findings: FramingFinding[] = [];
+  const error = (code: string, id: string, message: string) => { findings.push({ code, severity: "error", message, incomplete: true, ...(strict ? { subject: `${code}:${id}` } : {}) }); };
+  const warn = (code: string, id: string, message: string) => { findings.push({ code, severity: "warning", message, ...(strict ? { subject: `${code}:${id}` } : {}) }); };
+  const fits: RoofTrussFit[] = [];
+  const placed: { id: string; at: Vec2; dir: Vec2; spacing: number | null; thick: number }[] = [];
+  for (const id of input.ids) {
+    const part = elements[id];
+    if (!part || part.kind !== "part") { error("bad-truss", id, `Truss ${id} is not a placed part in the model.`); continue; }
+    const type = elements[part.typeId];
+    const truss = type?.kind === "part_type" ? readWoodTruss(type.definition) : { ok: false as const, problem: `${id}'s type is not in the model` };
+    if (!truss.ok) { error("bad-truss", id, `Truss ${id}: ${truss.problem}`); continue; }
+    const d = truss.data;
+    if (strict && d.material !== "steel") { error("truss-wood", id, `Truss ${id} (${d.mark}) is wood, and this ${strict.host} is framed in steel. Frame it as a wood ${strict.host}, or place a steel truss.`); continue; }
+    if (!strict && d.material === "steel") { error("truss-steel", id, `Truss ${id} (${d.mark}) is steel, and this roof is framed in wood. Frame it with structural.steelRoof.`); continue; }
+    const rad = (part.rotationDeg * Math.PI) / 180;
+    const dir = { x: Math.cos(rad), y: Math.sin(rad) };
+    const zSeat = (levelOf(elements, part)?.elevationMm ?? 0) + part.offsetMm;
+    const planAt = (x: number): Vec2 => ({ x: part.position.x + dir.x * x, y: part.position.y + dir.y * x });
+    const bearings = d.bearings.map((b) => {
+      const c = planAt(b.fromMm + b.widthMm / 2);
+      const z = zSeat + b.elevationMm;
+      const none = { id: b.id, on: null, at: c, zMm: z };
+      const wall = supports.find((w) => insideConvex(w.footprint, c));
+      const listed = strict ? "wall or beam" : "wall";
+      if (!wall) { error("truss-bearing", `${id}:${b.id}`, `Truss ${id} (${d.mark}) bearing ${b.id} is over no listed ${listed}.`); return none; }
+      const top = wall.topAt(c);
+      if (top === null || Math.abs(top - z) > TRUSS_SEAT_TOLERANCE_MM) {
+        error("truss-bearing", `${id}:${b.id}`, `Truss ${id} (${d.mark}) bearing ${b.id}: the top of ${wall.id} is ${top === null ? "unreadable" : `${say(top - z)} ${top > z ? "above" : "below"} the truss's seat`}.`);
+        return none;
+      }
+      const has = strict ? lengthOver(wall.footprint, planAt(b.fromMm), dir, b.widthMm) : b.widthMm;
+      if (has < b.widthMm - 2) error("truss-bearing-short", `${id}:${b.id}`, `Truss ${id} (${d.mark}) bearing ${b.id} sits on ${say(has)} of ${wall.id}. Its drawing needs ${say(b.widthMm)}.`);
+      return { id: b.id, on: wall.id, at: c, zMm: z };
+    });
+    if (input.rises.length && !input.rises.some((r) => Math.abs((dir.x * r.y - dir.y * r.x) / (Math.hypot(r.x, r.y) || 1)) < 0.02)) warn("truss-direction", id, `Truss ${id} (${d.mark}) does not span with the roof's slope: check it is the truss for this roof.`);
+    if (![planAt(0), planAt(d.spanMm)].every((p) => insideConvex(input.footprint, p, 2))) warn("truss-outside", id, `Truss ${id} (${d.mark}) runs past the ${strict?.host ?? "roof"}'s outline.`);
+    // Its peak against the underside above it.
+    const peak = Object.values(d.points).reduce((best, p) => (p[1] > best[1] ? p : best), [0, -Infinity] as [number, number]);
+    const under = input.underAt(planAt(peak[0]));
+    if (under !== null && Number.isFinite(peak[1]) && Math.abs(zSeat + peak[1] - under) > TRUSS_FIT_MM) {
+      const off = zSeat + peak[1] - under;
+      warn("truss-height", id, `Truss ${id} (${d.mark}): its peak is ${say(off)} ${off > 0 ? "above" : "below"} the ${strict?.host ?? "roof"}'s underside.`);
+    }
+    const thick = d.plies * d.plyThicknessMm;
+    for (const [i, hole] of (strict?.holes ?? []).entries()) {
+      const along = (p: Vec2) => (p.x - part.position.x) * dir.x + (p.y - part.position.y) * dir.y;
+      const across = (p: Vec2) => (p.y - part.position.y) * dir.x - (p.x - part.position.x) * dir.y;
+      const met = [along, (p: Vec2) => d.spanMm - along(p), (p: Vec2) => across(p) + thick / 2, (p: Vec2) => thick / 2 - across(p)].reduce((ring, side) => clipConvexHalfPlane(ring, side), [...hole]);
+      if (Math.abs(signedPolygonArea(met)) > 100) error("truss-in-opening", `${id}:${i}`, `Truss ${id} (${d.mark}) runs across opening ${i + 1} of the ${strict?.host}. A truss is never cut here: move it, or have its supplier frame the opening.`);
+    }
+    fits.push({ partId: id, mark: d.mark, supplier: [d.supplier?.name, d.supplier?.job, d.supplier?.drawing].filter(Boolean).join(", ") || null, spanMm: d.spanMm, plies: d.plies, bearings, data: d });
+    placed.push({ id, at: part.position, dir, spacing: d.spacingMm ?? null, thick });
+  }
+
+  // Spacing: neighbours along the run, against what the supplier designed for. A steel set may hold runs that span different ways.
+  const gaps = new Map<string, number>();
+  const runs: (typeof placed)[] = [];
+  for (const t of placed) {
+    const run = strict ? runs.find(([r]) => r && Math.abs(r.dir.x * t.dir.y - r.dir.y * t.dir.x) < 0.02) : runs[0];
+    if (run) run.push(t); else runs.push([t]);
+  }
+  for (const run of runs) {
+    const [first] = run;
+    if (!first) continue;
+    const off = (p: Vec2) => p.x * -first.dir.y + p.y * first.dir.x;
+    const sorted = [...run].sort((a, b) => off(a.at) - off(b.at));
+    sorted.slice(1).forEach((b, i) => {
+      const a = sorted[i];
+      if (!a) return;
+      const gap = off(b.at) - off(a.at);
+      const limit = Math.min(a.spacing ?? Infinity, b.spacing ?? Infinity);
+      if (strict) {
+        for (const t of [a, b]) gaps.set(t.id, Math.max(gaps.get(t.id) ?? 0, gap));
+        if (gap > 1 && gap < (a.thick + b.thick) / 2 - 1) error("truss-overlap", b.id, `Trusses ${a.id} and ${b.id} are ${say(gap)} apart and overlap.`);
+      }
+      if (Number.isFinite(limit) && gap > limit + TRUSS_SEAT_TOLERANCE_MM) warn("truss-spacing", `${a.id}:${b.id}`, `Trusses ${a.id} and ${b.id} are ${say(gap)} apart, more than the ${say(limit)} the supplier designed them for.`);
+    });
+    if (!strict || runs.length > 1) continue;
+    const edge = input.footprint.map(off);
+    const [low, high] = [sorted[0], sorted[sorted.length - 1]];
+    const past = (t: typeof low, gap: number) => {
+      if (t && t.spacing !== null && gap > t.spacing + TRUSS_SEAT_TOLERANCE_MM) warn("truss-edge", t.id, `The ${strict.host} runs ${say(gap)} past its last truss, ${t.id}, more than one spacing. Nothing listed here carries it.`);
+    };
+    if (low) past(low, off(low.at) - Math.min(...edge));
+    if (high) past(high, Math.max(...edge) - off(high.at));
+  }
+  return { fits, findings, gaps };
+}
