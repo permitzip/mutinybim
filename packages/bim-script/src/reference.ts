@@ -5956,6 +5956,15 @@ export interface DrawingTagRead {
   readonly underlayId: string; readonly underlayName: string; readonly levelId: string; readonly sourceUnit: string;
   readonly tags: readonly DrawingTag[]; readonly counts: readonly { readonly mark: string; readonly count: number }[]; readonly notes: readonly string[];
 }
+export interface ReadFixtureSymbolsSpec { readonly layers?: readonly string[] }
+export interface FixtureSymbol {
+  readonly kind: "sink" | "locker_bank" | "water_closet" | "lavatory" | "shower" | "floor_drain"; readonly at: PlanPoint; readonly rotationDeg: number; readonly width: Measure; readonly depth: Measure;
+  readonly bowls?: number; readonly leaves?: number; readonly evidence: string;
+}
+export interface FixtureSymbolRead {
+  readonly underlayId: string; readonly underlayName: string; readonly levelId: string; readonly sourceUnit: string;
+  readonly symbols: readonly FixtureSymbol[]; readonly notes: readonly string[];
+}
 export interface UnderlayAlignmentReport {
   readonly underlayId: string;
   readonly underlayName: string;

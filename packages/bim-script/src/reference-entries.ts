@@ -3949,6 +3949,13 @@ export default defineScript({
     topics: ["orphaned markups", "missing sheet", "retired sheet", "orphan callouts", "unprinted notes", "review preflight", "markup owners", "deleted sheet", "omitted markups"],
   },
   {
+    name: "plumbing.readFixtureSymbols",
+    summary: "Read a calibrated fixture layer for sinks, lockers, water closets, lavatories, showers and floor drains in the fixture-symbols drawing convention. Check evidence and unresolved outlines before placing parts.",
+    signature: "readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSymbolsSpec): FixtureSymbolRead",
+    example: layout(`    const sheet = ctx.model.ofKind("drawing_underlay")[0];\n    if (!sheet) { ctx.report("Symbols", "Link the sheet first."); return; }\n    const read = plumbing.readFixtureSymbols(ctx, sheet.id, { layers: ["A-FIXT"] });\n    for (const s of read.symbols) if (s.kind === "sink") equipment.place(ctx, { level: read.levelId, type: \`builtin:plumbing-sink-\${s.bowls}@1\`, at: s.at, rotationDeg: s.rotationDeg });\n    ctx.report("Symbols", read);`, '{ levels: true, kinds: ["drawing_underlay", "part_type"] }'),
+    topics: ["sink", "shower", "water closet", "lavatory", "floor drain", "lockers", "fixture symbols", "pdf", "plan read", "furniture", "import"],
+  },
+  {
     name: "documents.readDrawingSchedule",
     summary: "Read a calibrated vector plan schedule by source column edges (left inclusive, right exclusive) and inclusive y range without the header. Use PDF points or CAD drawing units. Read one text per cell. Check notes for omitted incomplete or ambiguous rows before placing anything.",
     signature: "readDrawingSchedule(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingScheduleSpec): DrawingScheduleRead",

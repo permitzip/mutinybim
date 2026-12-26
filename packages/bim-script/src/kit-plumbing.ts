@@ -53,6 +53,8 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf } from "./working";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
+import { readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
+export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
 
 /**
  * `plumbing`: commercial & residential plumbing and fuel-gas scripting helpers.
@@ -1404,6 +1406,16 @@ export const plumbing = {
     return ctx.read<IndirectWasteReview>("plumbing.review_indirect_waste", spec);
   },
 
+  /**
+   * Read a calibrated vector plan using the fixture-symbols legend. A ring
+   * around a drain denotes a basin, with a tank divider for a WC. A shower
+   * or floor grate has two diagonals and a central drain. Sinks have one
+   * to three drains, lockers three or more equal leaves without drains.
+   * Check the evidence and notes against the sheet before placing parts.
+   */
+  readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec: ReadFixtureSymbolsSpec = {}): FixtureSymbolRead {
+    return onWorking(ctx, "plumbing.readFixtureSymbols", (model) => readFixtureSymbols(model, drawingRef, spec));
+  },
   /**
    * Configures design parameters on a pipe system via `set_system_design`:
    * fuel gas (inlet pressure, allowable drop, longest vs branch length, natural gas / propane, heating value),
