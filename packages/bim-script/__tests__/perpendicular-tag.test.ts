@@ -2,7 +2,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { defineScript, documents, parts, runScript, sliceModel, units } from "../src";
+import { defineScript, documents, parts, runScript, searchReference, sliceModel, units } from "../src";
 import example from "../examples/perpendicular-tag";
 
 async function cabinetExample() {
@@ -45,4 +45,9 @@ it("refuses a perpendicular move on a text-only symbol", async () => {
   });
   const slice = sliceModel(model, script.manifest.reads, [], Object.values(PROTOCOL_FEATURES));
   await expect(runScript(script, { slice, values: {}, scriptHash: "sha256:text-only" })).rejects.toThrow(/rectangular part/);
+});
+
+it.each(["tag at right angles", "perpendicular tag", "straight leader", "square leader", "move tag"])("reference finds documents.moveTag for %s", (query) => {
+  installFirstPartyAddOns();
+  expect(searchReference(query, 3).map(hit => hit.name)).toContain("documents.moveTag");
 });

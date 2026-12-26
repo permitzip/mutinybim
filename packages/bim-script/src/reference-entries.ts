@@ -3366,6 +3366,7 @@ export default defineScript({
     signature: "moveTag(ctx: ScriptContext, tagId: string, at: { x: Measure; y: Measure }, opts?: { leader?: boolean; perpendicular?: boolean }): void",
     example: kitExampleSource("perpendicular-tag"),
     topics: ["move tag", "tag", "label", "overlap", "legibility", "perpendicular tag", "straight leader", "snap tag to face", "square leader", "align tag", "90 degree leader", "tag normal", "perpendicular leader", "tag grip"],
+    searchPhrases: ["tag at right angles"],
   },
   {
     name: "documents.planLabels",
