@@ -6,12 +6,12 @@ import {
 } from "@permitzip/bim-pack-structural";
 
 /**
- * S-635 to S-641: floors and roofs framed in cold-formed steel, each member worked out from a native floor or roof.
+ * S-634 to S-640: floors and roofs framed in cold-formed steel, each member worked out from a native floor or roof.
  *
  * S-635 a 28 ft x 16 ft floor with a stair hole, over a girder on posts. S-636 an L-shaped floor turned 30 degrees, its
  * joists hung on a flush W10x33. S-637 a 6 in 12 gable on a ridge beam. S-638 a 6 in 12 hip, and a 3 in 12 shed with a
  * skylight. S-639 a floor with an angled edge and joists run past a wall, and two gables that cross on valley members. S-640 a
- * gable on rafter ties. S-641 the same gable on trusses a supplier designed. Checked to AISI S100-16 under the records S-631 makes. Every load, strength and product is invented. Far from
+ * gable on rafter ties. S-634 the same gable on trusses a supplier designed. Checked to AISI S100-16 under the records S-631 makes. Every load, strength and product is invented. Far from
  * the campus, north of S-631.
  */
 
@@ -38,7 +38,7 @@ const TIED = from(1900, 640);
 const TRUSS = from(1900, 0);
 
 export const STEEL_DECKS_GROUP = "group-s635-steel-decks";
-export const STEEL_DECK_SHEETS = { rect: "sheet-s635-steel-floor", ell: "sheet-s636-steel-floor-l", gable: "sheet-s637-steel-gable", hip: "sheet-s638-steel-hip", cross: "sheet-s639-steel-valleys", tied: "sheet-s640-steel-ties", truss: "sheet-s641-steel-trusses" } as const;
+export const STEEL_DECK_SHEETS = { rect: "sheet-s635-steel-floor", ell: "sheet-s636-steel-floor-l", gable: "sheet-s637-steel-gable", hip: "sheet-s638-steel-hip", cross: "sheet-s639-steel-valleys", tied: "sheet-s640-steel-ties", truss: "sheet-s634-steel-trusses" } as const;
 export const STEEL_DECKS = {
   rect: { host: "s635-floor", set: "s635-steel-floor", supports: ["s635-w-west", "s635-w-east"] },
   ell: { host: "s636-floor", set: "s636-steel-floor", supports: ["s636-w-west", "s636-w-east", "s636-b1"] },
@@ -48,11 +48,11 @@ export const STEEL_DECKS = {
   lean: { host: "s639-floor", set: "s639-steel-floor", supports: ["s639-w-west", "s639-w-east"] },
   cross: { host: "s639-roof", set: "s639-steel-roof", supports: ["s639-w-north", "s639-w-southwest", "s639-w-southeast", "s639-w-wing-west", "s639-w-wing-east"] },
   tied: { host: "s640-roof", set: "s640-steel-roof", supports: ["s640-w-south", "s640-w-north"] },
-  truss: { host: "s641-roof", set: "s641-steel-roof", supports: ["s641-w-south", "s641-w-north"] },
+  truss: { host: "s634-roof", set: "s634-steel-roof", supports: ["s634-w-south", "s634-w-north"] },
 } as const;
-/** The placed trusses of S-641, 24 in apart, the first 1 in in from the gable's edge. */
-export const STEEL_TRUSS_TYPE = "s641-t1";
-export const STEEL_TRUSSES: readonly string[] = Array.from({ length: 11 }, (_, i) => `s641-truss-${String(i + 1).padStart(2, "0")}`);
+/** The placed trusses of S-634, 24 in apart, the first 1 in in from the gable's edge. */
+export const STEEL_TRUSS_TYPE = "s634-t1";
+export const STEEL_TRUSSES: readonly string[] = Array.from({ length: 11 }, (_, i) => `s634-truss-${String(i + 1).padStart(2, "0")}`);
 /** The wing's roof, framed with the main one. */
 export const STEEL_WING = "s639-wing-roof";
 export const STEEL_DECK_VIEWS = {
@@ -60,7 +60,7 @@ export const STEEL_DECK_VIEWS = {
   gable: ["view-s637-plan", "view-s637-section", "view-s637-3d"], hip: ["view-s638-plan-hip", "view-s638-plan-shed", "view-s638-section", "view-s638-3d"],
   cross: ["view-s639-plan-floor", "view-s639-plan-roof", "view-s639-3d"],
   tied: ["view-s640-plan", "view-s640-section", "view-s640-3d"],
-  truss: ["view-s641-plan", "view-s641-section", "view-s641-3d", "view-s641-schedule"],
+  truss: ["view-s634-plan", "view-s634-section", "view-s634-3d", "view-s634-schedule"],
 } as const;
 
 /** The underside of a 10 in joist under a 3/4 in deck at Level 2, 12 ft up. */
@@ -145,10 +145,10 @@ export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: Cf
 function steelTruss(): WoodTrussData {
   const [CHORD, WEB] = ["350S162-54", "350S137-43"];
   const layout = woodTrussLayout({ configuration: "fink", spanMm: 240 * IN, slope: 0.5, heelMm: PLUMB_8 * IN, overhangLeftMm: 12 * IN, overhangRightMm: 12 * IN, bottomChordDepthMm: 3.5 * IN });
-  if ("problem" in layout) throw new Error(`S-641: ${layout.problem}`);
+  if ("problem" in layout) throw new Error(`S-634: ${layout.problem}`);
   const stock = (size: string) => {
     const read = parseCfsDesignation(size);
-    if (!read.ok) throw new Error(`S-641: ${read.reason}`);
+    if (!read.ok) throw new Error(`S-634: ${read.reason}`);
     const s = read.shape;
     return { size: s.designation, depthMm: s.webIn * IN, thicknessMm: s.flangeIn * IN, steel: { flangeMm: s.flangeIn * IN, thicknessMm: s.thicknessIn * IN, lipMm: s.lipIn * IN } };
   };
@@ -157,7 +157,7 @@ function steelTruss(): WoodTrussData {
     chords: layout.chords.map((c) => ({ ...c, ...stock(CHORD) })), webs: layout.webs.map((w) => ({ ...w, ...stock(WEB) })),
     plies: 1, plyThicknessMm: stock(CHORD).thicknessMm, plates: [],
     bearings: [0, 234.5].map((x, i) => ({ id: `BRG${i + 1}`, fromMm: x * IN, widthMm: 5.5 * IN, elevationMm: 0, downN: 960 * LBF, upliftN: 340 * LBF })),
-    designLoads: { topSnowPa: 25 * PSF, topDeadPa: 12 * PSF, bottomDeadPa: 5 * PSF }, supplier: { name: "Sample Steel Truss Co.", job: "S-641", drawing: "ST1 rev A" }, source: SYN, spacingMm: 24 * IN,
+    designLoads: { topSnowPa: 25 * PSF, topDeadPa: 12 * PSF, bottomDeadPa: 5 * PSF }, supplier: { name: "Sample Steel Truss Co.", job: "S-634", drawing: "ST1 rev A" }, source: SYN, spacingMm: 24 * IN,
   };
 }
 
@@ -193,7 +193,7 @@ export function showcaseSteelDecks(): readonly Command[] {
   const [ts, tn] = STEEL_DECKS.tied.supports;
   const [us, un] = STEEL_DECKS.truss.supports;
   const made = woodTrussPartType(steelTruss());
-  if (!made.ok) throw new Error(`S-641: ${made.problems.join(" ")}`);
+  if (!made.ok) throw new Error(`S-634: ${made.problems.join(" ")}`);
   const [cn, csw, cse, cww, cwe] = STEEL_DECKS.cross.supports;
   return [
     wall(rw, RECT, [2.75, 0, 2.75, 192], UNDER), wall(re, RECT, [333.25, 0, 333.25, 192], UNDER),
@@ -224,8 +224,8 @@ export function showcaseSteelDecks(): readonly Command[] {
     roof(STEEL_DECKS.tied.host, four(TIED, 0, -12, 240, 252), "gable", 0.5, WALL + PLUMB_8 - 6, "S640 ROOF"),
     set("tied", TIED(120, 120)),
     wall(us, TRUSS, [0, 2.75, 242, 2.75], WALL), wall(un, TRUSS, [0, 237.25, 242, 237.25], WALL),
-    roof(STEEL_DECKS.truss.host, four(TRUSS, 0, -12, 242, 252), "gable", 0.5, WALL + PLUMB_8 - 6, "S641 ROOF"),
-    { type: "save_part_types", label: "S-641 steel truss", types: [{ typeId: STEEL_TRUSS_TYPE, definition: made.definition }] },
+    roof(STEEL_DECKS.truss.host, four(TRUSS, 0, -12, 242, 252), "gable", 0.5, WALL + PLUMB_8 - 6, "S634 ROOF"),
+    { type: "save_part_types", label: "S-634 steel truss", types: [{ typeId: STEEL_TRUSS_TYPE, definition: made.definition }] },
     ...planWoodTrussRun({ typeId: STEEL_TRUSS_TYPE, ids: STEEL_TRUSSES, levelId: "L1", at: TRUSS(1, 0), spanDeg: 90, spacingMm: 24 * IN, toward: "right", heightMm: WALL * IN, classId: CFS_TRUSS_CLASS }),
     set("truss", TRUSS(120, 120)),
   ];
@@ -266,7 +266,7 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
   const S = STEEL_DECK_SHEETS;
   const ellBox = [ELL(-24, -24), ELL(312, -24), ELL(312, 144), ELL(174, 240), ELL(-24, 240)];
   return [
-    { type: "create_group", groupId: STEEL_DECKS_GROUP, name: "S-635 to S-641 Steel Floors and Roofs", description: "Synthetic floors and roofs framed in cold-formed steel, their walls and a beam; shown only on S-635 to S-641.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: STEEL_DECKS_GROUP, name: "S-634 to S-640 Steel Floors and Roofs", description: "Synthetic floors and roofs framed in cold-formed steel, their walls and a beam; shown only on S-634 to S-640.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: STEEL_DECKS_GROUP, ids: every },
 
     plan(r0, "Steel Floor Framing Plan", "Level 2", four(RECT, -24, -24, 360, 216), 48),
@@ -350,9 +350,9 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
     section(u1, "Steel Roof Trusses, Section", u0, [TRUSS(108, 270), TRUSS(108, -30)], 15, 4, 48, [STEEL_DECKS.truss.host]),
     ...threeD(u2, "Steel Roof Trusses, 3D", four(TRUSS, -24, -36, 264, 276), TRUSS(120, 120), [11.5, 12.5, 8], 7.4, 64, [STEEL_DECKS.truss.host]),
     { type: "create_view", viewId: u3, name: "Steel Truss Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...STEEL_TRUSS_SCHEDULE, columns: trussColumns } } } as Command,
-    sheet(S.truss, "S-641", "STEEL ROOF TRUSSES", 367.9999995), put(S.truss, u0, 150, 120), put(S.truss, u1, 150, 330), put(S.truss, u2, 610, 300),
+    sheet(S.truss, "S-634", "STEEL ROOF TRUSSES", 367.9999965), put(S.truss, u0, 150, 120), put(S.truss, u1, 150, 330), put(S.truss, u2, 610, 300),
     schedule(S.truss, STEEL_DECKS.truss.set, "STEEL TRUSS FIT AND STATED STRENGTHS (SYNTHETIC)", 290, 24), put(S.truss, u3, 430, 520),
-    note(S.truss, "note-s641-basis", { x: 560, y: 24 }, 200, "TRUSSES A SUPPLIER DESIGNED", [
+    note(S.truss, "note-s634-basis", { x: 560, y: 24 }, 200, "TRUSSES A SUPPLIER DESIGNED", [
       "1. EACH TRUSS IS A PART MADE FROM ITS SHOP DRAWING, AND IS NEVER SWAPPED FOR RAFTERS. THE ROOF IS CHECKED ON THE TRUSSES AS THEY STAND: THEIR HEIGHT UNDER THE DECK, SPACING, BEARINGS, OVERLAPS, OPENINGS AND THE EDGES.",
       "2. THE LOADS THE PROJECT NEEDS ARE COMPARED WITH THE LOADS THE DRAWING STATES, AND THE SEAT'S STRENGTH WITH THE REACTIONS IT GIVES. WHAT THE DRAWING LEAVES OUT IS REPORTED AS NOT CHECKED.",
       "3. THE TRUSS'S OWN STRENGTH, ITS JOINTS AND ITS FABRICATION ARE THE SUPPLIER'S. NOTHING HERE WORKS THEM OUT.",

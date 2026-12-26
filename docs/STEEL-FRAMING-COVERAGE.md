@@ -52,7 +52,7 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 | Valleys, dormers, joined and overbuilt roofs | `cfs-roof-joined`, S-639 | Complete | Each roof is one gable, hip or shed. Dormer walls are not framed. An outline its planes don't fill is not framed |
 | Rafter ties | `cfs-roof-ties`, S-640 | Complete | A plain gable. No wind along the slope |
 | Loads | Areas, lines, points, tapers and cases; `cfs-deck-loads` | Complete | Unbalanced snow, drift and ponding are stated, not worked out from a site |
-| Trusses | Fit, loads and reactions of a supplier's truss; `cfs-deck-trusses`, S-641 | Complete | The truss's own strength and joints are the supplier's. A truss is never swapped for rafters |
+| Trusses | Fit, loads and reactions of a supplier's truss; `cfs-deck-trusses`, S-634 | Complete | The truss's own strength and joints are the supplier's. A truss is never swapped for rafters |
 | Diaphragm | None | Not supported | Listed as open until the engineer says where it is settled |
 
 ## Connections
@@ -69,7 +69,7 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 | --- | --- | --- | --- |
 | Stable parts, saving, staleness, acceptance | `cfs-wall-acceptance`, `cfs-recompute` | Complete | A change to geometry, loads, products or edition makes an acceptance stale |
 | Wood and steel on one host | `wall-material.ts`; `showcase-steel-framing-s631` | Complete | The second set is refused |
-| Plans, sections, 3D, schedules, cut lists, screws, waste | S-631 and S-635 to S-641 | Complete | No shop drawings and no machine files |
+| Plans, sections, 3D, schedules, cut lists, screws, waste | S-631 and S-634 to S-640 | Complete | No shop drawings and no machine files |
 | Services | Punchouts and passages are read with services; `cfs-wall-model` | Partial | A passage that isn't at a punchout is reported. Holes in joists are not placed |
 | IFC | Beams and members by role, trusses as assemblies; `steel-framing` in `bim-ifc` | Complete | Another program's members come in as its own, not as this framing |
 | Guest copies | Drawn steel only; `cfs-guest-shapes` | Complete | Loads, strengths, products and sources are left out |

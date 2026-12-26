@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-635 to S-641: floors and roofs framed in cold-formed steel. The
+ * Showcase S-634 to S-640: floors and roofs framed in cold-formed steel. The
  * members follow the floor, roof and walls, every check is worked out, wood
  * can't frame the same floor, and a guest gets the drawn steel and no more.
  */
@@ -29,7 +29,7 @@ const lint = (m: ModelState) => {
 };
 const without = (id: string) => run(model, { type: "delete_elements", ids: [id], policy: "disconnect" } as Command);
 
-describe("Showcase S-635 to S-641", () => {
+describe("Showcase S-634 to S-640", () => {
   it.each(KEYS)("frames the %s completely, with every member and connection checked", (key) => {
     const r = deck(model, key);
     expect(r).toMatchObject({ complete: true, engineering: "complete", unresolved: [] });
