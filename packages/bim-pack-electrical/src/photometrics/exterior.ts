@@ -161,6 +161,13 @@ function roundNum(n: number, digits = 2): number {
   return Math.round(n * k) / k;
 }
 
+/** Keep extra digits when a spill violation would otherwise print as equal to its limit. */
+export function spillFcText(fc: number, limit: number): string {
+  let digits = 2;
+  while (fc > limit && digits < 6 && Number(fc.toFixed(digits)) <= limit) digits++;
+  return fc.toFixed(digits);
+}
+
 function pointInPoly(pt: Vec2, poly: readonly Vec2[]): boolean {
   if (poly.length < 3) return false;
   let inside = false;
@@ -632,17 +639,16 @@ export function evaluateExteriorSitePhotometrics(
         for (const lum of exteriorLums) {
           fc += directExteriorFc(lum, x, y, zMm, occlusion);
         }
-        const rounded = roundNum(fc, 2);
-        const fail = rounded > maxPropertyLineFc + 1e-6;
+        const fail = fc > maxPropertyLineFc + 1e-6;
         if (fail) spillViolations++;
-        if (rounded > maxSpillFc) maxSpillFc = rounded;
-        sumSpillFc += rounded;
+        if (fc > maxSpillFc) maxSpillFc = fc;
+        sumSpillFc += fc;
         propertyLinePoints.push({
           xMm: x,
           yMm: y,
           zMm,
           stationFt: roundNum((stationMm + segLen * t) / MM_PER_FT, 1),
-          fc: rounded,
+          fc,
           fail,
         });
       }
@@ -668,7 +674,7 @@ export function evaluateExteriorSitePhotometrics(
     maxPropertyLineFc,
     zones: zoneSummaries,
     propertyLinePoints,
-    maxSpillFc: roundNum(maxSpillFc, 2),
+    maxSpillFc,
     avgSpillFc,
     spillViolations,
     passSpillLight,

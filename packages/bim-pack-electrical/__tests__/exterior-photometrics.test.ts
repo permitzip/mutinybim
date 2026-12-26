@@ -297,6 +297,24 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
       expect(notesOf(noParcel)[1]).toBe("[2] Property-line spill light not checked: draw the parcel boundary to calculate it.");
     });
 
+    test("compares unrounded spill and shows why a near-limit point failed", () => {
+      const near = runCmds(exteriorLightingModel(80, 30), [
+        { type: "set_element_values", elementIds: ["lp-1"], values: { "electrical.llf": 0.4 } },
+      ]);
+      const result = evaluateExteriorSitePhotometrics(near);
+      expect(result.maxSpillFc).toBeGreaterThan(0.5);
+      expect(result.maxSpillFc).toBeLessThan(0.505);
+      expect(result.passSpillLight).toBe(false);
+      expect(result.propertyLinePoints.some((p) => p.fail && p.fc > 0.5)).toBe(true);
+      expect(notesOf(near)[1]).toContain(`over the 0.50 fc limit`);
+      expect(notesOf(near)[1]).toContain(`highest ${result.maxSpillFc.toFixed(3)} fc`);
+      const summary = "exterior_photometrics_summary";
+      const form = evaluateFormSchedule(near, { kind: summary, template: builtinFormTemplate(summary) });
+      const row = form.grid.rows.find((r) => r[0]?.startsWith("Property-Line Spill"))!;
+      expect(row).toEqual(expect.arrayContaining([result.maxSpillFc.toFixed(3), "FAIL"]));
+      expect(evaluateExteriorSitePhotometrics(near, { maxPropertyLineFc: result.maxSpillFc }).passSpillLight).toBe(true);
+    });
+
     test("an axial pole tilted half a degree sends light above horizontal below the first sampled angle", () => {
       const pole = exteriorLightingModel(80, 30, "site_area_pole_type5_led");
       expect(notesOf(pole)[0]).toBe(UPLIGHT_NONE);

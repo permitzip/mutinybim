@@ -10,7 +10,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { formatQuantity, pinnedForProfile, PROFILE_METRIC_MM, qty, UNITS } from "@permitzip/bim-units";
 import { evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "./calc";
-import { evaluateExteriorSitePhotometrics, type ExteriorSitePhotometricsResult } from "./exterior";
+import { evaluateExteriorSitePhotometrics, spillFcText, type ExteriorSitePhotometricsResult } from "./exterior";
 
 /**
  * Form schedule presets for:
@@ -183,7 +183,7 @@ function spillLightNote(result: ExteriorSitePhotometricsResult): string {
   const points = result.propertyLinePoints.length;
   if (points === 0) return "Property-line spill light not checked: draw the parcel boundary to calculate it.";
   const limit = `${result.maxPropertyLineFc.toFixed(2)} fc limit`;
-  const highest = `highest ${result.maxSpillFc.toFixed(2)} fc`;
+  const highest = `highest ${spillFcText(result.maxSpillFc, result.maxPropertyLineFc)} fc`;
   const assumed = result.assumedPhotometryMarks.length > 0 ? ` Preview: IES file assumed for ${marksText(result.assumedPhotometryMarks)}.` : "";
   return result.passSpillLight
     ? `Property-line spill light calculated at ${points} points: ${highest}, within the ${limit}.${assumed}`
@@ -290,8 +290,8 @@ export function evaluateExteriorPhotometricsSummarySchedule(
         zone: `Property-Line Spill (${result.propertyLinePoints.length} pts)`,
         area_sf: "Perimeter",
         calc_avg: !hasPerimeter ? "—" : result.avgSpillFc.toFixed(2),
-        calc_min: hasPerimeter ? Math.min(...result.propertyLinePoints.map((p) => p.fc)).toFixed(2) : "—",
-        calc_max: !hasPerimeter ? "—" : result.maxSpillFc.toFixed(2),
+        calc_min: hasPerimeter ? result.propertyLinePoints.reduce((min, p) => Math.min(min, p.fc), Infinity).toFixed(2) : "—",
+        calc_max: !hasPerimeter ? "—" : spillFcText(result.maxSpillFc, result.maxPropertyLineFc),
         max_min: !hasPerimeter ? "—" : `${result.spillViolations} viol.`,
         target: `<= ${result.maxPropertyLineFc.toFixed(2)} fc`,
         status: !hasPerimeter ? "NOT CHECKED" : result.passSpillLight ? "PASS" : "FAIL",
