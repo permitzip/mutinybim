@@ -71,6 +71,26 @@ describe("a part mounted on another part", () => {
     expect(hostState(m, part(m, "cr-1"))).toMatchObject({ status: "seated", label: "Mounted on part B-1" });
   });
 
+  it("refuses a curb on direct placement and accepts zero", () => {
+    const place = { type: "place_part", partId: "cr-1", typeId: "pt-reader", levelId: "L1", position: { x: 0, y: 0 }, host: ON_BOLLARD } as const;
+    const m = site();
+    expect(refusal(m, { ...place, curbMm: 100 })).toMatch(/curb/);
+    const placed = run(m, { ...place, curbMm: 0 });
+    expect(hostState(placed, part(placed, "cr-1"))).toMatchObject({ status: "seated", gapMm: 0 });
+  });
+
+  it("requires clearing a previous curb when mounting on a part", () => {
+    const m = run(site(), { type: "place_part", partId: "cr-1", typeId: "pt-reader", levelId: "L1", position: { x: 0, y: 0 }, curbMm: 100 });
+    const mount = { type: "set_part_host" as const, ids: ["cr-1"], host: ON_BOLLARD };
+    expect(refusal(m, mount)).toMatch(/curb/);
+    const mounted = run(m, { ...mount, curbMm: null });
+    const reader = part(mounted, "cr-1");
+    expect(reader).not.toHaveProperty("curbMm");
+    expect(reader).toMatchObject({ position: { x: 1000, y: 2075 }, offsetMm: 900 });
+    expect(hostState(mounted, reader)).toMatchObject({ status: "seated", topMm: 1000, gapMm: 0 });
+    expect(refusal(mounted, { ...mount, seat: false, curbMm: 100 })).toMatch(/curb/);
+  });
+
   it("follows when the bollard moves, turns and rises", () => {
     let m = run(site(), { type: "place_part", partId: "cr-1", typeId: "pt-reader", levelId: "L1", position: { x: 0, y: 0 }, mark: "CR-1", host: ON_BOLLARD });
     m = run(m, { type: "move_elements", ids: ["bol-1"], delta: { x: 500, y: -250 }, dzMm: 150 });
@@ -155,6 +175,17 @@ describe("mounting on a native point component", () => {
     placement: { kind: "point", position: { x: 1000, y: 2000 }, rotationDeg: 90 } };
   const host = { ...ON_BOLLARD, kind: "point_component", elementId: "post" } as const;
   const place = { type: "place_part", partId: "reader", typeId: "pt-reader", levelId: "L1", position: { x: 0, y: 0 }, host } as const;
+  it("refuses an inherited or explicit curb on planned placement on a point component", () => {
+    const free = run(run(site(), post), { type: "place_part", partId: "reader", typeId: "pt-reader", levelId: "L1", position: { x: 0, y: 0 }, curbMm: 100 });
+    const planned = run(free, { type: "unplace_part", partId: "reader" });
+    const mount = { type: "place_planned_part", partId: "reader", levelId: "L1", position: { x: 0, y: 0 }, host } as const;
+    expect(refusal(planned, mount)).toMatch(/curb/);
+    expect(refusal(planned, { ...mount, curbMm: 50 })).toMatch(/curb/);
+    const placed = run(planned, { ...mount, curbMm: 0 });
+    expect(part(placed, "reader")).toMatchObject({ offsetMm: 1000, host });
+    expect(hostState(placed, part(placed, "reader"))).toMatchObject({ status: "seated", gapMm: 0 });
+  });
+
   it("copies the mount in the rotated point component's frame", () => {
     let m = run(run(site(), post), place);
     m = run(m, { type: "copy_elements", ids: ["post", "reader"], newIds: ["post-2", "reader-2"], delta: { x: 2000, y: 0 } });

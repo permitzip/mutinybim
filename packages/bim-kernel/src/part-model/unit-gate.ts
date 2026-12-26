@@ -307,6 +307,8 @@ function checkPartHosts(base: ModelState, working: Readonly<Record<string, BimEl
     const next = working[id];
     if (next?.kind !== "part" || !isPartMount(next.host)) continue;
     const name = next.mark || "The part";
+    // The mount height already locates the base. A curb can survive a change of host or an earlier placement.
+    if ((next.curbMm ?? 0) !== 0) refuse("invalid_value", `${name} can't use a curb on a part or point component. Set curbMm to 0 and use heightMm for the mounting height.`, [id]);
     if (next.host.kind === "point_component" && !peerReads(PARTS_POINT_COMPONENT_HOST_FEATURE)) refuse("invalid_value", "Mounting on point components requires an updated server and clients.", [id]);
     const carrier = mountCarrier(working[next.host.elementId], next.host.kind);
     const prior = base.elements[id];
