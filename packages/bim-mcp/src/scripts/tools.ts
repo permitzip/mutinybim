@@ -95,6 +95,7 @@ import {
   type ScriptUndoHistory,
   type ScriptVersionDelta,
   type SelfClashReport,
+  MAX_SLICE_VERSION_DELTA_LINES,
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
@@ -1314,7 +1315,8 @@ async function readUndoHistory(session: AgentSession, declared: number | true, h
 async function readVersionDelta(session: AgentSession, spec: NonNullable<ScriptReads["versionDelta"]>, branchesAvailable: boolean): Promise<ScriptVersionDelta> {
   if (!branchesAvailable || typeof session.request !== "function") return { refused: "This model server doesn't keep saved versions, so there is nothing to compare. Save versions on a model server with the Versions panel." };
   try {
-    return await readSavedVersionDelta(session, spec);
+    // The lines ride in the runner's slice, so never more than it carries.
+    return await readSavedVersionDelta(session, spec, { maxLines: MAX_SLICE_VERSION_DELTA_LINES });
   } catch (err) {
     return { refused: `The model server didn't answer the saved-version read (${err instanceof Error ? err.message : String(err)}). Try again.` };
   }

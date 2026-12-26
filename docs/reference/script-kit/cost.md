@@ -628,7 +628,7 @@ export default defineScript({
 
 ## cost.versionDelta
 
-The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Refuses another model's version, a backwards pair and more than 20,000 changed elements, in words.
+The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.
 
 ```ts
 versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta

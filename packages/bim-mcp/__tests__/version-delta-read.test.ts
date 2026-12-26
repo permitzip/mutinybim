@@ -13,10 +13,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { asElementId, type Actor, type Command } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { AgentSession } from "@permitzip/bim-sync";
+import { AgentSession, SAVED_VERSION_DELTA_MAX_LINES } from "@permitzip/bim-sync";
 import { LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
-import { KIT_EXAMPLE_SOURCES } from "@permitzip/bim-script";
+import { KIT_EXAMPLE_SOURCES, MAX_SLICE_VERSION_DELTA_LINES } from "@permitzip/bim-script";
 import { runConnectedScript, runScriptThroughCoreTools } from "../src/examples";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -125,3 +125,14 @@ it("says a host without saved versions has nothing to compare (the example's rea
   expect(run.ok).toBe(true);
   expect(run.preview?.report).toEqual([{ label: "Version change", value: { compared: false, reason: expect.stringContaining("doesn't keep saved versions") } }]);
 }, 120_000);
+
+it("refuses to compare in a run that loaded only one level, whose hosts it can't see whole", async () => {
+  const run = await runConnectedScript(client, { model_id: MODEL, level: "level-1" } as { model_id: string }, script("Issue 1", "Issue 2"), { apply: false, acceptReports: true });
+  const words = JSON.stringify(run.preview);
+  expect(words).toContain("loaded only part of the model");
+  expect(words).not.toContain("qto.length");
+}, 120_000);
+
+it("never hands a script more quantity lines than its slice carries", () => {
+  expect(SAVED_VERSION_DELTA_MAX_LINES).toBe(MAX_SLICE_VERSION_DELTA_LINES);
+});

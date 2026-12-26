@@ -2,6 +2,8 @@ import {
   deltaDigest, hostedIds, quantityDeltaFromReads, readForQuantityDelta,
   type BimElement, type QuantityDeltaEvidence, type SavedVersion,
 } from "@permitzip/bim-kernel";
+import { withModelStatePacks, type ModelPackState } from "@permitzip/bim-kernel/packs";
+import { z } from "zod";
 import type { BranchRequest } from "../client";
 import type { BranchServerMessage } from "../branches/protocol";
 import { STATE_AT_MAX_IDS } from "../branches/limits";
@@ -48,9 +50,22 @@ export type SavedVersionDeltaRead = SavedVersionDelta | { readonly refused: stri
 /** What the read needs of a session: its branch and history requests, its model and the head it holds. */
 export interface SavedVersionDeltaReader {
   request(msg: BranchRequest): Promise<BranchServerMessage>;
-  /** The model this session is on and the head it holds now (for what a host holds in the head). */
-  model(): { readonly modelId: string; readonly elements: Readonly<Record<string, BimElement>> };
+  /**
+   * The model this session is on and the head it holds now: what a host holds
+   * in the head, and the add-ons the model uses (its settings and setup records).
+   */
+  model(): ModelPackState;
+  /** False when the session holds only part of the model (a level or zone): a host's held elements can't all be seen. Absent: the whole model. */
+  wholeModel?(): boolean;
 }
+
+export interface SavedVersionDeltaOptions {
+  /** Most quantity lines to return; more is refused in words. Default `SAVED_VERSION_DELTA_MAX_LINES`. */
+  readonly maxLines?: number;
+}
+
+/** Most quantity lines one comparison returns: what a script's model slice carries (`MAX_SLICE_VERSION_DELTA_LINES`). */
+export const SAVED_VERSION_DELTA_MAX_LINES = 5000;
 
 export const SAVED_VERSION_DELTA_WORDS = {
   backwards: (from: string, to: string) => `"${from}" was saved after "${to}". Put the earlier version first: from "${to}" to "${from}".`,
@@ -60,7 +75,37 @@ export const SAVED_VERSION_DELTA_WORDS = {
   ambiguous: (ref: string, n: number) => `${n} saved versions are named "${ref}". Use the version id instead.`,
   otherModel: (ref: string) => `Saved version "${ref}" belongs to another model. Compare two versions of the model this script runs on.`,
   unsaved: (ref: string, head: number) => `Saved version "${ref}" names a revision this model doesn't have (it is at version ${head}).`,
+  partModel: "This run loaded only part of the model (a level or zone), so walls and other hosts can't be measured with everything they hold. Compare saved versions without a level or zone.",
+  tooManyLines: (n: number, max: number) =>
+    `The change between those versions has ${n.toLocaleString("en-US")} quantity lines, more than a script can be handed (${max.toLocaleString("en-US")}). Pick two versions closer together, or leave out "all".`,
+  badRecords: (revision: number) => `The model server's answer for the model at version ${revision} didn't hold the records asked for, so the change can't be measured. Try again.`,
 } as const;
+
+/**
+ * A `state_at_result` as it crosses from the server: every id asked for is a
+ * key, each value is null (not there at that version) or a record with that id
+ * and a kind. The records' own fields stay the kernel's to read.
+ */
+const stateAtReplySchema = z.object({
+  type: z.literal("state_at_result"),
+  revision: z.number().int().min(0),
+  elements: z.record(z.string(), z.union([z.null(), z.looseObject({ id: z.string().min(1), kind: z.string().min(1) })])),
+});
+
+function stateAtRecords(answer: BranchServerMessage, revision: number, ids: readonly string[]): Readonly<Record<string, BimElement | null>> {
+  if (answer.type !== "state_at_result") throw new Error(refusedWords(answer, `the model at version ${revision}`));
+  const parsed = stateAtReplySchema.safeParse(answer);
+  if (!parsed.success || parsed.data.revision !== revision) throw new Error(SAVED_VERSION_DELTA_WORDS.badRecords(revision));
+  const { elements } = parsed.data;
+  const out: Record<string, BimElement | null> = {};
+  for (const id of ids) {
+    if (!Object.hasOwn(elements, id)) throw new Error(SAVED_VERSION_DELTA_WORDS.badRecords(revision));
+    const record = elements[id] ?? null;
+    if (record !== null && record.id !== id) throw new Error(SAVED_VERSION_DELTA_WORDS.badRecords(revision));
+    out[id] = record as BimElement | null;
+  }
+  return out;
+}
 
 function pick(versions: readonly SavedVersion[], ref: string, modelId: string, head: number): SavedVersion | string {
   const byId = versions.filter((v) => v.versionId === ref);
@@ -77,7 +122,10 @@ const refusedWords = (answer: BranchServerMessage, what: string): string =>
   answer.type === "request_refused" ? answer.reason : `The model server didn't return ${what}.`;
 
 /** The quantity change between two saved versions, or the reason in words it can't be read. */
-export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spec: SavedVersionDeltaSpec): Promise<SavedVersionDeltaRead> {
+export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spec: SavedVersionDeltaSpec, options: SavedVersionDeltaOptions = {}): Promise<SavedVersionDeltaRead> {
+  // A level or zone session misses unchanged openings on hosts outside it; a host would be measured without them.
+  if (reader.wholeModel && !reader.wholeModel()) return { refused: SAVED_VERSION_DELTA_WORDS.partModel };
+  const maxLines = options.maxLines ?? SAVED_VERSION_DELTA_MAX_LINES;
   const { modelId, elements } = reader.model();
   const listed = await reader.request({ type: "version_list" });
   if (listed.type !== "versions") return { refused: refusedWords(listed, "its saved versions") };
@@ -103,9 +151,8 @@ export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spe
   const stateAt = async (revision: number, ids: readonly string[]): Promise<Readonly<Record<string, BimElement | null>>> => {
     const out: Record<string, BimElement | null> = {};
     for (let i = 0; i < ids.length; i += STATE_AT_MAX_IDS) {
-      const answer = await reader.request({ type: "state_at", revision, ids: ids.slice(i, i + STATE_AT_MAX_IDS) });
-      if (answer.type !== "state_at_result" || answer.revision !== revision) throw new Error(refusedWords(answer, `the model at version ${revision}`));
-      Object.assign(out, answer.elements);
+      const part = ids.slice(i, i + STATE_AT_MAX_IDS);
+      Object.assign(out, stateAtRecords(await reader.request({ type: "state_at", revision, ids: part }), revision, part));
     }
     return out;
   };
@@ -114,8 +161,10 @@ export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spe
       hostedNow: (host) => hostedIds(elements, host),
       laterChanged: later,
     });
-    const options = { ...(spec.all ? { all: true } : {}), ...(spec.system ? { system: spec.system } : {}) };
-    const lines = quantityDeltaFromReads(reads, changed, { ...options, explain: true });
+    const measure = { ...(spec.all ? { all: true } : {}), ...(spec.system ? { system: spec.system } : {}) };
+    // Measured with the model's add-ons in force (their measure rules and classifications); the scope is gone after each await.
+    const lines = withModelStatePacks(reader.model(), () => quantityDeltaFromReads(reads, changed, { ...measure, explain: true }));
+    if (lines.length > maxLines) return { refused: SAVED_VERSION_DELTA_WORDS.tooManyLines(lines.length, maxLines) };
     return { modelId, from: end(a), to: end(b), changedCount: changed.length, lines, digest: deltaDigest(lines) };
   } catch (err) {
     return { refused: err instanceof Error ? err.message : String(err) };

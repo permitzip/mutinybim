@@ -1,7 +1,9 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, asRevision, deltaDigest, quantityDeltasBetween, type Command, type ModelState, type SavedVersion } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, asRevision, deltaDigest, quantityDeltasBetween, type BimElement, type Command, type MeasureRuleDef, type ModelState, type SavedVersion } from "@permitzip/bim-kernel";
+import { PackSet, bindModelPacks, contribute, definePack, unbindModelPacks } from "@permitzip/bim-kernel/packs";
+import { CLASS_POINT } from "@permitzip/bim-kernel/registry";
 import {
-  InMemoryBranchHost, QUANTITY_DELTA_MAX_CHANGED, SAVED_VERSION_DELTA_WORDS, readSavedVersionDelta,
+  InMemoryBranchHost, QUANTITY_DELTA_MAX_CHANGED, SAVED_VERSION_DELTA_MAX_LINES, SAVED_VERSION_DELTA_WORDS, readSavedVersionDelta,
   type BranchRequest, type BranchServerMessage, type SavedVersionDeltaReader, type SyncClient,
 } from "../src";
 import { attach, avery, expectAnswer, jordan, settle } from "./support/b8-branch-host";
@@ -29,7 +31,7 @@ let atSecond: ModelState;
 
 const readerOf = (c: SyncClient): SavedVersionDeltaReader => ({
   request: (m) => c.request(m),
-  model: () => ({ modelId: MODEL, elements: c.confirmedModel()?.elements ?? {} }),
+  model: () => c.confirmedModel() ?? START,
 });
 
 beforeAll(async () => {
@@ -96,7 +98,7 @@ it("returns no lines for the same version and refuses a backwards or unknown pai
 /** A server that answers from a fixed version list, for the refusals a real one can't reach. */
 function stub(versions: readonly SavedVersion[], changed: readonly string[] = []): SavedVersionDeltaReader {
   return {
-    model: () => ({ modelId: MODEL, elements: {} }),
+    model: () => START,
     request: async (m: BranchRequest): Promise<BranchServerMessage> => {
       if (m.type === "version_list") return { type: "versions", requestId: "r", head: 10, versions };
       if (m.type === "changed_between") return { type: "changed_between_result", requestId: "r", ids: changed, truncated: false };
@@ -115,4 +117,83 @@ it("refuses another model's version, a shared name and a range past the server's
   const tooMany = await readSavedVersionDelta(stub([version("v1", "A", 1), version("v2", "B", 2)], many), { from: "v1", to: "v2" });
   expect(tooMany).toEqual({ refused: SAVED_VERSION_DELTA_WORDS.tooMany(many.length) });
   expect("refused" in tooMany && tooMany.refused).toContain("20,000");
+});
+
+/**
+ * Review cases: a stub server whose `state_at` answers come from fixed
+ * records, so a malformed reply, an add-on's measure rule, a scoped session
+ * and a line count past the runner's slice can each be reached.
+ */
+describe("review cases", () => {
+  const widget = (id: string): BimElement => ({
+    id, kind: "component", version: 1, authoredRev: {}, partition: { level: "Level 1", zone: "Z1", discipline: "architecture" },
+    category: "zz_widget", typeName: "Widget", position: { x: 0, y: 0 }, size: { x: 1000, y: 500 }, rotationDeg: 0,
+  } as unknown as BimElement);
+  const WIDGET_RULE: MeasureRuleDef = {
+    id: "zz.widget", label: "Widgets", classes: ["zz.widget"],
+    measures: [
+      { key: "qto.count", kind: "count", unit: "ea", from: "one per widget", primary: true },
+      { key: "qto.area", kind: "area", unit: "m2", from: "its footprint × 2 sides", label: "Panel area" },
+    ],
+    measure: (el): Readonly<Record<string, number>> => (el.kind === "component" ? { "qto.count": 1, "qto.area": (2 * el.size.x * el.size.y) / 1e6 } : {}),
+  };
+  const ADDON = definePack({ id: "zz", name: "Test widgets", version: "1.0.0", kernel: "^1.0.0" }, [
+    contribute(CLASS_POINT, [{ id: "zz.widget", label: "Widgets", discipline: "general", parent: "arch.component", recognize: { elementKinds: ["component"], where: [{ path: "category", op: "equals", value: "zz_widget" }] } }]),
+    contribute(MEASURE_RULE_POINT, [WIDGET_RULE]),
+  ]);
+
+  /** v1 at revision 1, v2 at 2; `at` gives each revision's `state_at` answer for the ids asked. */
+  function stateStub(at: (revision: number, ids: readonly string[]) => unknown, changed: readonly string[], opts: { modelId?: string; wholeModel?: boolean } = {}): SavedVersionDeltaReader {
+    const modelId = opts.modelId ?? MODEL;
+    return {
+      model: () => ({ modelId, elements: {}, connections: [], settings: DEFAULT_SETTINGS }),
+      ...(opts.wholeModel !== undefined ? { wholeModel: () => opts.wholeModel ?? true } : {}),
+      request: async (m: BranchRequest): Promise<BranchServerMessage> => {
+        if (m.type === "version_list") return { type: "versions", requestId: "r", head: 2, versions: [version("v1", "A", 1, modelId), version("v2", "B", 2, modelId)] };
+        if (m.type === "changed_between") return { type: "changed_between_result", requestId: "r", ids: changed, truncated: false };
+        if (m.type === "state_at") {
+          const revision = m.revision === "head" ? 2 : m.revision;
+          return { type: "state_at_result", requestId: "r", revision, ...(at(revision, m.ids) as object) } as BranchServerMessage;
+        }
+        throw new Error(`unexpected ${m.type}`);
+      },
+    };
+  }
+  const added = (revision: number, ids: readonly string[]) => ({ elements: Object.fromEntries(ids.map((id) => [id, revision === 2 ? widget(id) : null])) });
+
+  it("refuses a state_at reply without its records instead of reading every element as removed", async () => {
+    const missing = await readSavedVersionDelta(stateStub(() => ({}), ["g1"]), { from: "v1", to: "v2" });
+    expect(missing).toEqual({ refused: expect.stringContaining("version 1") });
+    const short = await readSavedVersionDelta(stateStub((revision) => ({ elements: revision === 2 ? {} : { g1: null } }), ["g1"]), { from: "v1", to: "v2" });
+    expect(short).toEqual({ refused: expect.stringContaining("version 2") });
+    const wrongRecord = await readSavedVersionDelta(stateStub((revision) => ({ elements: { g1: revision === 2 ? widget("g9") : null } }), ["g1"]), { from: "v1", to: "v2" });
+    expect(wrongRecord).toEqual({ refused: expect.stringContaining("version 2") });
+    const notRecords = await readSavedVersionDelta(stateStub(() => ({ elements: "g1" }), ["g1"]), { from: "v1", to: "v2" });
+    expect("refused" in notRecords).toBe(true);
+  });
+
+  it("measures with the add-ons the model has, not only the built-in rules", async () => {
+    const modelId = "saved-version-delta-addon";
+    bindModelPacks(modelId, PackSet.create([ADDON]));
+    try {
+      const read = await readSavedVersionDelta(stateStub(added, ["g1"], { modelId }), { from: "v1", to: "v2", all: true });
+      if ("refused" in read) throw new Error(read.refused);
+      const area = read.lines.find((l) => l.measure === "qto.area");
+      expect(area).toMatchObject({ delta: 1 });
+      // Grouped under the add-on's class, not as a generic component.
+      expect(area?.label).toContain("widgets");
+    } finally { unbindModelPacks(modelId); }
+  });
+
+  it("refuses a session that holds only part of the model, whose hosts it can't see whole", async () => {
+    const read = await readSavedVersionDelta(stateStub(added, ["g1"], { wholeModel: false }), { from: "v1", to: "v2" });
+    expect(read).toEqual({ refused: SAVED_VERSION_DELTA_WORDS.partModel });
+  });
+
+  it("refuses more quantity lines than a script can be handed", async () => {
+    const ids = ["g1", "g2", "g3"];
+    const read = await readSavedVersionDelta(stateStub(added, ids), { from: "v1", to: "v2", all: true }, { maxLines: 1 });
+    expect(read).toEqual({ refused: expect.stringContaining("more than a script can be handed (1)") });
+    expect(SAVED_VERSION_DELTA_MAX_LINES).toBe(5000);
+  });
 });
