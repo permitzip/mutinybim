@@ -3,6 +3,7 @@ import type { BimElement } from "@permitzip/bim-kernel";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { jsonParameters, readJson, writeJson, type JsonField } from "../json-parts";
+import { panelConnectionSchema } from "./panel-connections";
 import { panelConstructionSchema, type PanelConstruction } from "./panel-construction";
 
 /**
@@ -105,6 +106,8 @@ const wall = z.strictObject({
   construction: z.string().trim().min(1).max(40).optional(),
   /** Methods ABW, PFH, PFG, CS-G, CS-PF and BV-WSP. A wall with two methods is listed once for each, with its panels. */
   alternate: alternate.optional(),
+  /** How its panels join the floor or roof above and below, and what is under them (R602.10.8, R602.10.9). Left out, that isn't checked. */
+  connection: panelConnectionSchema.optional(),
 });
 const line = z.strictObject({
   id: z.string().trim().min(1).max(24),
@@ -132,7 +135,7 @@ export type WallBracingLine = z.infer<typeof line>;
 
 const BASIS: JsonField<WallBracingBasis> = { key: "struct.wall_bracing_basis", max: 2400, label: "Wall bracing basis", property: "Basis", schema: basis, description: "JSON: dwelling, wind { mph, exposure }, seismic { sdc }, veneer, dead?, upliftPath?, alsoDesigned? { lateral }, each with its source." };
 const STORIES: JsonField<WallBracingStory[]> = { key: "struct.wall_bracing_stories", max: 2400, label: "Wall bracing stories", property: "Stories", schema: z.array(story).min(1).max(5), description: "JSON list: { level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source, cripple? }." };
-const LINES: JsonField<WallBracingLine[]> = { key: "struct.wall_bracing_lines", max: 16000, label: "Braced wall lines", property: "Lines", schema: z.array(line).min(1).max(30), description: "JSON list: { id, direction, walls: [{ wall, method, sides?, panels?, construction?, alternate? }], wind?, seismic?, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends?, designed? }. The table lengths are the engineer's reading, with their source." };
+const LINES: JsonField<WallBracingLine[]> = { key: "struct.wall_bracing_lines", max: 16000, label: "Braced wall lines", property: "Lines", schema: z.array(line).min(1).max(30), description: "JSON list: { id, direction, walls: [{ wall, method, sides?, connection?, panels?, construction?, alternate? }], wind?, seismic?, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends?, designed? }. The table lengths are the engineer's reading, with their source." };
 const CONSTRUCTIONS: JsonField<PanelConstruction[]> = { key: "struct.wall_bracing_constructions", max: 8000, label: "Braced panel constructions", property: "Constructions", schema: z.array(panelConstructionSchema).max(12), description: "JSON list, each named by a wall's construction: { id, source, sheathing?, fasteners?, header?, posts?, bolts?, foundation?, smallHoldDownLb? }. What the engineer states of how a panel is built, checked against the code's least." };
 
 export const wallBracingParameters = (): PackParameterSet["parameters"] => jsonParameters([BASIS, STORIES, LINES, CONSTRUCTIONS], { classId: WALL_BRACING_CLASS, group: "Wall bracing", pset: "MutinyBIM_WallBracing" });

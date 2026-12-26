@@ -9,8 +9,9 @@
  * 3. A hold-down's rod in the end of the same wall, first 10 in. deep, where
  *    it breaks the concrete out, then in a wider footing.
  * 4. A post base's rod under uplift and shear at once.
- * 5. What it can't check says so: a seismic load in Seismic Design Category D,
- *    a hooked bolt pulled up, and a load given at ASD.
+ * 5. A hooked bolt pulled up, a pair of rods loaded beside their middle, and a
+ *    seismic load in Seismic Design Category D, each with what it needs stated.
+ * 6. Without that, it says what is missing. A load given at ASD is refused.
  *
  * Loads are strength level. Every size, property and load is a SAMPLE number.
  *
@@ -44,8 +45,14 @@ export default defineScript({
     ctx.report("2. Sill bolts along the wall", show(SILL));
     ctx.report("3. Hold-down rod", { "in the 8 in. wall's end": show(HOLD_DOWN), "in a 24 in. wide footing": show({ ...HOLD_DOWN, concrete: concrete(24, [12, 200], [12, 12]) }) });
     ctx.report("4. Post base", show(POST_BASE));
-    ctx.report("5. Not checked", {
-      "seismic, SDC D": show({ ...HOLD_DOWN, concrete: concrete(24, [12, 200], [12, 12]), seismic: { sdc: "D", source: SAMPLE }, demands: [{ ...HOLD_DOWN.demands[0], name: "0.9D + 1.0E", kind: "seismic" }] }).problems,
+    const footing = concrete(24, [12, 200], [12, 12]);
+    ctx.report("5. Stated in full", {
+      "a hooked bolt pulled up": show({ ...POST_BASE, anchors: { ...POST_BASE.anchors, type: "cast_in_hooked", hook_in: 2.5 }, demands: wind({ tension_lb: 900 }) }),
+      "two rods, 1 in. off their middle": show({ ...HOLD_DOWN, concentric: false, concrete: footing, anchors: { ...HOLD_DOWN.anchors, along: { count: 2, spacing_in: 6 }, in_shear: 2 }, demands: [{ ...HOLD_DOWN.demands[0], off_center: { tension_along_in: 1 } }] }),
+      "seismic, SDC D, with overstrength": show({ ...HOLD_DOWN, concrete: footing, seismic: { sdc: "D", source: SAMPLE, tension: { by: "overstrength", omega_o: 2.5, source: SAMPLE } }, demands: [{ name: "0.9D + 1.0E", kind: "seismic", source: SAMPLE, tension_lb: 3000, earthquake: { tension_lb: 3000 } }] }),
+    });
+    ctx.report("6. Not checked", {
+      "seismic, SDC D": show({ ...HOLD_DOWN, concrete: footing, seismic: { sdc: "D", source: SAMPLE }, demands: [{ ...HOLD_DOWN.demands[0], name: "0.9D + 1.0E", kind: "seismic" }] }).problems,
       "a hooked bolt pulled up": show({ ...POST_BASE, anchors: { ...POST_BASE.anchors, type: "cast_in_hooked" } }).problems,
       "ASD loads": show({ ...HOLD_DOWN, load_level: "asd" }).problems,
     });
