@@ -3976,6 +3976,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openCodes: () => openItem({ kind: 'hub', section: 'governance' }),
       openMessageUnits: () => setOrganizationDialog('message-units'),
       openTagStyles: () => setTagStylesOpen({ styleId: null, sampleElementId: null }),
+      openTextStyles: () => setTextStylesOpen(true),
     },
     route:
       tool === 'route'
