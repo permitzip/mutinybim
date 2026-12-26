@@ -221,7 +221,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 18 |
+| Add-on library rows | 19 |
 | Block dependencies | 14 |
 | Bodies by class | 19 |
 | Calculation sheets | 16 |

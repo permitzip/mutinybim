@@ -6,7 +6,7 @@
  * nothing under it, and the sheet prints clean.
  */
 import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { FOUNDATION_LAYOUT_IDS, FOUNDATION_LAYOUT_INPUTS, FOUNDATION_LAYOUT_SHEET, FOUNDATION_LAYOUT_VIEWS } from "../src/seed/showcase-foundation-layout";
+import { FOUNDATION_LAYOUT_DESIGN, FOUNDATION_LAYOUT_IDS, FOUNDATION_LAYOUT_INPUTS, FOUNDATION_LAYOUT_SHEET, FOUNDATION_LAYOUT_VIEWS } from "../src/seed/showcase-foundation-layout";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { buildSheetSceneFor, sceneToSvg, scheduleV2Paper, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
@@ -56,20 +56,25 @@ describe("Showcase S-624", () => {
     });
   });
 
-  it("keeps a met check on every footing but a step's own pieces, and none is out of date", () => {
+  it("keeps a check on every footing but a step's own pieces and on each stem wall with stated fill, met but for the one left failing", () => {
     withModelStatePacks(model, () => {
-      for (const id of [...ids.strips, ...ids.pads]) {
-        expect({ id, kept: storedFoundationCheck(model.elements[id]!) }).toMatchObject({ kept: { status: "ok" } });
+      const held = Object.keys(FOUNDATION_LAYOUT_DESIGN.stems ?? {}).map((id) => id.replace("s617-w-", "s617-s-"));
+      expect(held).toHaveLength(6);
+      for (const id of [...ids.strips, ...ids.pads, ...held]) {
+        expect({ id, kept: storedFoundationCheck(model.elements[id]!) }).toMatchObject({ kept: { status: id === "s617-f-lower" ? "over" : "ok" } });
         expect(foundationCheckStale(model, model.elements[id]!)).toBeNull();
       }
     });
     expect(ids.legs.every((id) => !(FOUNDATION_CHECK_KEY in ((model.elements[id] as { values?: object }).values ?? {})))).toBe(true);
   });
 
-  it("has no check against it", () => {
+  it("has nothing against it but the lower garden wall's slide and step, left failing on purpose", () => {
     const own = new Set<string>([...ids.walls, ids.partition, ...ids.posts, ...ids.footings, ...ids.stems, ...ids.pedestals]);
     const alone: ModelState = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id, e]) => id.startsWith("s617-") || e.kind === "level")) };
     const found = withModelStatePacks(alone, () => { const e = new LintEngine(); e.build(alone, []); return e.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule.startsWith("struct.") && f.elementIds.some((id) => own.has(id))); });
-    expect(found.map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
+    expect(found.map((f) => `${f.elementIds[0]}: ${f.message}`)).toEqual([
+      "s617-f-garden: This footing was laid with bars at a junction that don't carry its own on.",
+      "s617-f-lower: This footing was laid with a check that isn't met.",
+    ]);
   });
 });

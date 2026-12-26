@@ -23342,10 +23342,15 @@ Run it: `npm run example -- residential-foundation-layout`, or paste it to an as
  *    pedestals, which strip runs through at each junction, the step, concrete
  *    counted once, and strength from the stated soil, bars and loads.
  * 3. A plan it refuses, and why.
- * 4. The plan laid (structural.layFoundation): ordinary footings, stem walls
+ * 4. The stem walls as walls: 18 in of fill outside and 6 in inside, held back
+ *    by the wall standing alone off its strip, and the bars at the corners,
+ *    tees and the step. Then a 12 in strip under 2 ft of fill and a wheel load, which fails.
+ * 5. The porch post near a boundary, on an L-shaped pad with wind both ways:
+ *    pressure with a corner lifted, uneven settlement and lean.
+ * 6. The plan laid (structural.layFoundation): ordinary footings, stem walls
  *    and pedestals you can edit, tag and schedule like any other.
  *
- * Every size, load and soil value is a SAMPLE number, not a design.
+ * Every size, load, bar and soil value is a SAMPLE number, not a design.
  *
  * Run it: `npm run example -- residential-foundation-layout`.
  */
@@ -23415,9 +23420,46 @@ export default defineScript({
     const wrong = structural.foundationPlan(ctx, { level, walls: [{ wall: south, name: name(south), strip, stem }, { wall: east, name: name(east), strip: { ...strip, top: inch(-28) }, stem }] });
     ctx.report("3. A plan it refuses", { canBeLaid: wrong.complete, why: wrong.findings.map((f) => f.message) });
 
-    // 4. Laid as ordinary elements.
-    const laid = structural.layFoundation(ctx, spec);
-    ctx.report("4. Laid", { strips: Object.keys(laid.made.strips).length, stemWalls: Object.keys(laid.made.stems).length, pads: Object.keys(laid.made.pads).length, pedestals: Object.keys(laid.made.pedestals).length, southStem: building.wallSupport(ctx, laid.made.stems[south] ?? "").state });
+    // 4. The stem walls, with their soil stated. Each wall's high side is outside, on its right going round this way.
+    const given = spec.design;
+    if (!given) return;
+    const lengths: Readonly<Record<string, number>> = { [south]: 36, [east]: 24, [north]: 36, [west]: 24 };
+    const held = (highFt: number, surchargePsf: number): NonNullable<FoundationSpec["design"]> => ({
+      ...given, fyPsi: 60000, stability: { friction: 0.35, factor: 1.5, source: "SAMPLE soil report" },
+      // Two bars along each strip and none across: across its width a strip is plain concrete.
+      plain: { seismicCategory: "B" }, strip: { longitudinal: { size: "#4", count: 2 } },
+      retained: { source: "SAMPLE soil report", unitWeightPcf: 110, pressure: { kind: "fluid", pcf: 45 }, state: "active", justification: "SAMPLE soil report: the wall's top is free to move", surchargePsf, water: "none", seismicCategory: "B" },
+      stems: Object.fromEntries(Object.entries(lengths).map(([w, toFt]) => [w, {
+        side: "right" as const, backfill: [{ fromFt: 0, toFt, highFt, lowFt: 0.5 }], support: { kind: "cantilever" as const },
+        bars: { vertical: { size: "#4" as const, spacingIn: 10 }, face: "soil" as const, coverIn: 2, horizontal: { size: "#4" as const, spacingIn: 12 }, dowels: { size: "#4" as const, spacingIn: 10, lapIn: 18 }, intoFooting: "hook" as const, roughened: true },
+      }])),
+      junctions: { corner: { size: "#4", count: 2, legIn: 32 }, tee: { size: "#4", count: 2, legIn: 32 }, inLine: { lapIn: 18 }, wall: { size: "#4", spacingIn: 12, legIn: 27 } },
+    });
+    // 8 in of footing is 1 in short of a hook's room, so these strips are 10 in thick.
+    const thick = (width: number): FoundationSpec["walls"] => spec.walls?.map((w) => ({ ...w, strip: { ...w.strip, width: inch(width), thickness: inch(10) } }));
+    const retaining: FoundationSpec = { ...spec, walls: thick(16), design: held(1.5, 0) };
+    const walls = structural.foundationPlan(ctx, retaining);
+    const least = (items: (typeof walls.checks)[number]["items"]) => { const i = [...items].filter((x) => x.ratio !== null && x.combination !== "size").sort((a, b) => (b.ratio ?? 0) - (a.ratio ?? 0))[0]; return i ? `${i.words} (${i.combination ?? ""}, ${(i.ratio ?? 0).toFixed(2)})` : "nothing checked"; };
+    ctx.report("4. The stem walls and the bars at junctions", {
+      stems: walls.stemChecks.map((c) => `${name(c.hostId)}: ${c.status}. ${c.items.length ? least(c.items) : c.why}`),
+      strips: walls.checks.filter((c) => lengths[c.hostId]).map((c) => `${name(c.hostId)}: ${c.status}. ${least(c.items)}`),
+      junctions: walls.junctions.map((j) => `${j.kind}, ${j.between.map(name).join(" and ")}: ${j.status}. ${j.why}`),
+    });
+    const narrow = structural.foundationPlan(ctx, { ...retaining, walls: thick(12), design: held(2, 250) });
+    ctx.report("4. A narrow strip under deeper fill", narrow.checks.filter((c) => c.hostId === south).map((c) => `${c.status}. ${c.why}`));
+
+    // 5. An L-shaped pad, its corner cut away for a drain, bent both ways.
+    const cut = structural.foundationPlan(ctx, {
+      level, columns: [{ column: porch, name: name(porch), pedestal, pad: { outline: [[-24, -24], [36, -24], [36, 12], [12, 12], [12, 36], [-24, 36]].map(([x, y]) => ({ x: inch(x ?? 0), y: inch(y ?? 0) })), thickness: inch(12), top: inch(-24) } }],
+      design: { ...given, fyPsi: 60000, pad: { size: "#4", count: 7 }, loading: { edition: "2016", source: "SAMPLE" }, stability: { friction: 0.35, factor: 1.5, source: "SAMPLE soil report" },
+        settlement: { method: "elastic", layers: [{ fromFt: 0, toFt: 5, modulusKsf: 200 }, { fromFt: 5, toFt: 15, modulusKsf: 350 }], source: "SAMPLE soil report", limitIn: 1, tiltLimit: 1 / 300 },
+        loads: { [porch]: { dead: 4000, live: 1800, moment: { dead: 1500, wind: 7500 }, momentAcross: { wind: -7500 } } } },
+    });
+    ctx.report("5. An L-shaped pad", cut.checks.map((c) => ({ status: c.status, why: c.why, soilPsf: c.bearingPsf, inContact: c.contact === null ? null : Number(c.contact.toFixed(2)), settlesIn: c.settlementIn === null ? null : Number(c.settlementIn.toFixed(2)), leans: c.tilt ? `1 in ${Math.round(1 / c.tilt)}` : null, leastRoom: least(c.items), open: c.open })));
+
+    // 6. Laid as ordinary elements.
+    const laid = structural.layFoundation(ctx, retaining);
+    ctx.report("6. Laid", { strips: Object.keys(laid.made.strips).length, stemWalls: Object.keys(laid.made.stems).length, pads: Object.keys(laid.made.pads).length, pedestals: Object.keys(laid.made.pedestals).length, southStem: building.wallSupport(ctx, laid.made.stems[south] ?? "").state });
     ctx.label(`Foundation: ${plan.strips.length} strips and ${plan.pads.length} pads, ${yards(plan.concreteMm3.total)}. SAMPLE values, not for construction.`);
   },
 });
@@ -23448,6 +23490,10 @@ Run it: `npm run example -- foundation-under-framing`, or paste it to an assista
  *    zero.
  * 4. The plan laid, then laid again 4 in wider with replace: true: the same
  *    footings, ids kept.
+ *
+ * 5. The shared pad on soil stiff enough that it can't be called rigid, and
+ *    with no soil stiffness stated at all.
+ * 6. The wing wall moved: which footings no longer hold, and moved back.
  *
  * Every size, load and soil value is a SAMPLE number, not a design.
  *
@@ -23488,7 +23534,7 @@ export default defineScript({
     // 2. The foundation, with its loads from the framing.
     const stem = { thickness: inch(8) };
     const pedestal = { width: inch(12) };
-    const spec = (width: number): FoundationSpec => {
+    const spec = (width: number, wingDead = 90): FoundationSpec => {
       const strip = { width: inch(width), thickness: inch(10), top: inch(-30) };
       return {
         level: l1,
@@ -23503,7 +23549,7 @@ export default defineScript({
           combined: { bottom: { size: "#4", count: 5 }, top: { size: "#4", count: 5 }, across: { size: "#4", spacingIn: 8 } },
           loads: {
             // The walls' own weight, a foot. The transfer brings the floor, and the stem wall is added from its size.
-            [south]: { dead: 90 }, [north]: { dead: 90 }, [wing]: { dead: 90 },
+            [south]: { dead: 90 }, [north]: { dead: 90 }, [wing]: { dead: wingDead },
             [west]: { dead: 1200, roofLive: 1500, wind: -600 }, [east]: { dead: 1200, roofLive: 1500, wind: -600 },
           },
         },
@@ -23527,6 +23573,18 @@ export default defineScript({
     const first = structural.layFoundation(ctx, spec(20));
     const second = structural.layFoundation(ctx, { ...spec(24), replace: true });
     ctx.report("4. Laid, then wider", { sameFootings: Object.entries(first.made.strips).every(([w, id]) => second.made.strips[w] === id), soilPsf: { before: first.checks.map((c) => c.bearingPsf), after: second.checks.map((c) => c.bearingPsf) } });
+
+    // 5. When one pad under two posts is rigid.
+    const shared = (pci: number | null) => { const at20 = spec(20), { subgrade: _drop, ...rest } = at20.design ?? { allowableBearingPsf: 2000, soilSource: "SAMPLE", loadSource: "SAMPLE" }, c = structural.foundationPlan(ctx, { ...at20, design: { ...rest, ...(pci ? { subgrade: { pci, source: "SAMPLE soil report" } } : {}) } }).checks.find((x) => x.kind === "combined"); return `${pci ? `${pci} lb/in3` : "Not stated"}: ${c?.status}, ${c?.bearingPsf} psf. ${c?.items.find((i) => i.key === "rigid")?.words ?? c?.open.find((o) => o.includes("springs")) ?? ""}`; };
+    ctx.report("5. The shared pad on softer and stiffer soil", [shared(null), shared(100), shared(400)]);
+
+    // 6. A support that moves takes its footing's check with it, until it is back or the footing is laid again.
+    const outOfDate = () => structural.foundationPlan(ctx, spec(24)).outOfDate.map((o) => `${name(o.host)}: ${o.why}`);
+    const settled = outOfDate();
+    building.moveWall(ctx, wing, { x: ft(0.5), y: ft(0) }, { disjoin: true });
+    const moved = outOfDate();
+    building.moveWall(ctx, wing, { x: ft(-0.5), y: ft(0) }, { disjoin: true });
+    ctx.report("6. The wing wall moved 6 in, and back", { before: settled, moved, back: outOfDate(), otherLoads: structural.foundationPlan(ctx, spec(24, 150)).outOfDate.length });
     ctx.label(`Foundation from framing loads: ${second.strips.length} strips and ${second.pads.length} pad. SAMPLE values, not for construction.`);
   },
 });

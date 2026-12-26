@@ -69,7 +69,7 @@ export const foundationDesignSchema = z.strictObject({
   fyPsi: num.positive().optional(),
   /** Plain concrete, where no bars are stated. Give the seismic design category: D to F limit it. */
   plain: z.strictObject({ seismicCategory: z.enum(["A", "B", "C", "D", "E", "F"]), /** ACI 318-19 14.1.4 (b): a detached one- or two-family house of stud bearing walls, three stories at most. */ studHouse: z.boolean().default(false) }).optional(),
-  strip: z.strictObject({ transverse: z.strictObject({ size: z.string(), spacingIn: num.positive() }), longitudinal: z.strictObject({ size: z.string(), count: z.number().int().min(2).max(200) }).optional(), /** Top bars across the strip, for the fill behind a wall pressing its heel down. */ top: z.strictObject({ size: barSizeSchema, spacingIn: num.positive() }).optional() }).optional(),
+  strip: z.strictObject({ /** Left out, the strip bends across its width as plain concrete, its long bars carrying it over soft spots. */ transverse: z.strictObject({ size: z.string(), spacingIn: num.positive() }).optional(), longitudinal: z.strictObject({ size: z.string(), count: z.number().int().min(2).max(200) }).optional(), /** Top bars across the strip, for the fill behind a wall pressing its heel down. */ top: z.strictObject({ size: barSizeSchema, spacingIn: num.positive() }).optional() }).optional(),
   pad: barsSchema.optional(),
   /** A pad under several columns: bars along it at the bottom and top, and across it. */
   combined: z.strictObject({ bottom: barsSchema, top: barsSchema, across: z.strictObject({ size: barSizeSchema, spacingIn: num.positive() }) }).optional(),
@@ -308,7 +308,7 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
         local.set(c.name, r.maxPressure);
         const plainCap = plainMoment(bIn, plainDepth(hIn), fc);
         if (lon?.success) {
-          const { db, area } = bar(lon.data), depth = hIn - 3 - (d.strip ? (bar(barSizeSchema.catch("#4").parse(d.strip.transverse.size)).db) : 0) - db / 2, steel = area * count, cap = flexureCapacity(steel, bIn, depth, fc, fy).phiMn;
+          const { db, area } = bar(lon.data), depth = hIn - 3 - (d.strip?.transverse ? bar(barSizeSchema.catch("#4").parse(d.strip.transverse.size)).db : 0) - db / 2, steel = area * count, cap = flexureCapacity(steel, bIn, depth, fc, fy).phiMn;
           t.put("c:along_bottom", "Bending along the strip, bottom", `${ACI} 22.2; strip on soil springs`, r.sag.moment / cap, c.name, `Along the strip Mu = ${n0(r.sag.moment / 12)} lb-ft against ${n0(cap / 12)}`);
           t.put("c:along_shear", "Shear along the strip", `${ACI} 22.5.5.1; strip on soil springs`, r.maxShear / (PHI_SHEAR * oneWayShearVc(bIn, depth, steel, fc, 1, 1).vc), c.name, `Along the strip Vu = ${n0(r.maxShear)} lb`);
         } else if (d.plain) {
@@ -321,7 +321,7 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
 
     // Across the strip, a foot at a time.
     let note: string | null = null;
-    const bars = d.strip, simple = combos.strength.every((c) => Object.keys(c.factors).every((k) => k === "dead" || k === "live")) && !casesIn(push, turn).size && !local.size && !fills.length;
+    const bars = d.strip?.transverse ? { transverse: d.strip.transverse, longitudinal: d.strip.longitudinal } : null, simple = combos.strength.every((c) => Object.keys(c.factors).every((k) => k === "dead" || k === "live")) && !casesIn(push, turn).size && !local.size && !fills.length;
     const framed = !type, wallIn = framed ? 0.1 : wallMm / 25.4;
     const strip = (pu: number | null, name: string): string | null => {
       if (bars) {
@@ -348,8 +348,8 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
       const pu = combine(vertical, c.factors), mu = combine(turn, c.factors) + combine(push, c.factors) * h, p = rigidPressure(pu, mu, b, 1), gross = rigidPressure(pu + (c.factors.dead ?? 0) * weight, mu, b, 1);
       if (!gross.stands) { t.skip("c:stands", "Concrete across the strip", `Under ${c.name} the footing doesn't stand, so its concrete isn't worked out`); continue; }
       if (gross.contact < 1) hangs(t, c.name, (bIn - wallIn) / 2, h * CONCRETE_PCF + overPsf, hIn, load.dead);
-      // Net pressure at its greatest, held over the whole width. Where the net load alone can't stand, the gross pressure bounds it.
-      const q = Math.max(p.stands && Number.isFinite(p.max) ? p.max : gross.max, (local.get(c.name) ?? 0) * 144);
+      // Net pressure at its greatest, held over the whole width. The gross pressure bounds it, and is less where part of the footing lifts.
+      const q = Math.max(p.stands ? Math.min(p.max, gross.max) : gross.max, (local.get(c.name) ?? 0) * 144);
       if (q > 0) note = strip(q * b, c.name) ?? note;
     }
     /** Each strength combination with the soil on: the greatest pressure held over the whole width with nothing taken off for the weights above, and the heel under the fill with nothing pushing up. */
@@ -432,7 +432,7 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
         if (!gross) { t.skip("c:two_way", "Concrete, bent both ways", `Under ${c.name} the soil's pressure can't be balanced, so the pad's concrete isn't worked out`); continue; }
         if (!gross.stands) { t.skip("c:stands", "Concrete of the pad", `Under ${c.name} the footing doesn't stand, so its concrete isn't worked out`); continue; }
         if (gross.contact < 1) hangs(t, c.name, Math.max(lx * 12 - cx, ly * 12 - cy) / 2, h * CONCRETE_PCF + d.soilDepthFt * SOIL_PCF, hIn, load.dead);
-        const q = netP?.stands && Number.isFinite(netP.max) ? netP.max : gross.max;
+        const q = netP?.stands ? Math.min(netP.max, gross.max) : gross.max;
         if (q > 0) { note = check(q * lx * ly, c.name) ?? note; if (!note) punch(Math.max(pu, 0), mx, my, netP?.stands ? netP.min / 144 : 0, c.name); }
       }
       if (!note) interfaceOf(t, open, pedestal, outline ? { widthMm: 0, depthMm: 0, thicknessMm: p.thicknessMm } : p, Math.max(...combos.strength.map((c) => combine(v.vertical, c.factors))));
@@ -449,7 +449,7 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
     const faces = ([[1, 0, v.cx], [-1, 0, v.cx], [0, 1, v.cy], [0, -1, v.cy]] as const).map(([ox, oy, c]) => {
       const out = { x: ox, y: oy }, way = { x: -oy, y: ox }, at = (far: number) => ({ x: ox * far, y: oy * far }), face = c / 24, span = ox ? [Math.min(...ys), Math.max(...ys)] as const : [Math.min(...xs), Math.max(...xs)] as const;
       const atFace = beyond(v.outline, at(face), out), atShear = beyond(v.outline, at(face + deep / 12), out);
-      // Bars spread evenly over the pad's span. One that ends short of its development counts by the share it has (25.4.10.1).
+      // Bars spread evenly over the pad's span. One that ends short of its development counts by the share of its strength it can build up there.
       const count = bars?.count ?? 0, gap = count > 1 ? ((span[1] - span[0]) * 12 - 6) / (count - 1) : 0, ld = bars ? straightLength(bars.size, fy, fc, 3, Math.max(gap, 1)) : 1;
       let steel = 0;
       for (let i = 0; i < count; i++) {
@@ -466,12 +466,12 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
       const all: OnSoil = { ...v, along: 1, across: 1, thickness: v.h, weightTurn: v.spots[0], weightTurnAcross: v.spots[1], stiff: "both" }, gross = under(all, c.factors), net = under({ ...all, weight: 0, weightTurn: 0, weightTurnAcross: 0 }, c.factors);
       if (!gross.p?.stands) { t.skip("c:stands", "Concrete of the pad", `Under ${c.name} the footing doesn't stand, so its concrete isn't worked out`); continue; }
       if (gross.p.contact < 1) hangs(t, c.name, Math.max(...xs.map((x) => Math.abs(x) * 12 - v.cx / 2), ...ys.map((y) => Math.abs(y) * 12 - v.cy / 2)), v.h * CONCRETE_PCF + v.overPsf, hIn, 1);
-      const q = net.p?.stands ? net.p.max : gross.p.max;
+      const q = net.p?.stands ? Math.min(net.p.max, gross.p.max) : gross.p.max;
       for (const f of faces) {
         if (f.atFace.area < 1e-6) continue;
         const mu = q * f.atFace.turn * 12, vu = q * f.atShear.area, [wide, wideV] = [f.atFace.length * 12, f.atShear.length * 12];
         const cap = bars ? (f.steel > 0 ? flexureCapacity(f.steel, wide, deep, fc, fy).phiMn : 0) : plainMoment(wide, deep, fc);
-        t.put("c:flexure", "Bending at the pedestal's face", bars ? `${ACI} 13.2.7.1, 22.2, 25.4.10.1` : `${ACI} 14.4.3.2.1, 14.5.2.1, 14.5.1.7`, cap > 0 ? mu / cap : 9.99, c.name, `At the pedestal's face Mu = ${n0(mu / 12)} lb-ft over ${n2(wide)} in against ${n0(cap / 12)}`);
+        t.put("c:flexure", "Bending at the pedestal's face", bars ? `${ACI} 13.2.7.1, 22.2, 25.4.1.1` : `${ACI} 14.4.3.2.1, 14.5.2.1, 14.5.1.7`, cap > 0 ? mu / cap : 9.99, c.name, `At the pedestal's face Mu = ${n0(mu / 12)} lb-ft over ${n2(wide)} in against ${n0(cap / 12)}`);
         if (f.atShear.area > 1e-6) { const vc = bars ? PHI_SHEAR * oneWayShearVc(wideV, deep, f.steel, fc, 1, 1).vc : plainShear(wideV, deep, fc); t.put("c:one_way_shear", "Shear past the pedestal's face", bars ? `${ACI} 13.2.7.2, 22.5.5.1` : `${ACI} 14.4.3.3.1, 14.5.5.1`, vc > 0 ? vu / vc : 9.99, c.name, `Past the pedestal's face Vu = ${n0(vu)} lb over ${n2(wideV)} in against ${n0(vc)}`); }
       }
       if (inside) {
@@ -656,7 +656,7 @@ export function checkStems(plan: FoundationPlan, d: Design | null): StemCheck[] 
     present.add("dead");
     const extra = [...present].some((c) => c !== "dead" && c !== "live"), set = load && (!extra || d.loading) ? combinations(d.loading?.edition ?? "2022", "strength", present) : null;
     const steps = plan.joints.flatMap((j) => { if (!j.stepMm || !j.between.includes(s.hostId)) return []; const other = plan.stems.find((x) => x.hostId === j.between.find((id) => id !== s.hostId)); return other ? [`The wall's foot steps ${n2(Math.abs(j.stepMm) / 25.4)} in where it meets the next: each side is checked at its own height.`] : []; });
-    const mat = [d.strip?.transverse.size, d.strip?.longitudinal?.size].reduce((n, size) => { const read = barSizeSchema.safeParse(size); return n + (read.success ? bar(read.data).db : 0); }, 0);
+    const mat = [d.strip?.transverse?.size, d.strip?.longitudinal?.size].reduce((n, size) => { const read = barSizeSchema.safeParse(size); return n + (read.success ? bar(read.data).db : 0); }, 0);
     return checkStem({
       hostId: s.hostId, heightIn: s.heightMm / 25.4, thicknessIn: s.thicknessMm / 25.4, runFt: s.runMm / 304.8, footingIn: strip.thicknessMm / 25.4, matIn: mat, retained: d.retained, stem: d.stems?.[s.hostId], fc: d.fcPsi, fy: d.fyPsi, plain: d.plain, vertical,
       strength: set ? [...set, ...(set.some((c) => c.name === "0.9D") ? [] : [{ name: "0.9D", factors: { dead: 0.9 } }])] : null, pushed: casesIn(load?.lateral, load?.moment).size > 0, steps,

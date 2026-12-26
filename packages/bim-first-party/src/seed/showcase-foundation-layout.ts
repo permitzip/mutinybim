@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { pathPieces, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { checkFoundation, stemPieces, FOOTING_CHECK_SCHEDULE, FOOTING_OUTLINE_KEY, footingInItsFrame, FOUNDATION_ALSO_KEY, FOUNDATION_PART_KEY, FOUNDATION_WITH_KEY, foundationCheckValues, foundationDesignSchema, outlineCornersText, buttsText, CONCRETE_QUANTITY_SUMMARY, FOOTING_BUTTS_KEY, FOOTING_SCHEDULE, FOUNDATION_FOR_KEY, planFoundation, STRUCT_STEM_WALL_CLASS, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_SUPPORT_KEY, WALL_SUPPORT_MODE_KEY, type FoundationPlanInputs } from "@permitzip/bim-pack-structural";
+import { checkFoundation, checkJunctions, checkStems, foundationInputs, junctionOf, stemPieces, FOOTING_CHECK_SCHEDULE, STEM_WALL_CHECK_SCHEDULE, FOOTING_OUTLINE_KEY, footingInItsFrame, FOUNDATION_ALSO_KEY, FOUNDATION_PART_KEY, FOUNDATION_WITH_KEY, foundationCheckValues, foundationDesignSchema, outlineCornersText, buttsText, CONCRETE_QUANTITY_SUMMARY, FOOTING_BUTTS_KEY, FOOTING_SCHEDULE, FOUNDATION_FOR_KEY, planFoundation, STRUCT_STEM_WALL_CLASS, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_SUPPORT_KEY, WALL_SUPPORT_MODE_KEY, type FoundationPlanInputs } from "@permitzip/bim-pack-structural";
 
 /**
  * S-624: a house's foundation laid out from the walls and posts named as
@@ -9,7 +9,10 @@ import { checkFoundation, stemPieces, FOOTING_CHECK_SCHEDULE, FOOTING_OUTLINE_KE
  * 34 degrees, a curved bay, a step down in a garden wall's straight run, a
  * porch wall whose higher strip steps down on a leg at a tee, a pad under one
  * post and one pad under two. The closet partition isn't named, so nothing is
- * under it. The schedules read the elements themselves.
+ * under it. The house's stem walls hold back stated fill and have stated bars.
+ * The lower garden wall is left failing on purpose: 2.5 ft of fill pushes its
+ * strip along, and its step has no concrete for bars to turn down through.
+ * The schedules read the elements themselves.
  *
  * 36 ft x 24 ft, far from the campus. Every size is synthetic.
  * Its elements' ids keep the number the sheet first had, 617.
@@ -22,7 +25,7 @@ const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 
 export const FOUNDATION_LAYOUT_SHEET = "sheet-s617-foundation";
 export const FOUNDATION_LAYOUT_GROUP = "group-s617-foundation";
-export const FOUNDATION_LAYOUT_VIEWS = { plan: "view-s617-plan", section: "view-s617-section", threeD: "view-s617-3d", footings: "view-s617-footings", concrete: "view-s617-concrete", checks: "view-s617-checks" } as const;
+export const FOUNDATION_LAYOUT_VIEWS = { plan: "view-s617-plan", section: "view-s617-section", threeD: "view-s617-3d", footings: "view-s617-footings", concrete: "view-s617-concrete", checks: "view-s617-checks", stemChecks: "view-s617-stem-checks" } as const;
 
 type P = readonly [number, number];
 /** The walls named as bearing, with each footing's top below Level 1, in inches. */
@@ -65,16 +68,27 @@ const arcOf = (from: P, to: P, bulge: number) => { const piece = pathPieces({ st
 export const FOUNDATION_LAYOUT_INPUTS: FoundationPlanInputs = {
   walls: BEARING.map((w) => ({
     wall: { id: wallId(w.key), label: `${w.key} wall`, start: at(...w.from), end: at(...w.to), ...(w.bulge ? { arc: arcOf(w.from, w.to, w.bulge) } : {}), thicknessMm: 5.5 * IN, baseMm: 0 },
-    strip: { widthMm: 16 * IN, thicknessMm: 8 * IN, topMm: w.topIn * IN, ...(w.leg ? { legMm: 8 * IN } : {}) },
+    strip: { widthMm: 16 * IN, thicknessMm: 10 * IN, topMm: w.topIn * IN, ...(w.leg ? { legMm: 10 * IN } : {}) },
     stem: { thicknessMm: 8 * IN },
   })),
   columns: [{ ...columnOf("inner"), pad: { widthMm: 48 * IN, depthMm: 48 * IN, thicknessMm: 12 * IN, topMm: -24 * IN } }],
   combined: [{ columns: [columnOf("porch"), columnOf("porch-east")], pad: { widthMm: 132 * IN, depthMm: 48 * IN, thicknessMm: 14 * IN, topMm: -24 * IN } }],
 };
 const line = (dead: number, live = 0) => ({ dead, live });
-/** Synthetic soil and service loads, on top of each stem wall and pedestal's footing. */
+/** Fill outside each wall over its footing and inside it, ft, on the wall's right. The middle, bay and porch walls state none, so they aren't checked as walls. */
+const FILL: Readonly<Record<string, readonly [number, number]>> = { south: [1.5, 0.5], east: [1.5, 0.5], north: [1.5, 0.5], west: [1.5, 0.5], garden: [1.5, 0.5], lower: [2.5, 0.5] };
+const lengthFt = (key: string) => { const w = BEARING.find((x) => x.key === key); return w ? Math.hypot(w.to[0] - w.from[0], w.to[1] - w.from[1]) : 0; };
+/** Synthetic soil, bars and service loads, on top of each stem wall and pedestal's footing. */
 export const FOUNDATION_LAYOUT_DESIGN = foundationDesignSchema.parse({
-  allowableBearingPsf: 2000, soilSource: "Synthetic soil", loadSource: "Synthetic loads", soilDepthFt: 1, fcPsi: 3000, plain: { seismicCategory: "B" }, pad: { size: "#4", count: 6 },
+  allowableBearingPsf: 2000, soilSource: "Synthetic soil", loadSource: "Synthetic loads", soilDepthFt: 1, fcPsi: 3000, fyPsi: 60000, plain: { seismicCategory: "B" }, strip: { longitudinal: { size: "#4", count: 2 } },
+  subgrade: { pci: 100, source: "Synthetic soil" }, stability: { friction: 0.35, factor: 1.5, source: "Synthetic soil" },
+  retained: { source: "Synthetic soil", unitWeightPcf: 110, pressure: { kind: "fluid", pcf: 45 }, state: "active", justification: "Synthetic: each wall's top is free to move", surchargePsf: 0, water: "none", seismicCategory: "B" },
+  stems: Object.fromEntries(Object.entries(FILL).map(([k, [highFt, lowFt]]) => [wallId(k), {
+    side: "right" as const, backfill: [{ fromFt: 0, toFt: lengthFt(k), highFt, lowFt }], support: { kind: "cantilever" as const },
+    bars: { vertical: { size: "#4" as const, spacingIn: 10 }, face: "soil" as const, coverIn: 2, horizontal: { size: "#4" as const, spacingIn: 12 }, dowels: { size: "#4" as const, spacingIn: 10, lapIn: 18 }, intoFooting: "hook" as const, roughened: true },
+  }])),
+  junctions: { corner: { size: "#4", count: 2, legIn: 45 }, tee: { size: "#4", count: 2, legIn: 45 }, step: { size: "#4", count: 2, lapIn: 18 }, inLine: { lapIn: 18 }, wall: { size: "#4", spacingIn: 12, legIn: 30 } },
+  pad: { size: "#4", count: 6 },
   combined: { bottom: { size: "#4", count: 5 }, top: { size: "#4", count: 5 }, across: { size: "#4", spacingIn: 8 } },
   loads: {
     ...Object.fromEntries(Object.entries({ south: line(1100, 600), north: line(1100, 600), east: line(900), west: line(900), middle: line(1000, 900), garden: line(500), lower: line(550), wing: line(500), bay: line(900, 200), "porch-side": line(400, 200) }).map(([k, v]) => [wallId(k), v])),
@@ -119,12 +133,19 @@ export function showcaseFoundationLayout(): readonly Command[] {
   ];
 }
 
-/** Each footing's check, kept on it with what it was made from. */
+/** Each footing's and stated stem wall's check, kept on it with what it was made from. */
 export function showcaseFoundationChecks(model: ModelState): readonly Command[] {
-  return checkFoundation(PLAN(), FOUNDATION_LAYOUT_DESIGN, () => null).flatMap((c): Command[] => {
-    const el = model.elements[made(c.hostId)];
-    return el ? [{ type: "set_element_values", elementIds: [el.id], values: foundationCheckValues(model, el, c, null) } as Command] : [];
-  });
+  const plan = PLAN(), design = FOUNDATION_LAYOUT_DESIGN, junctions = checkJunctions(plan, design);
+  const keep = (id: string, c: Parameters<typeof foundationCheckValues>[2], more: Parameters<typeof foundationCheckValues>[4]): Command[] => { const el = model.elements[id]; return el ? [{ type: "set_element_values", elementIds: [el.id], values: foundationCheckValues(model, el, c, null, more) } as Command] : []; };
+  const stemOf = (host: string) => host.replace(/^s617-w-/, "s617-s-");
+  return [
+    ...checkFoundation(plan, design, () => null).flatMap((c) => {
+      const carries = plan.pads.find((p) => p.hostId === c.hostId)?.carries ?? [c.hostId];
+      const parts = c.kind === "strip" ? [stemOf(c.hostId), ...(c.hostId === wallId("bay") ? ids.bayStems : [])] : carries.map((id) => id.replace("s617-p-", "s617-d-"));
+      return keep(made(c.hostId), c, { inputs: foundationInputs(design, carries, c.kind), parts, ...(c.kind === "strip" ? { junction: junctionOf(junctions, c.hostId) } : {}) });
+    }),
+    ...checkStems(plan, design).filter((c) => design.stems?.[c.hostId]).flatMap((c) => keep(stemOf(c.hostId), c, { inputs: foundationInputs(design, [c.hostId], "stem") })),
+  ];
 }
 
 /** Marks set clear of the strips that run into another, where the plan's own label would land on a wall. Sizes are in the schedule. */
@@ -157,16 +178,17 @@ export function showcaseFoundationLayoutSheet(): readonly Command[] {
     { type: "create_view", viewId: V.footings, name: "House Footing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...FOOTING_SCHEDULE, name: "HOUSE FOOTINGS", columns: FOOTING_SCHEDULE.columns.filter((c) => !c.id.startsWith("gravity_")), filters: [only] } } } as Command,
     { type: "create_view", viewId: V.concrete, name: "House Foundation Concrete", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...CONCRETE_QUANTITY_SUMMARY, filters: [...CONCRETE_QUANTITY_SUMMARY.filters, only] } } } as Command,
     { type: "create_view", viewId: V.checks, name: "House Footing Checks", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...FOOTING_CHECK_SCHEDULE, name: "HOUSE FOOTING CHECKS", filters: [only] } } } as Command,
+    { type: "create_view", viewId: V.stemChecks, name: "House Stem Wall Checks", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...STEM_WALL_CHECK_SCHEDULE, name: "HOUSE STEM WALL CHECKS", filters: [only, { path: "struct.foundation_governs", op: "present" }] } } } as Command,
     { type: "create_sheet", sheetId: FOUNDATION_LAYOUT_SHEET, number: "S-624", name: "HOUSE FOUNDATION LAYOUT", discipline: "structure", group: "Structural", sortOrder: 367.998046875 },
-    vp("plan", V.plan, 215, 185), vp("section", V.section, 185, 440), vp("3d", V.threeD, 540, 450), vp("footings", V.footings, 515, 95), vp("concrete", V.concrete, 515, 230), vp("checks", V.checks, 675, 270),
+    vp("plan", V.plan, 215, 185), vp("section", V.section, 185, 440), vp("3d", V.threeD, 540, 450), vp("footings", V.footings, 515, 95), vp("concrete", V.concrete, 503, 230), vp("checks", V.checks, 678, 270), vp("stem-checks", V.stemChecks, 745, 400),
     {
       type: "create_text_note", itemId: "note-s617-basis", ownerId: FOUNDATION_LAYOUT_SHEET, at: { x: 620, y: 24 }, width: 160, textSize: 2.1,
       paragraphs: [{ runs: [{ text: "FOUNDATION LAID OUT FROM NAMED WALLS AND POSTS", bold: true }] }, ...[
         "1. ONLY THE WALLS AND POSTS THE ENGINEER NAMES AS BEARING GET A FOOTING. THE CLOSET PARTITION SHOWN ON THE PLAN ISN'T NAMED, SO NOTHING IS UNDER IT.",
         "2. AT EACH CORNER AND TEE ONE STRIP RUNS THROUGH AND THE OTHERS BUTT TO IT OR ARE CUT TO IT, SO CONCRETE IS COUNTED ONCE. THE BAY'S FOOTING IS CURVED; ITS STEM WALL IS DRAWN IN STRAIGHT PIECES ALONG THE CURVE.",
-        "3. STEM WALLS STAND ON THEIR STRIPS AND FOLLOW THEM. THE PORCH WALL'S HIGHER STRIP STEPS DOWN TO THE SOUTH STRIP ON A LEG. THE GARDEN FOOTING STEPS DOWN 6 IN; THAT STEP IS THE ENGINEER'S TO DETAIL.",
-        "4. STRIPS ARE CHECKED AS PLAIN CONCRETE, PADS WITH THEIR BARS, TO ACI 318-19 UNDER SYNTHETIC SOIL AND LOADS. THE PORCH POSTS SHARE ONE PAD, TAKEN AS STIFF. A CHECK READS OUT OF DATE WHEN ITS FOOTING, WALL OR POST CHANGES.",
-        "5. NOT CHECKED: FROST DEPTH, SETTLEMENT, SLIDING, AND THE STEM WALLS THEMSELVES. ENGINEERING REVIEW STATUS: NONE RECORDED.",
+        "3. STEM WALLS STAND ON THEIR STRIPS AND FOLLOW THEM. THE PORCH WALL'S HIGHER STRIP STEPS DOWN TO THE SOUTH STRIP ON A LEG. THE LOWER GARDEN WALL IS LEFT FAILING ON PURPOSE: ITS FOOTING STEPS DOWN 6 IN WITH NO CONCRETE FOR BARS TO TURN DOWN THROUGH, AND 2.5 FT OF FILL LEAVES IT TOO NEAR SLIDING.",
+        "4. STRIPS ARE CHECKED AS PLAIN CONCRETE ACROSS, PADS AND STEM WALLS WITH THEIR BARS, TO ACI 318-19 UNDER SYNTHETIC SOIL, FILL AND LOADS. THE PORCH POSTS SHARE ONE PAD, WORKED OUT ON SOIL SPRINGS. A CHECK READS OUT OF DATE WHEN ITS FOOTING, WALL, POST, SOIL, FILL OR BARS CHANGE.",
+        "5. NOT CHECKED: FROST DEPTH, SETTLEMENT, AND THE MIDDLE, WING, BAY AND PORCH STEM WALLS, WHOSE FILL ISN'T STATED. ENGINEERING REVIEW STATUS: NONE RECORDED.",
         "SYNTHETIC SIZES. NOT FOR CONSTRUCTION.",
       ].map((text) => ({ runs: [{ text }] }))],
     } as Command,

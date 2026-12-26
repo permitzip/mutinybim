@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  checkFoundation, stemPieces, footingInItsFrame, outlineCornersText, differentialSettlement, FOOTING_BUTTS_KEY, FOOTING_OUTLINE_KEY, FOUNDATION_ALSO_KEY, FOUNDATION_FOR_KEY, FOUNDATION_PART_KEY, FOUNDATION_WITH_KEY, foundationCheckValues, foundationForOf, foundationLoadsFrom, STRUCT_STEM_WALL_CLASS, structuralLoadingStandardOfRecord, WALL_SUPPORT_KEY, foundationColumnOf, foundationDesignSchema, foundationWallOf, occupiedFindings, planFoundation, wallKindOf,
-  type FoundationCheck, type FoundationColumn, type FoundationDesign, type FoundationFinding, type FoundationPlan, type FoundationPlanInputs, type HostLoad, type OutlineCorner, type PlannedJoint, type PlannedPad, type PlannedStrip,
+  checkFoundation, checkJunctions, checkStems, foundationCheckStale, foundationInputs, junctionOf, stemPieces, footingInItsFrame, outlineCornersText, differentialSettlement, FOOTING_BUTTS_KEY, FOOTING_OUTLINE_KEY, FOUNDATION_ALSO_KEY, FOUNDATION_FOR_KEY, FOUNDATION_PART_KEY, FOUNDATION_WITH_KEY, foundationCheckValues, foundationForOf, foundationLoadsFrom, STRUCT_STEM_WALL_CLASS, structuralLoadingStandardOfRecord, WALL_SUPPORT_KEY, foundationColumnOf, foundationDesignSchema, foundationWallOf, occupiedFindings, planFoundation, wallKindOf,
+  type FoundationCheck, type FoundationColumn, type FoundationDesign, type FoundationDesignRead, type FoundationFinding, type FoundationPlan, type FoundationPlanInputs, type HostLoad, type JunctionCheck, type StemCheck, type OutlineCorner, type PlannedJoint, type PlannedPad, type PlannedStrip,
 } from "@permitzip/bim-pack-structural";
 import { levelOf as levelOfElement, type BimElement, type Command, type Vec2 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
@@ -33,14 +33,15 @@ export interface FoundationColumnSpec {
   readonly column: string;
   readonly name?: string;
   /** Its pad, or "on_strip" to stand it on a named wall's strip. */
-  readonly pad: "on_strip" | { readonly width: Measure; readonly depth?: Measure; readonly thickness: Measure; readonly top: Measure; readonly mark?: string; readonly typeId?: string };
+  readonly pad: "on_strip" | { readonly width: Measure; readonly depth?: Measure; readonly thickness: Measure; readonly top: Measure; readonly mark?: string; readonly typeId?: string } | { /** Its corners about the column, turned with it, where it isn't a rectangle. */ readonly outline: readonly { readonly x: Measure; readonly y: Measure }[]; readonly thickness: Measure; readonly top: Measure; readonly mark?: string; readonly typeId?: string };
   readonly pedestal?: { readonly width: Measure; readonly depth?: Measure; readonly round?: boolean; readonly mark?: string };
 }
+type RectPad = Extract<FoundationColumnSpec["pad"], { readonly width: Measure }>;
 /** One pad under two or more columns in a line, centered between the outer two unless shifted along that line. */
 export interface CombinedPadSpec {
   readonly columns: readonly { readonly column: string; readonly name?: string; readonly pedestal?: FoundationColumnSpec["pedestal"] }[];
   /** `width` runs along the columns. */
-  readonly pad: Exclude<FoundationColumnSpec["pad"], string>;
+  readonly pad: RectPad;
   readonly shift?: Measure;
 }
 export interface FoundationSpec {
@@ -74,11 +75,17 @@ export interface FoundationInfo {
   /** Concrete, with every shared corner counted once. */
   readonly concreteMm3: FoundationPlan["concreteMm3"];
   readonly checks: readonly FoundationCheck[];
+  /** Each stem wall as a wall: what its fill does to it, its bars, and what holds its top. */
+  readonly stemChecks: readonly StemCheck[];
+  /** The bars at each junction, step and pad, and how much steel they add. */
+  readonly junctions: readonly JunctionCheck[];
+  /** Footings and stem walls already laid here whose kept check no longer holds, against this design where one is given. */
+  readonly outOfDate: readonly { readonly host: string; readonly element: string; readonly why: string }[];
   readonly findings: readonly FoundationFinding[];
 }
 export interface LaidFoundation extends FoundationInfo {
   /** What was made, by the wall or column it is under. */
-  readonly made: { readonly strips: Readonly<Record<string, string>>; /** A curved wall\'s stem is straight pieces along the curve: `stems` has the first, `curvedStems` all of them. */ readonly stems: Readonly<Record<string, string>>; readonly curvedStems: Readonly<Record<string, readonly string[]>>; readonly pads: Readonly<Record<string, string>>; readonly pedestals: Readonly<Record<string, string>>; readonly legs: readonly string[] };
+  readonly made: { readonly strips: Readonly<Record<string, string>>; /** A curved wall's stem is straight pieces along the curve: `stems` has the first, `curvedStems` all of them. */ readonly stems: Readonly<Record<string, string>>; readonly curvedStems: Readonly<Record<string, readonly string[]>>; readonly pads: Readonly<Record<string, string>>; readonly pedestals: Readonly<Record<string, string>>; readonly legs: readonly string[] };
 }
 
 const SPEC = knownOptionKeys<FoundationSpec>({ level: true, walls: true, columns: true, combined: true, design: true, replace: true });
@@ -88,7 +95,8 @@ const WALL = knownOptionKeys<FoundationWallSpec>({ wall: true, name: true, strip
 const STRIP = knownOptionKeys<FoundationWallSpec["strip"]>({ width: true, thickness: true, top: true, end: true, leg: true, mark: true, typeId: true });
 const STEM = knownOptionKeys<NonNullable<FoundationWallSpec["stem"]>>({ thickness: true, mark: true, fc: true, reinforcementNotes: true });
 const COLUMN = knownOptionKeys<FoundationColumnSpec>({ column: true, name: true, pad: true, pedestal: true });
-const PAD = knownOptionKeys<Exclude<FoundationColumnSpec["pad"], string>>({ width: true, depth: true, thickness: true, top: true, mark: true, typeId: true });
+const PAD = knownOptionKeys<RectPad>({ width: true, depth: true, thickness: true, top: true, mark: true, typeId: true });
+const SHAPED_PAD = knownOptionKeys<Exclude<FoundationColumnSpec["pad"], string | RectPad>>({ outline: true, thickness: true, top: true, mark: true, typeId: true });
 const PEDESTAL = knownOptionKeys<NonNullable<FoundationColumnSpec["pedestal"]>>({ width: true, depth: true, round: true, mark: true });
 
 const CONCRETE_PCF = 150;
@@ -113,7 +121,7 @@ function laidFor(elements: Readonly<Record<string, BimElement>>, hosts: Readonly
   return { footings, pedestals, stems, legs, all: [...footings.values(), ...pedestals.values(), ...[...stems.values()].flat(), ...legs] };
 }
 
-function planned(ctx: ScriptContext, call: string, spec: FoundationSpec): { plan: FoundationPlan; info: FoundationInfo; levelMm: number; laid: Laid; transfer: string | null } {
+function planned(ctx: ScriptContext, call: string, spec: FoundationSpec): { plan: FoundationPlan; info: FoundationInfo; levelMm: number; laid: Laid; transfer: string | null; design: FoundationDesignRead | null } {
   const fail = (m: string): never => { throw new ScriptRunError(`${call}: ${m}`); };
   const length = (m: Measure | undefined, what: string, signed = false): number => {
     if (m?.kind !== "length") return fail(`state ${what} as a length, such as units.in(16).`);
@@ -132,8 +140,15 @@ function planned(ctx: ScriptContext, call: string, spec: FoundationSpec): { plan
     return c.name ? { ...read, label: c.name } : read;
   };
   const padOf = (pad: Exclude<FoundationColumnSpec["pad"], string>, label: string) => {
-    assertKnownOptions(pad, PAD, call);
     const at = `the pad under ${label}`;
+    if ("outline" in pad) {
+      assertKnownOptions(pad, SHAPED_PAD, call);
+      const outline = pad.outline.map((p) => ({ x: length(p.x, `${at}'s corners`, true), y: length(p.y, `${at}'s corners`, true) }));
+      if (outline.length < 3) return fail(`${at} needs three corners or more.`);
+      const span = (v: readonly number[]) => Math.max(...v) - Math.min(...v);
+      return { outline, widthMm: span(outline.map((p) => p.x)), depthMm: span(outline.map((p) => p.y)), thicknessMm: length(pad.thickness, `${at}'s thickness`), topMm: length(pad.top, `${at}'s top elevation`, true) };
+    }
+    assertKnownOptions(pad, PAD, call);
     return { widthMm: length(pad.width, `${at}'s width`), depthMm: length(pad.depth ?? pad.width, `${at}'s depth`), thicknessMm: length(pad.thickness, `${at}'s thickness`), topMm: length(pad.top, `${at}'s top elevation`, true) };
   };
   const pedestalOf = (p: FoundationColumnSpec["pedestal"], label: string) => {
@@ -178,6 +193,8 @@ function planned(ctx: ScriptContext, call: string, spec: FoundationSpec): { plan
   const names = new Map([...input.walls.map((w) => w.wall), ...allColumns].map((h) => [h.id, h.label]));
   const stray = Object.keys(design?.loads ?? {}).find((id) => !names.has(id));
   if (stray) fail(`design.loads names ${stray}, which this layout doesn't carry.`);
+  const strayStem = Object.keys(design?.stems ?? {}).find((id) => !plan.stems.some((s) => s.hostId === id));
+  if (strayStem) fail(`design.stems names ${strayStem}, which has no stem wall in this layout.`);
   const laid = laidFor(elements, new Set(names.keys()));
   const findings = [...plan.findings, ...occupiedFindings(elements, plan, (id) => names.get(id) ?? id, new Set(spec.replace ? laid.all : []))];
 
@@ -207,11 +224,16 @@ function planned(ctx: ScriptContext, call: string, spec: FoundationSpec): { plan
     design = { ...design, loads, ...(edition ? { loading: { edition: edition === "16" ? "2016" as const : "2022" as const, source: "The project's Code of Record" } } : {}) };
   }
   const checks = checkFoundation(plan, design, wallKindOf(elements)).map((c): FoundationCheck => (unstated.has(c.hostId) ? { ...c, why: "State the wall's own weight in design.loads. The gravity transfer doesn't carry it." } : c));
+  const stemChecks = checkStems(plan, design), junctions = checkJunctions(plan, design);
+  const outOfDate = onWorking(ctx, call, (model) => [...laid.footings, ...[...laid.stems].flatMap(([host, ids]) => ids.map((id) => [host, id] as const))].flatMap(([host, id]) => {
+    const el = model.elements[id], pad = plan.pads.find((p) => p.hostId === host), why = el ? foundationCheckStale(model, el, design ? foundationInputs(design, pad?.carries ?? [host], el.kind === "wall" ? "stem" : !pad ? "strip" : pad.carries.length > 1 ? "combined" : "pad") : undefined) : null;
+    return why ? [{ host, element: id, why }] : [];
+  }));
   return {
-    plan, laid, transfer: transfer ?? null, levelMm: levelOfElement(elements, level)?.elevationMm ?? level.elevationMm,
+    design, plan, laid, transfer: transfer ?? null, levelMm: levelOfElement(elements, level)?.elevationMm ?? level.elevationMm,
     info: {
       complete: !findings.some((f) => f.severity === "error"), findings, joints: plan.joints, concreteMm3: plan.concreteMm3,
-      checks, demands, differential: differentialSettlement(plan, checks),
+      checks, stemChecks, junctions, outOfDate, demands, differential: differentialSettlement(plan, checks),
       legs: plan.legs.map((l) => ({ wall: l.hostId, kind: l.kind, lengthMm: l.widthMm, thicknessMm: l.thicknessMm, topMm: l.topMm, volumeMm3: l.volumeMm3 })),
       strips: plan.strips.map((s) => ({ wall: s.hostId, lengthMm: s.lengthMm, widthMm: s.widthMm, thicknessMm: s.thicknessMm, topMm: s.topMm, buttsTo: s.buttsTo, volumeMm3: s.volumeMm3 })),
       stems: plan.stems.map((s) => ({ wall: s.hostId, lengthMm: s.arc ? s.arc.radiusMm * Math.abs(s.arc.sweep) : Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y), heightMm: s.heightMm, thicknessMm: s.thicknessMm })),
@@ -228,7 +250,7 @@ export const foundationLayout = {
   /** Lay that plan as ordinary footings, stem walls and pedestals. Refused while the plan has an error. */
   layFoundation(ctx: ScriptContext, spec: FoundationSpec): LaidFoundation {
     const call = "structural.layFoundation";
-    const { plan, info, levelMm, laid, transfer } = planned(ctx, call, spec);
+    const { plan, info, levelMm, laid, transfer, design } = planned(ctx, call, spec);
     const stop = info.findings.filter((f) => f.severity === "error");
     if (stop.length) throw new ScriptRunError(`${call}: ${stop.map((f) => f.message).join(" ")}`);
     const mm = units.mm, tidy = (n: number) => Math.round(n * 1e4) / 1e4 + 0;
@@ -259,7 +281,7 @@ export const foundationLayout = {
       });
     };
     const specOf = (p: PlannedPad) => { const pad = spec.columns?.find((c) => c.column === p.hostId)?.pad; return pad && pad !== "on_strip" ? pad : spec.combined?.find((g) => g.columns.some((c) => c.column === p.hostId))?.pad ?? {}; };
-    for (const p of plan.pads) footing(made.pads[p.hostId] ?? "", p, { w: p.widthMm, d: p.depthMm }, "struct.footing_pad", specOf(p), { [FOUNDATION_FOR_KEY]: p.hostId, ...(p.carries.length > 1 ? { [FOUNDATION_ALSO_KEY]: JSON.stringify({ ids: p.carries.filter((id) => id !== p.hostId) }) } : {}) });
+    for (const p of plan.pads) footing(made.pads[p.hostId] ?? "", p, p.shaped ? null : { w: p.widthMm, d: p.depthMm }, "struct.footing_pad", specOf(p), { [FOUNDATION_FOR_KEY]: p.hostId, ...(p.carries.length > 1 ? { [FOUNDATION_ALSO_KEY]: JSON.stringify({ ids: p.carries.filter((id) => id !== p.hostId) }) } : {}) });
     const idOf = (host: string) => made.strips[host] ?? made.pads[host] ?? [...plan.pads].flatMap((p) => (p.carries.includes(host) ? [made.pads[p.hostId] ?? ""] : []))[0] ?? "";
     const legIds = plan.legs.map((l) => ({ leg: l, id: ctx.id("ftg") }));
     const meets = (s: PlannedStrip) => [...new Set([...plan.joints.flatMap((j) => (j.between[0] === s.hostId ? [idOf(j.between[1])] : j.between[1] === s.hostId ? [idOf(j.between[0])] : [])), ...legIds.flatMap((l) => (l.leg.hostId === s.hostId || l.leg.lowerId === s.hostId ? [l.id] : []))])].filter(Boolean);
@@ -283,10 +305,18 @@ export const foundationLayout = {
       made.pedestals[p.hostId] = building.pedestal(ctx, { ...(id ? { id } : {}), level: spec.level, at: at(p.at), width: mm(p.widthMm), ...(p.round ? { shape: "round" as const } : { depth: mm(p.depthMm) }), height: mm(p.heightMm), rotationDeg: p.rotationDeg, baseOffset: mm(up(p.baseMm)), values: { [FOUNDATION_FOR_KEY]: p.hostId }, ...(c?.mark ? { mark: c.mark } : {}) });
     }
     // The check stays with the footing it was made for, with what it was made from.
-    if (spec.design) for (const c of info.checks) {
-      const id = idOf(c.hostId);
-      const values = onWorking(ctx, call, (model) => { const el = model.elements[id]; return el ? foundationCheckValues(model, el, c, transfer) : null; });
-      if (values) ctx.edit({ type: "set_element_values", elementIds: [id], values } as Command);
+    if (design) {
+      const keepOn = (id: string, c: FoundationCheck | StemCheck, more: Parameters<typeof foundationCheckValues>[4]) => {
+        const values = onWorking(ctx, call, (model) => { const el = model.elements[id]; return el ? foundationCheckValues(model, el, c, transfer, more) : null; });
+        if (values) ctx.edit({ type: "set_element_values", elementIds: [id], values } as Command);
+      };
+      const stemsOf = (host: string) => made.curvedStems[host] ?? (made.stems[host] ? [made.stems[host]] : []);
+      for (const c of info.checks) {
+        const carries = plan.pads.find((p) => p.hostId === c.hostId)?.carries ?? [c.hostId], on = [...stemsOf(c.hostId), ...carries.flatMap((id) => made.pedestals[id] ?? [])];
+        keepOn(idOf(c.hostId), c, { inputs: foundationInputs(design, carries, c.kind), parts: on, ...(c.kind === "strip" ? { junction: junctionOf(info.junctions, c.hostId) } : {}) });
+      }
+      // A stem wall that isn't asked for a check keeps none, as before.
+      for (const c of info.stemChecks) if (design.stems?.[c.hostId]) for (const id of stemsOf(c.hostId)) keepOn(id, c, { inputs: foundationInputs(design, [c.hostId], "stem") });
     }
     return { ...info, made };
   },

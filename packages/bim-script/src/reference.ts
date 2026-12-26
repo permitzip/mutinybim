@@ -479,14 +479,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.foundationPlan",
-    summary: "Work out a house's footings from the walls and columns you name as bearing; changes nothing. Walls can be straight or one arc, meet at any angle from 30 degrees, and step: at a corner or tee the higher strip steps down on a leg (strip.leg). Each states its strip (width, thickness, top as an elevation, optionally end past a free end) and the stem wall on it; a curved stem is straight pieces along the curve. Each column states its pad, or on_strip, and its pedestal; combined puts two or more in a line on one pad. A wall you don't name gets nothing. Returns lengths, which strip runs through and which butts or is cut, concrete counted once, and what stops it: tops that differ with no leg, gaps, overlaps, footings already there. design states soil, bars and service loads by wall or column id, with sources, and checks soil pressure with moments and partial contact, uplift, sliding, overturning, bending, shear, punching, bar development, plain concrete (ACI 318-19 chapter 14), concentrated loads on a strip (needs subgrade), pedestal bearing and bars, and settlement (needs the soil profile). design.transfer takes loads from structural.gravityTransfer; a wall's own weight is still stated. Anything but dead and live load needs the ASCE 7 edition, stated or in the Code of Record. checks lists each item with its combination and clause; what isn't stated is not_checked, and open says what no check covers. A combined pad is taken as stiff, loaded along its length. Frost depth is a separate check. Not a review.",
-    topics: ["structural", "foundation", "foundation layout", "footing", "strip footing", "continuous footing", "pad footing", "isolated footing", "stem wall", "pedestal", "bearing wall", "stepped footing", "footing step", "soil bearing", "concrete", "takeoff", "residential", "combined footing", "plain concrete", "settlement", "sliding", "overturning", "angled wall", "curved wall"],
+    summary: "Work out a house's footings from the walls and columns you name as bearing; changes nothing. Walls can be straight or one arc, meet at any angle from 30 degrees, and step: at a corner or tee the higher strip steps down on a leg (strip.leg). Each states its strip (width, thickness, top as an elevation, optionally end past a free end) and the stem wall on it; a curved stem is straight pieces along the curve. Each column states its pad, or on_strip, and its pedestal; combined puts two or more in a line on one pad. A wall you don't name gets nothing. Returns lengths, which strip runs through and which butts or is cut, concrete counted once, and what stops it: tops that differ with no leg, gaps, overlaps, footings already there. design states soil, bars and service loads by wall or column id, with sources, and checks soil pressure with moments and partial contact, uplift, sliding, overturning, bending, shear, punching, bar development, plain concrete (ACI 318-19 chapter 14), concentrated loads on a strip (needs subgrade), pedestal bearing and bars, and settlement (needs the soil profile). design.transfer takes loads from structural.gravityTransfer; a wall's own weight is still stated. Anything but dead and live load needs the ASCE 7 edition, stated or in the Code of Record. checks lists each item with its combination and clause; what isn't stated is not_checked, and open says what no check covers. A pad can have any outline and be bent both ways with a corner lifted. A combined pad is rigid only on soil its stiffness allows (needs subgrade); past that it is worked out on soil springs. design.retained and design.stems check each stem wall as a wall (stemChecks): stated soil, water and surcharge, standing alone or held at its top, by each length of fill, with its strip checked for the push. design.junctions checks the bars at corners, tees and steps (junctions). outOfDate says which laid footings no longer match. Frost depth is a separate check. Not a review.",
+    topics: ["structural", "foundation", "foundation layout", "footing", "strip footing", "continuous footing", "pad footing", "isolated footing", "stem wall", "pedestal", "bearing wall", "stepped footing", "footing step", "soil bearing", "concrete", "takeoff", "residential", "combined footing", "plain concrete", "settlement", "differential settlement", "sliding", "overturning", "angled wall", "curved wall", "retaining wall", "earth pressure", "surcharge", "groundwater", "backfill", "irregular footing", "eccentric load", "lap splice", "corner bars"],
     signature: "foundationPlan(ctx: ScriptContext, spec: FoundationSpec): FoundationInfo",
     example: kitExampleSource("residential-foundation-layout"),
   },
   {
     name: "structural.layFoundation",
-    summary: "Lay the plan structural.foundationPlan works out, as ordinary footings, stem walls and pedestals that can be edited, tagged and scheduled (mark, typeId). Strips butt to what runs through, stem walls stand on their strips and follow them. Refused while the plan has an error. replace: true lays a new plan on the footings, stem walls and pedestals already there for these walls and columns, ids kept, and removes what no longer has a place. With a design each footing keeps its result (struct.foundation_soil_psf, struct.foundation_governs; schedule them with the Footing Check Schedule). Returns the plan and the ids made, by wall or column. Check struct.foundation_moved says when a wall or column has since moved off its footing, struct.foundation_check_stale when a footing's check is out of date or not met.",
+    summary: "Lay the plan structural.foundationPlan works out, as ordinary footings, stem walls and pedestals that can be edited, tagged and scheduled (mark, typeId). Strips butt to what runs through, stem walls stand on their strips and follow them. Refused while the plan has an error. replace: true lays a new plan on the footings, stem walls and pedestals already there for these walls and columns, ids kept, and removes what no longer has a place. With a design each footing, and each stem wall with a design of its own, keeps its result and the inputs it was found from (struct.foundation_soil_psf, struct.foundation_governs, struct.foundation_junction, struct.foundation_in_*; schedule them with the Footing Check Schedule). Returns the plan and the ids made, by wall or column. Check struct.foundation_moved says when a wall or column has since moved off its footing, struct.foundation_check_stale when a check is out of date or not met, or a step has no stated bars. Putting the footing or its inputs back clears it.",
     topics: ["structural", "foundation", "foundation layout", "footing", "strip footing", "continuous footing", "pad footing", "isolated footing", "stem wall", "pedestal", "bearing wall", "stepped footing", "footing step", "soil bearing", "concrete", "takeoff", "residential"],
     signature: "layFoundation(ctx: ScriptContext, spec: FoundationSpec): LaidFoundation",
     example: kitExampleSource("foundation-under-framing"),
@@ -3232,6 +3232,29 @@ export type FootingBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#
 /** Service loads: pounds or lb-ft, a foot along a wall. windAcross is a second wind case, never taken with the first. */
 export interface FootingForces { readonly dead?: number; readonly live?: number; readonly roofLive?: number; readonly snow?: number; readonly wind?: number; readonly windAcross?: number; readonly seismic?: number; readonly seismicVertical?: number }
 /** Loads are service loads on the top of the footing, stem wall or pedestal included: pounds a foot under a wall, pounds under a column. */
+export interface RetainedSoilSpec {
+  readonly source: string;
+  readonly unitWeightPcf: number; /** Needed under water with a coefficient. */ readonly saturatedPcf?: number;
+  /** fluid: pcf a foot of depth, with the submerged soil's own share under water. coefficient: Ka or K0. */
+  readonly pressure: { readonly kind: "fluid"; readonly pcf: number; readonly submergedPcf?: number } | { readonly kind: "coefficient"; readonly k: number };
+  readonly state: "at_rest" | "active"; /** Who says that state applies, and why. */ readonly justification: string;
+  /** Load on the ground behind the wall. State 0 where there is none. */
+  readonly surchargePsf: number;
+  readonly water: "none" | { readonly depthFt: number };
+  readonly seismicCategory: "A" | "B" | "C" | "D" | "E" | "F";
+}
+export interface StemDesignSpec {
+  /** The side the higher fill is on, looking from the wall's start to its end. */
+  readonly side: "left" | "right";
+  /** Grades over the top of the footing, for every foot of the wall. In category D to F over 6 ft of fill, seismic is the report's own earth pressure. */
+  readonly backfill: readonly { readonly fromFt: number; readonly toFt: number; readonly highFt: number; readonly lowFt: number; readonly seismic?: { readonly plf: number; readonly atFt: number; readonly source: string } }[];
+  /** propped: held at its top by something with a stated capacity, pinned at the footing. */
+  readonly support: { readonly kind: "cantilever" } | { readonly kind: "propped"; readonly restraint: string; readonly capacityPlf: number; readonly basis: "allowable" | "strength"; readonly source: string; readonly flexibleDiaphragm?: boolean };
+  /** What takes the push at the footing, a slab say. Left out, the footing slides or doesn't. */
+  readonly base?: { readonly restraint: string; readonly capacityPlf: number; readonly basis: "allowable" | "strength"; readonly source: string };
+  /** Left out, the wall is plain concrete, which can't stand alone against soil. */
+  readonly bars?: { readonly vertical: { readonly size: FootingBarSize; readonly spacingIn: number }; readonly face: "soil" | "inside"; readonly coverIn: number; readonly horizontal: { readonly size: FootingBarSize; readonly spacingIn: number }; readonly dowels?: { readonly size: FootingBarSize; readonly spacingIn: number; readonly lapIn: number }; readonly intoFooting: "hook" | "straight"; readonly roughened: boolean; readonly insideDry?: boolean };
+}
 export interface FoundationDesign {
   readonly allowableBearingPsf: number;
   readonly soilSource: string;
@@ -3246,17 +3269,37 @@ export interface FoundationDesign {
   readonly stability?: { readonly factor: number; readonly source: string; readonly friction?: number; readonly passivePsf?: number };
   /** Modulus of subgrade reaction, lb/in3, for concentrated loads on a strip. */
   readonly subgrade?: { readonly pci: number; readonly source: string };
-  readonly settlement?: { readonly layers: readonly ({ readonly fromFt: number; readonly toFt: number; readonly modulusKsf: number } | { readonly fromFt: number; readonly toFt: number; readonly cc: number; readonly e0: number; readonly initialPsf: number; readonly cr?: number; readonly pastPsf?: number })[]; readonly source: string; readonly limitIn?: number; readonly differentialIn?: number };
+  /** method "elastic" follows uneven or partly lifted pressure and every other footing's, by Boussinesq; "spread" (as before) needs even pressure. tiltLimit is a ratio, 1/300 say, and needs "elastic". */
+  readonly settlement?: { readonly method?: "spread" | "elastic"; readonly tiltLimit?: number; readonly layers: readonly ({ readonly fromFt: number; readonly toFt: number; readonly modulusKsf: number } | { readonly fromFt: number; readonly toFt: number; readonly cc: number; readonly e0: number; readonly initialPsf: number; readonly cr?: number; readonly pastPsf?: number })[]; readonly source: string; readonly limitIn?: number; readonly differentialIn?: number };
   readonly fcPsi?: number;
   readonly fyPsi?: number;
   /** Plain concrete, where no bars are stated. Give the seismic design category: D to F limit it. */
   readonly plain?: { readonly seismicCategory: "A" | "B" | "C" | "D" | "E" | "F"; readonly studHouse?: boolean };
-  readonly strip?: { readonly transverse: { readonly size: string; readonly spacingIn: number }; readonly longitudinal?: { readonly size: string; readonly count: number } };
+  /** With no transverse bars the strip bends across as plain concrete, and needs plain. */
+  readonly strip?: { readonly transverse?: { readonly size: string; readonly spacingIn: number }; readonly longitudinal?: { readonly size: string; readonly count: number }; /** Across the strip at its top, for the fill on a retaining wall's heel. */ readonly top?: { readonly size: FootingBarSize; readonly spacingIn: number } };
   readonly pad?: { readonly size: FootingBarSize; readonly count: number };
   /** A pad under several columns: bars along it at the bottom and top, and across it. */
   readonly combined?: { readonly bottom: { readonly size: FootingBarSize; readonly count: number }; readonly top: { readonly size: FootingBarSize; readonly count: number }; readonly across: { readonly size: FootingBarSize; readonly spacingIn: number } };
   /** Bars from footing to pedestal. */
   readonly dowels?: { readonly size: FootingBarSize; readonly count: number };
+  /** The soil the stem walls hold back. All of it is stated: no soil value has a default. */
+  readonly retained?: RetainedSoilSpec;
+  /** By the id of the wall each stem wall is under. */
+  readonly stems?: Readonly<Record<string, StemDesignSpec>>;
+  /** Bars at every junction of each kind. A step without them reads not checked. */
+  readonly junctions?: {
+    readonly corner?: { readonly size: FootingBarSize; readonly count: number; readonly legIn: number };
+    readonly tee?: { readonly size: FootingBarSize; readonly count: number; readonly legIn: number };
+    /** Hooked bars from each strip into the step's leg, lapped with the strip's own. */
+    readonly step?: { readonly size: FootingBarSize; readonly count: number; readonly lapIn: number };
+    /** One strip carrying on into the next at one height. */
+    readonly inLine?: { readonly lapIn: number };
+    readonly cross?: "continuous";
+    /** How far a strip's bars run into a pad. */
+    readonly pad?: { readonly embedIn: number };
+    /** Bars that turn the stem walls' level bars at a corner or tee. */
+    readonly wall?: { readonly size: FootingBarSize; readonly spacingIn: number; readonly legIn: number };
+  };
   /** Service loads on the top of each footing, stem wall or pedestal included: pounds a foot along a wall, pounds under a column. By id. */
   readonly loads?: Readonly<Record<string, { readonly dead: number; readonly live?: number; /** Level force at the top of the footing: across a strip, along a pad's width. */ readonly lateral?: FootingForces; /** Moment at the top of the footing, lb-ft, the same way round. */ readonly moment?: FootingForces; /** The same along a pad's depth. */ readonly lateralAcross?: FootingForces; readonly momentAcross?: FootingForces; /** Concentrated loads on a strip, by distance from the start of its wall. */ readonly points?: readonly { readonly atFt: number; readonly dead: number; readonly alongIn?: number; readonly source?: string; readonly live?: number; readonly roofLive?: number; readonly snow?: number; readonly wind?: number; readonly windAcross?: number; readonly seismic?: number; readonly seismicVertical?: number }[]; readonly source?: string; readonly roofLive?: number; readonly snow?: number; readonly wind?: number; readonly windAcross?: number; readonly seismic?: number; readonly seismicVertical?: number }>>;
 }
@@ -3288,10 +3331,30 @@ export interface FoundationCheck {
   readonly concrete: "ok" | "over" | "not_checked";
   readonly concreteRatio: number | null;
   readonly settlementIn: number | null;
+  /** How far it leans, as a ratio, by the "elastic" settlement. */
+  readonly tilt?: number;
   /** Every check made, with the combination that governs it. */
   readonly items: readonly { readonly key: string; readonly label: string; readonly status: "ok" | "over" | "not_checked"; readonly ratio: number | null; readonly combination: string | null; readonly words: string; readonly basis: string }[];
   /** What this footing's loads or details raise and nothing here checks. */
   readonly open: readonly string[];
+}
+type FoundationCheckItem = FoundationCheck["items"][number];
+/** A stem wall as a wall, a foot of it at a time. */
+export interface StemCheck {
+  readonly hostId: string; readonly status: "ok" | "over" | "not_checked"; readonly why: string; readonly items: readonly FoundationCheckItem[];
+  readonly support: "cantilever" | "propped" | null;
+  /** Greatest unfactored reaction on what holds its top, lb/ft. */
+  readonly topReactionPlf: number | null;
+  /** Each length of fill: the unfactored push at the footing, and the greatest moment and how high. */
+  readonly segments: readonly { readonly fromFt: number; readonly toFt: number; readonly highFt: number; readonly lowFt: number; readonly footPlf: number; readonly momentLbFt: number; readonly momentAtFt: number }[];
+  /** Where the fill changes, and how far the deeper length's level bars carry past it. */
+  readonly transitions: readonly string[]; readonly open: readonly string[];
+}
+export interface JunctionCheck {
+  readonly kind: PlannedJoint["kind"]; readonly between: readonly [string, string];
+  /** none: no bars run here, so none have to carry on. */
+  readonly status: "ok" | "over" | "not_checked" | "none"; readonly why: string; readonly items: readonly FoundationCheckItem[];
+  readonly bars: readonly { readonly size: string; readonly count: number; readonly lengthFt: number; readonly weightLb: number }[];
 }
 export interface FoundationWallSpec {
   /** A wall you say bears. */
@@ -3307,7 +3370,7 @@ export interface FoundationColumnSpec {
   readonly column: string;
   readonly name?: string;
   /** Its pad, or "on_strip" to stand it on a named wall's strip. */
-  readonly pad: "on_strip" | { readonly width: Measure; readonly depth?: Measure; readonly thickness: Measure; readonly top: Measure; readonly mark?: string; readonly typeId?: string };
+  readonly pad: "on_strip" | { readonly width: Measure; readonly depth?: Measure; readonly thickness: Measure; readonly top: Measure; readonly mark?: string; readonly typeId?: string } | { /** Its corners about the column, turned with it: an L, a trimmed or an angled pad. */ readonly outline: readonly { readonly x: Measure; readonly y: Measure }[]; readonly thickness: Measure; readonly top: Measure; readonly mark?: string; readonly typeId?: string };
   readonly pedestal?: { readonly width: Measure; readonly depth?: Measure; readonly round?: boolean; readonly mark?: string };
 }
 export interface CombinedPadSpec {
@@ -3344,6 +3407,12 @@ export interface FoundationInfo {
   /** Concrete, with every shared corner counted once. */
   readonly concreteMm3: { readonly strips: number; readonly legs: number; readonly stems: number; readonly pads: number; readonly pedestals: number; readonly total: number };
   readonly checks: readonly FoundationCheck[];
+  /** Each stem wall as a wall. Not in its strip's status: read both. */
+  readonly stemChecks: readonly StemCheck[];
+  /** The bars at each corner, tee, step, run, crossing and pad. */
+  readonly junctions: readonly JunctionCheck[];
+  /** What is already laid here whose kept check no longer holds: the model has changed, or this design states something else. */
+  readonly outOfDate: readonly { readonly host: string; readonly element: string; readonly why: string }[];
   readonly findings: readonly FoundationFinding[];
 }
 export interface LaidFoundation extends FoundationInfo {
