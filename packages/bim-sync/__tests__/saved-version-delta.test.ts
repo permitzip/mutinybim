@@ -161,6 +161,23 @@ describe("review cases", () => {
   }
   const added = (revision: number, ids: readonly string[]) => ({ elements: Object.fromEntries(ids.map((id) => [id, revision === 2 ? widget(id) : null])) });
 
+  it.each(["version_list", "range", "later"] as const)("refuses an incomplete %s answer before measuring", async (bad) => {
+    const source = stateStub(added, ["g1"]);
+    const reader: SavedVersionDeltaReader = {
+      model: source.model,
+      request: async (msg) => {
+        const answer = await source.request(msg);
+        if (answer.type === "versions") return { ...answer, head: bad === "version_list" ? undefined : 3 } as BranchServerMessage;
+        if (msg.type === "changed_between" && answer.type === "changed_between_result" && bad === (msg.to === "head" ? "later" : "range")) {
+          return { ...answer, ids: [], truncated: true } as unknown as BranchServerMessage;
+        }
+        return answer;
+      },
+    };
+    const read = await readSavedVersionDelta(reader, { from: "v1", to: "v2" });
+    expect(read).toEqual({ refused: expect.stringContaining(bad === "version_list" ? "valid list of saved versions" : "complete list of changed elements") });
+  });
+
   it("refuses a state_at reply without its records instead of reading every element as removed", async () => {
     const missing = await readSavedVersionDelta(stateStub(() => ({}), ["g1"]), { from: "v1", to: "v2" });
     expect(missing).toEqual({ refused: expect.stringContaining("version 1") });

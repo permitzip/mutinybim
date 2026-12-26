@@ -107,7 +107,22 @@ function stateAtRecords(answer: BranchServerMessage, revision: number, ids: read
   return out;
 }
 
-function pick(versions: readonly SavedVersion[], ref: string, modelId: string, head: number): SavedVersion | string {
+type ListedVersion = Pick<SavedVersion, "modelId" | "versionId" | "revision" | "name">;
+const versionsReplySchema = z.looseObject({
+  type: z.literal("versions"),
+  head: z.number().int().min(0),
+  versions: z.array(z.looseObject({
+    modelId: z.string().min(1).max(200), versionId: z.string().min(1).max(200),
+    revision: z.number().int().min(0), name: z.string().max(200),
+  })),
+});
+const changedReplySchema = z.looseObject({
+  type: z.literal("changed_between_result"),
+  ids: z.array(z.string().min(1).max(200)),
+  truncated: z.literal(false),
+});
+
+function pick(versions: readonly ListedVersion[], ref: string, modelId: string, head: number): ListedVersion | string {
   const byId = versions.filter((v) => v.versionId === ref);
   const found = byId.length > 0 ? byId : versions.filter((v) => v.name === ref);
   const [version, ...others] = found;
@@ -127,19 +142,23 @@ export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spe
   if (reader.wholeModel && !reader.wholeModel()) return { refused: SAVED_VERSION_DELTA_WORDS.partModel };
   const maxLines = options.maxLines ?? SAVED_VERSION_DELTA_MAX_LINES;
   const { modelId, elements } = reader.model();
-  const listed = await reader.request({ type: "version_list" });
-  if (listed.type !== "versions") return { refused: refusedWords(listed, "its saved versions") };
+  const reply = await reader.request({ type: "version_list" });
+  const parsed = versionsReplySchema.safeParse(reply);
+  if (!parsed.success) return { refused: refusedWords(reply, "a valid list of saved versions") };
+  const listed = parsed.data;
   const a = pick(listed.versions, spec.from, modelId, listed.head);
   if (typeof a === "string") return { refused: a };
   const b = pick(listed.versions, spec.to, modelId, listed.head);
   if (typeof b === "string") return { refused: b };
   if (a.revision > b.revision) return { refused: SAVED_VERSION_DELTA_WORDS.backwards(spec.from, spec.to) };
-  const end = (v: SavedVersion): SavedVersionEnd => ({ versionId: v.versionId, name: v.name, revision: v.revision });
+  const end = (v: ListedVersion): SavedVersionEnd => ({ versionId: v.versionId, name: v.name, revision: v.revision });
   if (a.revision === b.revision) return { modelId, from: end(a), to: end(b), changedCount: 0, lines: [], digest: deltaDigest([]) };
 
   const changedIn = async (from: number, to: number | "head"): Promise<readonly string[] | string> => {
     const answer = await reader.request({ type: "changed_between", from, to });
-    return answer.type === "changed_between_result" ? answer.ids : refusedWords(answer, "what changed between those versions");
+    const result = changedReplySchema.safeParse(answer);
+    if (!result.success || new Set(result.data.ids).size !== result.data.ids.length) return refusedWords(answer, "a complete list of changed elements");
+    return result.data.ids;
   };
   const changed = await changedIn(a.revision, b.revision);
   if (typeof changed === "string") return { refused: changed };
