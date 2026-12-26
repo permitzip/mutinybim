@@ -380,6 +380,17 @@ import { showcaseStructural3dDisciplineCommands } from "./showcase-structural-3d
 
 const FT = 304.8;
 const IN = 25.4;
+// A C-301 storm pipe between two inverts, in feet. The model's storm ports sit at
+// the same whole-millimetre inverts, so the grade printed here is the one the
+// C-101 pipe schedule reads from the modelled pipe.
+function stormProfileRun(id: string, label: string, start: { stationFt: number; invertFt: number }, end: { stationFt: number; invertFt: number }, diameterIn: number) {
+  const startStationMm = Math.round(start.stationFt * FT);
+  const endStationMm = Math.round(end.stationFt * FT);
+  const startInvertMm = Math.round(start.invertFt * FT);
+  const endInvertMm = Math.round(end.invertFt * FT);
+  const grade = (100 * (startInvertMm - endInvertMm)) / (endStationMm - startStationMm);
+  return { id, label, startStationMm, startInvertMm, endStationMm, endInvertMm, diameterMm: Math.round(diameterIn * IN), slopeLabel: `${grade.toFixed(2)}%` };
+}
 const pvc4: RunSize = { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc" };
 const dbOutsideMm = conduitOutsideDiameterMm(pvc4);
 const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
@@ -6762,8 +6773,8 @@ function buildShowcase(modelId: string): ModelState {
             { id: "of-1", label: "OF-1", stationMm: Math.round(82 * FT), topMm: of1RimMm, bottomMm: Math.round(-5.35 * FT), widthMm: Math.round(4 * FT), inverts: [{ label: "INV IN (18\")", elevationMm: Math.round(-5.25 * FT) }] },
           ],
           runs: [
-            { id: "st-101", label: "54 LF 15\" RCP CL III", startStationMm: Math.round(10 * FT), startInvertMm: Math.round(-4.40 * FT), endStationMm: Math.round(64 * FT), endInvertMm: Math.round(-4.85 * FT), diameterMm: Math.round(15 * IN), slopeLabel: "0.83%" },
-            { id: "st-103", label: "18' 18\" RCP", startStationMm: Math.round(64 * FT), startInvertMm: Math.round(-4.95 * FT), endStationMm: Math.round(82 * FT), endInvertMm: Math.round(-5.25 * FT), diameterMm: Math.round(18 * IN), slopeLabel: "1.67%" },
+            stormProfileRun("st-101", "54 LF 15\" RCP CL III", { stationFt: 10, invertFt: -4.40 }, { stationFt: 64, invertFt: -4.85 }, 15),
+            stormProfileRun("st-103", "18' 18\" RCP", { stationFt: 64, invertFt: -4.95 }, { stationFt: 82, invertFt: -5.25 }, 18),
           ],
           crossings: [
             { id: "xing-san-1", label: "4\" SANITARY CROSSING", stationMm: Math.round(42 * FT), elevationMm: Math.round(-2.60 * FT), diameterMm: Math.round(4 * IN) },
@@ -6803,7 +6814,7 @@ function buildShowcase(modelId: string): ModelState {
             { id: "smh-1-b", label: "SMH-1", stationMm: Math.round(62 * FT), topMm: smh1RimMm, bottomMm: Math.round(-5.10 * FT), widthMm: Math.round(4 * FT), inverts: [{ label: "INV IN N (15\")", elevationMm: Math.round(-4.75 * FT) }, { label: "INV OUT (18\")", elevationMm: Math.round(-4.95 * FT) }] },
           ],
           runs: [
-            { id: "st-102", label: "52 LF 15\" RCP CL III", startStationMm: Math.round(10 * FT), startInvertMm: Math.round(-4.45 * FT), endStationMm: Math.round(62 * FT), endInvertMm: Math.round(-4.75 * FT), diameterMm: Math.round(15 * IN), slopeLabel: "0.58%" },
+            stormProfileRun("st-102", "52 LF 15\" RCP CL III", { stationFt: 10, invertFt: -4.45 }, { stationFt: 62, invertFt: -4.75 }, 15),
           ],
           bands: [
             { label: "PROPOSED", values: lineBFg.map((pt) => ({ stationMm: pt.stationMm, text: (pt.elevationMm / FT).toFixed(2) })) },
