@@ -85,9 +85,9 @@ export function roofUpliftSheet(model: ModelState, request: CalcSheetBuildReques
       { section: "Not covered", note: ROOF_UPLIFT_NOT_CHECKED },
     ],
     sections: [
-      { title: "Uplift (strength level, on the roof's horizontal projection)", headers: ["Case", "On", "Uplift", "Source"], rows: [
-        ...read.pressures.map((p) => [print(p.case), print(p.members ? `${p.framing}: ${p.members.join(", ")}` : p.framing), load(p.psf), print(p.how ? `${p.how}; ${p.source}` : p.source)]),
-        ...(s?.trusses ? [["every case", print(s.trusses.framing.join(", ")), `each truss's own (${s.trusses.basis})`, print(s.trusses.source)]] : []),
+      { title: "Uplift (strength level, on the roof's horizontal projection)", headers: ["Case", "Wind", "On", "Uplift", "Source"], rows: [
+        ...read.pressures.map((p) => [print(p.case), print(`${p.method === null ? "not stated" : p.method === "components" ? "components" : `main, ${p.method}`}${p.direction ? `, ${p.direction}` : ""}`), print(p.members ? `${p.framing}: ${p.members.join(", ")}` : p.framing), load(p.psf), print(p.how ? `${p.how}; ${p.source}` : p.source)]),
+        ...(s?.trusses ? [["every case", s.trusses.method === "components" ? "components" : s.trusses.method ? `main, ${s.trusses.method}` : "not stated", print(s.trusses.framing.join(", ")), `each truss's own (${s.trusses.basis})`, print(s.trusses.source)]] : []),
       ] },
       { title: "Dead load taken against it", headers: ["On", "Load", "Source"], rows: [
         ...(s?.resistingDead ?? []).map((d) => [print(d.framing), load(d.psf), print(d.source)]),
@@ -123,17 +123,19 @@ export function roofUpliftChecksSheet(model: ModelState, request: CalcSheetBuild
     inputs: [{ key: "links", label: "Links not resolved or short", unit: "1", bind: { from: "typed", value: open + short }, basis: "of the load path below" }],
     lookups: [], steps: [], checks: [],
     citations: [
-      { section: "Combination", note: `${read.combination ?? "none"} (${read.standard}). Earthquake is never added to wind, nor components wind to the shear walls' forces.${s?.lateral ? ` The engineer pairs ${s.lateral.pairs.map((p) => `${p.case} with wind in ${p.direction}`).join(", ")} (${s.lateral.source}).` : ""}` },
+      { section: "Combination", note: `${read.combination ?? "none"} (${read.standard}). Earthquake is never added to wind, nor components wind to the shear walls' forces.${s?.lateral ? ` The engineer ${s.lateral.pairs ? `pairs ${s.lateral.pairs.map((p) => `${p.case} with wind in ${p.direction}`).join(", ")}` : `states ${s.cases.flatMap((x) => (x.direction && x.method !== "components" ? [`${x.name} blows in ${x.direction}`] : [])).join(", ")}, and the pairs follow`} (${s.lateral.source}).` : ""}${read.tornado ? ` Tornado loads: ${{ none: "none in this edition", not_required: "not required", required: "REQUIRED, NOT WORKED OUT", unknown: "NOT KNOWN" }[read.tornado.state]}, ${read.tornado.why}.` : ""}` },
       ...(s?.members?.length ? [{ section: "Members", note: `Design values as stated: ${[...new Set(s.members.map((m) => m.source))].join("; ")}. Checked to NDS 2018 at allowable stress.` }] : []),
       ...(s?.footings ? [{ section: "Footings", note: `Weights and soil as stated: ${s.footings.source}.` }] : []),
+      ...path.notes.map((note) => ({ section: "Taken for granted", note })),
       { section: "Not covered", note: ROOF_UPLIFT_NOT_CHECKED },
     ],
     sections: [
       ...(c.chords.length ? [{ title: `Shear wall chords, overturning with the roof's uplift${c.chords.length > 10 ? ", the ten that lift most" : ""}`, headers: ["Chord", "Case", "Overturning", "Roof less dead", "Net uplift", "Hold-down", "Status"], rows: c.chords.filter((x) => x.worst.net > LEAST_N).sort((a, b) => b.worst.net - a.worst.net).slice(0, 10).map((x) => [print(x.chord), print(x.worst.name), lb(x.worst.overturning), x.worst.kind === "seismic" ? "in it" : lb(x.worst.uplift), lb(x.worst.net), x.holdDown ? lb(x.holdDown.n) : "not stated", word[x.status]]) }] : []),
       ...(c.members.length ? [{ title: "Members bent or pulled up (NDS 2018, allowable stress)", headers: ["Check", "Worst at", "What", "Case", "Ratio", "Status"], rows: items(c.members.map((m) => ({ ...m, label: `${m.id}: ${m.turned} of ${m.count} turned` }))) }] : []),
+      ...(c.walls.length || c.seats.length ? [{ title: "Walls and seats: panels with uplift and shear (SDPWS 2021 4.4), bottom plates, bolts, bearing", headers: ["Wall or seat", "Worst at", "What", "Case", "Ratio", "Status"], rows: items([...c.walls, ...c.seats.map((x) => ({ ...x, label: `${x.id}: ${x.turned} of ${x.count} pulled up` }))]) }] : []),
       ...(c.footings.some((f) => f.items.length) ? [{ title: "Footings under the uplift", headers: ["Footing", "What", "Case", "Ratio", "Status"], rows: items(c.footings).map((r) => r.filter((_, i) => i !== 1)) }] : []),
-      ...[{ title: `Load path, roof to ground: ${path.complete ? "every link holds" : `${open} not resolved${short ? `, ${short} short` : ""}`}`, headers: ["Link", "On", "Case", "Demand", "Capacity", "Ratio", "Status", "By"], rows: path.links.filter((l) => l.step !== "load").map((l) => [print(l.what), print(l.on), print(l.case || "-"), l.demand === null ? "-" : lb(l.demand), l.capacity === null ? "-" : lb(l.capacity), share(l.ratio), word[l.status], print(l.by || "-")]) }],
-      ...(more.length ? [{ title: "Also not resolved", headers: ["No.", "Item"], rows: more.slice(0, 20).map((x, i) => [String(i + 1), print(x)]) }] : []),
+      ...[{ title: `Load path, roof to ground: ${path.complete ? "every link holds" : `${open} not resolved${short ? `, ${short} short` : ""}`}`, headers: ["Link", "On", "Case", "Demand", "Capacity", "Ratio", "Status", "By"], rows: path.links.filter((l) => l.step !== "load").map((l) => [print(l.what), print(l.on), print(l.case || "-"), l.demand === null ? "-" : lb(l.demand), l.capacity === null ? "-" : l.basis === null ? lb(l.capacity) : `${lb(l.capacity)} ${l.basis === "asd" ? "ASD" : "LRFD"}`, share(l.ratio), word[l.status], print(l.by || "-")]) }],
+      ...(more.length ? [{ title: "Also not resolved", headers: ["No.", "Item"], rows: more.slice(0, 24).map((x, i) => [String(i + 1), print(x)]) }] : []),
       { title: "Open items", headers: ["Severity", "Item"], rows: c.findings.length ? c.findings.slice(0, 20).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },
     ],
     result: { key: "links", label: "Links not resolved or short (compared with stated values; not a design of the building)" },

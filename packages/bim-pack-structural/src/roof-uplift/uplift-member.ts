@@ -57,9 +57,11 @@ export interface UpValues {
   readonly fb?: number | undefined; readonly fv?: number | undefined; readonly ft?: number | undefined; readonly e?: number | undefined; readonly emin?: number | undefined;
   readonly cd: number;
   /** Size factor on Fb, and on Ft; repetitive use; flat use; and every other factor (wet service, temperature, incising) as one number. */
+  /** Volume factor of a glued laminated or composite member, in place of a size factor. */
+  readonly cv?: number | undefined;
   readonly cf?: number | undefined; readonly cft?: number | undefined; readonly cr?: number | undefined; readonly cfu?: number | undefined; readonly other?: number | undefined;
 }
-export interface UpCheck { readonly what: "bending_up" | "overhang" | "shear" | "deflection_up" | "tension" | "tension_and_bending" | "plate_bending" | "plate_shear" | "plies" | "section" | "held_down" | "stands" | "soil" | "sliding"; readonly label: string; readonly demand: number; readonly capacity: number | null; readonly unit: "psi" | "psf" | "in" | "lb" | "ratio"; readonly ratio: number | null; readonly basis: string; /** What is missing, when it could not be made. */ readonly why?: string }
+export interface UpCheck { readonly what: "bending_up" | "overhang" | "shear" | "deflection_up" | "tension" | "tension_and_bending" | "plate_bending" | "plate_shear" | "plies" | "section" | "held_down" | "stands" | "soil" | "sliding" | "reaction" | "brace" | "bearing" | "hogging" | "sagging" | "footing_shear" | "joint" | "sheathing" | "plate_bolt" | "sole_plate"; readonly label: string; readonly demand: number; readonly capacity: number | null; readonly unit: "psi" | "psf" | "in" | "lb" | "lb-ft" | "ft" | "plf" | "ratio"; readonly ratio: number | null; readonly basis: string; /** What is missing, when it could not be made. */ readonly why?: string }
 export const made = (what: UpCheck["what"], label: string, demand: number, capacity: number, unit: UpCheck["unit"], basis: string): UpCheck => ({ what, label, demand, capacity, unit, ratio: demand / capacity, basis });
 export const missing = (what: UpCheck["what"], label: string, basis: string, why: string): UpCheck => ({ what, label, demand: 0, capacity: null, unit: "ratio", ratio: null, basis, why });
 
@@ -78,12 +80,14 @@ export function upBending(a: UpActions, spanIn: number, sec: UpSection, v: UpVal
   else if (braceIn === undefined) out.push(missing("bending_up", "Bending up", bend, "state how the bottom edge is braced: sheathing on top does not hold it"));
   else if (braceIn > 0 && d > sec.thicknessIn && v.emin === undefined) out.push(missing("bending_up", "Bending up", bend, "state Emin"));
   else {
-    const star = v.fb * v.cd * (v.cf ?? 1) * (v.cr ?? 1) * other, cl = upStability(sec, Math.min(braceIn, spanIn), spanIn, (v.emin ?? 0) * other, star);
+    // CV over 1 acts together with CL; at 1 or less only the smaller of the two counts (NDS 5.3.6, 8.3.6.1).
+    const cv = v.cv ?? 1, star = v.fb * v.cd * (v.cf ?? 1) * (v.cr ?? 1) * other * Math.max(cv, 1), cl = upStability(sec, Math.min(braceIn, spanIn), spanIn, (v.emin ?? 0) * other, star);
     if (cl === null) out.push(missing("bending_up", "Bending up", bend, "the bottom edge is too slender (over 50, NDS 3.3.3.7): brace it closer"));
     else {
-      out.push(made("bending_up", "Bending up", a.moment / sx, star * cl, "psi", `${bend}, CL ${cl.toFixed(2)}`));
+      const k = Math.min(cl, cv, 1);
+      out.push(made("bending_up", "Bending up", a.moment / sx, star * k, "psi", `${bend}, CL ${cl.toFixed(2)}${v.cv === undefined ? "" : `, CV ${cv.toFixed(2)}, the less of the two`}`));
       // The tail is short and its bottom edge is free: braced only at the support.
-      if (a.overhangMoment > 0) out.push(made("overhang", "Bending up of the overhang", a.overhangMoment / sx, star * cl, "psi", bend));
+      if (a.overhangMoment > 0) out.push(made("overhang", "Bending up of the overhang", a.overhangMoment / sx, star * k, "psi", bend));
     }
   }
   out.push(v.fv === undefined ? missing("shear", "Shear", "NDS 2018 3.4", "state Fv") : made("shear", "Shear", (1.5 * a.shear) / (b * d), v.fv * v.cd * other, "psi", "NDS 2018 3.4, at the support"));
@@ -121,3 +125,32 @@ export function upPlate(lb: number, studSpacingIn: number, sec: UpSection, v: Up
 export const upPlies = (lb: number, plies: number, capacityLb: number | undefined): UpCheck =>
   capacityLb === undefined ? missing("plies", "Between plies", "statics", "state what the fasteners between its plies carry: a tie on one face holds one ply")
     : made("plies", "Between plies", (lb * (plies - 1)) / plies, capacityLb, "lb", "statics: a tie on one ply, equal plies");
+
+/** What an I-joist's maker rates it for upside down, at one load duration. */
+export interface ReversedRating { readonly momentLbFt: number; readonly shearLb: number; readonly reactionLb: number; readonly unbracedFt: number; readonly webStiffeners: "fitted" | "not_required"; readonly eiLbIn2?: number | undefined; readonly source: string }
+/**
+ * An I-joist bent up. NDS 7.4 leaves its strength, the bracing of the flange
+ * that is now squeezed and the web at a pull on a flange to its maker, so each
+ * is compared with the maker's value for that condition and nothing is worked
+ * out from its ordinary one.
+ */
+export function upJoist(a: UpActions, endLb: number, spanIn: number, r: ReversedRating | undefined, braceIn: number | undefined, limit: number | undefined): UpCheck[] {
+  const how = "NDS 2018 7.4: the maker's value upside down";
+  if (!r) return [missing("bending_up", "Bending up", how, "state its maker's values for load that lifts it: they are not its ordinary ones")];
+  const by = `${how} (${r.source})`, free = Math.min(braceIn ?? spanIn, spanIn) / 12;
+  return [
+    made("bending_up", "Bending up", Math.max(a.moment, a.overhangMoment) / 12, r.momentLbFt, "lb-ft", by),
+    made("shear", "Shear", a.shear, r.shearLb, "lb", by),
+    made("reaction", "Held down at its end", endLb, r.reactionLb, "lb", `${by}, web stiffeners ${r.webStiffeners === "fitted" ? "fitted" : "not needed, by its maker"}`),
+    braceIn === undefined ? missing("brace", "Bottom flange held", by, "state how the bottom flange is braced: sheathing on top does not hold it") : made("brace", "Bottom flange held", free, r.unbracedFt, "ft", by),
+    ...(limit === undefined ? [] : [r.eiLbIn2 === undefined ? missing("deflection_up", "Deflection up", by, "state its EI") : made("deflection_up", "Deflection up", a.deflectionEI / r.eiLbIn2, spanIn / limit, "in", `${by}, against L/${limit} as stated, shear deflection not in it`)]),
+  ];
+}
+
+/** Wood squeezed across its grain under a strap, washer or plate (3.10.2). CD does not apply to it, and Cb only to a seat under 6 in. long and 3 in. or more from the end (3.10.4). */
+export function upBearing(lb: number, s: { readonly lengthIn: number; readonly widthIn: number; readonly round?: boolean | undefined; readonly holeIn?: number | undefined; readonly endIn: number; readonly seats: number; readonly fcPerp: number; readonly factor?: number | undefined; readonly kind: string }): UpCheck {
+  const how = "NDS 2018 3.10.2", hole = (Math.PI * (s.holeIn ?? 0) ** 2) / 4, area = (s.round ? (Math.PI * s.lengthIn ** 2) / 4 : s.lengthIn * s.widthIn) - hole;
+  if (!(area > 0)) return missing("bearing", `Bearing under the ${s.kind}`, how, "the stated hole leaves no area");
+  const cb = s.lengthIn < 6 && s.endIn >= 3 ? (s.lengthIn + 0.375) / s.lengthIn : 1;
+  return made("bearing", `Bearing under the ${s.kind}`, lb / (area * s.seats), s.fcPerp * (s.factor ?? 1) * cb, "psi", `${how}, Cb ${cb.toFixed(2)}, no load duration factor`);
+}

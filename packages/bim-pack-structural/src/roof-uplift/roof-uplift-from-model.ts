@@ -6,7 +6,7 @@ import { gravityTransferOf, type TransferPath } from "../gravity-transfer/transf
 import { roofFramingOf, type RoofTrussFit } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { isRoofUplift, readRoofUpliftSettings, type RoofUpliftSettings } from "./roof-uplift-settings";
-import { windUplift } from "./wind-pressure";
+import { tornadoLoads, windUplift } from "./wind-pressure";
 
 /**
  * Roof uplift down the load path.
@@ -38,7 +38,7 @@ const LEAST_N = 2.2;
 const W = "snow", N = "roof_live", D = "dead";
 const force = (w: number, n: number, d: number): CaseForces => ({ ...NO_FORCE, [W]: w, [N]: n, [D]: d });
 
-export const ROOF_UPLIFT_NOT_CHECKED = "Whether the stated pressures or coefficients are the right ones; tornado loads; sheathing that carries uplift and shear together (SDPWS 4.4); bending across the grain of a sole plate; members, shear walls and footings that this set does not name.";
+export const ROOF_UPLIFT_NOT_CHECKED = "Whether the stated pressures, coefficients and nominal values are the right ones; tornado loads (ASCE 7-22 Chapter 32), which are only said to apply or not; strength across the grain of a bottom plate, which has no design value and is only detailed against; seats under straps, members, shear walls and footings that this set does not name.";
 
 export interface UpliftForce {
   readonly case: string;
@@ -80,7 +80,7 @@ export interface UpliftBalance {
   readonly rows: readonly { readonly what: "applied" | "foundations" | "other" | "nothing" | "residual"; readonly wind: number; readonly stated: number; readonly dead: number }[];
 }
 /** Where one stated uplift pressure came from. */
-export interface UpliftPressure { readonly case: string; readonly framing: string; readonly members: readonly string[] | null; readonly psf: number; /** How it was worked out; null when it was typed. */ readonly how: string | null; readonly source: string }
+export interface UpliftPressure { readonly case: string; /** Which wind it is: the main system's by either method, or components and cladding; null when the case doesn't say. */ readonly method: "directional" | "envelope" | "components" | null; /** The lateral axis it blows along, "x reversed", or null. */ readonly direction: string | null; readonly zone: string | null; readonly coefficient: number | null; readonly framing: string; readonly members: readonly string[] | null; readonly psf: number; /** How it was worked out; null when it was typed. */ readonly how: string | null; readonly source: string }
 export interface RoofUpliftRead {
   readonly id: string;
   readonly settings: RoofUpliftSettings | null;
@@ -92,6 +92,8 @@ export interface RoofUpliftRead {
   readonly trusses: readonly RoofTrussFit[];
   readonly balance: readonly UpliftBalance[];
   readonly pressures: readonly UpliftPressure[];
+  /** Whether tornado loads apply; null before the loading standard is known. */
+  readonly tornado: ReturnType<typeof tornadoLoads> | null;
   /** Each case as carried down the path, with W, N and D apart: for what is checked with it. */
   readonly solved: readonly { readonly name: string; readonly method: "directional" | "envelope" | "components" | null; readonly result: TransferResult }[];
   /** The path's members and posts, and its walls. */
@@ -119,17 +121,27 @@ const lerp = (w: WallNode, s: number): Vec2 => { const l = Math.hypot(w.b.x - w.
 const unit = (a: Vec2, b: Vec2): Vec2 => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l }; };
 const near = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y) < 2;
 
-/** A wall's weight at each loaded station: its solid length half way to the next one each side, and on to the wall's ends. */
+/** The most wall a stud line's pull is spread over, or can call on for weight, each side: half of 24 in., the widest stud spacing. One post on a long wall has nothing to pick the rest of it up with. */
+export const REACH = 304.8;
+/** A wall's weight, where it is: at each loaded station its solid length half way to the next one each side and no further than `REACH`; what is left, in lengths no longer than that, each at its middle. */
 function weightAt(w: WallNode, stations: readonly number[]): readonly { readonly station: number; readonly lengthMm: number }[] {
+  const long = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), solid: [number, number][] = [];
   // Kept as they are: a jamb's station moved by a hair would fall in the opening.
-  const s = [...new Map(stations.map((x) => [Math.round(x), x])).values()].sort((a, b) => a - b);
-  const length = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
-  return s.map((station, i) => {
-    const from = i === 0 ? 0 : (station + (s[i - 1] ?? 0)) / 2;
-    const to = i === s.length - 1 ? length : (station + (s[i + 1] ?? length)) / 2;
-    const open = w.openings.reduce((t, o) => t + Math.max(0, Math.min(to, o.u1) - Math.max(from, o.u0)), 0);
-    return { station, lengthMm: Math.max(0, to - from - open) };
-  });
+  const at = [...new Map(stations.map((x) => [Math.round(x), x])).values()].sort((a, b) => a - b);
+  let from = 0;
+  for (const o of [...w.openings].sort((a, b) => a.u0 - b.u0)) { if (o.u0 - from > 1) solid.push([from, o.u0]); from = Math.max(from, o.u1); }
+  if (long - from > 1) solid.push([from, long]);
+  const spans = at.map((s, i) => [Math.max(s - REACH, i ? (s + (at[i - 1] ?? 0)) / 2 : 0), Math.min(s + REACH, i + 1 < at.length ? (s + (at[i + 1] ?? long)) / 2 : long)] as const);
+  const out = at.map((station, i) => { const [a, b] = spans[i] ?? [0, 0]; return { station, lengthMm: solid.reduce((n, [u, v]) => n + Math.max(0, Math.min(b, v) - Math.max(a, u)), 0) }; }).filter((x) => x.lengthMm > 0);
+  for (const [u, v] of solid) {
+    let to = u;
+    for (const [a, b] of [...spans, [v, v] as const]) {
+      const gap = Math.min(a, v) - to, n = Math.ceil(gap / (2 * REACH));
+      if (gap > 1) for (let i = 0; i < n; i++) out.push({ station: to + ((i + 0.5) * gap) / n, lengthMm: gap / n });
+      to = Math.max(to, b);
+    }
+  }
+  return out;
 }
 
 function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpliftRead {
@@ -144,7 +156,7 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpl
     const rank = (x: UpliftFinding["severity"]) => (x === "error" ? 0 : x === "warning" ? 1 : 2);
     findings.sort((a, b) => rank(a.severity) - rank(b.severity));
     return {
-      id: el.id, settings: s, combination: null, standard: ok ? `ASCE 7-${std.edition === "2022" ? "22" : "16"}` : "not confirmed", joints: [], foundations: [], trusses: [], balance: [], pressures: [], solved: [], nodes: [], wall: () => null, ...over, findings,
+      id: el.id, settings: s, combination: null, standard: ok ? `ASCE 7-${std.edition === "2022" ? "22" : "16"}` : "not confirmed", joints: [], foundations: [], trusses: [], balance: [], pressures: [], tornado: null, solved: [], nodes: [], wall: () => null, ...over, findings,
       complete: !findings.some((f) => f.severity === "error"), dependsOn: [...deps].filter((d) => d !== el.id && elements[d]).sort(),
     };
   };
@@ -207,7 +219,7 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpl
   // The pressures, stated or worked out from the site.
   const pressures: UpliftPressure[] = [];
   const pressureOf = (c: RoofUpliftSettings["cases"][number], r: RoofUpliftSettings["cases"][number]["roofs"][number]): number => {
-    const put = (v: number, how: string | null) => { pressures.push({ case: c.name, framing: r.framing, members: r.members ?? null, psf: v, how, source: r.source }); return v; };
+    const put = (v: number, how: string | null) => { pressures.push({ case: c.name, method: c.method ?? null, direction: c.direction ? `${c.direction}${c.sense === "reversed" ? " reversed" : ""}` : null, zone: r.coefficient?.zone ?? null, coefficient: r.coefficient?.value ?? null, framing: r.framing, members: r.members ?? null, psf: v, how, source: r.source }); return v; };
     if (r.coefficient === undefined) return put(r.psf ?? 0, null);
     const lack = !s.site ? "no site (wind speed, exposure, height, enclosure) is stated" : !c.method ? "the case doesn't say its method: directional, envelope or components" : null;
     const p = lack || !s.site || !c.method ? { refused: lack ?? "" } : windUplift(std.edition === "2022" ? "2022" : "2016", s.site, c.method, r.coefficient.value, r.coefficient.internal !== false);
@@ -215,7 +227,8 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpl
     return put(p.psf, `Kz ${p.kz.toFixed(2)}, qh·Kd ${p.qKd.toFixed(1)} psf, coefficient ${r.coefficient.value} (${r.coefficient.zone}), internal ${p.gcpi.toFixed(2)}${p.least ? "; the 16 psf least governs" : ""}`);
   };
   const psfOf = new Map(s.cases.flatMap((c) => c.roofs.map((r) => [r, pressureOf(c, r)] as const)));
-  if (s.site && std.edition === "2022" && /III|IV/.test(s.site.riskCategory)) find({ code: "tornado", severity: "warning", ids: [el.id], message: `Risk Category ${s.site.riskCategory} under ASCE 7-22: tornado loads (Chapter 32) may govern, and are not worked out here.` });
+  const storm = tornadoLoads(std.edition === "2022" ? "2022" : "2016", s.site);
+  if (s.site && (storm.state === "required" || storm.state === "unknown")) find({ code: "tornado", severity: "warning", ids: [el.id], message: `Tornado loads (ASCE 7-22 Chapter 32) ${storm.state === "required" ? "apply" : "may apply"} and are not worked out here: ${storm.why}.` });
 
   // Each case on its own. Trusses bring theirs into every one.
   const deadOf = new Map(s.resistingDead.map((d) => [d.framing, d.psf]));
@@ -295,7 +308,7 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpl
   // With the footings stated, their own check says it (uplift-checks.ts).
   if (!s.footings) for (const x of held) if (x.worst.net > LEAST_N) find({ code: "footing-lifts", severity: "warning", ids: [el.id, x.id], message: `${x.id} is pulled up by ${quantityText(units, "force", x.worst.net)} (${x.worst.case}) before its own weight. Check that the footing and what is on it stay down.` });
   return done({
-    combination: f.text, trusses, foundations: held, pressures, solved: solved.map(({ name, method, result }) => ({ name, method, result })), nodes: gravity.nodes, wall: gravity.path.wall,
+    combination: f.text, trusses, foundations: held, pressures, tornado: storm, solved: solved.map(({ name, method, result }) => ({ name, method, result })), nodes: gravity.nodes, wall: gravity.path.wall,
     joints: [...joints.values()].map((j) => ({ ...j, worst: worst(j.forces) })),
     balance: solved.map(({ name, result: { equilibrium: q } }) => ({ case: name, rows: [row("applied", q.applied), row("foundations", q.atFoundations), row("other", q.handedOff), row("nothing", q.missing), row("residual", q.residual)] })),
   });
@@ -310,15 +323,6 @@ function carry(path: TransferPath, own: (n: SpanNode) => CaseForces, applied: re
     const node = path.wall(wall);
     const loaded = first.walls.find((w) => w.id === wall)?.leaving ?? [];
     if (!node || plf <= 0) continue;
-    if (!loaded.length) {
-      // Nothing from the roof stands on it (a gable's shear wall): each solid length's weight, at its middle.
-      let from = 0;
-      for (const o of [...node.openings].sort((a, b) => a.u0 - b.u0).concat({ id: "", label: "", u0: Math.hypot(node.b.x - node.a.x, node.b.y - node.a.y), u1: Infinity })) {
-        if (o.u0 - from > 1) extra.push({ from: `${wall} weight`, to: { kind: "node", id: wall }, at: lerp(node, (from + o.u0) / 2), z: node.baseZ, load: force(0, 0, plf * PLF * (o.u0 - from)) });
-        from = Math.max(from, o.u1);
-      }
-      continue;
-    }
     const by = new Map<number, number>();
     for (const { station, lengthMm } of weightAt(node, loaded.map((l) => l.station))) {
       const weight = plf * PLF * lengthMm;

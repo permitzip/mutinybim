@@ -81,3 +81,23 @@ export function windUplift(edition: WindEdition, site: WindSite, method: WindMet
   const least = method === "components" && worked < LEAST_COMPONENT_PSF;
   return { kz, ke, gcpi, qKd, psf: least ? LEAST_COMPONENT_PSF : worked, least };
 }
+
+/**
+ * Whether ASCE 7-22 Chapter 32 (tornado loads) applies: Risk Category III or
+ * IV, in the tornado-prone region (32.1.1), and a tornado speed of 60 mph or
+ * more that is at least 0.5, 0.6 or 0.67 of the basic wind speed in Exposure
+ * B, C or D (32.5.2). ASCE 7-16 has no such chapter. The loads themselves are
+ * not worked out here, so `required` and `unknown` both leave a path open.
+ */
+export function tornadoLoads(edition: "2016" | "2022", site: { readonly riskCategory: "I" | "II" | "III" | "IV"; readonly speedMph: number; readonly exposure: "B" | "C" | "D"; readonly tornado?: { readonly prone: boolean; readonly speedMph?: number | undefined; readonly source: string } | undefined } | undefined): { readonly state: "none" | "not_required" | "required" | "unknown"; readonly why: string } {
+  if (edition === "2016") return { state: "none", why: "ASCE 7-16 has no tornado loads" };
+  if (!site) return { state: "unknown", why: "the site's risk category is not stated" };
+  if (site.riskCategory === "I" || site.riskCategory === "II") return { state: "not_required", why: `Risk Category ${site.riskCategory} (32.1.1)` };
+  const t = site.tornado;
+  if (!t) return { state: "unknown", why: `Risk Category ${site.riskCategory}, and it is not stated whether the site is in the tornado-prone region (site.tornado)` };
+  if (!t.prone) return { state: "not_required", why: `outside the tornado-prone region (32.1.1; ${t.source})` };
+  if (t.speedMph === undefined) return { state: "unknown", why: `Risk Category ${site.riskCategory} in the tornado-prone region, and the tornado speed is not stated (site.tornado.speedMph)` };
+  const least = { B: 0.5, C: 0.6, D: 0.67 }[site.exposure] * site.speedMph;
+  if (t.speedMph < 60 || t.speedMph < least) return { state: "not_required", why: `a tornado speed of ${t.speedMph} mph is under ${t.speedMph < 60 ? "60 mph" : `${Math.round(least)} mph, ${{ B: 0.5, C: 0.6, D: 0.67 }[site.exposure]} of the wind speed`} (32.5.2; ${t.source})` };
+  return { state: "required", why: `Risk Category ${site.riskCategory}, ${t.speedMph} mph (32.5.2; ${t.source})` };
+}

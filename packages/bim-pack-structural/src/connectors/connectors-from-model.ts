@@ -179,8 +179,10 @@ function chordPoint(src: Source, lateral: LateralSystemRead, chord: string): Pla
   const combined = both && (!asd || duration) ? both.forces.filter((f) => f.net > LB_N / 2 && f.kind === "wind").map((f): ConnectorDemand => ({ name: f.name, direction: "up", lb: f.net / LB_N, basis: asd ? "asd" : "lrfd", duration: asd ? duration?.lateral ?? null : null, ...(asd ? {} : { timeEffect: 1 }), source: `lateral system ${lateral.id} with roof uplift ${src.uplift?.id ?? ""}`, combination: f.name })) : null;
   const paired = new Set(both?.forces.filter((f) => f.kind === "wind").map((f) => f.name.replace(/^.* with /, "").replace(/ reversed$/, "")));
   const alone = own.filter((c) => !combined || !paired.has(c.caseId));
-  const demands = !lateral.codeOfRecord.ok || !basis || (basis === "asd" && !duration) ? [] : [...(combined ?? []), ...alone.filter((c) => c.tension > LB_N / 2).map((c): ConnectorDemand => ({
-    name: c.caseId, direction: "up", lb: c.tension / LB_N, basis: basis === "asd" ? "asd" : "lrfd", duration: basis === "asd" ? duration?.lateral ?? null : null,
+  // An earthquake's too where the set has it: with what the floors' depth adds.
+  const pull = (c: { readonly caseId: string; readonly tension: number }) => both?.forces.find((f) => f.kind === "seismic" && f.name === c.caseId)?.net ?? c.tension;
+  const demands = !lateral.codeOfRecord.ok || !basis || (basis === "asd" && !duration) ? [] : [...(combined ?? []), ...alone.filter((c) => pull(c) > LB_N / 2).map((c): ConnectorDemand => ({
+    name: c.caseId, direction: "up", lb: pull(c) / LB_N, basis: basis === "asd" ? "asd" : "lrfd", duration: basis === "asd" ? duration?.lateral ?? null : null,
     // NDS Table N3: every strength combination with 1.0W or 1.0E has a time effect factor of 1.0.
     ...(basis === "asd" ? {} : { timeEffect: 1 }), source: `lateral system ${lateral.id}`, combination: c.caseId,
   }))];
