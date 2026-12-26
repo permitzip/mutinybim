@@ -5,7 +5,7 @@
  * against the framing (IRC 2021 R302.11, R1003.18, R1003.19), and the closet under the stair (R302.7).
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, commandSchema, executeCommand, playCopy, sceneToSvg, sheetProof, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { fireBlockingOf } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -47,6 +47,9 @@ describe("Showcase S-623: concealed spaces", () => {
   });
   it("prints clean on its sheet, and a guest's copy holds no statement", () => {
     expect(sheetProof(model, CONCEALED_SPACES_SHEET, { projectName: "Showcase" }).findings.map((f) => f.message)).toEqual([]);
+    // No column is so narrow that its heading breaks inside a word.
+    const svg = withModelStatePacks(model, () => sceneToSvg(buildSheetSceneFor(model, CONCEALED_SPACES_SHEET, { projectName: "Showcase" })));
+    for (const head of ["PLACE", "SECTION", "CLOSED BY", "STATUS", "SPACES", "SURFACE", "WHERE", "COVERED BY"]) expect(svg).toContain(`>${head}<`);
     const guest = playCopy(model).model;
     expect(JSON.stringify(guest)).not.toMatch(/26 gauge sheet steel|under_stair/);
     // The guest still sees the blocks, and a refreshed copy follows the stair.
