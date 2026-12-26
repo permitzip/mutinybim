@@ -8636,10 +8636,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseServiceCoordinationSheet());
   // S-629: how far S-613's and S-615's houses have got, stage by stage, and what they are built from.
   m = runCmds(m, showcaseWoodHouseStatus());
-  // S-630 and S-631: S-613's house sheathed, its nails counted, and what to buy for it with prices.
+  // S-641 and S-642: S-613's house sheathed, its nails counted, and what to buy for it with prices.
   m = runCmds(m, showcaseWoodPanels());
   m = runCmds(m, showcaseWoodPanelsSheets(m));
-  // S-635 to S-637: roofs of two pitches, a curved and a sloped floor, and a raked wall with a dormer on the rafters.
+  // S-646 to S-648: roofs of two pitches, a curved and a sloped floor, and a raked wall with a dormer on the rafters.
   m = runCmds(m, showcaseComplexFraming());
   m = runCmds(m, showcaseComplexFramingSheets(m));
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).

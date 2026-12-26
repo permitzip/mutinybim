@@ -46,7 +46,7 @@ npm run example -- wood-house-status
 ```
 
 The next lays a house's sheathing, counts its nails and lists what to buy with
-made-up prices, then widens a window (sheets S-630 and S-631):
+made-up prices, then widens a window (sheets S-641 and S-642):
 
 ```bash
 npm run example -- wood-panels-and-purchase
@@ -54,14 +54,14 @@ npm run example -- wood-panels-and-purchase
 
 The next frames what isn't square: a gambrel roof, a floor with a curved edge
 and an angled stair, a sloped floor, and a wall raked to a shed roof. Then it
-carries a dormer and a chimney down the rafters (sheets S-635 to S-637):
+carries a dormer and a chimney down the rafters (sheets S-646 to S-648):
 
 ```bash
 npm run example -- residential-complex-framing
 ```
 
 Check a rafter pair with the tie that holds it, and a hip, with their axial
-force (sheet S-640):
+force (sheet S-651):
 
 ```bash
 npm run example -- residential-sloped-members

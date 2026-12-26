@@ -7,7 +7,7 @@ import { LUMBER_ORDER_IDS } from "./showcase-lumber-order";
 import { RESIDENTIAL_DESIGN_GROUP, RESIDENTIAL_DESIGN_IDS } from "./showcase-residential-design";
 
 /**
- * S-630 and S-631: S-613's house sheathed and priced. The panels are laid on
+ * S-641 and S-642: S-613's house sheathed and priced. The panels are laid on
  * its own framing, round its door (structural.woodPanels); the list takes its
  * lumber order, those panels, the nails and its connectors and anchors
  * (structural.woodPurchase), with made-up prices. One is a quotation for an
@@ -16,13 +16,13 @@ import { RESIDENTIAL_DESIGN_GROUP, RESIDENTIAL_DESIGN_IDS } from "./showcase-res
 const FT = 304.8;
 const at = (xFt: number, yFt: number) => ({ x: 920_000 + xFt * FT, y: 820_000 + yFt * FT });
 const SYN = "Synthetic Showcase value";
-export const WOOD_PANELS_SHEET_S630 = "sheet-s630-panel-layout";
-export const WOOD_PURCHASE_SHEET_S631 = "sheet-s631-wood-purchase";
-export const WOOD_PANELS_GROUP = "group-s630-panels";
-export const WOOD_PANELS_IDS = { panels: "s630-panels", list: "s631-purchase", plan: "view-s630-floor", wall: "view-s630-south" } as const;
+export const WOOD_PANELS_SHEET_S641 = "sheet-s641-panel-layout";
+export const WOOD_PURCHASE_SHEET_S642 = "sheet-s642-wood-purchase";
+export const WOOD_PANELS_GROUP = "group-s641-panels";
+export const WOOD_PANELS_IDS = { panels: "s641-panels", list: "s642-purchase", plan: "view-s641-floor", wall: "view-s641-south" } as const;
 const ids = WOOD_PANELS_IDS;
 const house = RESIDENTIAL_DESIGN_IDS;
-const ok = <T>(r: { readonly values: T } | { readonly refused: string }): T => { if ("refused" in r) throw new Error(`S-630: ${r.refused}`); return r.values; };
+const ok = <T>(r: { readonly values: T } | { readonly refused: string }): T => { if ("refused" in r) throw new Error(`S-641: ${r.refused}`); return r.values; };
 const present = (v: Readonly<Record<string, string | null>>): Record<string, string> => Object.fromEntries(Object.entries(v).flatMap(([k, x]) => (x === null ? [] : [[k, x]])));
 const outer = house.wallFraming.filter((id) => !id.endsWith("hall"));
 const framing = [...house.wallFraming, house.floorFraming, house.fireBlocking];
@@ -52,7 +52,7 @@ export function showcaseWoodPanels(): readonly Command[] {
       fastenedElsewhere: [{ roles: ["post", "girder"], source: SYN }],
       fastenerAllowance: { percent: 5, source: SYN },
     })))),
-    { type: "create_group", groupId: WOOD_PANELS_GROUP, name: "S-630 Panels and purchase list", description: "Synthetic panels and prices for S-613's house; shown only on S-630 and S-631.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: WOOD_PANELS_GROUP, name: "S-641 Panels and purchase list", description: "Synthetic panels and prices for S-613's house; shown only on S-641 and S-642.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: WOOD_PANELS_GROUP, ids: [ids.panels, ids.list] },
   ];
 }
@@ -82,19 +82,19 @@ export function showcaseWoodPanelsSheets(model: ModelState): readonly Command[] 
       type: "create_view", viewId: ids.wall, name: "South Wall Panel Layout", viewType: "elevation", crop: { min: { x: 0, y: -1 * FT }, max: { x: 30 * FT, y: 11 * FT } },
       props: { ...show, detailLevel: "medium", section: { start: at(-2, -3), end: at(28, -3), depthMm: 6 * FT, direction: 1 } },
     } as Command,
-    { type: "create_sheet", sheetId: WOOD_PANELS_SHEET_S630, number: "S-630", name: "PANEL LAYOUT AND CUTTING PLAN", discipline: "structure", group: "Structural", sortOrder: 367.999997 },
-    { type: "place_viewport", viewportId: "vp-s630-floor", sheetId: WOOD_PANELS_SHEET_S630, viewId: ids.plan, center: { x: 160, y: 120 } },
-    { type: "place_viewport", viewportId: "vp-s630-south", sheetId: WOOD_PANELS_SHEET_S630, viewId: ids.wall, center: { x: 160, y: 300 } },
-    { type: "add_field_block", itemId: "calc-s630-panels", sheetId: WOOD_PANELS_SHEET_S630, at: { x: 320, y: 24 }, textSize: 2.1, block: { template: "Panel layout and cutting plan", subjectId: ids.panels, title: "PANELS FOR S-613'S HOUSE (SYNTHETIC)", calc: { template: WOOD_PANELS_SHEET_ID } } } as Command,
-    note("note-s630-basis", WOOD_PANELS_SHEET_S630, 390, "HOW TO READ THIS SHEET", [
+    { type: "create_sheet", sheetId: WOOD_PANELS_SHEET_S641, number: "S-641", name: "PANEL LAYOUT AND CUTTING PLAN", discipline: "structure", group: "Structural", sortOrder: 367.999997 },
+    { type: "place_viewport", viewportId: "vp-s641-floor", sheetId: WOOD_PANELS_SHEET_S641, viewId: ids.plan, center: { x: 160, y: 120 } },
+    { type: "place_viewport", viewportId: "vp-s641-south", sheetId: WOOD_PANELS_SHEET_S641, viewId: ids.wall, center: { x: 160, y: 300 } },
+    { type: "add_field_block", itemId: "calc-s641-panels", sheetId: WOOD_PANELS_SHEET_S641, at: { x: 320, y: 24 }, textSize: 2.1, block: { template: "Panel layout and cutting plan", subjectId: ids.panels, title: "PANELS FOR S-613'S HOUSE (SYNTHETIC)", calc: { template: WOOD_PANELS_SHEET_ID } } } as Command,
+    note("note-s641-basis", WOOD_PANELS_SHEET_S641, 390, "HOW TO READ THIS SHEET", [
       "1. EACH NUMBER IS A PANEL: ITS ROW AND PLACE ON THE FACE, THE SAME IN THE CUTTING PLAN.",
       "2. DASHED JOINTS HAVE NO FRAMING BEHIND SOME OF THEIR LENGTH. NO FASTENERS ARE COUNTED THERE.",
       "3. CHANGE THE FRAMING OR AN OPENING AND THE PANELS, CUTS AND NAILS CHANGE.",
       "MADE-UP PANELS AND NAILING. NOT FOR CONSTRUCTION.",
     ]),
-    { type: "create_sheet", sheetId: WOOD_PURCHASE_SHEET_S631, number: "S-631", name: "WOOD PURCHASE LIST", discipline: "structure", group: "Structural", sortOrder: 367.999998 },
-    { type: "add_field_block", itemId: "calc-s631-list", sheetId: WOOD_PURCHASE_SHEET_S631, at: { x: 320, y: 24 }, textSize: 2.1, block: { template: "Wood purchase list, with prices", subjectId: ids.list, title: "WHAT TO BUY FOR S-613'S HOUSE (SYNTHETIC)", calc: { template: WOOD_PURCHASE_SHEET_ID } } } as Command,
-    note("note-s631-basis", WOOD_PURCHASE_SHEET_S631, 24, "HOW TO READ THIS SHEET", [
+    { type: "create_sheet", sheetId: WOOD_PURCHASE_SHEET_S642, number: "S-642", name: "WOOD PURCHASE LIST", discipline: "structure", group: "Structural", sortOrder: 367.999998 },
+    { type: "add_field_block", itemId: "calc-s642-list", sheetId: WOOD_PURCHASE_SHEET_S642, at: { x: 320, y: 24 }, textSize: 2.1, block: { template: "Wood purchase list, with prices", subjectId: ids.list, title: "WHAT TO BUY FOR S-613'S HOUSE (SYNTHETIC)", calc: { template: WOOD_PURCHASE_SHEET_ID } } } as Command,
+    note("note-s642-basis", WOOD_PURCHASE_SHEET_S642, 24, "HOW TO READ THIS SHEET", [
       "1. MEASURED IS IN THE MODEL. BUY IS WHOLE STICKS, PANELS AND PIECES, WITH THE ALLOWANCE STATED.",
       "2. LIST PRICES, ESTIMATES AND SUPPLIER QUOTATIONS ARE ADDED APART.",
       "3. A LINE WITH NO PRICE, OR A QUOTATION FOR ANOTHER QUANTITY, IS LEFT OUT OF THE TOTALS AND SAYS SO.",
