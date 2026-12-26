@@ -63,6 +63,8 @@ export interface WalkSender {
 export interface SharedDriving {
   /** The part this walker drives, or drove last. The same until they drive again. */
   said(): WalkState | undefined;
+  /** More loads for a walker who joined. Each sample still sends just one state per truck. */
+  moreDriveStates?(): readonly WalkState[];
   /** They stopped walking or went quiet: what they drove stays where it is. */
   left(connection: string): void;
   /** Where the eyes of someone at the wheel are, and the height of the top of what they drive, as it is drawn. */
@@ -308,8 +310,14 @@ export class WalkTogether {
       const drove = drive !== undefined && driveNow !== this.lastDrive;
       // At the wheel every pose says so, which is what keeps the seat theirs. Getting off is said once.
       const states = drive && (drove || drive.value === 1) ? [drive] : [];
-      const greeting = p && this.greet ? this.readStates?.().filter((s) => !states.some((told) => told.id === s.id && told.use === s.use)) ?? [] : [];
-      const told = [...states, ...greeting].slice(0, MAX_WALK_STATES);
+      const greeting = p ? (this.greet ? this.readStates?.() : this.driving?.moreDriveStates?.()) ?? [] : [];
+      const same = (a: WalkState) => (b: WalkState) => a.id === b.id && a.use === b.use;
+      // What they drive goes first. It says only what was last done with loads, and someone new needs all of that.
+      const driven = states.map((s): WalkState => {
+        const loads = greeting.find(same(s))?.drive?.loads;
+        return s.drive && loads ? { ...s, drive: { ...s.drive, loads } } : s;
+      });
+      const told = [...driven, ...greeting.filter((s) => !states.some(same(s)))].slice(0, MAX_WALK_STATES);
       if (p) {
         this.greet = false;
         this.lastDrive = driveNow;
