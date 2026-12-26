@@ -1,3 +1,4 @@
+import { MASONRY_LINTEL_SCHEDULE } from "./masonry/masonry-lintels";
 import type { LibraryRow, ScheduleColumnDef, ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { slabQuantitySchedule } from "./slab-types";
 import { CONCRETE_QUANTITY_SUMMARY, CONTINUOUS_FOOTING_SCHEDULE, FOUNDATION_PEDESTAL_TYPE_SCHEDULE, PAD_FOOTING_SCHEDULE, PIER_SCHEDULE } from "./foundation-types";
@@ -172,4 +173,5 @@ export const STRUCTURAL_SCHEDULE_TEMPLATES: readonly LibraryRow[] = [
   template("wood_truss_schedule", WOOD_TRUSS_SCHEDULE, "One row per prefabricated wood truss mark: how many are placed, configuration, span, pitch, heel, height, plies and spacing, and the first two bearings' reactions and uplift as the truss supplier states them."),
   template("steel_truss_schedule", STEEL_TRUSS_SCHEDULE, "One row per prefabricated cold-formed steel truss mark, with the same columns as the wood truss schedule. Reactions and uplift are the supplier's."),
   template("concrete_quantity_summary", CONCRETE_QUANTITY_SUMMARY, "Concrete by type: footprint area and gross volume summed over every placed pad footing, continuous footing, pedestal, pier and flagged slab on grade. No deductions."),
+  MASONRY_LINTEL_SCHEDULE,
 ];

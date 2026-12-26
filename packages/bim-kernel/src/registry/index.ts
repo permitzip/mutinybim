@@ -13,6 +13,7 @@ export * from "./registry";
 export * from "./recognition";
 export * from "./builtin";
 export * from "./class-plan-graphics-point";
+export * from "./class-section-graphics-point";
 export * from "./linked-plan-display-point";
 
 /** Element classes (v1). A pack's are `<pack>.<name>`; the kernel's namespaces (`mep.`, `arch.`, …) are built-in rows and may not be redefined. */

@@ -95,6 +95,7 @@ export type { AddedLoadSpec, GravityTransferInfo, GravityTransferSpec, StatedLoa
 export type { LateralSystemInfo, LateralSystemSpec } from "./kit-lateral";
 export type { ConnectorPointInfo, ConnectorSetInfo, ConnectorSetSpec } from "./kit-connectors";
 export type { SteelDeckInfo, SteelDeckMember, SteelFloorSpec, SteelRoofSpec } from "./kit-steel-deck";
+export type { MasonryCheckInput, MasonryWallInfo, MasonryWallSpec } from "./kit-masonry";
 export type { SteelProfile, SteelWallInfo, SteelWallSpec } from "./kit-steel-framing";
 export type { LumberGroupInfo, LumberOrderInfo, LumberOrderSpec } from "./kit-lumber-order";
 export type { WoodHouseOptions, WoodHouseStatusInfo, WoodTakeoffInfo } from "./kit-wood-house";

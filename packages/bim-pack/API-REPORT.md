@@ -28,6 +28,7 @@ Contract version: **1.34.0**
 | `kernel.chart_space` | 1 | Chart coordinate spaces |
 | `kernel.class` | 1 | Element classes |
 | `kernel.class_plan_graphics` | 1 | Plan graphics by class |
+| `kernel.class_section_graphics` | 1 | What shows inside a class's cut body |
 | `kernel.class_solids` | 1 | Bodies by class |
 | `kernel.classification` | 1 | Classification systems |
 | `kernel.clearance_purpose` | 1 | Clearance purposes |
@@ -260,9 +261,11 @@ Contract version: **1.34.0**
 - `claimedCommandCase`
 - `CLASS_PLAN_GRAPHICS_POINT`
 - `CLASS_POINT`
+- `CLASS_SECTION_GRAPHICS_POINT`
 - `CLASS_SOLIDS_POINT`
 - `type ClassDiscipline`
 - `type ClassPlanGraphicsRow`
+- `type ClassSectionGraphicsRow`
 - `type ClassSolidPart`
 - `type ClassSolidsFace`
 - `type ClassSolidsRow`

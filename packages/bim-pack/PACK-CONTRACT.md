@@ -1254,6 +1254,9 @@ own words. Every name is trade-neutral.
   yet its block would read (a second Code of Record), so adding one redraws a sheet that holds the
   block. A row without it behaves as before. Anything new hosted on an element the block lists (an
   opening in a framed wall) redraws it too.
+  Also additive: `kernel.class_section_graphics` (`CLASS_SECTION_GRAPHICS_POINT`) draws what is inside a
+  class's body where a section cuts it, over the cut's one fill: the bars in a grouted wall. The body
+  still comes from `kernel.class_solids`. A class without a row prints as before.
 - 1.33.0 (Dec 24 2026), additive: what someone with a guest link gets of an add-on. They walk in a copy
   of the building that holds only what a walk reads. `ElementKindItem.play` says it for a kind: the
   `fields` that go as they are, `blank` for fields a reader expects, and `shape` for the rest. `false`

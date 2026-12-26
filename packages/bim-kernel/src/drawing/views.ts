@@ -64,7 +64,7 @@ import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
-import { activeClassRegistry } from "../registry";
+import { activeClassRegistry, classSectionGraphicsOf } from "../registry";
 import { classSectionGraphicsFace } from "../registry/class-plan-graphics-point";
 import { isKernelElementKind } from "../registry/element-kinds";
 import type { PlanGraphic, PlanGraphicsContext, SectionGraphic, SectionGraphicsContext } from "../registry/kind-row-faces";
@@ -2536,6 +2536,19 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   const waterCuts: Array<{ poly: Vec2[]; tone: Tone }> = [];
   const insulationCuts: Array<{ poly: Vec2[]; tone: Tone }> = [];
   const customSections: Array<{ el: BimElement; items: readonly SectionGraphic[]; tone: Tone }> = [];
+  /** What a class draws inside its own cut body (`kernel.class_section_graphics`). */
+  const insideCuts: typeof customSections = [];
+  const sectionContext = (el: BimElement, detail: DetailLevel): SectionGraphicsContext => ({
+    elements: model.elements,
+    scale: p.scale,
+    detail,
+    floorMm: ownFloor(model, el, floor),
+    cutStart: cut.start,
+    axis,
+    look,
+    depthMm: cut.depthMm,
+    unitSystem: unitSystemOf(model),
+  });
   /** Where the cut crosses each wall's layer joints, as distances along the cut. */
   const layerCuts = new Map<string, readonly number[]>();
   const shownAs = organizationDisplay(model, view);
@@ -2562,10 +2575,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       }
       continue;
     }
-    const secCtx = (): SectionGraphicsContext => ({
-      elements: model.elements, scale: p.scale, detail: display.detail, floorMm: ownFloor(model, el, floor), cutStart: cut.start, axis, look, depthMm: cut.depthMm, unitSystem: unitSystemOf(model),
-    });
-    const added = classSectionGraphicsFace(el, model.elements, activeClassRegistry())?.(el, secCtx());
+    const added = classSectionGraphicsFace(el, model.elements, activeClassRegistry())?.(el, sectionContext(el, display.detail));
     if (added?.length) {
       customSections.push({ el, items: added, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
       display.note(el);
@@ -2574,7 +2584,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     // Pack-extensible section/elevation graphics face (`KindRow.sectionGraphics`) — e.g. stepped-flight profiles, custom structural/MEP elevation details.
     const row = kindRowOf(el.kind);
     if (row?.sectionGraphics) {
-      const items = row.sectionGraphics(el, secCtx());
+      const items = row.sectionGraphics(el, sectionContext(el, display.detail));
       if (items !== null) {
         customSections.push({ el, items, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
         display.note(el);
@@ -2589,6 +2599,10 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
     display.note(el);
     projected.push(proj);
+    if (proj.cuts.length > 0 || proj.cutFills.length > 0) {
+      const items = classSectionGraphicsOf(el, sectionContext(el, detailFor(model, view, el, display)), activeClassRegistry());
+      if (items?.length) insideCuts.push({ el, items, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
+    }
     if (el.kind === "wall" && proj.cuts.length > 0) {
       const detail = detailFor(model, view, el, display);
       layerCuts.set(el.id, layerJointsAcross(model, el, { detail, scale: p.scale, standing }, cut.start, cut.end));
@@ -2601,6 +2615,9 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     for (const cs of customSections) drawCustomSectionGraphics(pa, cs.el, cs.items, cs.tone, display, occluderIndex);
   });
   drawLayerCuts(p, projected, layerCuts, tones, dashed);
+  // Their fills go with their lines, over the cut's own fill.
+  const over: Painter = { ...p, fills: p.prims };
+  for (const { el, items, tone } of insideCuts) drawCustomSectionGraphics(over, el, items, tone, display);
   for (const w of waterCuts) drawWaterSectionCut(p, w.poly, w.tone);
   // After the water, so a finish's wide cut line is never crossed by water linework.
   for (const { el, a, b, tone, dashed } of finishCuts) {
@@ -3282,6 +3299,8 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
   const window = { min: { x: Math.min(lo.x, hi.x), y: Math.min(lo.y, hi.y) }, max: { x: Math.max(lo.x, hi.x), y: Math.max(lo.y, hi.y) } };
   const tagPrints = placedTagFilter(model, view, p);
   const aboveCut = hostsDrawn ? planCutLeavesOut(model, view) : null;
+  // A tag on an element hidden by id still takes the tone the view gives its category.
+  const shown = view.props?.hiddenElementIds?.length ? { ...view, props: { ...view.props, hiddenElementIds: [] } } : view;
   for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
@@ -3303,7 +3322,7 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
         if (host.kind === "space" || host.kind === "room") {
           const roomLook = categoryLook(view, "rooms");
           if (roomLook.halftone === true || disciplineTone(view, host) === "halftone") makeHalftone = true;
-        } else if (toneFor(model, view, host) === "halftone") {
+        } else if (toneFor(model, shown, host) === "halftone") {
           makeHalftone = true;
         }
       }

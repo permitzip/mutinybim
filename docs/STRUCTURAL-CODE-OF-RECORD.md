@@ -24,6 +24,7 @@ so: no edition stands in for another. Which one a building code adopts is the
 project's to record with its source; it is never inferred from the IBC edition.
 AISI S230-19 (`structural.steelPrescriptive`) compares a house with typed-in
 limits and is no part of a wall's or floor's design, so it asks for no record.
+| TMS 402 | `code_of_record.structural.tms402` | `structural.tms402` |
 
 Each record uses the kernel's existing `CodeOfRecord` fields and determination
 history. The source or project reference is saved in the determination's

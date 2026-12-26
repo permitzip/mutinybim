@@ -37,6 +37,10 @@
     "struct.cfs_wall_inputs",
     "struct.cfs_wall_review"
   ],
+  "packages/bim-first-party/__tests__/showcase-masonry-s632.test.ts": [
+    "struct.masonry_wall_inputs",
+    "struct.masonry_wall_review"
+  ],
   "packages/bim-first-party/__tests__/showcase-wall-framing-s607.test.ts": [
     "struct.wall_framing_inputs",
     "struct.wall_framing_review"

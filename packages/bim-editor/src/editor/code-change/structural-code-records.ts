@@ -19,6 +19,7 @@ export const STRUCTURAL_CODE_FAMILIES = [
   { id: "aisi_s100", label: "AISI S100", instrument: "AISI S100", discipline: "structural.aisi_s100" },
   { id: "aisi_s240", label: "AISI S240", instrument: "AISI S240", discipline: "structural.aisi_s240" },
   { id: "aisi_s400", label: "AISI S400", instrument: "AISI S400", discipline: "structural.aisi_s400" },
+  { id: "tms402", label: "TMS 402", instrument: "TMS 402", discipline: "structural.tms402" },
 ] as const
 
 export type StructuralCodeFamily = (typeof STRUCTURAL_CODE_FAMILIES)[number]["id"]

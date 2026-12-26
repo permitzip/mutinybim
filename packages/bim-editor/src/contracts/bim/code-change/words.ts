@@ -13,6 +13,7 @@ export const CODE_OF_RECORD_DISCIPLINE_LABELS: Readonly<Record<string, string>> 
   "structural.aisi_s100": "Structural · AISI S100",
   "structural.aisi_s240": "Structural · AISI S240",
   "structural.aisi_s400": "Structural · AISI S400",
+  "structural.tms402": "Structural · TMS 402",
   fire: "Fire",
   energy: "Energy",
   mechanical: "Mechanical",
