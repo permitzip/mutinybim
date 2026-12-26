@@ -5417,6 +5417,16 @@ export type SavedSliderStatus =
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
 }
+/** Angles are in degrees. Each bracket runs between a pose proven free and one that touches, at most 0.001 apart. */
+export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
+  kind: "turn"; contacts: {partId:string;obstacleId:string;atDeg:number;overlapMm:number;loDeg:number;hiDeg:number;widthDeg:number}[];
+  /** Null even when contacts exist if an earlier obstacle wasn't resolved. */
+  firstContactDeg: {loDeg:number;hiDeg:number;widthDeg:number} | null;
+  unresolvedEvidence: {obstacleId:string;reason:string;travelDeg:number}[];
+  prefix: {travelDeg:number;includesLimit:boolean;limits:readonly {kind:"witness"|"uncertainty";obstacleId:string}[]};
+  /** Only for a clear turn. lowerMm is proven over every obstacle; the rest describe the smallest gap measured. */
+  minimumClearance: {lowerMm:number;upperMm:number|null;atDeg:number|null;obstacleId:string|null} | null;
+}
 export interface MoveAnswer {
   state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];

@@ -95,13 +95,13 @@ export default defineScript({
 
 ## checks.move
 
-Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A plain opening in a wall is a way through; a door or window fills its hole. Contact includes touching, with no clearance margin: any gap wider than coordinate rounding (under a nanometre within 100 km of the origin) reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.
+Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A plain opening in a wall is a way through; a door or window fills its hole. Contact includes touching, with no clearance margin: any gap wider than coordinate rounding (under a nanometre within 100 km of the origin) reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact. kind 'turn' swings the part about localAxis through localPivot instead (both in its own frame, the insertion point if left out), such as a door leaf that meets a duct or a column: it gives the angle of first contact to 0.001 degrees. When the whole turn is clear, minimumClearance.lowerMm is a gap proven for all of it and upperMm the smallest gap measured (null if none could be measured). The two normally agree to 0.01 mm. The proven one can be far lower when the axis is tilted to the part's faces, or when a body is known only by its outline. A turn that only just touches in passing reads not-proven, never clear.
 
 ```ts
-move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): Promise<MoveAnswer>
+move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure }): Promise<TurnMoveAnswer>
 ```
 
-Topics: move, translation, stroke, service pull-out
+Topics: move, translation, stroke, service pull-out, door swing, hinge, door opens and hits a duct
 
 <details><summary>Example script</summary>
 
@@ -116,6 +116,11 @@ export default defineScript({
     ctx.report("pull-out", { state: answer.state, basis: answer.basis, clearBeforeMm: answer.clearBeforeMm,
       firstContactMm: answer.firstContactMm, contacts: answer.contacts.slice(0, 8), contactCount: answer.contacts.length,
       unresolvedCount: answer.unresolved.length });
+    const angle = (deg: number) => units.of("angle", deg, "deg");
+    const swing = await checks.move(ctx, { partId: "door-leaf", kind: "turn", localAxis: [0, 0, 1], localPivot: [units.mm(-450), units.mm(0), units.mm(0)], from: angle(0), to: angle(90) });
+    ctx.report("door-leaf", { state: swing.state, meets: swing.contacts[0]?.obstacleId ?? null, meetsAtDeg: swing.firstContactDeg?.hiDeg ?? null,
+      freeDeg: swing.prefix.travelDeg, provenGapMm: swing.minimumClearance?.lowerMm ?? null,
+      measuredGapMm: swing.minimumClearance?.upperMm ?? null, unresolvedCount: swing.unresolved.length });
   },
 });
 ```
