@@ -69,7 +69,7 @@ import {
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { measure, readDurationText } from "@permitzip/bim-units";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
-import { partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
+import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
@@ -202,10 +202,14 @@ import { showcaseDrivablePartsSheet } from "./showcase-drivable-parts";
 import { showcasePlaceLookSheet } from "./showcase-place-look";
 import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcaseAvatarsSheet } from "./showcase-avatars";
+import { showcaseChaseGameSheet } from "./showcase-chase-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseSkinsSheet } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
+import { showcaseMovesSheet } from "./showcase-moves";
+import { showcaseCarrySheet } from "./showcase-carry";
+import { showcaseYardSheet } from "./showcase-yard";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -222,6 +226,8 @@ import { SHOWCASE_PRECAST_GROUP, showcasePrecastBearing } from "./showcase-preca
 import { showcaseSteelConnectivity } from "./showcase-steel-connectivity";
 import { DOUBLE_TEE_TROUGH_GROUP, showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
 import { showcaseWoodTrusses } from "./showcase-wood-trusses";
+import { showcaseWallFraming } from "./showcase-wall-framing";
+import { showcaseWoodDesign, showcaseWoodDesignSheet } from "./showcase-wood-design";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
@@ -3899,9 +3905,10 @@ function buildShowcase(modelId: string): ModelState {
         // One face, nominal inches. D104 has two 96 in jambs and a 42 in head, or 19.5 ft. Round in feet and display in project units.
         { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", precision: { kind: "decimals", digits: 2 } },
       ],
-      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_INDOOR_DECKS],
+      // The isolated framing studies' doors and windows (S-607) aren't the building's.
+      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES],
     } } },
-    { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS] } } },
+    { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES] } } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
       ...WALL_TYPES_SCHEDULE,
       // Use the same building inventory as the campus quantity schedules.
@@ -5263,6 +5270,18 @@ function buildShowcase(modelId: string): ModelState {
 
     // ---- Flagship 5-Sheet Commercial Plumbing Set (P-001 Notes & Legend; P-101 Water/DHWR/Calc/Schedules; P-102 DWV/Storm/Iso; P-103 Fuel Gas/Riser/IFGC Calc; P-501 Linked Details) ----
     { type: "create_sheet", sheetId: "sheet-p001", number: "P-001", name: "PLUMBING GENERAL NOTES, SYMBOLS & LEGEND", discipline: "plumbing", group: "Plumbing", sortOrder: 600 },
+    {
+      type: "create_text_note",
+      itemId: "note-p001-stack-search",
+      ownerId: "sheet-p001",
+      at: { x: 420, y: 380 },
+      width: 350,
+      paragraphs: [
+        { runs: [{ text: "SHOWCASE   /   FIND PLUMBING STACKS", bold: true }] },
+        { runs: [{ text: 'Open a plan with nothing selected. Press /, type "condensate stack" and press Enter to open Stacks.' }] },
+        { runs: [{ text: "Compare the list with the condensate-stack script. The short drop from CN-1 does not cross a floor, so it stays off the list." }] },
+      ],
+    },
     {
       type: "create_text_note",
       itemId: "note-p001-short-takeoff",
@@ -8532,6 +8551,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAvatarsSheet());
   // G-443: a dinner service to play in a small restaurant, as its chef or its server.
   m = runCmds(m, showcaseWalkGameSheet());
+  // G-448: a dark hall with somebody in it who chases whoever they see.
+  m = runCmds(m, showcaseChaseGameSheet());
   // G-444: a forklift people drive while walking, its forks and mast on keys of their own.
   m = runCmds(m, showcaseDrivablePartsSheet());
   // G-445: a trampoline whose weave, stitching, badge, seams and rating plate a script drew, one with its pad lifted.
@@ -8544,6 +8565,12 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSkinsSheet());
   // G-450: one spot walked on a June afternoon, and after hours in the dark with fog, warm lamps and a flashlight.
   m = runCmds(m, showcasePlaceLookSheet());
+  // G-451: what Moves finds when a forklift drives ahead, a door swings and a truck turns, checked by the check-showcase-moves script.
+  m = runCmds(m, showcaseMovesSheet());
+  // G-452: forklifts and dumpers to race round a yard whose short way goes under a low beam.
+  m = runCmds(m, showcaseYardSheet());
+  // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
+  m = runCmds(m, showcaseCarrySheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());
@@ -8568,6 +8595,11 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStructuralFrameParts());
   // S-606: prefabricated wood trusses from their shop drawings: a framed bay, their schedule and each named shape.
   m = runCmds(m, showcaseWoodTrusses());
+  // S-607: wood wall framing derived from a room's walls: studs, plates, headers, corners and an opening override.
+  m = runCmds(m, showcaseWallFraming());
+  // S-608: a window header designed and a wall's studs checked from the framing, saved beside it, the header size applied.
+  m = runCmds(m, showcaseWoodDesign());
+  m = runCmds(m, showcaseWoodDesignSheet(m));
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
@@ -8609,6 +8641,19 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTerminalNeckSwapRuns());
   m = runCmds(m, showcaseTerminalNeckSwap(m));
   m = runCmds(m, showcaseTerminalNeckSwapSheet(m));
+  const pressureChecks = [1, 20, 40].map(value => {
+    const pair = gasPressurePair({ value: 2, unit: "psi" }, { value, unit: "psi" });
+    return { runs: [{ text: value + " psi drop   /   " + (pair.ok ? "Outlet " + pair.outletPsig + " psig" : "Refused (" + pair.input + ")") }] };
+  });
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-p103-gas-domain", ownerId: "sheet-p103", at: { x: 560, y: 327 }, width: 205, textSize: 3.8,
+    paragraphs: [
+      { runs: [{ text: "SYNTHETIC INPUT CHECK  /  2 PSIG INLET", bold: true }] },
+      ...pressureChecks,
+      { runs: [{ text: "Both rejected drops leave a non-positive absolute outlet pressure." }] },
+      { runs: [{ text: "Run gas-pressure-pair to repeat the sizing checks. Appliance requirements need separate review." }] },
+    ],
+  }]);
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseCrossBusLineup());
@@ -9381,7 +9426,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", note: SHOWCASE_RULE_SETTINGS_NOTE, rules: SHOWCASE_RULE_SETTINGS } },
     { type: "create_sheet", sheetId: "sheet-g027-rules", number: "G-027", name: "CHECK RULE SETTINGS", discipline: "general", group: "Coordination", sortOrder: 814 },
     { type: "add_drawing_item", itemId: "g027-frame", ownerId: "sheet-g027-rules", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
-    { type: "add_drawing_item", itemId: "g027-hdr-rule", ownerId: "sheet-g027-rules", shape: "line", points: [{ x: 20, y: 36 }, { x: 336, y: 36 }] },
+    { type: "add_drawing_item", itemId: "g027-hdr-rule", ownerId: "sheet-g027-rules", shape: "line", points: [{ x: 20, y: 36 }, { x: 336, y: 36 }], lineStyle: { colour: "#1d4ed8" } },
     { type: "create_text_note", itemId: "note-g027-rules", ownerId: "sheet-g027-rules", at: { x: 28, y: 26 }, width: 300, textSize: 3.9,
       paragraphs: [
         { runs: [{ text: "PROJECT CHECK RULE SETTINGS  •  KEPT IN THE MODEL", bold: true }] },

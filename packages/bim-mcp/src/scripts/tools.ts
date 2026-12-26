@@ -76,6 +76,7 @@ import {
   sliceModel,
   stairArrivalDependencies,
   landedDiff,
+  landingOf,
   landedNeedsClashCheck,
   LANDED_FINDINGS_MS,
   verifyLandedInTurns,
@@ -625,14 +626,29 @@ function landingRun(script: ResolvedScript, call: { project_id: string; model_id
   return { ok: true, values: { ...preview.values }, selection: preview.selection ? [...preview.selection] : undefined };
 }
 
+/** The one command an approval of this output saves. None for an output that saves something else, or in several steps. */
+function landingCommand(output: ScriptOutput): Command | undefined {
+  const [batch, more] = output.kind === "edits" ? output.batches : [];
+  return batch && !more ? landingOf(batch, {}).command : undefined;
+}
+
 /** Tell the meeting that what somebody asked for is ready. The preview is good either way, so a problem here is only reported. */
-async function tellMeeting(helpers: Pick<ScriptToolHost, "withModel">, extra: unknown, model: Parameters<ScriptToolHost["withModel"]>[1], id: string, label: string): Promise<string> {
+async function tellMeeting(helpers: Pick<ScriptToolHost, "withModel">, extra: unknown, model: Parameters<ScriptToolHost["withModel"]>[1], id: string, label: string, result: string, command: Command | undefined): Promise<string> {
   try {
-    const open = await helpers.withModel(extra, withoutElements(model), (session) => session.reportAsk(id, "ready", label));
+    const open = await helpers.withModel(extra, withoutElements(model), (session) => session.reportAsk(id, { state: "ready", change: label, result, ...(command ? { command } : {}) }));
     return open === true ? "The meeting was told it is ready. They still approve it the usual way." : "They no longer want this: they took it back or asked for something else. Listen again before going on.";
   } catch (err) {
     console.error("[mcp:bim-scripts] the meeting couldn't be told a request is ready", err);
     return "The meeting couldn't be told. The preview is fine: show it to them yourself.";
+  }
+}
+
+/** They said no to this result. If they asked for it in a meeting, it stops standing in the building there now, not when the assistant next listens. */
+async function tellMeetingNo(helpers: Pick<ScriptToolHost, "withModel">, extra: unknown, model: ModelArgs, result: string): Promise<void> {
+  try {
+    await helpers.withModel(extra, withoutElements(model), (session) => session.reportAsk(null, { state: "stopped", result }));
+  } catch (err) {
+    console.error("[mcp:bim-scripts] the meeting couldn't be told that a change was declined", err);
   }
 }
 
@@ -1160,6 +1176,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     let linkedNote: string | undefined;
     let linkedSamples: ModelSlice["linkedSamples"];
     let verifyLinks: (() => Promise<boolean>) | undefined;
+    let noLinks = false;
     let linkedRevisions: readonly string[] | undefined;
     let currentRevisions: readonly string[] | undefined;
     const pins = script.reads.linkedRevisions;
@@ -1178,6 +1195,8 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           linkedSamples = fetched.samples;
           hostLinkedSources = fetched.sources;
           currentRevisions = fetched.currentRevisions;
+          noLinks = fetched.registrationEmpty === true && fetched.sources.length === 0 && fetched.note === null;
+          if (noLinks && !pins) verifyLinks = fetched.verify;
           if (fetched.sources.length > 0) {
             linkedSources = boundLinkedSources(fetched.sources);
             // Explicit pins name the whole registration, read whole. Without pins a copy
@@ -1229,6 +1248,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
+        ...(noLinks ? { moveLinkInventoryComplete: true as const } : {}),
         ...(linkedSamples ? { linkedSamples } : {}),
       }), readSurfaces, script);
     return {
@@ -1731,6 +1751,12 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, c
       return `A branch named "${duplicate.name}" (${duplicate.branchId}) is already open. Choose another name or check it out with branches.checkout(ctx, { target: "${duplicate.branchId}" }).`;
     }
     if (action.fromRevision !== undefined && action.fromRevision > run.slice.revision) {
+      if (action.from !== undefined) {
+        const source = resolveBranchTarget(known, action.from);
+        if (!source.ok) return source.message;
+        // Only the model server knows another branch's head and available history.
+        if (source.branchId !== (run.branchRef?.branchId ?? null)) return null;
+      }
       return `fromRevision (${action.fromRevision}) is newer than the current revision (${run.slice.revision}).`;
     }
     return null;
@@ -2440,6 +2466,7 @@ async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, 
     if (approved) approved.by = decision.by;
     return null;
   }
+  if (fresh && decision.declined && !decision.reviewFeedback && proposal.outputEvidence) await tellMeetingNo(helpers, extra, fresh.target, proposal.outputEvidence.outputHash);
   if (fresh && (decision.declined || decision.outdated) && !decision.reviewFeedback) {
     const { base, target } = fresh;
     try {
@@ -4025,7 +4052,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             action_receipt: { ...receipt, status: "unattempted", actual: { ...receipt.actual, model: "unattempted" } },
           });
           const script = byId && reviewRecord ? { script: { id: reviewRecord.id } } : { script: scriptEcho(resolved.script), values, ...(effectiveSelection ? { selection: effectiveSelection } : {}) };
-          const told = args.request && previewModelId ? await tellMeeting(helpers, extra, { project_id: args.project_id, model_id: previewModelId, ...(previewBranch ? { branch: previewBranch } : {}) }, args.request, got.output.label) : null;
+          const told = args.request && previewModelId ? await tellMeeting(helpers, extra, { project_id: args.project_id, model_id: previewModelId, ...(previewBranch ? { branch: previewBranch } : {}) }, args.request, got.output.label, boundHash, landingCommand(got.output)) : null;
           return withImages({
             ...body,
             ...(told ? { request: told } : {}),
@@ -4441,6 +4468,36 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
             });
           }
+          // A host can save a copy but ignore its requested source. Keep the saved
+          // receipt for retries and never direct the caller to edit that copy.
+          if (branchResult.status === "started" && branchAction.action === "create") {
+            const branch = branchResult.branch;
+            const known = run.branches ?? [];
+            const target = branchAction.from === undefined
+              ? { ok: true as const, branchId: run.branchRef?.branchId ?? null }
+              : resolveBranchTarget(known, branchAction.from);
+            const parent = branch.parentBranchId ?? null;
+            const wrongRevision = branchAction.fromRevision !== undefined && branch.baseRevision !== branchAction.fromRevision;
+            if (!target.ok || target.branchId !== parent || wrongRevision) {
+              const visible = parent === null || parent === run.branchRef?.branchId || known.some(b => b.branchId === parent);
+              const actual = parent === null ? "Main" : visible ? `branch ${parent}` : "another branch";
+              const expected = target.ok ? target.branchId ?? "Main" : branchAction.from;
+              return json({
+                status: "saved", kind: "branch_action", action: "create",
+                branch_result: target.ok ? "source_mismatch" : "source_unverified",
+                branch: {
+                  id: branch.branchId, name: branch.name, state: branch.state, base_revision: branch.baseRevision,
+                  ...(visible ? { parent_id: parent } : {}),
+                },
+                ...(target.ok ? { expected_parent_id: target.branchId } : {}),
+                ...(branchAction.fromRevision !== undefined ? { expected_base_revision: branchAction.fromRevision } : {}),
+                thread: branchResult.thread,
+                message: `The host created "${branch.name}" (${branch.branchId}) from ${actual} Rev ${branch.baseRevision}. ` +
+                  `Could not confirm the requested source ${expected}${branchAction.fromRevision !== undefined ? ` Rev ${branchAction.fromRevision}` : ""}. ` +
+                  "Check branches.list(ctx) and compare the copies before editing. Do not repeat the creation.",
+              });
+            }
+          }
           return json({
             status: "saved",
             kind: "branch_action",
@@ -4452,6 +4509,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   name: branchResult.branch.name,
                   state: branchResult.branch.state,
                   base_revision: branchResult.branch.baseRevision,
+                  ...(branchResult.status === "started" ? { parent_id: branchResult.branch.parentBranchId ?? null } : {}),
                 }
               : null,
             ...("thread" in branchResult ? { thread: branchResult.thread } : {}),

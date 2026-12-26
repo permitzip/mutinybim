@@ -67,6 +67,8 @@ export interface WalkSender {
 export interface SharedDriving {
   /** The part this walker drives, or drove last. The same until they drive again. */
   said(): WalkState | undefined;
+  /** More loads for a walker who joined. Each sample still sends just one state per truck. */
+  moreDriveStates?(): readonly WalkState[];
   /** They stopped walking or went quiet: what they drove stays where it is. */
   left(connection: string): void;
   /** Where the eyes of someone at the wheel are, and the height of the top of what they drive, as it is drawn. */
@@ -88,8 +90,8 @@ export interface OtherWalker {
   readonly root: THREE.Object3D;
 }
 
-/** A type that couldn't be drawn yet (its shapes are still loading) is tried again this often. */
-const DRESS_AGAIN_SECONDS = 1;
+/** A type that isn't drawn yet (its shapes are being made, or its files are loading) is asked for again this often. */
+const DRESS_AGAIN_SECONDS = 0.25;
 /** Someone climbing says again what they hold this often, so a lost message costs no more than that. */
 const TELL_CLIMB_MS = 1000;
 /** Someone who hasn't said so for this long has let go (s). */
@@ -133,15 +135,26 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   const root = new THREE.Group();
   root.name = "Walk together";
   let wears = wardrobe?.wearable(person.pose.avatar) ?? null;
-  let undrawn = false;
-  let sinceDressed = 0;
-  const dress = (): Figure => {
-    const body = (wears && wardrobe?.figure(wears)) || null;
-    undrawn = wears !== null && body === null;
-    sinceDressed = 0;
-    return body ?? new PersonFigure({ name: person.name, color, picture: person.picture });
+  /** Gives up what they wait for. Null when they wait for nothing. */
+  let waiting: (() => void) | null = null;
+  const stopWaiting = () => {
+    waiting?.();
+    waiting = null;
   };
-  let figure = dress();
+  let sinceDressed = 0;
+  /** What they wear, or null while it is being made. */
+  const dress = (): Figure | null => {
+    // Asked for before the last is given up: it can be the same.
+    const claim = (wears && wardrobe?.claim(wears)) || null;
+    stopWaiting();
+    waiting = claim;
+    const body = (wears && wardrobe?.figure(wears)) || null;
+    if (body) stopWaiting();
+    sinceDressed = 0;
+    return body;
+  };
+  const plain = () => new PersonFigure({ name: person.name, color, picture: person.picture });
+  let figure: Figure = dress() ?? plain();
   root.add(figure.root);
   const tag = nameTag(person.name, color);
   if (tag) root.add(tag.sprite);
@@ -161,6 +174,23 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   let climbed: [left: FigureHold | null, right: FigureHold | null] | null = null;
   const driven: [left: FigureHold | null, right: FigureHold | null] = [null, null];
   let sinceHeld = 0;
+  const shadow = wardrobe?.shadows.add();
+  /** Put on what they want once it is made. */
+  const dressed = (dt: number, avatar: string | undefined) => {
+    sinceDressed += dt;
+    const wanted = wardrobe?.wearable(avatar) ?? null;
+    if (wanted === wears && !(waiting && sinceDressed >= DRESS_AGAIN_SECONDS)) return;
+    wears = wanted;
+    // Until what they put on is made they stay as they were.
+    const next = dress() ?? (wears ? null : plain());
+    if (!next) return;
+    figure.dispose();
+    figure = next;
+    root.add(figure.root);
+    // In its stride from the first frame, not from standing.
+    unseen.seconds = Math.max(unseen.seconds, 2 * SETTLE_SECONDS);
+    unseen.movedM = Math.max(unseen.movedM, paceMPerS * unseen.seconds);
+  };
   return {
     target: person.pose,
     seen: now,
@@ -182,17 +212,13 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       climbed = climb && [held(left), held(right)];
       sinceHeld = 0;
     },
+    /** For someone out of sight, who isn't stepped: they are dressed by the time they are seen. */
+    dress(dt: number) {
+      dressed(dt, this.target.avatar);
+    },
     step(dt: number, camera: THREE.Camera, driver: ReturnType<SharedDriving["seatOf"]> = null) {
       const p = this.target;
-      sinceDressed += dt;
-      const wanted = wardrobe?.wearable(p.avatar) ?? null;
-      if (wanted !== wears || (undrawn && sinceDressed >= DRESS_AGAIN_SECONDS)) {
-        wears = wanted;
-        const next = dress();
-        figure.dispose();
-        figure = next;
-        root.add(figure.root);
-      }
+      dressed(dt, p.avatar);
       const alpha = 1 - Math.exp(-16 * dt);
       let stride = 0;
       const wasAt = root.position.y;
@@ -251,6 +277,10 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       }
       // Never fill the screen when two people drop at exactly the same spot.
       root.visible = Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) > .48 || distance > 2.3;
+      // On whatever they stand on. Someone off the ground is looked under, and one aboard something stands on that.
+      const off = p.stance === "air" || climbed !== null;
+      if (!root.visible || driver) shadow?.hide();
+      else shadow?.lay(root.position, off ? wardrobe?.floorUnder(root.position) ?? null : root.position.y, root.rotation.y, figure.spread);
       if (tag) {
         const h = THREE.MathUtils.clamp(distance * .032, .12, .68);
         // Over the roof of what they drive, where it can be read.
@@ -258,8 +288,15 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
         tag.sprite.scale.set(h * tag.aspect, h, 1);
       }
     },
+    /** Nobody sees them until they step again. */
+    hide() {
+      root.visible = false;
+      shadow?.hide();
+    },
     dispose() {
       root.removeFromParent();
+      stopWaiting();
+      shadow?.dispose();
       figure.dispose();
       tag?.sprite.material.map?.dispose();
       tag?.sprite.material.dispose();
@@ -403,14 +440,20 @@ export class WalkTogether {
       const drove = drive !== undefined && driveNow !== this.lastDrive;
       // At the wheel every pose says so, which is what keeps the seat theirs. Getting off is said once.
       const states = drive && (drove || drive.value === 1) ? [drive] : [];
-      const greeting = p && this.greet ? this.readStates?.().filter((s) => !states.some((told) => told.id === s.id && told.use === s.use)) ?? [] : [];
       const held = p ? this.readClimb?.() ?? null : null;
       const climb: WalkClimb | null = held && { hands: [spotOf(held[0]), spotOf(held[1])] };
       const last = this.lastClimb;
       const climbs = climb && last
         ? this.greet || now - this.toldHeld >= TELL_CLIMB_MS || moved(climb.hands[0], last.hands[0]) || moved(climb.hands[1], last.hands[1])
         : climb !== last;
-      const told = [...states, ...greeting].slice(0, MAX_WALK_STATES);
+      const greeting = p ? (this.greet ? this.readStates?.() : this.driving?.moreDriveStates?.()) ?? [] : [];
+      const same = (a: WalkState) => (b: WalkState) => a.id === b.id && a.use === b.use;
+      // What they drive goes first. It says only what was last done with loads, and someone new needs all of that.
+      const driven = states.map((s): WalkState => {
+        const loads = greeting.find(same(s))?.drive?.loads;
+        return s.drive && loads ? { ...s, drive: { ...s.drive, loads } } : s;
+      });
+      const told = [...driven, ...greeting.filter((s) => !states.some(same(s)))].slice(0, MAX_WALK_STATES);
       if (p) {
         this.greet = false;
         this.lastDrive = driveNow;

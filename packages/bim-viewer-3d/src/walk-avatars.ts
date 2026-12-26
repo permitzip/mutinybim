@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { AvatarGait, AvatarReach, avatarOf, DEFAULT_AVATAR_EYE_HEIGHT_MM, GROUND_BODY, builtinPartType, builtinPartTypes, partMaterial, partPoser, type HeldPoint, type HeldPoints, type MaterialTextureMaps, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { AvatarFooting, AvatarGait, AvatarReach, avatarOf, avatarSteps, DEFAULT_AVATAR_EYE_HEIGHT_MM, GROUND_BODY, builtinPartType, builtinPartTypes, partMaterial, partPoser, type BodyPoints, type HeldPoint, type HeldPoints, type MaterialTextureMaps, type PartAvatar, type PartTypeDefinition, type Steps } from "@permitzip/bim-kernel";
+import { frameShare, within } from "./frame-time";
 import { DEFAULT_GAME_WALK_CONFIG, type GameWalkController } from "./game-walk";
 import type { PartTypeMesh, PartTypeSkin } from "./native-geometry";
 import { paintedGeometry } from "./paint-geometry";
 import { ensureBoxUVs } from "./procedural-textures";
 import { SkinShapes, type SkinFinish, type WornSkins } from "./skin-meshes";
 import type { Figure, FigureStep } from "./walk-figure";
+import { FootShadows, GONE_M as FOOT_SHADOW_REACH_M, spreadOf, type Spread } from "./walk-foot-shadows";
 import type { HandColors } from "./walk-hands";
 import { avatar } from "./walk-together";
 
@@ -15,6 +17,8 @@ const MM = 0.001;
 const SMOOTH_RAD = THREE.MathUtils.degToRad(38);
 /** However tall the avatar, its wearer sees from under a door head, never through a ceiling. */
 const MAX_WEARER_EYE_M = 2;
+/** A point goes with a body it follows at least this much. */
+const WITH_IT = 0.75;
 const TRY_ON_SECONDS = 6;
 const TRY_ON_AWAY_M = 3;
 
@@ -26,9 +30,13 @@ export interface WardrobeHost {
   types(): Iterable<readonly [id: string, definition: PartTypeDefinition]>;
   meshes(definition: PartTypeDefinition): readonly PartTypeMesh[];
   skins(definition: PartTypeDefinition): readonly PartTypeSkin[];
+  /** What `skins` builds, in small steps, so nobody's picture stops while a new type is made. */
+  skinSteps?(definition: PartTypeDefinition): Steps<void> | null;
   material(of: SkinFinish): THREE.Material;
   /** Its material's textures, for a painting to be laid on it. */
   textures?(of: SkinFinish): MaterialTextureMaps | undefined;
+  /** The height of the floor at most this far under a point, null for none. */
+  floorUnder?(at: Readonly<THREE.Vector3>, reachM: number): number | null;
 }
 
 /** An avatar to choose: one of the model's part types, or a built-in one. */
@@ -42,9 +50,20 @@ interface Shapes {
   readonly pieces: readonly { readonly bodyId: string; readonly geometry: THREE.BufferGeometry; readonly material: THREE.Material }[];
   readonly skins: SkinShapes | null;
   readonly topM: number;
+  readonly spread: Spread;
+  readonly footing: AvatarFooting;
   /** Its joints, read once. */
   readonly pose: ReturnType<typeof partPoser>;
-  wearers: number;
+}
+
+/** A type somebody wears or waits for. */
+interface Kept {
+  /** Everyone who wears it, and everyone who waits to. It goes with the last of them, made or not. */
+  claims: number;
+  /** What is left to make of it, null when there is nothing. */
+  steps: Steps<Shapes | null> | null;
+  /** Null until it is made, and when it can't be drawn yet: the geometry engine or one of its files hasn't loaded. */
+  shapes: Shapes | null;
 }
 
 /** Turns the part's own frame (+x front, +y left, +z up) to a walker's (-z front, -x left, +y up). */
@@ -61,15 +80,27 @@ function drawnGeometry({ mesh }: PartTypeMesh, textures: MaterialTextureMaps | u
 
 /**
  * Part types drawn on people. The buffers of a type are made once, when the
- * first person puts it on, and freed when the last takes it off. After that a
- * frame costs each wearer one matrix per body, whatever the model holds.
+ * first person puts it on, a little in each frame, and freed when the last
+ * takes it off. After that a frame costs each wearer one matrix per body,
+ * whatever the model holds.
  */
 export class Wardrobe {
-  private readonly shapes = new Map<PartTypeDefinition, Shapes>();
+  /** The one asked for first at the front. */
+  private readonly kept = new Map<PartTypeDefinition, Kept>();
+  /** Types that can't be made. Nobody tries one again until it is changed, which makes it another definition. */
+  private readonly broken = new WeakSet<PartTypeDefinition>();
   /** How many figures it has made: each breathes and blinks in its own time. */
   private dressed = 0;
 
+  /** The patches under everyone in the walk. */
+  readonly shadows = new FootShadows();
+
   constructor(private readonly host: WardrobeHost) {}
+
+  /** The height of the floor under someone who isn't standing on it. */
+  floorUnder(at: Readonly<THREE.Vector3>): number | null {
+    return this.host.floorUnder?.(at, FOOT_SHADOW_REACH_M) ?? null;
+  }
 
   /** The type a walker named, from this model or the built-in library, if it is an avatar. */
   wearable(typeId: string | undefined): PartTypeDefinition | null {
@@ -90,31 +121,117 @@ export class Wardrobe {
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** The type as a body to wear. Null when it isn't an avatar or can't be drawn yet. */
+  /** Whether a type somebody wants to wear is still being made. */
+  get busy(): boolean {
+    for (const { steps } of this.kept.values()) if (steps) return true;
+    return false;
+  }
+
+  /** Go on making what somebody wants to wear, for as long as `more` says there is time. Call it once a frame. */
+  step(more: () => boolean): void {
+    for (const [definition, one] of this.kept) {
+      while (one.steps) {
+        if (!more()) return;
+        try {
+          const { done, value } = one.steps.next();
+          if (!done) continue;
+          one.shapes = value;
+        } catch (err) {
+          // A throw here would end the page's frames, and the walk with them.
+          this.broken.add(definition);
+          console.error(`[ModelViewer3D] "${definition.familyName}: ${definition.typeName}" can't be worn, so whoever chose it stays as they were`, err);
+        }
+        one.steps = null;
+      }
+    }
+  }
+
+  /** Ask for a type to be made and kept. Call what it gives back once, when it is no longer wanted. */
+  claim(definition: PartTypeDefinition): () => void {
+    const kept = this.kept.get(definition) ?? { claims: 0, steps: null, shapes: null };
+    this.kept.set(definition, kept);
+    kept.claims++;
+    this.make(definition, kept);
+    return () => {
+      if (--kept.claims > 0) return;
+      this.kept.delete(definition);
+      for (const { geometry } of kept.shapes?.pieces ?? []) geometry.dispose();
+      kept.shapes?.skins?.dispose();
+    };
+  }
+
+  private make(definition: PartTypeDefinition, kept: Kept): void {
+    const worn = avatarOf(definition);
+    if (worn && !kept.shapes && !this.broken.has(definition)) kept.steps ??= this.made(definition, worn);
+  }
+
+  /** A claimed type as a body to wear, which keeps it as long as it is worn. Null when it isn't an avatar, and while `step` is still making it: ask again. */
   figure(definition: PartTypeDefinition): Figure | null {
     const worn = avatarOf(definition);
-    if (!worn) return null;
-    let shapes = this.shapes.get(definition);
+    const kept = this.kept.get(definition);
+    if (!worn || !kept) return null;
+    const { shapes } = kept;
     if (!shapes) {
-      const pieces = this.host.meshes(definition).map((mesh) => ({ bodyId: mesh.bodyId, geometry: drawnGeometry(mesh, this.host.textures?.(mesh)), material: this.host.material(mesh), top: mesh.mesh.bounds.max[2] * MM }));
-      const drawn = this.host.skins(definition);
-      if (pieces.length + drawn.length === 0) return null;
-      const skins = drawn.length > 0 ? new SkinShapes(drawn, (of) => this.host.material(of), (of) => this.host.textures?.(of)) : null;
-      this.shapes.set(definition, (shapes = { pieces, skins, topM: Math.max(skins?.topM ?? 0, ...pieces.map((p) => p.top)), pose: partPoser(definition), wearers: 0 }));
+      this.make(definition, kept);
+      return null;
     }
-    const shared = shapes;
-    shared.wearers++;
-    return new WornPart(new AvatarGait(definition, worn, this.dressed++), shared.pose && new AvatarReach(definition, worn, shared.pose), shared, () => {
-      if (--shared.wearers > 0) return;
-      for (const { geometry } of shared.pieces) geometry.dispose();
-      shared.skins?.dispose();
-      this.shapes.delete(definition);
-    });
+    return new WornPart(new AvatarGait(definition, worn, this.dressed++), shapes.pose && new AvatarReach(definition, worn, shapes.pose), shapes, this.claim(definition));
   }
+
+  /** Null when it can't be drawn yet: the geometry engine or one of its files hasn't loaded. */
+  private *made(definition: PartTypeDefinition, worn: PartAvatar): Steps<Shapes | null> {
+    const building = this.host.skinSteps?.(definition);
+    if (building) yield* building;
+    const pieces = [];
+    const points: BodyPoints[] = [];
+    for (const mesh of this.host.meshes(definition)) {
+      yield;
+      points.push({ body: mesh.bodyId, positions: mesh.mesh.positions });
+      pieces.push({ bodyId: mesh.bodyId, geometry: drawnGeometry(mesh, this.host.textures?.(mesh)), material: this.host.material(mesh), top: mesh.mesh.bounds.max[2] * MM });
+    }
+    yield;
+    const drawn = this.host.skins(definition);
+    if (pieces.length + drawn.length === 0) return null;
+    const skins = drawn.length > 0 ? new SkinShapes(drawn, (of) => this.host.material(of), (of) => this.host.textures?.(of)) : null;
+    if (skins) yield* skins.steps();
+    yield* avatarSteps(definition, worn);
+    points.push(...drawn.flatMap(bodyPoints));
+    yield;
+    const footing = yield* AvatarFooting.steps(points);
+    const spread = spreadOf(groundPoints(points));
+    return { pieces, skins, spread, footing, topM: Math.max(skins?.topM ?? 0, ...pieces.map((p) => p.top)), pose: partPoser(definition) };
+  }
+}
+
+/** The points of a skin that go with one of its bodies, or near enough. */
+function bodyPoints({ bodies, levels }: PartTypeSkin): BodyPoints[] {
+  const surface = levels.at(-1);
+  if (!surface) return [];
+  const each = bodies.map((): number[] => []);
+  const { positions, bodyIndex, bodyWeight } = surface;
+  const most = bodyIndex.length / (positions.length / 3);
+  for (let v = 0; v < positions.length / 3; v++) {
+    for (let i = v * most; i < (v + 1) * most; i++) {
+      if ((bodyWeight[i] ?? 0) >= WITH_IT) each[bodyIndex[i] ?? 0]?.push(positions[v * 3] ?? 0, positions[v * 3 + 1] ?? 0, positions[v * 3 + 2] ?? 0);
+    }
+  }
+  return bodies.flatMap((body, i) => {
+    const of = each[i];
+    return of?.length ? [{ body, positions: of }] : [];
+  });
+}
+
+/** Some of these points over the ground, x and z in a walker's frame, metres: enough to say how far they spread. */
+function* groundPoints(points: readonly BodyPoints[]): Generator<readonly [x: number, z: number]> {
+  const all = points.reduce((sum, { positions }) => sum + positions.length / 3, 0);
+  const every = Math.ceil(all / 2000) * 3;
+  for (const { positions } of points) for (let i = 0; i < positions.length; i += every) yield [-(positions[i + 1] ?? 0) * MM, -(positions[i] ?? 0) * MM];
 }
 
 /** Past this nobody sees a chest rise or an eye close, so a figure that stands still costs a frame nothing. */
 const SMALL_MOVES_M = 12;
+/** How fast a figure comes to stand on the ground, or leaves it, per second. */
+const SETTLE_RATE = 10;
 const NOTHING: HeldPoints = {};
 const toPart = new THREE.Matrix4();
 const point = new THREE.Vector3();
@@ -123,13 +240,20 @@ const out = new THREE.Vector3();
 class WornPart implements Figure {
   readonly root = new THREE.Group();
   readonly topM: number;
+  readonly spread: Spread;
+  private readonly footing: AvatarFooting;
+  /** 1 while it stands or walks, 0 while it flies, climbs or sits. */
+  private grounded = 1;
   private readonly bodies = new Map<string, THREE.Mesh[]>();
   private readonly skins: WornSkins | null;
   private readonly turned = new THREE.Matrix4();
   private yaw: number | null = null;
+  private liftM = 0;
 
   constructor(private readonly gait: AvatarGait, private readonly reach: AvatarReach | null, shapes: Shapes, private readonly release: () => void) {
     this.topM = shapes.topM;
+    this.spread = shapes.spread;
+    this.footing = shapes.footing;
     this.root.matrixAutoUpdate = false;
     this.root.matrix.copy(PART_TO_WALKER);
     for (const { bodyId, geometry, material } of shapes.pieces) {
@@ -151,13 +275,22 @@ class WornPart implements Figure {
     this.yaw = yaw ?? null;
     const values = this.gait.step({ seconds, movedMm: movedM / MM, crouched, airborne, climbedMm: climb && climb.risenM / MM, seated, reach, lookDeg: THREE.MathUtils.radToDeg(pitch), turnedDeg: THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turn), Math.cos(turn))), far: awayM > SMALL_MOVES_M });
     const held = this.heldNow(holds);
-    if (!this.gait.moving && this.reach.resting(held)) return;
+    const stands = Number(!airborne && !climb && !seated);
+    const settling = this.grounded !== stands;
+    this.grounded += (stands - this.grounded) * (1 - Math.exp(-SETTLE_RATE * seconds));
+    if (Math.abs(stands - this.grounded) < 1e-3) this.grounded = stands;
+    if (!settling && !this.gait.moving && this.reach.resting(held)) return;
     // Its root turns with the look; the body follows it.
     this.root.matrix.multiplyMatrices(this.turned.makeRotationY(-THREE.MathUtils.degToRad(this.gait.behindDeg)), PART_TO_WALKER);
     this.root.matrixWorldNeedsUpdate = true;
     // Null where a joint would pass its limit: it holds the pose it had.
     const posed = this.reach.step(values, held, seconds);
-    if (posed) this.skins?.place(posed);
+    if (posed) {
+      this.skins?.place(posed);
+      this.liftM = this.grounded * this.footing.lift(posed) * MM;
+    }
+    // Whatever it stands on stays on the ground, whoever made its poses.
+    this.root.matrix.elements[13] = this.liftM;
     for (const { id, transform } of posed ?? []) {
       if (id === GROUND_BODY) continue;
       for (const mesh of this.bodies.get(id) ?? []) {
@@ -206,6 +339,7 @@ export class WalkAvatars {
   constructor(host: WardrobeHost) {
     this.wardrobe = new Wardrobe(host);
     this.group.name = "Avatar try-on";
+    this.group.add(this.wardrobe.shadows.group);
     this.group.visible = false;
   }
 
@@ -261,9 +395,11 @@ export class WalkAvatars {
 
   /** True while there is something of it to draw. */
   step(seconds: number, camera: THREE.Camera): boolean {
+    this.wardrobe.step(within(frameShare(seconds)));
     const { shown } = this;
     if (!shown) return false;
-    shown.left -= seconds;
+    // Its turn starts when what they chose is there to see.
+    if (!this.wardrobe.busy) shown.left -= seconds;
     if (shown.left <= 0) {
       this.stop();
       return true;

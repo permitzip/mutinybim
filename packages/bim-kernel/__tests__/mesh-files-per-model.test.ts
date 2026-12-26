@@ -7,8 +7,8 @@
  */
 import {
   DEFAULT_SETTINGS, asRevision, executeCommand, importedBodiesEpoch, loadMeshFiles, meshFileBodies, meshFileLoaded, meshFileOf,
-  meshFilePartModel, meshFileRecord, partMesh, setOpenModel, withModelInForce,
-  type ModelState, type PartTypeDefinition, type PartTypeElement,
+  buildSheetBaseScene, meshFilePartModel, meshFileRecord, partMesh, setOpenModel, withModelInForce,
+  type Command, type ModelState, type PartTypeDefinition, type PartTypeElement,
 } from "../src";
 import { elementSolid } from "../src/drawing/solids";
 import { extractExportScene } from "../src/export/mesh-scene";
@@ -22,8 +22,8 @@ const priv = file(900);
 function model(modelId: string, named: boolean): ModelState {
   const start = executeCommand({ modelId, revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS }, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
   if (!start.ok) throw new Error(start.error.message);
-  const base = { version: 1, partition: { discipline: "general", level: "L1" }, provenance: null };
-  const definition = { typeName: "Thing", familyName: "Mesh", category: "generic_model", typeParams: [], typeValues: {}, instanceParams: [], geometry: [], symbol: [], connectors: [], source: { kind: "ifc" }, model: meshFilePartModel(priv.info) };
+  const base = { version: 1, partition: { discipline: "general", level: "Level 1" }, provenance: null };
+  const definition = { typeName: "Thing", familyName: "Mesh", category: "generic_model", typeParams: [], typeValues: {}, instanceParams: [], geometry: [], symbol: [], connectors: [], tagFields: [], source: { kind: "ifc" }, model: meshFilePartModel(priv.info) };
   const record = meshFileRecord(priv.info);
   const type = { ...base, id: "t1", kind: "part_type", definition, source: "project" };
   const part = { ...base, id: "p1", kind: "part", typeId: "t1", mark: "P-1", values: {}, position: { x: 0, y: 0 }, rotationDeg: 0, offsetMm: 0, hostId: null };
@@ -161,4 +161,24 @@ it("the key is as short with 300 files as with one: the 3D view builds it for ev
   expect(key().length).toBeLessThan(24);
   expect(key()).toBe(key());
   expect(key()).not.toBe(one);
+});
+
+it("a sheet drawn before its file arrives is drawn again with the shape, and kept after that", () => {
+  let m = owner;
+  for (const command of [
+    { type: "create_view", viewId: "v1", name: "Plan", viewType: "floor_plan", crop: { min: { x: -2000, y: -2000 }, max: { x: 3000, y: 3000 } }, props: { level: "Level 1", scale: 50 } },
+    { type: "create_sheet", sheetId: "s1", number: "G-101", name: "Plan" },
+    { type: "place_viewport", viewportId: "vp1", sheetId: "s1", viewId: "v1", center: { x: 300, y: 250 } },
+  ] as Command[]) {
+    const done = executeCommand(m, command);
+    if (!done.ok) throw new Error(done.error.message);
+    m = done.model;
+  }
+  const sheet = () => buildSheetBaseScene(m, "s1", { projectName: "Test" });
+  const without = sheet();
+  expect(sheet()).toBe(without);
+  meshFileBodies.add("m-owner", priv.info.digest, priv.bytes);
+  const drawn = sheet();
+  expect(drawn.primitives.length).toBeGreaterThan(without.primitives.length);
+  expect(sheet()).toBe(drawn);
 });
