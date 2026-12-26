@@ -18,6 +18,7 @@ import {
   sub3,
   unitSystemOf,
   reviewRouteSelection,
+  reviewPipeBody,
   routeFittingSlotsFor,
   segmentWidthAxis,
   collectHeightChange,
@@ -634,6 +635,7 @@ export const routes = {
   }),
   round: (diameter: Measure): RunSize => ({ shape: "round", diameter: mm(diameter, "Diameter") }),
   oval: (width: Measure, height: Measure): RunSize => ({ shape: "oval", width: mm(width, "Width"), height: mm(height, "Height") }),
+  reviewPipeBody: (size: RunSize, drawnDiameter: Measure) => reviewPipeBody(size, mm(drawnDiameter, "Drawn diameter")),
   pipe: (nominal: Measure, material: PipeMaterial): RunSize => ({ shape: "pipe", nominalMm: mm(nominal, "Nominal size"), material }),
   /** Conduit by trade size and type: `routes.conduit(units.in(0.75), "emt")`. The Electrical add-on refuses a size the type isn't listed in. */
   conduit: (tradeSize: Measure, type: ConduitType): RunSize => ({ shape: "conduit", tradeSizeMm: mm(tradeSize, "Trade size"), conduitType: type }),

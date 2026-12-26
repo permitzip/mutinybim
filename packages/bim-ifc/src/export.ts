@@ -73,6 +73,7 @@ import {
   resolveGeometry,
   type ResolvedPrimitive,
   riserWidthAxis,
+  segmentLength3,
   segmentWidthAxis,
   serviceRoutingRules,
   siteMapConversion,
@@ -1052,8 +1053,17 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const sizes: string[] = [];
       for (const set of kept) {
         if (current) bag.keep(set);
-        else if (set.kind === "quantities") staleQuantitySets += 1;
-        else {
+        else if (set.kind === "quantities") {
+          // A straight pipe or duct sweeps its full axis. Recompute its standard
+          // Length after a join or edit. The chord of a flex run is not its length.
+          if (element.kind === "run_segment" && !element.flex &&
+              (entity === "IfcDuctSegment" || entity === "IfcPipeSegment") &&
+              set.name === `Qto_${entity.slice(3)}BaseQuantities` && set.properties.some((p) => p.name === "Length")) {
+            bag.quantity(set.name, { kind: "number", name: "Length", value: segmentLength3(element), unit: "mm" });
+            if (set.properties.length === 1) continue;
+          }
+          staleQuantitySets += 1;
+        } else {
           const left = keptSetWithoutSizes(set, sizes);
           if (left) bag.keep(left);
         }
@@ -2853,10 +2863,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const shapeless = [...shapelessInsulation].filter((id) => guids.byRecord[id] !== undefined).length;
   const unsettledKept = keptValuesLeftOut(g);
   if (unsettledKept > 0) warn(`${unsettledKept === 1 ? "1 value" : `${unsettledKept} values`} kept from imported files left out: the file didn't say what unit ${unsettledKept === 1 ? "its number is" : "their numbers are"} in, so no measure would say ${unsettledKept === 1 ? "it" : "them"} truly. Scripts still read ${unsettledKept === 1 ? "it" : "them"} with ifc.keptSets.`);
-  if (staleQuantitySets > 0) warn(`${staleQuantitySets === 1 ? "1 quantity set" : `${staleQuantitySets} quantity sets`} kept from imported files left out: the elements were edited, or had doors or windows added or taken out, since they were imported, so the file's quantities no longer describe them.`);
+  if (staleQuantitySets > 0) warn(`${staleQuantitySets === 1 ? "1 quantity set" : `${staleQuantitySets} quantity sets`} kept from imported files left out: the shape changed during import or a later edit, so the file's quantities may no longer describe it.`);
   for (const { id, names } of staleSizes) {
     const shown = [...new Set(names)];
-    warn(`${id}: ${names.length === 1 ? "1 size" : `${names.length} sizes`} kept from its imported file left out (${shown.slice(0, 5).join(", ")}${shown.length > 5 ? ", …" : ""}): it was edited, or had doors or windows added or taken out, since it was imported, so the file's lengths, areas and volumes no longer describe it. Its other kept properties are written.`);
+    warn(`${id}: ${names.length === 1 ? "1 size" : `${names.length} sizes`} kept from its imported file left out (${shown.slice(0, 5).join(", ")}${shown.length > 5 ? ", …" : ""}): the shape changed during import or a later edit, so the file's lengths, areas and volumes may no longer describe it. Its other kept properties are written.`);
   }
   if (shapeless > 0) warn(`Insulation on ${shapeless} fitting${shapeless === 1 ? " is" : "s is"} in the file with its thickness and material but no shape: a shape around a fitting isn't written yet.`);
   const header = {
