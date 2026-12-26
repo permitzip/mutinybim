@@ -99,10 +99,10 @@ box** to see the full members again. The crop only changes the view.
 
 ## Opening doors in Walk
 
-In first-person **Walk**, face a door within 2.5 m and press **E** to open
-it. Walk through, turn around and press **E** again while looking at the
-doorway or an open leaf. Press **Esc** to leave Walk and reset the doors.
-Only you see them move. The saved model stays unchanged.
+In first-person **Walk**, face a door within 2.4 m and press **E** when
+you see **Open door**. Walk through, turn around and press **E** again
+while looking at the doorway. Press **Esc** to leave Walk. People in the
+same walk can see the door move. The saved model stays unchanged.
 
 Try the double doors in **3D Walkthrough — D101** in the Showcase model.
 Swing, sliding, pocket, folding and overhead doors can move. Revolving
