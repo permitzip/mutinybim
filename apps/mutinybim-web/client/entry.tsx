@@ -17,7 +17,7 @@ import { uploadFile } from './upload'
 import { meetingRelay } from './meeting-relay'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { EditorHostProvider } from '@permitzip/bim-editor/host'
-import { editorIfcExport, meetingVoiceWorker } from '../../../packages/bim-editor/demo/browser-exports'
+import { editorIfcExport, meetingVoiceWorker, paintPatternsBesidePage } from '../../../packages/bim-editor/demo/browser-exports'
 import { createLocalEditorHost, createLocalShellHost } from '@permitzip/bim-editor/host/local'
 import { PortalContainerProvider } from '@permitzip/bim-editor/ui/overlay-boundary'
 import { TooltipProvider } from '@permitzip/bim-editor/ui/tooltip'
@@ -27,6 +27,7 @@ import { pageBuildPort } from '../../../packages/bim-editor/demo/page-build'
 import { registerOptInAddOns } from '../../../packages/bim-editor/demo/opt-in-addons'
 
 registerOptInAddOns()
+paintPatternsBesidePage()
 import { AiError, providerName, readAiSettings } from './ai'
 import { askAboutModel } from './ask-model'
 import { ApprovalNotices } from './ApprovalNotices'
