@@ -6,6 +6,7 @@ import { planeZ } from "../wood-roof/roof-framing-members";
 import { cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
 import { unit, type CfsDeckMember, type CfsPiece } from "./cfs-deck-members";
 import { CFS_DECK_PART_KEYS, cfsDeckKind, cfsDeckSavedValues } from "./cfs-deck-settings";
+import { CFS_MEMBER_CLASSES, cfsMemberClassOf } from "./cfs-member-classes";
 
 /**
  * Saving a steel floor or roof as parts: each member becomes one part made of
@@ -97,7 +98,10 @@ export function planCfsDeckSave(elements: Elements, set: BimElement, levelId: st
     commands.push({ type: "place_part", partId: m.id, typeId, ...(first ? { partType: definition } : {}), levelId, position: p.position, rotationDeg: p.rotationDeg, offsetMm: p.offsetMm, ...(p.mount ? { mount: p.mount } : {}), mark: m.key.slice(0, 40) } as Command);
   }
   const placed = read.members.map((m) => m.id);
-  for (let i = 0; i < placed.length; i += 500) commands.push({ type: "set_element_class", elementIds: placed.slice(i, i + 500), classId: "struct.framing_part" } as Command);
+  for (const { id: classId } of Object.values(CFS_MEMBER_CLASSES)) {
+    const ids = read.members.filter((m) => cfsMemberClassOf(m.role) === classId).map((m) => m.id);
+    for (let i = 0; i < ids.length; i += 500) commands.push({ type: "set_element_class", elementIds: ids.slice(i, i + 500), classId } as Command);
+  }
   for (const m of read.members) commands.push({ type: "set_element_values", elementIds: [m.id], values: { [CFS_DECK_PART_KEYS.set]: set.id, [CFS_DECK_PART_KEYS.member]: m.key } } as Command);
   commands.push({ type: "set_element_values", elementIds: [set.id], values: cfsDeckSavedValues(kind, { signature: read.signature, count: placed.length }) } as Command);
   return { ok: true, commands, placed, replaced, read };

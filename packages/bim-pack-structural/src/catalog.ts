@@ -15,6 +15,7 @@ import { GRAVITY_TRANSFER_CLASS, gravityTransferParameters } from "./gravity-tra
 import { CONNECTOR_CLASS, connectorParameters } from "./connectors/connector-settings";
 import { FIRE_BLOCKING_CLASS, fireBlockingParameters } from "./fire-blocking/fire-blocking-settings";
 import { CFS_FLOOR_CLASS, CFS_ROOF_CLASS, cfsDeckParameters } from "./cfs/cfs-deck-settings";
+import { cfsMemberClasses } from "./cfs/cfs-member-classes";
 import { CFS_WALL_CLASS, cfsWallParameters } from "./cfs/cfs-wall-settings";
 import { LATERAL_SYSTEM_CLASS, lateralSystemParameters } from "./lateral/lateral-settings";
 
@@ -62,6 +63,7 @@ export const STRUCT_CLASSES: readonly PackClass[] = [
   { id: CFS_WALL_CLASS, label: "Steel wall framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of one straight wall: tracks, studs, kings, jacks, headers, sills, cripples and bridging, worked out from the wall and its openings on every read. Every section, spacing and load is stated by the engineer, and bearing is stated, never assumed. Members are checked to AISI S100-16 where the project records that edition." },
   { id: CFS_FLOOR_CLASS, label: "Steel floor framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of a floor: joists, rim track, headers, trimmers, tails, girders, posts, blocking and bridging, worked out from the floor, its openings and its supports." },
   { id: CFS_ROOF_CLASS, label: "Steel roof framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of a roof: rafters, jacks, hips, a ridge that carries them, headers, trimmers, posts, blocking and bridging, worked out from the roof, its openings and its supports." },
+  ...cfsMemberClasses(FRAMING_PART_CLASS_ID),
   { id: WOOD_TRUSS_CLASS, label: "Wood trusses", discipline: "structure", parent: FRAMING_PART_CLASS_ID, ifc: { entity: "IfcElementAssembly", predefinedType: "TRUSS", typeEntity: "IfcElementAssemblyType", exportOnly: true }, recognize: { elementKinds: ["part"], where: [{ path: `type.param.${WOOD_TRUSS_DATA_PARAM}`, op: "present" }] }, drawsUnder: "structure", drawsJoints: true, description: "A prefabricated wood truss with metal connector plates, made from its shop drawing with building.woodTruss: its chords, webs, plates and bearings, and the reactions and loads its supplier states." },
 ];
 

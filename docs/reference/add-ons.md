@@ -228,7 +228,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Catalog record types | 1 |
 | Commands | 5 |
 | Derived-zone rules | 1 |
-| Element classes | 31 |
+| Element classes | 37 |
 | Element kinds | 3 |
 | Field providers | 3 |
 | Field resolvers | 3 |
