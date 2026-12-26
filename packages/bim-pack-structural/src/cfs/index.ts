@@ -30,3 +30,4 @@ export { cfsDeckCutList, type CfsDeckCutRow, type CfsDeckMember, type CfsDeckRol
 export { type CfsDeckItem, type CfsDeckRow, type CfsDeckSupportLoad } from "./cfs-deck-design";
 export { planCfsDeckSave, planCfsDeckUnsave, savedCfsDeckPartIds } from "./cfs-deck-save";
 export { CFS_DECK_SHEET_ID, cfsDeckTakeoff } from "./cfs-deck-views";
+export { CFS_DECK_FIELD_PROVIDER } from "./cfs-deck-fields";
