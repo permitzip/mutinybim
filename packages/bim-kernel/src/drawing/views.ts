@@ -252,6 +252,8 @@ interface Painter extends AnnotationWindow {
   readonly toPaper: (p: Vec2) => Vec2;
   /** Notes drawn in this view, laid out (they print through the text writers, not as primitives). */
   readonly blocks: TextBlock[];
+  /** Reuse the displayed runs for the annotation pass at this viewport scale. */
+  runLayout?: StackedRunLayout;
   /** Dash for the element being drawn (demolished, by the view's phase filter); undefined draws solid. */
   dash: readonly number[] | undefined;
   /** Primitives intentionally drawn into the annotation margin past the model crop box (e.g. grid bubbles). */
@@ -620,7 +622,7 @@ const REJECT_MARGIN_MM = 10 * FT;
 const withRejectMargin = (b: PlanBox): PlanBox => ({ minX: b.minX - REJECT_MARGIN_MM, minY: b.minY - REJECT_MARGIN_MM, maxX: b.maxX + REJECT_MARGIN_MM, maxY: b.maxY + REJECT_MARGIN_MM });
 
 /** Cheap test before drawing: can any part of this element fall inside the window? One with no place in plan is left to its own drawing. */
-function nearWindow(model: ModelState, p: Painter): (el: BimElement) => boolean {
+function nearWindow(model: ModelState, p: Pick<Painter, "min" | "max">): (el: BimElement) => boolean {
   const reach = withRejectMargin({ minX: p.min.x, minY: p.min.y, maxX: p.max.x, maxY: p.max.y });
   return (el) => reachesPlanBox(model, el, reach) !== false;
 }
@@ -1214,6 +1216,7 @@ function drawPlan(
   // (keeps 3D geometry strictly as-installed while keeping overlapping lines legible on plans;
   // crossing breaks are applied uniformly on paper-space single-line primitives in `drawViewBody`).
   const runLayout = computeViewRunLayout(model, view, frame, display, shownAs, candidates, ceiling, floor, reached);
+  p.runLayout = runLayout;
   const runOffsets = runLayout.offsets;
   const stackedCalloutsOn = view.props?.stackedRunCallout === true && runsLabeled && runLayout.groups.length > 0;
   const fittingOffsetOf = (f: RunFitting): Vec2 | undefined => runLayout.fittingOffsets.get(f.id);
@@ -3273,7 +3276,7 @@ export function planTagAnnotationFilter(model: ModelState, view: ViewElement): (
 }
 
 function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null = null): void {
-  const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims };
+  const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims, runLayout: p.runLayout };
   // Detailing linework clips to the view's window on paper, like the model's own.
   const lo = p.toPaper({ x: p.min.x, y: p.max.y });
   const hi = p.toPaper({ x: p.max.x, y: p.min.y });
@@ -4843,11 +4846,30 @@ export interface AutoPartMarkHit {
   readonly allowLeader?: boolean;
 }
 
+/** Display translation in model mm for a selected tag grip outside the drawing pass. */
+export function planTagRunOffset(model: ModelState, rawView: ViewElement, id: string): Vec2 | null {
+  const host = model.elements[id];
+  if (host?.kind !== "run_segment" && host?.kind !== "run_fitting") return null;
+  const view = resolveViewElement(model.elements, rawView);
+  const ceiling = view.viewType === "ceiling_plan";
+  if (view.viewType !== "floor_plan" && !ceiling) return null;
+  if (!(view.props?.offsetStackedRuns ?? !ceiling)) return null;
+  const near = nearWindow(model, viewCropAndWindow(model, view).window);
+  const aboveCut = ceiling ? null : planCutLeavesOut(model, view);
+  const others = otherLevelReach(model, view);
+  const reached = new Map(others.map(({ el, floorMm }) => [el.id, floorMm]));
+  const listed = levelElements(model, view);
+  const all = others.length ? [...listed, ...others.map(x => x.el)] : listed;
+  const candidates = all.filter(el => near(el) && !aboveCut?.(el));
+  const layout = computeViewRunLayout(model, view, { scale: viewScale(view) }, displayOf(model, view), organizationDisplay(model, view), candidates, ceiling, viewFloor(model, view), reached);
+  return layout.offsets.get(id) ?? layout.fittingOffsets.get(id) ?? null;
+}
+
 /** Shared stacked-run 2D visual layout calculation so `drawView` and `planAutoPartMarks` stay byte-consistent. */
 function computeViewRunLayout(
   model: ModelState,
   view: ViewElement,
-  frame: ViewFrame,
+  frame: Pick<ViewFrame, "scale">,
   display: ReturnType<typeof displayOf>,
   shownAs: DisplayResolver,
   candidates: readonly BimElement[],

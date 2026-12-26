@@ -7574,6 +7574,42 @@ export default defineScript({
 });
 ```
 
+## Tag pipes that share a plan axis
+
+Separates two stacked pipes by 3 mm on paper and attaches each size leader to its own displayed line. Both pipes keep their original coordinates.
+
+Run it: `npm run example -- stacked-run-tags`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stacked-run-tags.ts`](../../packages/bim-script/examples/stacked-run-tags.ts).
+
+```ts
+/** Keep size leaders on their own displayed pipe while both pipes share a plan axis. */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Separate two stacked pipes on paper and tag their sizes." });
+    const level = building.level(ctx, { name: "Stacked pipe example", elevation: units.mm(30000) });
+    const view = documents.planView(ctx, { level, name: "Stacked pipes", scale: 48, discipline: "plumbing",
+      crop: { from: point(0, 0), to: point(6000, 4000) } });
+    documents.setView(ctx, view, { offsetStackedRuns: true, stackedRunSpacingMm: 3 });
+    for (const [name, kind, height, size, anchorT, y] of [
+      ["Cold", "domestic_cold_water", 500, 1, 0.25, 1000],
+      ["Hot", "domestic_hot_water", 750, 0.75, 0.75, 3000],
+    ] as const) {
+      const pipe = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(units.in(size), "copper"),
+        system: { id: "sample-" + name, kind, name }, height: units.mm(height),
+        points: [point(500, 2000), point(5500, 2000)] });
+      documents.tag(ctx, { view, element: pipe.segment(1), at: point(3000, y),
+        template: "pipe_size", leader: true, anchorT });
+    }
+  },
+});
+```
+
 ## Pipe plan offset
 
 Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.
