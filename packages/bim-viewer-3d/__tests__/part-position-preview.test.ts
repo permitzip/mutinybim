@@ -155,7 +155,7 @@ function screenAt(camera: THREE.Camera, xMm: number, yMm: number) {
 function savedAndInstancedLookupViewer() {
   const { viewer } = viewerStub();
   const solids: Solid[] = ["unrelated-a", part.id, "unrelated-b"].map((id, i) => (
-    { shape: "box", group: "equipment", elementId: asElementId(id), center: [3 - 3 * i, 1, 0], size: [1, 1, 1], yaw: 0, pitch: 0 }
+    { shape: "box", group: "equipment", elementId: asElementId(id), version: 1, center: [3 - 3 * i, 1, 0], size: [1, 1, 1], yaw: 0, pitch: 0 }
   ));
   const shape = new THREE.BoxGeometry();
   const pieces = solids.map((solid) => ({ solid, shape, matrix: new THREE.Matrix4().makeTranslation(...solid.center) }));

@@ -52,7 +52,7 @@ it("draws the sun's shadows again for a frame of a video, once the camera has le
 
 it("has solids drawn many at a time cast and take shadows in a realistic picture or a walk, and not in a plain 3D view", () => {
   const drawn = (group: Solid["group"], shape: Solid["shape"] = "box") => {
-    const solid: Solid = { shape, group, elementId: asElementId(group), center: [0, 0, 0], size: [1, 1, 1], yaw: 0, pitch: 0 };
+    const solid: Solid = { shape, group, elementId: asElementId(group), version: 1, center: [0, 0, 0], size: [1, 1, 1], yaw: 0, pitch: 0 };
     return new SolidBatch([{ solid, shape: new THREE.BoxGeometry(), matrix: new THREE.Matrix4() }], new THREE.MeshStandardMaterial(), new THREE.LineBasicMaterial());
   };
   const paving = drawn("slab"), glass = drawn("glazing"), shaped = drawn("equipment", "mesh");

@@ -41,7 +41,7 @@ function viewer() {
       root: nativeRoot,
       draw: (model: ModelState) => { view.setAuthored(model); nativeRoot.updateMatrixWorld(true); },
       hide: (id) => inside.hidePartForPreview(id),
-      partIdOf: (hit) => { const owner = interactionHit(hit); return owner && inside.hitElementId(owner); },
+      partIdOf: (hit) => { const owner = interactionHit(hit); return owner ? inside.hitElementId(owner) : null; },
       drawnNear: (x, z, reach) => inside.drawnNear({ x, z, reach }),
     };
   };
