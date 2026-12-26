@@ -556,6 +556,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s623-concealed-spaces", 5],
       ["group-s624-load-path", 2],
       ["group-s627-service-coordination", 6],
+      ["group-s649-service-networks", 7],
       ["group-s625-house-setup", 12],
       ["group-s628-floor-openings", 5],
     ] as const) {

@@ -102,7 +102,7 @@ npm run example -- wood-panels-and-purchase
 | Stories | Drift of walls and diaphragm together, story-to-story strength, torsional irregularity | Forces: the engineer states them. Drift where either part above is refused |
 | Prescriptive bracing | R602.10.1 to R602.10.5: lines, spacing, panels, partial credit, adjustments, ends, mixed methods, walls at an angle. R602.10.6: portal frames, alternate panels and veneer above the first story, on stated hold-down and strap forces, with each panel's construction compared with its figure. R602.9 and R602.10.10: cripple walls. A line designed as a shear wall instead | Panel connections (R602.10.8) and supports (R602.10.9), SDC E, wind of 140 mph or more, a townhouse in SDC D with veneer above the first story |
 | Connections | Nails, screws, lag screws and bolts by NDS Chapters 11 and 12; bearing by 3.10; stated product capacities against the reaction at the real end; the wood member there (net section, tear-out, shear near the end); cast-in anchors in concrete by ACI 318-19 at strength level | Any manufacturer's catalog; load across the grain at a connection; anchors under seismic load in Seismic Design Category C to F, post-installed anchors and a hooked bolt's pullout |
-| Services | Runs, flexible runs, bends, fittings, boxes and other placed parts against each member, by R602.6, R502.8, R802.7 and P2603.2.1. Engineered wood by the maker's hole rows you state. Trusses by their own chords, webs and plates. Other ways for one straight run | The strength of a member with a hole in it; any cut in a truss; a maker's hole chart nobody stated; another way for a riser, a flexible run or a run with branches |
+| Services | Runs, flexible runs, bends, fittings, boxes and other placed parts against each member, by R602.6, R502.8, R802.7 and P2603.2.1. Engineered wood by the maker's hole rows you state. Trusses by their own chords, webs and plates. Other ways for one straight run, or for whole systems with their risers, branches and fittings. Straight pipes and ducts in a linked IFC file | The strength of a member with a hole in it; any cut in a truss; a maker's hole chart nobody stated; moving a flexible run or equipment |
 | Quantities and prices | Panels cut from each real face, by a cutting plan; nails counted where they go; one purchase list with your prices, kinds kept apart, and a quotation that goes out of date when the house changes | A price nobody gave; tax, delivery and labour; whether a panel spans its supports |
 | Fire blocking | R302.11 places and blocks, R302.12 draftstops on request, services through a block. Stated by the engineer and measured against the framing: soffits, blocks placed between stair stringers, chimneys (R1003.18, R1003.19), chases, two-family cornices, the lining of a space under a stair (R302.7). A listed assembly you supply is checked against the rated shaft or wall it is for | Finding a chimney, chase or soffit nobody stated; working out any fire rating; reading a listing for you; the lining's joints, fasteners and finish |
 | Lumber and quantities | Cuts by size, stock to buy with the spare you state, pieces too long for stock; faces to sheathe, connectors, anchors and fire blocks | Prices, panel layout, nails and other fasteners, trusses, concrete |
@@ -126,8 +126,9 @@ script kit and on sheets:
 
 The shared clash check leaves out each pair these checks have settled, so
 nothing is listed twice. Turn `struct.framing_cut_limits` off and the shared
-check lists those pairs again. It still lists a run through a wall that is
-modeled as one solid beside its framing.
+check lists those pairs again. A wall modeled as one solid beside its own
+framing is judged by the framing: a pipe in permitted holes isn't a clash with
+the wall as well. A wall with a fire rating is still listed.
 
 A fitting or a box is read by its modeled shape. Where only a box round it or
 a bend's centreline is known, the finding says so. The checks also report
@@ -147,14 +148,31 @@ is none: the search is limited to its reach, its bends and square turns.
 and reads it again. A drain keeps falling between its two ends, at its
 system's least slope or more. Structure and other trades' work never move.
 
+`structural.suggestNetworkRoutes` takes whole systems, up to several together:
+mains, branches, risers, bends and drains. It raises, lowers or shifts runs
+with everything joined to them, or takes one run round, and moves two trades as
+one change where they need it. Joints, falls and the ends at equipment are
+kept. Each way says what it adds, which holes the framer would bore, what else
+it touches and what limited the search. A way is clear, never called the best.
+`structural.useNetworkRoute` puts one in the preview, and refuses it once the
+model has changed. Showcase sheet S-649 shows one way used.
+
+It doesn't move flexible runs or equipment, or give a drain a second slope. It
+doesn't check hangers, pressure, trap arms or a bored member's strength.
+
 ## Two models
 
 `mutiny site-clashes` measures a framing set's own members against another
-native model, through both models' origins and true north. An I-joist floor, a
-set saved as parts, and round pipes and ducts are compared by a box round them
-([how](guide/shared-site-clash-evidence.md)). A linked IFC model's pipes and
-ducts are not compared with framing members: bring the services in as a native
-model for that.
+native model, through both models' origins and true north, by their real shapes where
+those are stated ([how](guide/shared-site-clash-evidence.md)).
+
+`structural.linkedServiceContacts` reads the pipes and ducts of a linked IFC
+file against wood framing, where the link is placed, with the names above. A
+straight round or rectangular run is measured by its own shape. A fitting, a
+unit or anything else is known only by its box, so where that box meets a
+member the answer is insufficient information. Each finding gives the file's
+revision and the element's IFC id. Pass an earlier answer's `basis` back as
+`since`, and `stale` says which file, place or framing has changed.
 
 ## When a design goes out of date
 
