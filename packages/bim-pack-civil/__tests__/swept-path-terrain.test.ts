@@ -414,3 +414,33 @@ test("a short custom wheelbase subdivides a turn without losing the requested st
   expect(r.poses.every(p => Number.isFinite(p.headingRad))).toBe(true);
   expect(r.pass).toBe(false);
 });
+
+describe("four-wheel support on a rigid plane", () => {
+  const vehicle = { ...su, widthFt: 2000 / (304.8 * 0.88), wheelbaseFt: 4000 / 304.8 };
+  // The rear axle is level. The front track rises 140 mm over 2 m.
+  const twisted = (sign: number) => tin((x, y) => x >= 0 ? sign * y * 0.07 : 0, [-4000, 0]);
+
+  test.each([1, -1])("reports the fourth corner discrepancy on either side (%i)", sign => {
+    const model: ModelState = {
+      modelId: "wheel-support", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS,
+      connections: [], elements: { drive: twisted(sign) },
+    };
+    const result = runPackCalc(set, { calc: "civil.swept_path", model, inputs: {
+      vehicle, terrain: { surfaceId, maxGradePct: 8 },
+      centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 2, yFt: 0 }],
+    } });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.run.values.find(v => v.key === "status")?.value).toBe("PASS");
+    expect(result.run.issues.filter(i => i.severity === "warning" && i.message.includes("wheel heights")))
+      .toEqual([expect.objectContaining({ elementIds: [surfaceId] })]);
+    expect(result.run.detail).toMatchObject({ terrain: { peakWheelMismatch: {
+      gapMm: expect.closeTo(140, 5), stationMm: 0,
+    } } });
+  });
+
+  test("constant banking and missing terrain do not invent a wheel gap", () => {
+    const spec = { ...vehicle, maxGradePct: 8 };
+    expect(check(tin((x, y) => x * 0.02 + y * 0.07), spec).peakWheelMismatch).toBeNull();
+    expect(check(tin(() => 0, [-4500, 1000], 1), spec).peakWheelMismatch).toBeNull();
+  });
+});
