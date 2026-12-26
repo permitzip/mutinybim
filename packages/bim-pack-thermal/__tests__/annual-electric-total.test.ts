@@ -28,4 +28,46 @@ describe("annual electricity and total site energy", () => {
     expect(electric.endUses.electricityTotalKwh).toBe(50);
     expect(electric.warnings.join(" ")).not.toContain("electricity rate");
   });
+
+  it("keeps monthly facility electricity separate from district cooling", () => {
+    const electric = "Monthly Electricity\n,Month,Electricity:Facility [kWh]\n,January,50";
+    const cooling = "End Use Energy Consumption\n,Month,DistrictCooling:Facility [MJ]\n,January,360";
+    expect(parseAnnualEnergyResults({ tabularCsv: electric }, 100)).toMatchObject({
+      totalSiteKwh: 50, endUses: { electricityTotalKwh: 50 },
+    });
+    const tabularCsv = [electric, cooling, electric].join("\n");
+    expect(parseAnnualEnergyResults({ tabularCsv }, 100)).toMatchObject({
+      totalSiteKwh: 150, endUses: { electricityTotalKwh: 50 },
+    });
+    const summaryJson = { endUses: { electricityTotalKwh: 0 } };
+    expect(parseAnnualEnergyResults({ summaryJson, tabularCsv }, 100).endUses.electricityTotalKwh).toBe(0);
+  });
+
+  it("uses monthly electricity only when higher-priority readings are absent", () => {
+    const monthly = "Monthly Electricity\n,Month,Electricity:Facility [MJ]\n,January,180";
+    const header = "Date/Time,Electricity:Facility [kWh](Monthly)\nJanuary,";
+    for (const [value, expected] of [["", 50], ["0", 0], ["12", 12]] as const) {
+      const meterCsv = header + value;
+      const tabularCsv = "End Uses\n,,Electricity [kWh]\n,Total End Uses," + value + "\n" + monthly;
+      expect(parseAnnualEnergyResults({ tabularCsv }, 100).endUses.electricityTotalKwh).toBe(expected);
+      expect(parseAnnualEnergyResults({ tabularCsv: monthly, meterCsv }, 100).endUses.electricityTotalKwh).toBe(expected);
+    }
+  });
+
+  it("excludes zone tables before deduplication and counts each monthly electric reading once", () => {
+    const table = (scope: string, kwh: number) => [
+      "REPORT:,Monthly Electricity",
+      `FOR:,${scope}`,
+      ",Month,Electricity:Facility [kWh],Electricity:Facility [kWh],Electricity:Facility [W]",
+      `,January,${kwh},${kwh},1200`,
+      ",February,5,5,900",
+    ].join("\n");
+    const zone = table("Zone A", 95);
+    const facility = table("Entire Facility", 45);
+    for (const tabularCsv of [zone + "\n" + facility, facility + "\n" + zone]) {
+      expect(parseAnnualEnergyResults({ tabularCsv }, 100)).toMatchObject({
+        totalSiteKwh: 50, endUses: { electricityTotalKwh: 50 },
+      });
+    }
+  });
 });
