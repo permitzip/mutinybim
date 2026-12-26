@@ -40,3 +40,9 @@ test('every way to build a solid takes it, and a cut refuses it', () => {
   // @ts-expect-error a cut is never a support
   expect(() => b.cut(parts.rect(5, 5), { to: 50, support: true })).toThrow(/support/)
 })
+
+test('a skin follows bodies but cannot be a clearance support', () => {
+  const part = parts.part('Skin', { type: 'A', category: 'generic' })
+  // @ts-expect-error only a solid body can support the part
+  expect(() => part.skin({ patches: [], support: true })).toThrow(/support/)
+})
