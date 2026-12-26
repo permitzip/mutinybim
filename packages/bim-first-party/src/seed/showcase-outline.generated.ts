@@ -285,6 +285,7 @@ export const SHOWCASE_OUTLINE_ROWS: {
     ["S-651","SLOPED ROOF MEMBERS AND TIES"],
     ["S-652","WOOD PIECE DRAWINGS"],
     ["S-653","WOOD SCHEDULES"],
+    ["S-655","PANEL NAILING"],
   ],
   pins: [],
 };
