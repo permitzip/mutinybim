@@ -97,6 +97,76 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     signature: "padFootingAssemblyStale(ctx: ScriptContext, spec: { readonly footing: string; readonly column?: string; readonly input?: PadFootingAssemblyInputSpec }): PadFootingStaleResult",
     example: kitExampleSource("pad-footing-assembly"),
   },
+  {
+    name: "structural.frameWall",
+    summary: "Frame a straight wall in wood, or change its framing: one framing set per wall, created or updated in place (never a second). Stores only the engineer's stud size, spacing, top plates, bearing classification, header size, jacks and per-opening overrides (headerSize, jacksPerSide, kingsPerSide, sillPlies, skip). The studs, plates, kings, jacks, headers, sills and cripples are derived from the wall on every read and follow its edits. Nothing is sized or checked for strength. Read wall, opening, component and part.",
+    topics: ["structural", "wood", "wall framing", "stud", "studs", "top plate", "bottom plate", "header", "king stud", "jack stud", "trimmer", "sill", "cripple", "corner", "tee", "opening", "door", "window", "residential", "light frame", "2x4", "2x6", "derived", "regenerate"],
+    signature: "frameWall(ctx: ScriptContext, spec: FrameWallSpec): string",
+    example: kitExampleSource("wood-wall-framing"),
+  },
+  {
+    name: "structural.wallFraming",
+    summary: "Read a wall's framing as it is now, by framing set id or wall id: members with stable ids, a cut list counting every piece (a two-ply header is two), each header's geometry as struct.wood_beam inputs (span, bearing length, plies, thickness, depth; add loads and design values), findings (missing inputs, refused or skipped openings, corners and tees not framed, stale saved framing) and whether it is complete. Read only.",
+    topics: ["structural", "wood", "wall framing", "cut list", "lumber list", "members", "header", "struct.wood_beam", "findings", "complete", "stale"],
+    signature: "wallFraming(ctx: ScriptContext, idOrWall: string): WallFramingInfo",
+    example: kitExampleSource("wood-wall-framing"),
+  },
+  {
+    name: "structural.saveWallFraming",
+    summary: "Save a wall's derived framing as parts, one per member under its stable id, classed struct.framing_part and tagged with its set and member key. Refused in words for incomplete framing or a duplicate framing set. Saving again replaces only this set's own parts; other elements are never touched. The set then draws nothing of its own and is reported stale when the wall changes.",
+    topics: ["structural", "wood", "wall framing", "save", "parts", "commit", "freeze", "stale"],
+    signature: "saveWallFraming(ctx: ScriptContext, idOrWall: string): { readonly parts: readonly string[]; readonly replaced: number }",
+    example: kitExampleSource("wood-wall-framing"),
+  },
+  {
+    name: "structural.unsaveWallFraming",
+    summary: "Turn saved wall framing back into derived framing: deletes only the parts saved from this framing set and clears its saved record.",
+    topics: ["structural", "wood", "wall framing", "unsave", "derived", "parts"],
+    signature: "unsaveWallFraming(ctx: ScriptContext, idOrWall: string): { readonly deleted: number }",
+    example: kitExampleSource("wood-wall-framing"),
+  },
+  {
+    name: "structural.ndsCodeOfRecord",
+    summary: "The project's NDS Code of Record as the wood designs read it: the one confirmed code_of_record.structural.nds record, its edition and its source. designed says whether the header and stud designs run for that edition (NDS 2018 only; NDS 2024 is recorded but refused, never run with 2018 provisions), and reason says why not. A missing, draft or doubled record is ok: false with its reason. Read only.",
+    topics: ["structural", "wood", "NDS", "code of record", "edition", "2018", "2024", "confirmed", "draft", "source"],
+    signature: "ndsCodeOfRecord(ctx: ScriptContext): NdsCodeOfRecordInfo",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
+  {
+    name: "structural.designWallHeader",
+    summary: "Design one opening's header from the wall framing (struct.wood_header_design, 2018 NDS ASD). The framing gives the clear span, bearing on the jacks, room under the top plates and wall depth; give the loads (dead_plf, live_plf, point_loads), load_duration_factor, self_weight, compression_edge bracing, deflection limits, ply counts and design value sets, each with its source (no design values are bundled). Every size the sets are made in is checked with struct.wood_beam for bending, shear, bearing and deflection, shallowest first: returns the selected size, its governing check, each rejected size and why, or none_passes, or incomplete with what is missing. The NDS edition comes from the project's confirmed NDS Code of Record (leave out nds): with none, a draft, or an edition other than 2018, the design is incomplete and says why. Changes nothing in the model.",
+    topics: ["structural", "wood", "header", "design", "size", "select", "member selection", "NDS", "bending", "shear", "bearing", "deflection", "LVL", "PSL", "sawn lumber", "wall framing", "struct.wood_header_design"],
+    signature: "designWallHeader(ctx: ScriptContext, spec: WallHeaderDesignSpec): WallHeaderDesignInfo",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
+  {
+    name: "structural.designWallStud",
+    summary: "Check the wall framing's common studs in axial compression (struct.wood_stud, 2018 NDS ASD 3.6 to 3.7 and 3.10): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: \"none\", plate_values, bearing_clear_of_plate_end and the design value set with its source. Reports compression with CP, le/d against 50 and plate bearing with Cb. Bending with axial load (NDS 3.9) and unbraced built-up studs (NDS 15.3) are refused, not ignored. The NDS edition comes from the project's confirmed NDS Code of Record, 2018 only, as for designWallHeader. Changes nothing in the model.",
+    topics: ["structural", "wood", "stud", "column", "compression", "column stability", "CP", "slenderness", "bearing", "plate", "NDS", "wall framing", "struct.wood_stud"],
+    signature: "designWallStud(ctx: ScriptContext, spec: WallStudDesignSpec): WallStudDesignInfo",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
+  {
+    name: "structural.saveWoodDesign",
+    summary: "Save a header or stud design as a struct.wood_design_record beside the framing. The command runs the calc again on the stored input and keeps what it finds, refuses an incomplete design, one whose geometry no longer matches the framing, and one whose NDS edition or source is not the project's confirmed NDS Code of Record, keeps which record it ran under, and replaces an earlier record for the same member. It never changes the framing. Give a revision label. Returns the record id.",
+    topics: ["structural", "wood", "header", "stud", "design", "save", "record", "stale", "revision"],
+    signature: "saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
+  {
+    name: "structural.applyHeaderDesign",
+    summary: "Write a saved header design's selected size into the framing as that opening's header override, keeping every other override and the header's member ids. Refused for a stale design, one where no size passed, a composite lumber size (the framing draws sawn lumber only) and, unless replaceOverride, a header size the engineer set by hand. Returns whether the framing changed.",
+    topics: ["structural", "wood", "header", "apply", "framing", "override", "member ids"],
+    signature: "applyHeaderDesign(ctx: ScriptContext, framing: string, opening: string, opts?: { readonly replaceOverride?: boolean }): { readonly changed: boolean; readonly size: string }",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
+  {
+    name: "structural.woodDesigns",
+    summary: "List the saved wood designs, for one framing set (its id or its wall's) or all, each with its status, selected size, governing check, whether the framing or the NDS Code of Record changed since it was saved (stale, with reasons), the NDS edition it ran under, and, for a header, whether the framing uses the selected size. Read only.",
+    topics: ["structural", "wood", "header", "stud", "design", "stale", "applied", "records"],
+    signature: "woodDesigns(ctx: ScriptContext, framing?: string): readonly WoodDesignRecordInfo[]",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
 ];
 
 const EXTRA_BUILDING_ENTRIES: readonly KitEntry[] = [
@@ -2073,6 +2143,47 @@ export interface PadFootingStaleResult {
   readonly stored: { readonly designId: string | null; readonly revision: string | null; readonly status: string | null; readonly fingerprint: string | null; readonly calcVersion: string | null; readonly geometryDigest: string | null };
   readonly currentGeometryDigest: string | null;
 }
+export type FramingRole = "bottom_plate" | "top_plate" | "stud" | "end_stud" | "corner_stud" | "tee_backing" | "king_stud" | "jack_stud" | "header" | "sill" | "cripple";
+export interface WallFramingOpeningOverride { readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number; readonly sillPlies?: number; readonly skip?: boolean }
+export interface FrameWallSpec {
+  readonly wall: string; readonly studSize?: string; readonly studSpacing?: Measure; readonly topPlates?: 1 | 2; readonly bearing?: "bearing" | "non_bearing";
+  readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number; readonly sillPlies?: number; readonly layoutFrom?: "start" | "end";
+  readonly openings?: Readonly<Record<string, WallFramingOpeningOverride>> | null; readonly id?: string;
+}
+export interface WallFramingMemberInfo { readonly id: string; readonly key: string; readonly role: FramingRole; readonly size: string; readonly length: Measure; readonly openingId?: string; readonly assembly?: string }
+export interface WallFramingCutRow { readonly size: string; readonly role: FramingRole; readonly length: Measure; readonly count: number }
+export interface WallFramingHeaderInfo {
+  readonly openingId: string; readonly mark: string; readonly size: string; readonly clearSpan: Measure;
+  readonly woodBeamInputs: { readonly mark: string; readonly material: "sawn_lumber"; readonly plies: number; readonly thickness_in: number; readonly depth_in: number; readonly span_ft: number; readonly bearing_length_in?: number };
+}
+export interface WallFramingInfo {
+  readonly id: string; readonly wall: string | null; readonly complete: boolean; readonly saved: boolean; readonly stale: boolean; readonly duplicateOf: string | null;
+  readonly members: readonly WallFramingMemberInfo[]; readonly cutList: readonly WallFramingCutRow[]; readonly headers: readonly WallFramingHeaderInfo[];
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly openingId?: string }[];
+  readonly assumptions: readonly string[];
+}
+export type WallHeaderDesignSpec = { readonly framing: string; readonly opening: string } & Readonly<Record<string, unknown>>;
+export type WallStudDesignSpec = { readonly framing: string } & Readonly<Record<string, unknown>>;
+export interface WoodDesignCandidateInfo { readonly size: string; readonly outcome: string; readonly reason: string; readonly utilisation: number | null }
+export interface WallHeaderDesignInfo {
+  readonly framing: string; readonly opening: string; readonly status: "selected" | "none_passes" | "incomplete";
+  readonly selected: string | null; readonly framingSize: string | null; readonly governing: string | null; readonly maxUtilisation: number | null; readonly reactionLbf: number | null;
+  readonly candidates: readonly WoodDesignCandidateInfo[]; readonly missing: readonly string[]; readonly skipped: readonly string[];
+  readonly currentSize: string | null; readonly jacksPerSide: number | null; readonly input: Readonly<Record<string, unknown>>; readonly woodBeamInputs: Readonly<Record<string, unknown>> | null;
+}
+export interface WallStudDesignInfo {
+  readonly framing: string; readonly status: "passes" | "fails" | "incomplete"; readonly size: string | null; readonly governing: string | null; readonly maxUtilisation: number | null;
+  readonly checks: readonly { readonly key: string; readonly label: string; readonly utilisation: number; readonly words: string }[];
+  readonly missing: readonly string[]; readonly spacingIn: number | null; readonly input: Readonly<Record<string, unknown>>;
+}
+export interface WoodDesignRecordInfo {
+  readonly id: string; readonly framing: string; readonly opening: string | null; readonly member: "header" | "stud"; readonly status: string;
+  readonly selected: string | null; readonly framingSize: string | null; readonly governing: string | null; readonly maxUtilisation: number | null;
+  readonly stale: boolean; readonly staleReasons: readonly string[]; readonly applied: boolean | null; readonly currentSize: string | null; readonly savedAt: string; readonly revision: string; readonly codeOfRecord: string;
+}
+export type NdsCodeOfRecordInfo =
+  | { readonly ok: true; readonly edition: string; readonly source: string; readonly determinationId: string; readonly designed: boolean; readonly reason: string | null }
+  | { readonly ok: false; readonly state: "missing" | "unconfirmed" | "ambiguous" | "incomplete"; readonly reason: string };
 export interface IssueVariantViewSelection { readonly viewportId: string; readonly title: string; readonly wallIds: readonly string[] }
 export interface IssueVariantSheetSelection {
   readonly sheetId: string; readonly title: string; readonly number: string;
@@ -3051,7 +3162,7 @@ export type DetailLevel = "coarse" | "medium" | "fine";
 export type View = "plan" | "front" | "side";
 /** A closed outline with any holes (parts.rect / circle / polygon). */
 export interface Profile { hole(inner: Profile): Profile; at(du: Length, dv: Length): Profile }
-export interface BodyOptions { cut?: boolean; show?: DetailLevel[]; material?: string; id?: string }
+export interface BodyOptions { cut?: boolean; show?: readonly DetailLevel[]; material?: string; id?: string }
 export type PathSegment = { straight: Length } | { bend: { radius: Length; angle: number; turn: "left" | "right" } };
 export interface SweepPath { on: View; at?: Length; start: [Length, Length]; heading: "right" | "left" | "up" | "down"; segments: PathSegment[] }
 export interface ImportedBodyRef { fileId: string; format: string; contentHash: string; mmPerUnit: number; upAxis?: "y" | "z" }
@@ -3260,23 +3371,101 @@ export type Mechanism = Pick<Extract<NonNullable<PartTypeDefinition["model"]>, {
 export type PartPosition = NonNullable<PartTypeDefinition["positions"]>[number];
 /** What an add-on's rule lets a part do (\`PartBuilder.behavior\`). \`kind\` is its \`<pack>.<name>\`. */
 export interface PartBehavior { readonly kind: string; readonly [field: string]: unknown }
+/** A point of a skin in the part's own frame. A plain number is millimetres. */
+export type SkinPoint = readonly [Length, Length, Length];
+
+export interface SkinRingFollow {
+  /** The body this ring follows (its \`mechanism\` id), or several and how much each counts, for the ring or point by point. Absent, or 0 of all: the nearest. */
+  readonly follow?: string | Readonly<Record<string, number | readonly number[]>>;
+  /** The surface breaks here instead of curving: a hem, a brim, a rim. */
+  readonly sharp?: boolean;
+}
+/** One ring of a skin patch: its points, or a circle (an ellipse with \`across\`). */
+export type PartSkinRing =
+  | ({ readonly points: readonly SkinPoint[] } & SkinRingFollow)
+  | ({ readonly at: SkinPoint; readonly radius: Length; readonly across?: Length; readonly facing?: readonly [number, number, number]; readonly toward?: readonly [number, number, number] } & SkinRingFollow);
+
+export interface PartSkinSpan {
+  readonly rings?: readonly [from: number, to: number];
+  readonly points?: readonly [from: number, to: number];
+}
+
+export interface PartSkinPatch {
+  /** Two or more, each with as many points: the surface runs from ring to ring. */
+  readonly rings: readonly PartSkinRing[];
+  /** Points round a ring given as a circle (8). */
+  readonly around?: number;
+  /** Each ring is a line from edge to edge instead of a loop, drawn from both sides. */
+  readonly sheet?: boolean;
+  /** Which ends get a flat lid; "joined": the last ring meets the first. Absent: each end no other patch carries on from. For a round end, close the last ring to a point (radius 0). */
+  readonly ends?: "open" | "closed" | "first" | "last" | "joined";
+  /** Faces left out, from one ring to another, one point round to another, or both: an opening, or somewhere another patch grows from. */
+  readonly holes?: readonly PartSkinSpan[];
+  readonly material?: string;
+  /** Another material from one ring to another, from one point round to another, or both. A later one wins. */
+  readonly materials?: readonly ({ readonly material: string } & PartSkinSpan)[];
+}
+
+/** A soft ball whose points follow \`body\`, most at the middle and not at all at its edge. */
+export interface PartSkinRegion {
+  readonly body: string;
+  readonly at: SkinPoint;
+  /** One radius, or one along each axis. */
+  readonly radius: Length | SkinPoint;
+  /** How much they follow at the middle, 0 to 1 (1). */
+  readonly strength?: number;
+}
+
+export interface PartSkinSpec extends Omit<BodyOptions, "cut"> {
+  readonly patches: readonly PartSkinPatch[];
+  /** The bodies it may follow. Absent: all of them. */
+  readonly follow?: readonly string[];
+  readonly regions?: readonly PartSkinRegion[];
+  /** Times each face is cut in four, 0 (flat faces) to 3 (2). */
+  readonly smooth?: number;
+  /** Drawn from inside too. */
+  readonly bothSides?: boolean;
+}
 /** How a part moves when a person wears it while walking (\`PartBuilder.avatar\`). */
 export interface PartAvatarSpec {
   /** The wearer's eyes above the part's base. Absent: 1650 mm. */
   readonly eyeHeight?: Length;
   /** An angle parameter that follows the wearer's look, up positive. */
   readonly look?: string;
+  /** An angle parameter that follows how far to the left of its body the wearer looks: the head turns first, and the body after it. */
+  readonly turn?: string;
   /** Colours of the hands the wearer sees in front of them, as materials: \`#ffd21f\` or one the model has. */
   readonly hands?: { readonly hand: string; readonly sleeve?: string };
   /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
   readonly motions?: readonly {
-    /** \`still\`: always, under the others. \`walk\`, \`crouch\`, \`air\` (a jump or a flight). \`use\`: over them all while the wearer reaches for something, so name only the arm. */
-    readonly when: "still" | "walk" | "crouch" | "air" | "use";
+    /** \`still\`: always, under the others. \`walk\`, \`crouch\`, \`air\` (a jump or a flight), \`sit\` (driving something with a seat). \`use\`: over them all while the wearer reaches for something, so name only the arm. */
+    readonly when: "still" | "walk" | "crouch" | "air" | "sit" | "use" | (string & {});
     readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
     /** One time round, by the clock. */
     readonly seconds?: number;
     /** One time round, by the ground covered. */
     readonly stride?: Length;
+    /** Points that stay where they landed while the wearer passes over them: a heel, the ball of a foot. The angles in \`with\` are altered to hold them. Needs \`stride\`. */
+    readonly plants?: readonly {
+      readonly body: string;
+      /** In the part's frame, as drawn. */
+      readonly at: SkinPoint;
+      /** When it lands and when it leaves, as shares of the way round; past 1 is the next time round. */
+      readonly from: number;
+      readonly to: number;
+      readonly with: readonly string[];
+    }[];
+  }[];
+  /** Its hands, so they close round what the wearer holds, such as a wheel: \`at\` is the hollow of the palm and \`back\` a point on the back of the hand, both as drawn, \`with\` the angles of that arm, and \`values\` how the fingers close. */
+  readonly holds?: readonly { readonly side: "left" | "right"; readonly body: string; readonly at: SkinPoint; readonly back?: SkinPoint; readonly with: readonly string[]; readonly values?: Readonly<Record<string, number>> }[];
+  /** Small movements over whatever else it does, each adding its difference from the part's own values: a breath, a blink, a tail that sways. */
+  readonly layers?: readonly {
+    readonly name?: string;
+    readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
+    /** One time round. */
+    readonly seconds: number;
+    /** Rests between, for some time from the first to the second, and starts and ends at rest by itself. Absent: it never stops. */
+    readonly rest?: readonly [least: number, most: number];
   }[];
 }
 /** One value a calculation returns (by key: "size_in", "velocity_fpm"). */
@@ -4585,8 +4774,8 @@ export interface RegisterComparison {
 
 /** checks.buildingCode: which rules (ids from checks.rules), which stairs and slabs, which results, how many items. */
 export interface BuildingCodeSpec { readonly rules?: readonly string[]; readonly ids?: readonly string[]; readonly status?: readonly ("fail" | "pass" | "unverified")[]; readonly maxItems?: number; }
-/** One measured subject: a flight, a stair, a slab edge, a garage deck or tier. fail and pass carry measured and required; unverified says what could not be measured. at is a marker in feet. */
-export interface BuildingCodeItem { readonly rule: string; readonly section: string; readonly status: "fail" | "pass" | "unverified"; readonly elementIds: readonly string[]; readonly subject: string; readonly measured?: number; readonly required?: number; readonly unit?: "in" | "ft" | "%"; readonly message: string; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly values?: Readonly<Record<string, number>>; }
+/** One measured subject: a flight, a stair, a slab edge, a garage deck or tier. fail and pass carry measured and required; unverified says what could not be measured. Stairs in a linked model have no elementIds; linked names them. at is a marker in feet. */
+export interface BuildingCodeItem { readonly rule: string; readonly section: string; readonly status: "fail" | "pass" | "unverified"; readonly elementIds: readonly string[]; readonly linked?: readonly { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }[]; readonly subject: string; readonly measured?: number; readonly required?: number; readonly unit?: "in" | "ft" | "%"; readonly message: string; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly values?: Readonly<Record<string, number>>; }
 /** One building-code rule as it ran: its section, whether a setting turned it off, and every limit in force. */
 export interface BuildingCodeRuleState { readonly id: string; readonly section: string; readonly enabled: boolean; readonly severity: "error" | "warning" | "info"; readonly parameters: readonly { readonly name: string; readonly value: number | string | boolean | readonly string[]; readonly default: number | string | boolean | readonly string[]; readonly unit?: string; readonly overridden: boolean }[]; }
 export interface BuildingCodeReport { readonly code: string; readonly summary: { readonly fail: number; readonly pass: number; readonly unverified: number }; readonly by_rule: Readonly<Record<string, { readonly fail: number; readonly pass: number; readonly unverified: number }>>; readonly rules: readonly BuildingCodeRuleState[]; readonly shown: number; readonly items: readonly BuildingCodeItem[]; readonly note: string; }
@@ -5147,6 +5336,8 @@ export type GameWhen =
   | { readonly kind: "pick"; readonly part: GamePart; readonly role?: string }
   | { readonly kind: "drop"; readonly part: GamePart; readonly role?: string; readonly place?: GameAt }
   | { readonly kind: "done"; readonly objective: string }
+  /** \`role\` (left out: anyone playing) came \`within\` this of the role \`other\`. Default 1.2 m. \`sees\`: and \`other\` can see them. Again only once they have parted. */
+  | { readonly kind: "near"; readonly other: string; readonly role?: string; readonly within?: Measure; readonly sees?: boolean }
   | GameAddedWord;
 /** What must hold. \`not\` turns it round. A role left out: whoever set the rule off, or anyone when nobody did. */
 export type GameIf =
@@ -5158,6 +5349,9 @@ export type GameIf =
   | { readonly kind: "role"; readonly role: string; readonly not?: boolean }
   | { readonly kind: "inside"; readonly place: GameAt; readonly role?: string; readonly not?: boolean }
   | { readonly kind: "done"; readonly objective: string; readonly not?: boolean }
+  | { readonly kind: "near"; readonly other: string; readonly role?: string; readonly within?: Measure; readonly sees?: boolean; readonly not?: boolean }
+  /** Whoever plays asked for a gentle game: nothing sudden, loud or flashing. */
+  | { readonly kind: "gentle"; readonly not?: boolean }
   | GameAddedWord;
 /** What happens. */
 export type GameDo =
@@ -5167,10 +5361,16 @@ export type GameDo =
   | { readonly kind: "count"; readonly counter: string; readonly by?: number; readonly to?: number }
   /** Words on the screen, or standing at a place. */
   | { readonly kind: "say"; readonly text: string; readonly seconds?: number; readonly place?: GameAt }
-  /** chime, bell, click, buzzer, alarm, cheer, or the https address of a sound. */
+  /** chime, bell, click, buzzer, alarm, cheer, creak, thud, whoosh, heartbeat, music_box, or the https address of a sound. */
   | { readonly kind: "sound"; readonly sound: string; readonly place?: GameAt }
   /** Put someone somewhere else at once. A role left out: whoever set the rule off. */
   | { readonly kind: "move"; readonly place: GameAt; readonly role?: string }
+  /** Or in front of a role and facing them, this far \`ahead\` (default 1.5 m), never past a wall. */
+  | { readonly kind: "move"; readonly before: string; readonly ahead?: Measure; readonly role?: string }
+  /** Take an \`npc: true\` role out of the game until something moves it. */
+  | { readonly kind: "away"; readonly role: string }
+  /** Change how the view is lit, for this play only. */
+  | { readonly kind: "look"; readonly atmosphere: ViewAtmosphere }
   /** End the game. Lost, unless \`won\`. */
   | { readonly kind: "end"; readonly won?: boolean }
   | GameAddedWord;
@@ -5189,6 +5389,23 @@ export type GameActivity =
   /** Set down what they carry, here or at a place. */
   | { readonly kind: "drop"; readonly place?: GameAt }
   | GameDo;
+/** Whom an NPC goes after. It leaves its round when it sees them, on or off the aisles, and goes back to it when it has lost them. */
+export interface GameChaseSpec {
+  /** Default: every role people can play. */
+  readonly roles?: readonly string[];
+  /** Default 12 m. Walls, columns, shut doors and the game's \`hides\` keep people out of sight. Furniture doesn't. */
+  readonly sees?: Measure;
+  /** How near it comes. Default 0.6 m. */
+  readonly near?: Measure;
+  /** Default: the role's own. A person walks 1.4 m a second and can run much faster. */
+  readonly speedPerSecond?: Measure;
+  /** How long it looks about where it last saw them. Default 4. */
+  readonly lookSeconds?: number;
+  /** Places it never goes into, such as a raised stage. It goes round them by the \`aisles\`, and leaves whoever is in one alone. */
+  readonly avoids?: readonly GameAt[];
+  /** It goes after someone only while these hold of them. */
+  readonly if?: readonly GameIf[];
+}
 export interface GameRoleSpec {
   /** What the rest of the game calls it: letters, digits, \`-\` and \`_\`. */
   readonly id: string;
@@ -5204,6 +5421,10 @@ export interface GameRoleSpec {
   /** How many people can play it at once, up to 32. They share its objectives. Default 1. */
   readonly many?: number;
   readonly does?: readonly GameActivity[];
+  /** Whom its NPC goes after. What happens when it reaches them is a rule's to say, with \`near\`. */
+  readonly chases?: GameChaseSpec;
+  /** Not in the game until a rule moves it in. Needs \`npc: true\`. */
+  readonly away?: boolean;
 }
 export interface GameItemSpec {
   readonly part: GamePart;
@@ -5268,6 +5489,11 @@ export interface GameLockSpec {
   /** What someone it refuses reads. Default: Locked. */
   readonly say?: string;
 }
+/** Nobody outside sees the people in this place while all of \`if\` hold: a cupboard while its door is shut. */
+export interface GameHideSpec {
+  readonly place: GameAt;
+  readonly if?: readonly GameIf[];
+}
 export interface GameCounterSpec {
   readonly id: string;
   /** Shown while playing. Default: kept quiet. */
@@ -5318,6 +5544,7 @@ export interface GameSpec {
   readonly objectives?: readonly GameObjectiveSpec[];
   readonly penalties?: readonly GamePenaltySpec[];
   readonly locks?: readonly GameLockSpec[];
+  readonly hides?: readonly GameHideSpec[];
   readonly rules?: readonly GameRuleSpec[];
   /** Lines NPCs walk along, joined where they meet or cross. Default: straight from place to place, through anything between. */
   readonly aisles?: readonly (readonly GamePlace[])[];
@@ -5417,13 +5644,50 @@ export type SavedSliderStatus =
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
 }
+/** Angles are in degrees. Each bracket runs between a pose proven free and one that touches, at most 0.001 apart. */
+export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
+  kind: "turn"; contacts: {partId:string;obstacleId:string;atDeg:number;overlapMm:number;loDeg:number;hiDeg:number;widthDeg:number}[];
+  /** Null even when contacts exist if an earlier obstacle wasn't resolved. */
+  firstContactDeg: {loDeg:number;hiDeg:number;widthDeg:number} | null;
+  unresolvedEvidence: {obstacleId:string;reason:string;travelDeg:number}[];
+  prefix: {travelDeg:number;includesLimit:boolean;limits:readonly {kind:"witness"|"uncertainty";obstacleId:string}[]};
+  /** Only for a clear turn. lowerMm is proven over every obstacle; the rest describe the smallest gap measured. */
+  minimumClearance: {lowerMm:number;upperMm:number|null;atDeg:number|null;obstacleId:string|null} | null;
+}
 export interface MoveAnswer {
   state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
+  /** One row for each unbroken span in which an obstacle might be met. */
   unresolvedEvidence: readonly {obstacleId:string;reason:string;earliestPossibleMm:number;possibleSpanMm:readonly [number,number]|null}[];
   prefix: {distanceMm:number;includesLimit:boolean;limits:readonly {kind:"witness"|"uncertainty";obstacleId:string}[]};
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
+}
+/** One rigid vehicle, stopping to turn its wheels. The origin is the middle of the axle that doesn't steer (a forklift's front axle): x ahead, y left, z above the level's floor. */
+export interface VehicleCheckSpec {
+  kind: "vehicle";
+  /** maxSteerDeg is the most the steered wheels turn from straight ahead. Pieces are upright boxes that start above the floor: touching counts as contact. */
+  vehicle: { wheelbase: Measure; maxSteerDeg: number; pieces: readonly { id: string; x: readonly [Measure, Measure]; y: readonly [Measure, Measure]; z: readonly [Measure, Measure] }[] };
+  levelId: string;
+  /** The placed part this vehicle stands for, so it isn't an obstacle to itself. It must stand where the drive starts. */
+  partId?: string;
+  start: { x: Measure; y: Measure; headingDeg: number };
+  /** Negative lengths and angles reverse. side is where the centre of the turn lies, looking ahead. */
+  segments: readonly ({ kind: "straight"; length: Measure } | { kind: "arc"; radius: Measure; side: "left" | "right"; deg: number })[];
+  /** Things in the way that aren't modelled, in world x and y. Each needs an id nothing else has. */
+  obstacles?: readonly ({ id: string; z: readonly [Measure, Measure] } & ({ kind: "box"; x: readonly [Measure, Measure]; y: readonly [Measure, Measure]; rotDeg?: number } | { kind: "post"; at: { x: Measure; y: Measure }; radius: Measure }))[];
+}
+export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "clearBeforeMm" | "coverage" | "basis" | "unresolved"> {
+  kind: "vehicle"; lengthMm: number;
+  /** One row per obstacle, earliest first: proven apart before clearBeforeMm, surely touching or overlapping at touchesByMm. */
+  contacts: readonly { obstacleId: string; piece: string; clearBeforeMm: number; touchesByMm: number }[];
+  /** Null even when contacts exist if something earlier wasn't settled. */
+  firstContact: { obstacleId: string; piece: string; clearBeforeMm: number; touchesByMm: number } | null;
+  unresolvedEvidence: readonly { obstacleId: string; piece: string | null; reason: string; earliestPossibleMm: number }[];
+  /** Only for a clear drive: the least gap it surely keeps, beside, above or below. The floor is left out. */
+  closest: { obstacleId: string; piece: string; gapMm: number } | null;
+  halt: { reason: "invalid-input" | "steering-lock"; segment: number | null; detail: string } | null;
+  assumes: string;
 }
 export interface ClashReport {
   readonly warning?: string;
@@ -5610,7 +5874,7 @@ export type HatchPattern = "solid" | "diagonal" | "diagonal_reverse" | "crosshat
 export type RegionTone = "ink" | "halftone" | "screened";
 export type NoteLeaderArrow = "arrow" | "filled_arrow" | "dot" | "filled_dot" | "tick" | "none";
 export type NoteAlign = "left" | "center" | "right";
-export interface DraftStyleSpec { lineStyle?: DetailLineStyleId; weight?: LineWeight2D; pattern?: LinePattern2D; tone?: RegionTone; category?: DraftingCategory; group?: string }
+export interface DraftStyleSpec { lineStyle?: DetailLineStyleId; weight?: LineWeight2D; pattern?: LinePattern2D; tone?: RegionTone; colour?: string; category?: DraftingCategory; group?: string }
 export interface StructuralSymbolSpec {
   view: string; at: PlanPoint; kind: "bare_deck" | "composite_deck" | "negative_moment";
   note?: string; slab?: string; rotationDeg?: number; id?: string;
@@ -6185,7 +6449,7 @@ export interface KeynoteListOptions {
   readonly id?: string; readonly title?: string; readonly tableId?: string; readonly tableName?: string;
   readonly keynotes: readonly { readonly key: string; readonly text: string; readonly group?: string }[];
   readonly textSize?: Measure;
-  readonly keyBadge?: KeynoteBadgeShape; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean;
+  readonly keyScope?: "visible" | "visible_defined" | "all_defined"; readonly keyBadge?: KeynoteBadgeShape; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean;
   readonly graphics?: SheetTableGraphics;
 }
 /** Specification for a static custom-rows schedule view (source.kind === "static"). */
@@ -6608,6 +6872,13 @@ export interface SetInsulationScheduleResult {
   readonly appliedSystems: readonly { readonly systemId: string; readonly updatedSegments: number }[];
 }
 export interface GasReportOptions { readonly method?: "longest_length" | "branch_length"; readonly elementId?: string; readonly fuelGasEdition?: string; readonly fuel_gas_edition?: string; readonly state?: string }
+export interface GasPressureInput {
+  readonly value: number;
+  readonly unit: "psi" | "in_wc";
+}
+export type GasPressurePair =
+  | { readonly ok: true; readonly inletPsig: number; readonly outletPsig: number }
+  | { readonly ok: false; readonly input: "inlet" | "drop"; readonly reason: string };
 export interface GasSystemReport {
   readonly ok: boolean; readonly systemId: string; readonly systemName: string; readonly method: string | null; readonly totalMbh: number | null;
   readonly zones: readonly unknown[]; readonly proposals: readonly PlumbingPipeSizeChange[];
@@ -7448,6 +7719,7 @@ export interface VentilationMultiZoneResult {
   readonly criticalZoneName: string | null;
   readonly occupantDiversity: { readonly value: number; readonly stored: number; readonly reason: string; readonly used: boolean } | null;
   readonly supplyCases: { readonly cooling: VentilationSupplyCase; readonly heating: VentilationSupplyCase; readonly governing: "cooling" | "heating" } | null;
+  /** A split-dependent verdict returns "insufficient_data" and null votCfm. */
   readonly unitComparison: string;
   readonly heatingOutdoorAir: { readonly outdoorAirCfm: number; readonly requiredCfm: number | null; readonly comparison: string; readonly marginCfm: number | null } | null;
   readonly zoningNotes: readonly string[];
@@ -8187,6 +8459,7 @@ export interface BuildingEnvelopeScheduleResult {
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly raw: CalcRun;
 }
+/** Each room keeps omitted shares. Include the spaces in reads for partial edits to lighting or equipment shares. Each split may total at most 100%. */
 export interface SpaceThermalLoadsSpec {
   readonly spaceId?: string;
   readonly spaceIds?: readonly string[];
