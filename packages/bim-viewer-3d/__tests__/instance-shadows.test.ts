@@ -5,8 +5,15 @@
  * show in it, and the picture itself always gets them all.
  */
 import * as THREE from "three";
-import { broadFirst, shadeInstances } from "../src/instance-shadows";
+import { broadFirst, castsShadow, shadeInstances } from "../src/instance-shadows";
 import type { Vec3Tuple } from "../src/coords";
+
+it("keeps the translucent envelope from shadowing the swept body inside it", () => {
+  expect(castsShadow("translucent")).toBe(false);
+  expect(castsShadow("equipment")).toBe(true);
+  expect(castsShadow("glazing")).toBe(false);
+  expect(castsShadow("mounting_plane")).toBe(false);
+});
 
 const box = (name: string, ...size: Vec3Tuple) => ({ name, shape: "box" as const, size });
 const pipe = (name: string, length: number, diameter: number) => ({ name, shape: "cylinder" as const, size: [length, diameter, diameter] as Vec3Tuple });

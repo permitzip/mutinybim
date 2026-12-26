@@ -946,12 +946,12 @@
   },
   "packages/bim-ifc/src/import/geometry.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
+      "count": 6
     }
   },
   "packages/bim-ifc/src/import/read-products.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
+      "count": 5
     },
     "no-restricted-syntax": {
       "count": 1
@@ -1369,7 +1369,7 @@
   },
   "packages/bim-kernel/src/export/mesh-scene.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 29
+      "count": 27
     }
   },
   "packages/bim-kernel/src/export/mesh-writers.ts": {

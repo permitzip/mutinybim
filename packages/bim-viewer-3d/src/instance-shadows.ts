@@ -5,7 +5,12 @@
  * solids too thin to show in a map are left out of it instead.
  */
 import * as THREE from "three";
-import type { Solid } from "./native-geometry";
+import type { RenderGroup, Solid } from "./native-geometry";
+
+/** Individual and instanced solids share the same rule for see-through surfaces. */
+export function castsShadow(group: RenderGroup | undefined): boolean {
+  return group !== "glazing" && group !== "translucent" && group !== "mounting_plane";
+}
 
 /** Scene metres. The last takes in everything. */
 const BREADTHS = [0.4, 0.15, 0.05, 0] as const;

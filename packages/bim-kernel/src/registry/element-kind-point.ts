@@ -1,3 +1,5 @@
+import type { Alignment3dSpec } from "../math/alignment-3d";
+import type { AlignmentProfileStation } from "../math/sectioned-solid";
 import type { ViewCategory } from "../documents";
 import type { KindPlayFace } from "../play/face";
 import type { KernelErrorCode } from "../model";
@@ -234,6 +236,31 @@ export interface ElementKindItem {
    * Null or absent: keep the class hint. Names are IFC schema identifiers.
    */
   ifcPredefinedType?(el: BimElement, cls: ObjectClass): { readonly entity: string; readonly predefinedType: string } | null;
+  /**
+   * IFC occurrence parameters derived from a kind's own record. Use the
+   * ordinary parameter keys and stored units. Derived values win on matching
+   * keys without changing the model. Null or absent keeps the stored values.
+   */
+  ifcParameters?(el: BimElement): Readonly<Record<string, ParamValue>> | null;
+  /** Schema-named occurrence attributes for the resolved IFC entity. The kind translates its
+   * own parameters, the IFC writer validates supported attributes and converts units. Lengths
+   * are in mm. Return null or omit a field if no single value describes this occurrence. */
+  ifcAttributes?(el: BimElement, entity: string): Readonly<Record<string, number | string | undefined>> | null;
+  /** The axis, complete swept section or placement supplied by the owning kind.
+   * Distances and offsets are in mm. Omit a partial section (e.g. one layer
+   * of a composite body) to retain the complete native geometry instead. */
+  ifcAlignment?(el: BimElement): {
+    readonly alignment?: Alignment3dSpec;
+    /** Positioning dependency only. The product keeps its own placement and full geometry. */
+    readonly positionedBy?: string;
+    readonly section?: { readonly alignmentId: string; readonly profileStations: readonly AlignmentProfileStation[] };
+    readonly placement?: {
+      readonly alignmentId: string;
+      readonly distanceAlongMm: number;
+      readonly offsetLateralMm?: number;
+      readonly offsetVerticalMm?: number;
+    };
+  } | null;
   /** Contract 1.11.0: how `create_element` draws one record (registry/kind-row-faces.ts). Absent: it isn't drawn by command. */
   readonly create?: KindCreateFace;
   /**
