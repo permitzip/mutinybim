@@ -3783,6 +3783,7 @@ export default defineScript({
     signature: `keynoteList(ctx: ScriptContext, sheetRef: string, at: { x: Measure; y: Measure }, opts: KeynoteListOptions & { readonly keyBadge?: ${KEYNOTE_BADGE_TYPE}; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean; readonly graphics?: ${TABLE_GRAPHICS_TYPE} }): string`,
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    documents.keynoteList(ctx, sh, { x: units.mm(45), y: units.mm(375) }, { title: "PLAN REFERENCE NOTES (KEYNOTES)", keyBadge: "hex", showGroups: true, showColumnHeaders: true, graphics: { border: "box", rowDivider: "hairline", headerFill: "light", zebraStripe: true }, keynotes: [{ key: "M1", text: "Provide isolation damper and balancing test port.", group: "Ductwork" }] });`, "{ ids: [] }"),
     topics: ["keynote", "keynote list", "plan reference notes", "sheet notes", "live table", "legend", "keynote badge", "hex badge", "table graphics", "border", "zebra stripe"],
+    searchPhrases: ["plan notes", "plan note schedule"],
   },
   {
     name: "documents.updateKeynoteList",
@@ -3790,6 +3791,7 @@ export default defineScript({
     signature: `updateKeynoteList(ctx: ScriptContext, itemId: string, changes: { readonly title?: string; readonly tableName?: string; readonly keynotes?: readonly { readonly key: string; readonly text: string; readonly group?: string }[]; readonly upsertKeynotes?: readonly { readonly key: string; readonly text: string; readonly group?: string }[]; readonly removeKeynotes?: readonly string[]; readonly keynoteReplace?: readonly { readonly key: string; readonly replace: readonly TextReplaceOp[] }[]; readonly keyBadge?: ${KEYNOTE_BADGE_TYPE}; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean; readonly graphics?: ${TABLE_GRAPHICS_TYPE} | null }): void`,
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    const id = documents.keynoteList(ctx, sh, { x: units.mm(45), y: units.mm(375) }, { keynotes: [{ key: "M1", text: "Provide isolation damper and balancing test port.", group: "Ductwork" }] });\n    documents.updateKeynoteList(ctx, id, { keyBadge: "circle", showColumnHeaders: true, graphics: { border: "header_only", headerFill: "light", zebraStripe: true } });`, "{ ids: [] }"),
     topics: ["update keynote list", "keynote list", "plan reference notes", "keynote badge", "table graphics", "border"],
+    searchPhrases: ["edit plan notes", "edit plan note schedule", "update plan note schedule"],
   },
   {
     name: "documents.listStandardNoteSets",
@@ -6470,10 +6472,10 @@ export default defineScript({
   },
   {
     name: "rendering.setViewAtmosphere",
-    summary: "Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view.",
+    summary: "Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view. It also sets the mood of a walk: `darkness` (0 to 1, daylight taken away; lamps stay), `fog` ({ visibilityMm, color? }), `flicker` (0 to 1, how far lamps dip; never over three flashes a second, and steady for people who ask for less motion) and `flashlight` ({ on?, beamDeg?, reachMm?, brightness?, color? }, which the walker switches with 1). It replaces the view's whole atmosphere; to change one field, spread `ctx.model.get(viewId).props.atmosphere` first. null for `fog` or `flashlight` takes it away. `renderStill` does not draw darkness, fog, flicker or the flashlight.",
     signature: "setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void",
     example: layout(`    const viewId = rendering.realisticView(ctx, {\n      name: "3D — Dusk Hero",\n      eye: [units.m(24), units.m(-14), units.m(7)],\n      target: [units.m(10), units.m(6), units.m(2.5)],\n    });\n    rendering.setViewAtmosphere(ctx, viewId, {\n      lightingPreset: "dusk",\n      useSolarTime: true,\n      localTimeHours: 19.5,\n      dayOfYear: 172,\n      exposureOffset: 0.25,\n      emitterDimmer: 1.4,\n      emitterColorTempK: 3000,\n    });`, "{}"),
-    topics: ["rendering", "atmosphere", "lighting", "lightingPreset", "exposure", "hdri", "solar", "time of day", "view", "still"],
+    topics: ["rendering", "atmosphere", "lighting", "lightingPreset", "exposure", "hdri", "solar", "time of day", "view", "still", "mood", "look", "darkness", "dark", "fog", "haze", "flicker", "flashlight", "torch", "walk", "night", "after hours", "lamp color"],
   },
   {
     name: "rendering.stillSpec",
@@ -6581,6 +6583,22 @@ function defineRecipes<const Name extends string>(rows: readonly (KitRecipe & { 
 }
 
 const authoredRecipes = defineRecipes([
+  {
+    name: "Make something people can play with",
+    task: "games and characters",
+    summary: "Turn what a person says while walking in the model (a character here, a trampoline there, a door that opens by itself) into one script. The building, what people can use, who walks around in it and the sheets that show it are edits of the same model, so they go in the same script and are kept or dropped together.",
+    steps: [
+      "Place it where they mean: a request from a meeting carries where they stand and the ids of what they look at. Read those ids and that level, and nothing else.",
+      "Something to use: PartBuilder.interaction on a part of your own, or use.set on a door or part already there. trigger \"use\" is a key press; a trampoline throws whoever steps on it. Joints (PartBuilder.mechanism) make it move.",
+      "A character: any part can be one. Give it a value that moves it and PartBuilder.avatar with a still and a walk motion. People wear it, and a role in a game can look like it. The built-in ones work without making any.",
+      "What everyone does: games.save with a role that has npc: true and does (patrol, follow, say, use, pick). Rules make parts react: when someone enters a place, set a part, make a sound, say something. No objectives are needed. It is data on a 3D view, so no script runs while people play.",
+      "Drawings: a plan and its sheet are views of the model and show the change by themselves. Add documents.planView, documents.sheet and documents.place only for something that isn't on a sheet yet.",
+      "Try it before they do: games.simulate plays it through and its log says what happened. Nobody is stopped by walls there, so give characters aisles that go through the doors.",
+    ],
+    uses: ["PartBuilder.interaction", "PartBuilder.mechanism", "PartBuilder.avatar", "use.set", "games.save", "games.simulate", "equipment.place", "documents.planView", "documents.sheet"],
+    topics: ["game", "play", "character", "npc", "avatar", "chase", "tag", "trampoline", "toy", "fun", "guard", "robot", "pet", "monster", "react", "gaming room", "meeting", "bring to life", "interactive"],
+    example: kitExampleSource("play-in-a-room"),
+  },
   {
     name: "Verify a saved edit",
     task: "verification",
