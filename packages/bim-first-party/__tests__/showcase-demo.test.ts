@@ -2811,8 +2811,8 @@ describe("createShowcaseDemoModel", () => {
       .filter((v) => v.viewType !== "three_d")
       .filter((v) => !resolveViewProps(model.elements, v).props.discipline)
       .map((v) => v.id);
-    // S-617's coordination plan has none on purpose: a plan for one discipline leaves out every other trade's runs.
-    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2"]);
+    // S-617's coordination plan and S-627's views have none on purpose: a view for one discipline leaves out every other trade's runs.
+    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2", "view-s627-plan", "view-s627-sec-1", "view-s627-sec-2", "view-s627-sec-3"]);
 
     // Verify new-feature showcase coverage:
     // 1. Live feeder kVA demand load tags enabled on both One-Line diagrams (#168)
