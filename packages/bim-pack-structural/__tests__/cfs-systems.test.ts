@@ -11,7 +11,7 @@
  */
 import {
   cfsGross, cfsBuiltUpColumnSchema, cfsHeaderSchema, cfsMemberSchema, cfsPrescriptiveSchema, cfsShearWallSchema, cfsSpansSchema, cfsStrapWallSchema, cfsTrackSchema, cfsUpliftSchema, checkBuiltUpColumn, checkCfsHeader, checkCfsMember, checkCfsPrescriptive, checkCfsShearWall, checkCfsSpans,
-  checkCfsStrapWall, checkCfsTrack, checkCfsUplift, coldWorkYield, openingFactor, parseCfsDesignation, twistFactor, type CfsCheck,
+  checkCfsStrapWall, checkCfsTrack, checkCfsUplift, coldWorkYield, cfsOpeningFactor, parseCfsDesignation, twistFactor, type CfsCheck,
 } from "@permitzip/bim-pack-structural";
 
 const steel = { fyKsi: 50, fuKsi: 65, materialSource: "Synthetic", method: "ASD" as const, combination: "Synthetic", loadSource: "Synthetic" };
@@ -154,8 +154,8 @@ describe("sheathed shear walls", () => {
   });
   it("works a Type II factor from the openings and never raises a wall with none", () => {
     // r = 1 / (1 + 6 x 10 / (8 x 10)); F = r / (3 - 2r); Ca = F / 0.5.
-    expect(openingFactor(0.5, 0.75)).toBeCloseTo(0.61538, 5);
-    expect(openingFactor(1, 0.5)).toBe(1);
+    expect(cfsOpeningFactor(0.5, 0.75)).toBeCloseTo(0.61538, 5);
+    expect(cfsOpeningFactor(1, 0.5)).toBe(1);
     const two = { basis: "other", method: "ASD", type: "II", heightFt: 8, lengthFt: 20, segmentsFt: [3, 7], openingHeightFt: 6, shearLb: 2400 };
     const r = got(checkCfsShearWall(wall(two)));
     near(at(r, "wall_shear").capacity, 0.61538 * 900 * (3 * 0.75 + 7) / 2);
