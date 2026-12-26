@@ -83,7 +83,7 @@ export function showcaseHiddenServicesSheet(): Command[] {
         { runs: [{ text: "The read never says a circuit is off. That is a site fact. Linked models are not read yet." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g950-wet-wall", sheetId: HIDDEN_SERVICES_SHEET, viewId: VIEW, center: { x: 110, y: 150 } },
-    { type: "place_viewport", viewportId: "vp-g950-hidden-services", sheetId: HIDDEN_SERVICES_SHEET, viewId: TABLE, center: { x: 268, y: 150 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g950-wet-wall", sheetId: HIDDEN_SERVICES_SHEET, viewId: VIEW, center: { x: 103, y: 150 } },
+    { type: "place_viewport", viewportId: "vp-g950-hidden-services", sheetId: HIDDEN_SERVICES_SHEET, viewId: TABLE, center: { x: 252, y: 150 }, title: "none" },
   ];
 }
