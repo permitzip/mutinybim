@@ -131,6 +131,36 @@ function atEnd(wall: Wall, layout: MasonryWallSettings["layout"], which: "start"
 /** The largest bar standing in a wall's cells, inches. */
 const standing = (l: MasonryWallSettings["layout"] | undefined) => Math.max(0, ...[l?.vertical?.size, l?.dowels?.size].map((n) => (n === undefined ? 0 : rebarOf(n)?.diameterIn ?? 0)));
 
+/**
+ * Masonry walls that meet at a point with two of them in line. The two in line
+ * are kept apart by the joint stated between them, and a third that ends there
+ * by its own, since it would otherwise bridge that joint. Null where nobody
+ * states those joints or the walls stand some other way.
+ */
+function inLineAt(elements: Elements, wall: Wall, which: "start" | "end", others: readonly string[], findings: FramingFinding[]): MasonryEnd | null {
+  const node = which === "start" ? wall.start : wall.end;
+  /** The way a wall runs from the point they share. */
+  const from = (w: Wall) => { const d = dirOf(w); if (!d) return null; const k = Math.hypot(w.start.x - node.x, w.start.y - node.y) <= Math.hypot(w.end.x - node.x, w.end.y - node.y) ? 1 : -1; return { w, x: d.x * k, y: d.y * k }; };
+  const mine = from(wall), all = others.flatMap((id) => { const w = wallAt(elements, id), f = w ? from(w) : null; return f ? [f] : []; });
+  if (!mine || all.length !== others.length || all.length < 1 || all.length > 2) return null;
+  type From = NonNullable<ReturnType<typeof from>>;
+  const line = (a: From, b: From) => a.x * b.x + a.y * b.y < 0 && Math.abs(a.x * b.y - a.y * b.x) <= SQUARE, square = (a: From, b: From) => Math.abs(a.x * b.x + a.y * b.y) <= SQUARE;
+  const jointOf = (a: string, b: string) => { const j = layoutOf(elements, a)?.junctions[b]; return j?.how === "isolated" ? j.jointIn : undefined; };
+  const pairJoint = (a: Wall, b: Wall) => jointOf(a.id, b.id) ?? jointOf(b.id, a.id);
+  const mate = all.find((o) => line(mine, o)), third = all.find((o) => o !== mate);
+  if (mate) {
+    const gapIn = pairJoint(wall, mate.w);
+    if (gapIn === undefined || (third && !square(mine, third))) return null;
+    if (third) findings.push({ code: "junction", severity: "info", subject: `tee:${third.w.id}`, message: `Wall ${third.w.id} ends on the joint between this wall and ${mate.w.id}.` });
+    // One of the two gives the joint its whole width.
+    return wall.id < mate.w.id ? { kind: "stop", otherId: mate.w.id, trimIn: 0, joint: false, gapIn } : { kind: "stop", otherId: mate.w.id, trimIn: 0, joint: false, inLine: true };
+  }
+  const [a, b] = all;
+  if (!a || !b || !line(a, b) || !square(mine, a) || pairJoint(a.w, b.w) === undefined) return null;
+  const gapIn = jointOf(wall.id, a.w.id) ?? jointOf(wall.id, b.w.id);
+  return gapIn === undefined ? null : { kind: "stop", otherId: a.w.id, trimIn: Math.max(a.w.thickness, b.w.thickness) / 2 / 25.4, joint: false, gapIn };
+}
+
 /** What each end meets. Two masonry walls at a square corner interlock; anything else stops at a face. */
 function endsOf(elements: Elements, wall: Wall, findings: FramingFinding[], say: (mm: number) => string, alone = false): { start: MasonryEnd; end: MasonryEnd; tees: Tee[]; met: string[] } {
   const meetings = lineMeetingsOf(elements, wall.id);
@@ -148,7 +178,9 @@ function endsOf(elements: Elements, wall: Wall, findings: FramingFinding[], say:
     if (!m) continue;
     const other = wallAt(elements, m.otherId);
     if (at.length > 1 && stone.length === 1) for (const x of at) if (x !== m) findings.push({ code: "junction-other", severity: "warning", subject: `tee:${x.otherId}`, message: `Wall ${x.otherId}, which isn't masonry, also ends where this wall meets ${m.otherId}. The masonry is laid without it. How it is fixed there is not worked out.` });
-    if (at.length > 1 && stone.length !== 1) out[which] = { kind: "unsupported", reason: `${at.length} walls meet there (${at.map((x) => x.otherId).join(", ")}). Where two of them are in line, draw the two in line as one wall, so the third ends on its face` };
+    const lined = stone.length === at.length ? inLineAt(elements, wall, which, stone.map((x) => x.otherId), findings) : null;
+    if (lined) out[which] = lined;
+    else if (at.length > 1 && stone.length !== 1) out[which] = { kind: "unsupported", reason: `${at.length} walls meet there (${at.map((x) => x.otherId).join(", ")}). Where two of them are in line, draw the two in line as one wall, so the third ends on its face, or state them kept apart by a joint, with jointIn, in junctions, and the third kept apart from them` };
     else if (!other || !square(other)) out[which] = { kind: "unsupported", reason: `it meets ${m.otherId} at something other than a square corner` };
     else {
       const masonry = index.has(other.id);
@@ -401,6 +433,16 @@ function quantitiesOf(r: MasonryWallResult, s: MasonryWallSettings): MasonryQuan
   };
 }
 
+/** Where the base of the wall above misses a top that steps or slopes by the most, and by how much. Null where it follows it all along. */
+function missesTop(elements: Elements, wall: Wall, above: Wall, shape: MasonryShape, lowMm: number, along: (p: Vec2) => number): { atMm: number; gapMm: number } | null {
+  const [s, e] = [along(above.start), along(above.end)], way = e >= s ? 1 : -1, l = dirOf(above)?.l ?? 0;
+  const from = levelMm(elements, wall) + lowMm;
+  // Both sides of every step of either, and between.
+  const own = [0, l, ...(wallBodyProfile(above) ?? []).map((p) => p.atMm)], marks = [...shape.top.map(([u]) => u * 25.4), ...own.map((x) => s + way * x)].flatMap((u) => [u - 1, u + 1]);
+  const at = [...marks, ...Array.from({ length: 9 }, (_, i) => Math.min(s, e) + (Math.abs(e - s) * (i + 0.5)) / 9)].filter((u) => u > Math.min(s, e) && u < Math.max(s, e) && u > (shape.top[0]?.[0] ?? 0) * 25.4 && u < (shape.top[shape.top.length - 1]?.[0] ?? 0) * 25.4);
+  const gaps = at.map((u) => ({ atMm: u, gapMm: levelMm(elements, above) + wallBaseAtMm(above, way * (u - s)) - from - topAt(shape.top, u / 25.4) * 25.4 })).sort((x, y) => Math.abs(y.gapMm) - Math.abs(x.gapMm));
+  return gaps[0] && Math.abs(gaps[0].gapMm) > 2 ? gaps[0] : null;
+}
 /** Where the wall above has a plate, mm along this wall: its length, less the doorways that cut it. */
 function plateOf(elements: Elements, above: Wall, along: (p: Vec2) => number): (readonly [number, number])[] {
   const [s, e] = [along(above.start), along(above.end)];
@@ -517,9 +559,9 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
       const gap = levelMm(elements, above) + heightsOf(above).baseMm - (levelMm(elements, wall) + h.topMm);
       const a = dirOf(above);
       const off = (p: Vec2) => Math.abs((p.y - wall.start.y) * dir.x - (p.x - wall.start.x) * dir.y);
-      const level = !shaped || shaped.shape.top.every(([, z]) => Math.abs(z - (shaped.shape.top[0]?.[1] ?? 0)) < 0.05);
-      if (!level) findings.push({ code: "above-shape", severity: "warning", incomplete: true, subject: "above", message: `The masonry's top steps or slopes, so whether wall ${above.id} bears on it all along is not read. Verify that detail.` });
-      else if (Math.abs(gap) > 2) findings.push({ code: "above-gap", severity: "error", subject: "above", message: `Wall ${above.id} is ${say(Math.abs(gap))} ${gap > 0 ? "above" : "below"} the top of the masonry it stands on.` });
+      const missed = shaped ? missesTop(elements, wall, above, shaped.shape, h.baseMm, (p) => local(p)[0]) : null;
+      if (missed) findings.push({ code: "above-gap", severity: "error", subject: "above", message: `The base of wall ${above.id} doesn't follow the masonry's top: ${say(missed.atMm - laid.startMm)} along it is ${say(Math.abs(missed.gapMm))} ${missed.gapMm > 0 ? "above" : "below"} it.` });
+      else if (!shaped && Math.abs(gap) > 2) findings.push({ code: "above-gap", severity: "error", subject: "above", message: `Wall ${above.id} is ${say(Math.abs(gap))} ${gap > 0 ? "above" : "below"} the top of the masonry it stands on.` });
       if (!a || Math.max(off(above.start), off(above.end)) + above.thickness / 2 > wall.thickness / 2 + 1) findings.push({ code: "above-off", severity: "warning", subject: "above", message: `Wall ${above.id} overhangs the masonry under it. Verify its bearing.` });
       const ends2 = [local(above.start)[0], local(above.end)[0]].sort((x, y) => x - y);
       if ((ends2[0] ?? 0) < laid.startMm - 1 || (ends2[1] ?? 0) > laid.endMm + 1) findings.push({ code: "above-past", severity: "warning", subject: "above", message: `Wall ${above.id} runs past the end of the masonry under it. State what carries it there.` });
