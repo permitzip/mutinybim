@@ -627,7 +627,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   const junctions = Object.fromEntries(Object.keys(settings.design?.junctions ?? {}).filter((id) => ends.met.includes(id)).map((id) => [id, junctionOf(elements, wall, h, id, laid, l, local)]));
   if (code.ok && code.record.edition === "2022" && settings.design) findings.push({ code: "edition-basis", severity: "info", message: "TMS 402-22: the checks follow The Masonry Society's published handout on that edition's changes and its public draft. The published text was not compared. Compare what governs with it." });
 
-  const designed = designMasonryWall({ settings, laid, openings, heightMm, code, start: ends.start, end: ends.end, ...(footing === undefined ? {} : { footing }), ...(footings.length ? { footings } : {}), ...(below === undefined ? {} : { below }), ...(over ? { above: over } : {}), junctions });
+  const designed = designMasonryWall({ ...(units ? { units } : {}), settings, laid, openings, heightMm, code, start: ends.start, end: ends.end, ...(footing === undefined ? {} : { footing }), ...(footings.length ? { footings } : {}), ...(below === undefined ? {} : { below }), ...(over ? { above: over } : {}), junctions });
   const design = designed.rows;
   // Everything the drawing and the checks come from: this wall, what it meets, what is under it and what is over it.
   const topMm = levelMm(elements, wall) + h.topMm;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { lengthText, type UnitSystem } from "@permitzip/bim-kernel";
 import type { CodeRecordRead } from "../code-record";
 import type { FramingOpeningInput } from "../wood-framing/wall-framing-members";
 import { checkMasonryLintelAllowable, checkMasonryShearWallAllowable, checkMasonryWallAllowable, inAllowableEdition } from "./masonry-allowable";
@@ -123,7 +124,7 @@ export function stripsBeside(openings: readonly { readonly mark: string; readonl
   return out;
 }
 
-export interface MasonryDesignInput { readonly settings: MasonryWallSettings; readonly laid: MasonryWallResult; readonly openings: readonly FramingOpeningInput[]; readonly heightMm: number; readonly code: CodeRecordRead; readonly start: MasonryEnd; readonly end: MasonryEnd; /** The footing under the wall, in the wall's own frame, or why there is none to read. */ readonly footing?: MasonryFootingRead | string; /** Where the base steps: each level length and the footing under it. */ readonly footings?: readonly FootingUnder[]; /** The masonry wall this one stands on, or why it can't be read. */ readonly below?: WallBelow | string; /** The masonry wall on top of this one and its loads. */ readonly above?: WallAbove; /** Each wall that meets this one, by id. */ readonly junctions?: Readonly<Record<string, JunctionRead | string>> }
+export interface MasonryDesignInput { readonly units?: UnitSystem; readonly settings: MasonryWallSettings; readonly laid: MasonryWallResult; readonly openings: readonly FramingOpeningInput[]; readonly heightMm: number; readonly code: CodeRecordRead; readonly start: MasonryEnd; readonly end: MasonryEnd; /** The footing under the wall, in the wall's own frame, or why there is none to read. */ readonly footing?: MasonryFootingRead | string; /** Where the base steps: each level length and the footing under it. */ readonly footings?: readonly FootingUnder[]; /** The masonry wall this one stands on, or why it can't be read. */ readonly below?: WallBelow | string; /** The masonry wall on top of this one and its loads. */ readonly above?: WallAbove; /** Each wall that meets this one, by id. */ readonly junctions?: Readonly<Record<string, JunctionRead | string>> }
 export interface FootingUnder { readonly over: Span; readonly baseIn: number; readonly footing: MasonryFootingRead | string }
 /** The lower wall, along this one in inches. `groutDeep` is how far down from its top a point stands in grout without a break. */
 export interface WallBelow { readonly id: string; readonly fmPsi: number | null; readonly method: "strength" | "allowable" | null; readonly unit: MasonryUnit; readonly netAreaIn2: number; readonly bars: readonly { readonly atIn: number; readonly size: number }[]; readonly groutDeep: readonly { readonly atIn: number; readonly deepIn: number }[] }
@@ -131,7 +132,7 @@ export interface WallAbove { readonly id: string; readonly method: "strength" | 
 /** What two masonry walls share where they meet: the bond beams both run through it, and the thinner one's unit. */
 export interface JunctionRead { readonly heightIn: number; readonly beamsAtIn: readonly number[]; readonly unit: MasonryUnit; readonly grout: "solid" | "partial" }
 
-export function designMasonryWall({ settings: s, laid: r, openings, heightMm, code, start, end, footing, footings, below, above, junctions }: MasonryDesignInput): MasonryDesignRead {
+export function designMasonryWall({ settings: s, laid: r, openings, heightMm, code, start, end, footing, footings, below, above, junctions, units }: MasonryDesignInput): MasonryDesignRead {
   const { layout: l, design: d } = s;
   if (!l || !r.units.length) return { rows: [], items: [], engineering: "none" };
   const listed = (Object.keys(ITEMS) as MasonrySeparateItem[]).filter((item) => (item === "anchors" ? r.bars.some((b) => b.role === "anchor") : item === "lateral" ? !d?.segments.length : true)).map((item): MasonryOpenItem => {
@@ -199,8 +200,9 @@ export function designMasonryWall({ settings: s, laid: r, openings, heightMm, co
   };
   // Each length between steps is a wall of its own height, held at its own base and top.
   const parts: Span[] = r.shape ? [face[0], ...stepsIn(r.shape, face), face[1]].flatMap((b, i, all) => (i ? [[all[i - 1] ?? b, b] as Span] : [])) : [face];
-  const feet = (u: number) => `${((u - face[0]) / 12).toFixed(1)}`;
-  for (const p of parts) rows.push(row(`Wall${parts.length > 1 ? ` from ${feet(p[0])} to ${feet(p[1])} ft` : ""}, each foot out of plane`, !w ? "State the load down and across the wall." : both ?? (!v && !plain ? bare : across(w, v?.spacingIn ?? 0, p))));
+  /** Where along the wall, in the lengths the project reads. */
+  const along = (u: number) => lengthText((u - face[0]) * IN, units);
+  for (const p of parts) rows.push(row(`Wall${parts.length > 1 ? ` from ${along(p[0])} to ${along(p[1])}` : ""}, each foot out of plane`, !w ? "State the load down and across the wall." : both ?? (!v && !plain ? bare : across(w, v?.spacingIn ?? 0, p))));
   if (l.bond === "stack") {
     const steel = horizontalSteelOf(r, l), shear = d.segments.map((g) => g.type);
     rows.push(row("Stack bond, horizontal steel", shear.includes("special") ? "A special shear wall in stack bond is built of open-end units, grouted solid. Open-end units aren't laid here." : steel.mostApartIn === null ? "No bond beam runs the wall's whole length. Joint reinforcement is not counted."
@@ -365,11 +367,11 @@ export function designMasonryWall({ settings: s, laid: r, openings, heightMm, co
     closing.push(done);
   };
   if (b && "concrete" in b) {
-    if (footings?.length) for (const f of footings) dowelRow(`Dowels in the footing from ${feet(f.over[0])} to ${feet(f.over[1])} ft`, f.footing, laidDowels.filter((x) => mid(x) > f.over[0] && mid(x) < f.over[1]), f.baseIn, f.over[1] - f.over[0]);
+    if (footings?.length) for (const f of footings) dowelRow(`Dowels in the footing from ${along(f.over[0])} to ${along(f.over[1])}`, f.footing, laidDowels.filter((x) => mid(x) > f.over[0] && mid(x) < f.over[1]), f.baseIn, f.over[1] - f.over[0]);
     else dowelRow("Dowels in the footing", footing, laidDowels, 0, face[1] - face[0]);
     const strip = b.footing;
     if (strip) for (const f of footings?.length ? footings : [{ over: face, baseIn: 0, footing: footing ?? "No footing is declared under the wall." }]) {
-      const read = f.footing, name = footings?.length ? `Strip footing from ${feet(f.over[0])} to ${feet(f.over[1])} ft` : "Strip footing";
+      const read = f.footing, name = footings?.length ? `Strip footing from ${along(f.over[0])} to ${along(f.over[1])}` : "Strip footing";
       const vs = typeof read === "string" ? [] : read.outline.map((p) => p[1]), [lo, hi] = [Math.min(...vs), Math.max(...vs)];
       const loads = sd ? (w ? Math.max(w.axialPlf, w.ductilityAxialPlf ?? 0) + w.wallPsf * tallFt : null) : b.factoredAxialPlf ?? null;
       const done = row(name, typeof read === "string" ? read : read.stepped ? `The bottom of ${read.id} steps, which the wall footing calculation doesn't take.` : read.thicknessMm === null ? `The thickness of ${read.id} can't be read.`
