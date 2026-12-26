@@ -1,4 +1,3 @@
-import type { BimElement } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 /** Asking your own assistant for a change from inside a meeting, and hearing how it goes. */
@@ -47,7 +46,11 @@ export type MeetingAsk = z.infer<typeof askSchema>;
 export const ASK_DRAWN_ELEMENTS = 2_000;
 export const ASK_DRAWN_CHARS = 2_000_000;
 
-/** An element's own kind says what the rest of it holds, and drawing it reads that. */
+/**
+ * An element's own kind says what the rest of it holds, and drawing it reads that. The model's own types stay out of
+ * here: a page that only meets reads these messages too, and knows nothing of buildings.
+ */
+export interface DrawnElement { readonly id: string; readonly kind: string }
 const drawnElement = z.looseObject({ id: z.string(), kind: z.string() });
 
 /** What a ready change would do, as this person may see it. Nothing of it is saved. */
@@ -58,7 +61,7 @@ const askChangeSchema = z.object({
   count: z.int().nonnegative(),
   /** Those elements as they would be, and the ids of the ones that would go. Null when there is too much to draw, or, with a count of 0, nothing that can be shown. */
   drawn: z.object({
-    elements: z.custom<readonly BimElement[]>((list) => drawnElement.array().safeParse(list).success),
+    elements: z.custom<readonly DrawnElement[]>((list) => drawnElement.array().safeParse(list).success),
     removed: z.array(z.string()),
   }).nullable(),
 });

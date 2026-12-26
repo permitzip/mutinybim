@@ -82,7 +82,8 @@ export async function proposedSolids(model: ModelState, changes: readonly AskCha
     if (!drawn) continue
     const gone = new Set(drawn.removed)
     const put: Record<string, BimElement> = {}
-    for (const el of drawn.elements) if (!gone.has(el.id)) put[el.id] = el
+    // The model server made these from its own model, and what can't be drawn is left out below.
+    for (const el of drawn.elements as readonly BimElement[]) if (!gone.has(el.id)) put[el.id] = el
     const ids = Object.keys(put)
     const after = applyElementOverrides(model, put, [...ids, ...gone])
     let [some, left] = [false, false]
