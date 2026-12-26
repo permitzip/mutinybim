@@ -70,6 +70,9 @@ describe("Showcase S-634 to S-640", () => {
     const r = deck(without("det-code-structural-aisi-s100"), "rect");
     expect(r.members.length).toBe(deck(model, "rect").members.length);
     expect(r.rows.filter((x) => !x.target.startsWith("Connection") && x.status === "ok")).toEqual([]);
+    const ids = new Set<string>([STEEL_DECKS.rect.host, STEEL_DECKS.rect.set, ...STEEL_DECKS.rect.supports]);
+    const few = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([k]) => ids.has(k))) } as ModelState;
+    expect(lint(few).map((f) => `${f.severity} ${f.rule}`)).toContain("warning struct.cfs_deck_review");
   });
 
   it("gives a guest the drawn steel, and none of the loads, strengths, products or sources", () => {

@@ -282,5 +282,3 @@ function computeWallFraming(elements: Elements, el: BimElement, units: UnitSyste
   const dependsOn = [...new Set([wall.id, ...openings.map((o) => o.id), ...neighbours, ...neighbourSets, ...twins.map((t) => t.id)])].filter((id) => id !== el.id);
   return { ...base, members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature };
 }
-
-
