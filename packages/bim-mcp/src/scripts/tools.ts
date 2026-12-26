@@ -4660,6 +4660,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             // Bound to the revision the person previewed, also after a clean rebase (#1401), so a waiting approval still matches its retry.
             baseRevision: rebasedFrom ?? revision, previewHash, outputHash: args.output_hash,
           }, exports, planReview, pin, args.output_hash, analyses),
+          verifiedScriptRun: true as const,
           ...(touched ? { touchedIds: touched } : {}),
           ...(rebasedFrom !== undefined ? { rebasedOnto: revision } : {}),
           ...(branchRule ? { branchRule } : {}),
