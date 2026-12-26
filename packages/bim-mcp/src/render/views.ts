@@ -11,9 +11,9 @@ import type { ScriptRenderedImage } from "../host";
 import { PDF_STOPPED, printBackgrounds, type PdfPrintJob, type PdfPrinter, type PrintPdfsOptions } from "../scripts/print-pdf";
 import { renderBackgrounds, type RenderScriptRequestsOptions } from "../scripts/render-images";
 import { SET_CHECK_STOPPED, SET_PRINT_STOPPED, SHEET_PRINT_STOPPED } from "./saved-drawings";
-import type { DrawOptions, DrawnImage, DrawnPdf, DrawnSet, DrawnSheetPdf, ImageDrawing, SavedDrawings, SetDrawing, SetDrawOptions, SheetDigestsDrawing, SheetPdfDrawing, ViewPdfDrawing } from "./saved-drawings";
+import type { DrawOptions, DrawnImage, DrawnPdf, DrawnSet, DrawnSheetPdf, ImageDrawing, ModelImageDrawing, SavedDrawings, SetDrawing, SetDrawOptions, SheetDigestsDrawing, SheetPdfDrawing, ViewPdfDrawing } from "./saved-drawings";
 import { startRenderProcess } from "./thread";
-import type { RenderTask, ViewRenderAnswer, ViewRenderInput } from "./view-worker";
+import type { RenderTask, SavedModelFile, ViewRenderAnswer, ViewRenderInput } from "./view-worker";
 import { viewStderr } from "./view-stderr";
 import { RenderJobError } from "./words";
 
@@ -194,6 +194,10 @@ type PartAnswer = Extract<ViewRenderAnswer, { index: number }>;
 /** Let the server answer whatever arrived meanwhile. */
 const breathe = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+const post = (child: ChildProcess, message: ViewRenderInput) => new Promise<void>((resolve, reject) => {
+  child.send(message, (err) => (err ? reject(err) : resolve()));
+});
+
 export class ViewRenderers implements SavedDrawings {
   private readonly limits: ViewRenderLimits;
   private readonly idle: Renderer[] = [];
@@ -256,11 +260,23 @@ export class ViewRenderers implements SavedDrawings {
 
   /** A picture for the opt-in drawing tools (`savedDrawingsHere`), apart and within the picture limits. */
   async image(model: ModelState, drawing: ImageDrawing, opts: DrawOptions): Promise<DrawnImage> {
-    return this.inTurn({ printing: false, timeoutMs: this.limits.timeoutMs, words: DRAWINGS, signal: opts.signal }, async (turn) => {
-      const [drawn] = await this.drawAll<DrawnImage>(model, { drawing, ...firmClassesOf(opts.categories) }, 1, turn, (answer) => "drawn" in answer ? answer.drawn : undefined);
+    return this.drawImage(model, { drawing, ...firmClassesOf(opts.categories) }, opts.signal);
+  }
+
+  private drawImage(model: ModelState | SavedModelFile, task: Extract<RenderTask, { drawing: unknown }>, signal: AbortSignal | undefined): Promise<DrawnImage> {
+    return this.inTurn({ printing: false, timeoutMs: this.limits.timeoutMs, words: DRAWINGS, signal }, async (turn) => {
+      const [drawn] = await this.drawAll<DrawnImage>(model, task, 1, turn, (answer) => "drawn" in answer ? answer.drawn : undefined);
       if (!drawn) throw new RenderJobError("The view renderer answered with no picture. Try again.");
       return { ...drawn, image: { ...drawn.image, png: Buffer.from(drawn.image.png) } };
     });
+  }
+
+  /**
+   * `image` for a model's saved file, which only the renderer opens: a server
+   * can have a model drawn that nobody has open without reading it itself.
+   */
+  async savedImage(saved: SavedModelFile, drawing: ModelImageDrawing, opts: Pick<DrawOptions, "signal"> = {}): Promise<DrawnImage> {
+    return this.drawImage(saved, { drawing }, opts.signal);
   }
 
   /** One view's PDF for the opt-in drawing tools, apart and within the picture limits. */
@@ -391,7 +407,7 @@ export class ViewRenderers implements SavedDrawings {
   }
 
   /** Draws a task whose every part is needed: all of them, or the first refusal in words. */
-  private async drawAll<T>(model: ModelState, task: RenderTask, count: number, turn: Admitted, read: (answer: PartAnswer) => T | undefined, beside: Beside = {}): Promise<readonly T[]> {
+  private async drawAll<T>(model: ModelState | SavedModelFile, task: RenderTask, count: number, turn: Admitted, read: (answer: PartAnswer) => T | undefined, beside: Beside = {}): Promise<readonly T[]> {
     const made: T[] = [];
     let refused: string | undefined;
     const early = await this.draw(model, task, turn, (answer) => {
@@ -406,7 +422,7 @@ export class ViewRenderers implements SavedDrawings {
   }
 
   /** Sends one task to a renderer and passes on each part it answers. Resolves with why it ended early, or null when it went through them all. */
-  private async draw(model: ModelState, task: RenderTask, { deadline, late, signal, words }: Admitted, onPart: (answer: PartAnswer) => void, { linked = [], images }: Beside = {}): Promise<string | null> {
+  private async draw(model: ModelState | SavedModelFile, task: RenderTask, { deadline, late, signal, words }: Admitted, onPart: (answer: PartAnswer) => void, { linked = [], images }: Beside = {}): Promise<string | null> {
     const renderer = this.take();
     const { child } = renderer;
     const early = await new Promise<string | null>((resolve) => {
@@ -434,8 +450,11 @@ export class ViewRenderers implements SavedDrawings {
         if ("done" in message) return finish(null);
         if ("failed" in message) return finish(message.failed);
         if ("picture" in message) return void this.loadPicture(child, message, images);
+        if ("meshFiles" in message) return void this.sendMeshFiles(child, message.meshFiles, () => settled).catch(onPipeClosed);
         onPart(message);
       };
+      // A renderer that dies closes its pipe a moment before its exit says why: let the pipes drain first.
+      const onPipeClosed = (err: Error) => { setTimeout(() => onError(err), PIPE_CLOSED_MS); };
       const timer = setTimeout(() => finish(late), Math.max(0, deadline - Date.now()));
       const memory = setInterval(() => {
         if ((residentMb(child.pid) ?? 0) > this.limits.memoryMb) finish(`${words.drawing} used more than ${this.limits.memoryMb.toLocaleString("en-US")} MB of memory and was stopped. ${words.smaller}`);
@@ -443,8 +462,10 @@ export class ViewRenderers implements SavedDrawings {
       child.on("message", onMessage).on("close", onClose).on("error", onError);
       signal?.addEventListener("abort", onAbort, { once: true });
       if (signal?.aborted) return onAbort();
-      // A renderer that dies closes its pipe a moment before its exit says why: let the pipes drain first.
-      this.send(child, model, task, { linked, images }, () => settled).catch((err: Error) => setTimeout(() => onError(err), PIPE_CLOSED_MS));
+      const sent = "file" in model
+        ? post(child, { saved: model, task })
+        : this.send(child, model, task, { linked, images }, () => settled);
+      sent.catch(onPipeClosed);
     });
 
     if (early === null) this.keep(renderer);
@@ -455,11 +476,8 @@ export class ViewRenderers implements SavedDrawings {
 
   /** The model in pieces, each taken by the renderer before the next is made. */
   private async send(child: ChildProcess, model: ModelState, task: RenderTask, { linked = [], images }: Beside, stopped: () => boolean): Promise<void> {
-    const post = (message: ViewRenderInput) => new Promise<void>((resolve, reject) => {
-      child.send(message, (err) => (err ? reject(err) : resolve()));
-    });
     const { elements, ...rest } = model;
-    await post({
+    await post(child, {
       job: {
         model: rest,
         keys: Object.keys(model),
@@ -472,24 +490,28 @@ export class ViewRenderers implements SavedDrawings {
     if (stopped()) return;
     const rows = elementEntries(elements);
     for (let at = 0; at < rows.length && !stopped(); at += PIECE) {
-      await post({ elements: rows.slice(at, at + PIECE).map(([, el]) => el) });
+      await post(child, { elements: rows.slice(at, at + PIECE).map(([, el]) => el) });
       await breathe();
     }
     for (const [source, { elements: all }] of linked.entries()) {
       for (let at = 0; at < all.length && !stopped(); at += PIECE) {
-        await post({ source, linkedElements: all.slice(at, at + PIECE).map(contextOf) });
+        await post(child, { source, linkedElements: all.slice(at, at + PIECE).map(contextOf) });
         await breathe();
       }
     }
-    if (stopped()) return;
-    for (const digest of meshFileDigestsOf(elements)) {
+    if (!stopped()) await this.sendMeshFiles(child, meshFileDigestsOf(elements), stopped);
+  }
+
+  /** The mesh files a model names, those this server has, then the word to draw. */
+  private async sendMeshFiles(child: ChildProcess, digests: readonly string[], stopped: () => boolean): Promise<void> {
+    for (const digest of digests) {
       if (stopped()) return;
       const mesh = meshFileBodies.exactMesh(digest);
       if (!mesh) continue;
-      await post({ digest, meshFile: encodeMeshFile(mesh.positions, mesh.indices) });
+      await post(child, { digest, meshFile: encodeMeshFile(mesh.positions, mesh.indices) });
       await breathe();
     }
-    if (!stopped()) await post({ draw: true });
+    if (!stopped()) await post(child, { draw: true });
   }
 
   /** Reads a picture placed on a sheet here, as the caller, for the renderer that met it. */
@@ -589,3 +611,6 @@ export const savedDrawingsApart: SavedDrawings = {
   drawingSet: (model, drawing, opts) => (shared ??= new ViewRenderers()).drawingSet(model, drawing, opts),
   sheetDigests: (model, drawing, opts) => (shared ??= new ViewRenderers()).sheetDigests(model, drawing, opts),
 };
+
+/** One picture of a saved model, read and drawn in a process apart (`ViewRenderers.savedImage`), with the same limits and renderers as `renderViewsApart`. */
+export const savedImageApart: ViewRenderers["savedImage"] = (saved, drawing, opts) => (shared ??= new ViewRenderers()).savedImage(saved, drawing, opts);
