@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, asElementId, executeCommand, largestClearCircle, turningSpace, withUpgradePolicy, type BimElement, type Command, type ModelState, type PlanObstacle, type Revision, type TurningSpace, type TurningSpaceQuery, type Vec2 } from "../src";
+import { DEFAULT_SETTINGS, asElementId, executeCommand, largestClearCircle, planObstaclesInBand, turningSpace, withUpgradePolicy, type BimElement, type Command, type ModelState, type PlanObstacle, type Revision, type TurningSpace, type TurningSpaceQuery, type Vec2 } from "../src";
+import { wall } from "./a13b-fixtures";
 
 const p = (x: number, y: number): Vec2 => ({ x, y });
 /** 4 m by 3 m. */
@@ -48,6 +49,25 @@ describe("turning space", () => {
     expect(r.limitedBy).toHaveLength(3);
     expect(look(model, { diameterMm: 1600 }).result).toBe("too_small");
     expect(look(model, { band: { bottomMm: 800, topMm: 2000 } }).diameterMm.found).toBe(3000);
+  });
+
+  it("counts only the part of a sloping wall that reaches the turning band", () => {
+    const divider = wall("divider", p(300, 1500), p(3700, 1500), {
+      bodyProfile: [{ atMm: 0, baseMm: 0, topMm: 1120 }, { atMm: 3400, baseMm: 0, topMm: 2480 }],
+    });
+    const model = room(RECT, [], [divider]);
+    const at = (bottomMm: number) => look(model, { diameterMm: 2800, band: { bottomMm, topMm: bottomMm + 50 } });
+    expect(at(500).result).toBe("too_small");
+    expect(at(2600).diameterMm.found).toBe(3000);
+    // Top = 1000 + 0.4x. At 2320 mm only x = 3300..3700 blocks the room.
+    // A 3000 mm circle centred at (1500, 1500) still fits.
+    const middle = at(2320);
+    expect(middle.result).toBe("fits");
+    bounds(middle, 3000);
+    const read = planObstaclesInBand(model, "L1", { bottomMm: 2320, topMm: 2370 });
+    const xs = read.obstacles.filter((o) => o.id === "divider").flatMap((o) => o.outline.map((point) => point.x));
+    expect(Math.min(...xs)).toBeCloseTo(3300, 3);
+    expect(Math.max(...xs)).toBeCloseTo(3700, 3);
   });
 
   it("goes round a column", () => {
