@@ -42,8 +42,8 @@ export function showcaseWoodPiecesSheets(model: ModelState): readonly Command[] 
   const el = model.elements[ids.roof];
   const read = el && woodFabricationOf(model.elements, el);
   if (!read) throw new Error("S-652: the hip roof's pieces can't be read.");
-  const block = (itemId: string, sheetId: string, x: number, subjectId: string, title: string, template: string): Command =>
-    ({ type: "add_field_block", itemId, sheetId, at: { x, y: 24 }, textSize: 1.8, block: { template: title, subjectId, title, calc: { template } } } as Command);
+  const block = (itemId: string, sheetId: string, x: number, subjectId: string, title: string, template: string, options: Record<string, unknown>): Command =>
+    ({ type: "add_field_block", itemId, sheetId, at: { x, y: 24 }, textSize: sheetId === WOOD_PIECES_SHEET_S652 ? 2.1 : 1.8, block: { template: title, subjectId, title, calc: { template, options } } } as Command);
   const note = (itemId: string, sheetId: string, x: number, y: number, width: number, title: string, lines: readonly string[]): Command => ({
     type: "create_text_note", itemId, ownerId: sheetId, at: { x, y }, width, textSize: 2.1, paragraphs: [{ runs: [{ text: title, bold: true }] }, ...lines.map((text) => ({ runs: [{ text }] }))],
   } as Command);
@@ -55,10 +55,13 @@ export function showcaseWoodPiecesSheets(model: ModelState): readonly Command[] 
     } as Command,
     { type: "create_sheet", sheetId: WOOD_PIECES_SHEET_S652, number: "S-652", name: "WOOD PIECE DRAWINGS", discipline: "structure", group: "Structural", sortOrder: 367.99999892 },
     { type: "place_viewport", viewportId: "vp-s652-pieces", sheetId: WOOD_PIECES_SHEET_S652, viewId: ids.drawing, center: { x: 224, y: 266 } },
-    block("calc-s652-pieces", WOOD_PIECES_SHEET_S652, 440, ids.roof, "S-651'S HIP ROOF: PIECES TO CUT (SYNTHETIC)", WOOD_FABRICATION_SHEET_ID),
+    block("calc-s652-pieces", WOOD_PIECES_SHEET_S652, 424, ids.roof, "S-651'S HIP ROOF: PIECES TO CUT (SYNTHETIC)", WOOD_FABRICATION_SHEET_ID, { show: "list" }),
+    block("calc-s652-cuts", WOOD_PIECES_SHEET_S652, 604, ids.roof, "S-651'S HIP ROOF: THE CUTS (SYNTHETIC)", WOOD_FABRICATION_SHEET_ID, { show: "cuts" }),
     { type: "create_sheet", sheetId: WOOD_SCHEDULES_SHEET_S653, number: "S-653", name: "WOOD SCHEDULES", discipline: "structure", group: "Structural", sortOrder: 367.99999894 },
-    block("calc-s653-schedules", WOOD_SCHEDULES_SHEET_S653, 24, ids.house, "S-613'S HOUSE: EVERY SCHEDULE IN ONE REGISTER (SYNTHETIC)", WOOD_SCHEDULES_SHEET_ID),
-    note("note-s653-basis", WOOD_SCHEDULES_SHEET_S653, 440, 24, 220, "HOW TO READ THIS REGISTER", [
+    block("calc-s653-schedules", WOOD_SCHEDULES_SHEET_S653, 24, ids.house, "S-613'S HOUSE: MEMBERS (SYNTHETIC)", WOOD_SCHEDULES_SHEET_ID, { kinds: ["member", "truss"] }),
+    block("calc-s653-connections", WOOD_SCHEDULES_SHEET_S653, 212, ids.house, "S-613'S HOUSE: CONNECTIONS, WALLS AND SHEATHING (SYNTHETIC)", WOOD_SCHEDULES_SHEET_ID, { kinds: ["connection", "anchor", "shear_wall", "braced_line", "diaphragm", "panel"] }),
+    block("calc-s653-fire", WOOD_SCHEDULES_SHEET_S653, 400, ids.house, "S-613'S HOUSE: FIRE BLOCKING AND SERVICES (SYNTHETIC)", WOOD_SCHEDULES_SHEET_ID, { kinds: ["fire_block", "penetration"] }),
+    note("note-s653-basis", WOOD_SCHEDULES_SHEET_S653, 590, 24, 170, "HOW TO READ THIS REGISTER", [
       "1. EVERY ROW IS READ FROM THE SET THAT OWNS IT, SO IT MATCHES THAT SET'S OWN SHEET.",
       "2. DESIGN IS WHAT ITS SAVED CHECK SAYS NOW. NO DESIGN MEANS NOBODY HAS CHECKED IT.",
       "3. CHANGED MEANS THE MODEL MOVED ON SINCE IT WAS RECORDED.",

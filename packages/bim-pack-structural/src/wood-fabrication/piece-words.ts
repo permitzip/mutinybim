@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fineLengthText, type UnitSystem } from "@permitzip/bim-kernel";
+import { lengthText, type UnitSystem } from "@permitzip/bim-kernel";
 import type { PieceCuts, PieceEnd } from "./piece-cuts";
 
 /** Cuts in the words of someone at a saw. */
@@ -24,5 +24,5 @@ export function endWords(e: PieceEnd, first: boolean): string {
   return `${what}${[mark && `marked ${mark}`, tilt, long && `long side ${long}`].filter(Boolean).join(", ")}`;
 }
 
-export const seatWords = (c: PieceCuts, units: UnitSystem): readonly string[] => c.seats.map((s) => `Seat on ${s.on}: ${fineLengthText(s.seatMm, units)} long, ${fineLengthText(s.heelMm, units)} plumb heel, ${fineLengthText(s.atMm, units)} up the bottom edge. ${fineLengthText(s.overPlumbMm, units)} left over it, plumb.`);
-export const backingWords = (c: PieceCuts, units: UnitSystem): string | null => (c.backing ? `Top edge: bevel ${c.backing.deg.map(degrees).join(" and ")}, or set it down ${fineLengthText(c.backing.dropMm, units)}.` : null);
+export const seatWords = (c: PieceCuts, units: UnitSystem): readonly string[] => c.seats.map((s) => `Seat on ${s.on}: ${lengthText(s.seatMm, units)} long, ${lengthText(s.heelMm, units)} plumb heel, ${lengthText(s.atMm, units)} up the bottom edge. ${lengthText(s.overPlumbMm, units)} left over it, plumb.`);
+export const backingWords = (c: PieceCuts, units: UnitSystem): string | null => (c.backing ? `Top edge: bevel ${c.backing.deg.map(degrees).join(" and ")}, or set it down ${lengthText(c.backing.dropMm, units)}.` : null);

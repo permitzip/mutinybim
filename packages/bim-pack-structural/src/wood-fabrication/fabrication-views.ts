@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fineLengthText, levelOf, unitSystemOf, type ClassPlanGraphicsRow, type ClassSolidsRow, type ModelState, type PlanGraphic, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { lengthText, levelOf, unitSystemOf, type ClassPlanGraphicsRow, type ClassSolidsRow, type ModelState, type PlanGraphic, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
@@ -67,7 +67,7 @@ function drawPiece(out: PlanGraphic[], p: FabricatedPiece, at: Vec2, scale: numb
   out.push({ form: "line", a: { x: x0, y: dim }, b: { x: x1, y: dim }, pen: "thin" });
   for (const x of [x0, x1]) out.push({ form: "line", a: { x: x - 0.7 * scale, y: dim - 0.7 * scale }, b: { x: x + 0.7 * scale, y: dim + 0.7 * scale }, pen: "medium" });
   down += 2.2;
-  text(`Cut from ${fineLengthText(c.stickMm, units)}. Longest edge ${fineLengthText(c.longMm, units)}.`);
+  text(`Cut from ${lengthText(c.stickMm, units, { round: "up" })}. Longest edge ${lengthText(c.longMm, units)}.`);
   if (c.ends.some((e) => e.kind !== "square")) text(`First end: ${endWords(c.ends[0], true)}. Last end: ${endWords(c.ends[1], false)}.`);
   for (const s of seatWords(c, units)) text(s);
   const back = backingWords(c, units);
@@ -110,8 +110,11 @@ export function woodFabricationSheet(model: ModelState, request: CalcSheetBuildR
   const units = unitSystemOf(model);
   const r = el ? woodFabricationOf(model.elements, el, units) : null;
   if (!r) return { refused: REFUSED };
-  const len = (mm: number) => fineLengthText(mm, units);
+  const len = (mm: number) => lengthText(mm, units);
   const cut = r.pieces.filter(shaped);
+  // One sheet may show the list and the cuts as two blocks: `{ show: "list" }` and `{ show: "cuts" }`.
+  const show = request.options?.show;
+  const cuts = ["Ends not cut square", "Seats", "Hips: top edge"];
   return {
     template: WOOD_FABRICATION_SHEET_ID,
     title: `Wood pieces to cut: ${!r.complete ? "INCOMPLETE" : r.stale ? `CHANGED SINCE REVISION ${r.issued?.revision ?? ""}` : r.issued ? `as issued, revision ${r.issued.revision}` : "not issued"}`,
@@ -122,7 +125,7 @@ export function woodFabricationSheet(model: ModelState, request: CalcSheetBuildR
       { section: "Not covered", note: WOOD_FABRICATION_NOT_COVERED },
     ],
     sections: [
-      { title: "Pieces", headers: ["Mark", "No.", "Size", "For", "Cut from", "Wood", "Design", "Revision"], rows: r.pieces.length ? r.pieces.map((p) => [p.mark, String(p.count), p.size, `${words(p.role)}${p.assembly ? `, ply of ${p.assembly}` : ""}`, len(p.cuts.stickMm), print(p.wood ?? "NOT STATED"), DESIGN_LABELS[p.design], REVISION_LABELS[p.revision]]) : [["-", "", "", "none", "", "", "", ""]] },
+      { title: "Pieces", headers: ["Mark", "No.", "Size", "For", "Cut from", "Wood", "Design", "Revision"], rows: r.pieces.length ? r.pieces.map((p) => [p.mark, String(p.count), p.size, `${words(p.role)}${p.assembly ? `, ply of ${p.assembly}` : ""}`, lengthText(p.cuts.stickMm, units, { round: "up" }), print(p.wood ?? "NOT STATED"), DESIGN_LABELS[p.design], REVISION_LABELS[p.revision]]) : [["-", "", "", "none", "", "", "", ""]] },
       { title: "Ends not cut square", headers: ["Mark", "First end", "Last end"], rows: cut.length ? cut.map((p) => [p.mark, endWords(p.cuts.ends[0], true), endWords(p.cuts.ends[1], false)]) : [["-", "none", ""]] },
       { title: "Seats", headers: ["Mark", "On", "Along", "Seat", "Heel", "Left over it"], rows: r.pieces.flatMap((p) => p.cuts.seats.map((s) => [p.mark, print(s.on), len(s.atMm), len(s.seatMm), len(s.heelMm), len(s.overSquareMm)])) },
       ...(r.pieces.some((p) => p.cuts.backing) ? [{ title: "Hips: top edge", headers: ["Mark", "Cut"], rows: r.pieces.flatMap((p) => { const b = backingWords(p.cuts, units); return b ? [[p.mark, b]] : []; }) }] : []),
@@ -130,7 +133,7 @@ export function woodFabricationSheet(model: ModelState, request: CalcSheetBuildR
       ...(r.trusses.length ? [{ title: "Trusses, by their supplier", headers: ["Mark", "No.", "Span", "Plies", "Supplier and drawing"], rows: r.trusses.map((t) => [print(t.mark), String(t.count), len(t.spanMm), String(t.plies), print(t.supplier ?? "NOT STATED")]) }] : []),
       ...(r.gone.length ? [{ title: "Issued and no longer used", headers: ["Mark", "No."], rows: r.gone.map((g) => [g.mark, String(g.count)]) }] : []),
       { title: "Open items", headers: ["Severity", "Item"], rows: r.findings.length ? r.findings.slice(0, 20).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },
-    ].filter((s) => s.rows.length > 0),
+    ].filter((s) => s.rows.length > 0 && (show === "list" ? !cuts.includes(s.title) : show === "cuts" ? cuts.includes(s.title) : true)),
     result: { key: "pieces", label: "Pieces (a list to check, not an approval to cut)" },
   };
 }
@@ -141,12 +144,15 @@ export function woodSchedulesSheet(model: ModelState, request: CalcSheetBuildReq
   const el = request.subjectId ? model.elements[request.subjectId] : undefined;
   const r = el ? woodSchedulesOf(model.elements, el, unitSystemOf(model)) : null;
   if (!r) return { refused: REFUSED };
+  // `{ kinds: ["member"] }` shows some of the schedules, to lay the register out in columns.
+  const kinds = Array.isArray(request.options?.kinds) ? WOOD_SCHEDULE_KINDS.filter((k) => (request.options?.kinds as readonly unknown[]).includes(k)) : WOOD_SCHEDULE_KINDS;
+  const shown = r.rows.filter((x) => kinds.includes(x.kind)), none = r.none.filter((k) => kinds.includes(k));
   return {
     template: WOOD_SCHEDULES_SHEET_ID, title: `Wood schedules: ${r.rows.length} rows read from the model`,
-    inputs: [{ key: "rows", label: "Rows", unit: "1", bind: { from: "typed", value: r.rows.length }, basis: "read from the sets that own them" }], lookups: [], steps: [], checks: [],
-    citations: [{ section: "How it is worked out", note: "Every row is read from the set that owns it. CHANGED means the model moved on since that was recorded." }, ...(r.none.length ? [{ section: "Nothing in the model for", note: r.none.map((k) => WOOD_SCHEDULE_LABELS[k].toLowerCase()).join(", ") }] : [])],
-    sections: WOOD_SCHEDULE_KINDS.flatMap((k) => {
-      const rows = r.rows.filter((x) => x.kind === k);
+    inputs: [{ key: "rows", label: "Rows", unit: "1", bind: { from: "typed", value: shown.length }, basis: "read from the sets that own them" }], lookups: [], steps: [], checks: [],
+    citations: [{ section: "How it is worked out", note: "Every row is read from the set that owns it. CHANGED means the model moved on since that was recorded." }, ...(none.length ? [{ section: "Nothing in the model for", note: none.map((k) => WOOD_SCHEDULE_LABELS[k].toLowerCase()).join(", ") }] : [])],
+    sections: kinds.flatMap((k) => {
+      const rows = shown.filter((x) => x.kind === k);
       return rows.length ? [{ title: WOOD_SCHEDULE_LABELS[k], headers: ["ID", "No.", "Size", "Source", "Design", "Revision"], rows: rows.map((x) => [print(x.id), String(x.quantity), print(x.size), print(x.source), print(x.design), print(x.revision)]) }] : [];
     }),
     result: { key: "rows", label: "Rows (a register, not an approval)" },

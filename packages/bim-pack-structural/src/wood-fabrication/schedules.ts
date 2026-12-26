@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
-import { fineLengthText } from "@permitzip/bim-kernel";
+import { lengthText } from "@permitzip/bim-kernel";
 import { connectorSetOf, connectorSets } from "../connectors/connectors-from-model";
 import { fireBlockingOf } from "../fire-blocking/fire-blocking-from-model";
 import { isFireBlocking } from "../fire-blocking/fire-blocking-settings";
@@ -48,7 +48,7 @@ export function woodSchedulesOf(elements: Elements, el: BimElement, units: UnitS
   if (!made) return null;
   const rows: WoodScheduleRow[] = [];
   const deps = new Set(made.dependsOn);
-  const len = (mm: number) => fineLengthText(mm, units);
+  const len = (mm: number) => lengthText(mm, units);
   const sets = made.settings?.framing ?? [];
   const mine = new Set(sets);
   const walls = new Set(sets.flatMap((id) => { const s = elements[id]; const wall = s && isWallFraming(s) ? readFramingSettings(s).wallId : null; return wall ? [wall] : []; }));
