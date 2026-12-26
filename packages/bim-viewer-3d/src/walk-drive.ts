@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { OBB } from "three/examples/jsm/math/OBB.js";
-import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, driverEyeMm, driverFootMm, driveSeat, driveSeatMove, easeDrive, travelDrive, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartGrip, type PartInstance, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
+import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, driverEyeMm, driverFootMm, driveSeat, driveSeatMove, easeDrive, travelDrive, type DrivenGrip, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartInstance, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
 import type { HandHold, Held } from "./walk-grip";
 import { handGrip, METRES } from "./walk-hold";
 import { comesToTouch, looksAlong, reachOf, type Feet } from "./walk-people";
@@ -24,7 +24,7 @@ const FROM = new THREE.Vector3();
 const TO = new THREE.Vector3();
 const ALONG = new THREE.Vector3();
 const TO_LOCAL = new THREE.Matrix4();
-const ALONG_SEAT = new THREE.Matrix4();
+const ALONG_BODY = new THREE.Matrix4();
 const IN_METRES = new THREE.Vector3(1 / MM, 1 / MM, 1 / MM);
 
 /** A driven part's bodies as the scene has them where the part was placed. */
@@ -56,9 +56,8 @@ export class DrivenPart {
   readonly carry = new THREE.Matrix4();
   /** What each of the driver's hands holds. The same for as long as it is driven, so a redraw of the model doesn't make them let go. */
   readonly hands: Held;
-  /** The part's own axes, in metres, carried along by the body the seat is on: what the hands go along with. */
-  private readonly atSeat = new THREE.Object3D();
-  private readonly placed = new THREE.Matrix4();
+  /** Each grip with the part's own axes, in metres, carried along by the body that hand is on. */
+  private readonly held: { readonly grip: DrivenGrip; readonly frame: THREE.Object3D; readonly placed: THREE.Matrix4 }[] = [];
   private readonly frame = new THREE.Matrix4();
   private readonly unframe = new THREE.Matrix4();
   private readonly here = new THREE.Matrix4();
@@ -89,8 +88,13 @@ export class DrivenPart {
 
   private constructor(readonly id: string, readonly drive: PartDrive, definition: PartTypeDefinition) {
     this.followers = driveFollowers(definition, drive);
-    this.atSeat.matrixAutoUpdate = false;
-    const hold = (grip: PartGrip | undefined): HandHold | null => (grip ? { grip: handGrip(grip, METRES), frame: this.atSeat, seconds: Infinity } : null);
+    const hold = (grip: DrivenGrip | undefined): HandHold | null => {
+      if (!grip) return null;
+      const frame = new THREE.Object3D();
+      frame.matrixAutoUpdate = false;
+      this.held.push({ grip, frame, placed: new THREE.Matrix4() });
+      return { grip: handGrip(grip, METRES), frame, seconds: Infinity };
+    };
     this.hands = [hold(drive.grips?.left), hold(drive.grips?.right)];
   }
 
@@ -98,6 +102,20 @@ export class DrivenPart {
   static of(id: string, drive: PartDrive, bodies: DrivenBodies): DrivenPart | null {
     const part = new DrivenPart(id, drive, bodies.definition);
     return part.fit(bodies) ? part : null;
+  }
+
+  /** Whether it is still driven by these settings, with the same wheels turning. */
+  drivenBy(drive: PartDrive, definition: PartTypeDefinition): boolean {
+    return JSON.stringify([drive, driveFollowers(definition, drive)]) === JSON.stringify([this.drive, this.followers]);
+  }
+
+  /** Go on from where this part had got to, now that it drives another way. */
+  goOnFrom({ state, floor, drawn }: DrivenPart): this {
+    this.state = state;
+    Object.assign(this.floor, floor);
+    Object.assign(this.drawn, drawn);
+    this.place(state);
+    return this;
   }
 
   /** Read its place and bodies again: the model was redrawn, or a control moved a body. */
@@ -136,19 +154,26 @@ export class DrivenPart {
     this.seatYaw = drive.seatBody === undefined || Math.hypot(ahead.x - x, ahead.y - y) < 1 ? 0 : Math.atan2(Math.sin(turned), Math.cos(turned));
     this.eyeAt.set(x, y, z + driverEyeMm(drive)).applyMatrix4(partToScene).applyMatrix4(this.unframe);
     this.footUp = driverFootMm(drive, posed) * MM;
-    this.placed.copy(partToScene).multiply(ALONG_SEAT.fromArray(driveSeatMove(drive, posed))).scale(IN_METRES);
+    for (const { grip, placed } of this.held) placed.copy(partToScene).multiply(ALONG_BODY.fromArray(driveSeatMove(drive, posed, grip))).scale(IN_METRES);
     this.placeHands();
   }
 
   private placeHands(): void {
-    this.atSeat.matrix.multiplyMatrices(this.carry, this.placed);
-    this.atSeat.matrixWorldNeedsUpdate = true;
+    for (const { frame, placed } of this.held) {
+      frame.matrix.multiplyMatrices(this.carry, placed);
+      frame.matrixWorldNeedsUpdate = true;
+    }
   }
 
   /** Take stock of what is around it before the first move. */
   start(near: (radius: number) => THREE.Object3D[]): void {
-    const around = near(this.reach());
     this.state = { ...this.state, speedMmPerSec: 0 };
+    this.lookRound(near);
+  }
+
+  /** What is around it changed while it was driven. It keeps its speed. */
+  lookRound(near: (radius: number) => THREE.Object3D[]): void {
+    const around = near(this.reach());
     this.floating = !this.floorUnder(this.state, around);
     this.wedged = !this.clearAt(this.state, around);
     this.settleFloor(this.state, around);

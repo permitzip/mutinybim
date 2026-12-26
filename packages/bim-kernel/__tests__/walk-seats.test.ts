@@ -113,6 +113,30 @@ describe("coming and going halfway", () => {
     expect(play.status().phase).toBe("complete");
   });
 
+  it.each(["free", "busy", "left", "replaced"] as const)("undo restores a deleted item only to its original free hand (%s)", (hand) => {
+    const both = game({ bindings: { parts: { key: "key", bag: "bag" } }, items: [{ part: "key", name: "Key" }, { part: "bag", name: "Bag" }] });
+    const full = { ...model, ...thing("bag") };
+    const play = playing(both, ["player", "player"], full);
+    const id = "player~2";
+    play.step(0.1, feet({ [id]: 1000 }));
+    expect(play.pickUp(id, "key")).toBe(true);
+    const absent = { ...floor, ...thing("bag") };
+    const removed = playing(both, [], absent);
+    removed.goOnFrom(play);
+    expect(removed.carriedBy(id)).toBeNull();
+    const next = playing(both, [], absent);
+    next.restore(removed.save(), removed.secondsPlayed());
+    next.step(0.1, feet({ [id]: 1000 }));
+    if (hand === "busy") expect(next.pickUp(id, "bag")).toBe(true);
+    if (hand === "left") next.leave(id);
+    const undo = playing(hand === "replaced" ? game({ items: both.items ?? [], bindings: { parts: { key: "different", bag: "bag" } } }) : both, [], { ...full, ...thing("different") });
+    undo.goOnFrom(next);
+    expect(undo.carriedBy(id)?.partId ?? null).toBe(hand === "free" ? "key" : hand === "busy" ? "bag" : null);
+    if (hand === "free") expect(undo.itemAt("key")).toBeNull();
+    else expect(undo.itemAt("key")).toEqual(at(1000));
+    if (hand === "left") expect(undo.players().some((p) => p.id === id)).toBe(false);
+  });
+
   it("whoever leaves puts down what they carry", () => {
     const play = playing(g, ["cook", "player", "player"], model);
     play.step(0.1, feet({ cook: 1000, "player~1": 0, "player~2": 1000 }));

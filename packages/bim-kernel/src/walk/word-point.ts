@@ -14,6 +14,10 @@ import type { WalkAddedKind, WalkAddedWord, WalkDo, WalkWordUse } from "./words"
  * Each function must be quick and give the same answer every time for the
  * same input: it runs while people walk, and a play must end the same way in
  * a viewer and in a script. One that throws counts as no.
+ *
+ * Someone with a guest link gets a word's numbers, yes and no, and the names
+ * every word shares (part, interaction, state, place, role, counter,
+ * objective). Any other text in it stays behind (play/game.ts).
  */
 
 /** Something that happened in a play. Names are the game's own. */

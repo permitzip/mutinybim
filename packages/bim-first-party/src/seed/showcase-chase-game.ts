@@ -109,7 +109,7 @@ export function showcaseChaseGameSheet(): readonly Command[] {
   const ids = [part("floor"), ...walls.map(([id]) => part(id)), ...placed.map(({ id }) => part(id))];
   return [
     { type: "create_group", groupId, name: "G-448 Game with a chase", description: "Synthetic hall; show on its own views only.", defaultVisibility: "hide" },
-    { type: "create_element", elementId: part("floor"), levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(0, 0), at(12_000, 0), at(12_000, 8000), at(0, 8000)] }, size: { thicknessMm: 150 } },
+    { type: "create_element", elementId: part("floor"), levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(0, 0), at(12_000, 0), at(12_000, 8800), at(0, 8800)] }, size: { thicknessMm: 150 } },
     ...walls.map(([id, start, end]): Command => ({ type: "create_element", elementId: part(id), levelId: "L1", kind: "wall", placement: { kind: "line", start, end }, size: { thicknessMm: 200, heightMm: 2600 } })),
     ...placed.map(({ id, partType, x, y, mark }): Command => ({ type: "place_part", partId: part(id), typeId: `${part(id)}-type`, partType, levelId: "L1", position: at(x, y), mark })),
     { type: "assign_elements_to_group", groupId, ids },
@@ -118,14 +118,14 @@ export function showcaseChaseGameSheet(): readonly Command[] {
       type: "set_3d_view_camera", viewId: walkId,
       camera: { eye: { ...at(-2500, -4500), z: 6500 }, target: { ...at(6200, 4200), z: 600 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 60, orthoHeightMm: 9000 },
     },
-    { type: "set_3d_crop_box", viewId: walkId, box: { center: { ...at(6000, 4000), z: 1300 }, halfSize: { x: 6200, y: 4200, z: 1500 }, rotationDeg: 0 } },
+    { type: "set_3d_crop_box", viewId: walkId, box: { center: { ...at(6000, 4400), z: 1300 }, halfSize: { x: 6200, y: 4600, z: 1500 }, rotationDeg: 0 } },
     {
       type: "create_view", viewId: planId, name: "Lights out, plan", viewType: "floor_plan",
-      crop: { min: at(-300, -300), max: at(12_300, 8300) }, props: { ...show, level: "Level 1", scale: 96 },
+      crop: { min: at(-300, -300), max: at(12_300, 9100) }, props: { ...show, level: "Level 1", scale: 96 },
     },
     { type: "create_sheet", sheetId, number: "G-448", name: "GAME WITH A CHASE", discipline: "general", group: "Coordination", sortOrder: 8448, titleBlock: "ansi_b_mutinybim" },
     {
-      type: "create_text_note", itemId: "note-g448-chase-game", ownerId: sheetId, at: { x: 22, y: 20 }, width: 330, textSize: 3.2,
+      type: "create_text_note", itemId: "note-g448-chase-game", ownerId: sheetId, at: { x: 22, y: 20 }, width: 312, textSize: 3.2,
       paragraphs: [
         { runs: [{ text: "SYNTHETIC GAME WITH A CHASE", bold: true }] },
         { runs: [{ text: "Open the 3D view, start a walk and play the visitor. The night robot walks its round and goes after you while it sees you. Walls and the shut wardrobe hide you. When it loses you it looks about, then goes back to its round. Being tagged puts you back on the mat. The tired trampoline creaks, then lets go. Gentle play softens the sounds and slows changes of light. All of it is data: chases, near, hides, look, move and away are words any script can use through games.save. The haunted-gym and hide-and-seek examples build whole games with them." }] },

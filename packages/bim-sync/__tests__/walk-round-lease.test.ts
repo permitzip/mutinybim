@@ -82,7 +82,13 @@ it("stops passing on the round of someone who says far too much, and never their
   await a.say();
   await b.say();
   const count = b.heard.length;
-  for (let i = 0; i < 6; i++) await a.say({ id: "game", runs: true, said: "x".repeat(MAX_WALK_ROUND_CHARS) });
+  // All at one moment, however slow the machine is: what someone may say comes back with time.
+  const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now());
+  try {
+    for (let i = 0; i < 6; i++) await a.say({ id: "game", runs: true, said: "x".repeat(MAX_WALK_ROUND_CHARS) });
+  } finally {
+    clock.mockRestore();
+  }
   const got = b.heard.slice(count);
   expect(got).toHaveLength(6);
   expect(got.filter(([, round]) => round)).toHaveLength(3);

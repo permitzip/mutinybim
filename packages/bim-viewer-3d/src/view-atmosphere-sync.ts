@@ -113,6 +113,7 @@ export function atmosphereWithLook(state: AtmosphereState, look: ViewAtmosphere)
     ...(says("exposureOffset") ? { exposureOffset: merged.exposureOffset } : {}),
     ...(says("emitterDimmer") ? { emitterDimmer: merged.emitterDimmer } : {}),
     ...(says("emitterColorTempK") ? { emitterColorTempK: merged.emitterColorTempK } : {}),
+    ...(asked.interiorSpotShadows !== undefined ? { interiorSpotShadows: asked.interiorSpotShadows } : {}),
     ...(says("darkness") ? { darkness: merged.darkness } : {}),
     ...(says("flicker") ? { flicker: merged.flicker } : {}),
     fog: merged.fog,

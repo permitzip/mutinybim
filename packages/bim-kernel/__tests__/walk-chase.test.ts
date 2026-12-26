@@ -273,6 +273,53 @@ describe("a chase several screens share", () => {
   const news = (state: object) => readWalkState(JSON.parse(JSON.stringify(state)));
   const feet = new Map([["me", { x: 1500, y: 0, z: 0 }]]);
 
+  /** Pages in one walk, each with its own copy of the game. What one says, the others hear a frame later. */
+  const walk = (g: WalkGame, ...names: readonly string[]) => {
+    const post: (() => void)[] = [];
+    const inWalk = new Set(names);
+    let now = 0;
+    let ids = 0;
+    const pages = names.map((name) => new WalkRound(g, {
+      fresh: () => new WalkGamePlay(g, bindWalkGame(g, rooms)), reset: () => {},
+      send: (said, runs) => post.push(() => pages.forEach((other, i) => names[i] !== name && inWalk.has(name) && inWalk.has(names[i] ?? "") && other.hear(name, said, runs, now))),
+    }, name, () => `r${++ids}`));
+    /** `feet`: where each page's person stands, as everyone sees it. */
+    const pass = (seconds: number, feet: ReadonlyMap<string, RunPoint>) => {
+      const heard: Record<string, WalkGameEffect[]> = Object.fromEntries(names.map((name) => [name, []]));
+      for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+        now += 50;
+        for (const deliver of post.splice(0)) deliver();
+        pages.forEach((page, i) => {
+          const name = names[i] ?? "";
+          if (inWalk.has(name)) heard[name]?.push(...page.step(0.05, new Map([...feet].map(([who, at]) => [who === name ? "" : who, at])), now));
+        });
+      }
+      return heard;
+    };
+    /** The browser is closed: nothing more from them, and the others are told. */
+    const leave = (name: string) => {
+      inWalk.delete(name);
+      pages.forEach((page, i) => inWalk.has(names[i] ?? "") && page.gone(name, now));
+    };
+    return { pages: pages as [WalkRound, WalkRound, ...WalkRound[]], pass, leave, clock: () => now, begin: (i: number) => pages[i]?.begin("me", now) };
+  };
+  const its = (page: WalkRound) => {
+    const play = page.now();
+    if (!play) throw new Error("no round here");
+    return { at: at(play), chase: play.save()["chase:it"], home: play.save()["trail:it"] };
+  };
+  /** Several visitors. Whoever is caught is left alone for 3 seconds, and the hall goes dark. */
+  const hall = () => game({
+    roles: [{ id: "me", name: "Me", start: "start", many: 3 }, { ...chaser, chases: { speedMmPerSec: 1000, if: [{ kind: "counter", counter: "rest", atMost: 0 }] } }],
+    counters: [{ id: "rest", each: true }],
+    rules: [
+      { id: "dark", when: [{ kind: "begin" }], do: [{ kind: "look", atmosphere: { darkness: 0.8 } }] },
+      { ...caught, if: [{ kind: "counter", counter: "rest", atMost: 0 }], do: [{ kind: "count", counter: "rest", to: 1 }, ...caught.do] },
+      { id: "rested", when: [{ kind: "counter", counter: "rest", atLeast: 1 }], afterSeconds: 3, do: [{ kind: "count", counter: "rest", to: 0 }] },
+    ],
+  });
+  const apart = (p: RunPoint, q: RunPoint) => Math.hypot(p.x - q.x, p.y - q.y);
+
   it("goes on when someone else takes the round over: who is chased, the way back, who met whom, who is away and the light", () => {
     const g = game({
       roles: [{ id: "me", name: "Me", start: "start" }, { id: "it", name: "It", start: "den", npc: true, chases: { nearMm: 300 } }, { id: "shade", name: "Shade", start: "far", npc: true, away: true }],
@@ -320,23 +367,10 @@ describe("a chase several screens share", () => {
         { id: "all", when: [{ kind: "timer", seconds: 1 }], do: [{ kind: "sound", sound: "bell", place: "far" }] },
       ],
     });
-    const post: (() => void)[] = [];
-    let ids = 0;
-    const page = (name: string, other: () => WalkRound): WalkRound => new WalkRound(g, {
-      fresh: () => new WalkGamePlay(g, bindWalkGame(g, rooms)), reset: () => {},
-      send: (said, runs) => post.push(() => other().hear(name, said, runs, now)),
-    }, name, () => `r${++ids}`);
-    let now = 0;
-    const a = page("a", () => b);
-    const b = page("b", () => a);
-    a.begin("me", now);
-    const heard: Record<"a" | "b", WalkGameEffect[]> = { a: [], b: [] };
-    for (let i = 0; i < 60; i++) {
-      now += 50;
-      for (const deliver of post.splice(0)) deliver();
-      heard.a.push(...a.step(0.05, new Map(), now));
-      heard.b.push(...b.step(0.05, new Map(), now));
-    }
+    const { pages, pass } = walk(g, "a", "b");
+    const [a, b] = pages;
+    a.begin("me", 0);
+    const heard = pass(3, new Map());
     const said = (effects: readonly WalkGameEffect[]) => effects.filter((e) => e.type === "say" || e.type === "sound");
     const far = { x: 4000, y: 4000, z: 0 };
     expect(b.running()).toBe(false);
@@ -346,6 +380,70 @@ describe("a chase several screens share", () => {
       { type: "sound", sound: "bell", at: far },
     ]);
     expect(said(heard.b)).toEqual(said(heard.a));
+  });
+
+  it("shows whoever comes in late the same chaser, in the same place, after the same person, in the same light", () => {
+    const { pages: [a, b, late], pass, begin } = walk(hall(), "a", "b", "late");
+    const feet = new Map([["a", { x: 0, y: 0, z: 9000 }], ["b", { x: 0, y: 0, z: 0 }], ["late", { x: 0, y: 0, z: 9000 }]]);
+    begin(0);
+    pass(0.5, feet);
+    begin(1);
+    pass(1, feet);
+    expect(its(a).chase).toBeDefined();
+    // Heard nothing until now: they open the walk mid-chase.
+    begin(2);
+    pass(0.5, feet);
+    for (const page of [b, late]) {
+      expect(page?.running()).toBe(false);
+      if (!page) continue;
+      expect(apart(its(page).at, its(a).at)).toBeLessThan(150);
+      expect(its(page).chase).toEqual(its(a).chase);
+      expect(page.now()?.lighting(false)).toEqual({ darkness: 0.8 });
+    }
+    expect(JSON.stringify(its(a).chase)).toContain(String(b.seat()));
+  });
+
+  it("lets only the page that runs the round decide a catch, and tells everyone once", () => {
+    const { pages: [a, b], pass, begin, clock } = walk(hall(), "a", "b");
+    const start = { x: 0, y: 0, z: 0 };
+    begin(0);
+    pass(0.5, new Map([["a", { x: -4000, y: 0, z: 0 }]]));
+    begin(1);
+    pass(0.2, new Map([["a", { x: -4000, y: 0, z: 0 }], ["b", start]]));
+    // On b's own page they stand right in front of it. The one who runs the round sees them far away.
+    const mine = its(b).at;
+    const alone = b.step(0.05, new Map([["", { x: mine.x - 300, y: mine.y, z: 0 }]]), clock());
+    expect(alone.filter((e) => e.type === "move")).toEqual([]);
+    expect(b.now()?.status().score).toBe(0);
+    // Now it does reach them: one catch, the same on both.
+    const heard = pass(3.2, new Map([["a", { x: -4000, y: 0, z: 0 }], ["b", start]]));
+    const seat = b.seat();
+    for (const name of ["a", "b"]) expect(heard[name]?.filter((e) => e.type === "move")).toEqual([expect.objectContaining({ role: seat })]);
+    pass(0.2, new Map());
+    expect([a, b].map((page) => page.now()?.status().score)).toEqual([1, 1]);
+    // And both know they are left alone for now.
+    expect(b.now()?.save()).toEqual(a.now()?.save());
+  });
+
+  it("goes on with the chase when whoever ran the round leaves in the middle of it", () => {
+    const { pages: [a, b], pass, begin, leave } = walk(hall(), "a", "b");
+    const feet = new Map([["a", { x: 0, y: 0, z: 9000 }], ["b", { x: 0, y: 0, z: 0 }]]);
+    begin(0);
+    pass(0.5, feet);
+    begin(1);
+    pass(1, feet);
+    const before = its(a);
+    expect(before.chase).toBeDefined();
+    leave("a");
+    const heard = pass(1, feet);
+    expect(b.running()).toBe(true);
+    // From where it was, after the same person, and nearer than before.
+    expect(JSON.stringify(its(b).chase)).toContain(String(b.seat()));
+    expect(its(b).at.x).toBeLessThan(before.at.x - 300);
+    expect(apart(its(b).at, before.at)).toBeLessThan(1500);
+    expect(heard.b?.filter((e) => e.type === "move")).toEqual([]);
+    expect(pass(4, feet).b?.filter((e) => e.type === "move")).toEqual([expect.objectContaining({ role: b.seat() })]);
+    expect(b.now()?.status().score).toBe(1);
   });
 
   it("chases and meets each of several people in one role", () => {

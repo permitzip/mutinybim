@@ -32,6 +32,8 @@ describe("what a part type lets people do in a walk", () => {
     expect(partTypeProtocolFeatures(door([{ id: "door", name: "Door", trigger: "use", states }]))).not.toContain(PARTS_INTERACTION_GRIPS_FEATURE);
     const why = (def: PartTypeDefinition) => partTypeIssues(def).map((i) => i.message).join("\n");
     expect(why(held({}, "stand"))).toMatch(/isn't used by hand/);
+    expect(why(held({ along: [0, 0, 1] }, "climb"))).toBe("");
+    expect(why(held({}, "climb"))).toMatch(/which way its grip runs/);
     // Carrying it moves nothing, so a grip is all it says, and it has to.
     const carried = (more: object) => door([{ id: "carry", name: "Handle", trigger: "carry", ...more }] as unknown as PartTypeDefinition["interactions"]);
     expect(partTypeIssues(carried({ grip }))).toEqual([]);

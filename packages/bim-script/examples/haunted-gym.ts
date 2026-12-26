@@ -5,7 +5,8 @@
  * trampolines, find the key, get the power back on and get out. Two of the
  * beds give way. The mascots chase whoever they see; hide in a wardrobe, get
  * onto the court, or wind the music box. Being caught sends you back to the
- * start with a funny line. A gentle play leaves the surprise out.
+ * start with a funny line. A gentle play leaves the surprise out. Up to four
+ * play it together and share the list of things to do.
  *
  * Nothing here is special to this game. Every rule is one `games.save` takes
  * from any script, so change the story, the parts or the cast and it is a
@@ -42,6 +43,39 @@ const FINISH = {
 type Finish = (typeof FINISH)[keyof typeof FINISH];
 type XYZ = readonly [x: number, y: number, z: number];
 
+type Ring = readonly [z: number, halfX: number, halfY: number, x?: number, y?: number];
+
+/**
+ * The same outlines with more between them, at every multiple of `every`, so that the side bends as a ball's does and never
+ * bulges past the ones given. Shapes that share `every` share the heights, and a part holds 100 of those.
+ */
+function curved(rings: readonly Ring[], every: number): readonly Ring[] {
+  if (every === 0) return rings;
+  // A ball's half size squared bends evenly with height; the middle just shifts.
+  const rows = rings.map(([z, halfX, halfY, x = 0, y = 0]) => [z, halfX ** 2, halfY ** 2, x, y]);
+  const rise = (i: number, k: number) => ((rows[i + 1]?.[k] ?? 0) - (rows[i]?.[k] ?? 0)) / ((rows[i + 1]?.[0] ?? 0) - (rows[i]?.[0] ?? 0));
+  const slope = (i: number, k: number) => {
+    if (i === 0) return rise(0, k);
+    if (i === rows.length - 1) return rise(i - 1, k);
+    const [below, above] = [rise(i - 1, k), rise(i, k)];
+    return below * above <= 0 ? 0 : (2 * below * above) / (below + above);
+  };
+  return rings.flatMap((ring, i) => {
+    const [z] = ring;
+    const top = rings[i + 1]?.[0] ?? z;
+    const heights = Array.from({ length: Math.ceil((top - z) / every) }, (_, n) => (Math.floor(z / every) + 1 + n) * every).filter((height) => height > z + every / 4 && height < top - every / 4);
+    return [ring, ...heights.map((height): Ring => {
+      const gap = top - z;
+      const t = (height - z) / gap;
+      const value = (k: number) => {
+        const [from = 0, to = 0] = [rows[i]?.[k], rows[i + 1]?.[k]];
+        return from + (to - from) * t * t * (3 - 2 * t) + gap * (t * (1 - t) ** 2 * slope(i, k) - t * t * (1 - t) * slope(i + 1, k));
+      };
+      return [height, Math.sqrt(value(1)), Math.sqrt(value(2)), value(3), value(4)];
+    })];
+  });
+}
+
 /** A few words for modeling in millimetres. Each returns the ids it made. */
 function shaping(b: PartBuilder) {
   let n = 0;
@@ -59,11 +93,14 @@ function shaping(b: PartBuilder) {
       b.cylinder({ diameter: mm(diameter), length: mm(length), axis }, { x: mm(x), y: mm(y), z: mm(z), id: made, material });
       return made;
     },
-    /** A skin over outlines stacked up: height, half sizes and middle of each. `square` 2 is round, 8 nearly a box. */
-    skin(material: Finish, rings: readonly (readonly [z: number, halfX: number, halfY: number, x?: number, y?: number])[], square = 2, corners = 18): string {
+    /**
+     * A skin over outlines stacked up: height, half sizes and middle of each. `square` 2 is round, 8 nearly a box.
+     * `every` adds outlines that often, on a curve, for a shape people see up close.
+     */
+    skin(material: Finish, rings: readonly Ring[], square = 2, corners = 18, every = 0): string {
       const made = id();
       const out = (v: number, half: number) => Math.round(Math.sign(v) * Math.abs(v) ** (2 / square) * half * 10) / 10;
-      b.loft(rings.map(([z, halfX, halfY, x = 0, y = 0]) => ({
+      b.loft(curved(rings, every).map(([z, halfX, halfY, x = 0, y = 0]) => ({
         on: "plan" as const, at: mm(z),
         profile: parts.polygon(Array.from({ length: corners }, (_, i) => {
           const a = ((i + 0.5) / corners) * 2 * Math.PI;
@@ -407,24 +444,24 @@ function mascot(ghost: boolean) {
 
   hang("core", "ground", [skin(dark, [[760, 120, 150], [800, 170, 205], [900, 185, 220], [940, 160, 200]])], [0, 0, 0], "-drop", "prismatic", "z");
   const chest = [
-    skin(fur, [[880, 150, 190], [960, 215, 250], [1100, 235, 265], [1260, 200, 235], [1370, 130, 170], [1410, 80, 100]]),
-    skin(belly, [[930, 60, 110, 165], [1000, 75, 150, 170], [1120, 78, 155, 172], [1240, 60, 115, 160], [1290, 30, 60, 145]]),
+    skin(fur, [[880, 150, 190], [960, 215, 250], [1100, 235, 265], [1260, 200, 235], [1370, 130, 170], [1410, 80, 100]], 2, 28, 45),
+    skin(belly, [[930, 60, 110, 165], [1000, 75, 150, 170], [1120, 78, 155, 172], [1240, 60, 115, 160], [1290, 30, 60, 145]], 2, 24, 45),
   ];
   if (!ghost) {
     // A vest that has lost a button, the zip up its back, and a patch sewn on.
-    chest.push(skin(suit, [[1180, 224, 256, -12], [1290, 196, 228, -12], [1385, 128, 168, -12]]), rod(FINISH.brass, "x", [205, 0, 1215], 34, 20), block(FINISH.chrome, [-240, 0, 960], [12, 14, 330]));
+    chest.push(skin(suit, [[1180, 224, 256, -12], [1290, 196, 228, -12], [1385, 128, 168, -12]], 2, 28, 45), rod(FINISH.brass, "x", [205, 0, 1215], 34, 20), block(FINISH.chrome, [-240, 0, 960], [12, 14, 330]));
     chest.push(block(FINISH.belly, [212, 130, 1010], [30, 80, 80]), block(FINISH.stitch, [228, 130, 1004], [4, 92, 6]), block(FINISH.stitch, [228, 130, 1090], [4, 92, 6]));
   }
   hang("chest", "core", chest, [0, 0, 900], "lean");
 
-  const eyes = [skin(ghost ? FINISH.glow : FINISH.eye, [[1610, 8, 22, 268, 95], [1650, 26, 48, 262, 98], [1700, 24, 46, 256, 98], [1740, 8, 20, 246, 95]])];
+  const eyes = [skin(ghost ? FINISH.glow : FINISH.eye, [[1610, 8, 22, 268, 95], [1650, 26, 48, 262, 98], [1700, 24, 46, 256, 98], [1740, 8, 20, 246, 95]], 2, 18)];
   if (!ghost) eyes.push(skin(FINISH.dark, [[1640, 8, 14, 288, 88], [1668, 10, 22, 287, 88], [1698, 6, 12, 279, 88]]), skin(fur, [[1715, 24, 58, 262, 98], [1745, 40, 64, 246, 98], [1765, 18, 40, 236, 98]]));
   // Two springs for ears, which is how it got its name.
   const ear = Array.from({ length: 7 }, (_, i) => rod(ghost ? FINISH.shadowEdge : FINISH.chrome, "z", [-20 - i * 6, 150 + i * 9, 1930 + i * 34], i % 2 ? 62 : 74, 12));
-  ear.push(rod(dark, "z", [-38, 176, 2030], 16, 240), skin(ghost ? FINISH.shadowEdge : FINISH.mark, [[2150, 14, 14, -62, 214], [2180, 46, 46, -62, 214], [2220, 46, 46, -62, 214], [2250, 14, 14, -62, 214]]));
+  ear.push(rod(dark, "z", [-38, 176, 2030], 16, 240), skin(ghost ? FINISH.shadowEdge : FINISH.mark, [[2150, 14, 14, -62, 214], [2180, 46, 46, -62, 214], [2220, 46, 46, -62, 214], [2250, 14, 14, -62, 214]], 2, 14));
   const head = [
-    skin(fur, [[1395, 90, 110], [1430, 190, 220], [1540, 262, 300], [1680, 276, 312], [1810, 230, 262], [1900, 130, 150], [1930, 40, 50]], 2.3, 26),
-    skin(belly, [[1455, 40, 90, 200], [1500, 90, 150, 215], [1570, 96, 150, 225], [1610, 40, 80, 215]]),
+    skin(fur, [[1395, 90, 110], [1430, 190, 220], [1540, 262, 300], [1680, 276, 312], [1810, 230, 262], [1900, 130, 150], [1920, 88, 102], [1932, 24, 30]], 2.3, 36, 45),
+    skin(belly, [[1455, 40, 90, 200], [1500, 90, 150, 215], [1570, 96, 150, 225], [1610, 40, 80, 215]], 2, 24, 45),
     ...eyes, ...other(eyes), ...ear, ...other(ear),
   ];
   if (!ghost) head.push(skin(FINISH.dark, [[1580, 14, 24, 305], [1606, 30, 40, 300], [1630, 12, 26, 288]]), ...[-70, 0, 70].map((y) => block(FINISH.dark, [300, y, 1500], [16, 5, 34])), block(FINISH.dark, [306, 0, 1514], [10, 190, 6]), block(FINISH.belly, [120, -262, 1720], [90, 30, 70]));
@@ -581,8 +618,8 @@ export default defineScript({
       sees: m(11), near: mm(500), speedPerSecond: values.pace, lookSeconds: 3,
       // The court is too bouncy for them, and the lobby is home.
       avoids: ["court", "lobby"],
-      // They stop to listen while the music box plays.
-      if: [{ kind: "state", part: "music", interaction: "wind", state: "Still" }],
+      // They stop to listen while the music box plays, and leave whoever they just caught alone for a while.
+      if: [{ kind: "state", part: "music", interaction: "wind", state: "Still" }, { kind: "counter", counter: "rest", atMost: 0 }],
     } as const;
     const shut = (part: string) => [{ kind: "state", part, interaction: "door", state: "Shut" }] as const;
     const id = games.save(ctx, {
@@ -591,9 +628,10 @@ export default defineScript({
       intro: "This hall closed years ago and nobody told the mascots. Find the key, get the power on, get out. If one sees you: run, climb onto the court, or shut yourself in a wardrobe.",
       level: gym.level, parts: gym.parts, places: gym.places, ...(gym.aisles ? { aisles: gym.aisles } : {}),
       timeLimitSeconds: 480, pointsPerSecondLeft: 1,
-      counters: [{ id: "tags", label: "Tagged" }, { id: "falls", label: "Falls" }],
+      // One without a label is not shown. `rest`: 1 or 2 while nobody may tag you. `row`: catches since you last got something done.
+      counters: [{ id: "tags", label: "Tagged" }, { id: "falls", label: "Falls" }, { id: "rest", each: true }, { id: "row", each: true }],
       roles: [
-        { id: "visitor", name: "Visitor", start: "start", speedPerSecond: m(3.2), ...(values.player.trim() ? { avatar: values.player.trim() } : {}) },
+        { id: "visitor", name: "Visitor", start: "start", many: 4, speedPerSecond: m(3.2), ...(values.player.trim() ? { avatar: values.player.trim() } : {}) },
         { id: "springtail", name: "Springtail", start: "round3", npc: true, avatar: values.mascot, speedPerSecond: m(1.1), chases: lookOut, does: [{ kind: "patrol", places: ["round4", "round1", "round2", "round3"] }] },
         { id: "tumble", name: "Tumble", start: "dressing", npc: true, avatar: values.mascot, speedPerSecond: m(0.9), chases: lookOut, does: [{ kind: "patrol", places: ["byMusic", "dressing"] }, { kind: "wait", seconds: 4 }] },
         // Not in the game until a rule brings it in.
@@ -619,9 +657,16 @@ export default defineScript({
         // Once the power is on the lobby is the way out, so being caught then takes you back to the switch.
         ...[{ id: "tagged", to: "start", not: true }, { id: "tagged-late", to: "bySwitch", not: false }].map(({ id: rule, to, not }) => ({
           id: rule, when: mascots.map((other) => ({ kind: "near" as const, other, within: mm(1100), sees: true })),
-          if: [{ kind: "inside" as const, place: "onCourt", not: true }, { kind: "inside" as const, place: "lobby", not: true }, { kind: "done" as const, objective: "power", not }],
-          do: [{ kind: "count" as const, counter: "tags", by: 1 }, { kind: "sound" as const, sound: "whoosh" }, { kind: "move" as const, place: to }, { kind: "move" as const, role: "springtail", place: "round3" }, { kind: "move" as const, role: "tumble", place: "dressing" }],
+          if: [{ kind: "inside" as const, place: "onCourt", not: true }, { kind: "inside" as const, place: "lobby", not: true }, { kind: "done" as const, objective: "power", not }, { kind: "counter" as const, counter: "rest", atMost: 0 }],
+          do: [{ kind: "count" as const, counter: "tags", by: 1 }, { kind: "count" as const, counter: "row", by: 1 }, { kind: "count" as const, counter: "rest", to: 1 }, { kind: "sound" as const, sound: "whoosh" }, { kind: "move" as const, place: to }, { kind: "move" as const, role: "springtail", place: "round3" }, { kind: "move" as const, role: "tumble", place: "dressing" }],
         })),
+        // Then nobody tags you for 4 seconds. After three catches with nothing done in between it is 12, and they say what to try.
+        { id: "rested", when: { kind: "counter", counter: "rest", atLeast: 1, atMost: 1 }, afterSeconds: 4, if: [{ kind: "counter", counter: "rest", atMost: 1 }], do: { kind: "count", counter: "rest", to: 0 } },
+        { id: "stuck", when: { kind: "counter", counter: "rest", atLeast: 1, atMost: 1 }, if: [{ kind: "counter", counter: "row", atLeast: 3 }], do: { kind: "count", counter: "rest", to: 2 } },
+        { id: "rested-long", when: { kind: "counter", counter: "rest", atLeast: 2 }, afterSeconds: 12, do: { kind: "count", counter: "rest", to: 0 } },
+        { id: "hint", when: { kind: "counter", counter: "rest", atLeast: 2 }, afterSeconds: 2, if: [{ kind: "done", objective: "power", not: true }], do: { kind: "say", text: "They'll give you a head start. Climb the steps onto the court: they can't follow you up there." } },
+        { id: "hint-late", when: { kind: "counter", counter: "rest", atLeast: 2 }, afterSeconds: 2, if: [{ kind: "done", objective: "power" }], do: { kind: "say", text: "They'll give you a head start. Go now, straight for the front door." } },
+        { id: "got-on", when: ["key", "service", "power"].map((objective) => ({ kind: "done" as const, objective })), do: { kind: "count", counter: "row", to: 0 } },
         ...CAUGHT.map((text, i) => ({ id: `line-${i + 1}`, when: { kind: "counter" as const, counter: "tags", atLeast: i + 1, atMost: i + 1 }, do: { kind: "say" as const, text } })),
         ...mascots.map((other) => ({ id: `heart-${other}`, when: { kind: "near" as const, other, within: m(5) }, if: [{ kind: "gentle" as const, not: true }], do: { kind: "sound" as const, sound: "heartbeat" } })),
 

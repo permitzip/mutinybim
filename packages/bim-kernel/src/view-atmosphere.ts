@@ -73,7 +73,7 @@ export interface ViewAtmosphere {
   readonly hdriRotationDeg?: number;
   /** Render the active environment map directly as the viewport backdrop. */
   readonly hdriAsBackground?: boolean;
-  /** Additive tone-mapping exposure offset in `[-4, 4]`. */
+  /** Added to the exposure, in `[-4, 4]`: more is brighter. For realistic views and walks; a plain 3D view keeps its even light. */
   readonly exposureOffset?: number;
   /** Master emitter brightness multiplier in `[0, 2]`. */
   readonly emitterDimmer?: number;
