@@ -9125,7 +9125,9 @@ export interface CivilSweptPathSpec {
 export interface CivilSiteComplianceSpec { readonly stageId?: string; readonly iteLandUseCode?: string; }
 export type CivilSitePlanMode = "off" | "site_plan" | "grading" | "esc" | "landscaping" | "utilities" | "photometrics";
 export interface CivilSitePlanGraphicsSpec {
-  readonly mode?: CivilSitePlanMode; readonly maskBuildingInterior?: boolean;
+  readonly mode?: CivilSitePlanMode;
+  /** On a site plan the mask prints the gross floor area: floors in use, not a roof deck over them or a pad at a door. Put a room, a space or walls on a slab to count it. */
+  readonly maskBuildingInterior?: boolean;
   readonly showMetesAndBounds?: boolean; readonly showParkingStriping?: boolean; readonly showSweptPath?: boolean;
   readonly escStageId?: string; readonly showLegend?: boolean;
   /** Zone fills, outlines, hatch lines and zone labels on this view. Each defaults to true. */
