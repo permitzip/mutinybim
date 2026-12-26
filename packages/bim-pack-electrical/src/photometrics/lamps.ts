@@ -106,28 +106,29 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
     if (bz0 < minZ) minZ = bz0;
     if (bz1 > maxZ) maxZ = bz1;
   }
-  if (!Number.isFinite(minX)) return null;
+  const [first] = boxes;
+  if (!first || !Number.isFinite(minX)) return null;
 
   // Choose the optical bottom lens primitive:
   // - For floor-hosted site light poles, pick the TOP luminaire head (highest maxZ) so the lens hugs the 18 ft shoebox head, not the concrete footing!
   // - For pathway bollards, pick the top cylinder and place the optical emitter collar just below the cap (~120 mm down from maxZ).
   // - For wall sconces, pick the projecting luminaire body (largest maxY projection off the wall) so the lens hugs the sconce bottom, not the thin backplate.
   // - For ceiling/pendant fixtures, pick the lowest Z primitive (e.g., troffer's central volumetric diffuser strip, downlight bezel, or linear pendant bar).
-  let lensPrim = boxes[0]!;
+  let lensPrim = first;
   let lensZMm: number;
   if (lum.mountKind === "pole") {
-    lensPrim = boxes.reduce((best, cur) => (cur.maxZ > best.maxZ ? cur : best), boxes[0]!);
+    lensPrim = boxes.reduce((best, cur) => (cur.maxZ > best.maxZ ? cur : best), first);
     lensZMm = lensPrim.minZ - 4;
   } else if (lum.mountKind === "bollard") {
-    lensPrim = boxes.reduce((best, cur) => (cur.maxZ > best.maxZ ? cur : best), boxes[0]!);
+    lensPrim = boxes.reduce((best, cur) => (cur.maxZ > best.maxZ ? cur : best), first);
     lensZMm = Math.max(lensPrim.minZ + 120, lensPrim.maxZ - 120);
   } else if (lum.mountKind === "wall") {
     const projecting = boxes.filter((b) => b.maxY - b.minY >= 50);
     const pool = projecting.length > 0 ? projecting : boxes;
-    lensPrim = pool.reduce((best, cur) => (cur.minZ < best.minZ ? cur : best), pool[0]!);
+    lensPrim = pool.reduce((best, cur) => (cur.minZ < best.minZ ? cur : best), pool[0] ?? first);
     lensZMm = lensPrim.minZ - 2;
   } else {
-    lensPrim = boxes.reduce((best, cur) => (cur.minZ < best.minZ ? cur : best), boxes[0]!);
+    lensPrim = boxes.reduce((best, cur) => (cur.minZ < best.minZ ? cur : best), first);
     lensZMm = lensPrim.minZ - 2;
   }
 

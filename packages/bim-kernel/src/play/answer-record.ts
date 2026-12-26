@@ -14,7 +14,7 @@ import { asElementId, type BimElement, type ModelState } from "../types";
 
 type Elements = ModelState["elements"];
 
-export const ANSWER_KIND = "walk_answer";
+export const ANSWER_KIND: string = "walk_answer";
 const MARKER = "walk-answers";
 
 export interface WalkAnswer {
@@ -24,13 +24,14 @@ export interface WalkAnswer {
 
 /** An answer as a record of the copy, so that it is sent and changed like any other. */
 export function answerRecord(id: string, answer: WalkAnswer): BimElement {
-  const record = { id: asElementId(id), kind: ANSWER_KIND, version: 1, authoredRev: {}, partition: { level: GLOBAL_LEVEL, zone: "Z1", discipline: "general" }, ...answer };
-  return record as unknown as BimElement;
+  return { id: asElementId(id), kind: ANSWER_KIND, version: 1, authoredRev: {}, partition: { level: GLOBAL_LEVEL, zone: "Z1", discipline: "general" }, ...answer } as BimElement;
 }
 
 export const answersMarker = (): BimElement => answerRecord(MARKER, {});
 
-const answerOf = (record: BimElement | undefined): WalkAnswer | null => ((record?.kind as string | undefined) === ANSWER_KIND ? (record as unknown as WalkAnswer) : null);
+/** The server made it, so its kind says what it holds. */
+const isAnswer = (record: object): record is WalkAnswer => "kind" in record && record.kind === ANSWER_KIND;
+const answerOf = (record: BimElement | undefined): WalkAnswer | null => (record && isAnswer(record) ? record : null);
 
 /** Whether this is a copy that brings its answers with it. */
 export const answersHere = (elements: Elements): boolean => answerOf(elements[asElementId(MARKER)]) !== null;
