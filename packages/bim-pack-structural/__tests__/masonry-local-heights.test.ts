@@ -39,7 +39,7 @@ const row = (r: ReturnType<typeof read>, name: RegExp) => r.design.find((x) => n
 describe("each length at its own height", () => {
   it("checks both sides of a stepped base, each by the calculation for that height", async () => {
     const { r, model, set } = await wall({ layout: { steps: [{ atIn: 120, riseIn: 16 }] }, design: { segments: [segment("low", 0, 112), segment("across", 90, 150)] } });
-    const [tall, short] = [row(r, /from 0'-0" to 10'-0"/), row(r, /from 10'-0" to /)];
+    const [tall, short] = [row(r, /^Wall, 0'-0" to 10'-0"/), row(r, /^Wall, 10'-0" to /)];
     // 25 psf over 10 ft and over 8.667 ft: wL2/8 is 312.5 and 234.7 lb-ft, before the load down adds its own.
     const m = (x: typeof tall) => x.result!.checks.find((c) => c.key === "flexure")!.demand!;
     expect(tall.result!.checks[0]!.how).toMatch(/^Governed where it is 10\.00 ft high\./);
@@ -48,7 +48,7 @@ describe("each length at its own height", () => {
     expect([tall.status, short.status]).toEqual(["ok", "ok"]);
     // A metric project reads the same lengths in millimetres.
     const metric = withModelStatePacks(model, () => masonryWallOf(model.elements, model.elements[set]!, "metric")!);
-    expect(metric.design.map((x) => x.target).filter((t) => / from /.test(t))).toEqual([expect.stringMatching(/^Wall from 0 mm to 3\s048 mm, each foot/), expect.stringMatching(/^Wall from 3\s048 mm to 6\s086 mm, each foot/)]);
+    expect(metric.design.map((x) => x.target).filter((t) => /^Wall, .* to /.test(t))).toEqual([expect.stringMatching(/^Wall, 0 mm to 3\s048 mm, each foot/), expect.stringMatching(/^Wall, 3\s048 mm to 6\s096 mm, each foot/)]);
     expect(row(r, /Segment low/).result).not.toBeNull();
     expect(row(r, /Segment across/)).toMatchObject({ status: "not_checked", why: expect.stringMatching(/steps inside this segment/) });
   });

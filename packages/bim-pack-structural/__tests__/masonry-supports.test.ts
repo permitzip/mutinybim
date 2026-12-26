@@ -111,7 +111,7 @@ describe("a footing that steps", () => {
       const wall = building.wall(ctx, { level, from: at(0, 0), to: at(239.625, 0), thickness: inch(7.625), height: inch(120) });
       set = structural.masonryWall(ctx, { wallId: wall, layout: { ...LAYOUT, supportId: low, steps: [{ atIn: 120, riseIn: 16, supportId: high }] }, design: { ...DESIGN, base: { concrete: "ACI 318-19", fcPsi: 4000, coverIn: 3, source: "SAMPLE" } } });
     });
-    const r = read(model, set), rows = r.design.filter((x) => x.target.startsWith("Dowels in the footing from"));
+    const r = read(model, set), rows = r.design.filter((x) => x.target.startsWith("Dowels in the footing, "));
     expect(rows).toHaveLength(2);
     // 16 - 3 and 11 - 3 in for 9 in of dowel.
     expect(rows.map((x) => x.result!.checks.find((c) => c.key === "footing_depth")!).map((c) => [c.capacity, c.status])).toEqual([[13, "ok"], [8, "over"]]);

@@ -200,9 +200,9 @@ export function designMasonryWall({ settings: s, laid: r, openings, heightMm, co
   };
   // Each length between steps is a wall of its own height, held at its own base and top.
   const parts: Span[] = r.shape ? [face[0], ...stepsIn(r.shape, face), face[1]].flatMap((b, i, all) => (i ? [[all[i - 1] ?? b, b] as Span] : [])) : [face];
-  /** Where along the wall, in the lengths the project reads. */
-  const along = (u: number) => lengthText((u - face[0]) * IN, units);
-  for (const p of parts) rows.push(row(`Wall${parts.length > 1 ? ` from ${along(p[0])} to ${along(p[1])}` : ""}, each foot out of plane`, !w ? "State the load down and across the wall." : both ?? (!v && !plain ? bare : across(w, v?.spacingIn ?? 0, p))));
+  /** Where along the wall, to the inch: a name for the part, so a joint's width at a step doesn't give it two. */
+  const along = (u: number) => lengthText(Math.round(u - face[0]) * IN, units);
+  for (const p of parts) rows.push(row(`Wall${parts.length > 1 ? `, ${along(p[0])} to ${along(p[1])}` : ""}, each foot out of plane`, !w ? "State the load down and across the wall." : both ?? (!v && !plain ? bare : across(w, v?.spacingIn ?? 0, p))));
   if (l.bond === "stack") {
     const steel = horizontalSteelOf(r, l), shear = d.segments.map((g) => g.type);
     rows.push(row("Stack bond, horizontal steel", shear.includes("special") ? "A special shear wall in stack bond is built of open-end units, grouted solid. Open-end units aren't laid here." : steel.mostApartIn === null ? "No bond beam runs the wall's whole length. Joint reinforcement is not counted."
@@ -367,11 +367,11 @@ export function designMasonryWall({ settings: s, laid: r, openings, heightMm, co
     closing.push(done);
   };
   if (b && "concrete" in b) {
-    if (footings?.length) for (const f of footings) dowelRow(`Dowels in the footing from ${along(f.over[0])} to ${along(f.over[1])}`, f.footing, laidDowels.filter((x) => mid(x) > f.over[0] && mid(x) < f.over[1]), f.baseIn, f.over[1] - f.over[0]);
+    if (footings?.length) for (const f of footings) dowelRow(`Dowels in the footing, ${along(f.over[0])} to ${along(f.over[1])}`, f.footing, laidDowels.filter((x) => mid(x) > f.over[0] && mid(x) < f.over[1]), f.baseIn, f.over[1] - f.over[0]);
     else dowelRow("Dowels in the footing", footing, laidDowels, 0, face[1] - face[0]);
     const strip = b.footing;
     if (strip) for (const f of footings?.length ? footings : [{ over: face, baseIn: 0, footing: footing ?? "No footing is declared under the wall." }]) {
-      const read = f.footing, name = footings?.length ? `Strip footing from ${along(f.over[0])} to ${along(f.over[1])}` : "Strip footing";
+      const read = f.footing, name = footings?.length ? `Strip footing, ${along(f.over[0])} to ${along(f.over[1])}` : "Strip footing";
       const vs = typeof read === "string" ? [] : read.outline.map((p) => p[1]), [lo, hi] = [Math.min(...vs), Math.max(...vs)];
       const loads = sd ? (w ? Math.max(w.axialPlf, w.ductilityAxialPlf ?? 0) + w.wallPsf * tallFt : null) : b.factoredAxialPlf ?? null;
       const done = row(name, typeof read === "string" ? read : read.stepped ? `The bottom of ${read.id} steps, which the wall footing calculation doesn't take.` : read.thicknessMm === null ? `The thickness of ${read.id} can't be read.`

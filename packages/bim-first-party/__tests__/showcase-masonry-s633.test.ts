@@ -33,14 +33,14 @@ describe("Showcase S-633", () => {
       expect(r.design.filter((d) => d.status !== "ok").map((d) => `${d.target}: ${d.why}`)).toEqual([]);
       expect(r.unresolved).toEqual([expect.stringContaining("not verified against its maker")]);
     }
-    expect(status(model, stepped, /^(Dowels in the|Strip) footing from/)).toEqual(["ok", "ok", "ok", "ok"]);
+    expect(status(model, stepped, /^(Dowels in the|Strip) footing, /)).toEqual(["ok", "ok", "ok", "ok"]);
     expect([item(model, stepped, "base"), item(model, stepped, "top"), item(model, stepped, "anchors"), item(model, upper, "base"), item(model, upper, "top")]).toEqual(Array(5).fill("worked"));
   });
 
   it("opens each one again when what it reads changes", () => {
     // Nobody can say what the upper length's hooks meet once its footing's bars are gone. The other length is as it was.
     const bare = run(model, { type: "delete_elements", ids: [1, 2, 3, 4, 5, 6].map((i) => `s633-f2-bar-${i}`), policy: "disconnect" } as Command);
-    expect(status(bare, stepped, /^Dowels in the footing from/)).toEqual(["ok", "not_checked"]);
+    expect(status(bare, stepped, /^Dowels in the footing, /)).toEqual(["ok", "not_checked"]);
     expect(item(bare, stepped, "base")).toBe("open");
     // More load on the upper wall is more on the lower one.
     const heavier = change(upper, (s) => ({ ...s, design: { ...s.design!, wall: { ...s.design!.wall!, axialPlf: 1100, ductilityAxialPlf: 1300 } } }));
