@@ -199,6 +199,40 @@ describe("2D schematic stacked-run offsets and combined callouts (#1060)", () =>
     check(false);
   });
 
+  it("keeps the leader on a transition where the stacked pipe changes to double line", () => {
+    let m = addStackedCwHw(baseModel());
+    m = commit(m, {
+      type: "route_run", idPrefix: "wide", levelId: "lvl-1", domain: "pipe", size: copper(3), elevationMm: 520,
+      system: { id: "sys-cw", kind: "domestic_cold_water", name: "CW-1" },
+      from: { kind: "run_end", elementId: "cw-s1", port: "end" },
+      points: [{ x: 21 * FT, y: 10 * FT }],
+    });
+    const fitting = Object.values(m.elements).find(e => e.kind === "run_fitting" && e.fittingType === "transition");
+    if (!fitting) throw new Error("Missing transition");
+    m = addPlanView(m, "plan", "floor_plan", {
+      stackedRunSpacingMm: 3, categoryOverrides: { pipe: { singleLineBelowMm: 65 } },
+    });
+    m = commit(m, {
+      type: "add_drawing_item", itemId: "tag", ownerId: "plan", shape: "tag",
+      points: [{ x: 12 * FT, y: 10 * FT }],
+      tag: { template: "pipe_size_insulation", elementId: fitting.id, leader: true, leaderOverride: true },
+    });
+    expect(longHorizontalMediumYs(m, "plan")).toHaveLength(2);
+    // The fitting leader lands on the symbol rim. Compare it in model
+    // coordinates so the paper frame can change when stacking is toggled.
+    const tip = (model: ModelState) => {
+      const { scene, frame } = buildViewScene(model, "plan");
+      const leaders = linesOf(scene.primitives).filter(l => l.pen === "thin" && Math.abs(l.a.x - l.b.x) > 10);
+      expect(leaders).toHaveLength(1);
+      return paperToModel(frame, leaders[0]!.b);
+    };
+    const stacked = tip(m);
+    const plain = tip(commit(m, { type: "set_view_properties", viewId: "plan", props: { offsetStackedRuns: false } }));
+    expect(stacked.x).toBeCloseTo(plain.x, 4);
+    expect(stacked.y).toBeCloseTo(plain.y, 4);
+    expect(stacked.y).toBeCloseTo(10 * FT, 4);
+  });
+
   it("uses the displayed midpoint with no explicit anchor and a tag beyond the run end", () => {
     let m = addPlanView(addStackedCwHw(baseModel()), "plan", "floor_plan", { stackedRunSpacingMm: 3 });
     m = commit(m, {
