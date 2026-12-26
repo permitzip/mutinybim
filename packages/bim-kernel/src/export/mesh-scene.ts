@@ -30,7 +30,7 @@ import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
 import type { KindSolidShape } from "../registry/kind-row-faces";
 import { faceOpeningMesh } from "../routing/fittings/face-openings";
-import { fittingBody, ringPoint, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
+import { cutsStraightEnd, drawsLibraryBody, fittingBody, ringPoint, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
 import { flexRings } from "../routing/flex";
 import { len3, p3, scale3, sub3, unit3 } from "../routing/geometry";
 import { drawnWidth } from "../routing/pipe/geometry";
@@ -1016,7 +1016,7 @@ function appendElementGeometry(
       if (len3(along) < 1e-6) return "handled";
       const fromLibrary = [el.links.start, el.links.end].some((l) => {
         const f = l ? model.elements[l.elementId] : undefined;
-        return f?.kind === "run_fitting" && f.family !== undefined;
+        return f?.kind === "run_fitting" && cutsStraightEnd(f);
       });
       const piece = fromLibrary ? straightPiece(model.elements, el) : null;
       if (piece && piece.lengthMm <= 0) return "handled";
@@ -1034,7 +1034,7 @@ function appendElementGeometry(
       const z = levelElevation(model, el.levelId);
       const center = lift(el.position, z);
       let wrote = false;
-      if (el.family !== undefined) {
+      if (drawsLibraryBody(el)) {
         const body = fittingBody(model.elements, el);
         for (const tube of body.tubes) {
           // Keep the sampled edge and the cylinder it meets in the same world frame.

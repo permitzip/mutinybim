@@ -1790,6 +1790,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
   },
   {
+    name: "ifc-fittings",
+    title: "List the fittings an imported duct run came in with",
+    builds: "Reads the imported supply duct on Showcase G-920: the end cap on its start, read from a one-opening fitting the file left the kind of unsaid, and its two takeoffs, each set off the centre of the face it leaves through, with how far along the duct and across the face. Then reads which way an upright duct beside it is turned. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "fitting", "end cap", "takeoff", "tap", "tap offset", "IfcDuctFitting", "duct", "upright duct", "which way is the riser turned"],
+  },
+  {
     name: "room-body",
     title: "Read the height and floor offset of rooms brought in from an IFC file",
     builds: "Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.",

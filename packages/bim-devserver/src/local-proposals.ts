@@ -12,7 +12,7 @@
  * store kept it, read only once that version is converted.
  *
  *   GET  /api/local/propose-changes/state?projectId=&referenceId=   the agreement, and why it can't run, if it can't
- *   POST /api/local/propose-changes/start   { projectId, referenceId, agreementVersion, name, personName? }
+ *   POST /api/local/propose-changes/start   { projectId, referenceId, agreementVersion, name, personName?, userId?, reviewPipeSizesFromRun? }
  *   GET  /api/local/propose-changes/run/<runId>?projectId=           progress and report
  *   POST /api/local/propose-changes/stop    { projectId, runId }
  */
@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Actor, BranchRef, IfcImportReport, ImportSource, ModelState } from "@permitzip/bim-kernel";
 import { BRANCH_NAME_TAKEN, BranchRefusal } from "@permitzip/bim-sync";
-import { ImportRefusal, landImportOnBranch, type ImportLandDeps } from "@permitzip/bim-sync/import-land";
+import { ImportRefusal, importReviewScope, landImportOnBranch, pipeSizeReviewSchema, reviewedImportGroups, type ImportLandDeps } from "@permitzip/bim-sync/import-land";
 import { z } from "zod";
 import { localOnlyRefusal, requestJson, send, type LinkedProposalSource } from "./linked-models";
 
@@ -59,6 +59,11 @@ export type LinkedReader = (input: {
   readonly read: { readonly sourceId: string; readonly label: string; readonly disciplines: readonly string[]; readonly collectObjectEvidence: boolean;
     readonly placement?: { readonly dx: number; readonly dy: number; readonly dz: number; readonly rotationDeg: number } };
 }) => { readonly result: Promise<ImportSource>; cancel(): void };
+
+/** Use the same transform for reading the file and checking the review. */
+function readerPlacement({ x, y, z, rotationDeg }: LinkedProposalSource["adjustment"]) {
+  return { dx: x * 1000, dy: y * 1000, dz: z * 1000, rotationDeg };
+}
 
 /** A refusal the person reads. */
 export class ReadFailed extends Error {}
@@ -145,6 +150,7 @@ interface Run {
   readonly id: string;
   readonly projectId: string;
   readonly referenceId: string;
+  readonly proposalVersion: string;
   cancelled: boolean;
   reading: { cancel(): void } | null;
   status: RunStatus;
@@ -169,6 +175,7 @@ const startSchema = z.object({
   name: z.string().trim().min(1).max(70),
   personName: z.string().trim().max(80).optional(),
   userId: z.string().trim().max(120).optional(),
+  reviewPipeSizesFromRun: pipeSizeReviewSchema,
 }).strict();
 const stopSchema = z.object({ projectId: projectIdSchema, runId: z.string().regex(ID_RE) }).strict();
 
@@ -205,11 +212,10 @@ export class LocalProposals {
   // editor echoes the version string on Start, so also bind that round trip
   // to the source and placement it displayed, without another checkbox.
   private proposalVersion(projectId: string, userId: string, source: LinkedProposalSource): string {
-    const { x, y, z, rotationDeg } = source.adjustment;
     const context = [
       this.sessionId, AGREEMENT.version, AGREEMENT.sha256, projectId, userId, source.referenceId,
-      source.version?.id, source.version?.sha256, source.label, source.disciplines, source.contributor,
-      x, y, z, rotationDeg,
+      source.version?.id, source.version?.sha256, source.label, source.contributor,
+      importReviewScope(source.disciplines, readerPlacement(source.adjustment)),
     ];
     return createHash("sha256").update(JSON.stringify(context)).digest("base64url").slice(0, 40);
   }
@@ -247,21 +253,33 @@ export class LocalProposals {
     if (input.agreementVersion !== this.proposalVersion(input.projectId, userId, source)) return { status: 409, body: { error: CHANGED } };
     // One read at a time: reading a large file takes much of a laptop's memory.
     if (this.busy()) return { status: 409, body: { error: "Another proposal is still converting on this computer. Wait for it to finish, or stop it, then try again." } };
+    let reviewedPipeSizeGroups: readonly string[] | undefined;
+    const review = input.reviewPipeSizesFromRun;
+    if (review) {
+      const prior = this.runs.get(review.runId);
+      // The proposal version also covers this session, user, project, link, file bytes and placement.
+      try {
+        reviewedPipeSizeGroups = reviewedImportGroups("pipe size", prior?.proposalVersion === input.agreementVersion ? prior : null, review.groupIds);
+      } catch (error) {
+        if (error instanceof ImportRefusal) return { status: 409, body: { error: error.message } };
+        throw error;
+      }
+    }
     if (this.accepted.get(userId)?.version !== AGREEMENT.version) this.accepted.set(userId, { version: AGREEMENT.version, at: new Date().toISOString() });
-    const run: Run = { id: randomUUID(), projectId: input.projectId, referenceId: input.referenceId, cancelled: false, reading: null, status: "converting", total: 0, landed: 0, branch: null, report: null, error: null };
+    const run: Run = { id: randomUUID(), projectId: input.projectId, referenceId: input.referenceId, proposalVersion: input.agreementVersion, cancelled: false, reading: null, status: "converting", total: 0, landed: 0, branch: null, report: null, error: null };
     this.forgetOldRuns();
     this.runs.set(run.id, run);
     console.log("[bim-devserver/proposals] started", { runId: run.id, referenceId: run.referenceId, versionId: source.version.id });
     const actor: Actor = { id: userId, name: input.personName || "You", kind: "human" };
-    const a = source.adjustment;
-    const moved = a.x !== 0 || a.y !== 0 || a.z !== 0 || a.rotationDeg !== 0;
+    const placement = readerPlacement(source.adjustment);
+    const moved = placement.dx !== 0 || placement.dy !== 0 || placement.dz !== 0 || placement.rotationDeg !== 0;
     const request = {
       ifcPath: source.ifcPath, expectedSha256: source.version.sha256,
       // Where the 3D view puts the file (metres there, millimetres here).
       read: { sourceId: source.version.id, label: source.label, disciplines: [...source.disciplines], collectObjectEvidence: true,
-        ...(moved ? { placement: { dx: a.x * 1000, dy: a.y * 1000, dz: a.z * 1000, rotationDeg: a.rotationDeg } } : {}) },
+        ...(moved ? { placement } : {}) },
     };
-    void this.run(run, request, input.agreementVersion, input.name, actor).catch((err: unknown) => {
+    void this.run(run, request, input.name, actor, reviewedPipeSizeGroups).catch((err: unknown) => {
       console.error("[bim-devserver/proposals] the run failed", { runId: run.id, err });
       run.status = "failed";
       run.error = "The branch couldn't be made on this local server. Try again; the dev server's log says why.";
@@ -269,7 +287,7 @@ export class LocalProposals {
     return { status: 202, body: { jobId: run.id, runId: run.id, modelId: input.projectId } };
   }
 
-  private async run(run: Run, request: Parameters<LinkedReader>[0], proposalVersion: string, branchName: string, actor: Actor): Promise<void> {
+  private async run(run: Run, request: Parameters<LinkedReader>[0], branchName: string, actor: Actor, reviewedPipeSizeGroups?: readonly string[]): Promise<void> {
     const versionId = request.read.sourceId;
     const finish = (patch: Partial<Pick<Run, "status" | "report" | "error">>) => {
       Object.assign(run, patch);
@@ -296,7 +314,7 @@ export class LocalProposals {
       const current = await this.options.source(run.projectId, run.referenceId);
       if (run.cancelled) return finish({ status: "cancelled", error: STOPPED });
       if (main.modelId !== run.projectId || imported.id !== versionId || !current || this.blockedReason(current) ||
-        this.proposalVersion(run.projectId, actor.id, current) !== proposalVersion) {
+        this.proposalVersion(run.projectId, actor.id, current) !== run.proposalVersion) {
         return finish({ status: "failed", error: CHANGED });
       }
       const base = this.options.landDeps(run.projectId);
@@ -321,6 +339,7 @@ export class LocalProposals {
         sourceKey: versionId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8) || "src",
         branchName,
         actor,
+        ...(reviewedPipeSizeGroups ? { reviewedPipeSizeGroups } : {}),
         ...(this.options.chunkSize ? { chunkSize: this.options.chunkSize } : {}),
         // The in-memory sequencer can finish every chunk in one turn. Let HTTP
         // Stop and placement updates run, including on single-chunk imports.
@@ -329,7 +348,7 @@ export class LocalProposals {
           if (run.cancelled) return true;
           try {
             const latest = await this.options.source(run.projectId, run.referenceId);
-            changed = !latest || !!this.blockedReason(latest) || this.proposalVersion(run.projectId, actor.id, latest) !== proposalVersion;
+            changed = !latest || !!this.blockedReason(latest) || this.proposalVersion(run.projectId, actor.id, latest) !== run.proposalVersion;
           } catch (err) {
             // Returning cancellation lets the landing service close only the provisional branch.
             console.error("[bim-devserver/proposals] couldn't recheck the linked model", { runId: run.id, err });

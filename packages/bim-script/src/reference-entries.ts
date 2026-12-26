@@ -931,6 +931,13 @@ export default defineScript({
     topics: ["pipe size", "pipe", "piping", "size", "water"],
   },
   {
+    name: "routes.reviewPipeBody",
+    summary: "Compare a pipe size with its drawn outside diameter using the active catalog. Returns null for unknown sizes or invalid dimensions. Review required means a schematic body could be widened only by explicit import review. Reports radial clearance loss at the same centerline. Changes nothing.",
+    signature: 'reviewPipeBody(size: RunSize, drawnDiameter: Measure): { readonly status: "matches" | "review_required" | "incompatible"; readonly product: string; readonly nominalMm: number; readonly drawnMm: number; readonly outsideMm: number; readonly clearanceLossMm: number } | null',
+    example: route(`    ctx.report("Pipe clearance", routes.reviewPipeBody(routes.pipe(units.in(0.5), "copper"), units.mm(12.7)));`),
+    topics: ["pipe size", "pipe", "outside diameter", "nominal", "clearance", "copper clearance", "plastic clearance", "PVC clearance", "IFC"],
+  },
+  {
     name: "routes.atConnector",
     summary: "A route end at a placed part's connector (equipment, a fixture, a device).",
     signature: "atConnector(partId: string, connectorId: string): RouteEnd",
@@ -1044,7 +1051,7 @@ export default defineScript({
   },
   {
     name: "routes.section",
-    summary: "Which way a duct's cross-section lies: a straight piece's `size`, whether it is `plumb` (a riser or a drop), and the unit directions of its width (`widthAxis`) and height (`heightAxis`) on the model's axes, as 3D, plan, sections, clash checks and exports all draw it. A level or sloped piece carries its width level and square to travel. A plumb piece takes its width from the run it continues or the elbow that turns into it; where neither decides, from the rectangular opening of the part it reaches, straight on it or through a transition (compare `parts.connectorAt(...).widthAxis`), so a rectangular drop routed straight from a unit's bottom opening into the opening of the piece below (`from` and `to` on connectors, `points: []`) covers both openings instead of sitting a quarter turn off them; a drop sized the other way round (its width is the opening's height) lies a quarter turn from the opening's width so the section still covers it. With nothing to go by the width lies north-south. Where the two openings disagree, the one the drop starts from decides. Reads `run_segment`, `run_fitting`, `part` and `part_type`, and sees the script's own edits (example `unit-drop-to-fitting`).",
+    summary: "Which way a duct's cross-section lies: a straight piece's `size`, whether it is `plumb` (a riser or a drop), and the unit directions of its width (`widthAxis`) and height (`heightAxis`) on the model's axes, as 3D, plan, sections, clash checks and exports all draw it. A level or sloped piece carries its width level and square to travel. A plumb piece lies the way its record says when it keeps one (an imported upright duct keeps the turn the file draws); else it takes its width from the run it continues or the elbow that turns into it; where neither decides, from the rectangular opening of the part it reaches, straight on it or through a transition (compare `parts.connectorAt(...).widthAxis`), so a rectangular drop routed straight from a unit's bottom opening into the opening of the piece below (`from` and `to` on connectors, `points: []`) covers both openings instead of sitting a quarter turn off them; a drop sized the other way round (its width is the opening's height) lies a quarter turn from the opening's width so the section still covers it. With nothing to go by the width lies north-south. Where the two openings disagree, the one the drop starts from decides. Reads `run_segment`, `run_fitting`, `part` and `part_type`, and sees the script's own edits (example `unit-drop-to-fitting`).",
     signature: "section(ctx: ScriptContext, segmentId: string): RunSectionRead",
     example: kitExampleSource("unit-drop-to-fitting"),
     topics: ["duct orientation", "section orientation", "riser orientation", "width axis", "which way is the duct turned", "duct rotated 90 degrees", "riser turned", "rectangular riser", "vertical duct", "plumb duct", "drop", "rooftop unit drop", "unit to fitting", "connector to connector", "opening width", "cross-section", "widthAxis", "quarter turn", "routes.section"],
@@ -6295,6 +6302,14 @@ export default defineScript({
     example: kitExampleSource("ifc-holes"),
     searchPhrases: ["openings in an imported wall", "IFC opening with nothing in it", "slab holes from the IFC file"],
     topics: ["ifc", "import", "opening", "IfcOpeningElement", "hole", "shaft", "pass-through"],
+  },
+  {
+    name: "ifc.fittings",
+    summary: "The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm). For a measured cap, `at` gives the closing face. The run end stays at the joint. A branch also gives `branch.s` along the run from its start, the `face` it leaves through (`left`, `right`, `top`, `bottom`, or `level` off a riser with `dir`) and `t` across that face from its centre line (0: on it). For a measured tap, `tapDepthMm` gives the distance from that face to the straight branch, otherwise null. Include `run_fitting` in `reads.kinds`. Read-only.",
+    signature: "fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead",
+    example: kitExampleSource("ifc-fittings"),
+    searchPhrases: ["fittings on an imported duct", "end cap from the IFC file", "takeoff off the centre of a duct", "where does the tap sit on the run", "imported pipe fittings and their GlobalIds"],
+    topics: ["ifc", "import", "imported", "fitting", "IfcDuctFitting", "IfcPipeFitting", "end cap", "cap", "tap", "takeoff", "branch", "tap offset", "elbow", "transition"],
   },
   {
     name: "ifc.roomBody",

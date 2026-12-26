@@ -338,6 +338,10 @@ export interface ImportProduct {
   readonly features?: readonly ImportFeature[];
   /** Groups it is assigned to (distribution systems), by `sourceId`. */
   readonly groupIds: readonly string[];
+  /** Conflicting system properties cannot be resolved from neighboring products. */
+  readonly conflictingSystemLabels?: boolean;
+  /** The system its properties name when it is in no system group and the file doesn't say that system's kind. Not a product in no system. */
+  readonly unresolvedSystemName?: string;
   readonly geometry: ImportGeometry;
   /** Its own placement. Absent if not supplied. Null if unreadable, so even its world bounds can't be trusted. */
   readonly placement?: ImportPlacement | null;
@@ -406,7 +410,29 @@ export interface ImportProduct {
     readonly material?: string;
     readonly materialId?: string;
     readonly spec?: string;
+    /**
+     * The file's own words for the material, when the reader took `material` from them (a word another tool uses for
+     * one of this model's materials) rather than from the file naming that material: for the report. Absent: the file
+     * names it.
+     */
+    readonly materialWords?: string;
+    /**
+     * `nominalMm` was read from a size label another tool writes, not from a nominal diameter the file states: it is
+     * kept only when it is a size listed for the material that fits the body as drawn (`importedPipeSize`).
+     */
+    readonly nominalFromLabel?: boolean;
+    /** Incompatible label sizes must not silently fall back to the outside diameter. */
+    readonly conflictingNominalLabels?: boolean;
+    /** The same nominal diameter property supplied two different measured lengths. */
+    readonly conflictingNominalDiameters?: boolean;
+    /** A shared outside diameter cannot distinguish conflicting material names. */
+    readonly conflictingMaterialLabels?: boolean;
   };
+  /**
+   * The length the file states for a straight run piece, mm, apart from its shape (a base quantity, or another
+   * tool's own length property): it settles which way a piece drawn as a box runs. Absent: the file doesn't say.
+   */
+  readonly runLength?: number;
   readonly ports: readonly ImportPort[];
   /**
    * The products the file makes it of (`IfcRelAggregates`), by `sourceId`, in the file's order: a roof's slabs, a
@@ -529,6 +555,11 @@ export interface ImportGroup {
   readonly link?: ImportGroupLink;
   /** What the file says the group is in this model's own words (a MutinyBIM export writes them). Absent: it doesn't say. */
   readonly stated?: ImportGroupStated;
+  /**
+   * Set when the file has no object for this group and the reader made it from what its members say of it (the system
+   * name each piece carries in its own property sets): those words, for the import report. Absent: the file has it.
+   */
+  readonly madeFrom?: string;
 }
 
 /** A group's kind as the file names it in this model's own words, each null when the file doesn't say. */
@@ -628,6 +659,21 @@ export interface ImportClassLine {
   readonly linked: readonly { readonly reason: string; readonly count: number }[];
 }
 
+export interface ImportPipeSizeGroup {
+  /** A selection key for this catalog revision and size, never an element id. */
+  readonly id: string;
+  readonly product: string;
+  readonly nominalMm: number;
+  readonly outsideMm: number;
+  readonly minDrawnMm: number;
+  readonly maxDrawnMm: number;
+  readonly count: number;
+  /** Products planned for conversion. A proposal can still be rejected at landing. */
+  readonly planned: number;
+  readonly reviewed: boolean;
+  readonly examples: readonly string[];
+}
+
 export interface IfcImportReport {
   readonly source: { readonly id: string; readonly label: string; readonly disciplines: readonly string[] };
   readonly converted: number;
@@ -641,6 +687,8 @@ export interface IfcImportReport {
   readonly summary: string;
   /** A bounded receipt for a finished proposal. Older reports do not have one. */
   readonly objectEvidence?: ImportObjectEvidence;
+  /** Schematic bodies eligible for an explicit second proposal. Bounded independently of file size. */
+  readonly pipeSizeReview?: { readonly total: number; readonly groups: readonly ImportPipeSizeGroup[] };
   /** Source-declared slope criteria. A planned criterion is not a landed record or engineering approval. */
   readonly pipeSlopeReview?: {
     readonly total: number;

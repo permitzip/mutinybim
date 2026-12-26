@@ -18,6 +18,7 @@ import {
   sub3,
   unitSystemOf,
   reviewRouteSelection,
+  reviewPipeBody,
   routeFittingSlotsFor,
   segmentWidthAxis,
   collectHeightChange,
@@ -599,9 +600,10 @@ export const routes = {
    * Which way a straight piece's cross-section lies, as every view draws it
    * (3D, plan, sections, clash checks, exports): its size and the unit
    * directions of its width and height. A level or sloped piece carries its
-   * width level and square to travel. A plumb piece (a riser, a drop) takes
-   * its width from the run it continues or the elbow that turns into it;
-   * where neither decides, from the rectangular opening of the part it
+   * width level and square to travel. A plumb piece (a riser, a drop) lies the
+   * way its record says when it keeps one (an imported duct keeps the file's);
+   * else it takes its width from the run it continues or the elbow that turns
+   * into it; where neither decides, from the rectangular opening of the part it
    * reaches (a drop straight out of a unit into the piece below lies on the
    * openings: `parts.connectorAt(...).widthAxis`); else north-south. Reads
    * `run_segment`, `run_fitting`, `part` and `part_type`, and sees the
@@ -634,6 +636,7 @@ export const routes = {
   }),
   round: (diameter: Measure): RunSize => ({ shape: "round", diameter: mm(diameter, "Diameter") }),
   oval: (width: Measure, height: Measure): RunSize => ({ shape: "oval", width: mm(width, "Width"), height: mm(height, "Height") }),
+  reviewPipeBody: (size: RunSize, drawnDiameter: Measure) => reviewPipeBody(size, mm(drawnDiameter, "Drawn diameter")),
   pipe: (nominal: Measure, material: PipeMaterial): RunSize => ({ shape: "pipe", nominalMm: mm(nominal, "Nominal size"), material }),
   /** Conduit by trade size and type: `routes.conduit(units.in(0.75), "emt")`. The Electrical add-on refuses a size the type isn't listed in. */
   conduit: (tradeSize: Measure, type: ConduitType): RunSize => ({ shape: "conduit", tradeSizeMm: mm(tradeSize, "Trade size"), conduitType: type }),

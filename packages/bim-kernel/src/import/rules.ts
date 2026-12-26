@@ -10,7 +10,7 @@ import { GLOBAL_PARTITION } from "../partition";
 import type { Beam, BimElement, Column, Component, ElementId, Level, MepSystem, Opening, ParamValue, PartInstance, PartTypeElement, Room, RunDomain, RunFitting, RunSegment, RunSize, Slab, Vec2, Wall } from "../types";
 import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, CEILING_THICKNESS_MAX_MM, type Ceiling } from "../ceilings/types";
-import { FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
+import { AIR_RUN_DOMAIN, FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
 import { hasSides, onItsSide } from "../routing/orientation";
 import { matchesBranchHeading, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
@@ -43,15 +43,19 @@ import { elementClass } from "../categories/element";
 import { KERNEL_LINK_IMPORT_RULES } from "./links";
 import { drawnWidth } from "../routing/pipe/geometry";
 import { importedPipeSize } from "./pipe-size";
+import { pipeMaterialRow } from "../routing/pipe/material-rows";
+import { pipeProductTable } from "../registry/pipe-product-point";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { boxFromEvidence, matchesPartBox } from "./box-evidence";
 import { DEPTH_FIELD_OPTION, OUTLINE_PROPERTY_OPTION, footingBlock, statedOutlineBlock } from "./footing-block";
 import { LINKED_CURTAIN_WALL, LINKED_HOST, NO_HOST_IN_FILE, NO_WALL_HOLDS_IT, besideWall, openingMeshSpan, placeInWall } from "./host-from-shape";
 import { beamOutline, columnOutline, matchesCatalogueOutline, withNamedSectionChecked } from "./member-outline";
-import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
+import { capFace } from "./fitting-kinds";
+import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, runSweep, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
 import { LYING_FRAMING, prismFromEvidence } from "./prism-evidence";
 import { solidFromPiece } from "./piece-evidence";
 import { unevenLayers } from "./uneven-layers";
+import { TURNED_APART, namedAsJoined, turnedFromEachOther, uprightWidthAxis } from "./run-lie";
 import { selfIntersects } from "../spaces/space-geometry";
 import { bodyHeightProblem, roomRings, statedHeightNotes } from "./room-import";
 import { cutBody, cutFoot, cutTop, footSpan, withoutTopCuts, type CutBody } from "./wall-top";
@@ -1468,14 +1472,108 @@ function systemRowOf(group: ImportGroup, connector: string | null): ServiceRow |
   return best?.row ?? null;
 }
 
-/** The system a run's file group becomes: the registered system kind whose IFC home and words match it. */
+/** The group entities that are systems, in lower case (a reader may not spell them in IFC's case); a plain group, a Revit model group, holds no system. */
+const SYSTEM_GROUPS = new Set(["ifcsystem", "ifcdistributionsystem", "ifcdistributioncircuit", "ifcbuildingsystem"]);
+
+/** A plain group is not evidence of system membership. */
+function systemGroup(ctx: ImportRuleContext, id: string): ImportGroup | null {
+  const group = ctx.group(id);
+  return group && SYSTEM_GROUPS.has(group.entity.toLowerCase()) ? group : null;
+}
+
+/** A native run or fitting has one system. Repeated membership is harmless, but file order cannot choose between systems. */
+function groupOf(ctx: ImportRuleContext, p: ImportProduct): { readonly id: string; readonly group: ImportGroup } | string | null {
+  let held: { id: string; group: ImportGroup } | null = null;
+  for (const id of p.groupIds) {
+    const group = systemGroup(ctx, id);
+    if (!group) continue;
+    if (held && held.id !== id) return "the file assigns it to more than one system";
+    held = { id, group };
+  }
+  return held;
+}
+
+/** The name of the one system made for the runs of a kind the file puts in no system, when nothing they join is in one. */
+const NO_SYSTEM_NAME = "Runs in no system";
+
+/**
+ * The system for a run the file puts in no system: the one system of what its openings join, when they are in just
+ * one; else a system of the registered catch-all kind (`UNKNOWN_SYSTEM_KIND`) that every such run of its kind shares,
+ * when one carries this kind of run. The report says which. Else why not.
+ */
+function systemOfNeighbours(ctx: ImportRuleContext, p: ImportProduct, domain: RunDomain): MepSystem | string {
+  const near = new Map<string, ImportProduct>();
+  const unresolved = new Set<string>();
+  for (const port of p.ports) {
+    for (const far of ctx.joinedTo(port)) {
+      if (far.product.conflictingSystemLabels) return "what it joins has conflicting system properties";
+      if (far.product.unresolvedSystemName !== undefined) unresolved.add(far.product.unresolvedSystemName);
+      // A single adjacent product may belong to multiple systems.
+      for (const id of far.product.groupIds) {
+        if (systemGroup(ctx, id)) near.set(id, far.product);
+      }
+    }
+  }
+  if (p.unresolvedSystemName !== undefined) return systemOfName(ctx, p.unresolvedSystemName, near, domain);
+  const [only, ...more] = near;
+  if (more.length > 0) return "the file doesn't put it in a system, and what it joins is in more than one";
+  // A neighbour that names another system, its kind unsaid, is evidence against the one the rest are in.
+  const theirs = only && ctx.group(only[0])?.name?.trim();
+  const other = [...unresolved].find((name) => name !== theirs);
+  if (other !== undefined) return `the file doesn't put it in a system, and it joins something in "${other.slice(0, 120)}", whose kind the file doesn't say`;
+  if (only) {
+    const system = systemFor(ctx, only[1], domain);
+    if (typeof system !== "string") {
+      ctx.note(`Runs the file puts in no system came in in "${system.name}", the one system of what they join; check them`);
+      return system;
+    }
+  }
+  const row = activeServiceRegistry().rows.find((r) => r.id === UNKNOWN_SYSTEM_KIND && r.asSystem && r.connector === connectorDomainOf(domain));
+  if (!row) return "the file doesn't put it in a system, and nothing it joins is in one";
+  return ctx.shared<MepSystem>(`system:none:${domain}`, () => {
+    const name = NO_SYSTEM_NAME;
+    ctx.note(`Runs the file puts in no system, joined to nothing in one, came in in one system, "${name}", of kind ${row.label}; put them in their own systems`);
+    return {
+      id: ctx.idFor(`no system:${domain}`),
+      kind: "mep_system",
+      version: 0,
+      authoredRev: {},
+      partition: { ...GLOBAL_PARTITION, discipline: ctx.cls.discipline },
+      name,
+      systemKind: row.id,
+      domain,
+      provenance: { source: ctx.provenance(p).source },
+    };
+  });
+}
+
+/**
+ * The system for a run whose properties name one without saying its kind: the one system of what it joins when that
+ * has the same name, spelled the same. Else why not: another system would be wrong, and the catch-all would lose the name.
+ */
+function systemOfName(ctx: ImportRuleContext, name: string, near: ReadonlyMap<string, ImportProduct>, domain: RunDomain): MepSystem | string {
+  const unsaid = `the file names its system "${name.slice(0, 120)}" but not what kind it is`;
+  const [only, ...more] = near;
+  if (!only) return `${unsaid}, and nothing it joins is in a system`;
+  if (more.length > 0) return `${unsaid}, and what it joins is in more than one system`;
+  const [id, product] = only;
+  const theirs = ctx.group(id)?.name?.trim();
+  if (theirs !== name) return `${unsaid}, and what it joins is in ${theirs ? `"${theirs.slice(0, 120)}"` : "a system with no name"}`;
+  const system = systemFor(ctx, product, domain);
+  if (typeof system !== "string") ctx.note(`Runs the file names "${system.name}" as the system of, without its kind, came in in the system of that name they join; check them`);
+  return system;
+}
+
+/** The system a run's file group becomes: the registered system kind whose IFC home and words match it. A run in no group: `systemOfNeighbours`. */
 function systemFor(ctx: ImportRuleContext, p: ImportProduct, domain: RunDomain): MepSystem | string {
-  const groupId = p.groupIds.find((id) => ctx.group(id) !== null);
-  const group = groupId ? ctx.group(groupId) : null;
-  if (!group || !groupId) return "the file doesn't put it in a system";
+  const held = groupOf(ctx, p);
+  if (typeof held === "string") return held;
+  if (!held) return systemOfNeighbours(ctx, p, domain);
+  const { id: groupId, group } = held;
   return ctx.shared<MepSystem>(`system:${groupId}`, () => {
     const best = systemRowOf(group, connectorDomainOf(domain));
     if (!best) return `no registered system kind matches its system "${group.name ?? groupId}"`;
+    if (group.madeFrom) ctx.note(`System "${(group.name?.trim() || "Imported system").slice(0, 120)}": the file has no system object for it, so it was made from ${group.madeFrom}`);
     const stated = statedSystemClass(group);
     const slopes = domain === "pipe" && best.id === group.stated?.systemKind && isGravity(best.id)
       ? pipeDesignSchema.shape.slopes.safeParse(group.stated.pipeSlopeBands)
@@ -1559,47 +1657,60 @@ const runSegment: ImportRuleDef = {
   label: "Straight run segments",
   forKinds: ["run_segment"],
   convert(p, ctx) {
+    if (p.conflictingSystemLabels) return fail("its system properties disagree");
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
     const pipeEntity = p.entity === "IfcPipeSegment" || p.generalEntities?.includes("IfcPipeSegment");
     // A utility class can serve several run domains. Its explicit trade size disambiguates a round raceway.
     const domain = ctx.fields.domain ?? (pipeEntity ? "pipe" : p.runSizing?.tradeSize?.shape);
     if (!isRunDomain(domain)) return fail(`${ctx.cls.label} doesn't say what kind of run it is`);
-    const sweep = straightSweep(p.geometry);
-    if (!sweep) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't one straight piece with a constant section");
+    const read = runSweep(p.geometry, p.runLength);
+    if (!read) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't one straight piece with a constant section");
+    if (typeof read === "string") return fail(read);
+    const sweep = namedAsJoined(read, p, ctx);
     const trade = p.runSizing?.tradeSize;
     if (trade && (sweep.section.shape !== "round" || Math.abs(drawnWidth(trade) - sweep.section.diameter) > 0.1)) {
       return fail("the run section doesn't match the envelope for its stated trade size and type");
     }
     const size: RunSize | string = sweep.section.shape === "round"
-      ? domain === "pipe" ? importedPipeSize(p, sweep.section.diameter)
+      ? domain === "pipe" ? importedPipeSize(p, sweep.section.diameter, ctx.reviewPipeSize)
         : trade ?? { shape: "round", diameter: round(sweep.section.diameter) }
       : { shape: "rect", width: round(sweep.section.width), height: round(sweep.section.height) };
     if (typeof size === "string") return fail(size);
     if (!sizeFitsDomain(size, domain)) return fail("its size needs the add-on that owns these runs' sizes (nominal size and material) to come in");
     const system = systemFor(ctx, p, domain);
     if (typeof system === "string") return fail(system);
+    // A material read from another tool's word for it: the report says which one it came in as.
+    const words = p.runSizing?.materialWords;
+    if (words && size.shape === "pipe") ctx.note(`Pipes the file says are "${words}" came in as ${pipeProductTable().ofSize(size)?.name ?? pipeMaterialRow(size.materialId ?? size.material)?.label ?? size.material}; check their material`);
     const z = level.elevationMm;
-    // Keep the slope of a short run near its required pitch; rounding both ends to tenths can change it.
-    const coordinate = size.shape === "pipe" ? unitPart : round;
     const start = trade ? trimmedRunEnd(ctx, p, sweep.start, sweep.end) : sweep.start;
     const end = trade ? trimmedRunEnd(ctx, p, sweep.end, sweep.start) : sweep.end;
+    const widthAxis = uprightWidthAxis(sweep, size);
+    if (typeof widthAxis === "string") return fail(widthAxis);
     const record: RunSegment = {
       ...base(ctx, p, level),
       kind: "run_segment",
       domain,
       systemId: system.id,
       levelId: level.id,
-      start: { x: coordinate(start.x), y: coordinate(start.y), z: coordinate(start.z - z) },
-      end: { x: coordinate(end.x), y: coordinate(end.y), z: coordinate(end.z - z) },
+      start: importedRunPoint(start, z, size),
+      end: importedRunPoint(end, z, size),
       size,
       links: {},
       branches: [],
       flow: 0,
+      ...(widthAxis ? { widthAxis } : {}),
     };
     return { ok: true, records: [record] };
   },
 };
+
+/** A run end relative to its level. Keep short pipes' slopes when importing or extending them at a fitting. */
+export function importedRunPoint(p: ImportPoint, floor: number, size: RunSize): RunPoint {
+  const coordinate = size.shape === "pipe" ? unitPart : round;
+  return { x: coordinate(p.x), y: coordinate(p.y), z: coordinate(p.z - floor) };
+}
 
 /** How near two points the file states must be to count as one, mm (records are rounded to 0.1 mm on the way in). */
 const MEET_MM = 1;
@@ -1819,6 +1930,7 @@ function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, sh
     if (shape === BEND_SHAPE) {
       if (180 - between < 0.5) return fail("it is written as a bend, but the runs it joins run straight through");
       if (!same && !sameSize(onItsSide(a.size), b.size)) return fail("it is written as a bend, but the runs it joins differ in size");
+      if (a.run && b.run && turnedFromEachOther(a.run.segment, b.run.segment)) return fail(TURNED_APART);
       const turn = 180 - between;
       // A fitting made for set angles (a quarter or an eighth bend) keeps the angle it is made for; laid to a pitch it turns a little off that.
       const made = a.size.shape === "pipe" ? pipeTurnAngles(system.systemKind, a.size).filter((deg) => Math.abs(deg - turn) <= PIPE_TURN_TOLERANCE_DEG).sort((x, y) => Math.abs(x - turn) - Math.abs(y - turn))[0] : undefined;
@@ -1826,17 +1938,28 @@ function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, sh
     } else {
       if (between < 179.5) return fail("it is written as a transition, but the runs it joins turn there");
       if (same) return fail("it is written as a transition, but the runs it joins are the same size");
+      if (a.run && b.run && turnedFromEachOther(a.run.segment, b.run.segment)) return fail(TURNED_APART);
       if (transitionReason(a.size, b.size)) return fail("one transition here can't join the two sizes it is between");
     }
   }
   const ids = openingIds(p.ports);
   const ports: RunPort[] = sizedEnds.map((e, i) => ({ id: ids[i] ?? String(i), position: e.at, direction: e.away, size: e.size, link: e.link }));
   const make = fileMake(p, { fittingType: shape, domain, sizes: sizedEnds.map((e) => e.size), systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}) });
+  // A finite cap has two useful points. The connection remains at the end of the measured
+  // straight run. The fitting owns the material from there to its closing face.
+  let position = a.at;
+  if (shape === CAP_SHAPE && !make) {
+    const sweep = runSweep(run.product.geometry, run.product.runLength);
+    const out = { x: -a.away.x, y: -a.away.y, z: -a.away.z };
+    const joint = { ...a.at, z: a.at.z + level.elevationMm };
+    const face = sweep && typeof sweep !== "string" && capFace(p, run.product, joint, out, sweep);
+    if (face) position = importedRunPoint(face, level.elevationMm, runSize);
+  }
   const record: RunFitting = {
     ...fittingBase(ctx, p, level, run.segment, system),
     fittingType: shape,
     label: (p.name?.trim() || fittingLabel(shape, systemRules(system.systemKind), null, angleDeg)).slice(0, 120),
-    position: a.at,
+    position,
     ...(angleDeg !== undefined ? { angleDeg } : {}),
     ports,
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
@@ -1976,6 +2099,7 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
       ...(branch2 && second ? [{ id: OPPOSITE_BRANCH_PORT, position: second.branch, direction: second.outward, size: branch2.segment.size, link: { elementId: branch2.segment.id, port: branch2.end } }] : []),
     ],
     ...angle,
+    ...(!make && shape === SIDE_BRANCH && host.domain === AIR_RUN_DOMAIN && ctx.tapDepthMm !== undefined && { tapDepthMm: ctx.tapDepthMm }),
     host: hosted.angleDeg === undefined ? hosted : { ...hosted, dir: { x: at.outward.x, y: at.outward.y } },
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
   };
@@ -2080,6 +2204,9 @@ const runFitting: ImportRuleDef = {
   forKinds: ["run_fitting"],
   order: 20,
   convert(p, ctx) {
+    if (p.conflictingSystemLabels) return fail("its system properties disagree");
+    const assignment = groupOf(ctx, p);
+    if (typeof assignment === "string") return fail(assignment);
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
     const type = p.predefinedType ?? "";
