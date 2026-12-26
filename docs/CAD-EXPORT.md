@@ -27,4 +27,4 @@ Check existing offsets even when the measured value has stayed the same. With a 
 
 Try [export-sheet-dwg](../packages/bim-script/examples/export-sheet-dwg.ts) on Showcase P-501. Use `format: "dxf"` for DXF. For G-075, enable `zip` and extract the drawing, pictures and PDF together. Each PDF page included with a drawing counts toward the same 32-page limit as printed sheets. Check the full contents of the attachments before sharing. A crop can be undone.
 
-When you link the drawing back into MutinyBIM, dimensions appear as lines and labels. They remain editable measurements in the CAD file. A sheet with empty model space links at its printed size. Solid polygon fills link as outlines. Check warnings for unsupported outlines.
+When you link the drawing back into MutinyBIM, dimensions appear as lines and labels. They remain editable measurements in the CAD file. A sheet with empty model space links at its printed size. Solid polygon fills link as outlines. Check warnings for unsupported outlines. A label with stacked fractions or tolerances is skipped with a warning. Read its value in the original drawing.

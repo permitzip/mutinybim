@@ -1487,7 +1487,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "export-sheet-dwg",
     title: "Export a sheet to DWG or DXF",
     builds: "Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF. Turn on zip to try G-075 with its logo, title block picture and cropped PDF page. Extract the files together.",
-    topics: ["DWG sheet", "DXF sheet", "export DWG", "export DXF", "export sheet to CAD", "CAD ZIP", "CAD sheet", "layout", "paper space", "viewport", "editable dimensions", "live dimensions", "MTEXT", "hatch", "CAD layers", "PDF attachments", "images", "consultant background"],
+    topics: ["DWG sheet", "DXF sheet", "export DWG", "export DXF", "export sheet to CAD", "CAD ZIP", "CAD sheet", "layout", "paper space", "viewport", "editable dimensions", "live dimensions", "MTEXT", "hatch", "CAD layers", "PDF attachments", "images", "consultant background", "P-501", "G-075"],
   },
   {
     name: "export-ifc",

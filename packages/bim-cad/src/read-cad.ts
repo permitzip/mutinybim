@@ -201,6 +201,9 @@ function cleanText(raw: string): string {
  */
 const PARAGRAPH_CODE = /\\([\\{}])|\\([PNX~])|\\[LlOoKk]|\\U\+([0-9A-Fa-f]{4})|\\[A-Za-z][^;]*;|[{}]|%%([CDPcdp])/g;
 
+/** A stack can change a measurement. A literal backslash is written twice. */
+const STACKED_TEXT = /(?:^|[^\\])(?:\\\\)*\\S[^;]*;/;
+
 /** The end of a paragraph, and not a typed `\\` before a `P`. */
 const PARAGRAPH_END = /(?<=(?<!\\)(?:\\\\)*)\\P/;
 
@@ -365,6 +368,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   let truncatedSegments = false;
   let truncatedTexts = false;
   let skippedFillPaths = 0;
+  let skippedStackedLabels = 0;
 
   let minX = Infinity;
   let minY = Infinity;
@@ -601,6 +605,12 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
     }
 
     if (ent instanceof MText) {
+      // Stripping a stacked fraction as formatting would turn 5 1/2 inches into 5.
+      if (STACKED_TEXT.test(ent.value ?? "")) {
+        skippedStackedLabels++;
+        noteCoverage(ent, "label", "not-read");
+        return;
+      }
       const before = texts.length;
       const height = Number(ent.height ?? 100);
       const add = (words: string, start: ReturnType<typeof lineStart>) => addText(start.at, words, height, start.angle, layerIdx, xform);
@@ -672,6 +682,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
     warnings.push(`CAD file exceeded ${maxSegments.toLocaleString("en-US")} vector segments; remaining segments were truncated.`);
   }
   if (skippedFillPaths) warnings.push(`Skipped ${skippedFillPaths} solid fill ${skippedFillPaths === 1 ? "outline" : "outlines"}. Only closed polygons are supported. Check the source drawing.`);
+  if (skippedStackedLabels) warnings.push(`Skipped ${skippedStackedLabels} ${skippedStackedLabels === 1 ? "label" : "labels"} with stacked text. Check fractions and tolerances in the source drawing.`);
   if (truncatedTexts) {
     warnings.push(`CAD file exceeded ${maxTexts.toLocaleString("en-US")} text annotations; remaining texts were truncated.`);
   }

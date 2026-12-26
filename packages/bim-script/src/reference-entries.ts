@@ -3881,7 +3881,7 @@ export default defineScript({
     signature: "exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
     topics: ["export", "pdf", "print pdf", "sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set", "vector PDF", "one PDF", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "DWG sheet", "DXF sheet", "CAD export", "CAD ZIP", "paper space", "editable dimensions", "DWG viewport", "DXF layout", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download", "pdf time limit", "export_note", "export ifc", "ifc 4.3", "skipped", "left out"],
-    searchPhrases: ["DWG with images", "DXF with images", "DWG with PDF", "DXF with PDF", "CAD with attachments", "export CAD layers"],
+    searchPhrases: ["DWG with images", "DXF with images", "DWG with PDF", "DXF with PDF", "CAD with attachments", "export CAD layers", "drawing zip", "package a drawing", "send a DXF", "sheet with pictures", "DWG references"],
   },
   {
     name: "documents.underlays",

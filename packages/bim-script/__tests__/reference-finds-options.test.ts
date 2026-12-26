@@ -120,6 +120,14 @@ describe("reference-finds-options", () => {
     expect(names(searchReference(query, 3))).toContain("documents.exportModel");
   });
 
+  it.each(["drawing zip", "package a drawing", "send a DXF", "CAD attachments", "sheet with pictures"])('"%s" finds a CAD export in the first three results', (query) => {
+    expect(names(searchReference(query, 3))).toContain("documents.exportModel");
+  });
+
+  it.each(["P-501", "G-075"])("finds the export example by its Showcase sheet %s", (sheet) => {
+    expect(names(searchReference(sheet, 3))).toContain("export-sheet-dwg");
+  });
+
   it("keeps the CAD link recipe first when the user asks to link a drawing", () => {
     expect(searchReference("link CAD")[0]?.name).toBe("CAD link");
   });

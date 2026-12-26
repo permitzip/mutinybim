@@ -152,6 +152,18 @@ it.each([
   expect(linked(new MText(value)).vectors.texts?.map((t) => t.text)).toEqual([words]);
 });
 
+it.each(FORMATS)("warns before a stacked fraction can become a whole number on a linked %s sheet", (format) => {
+  const doc = new CadDocument(ACadVersion.AC1018);
+  doc.paperSpace?.entities.add(new MText("5{\\H0.7x;\\S1/2;}\" CLEAR"));
+  // An escaped backslash in ordinary text must keep the rest of the label.
+  doc.paperSpace?.entities.add(new MText("SEE C:\\\\Steel; PLAN"));
+  const bytes = format === "dwg" ? writeDwgBytes(doc) : writeDxfBytes(doc);
+  const { vectors, warnings, annotationCoverage } = parseCadFile(bytes, { fileName: "sheet." + format });
+  expect(vectors.texts?.map(t => t.text)).toEqual(["SEE C:\\Steel; PLAN"]);
+  expect(warnings).toContainEqual(expect.stringContaining("Skipped 1 label with stacked text"));
+  expect(annotationCoverage).toContainEqual(expect.objectContaining({ kind: "label", status: "not-read", occurrences: 1 }));
+});
+
 it("warns instead of drawing a straight chord across a curved fill", () => {
   const hatch = new Hatch();
   hatch.isSolid = true;
