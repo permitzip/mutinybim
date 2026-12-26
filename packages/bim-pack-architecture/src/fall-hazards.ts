@@ -349,7 +349,7 @@ export function fallHazards(model: ModelState, spec: FallHazardSpec, provided?: 
     for (const e of ringEdges(surface.rings)) {
       if (e.hole !== undefined && smallHoles.has(e.hole)) continue;
       const stations = scanEdgeStations(scene, {
-        a: e.a, b: e.b, out: e.out, walk: (s) => surface.walk(along(e, s)), self,
+        a: e.a, b: e.b, out: e.out, walk: (s) => surface.walk(along(e, s)), walkRange: surface, self,
         requiredMm: basis.guardHeightMm, dropMm: basis.minDropMm, reachMm: basis.reachMm, bandMm: basis.bandMm, maxGapMm: basis.maxGapMm,
       }).filter((st) => Number.isFinite(st.z));
       for (const st of stations) {

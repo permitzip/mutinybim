@@ -385,6 +385,8 @@ export interface EdgeSpec {
   readonly out: Vec2;
   /** Walking height at a distance along the edge from `a`. */
   walk(s: number): number;
+  /** Supply the full vertical range for a non-linear walk such as a roof. */
+  readonly walkRange?: { readonly minTop: number; readonly maxTop: number };
   readonly requiredMm: number;
   readonly dropMm: number;
   readonly reachMm: number;
@@ -447,11 +449,15 @@ export function scanEdgeStations(scene: CodeScene, e: EdgeSpec): EdgeStation[] {
   // Keep the regular probes for changes in the drop. A cap on their number
   // must never bridge an opening between two guards, even on a very long edge.
   const cuts = Array.from({ length: n + 1 }, (_, i) => i * len / n);
+  const range = e.walkRange ?? (() => {
+    const a = e.walk(0), b = e.walk(len);
+    return { minTop: Math.min(a, b), maxTop: Math.max(a, b) };
+  })();
   const project = (p: Vec2) => (p.x - e.a.x) * ux + (p.y - e.a.y) * uy;
   const split = (s: number) => { if (s > 0 && s < len) cuts.push(s); };
   for (const solid of scene.near({
-    min: { x: Math.min(e.a.x, e.b.x) - e.bandMm, y: Math.min(e.a.y, e.b.y) - e.bandMm, z: -Infinity },
-    max: { x: Math.max(e.a.x, e.b.x) + e.bandMm, y: Math.max(e.a.y, e.b.y) + e.bandMm, z: Infinity },
+    min: { x: Math.min(e.a.x, e.b.x) - e.bandMm, y: Math.min(e.a.y, e.b.y) - e.bandMm, z: range.minTop - 2 * e.maxGapMm - 25 },
+    max: { x: Math.max(e.a.x, e.b.x) + e.bandMm, y: Math.max(e.a.y, e.b.y) + e.bandMm, z: range.maxTop + 3 * e.requiredMm },
   })) {
     if (e.self.has(solid.id)) continue;
     for (const v of solid.guardPath ?? []) split(project(v));
@@ -465,9 +471,11 @@ export function scanEdgeStations(scene: CodeScene, e: EdgeSpec): EdgeStation[] {
     }
   }
   cuts.sort((a, b) => a - b);
-  for (let i = 1; i < cuts.length; i++) {
-    const start = cuts[i - 1]!, end = cuts[i]!;
+  let previous = 0;
+  for (const end of cuts) {
+    const start = previous;
     if (end - start < 1e-6) continue;
+    previous = end;
     const s = (start + end) / 2;
     const p = { x: e.a.x + ux * s, y: e.a.y + uy * s };
     const w = e.walk(s);
@@ -549,7 +557,10 @@ function edgeItem(rule: string, section: string, subject: string, owner: string,
   if (scan.needed === 0) return null;
   const status: CodeStatus = scan.low > 0 ? "fail" : scan.missing > 0 ? "unverified" : "pass";
   const at = marker(level, scan.worst?.p ?? { x: 0, y: 0 }, scan.worst?.z ?? 0);
-  const share = (k: number) => `${Math.round((100 * k) / scan.neededMm)}%`;
+  const share = (mm: number) => {
+    const percent = Math.round((100 * mm) / scan.neededMm);
+    return mm > 0 && !percent ? "<1%" : `${percent}%`;
+  };
   const message = status === "fail"
     ? `${subject}: ${what} only ${inText(scan.lowestMm ?? 0)} high over ${share(scan.lowMm)} of the open edge (drop ${ftInText(scan.maxDropMm)}); needs ${inText(need)} (${section}).`
     : status === "unverified"

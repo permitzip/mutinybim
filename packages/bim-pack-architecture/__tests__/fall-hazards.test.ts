@@ -192,3 +192,31 @@ describe("fall hazards: unguarded edges and openings", () => {
     expect(() => read(floor(), { minDropMm: -1 })).toThrow("drop");
   });
 });
+
+it.each([0, 1000])("measures a 1.8 m break on a 120 m guard after shifting the break %d mm", shift => {
+  const model = build([
+    level("L1", 0), level("L2", 3000 / FT),
+    slab("deck", "L2", rect(0, 0, 120000 / FT, 12), 6),
+    railing("left", "L2", [0, 0], [(59100 + shift) / FT, 0], 1100 / IN),
+    railing("right", "L2", [(60900 + shift) / FT, 0], [120000 / FT, 0], 1100 / IN),
+  ]);
+  const report = read(model, { guardHeightMm: 1067, minDropMm: 762 });
+  expect(report.edges.filter(e => e.edge === 1)).toEqual([expect.objectContaining({
+    lengthMm: 1800, guard: "none", from: { x: 59100 + shift, y: 0 }, to: { x: 60900 + shift, y: 0 },
+  })]);
+  expect(report.surfaces[0]?.guardedMm).toBe(118200);
+});
+
+it("requires the union of covers to fill the opening, including the area beyond its centre", () => {
+  const check = (...parts: Command[]) => read(floor(parts), { ids: ["upper"] }).openings[0];
+  const column: Command = {
+    type: "create_element", elementId: "column", kind: "column", levelId: "L1",
+    placement: { kind: "point", position: at(15.5, 5.5) }, size: { widthMm: 200, depthMm: 200, heightMm: 5000 },
+  };
+  expect(check(column)).toMatchObject({ hazard: true, covered: false, coverIds: [] });
+  const spot = slab("small", "L2", rect(15.25, 5.25, 15.75, 5.75), 3);
+  expect(check(spot)).toMatchObject({ hazard: true, covered: false, coverIds: [] });
+  const left = slab("left", "L2", rect(14, 4, 15.5, 7), 3);
+  expect(check(left, slab("right", "L2", rect(15.6, 4, 17, 7), 3))).toMatchObject({ covered: false });
+  expect(check(left, slab("right", "L2", rect(15.5, 4, 17, 7), 3))).toMatchObject({ hazard: false, covered: true, coverIds: ["left", "right"] });
+});
