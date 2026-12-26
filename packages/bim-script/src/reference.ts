@@ -8,6 +8,7 @@ import { kitExampleSource } from "./example-source";
 import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { namespacePage, type KitNamespaceQueryResult, type NamespacePageOptions } from "./namespace-page";
 import { stepRefusal } from "./output";
+import { KitTypes } from "./kit-types";
 import { CONTROL_DECLARATIONS, CONTROL_ENTRIES } from "./reference-controls";
 import { SEQUENCE_DECLARATIONS, SEQUENCE_ENTRIES } from "./reference-sequence";
 import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_NAMESPACE_SEARCH_PREFIXES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
@@ -960,6 +961,13 @@ function sharedTypes(): ReadonlyMap<string, PreludeType> {
   }
   preludeTypes = out;
   return out;
+}
+
+let kitTypeIndex: KitTypes | null = null;
+
+/** The same shared types as text, for an answer to carry. Read once, when something first asks. */
+export function kitTypes(): KitTypes {
+  return (kitTypeIndex ??= new KitTypes(KIT_PRELUDE));
 }
 
 /** Utility types whose fields are those of their first argument. */
@@ -4798,8 +4806,8 @@ export interface PartInteractionSpec {
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
-  /** \`use\`: they face it and press E. \`stand\`: their feet come down on it. \`signal\`: a part with the same link value was used. */
-  readonly trigger: "use" | "stand" | "signal" | (string & {});
+  /** \`use\`: they face it and press E. \`stand\`: their feet come down on it. \`signal\`: a part with the same link value was used. \`climb\`: they walk into it and climb it. \`run\`: it goes round its states while the part runs. \`follow\`: it stands in its last state while the part runs, and in its first while it doesn't. */
+  readonly trigger: "use" | "stand" | "signal" | "climb" | "run" | "follow" | (string & {});
   /** The one body this is about. Absent: any of the part. */
   readonly body?: string;
   /** Where the part goes, in order. Each use moves to the next. */
@@ -4821,6 +4829,14 @@ export interface PartInteractionSpec {
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+  /** It moves only while the part's circuit is on (a door with a motor). Absent: it moves by hand. */
+  readonly needsSupply?: boolean;
+  /**
+   * What it turns on and off in the model's own links: its switch leg, or on a panel the circuit at \`position\` (without
+   * one, the main). \`off\` names the state that is off. Without it, a breaker or a switch is on where it starts and off
+   * anywhere else, and a thermostat calls anywhere but where it starts.
+   */
+  readonly turns?: { readonly off?: string; readonly position?: number };
   /** Where a hand takes hold. Absent: worked out from the shape of the body that moves. */
   readonly grip?: PartGripSpec;
 }
@@ -4852,7 +4868,7 @@ export interface UseInfo {
   readonly use: string;
   /** What the prompt calls it. */
   readonly name: string;
-  /** \`use\`: they press E at it. \`stand\`: they step on it. \`signal\`: only a signal works it. */
+  /** \`use\`: they press E at it. \`stand\`: they step on it. \`signal\`: only a signal works it. \`run\`, \`follow\`: it moves while the element runs. */
   readonly trigger: string;
   /** The states each use goes round, in order. */
   readonly states?: readonly string[];
@@ -4862,6 +4878,19 @@ export interface UseInfo {
   readonly returnAfterSeconds?: number;
   /** The signal it answers, when that was set on the element or its type. */
   readonly hears?: string;
+  /** True: it moves only while its element has power. */
+  readonly needsSupply?: boolean;
+  /** What it turns on and off, by name: "P1-3". */
+  readonly turns?: string;
+}
+
+/** What a thing follows: something else in the model, and which of the things people use on it. */
+export interface FollowTarget {
+  readonly element: UseTarget;
+  /** One of its uses, by id. Needed only when it has several. */
+  readonly use?: string;
+  /** A numbered position on it, such as a circuit on a panel. */
+  readonly position?: number;
 }
 
 /** What using something does. A field left out stays as it is; null puts back what its type or add-on says. */
@@ -4903,6 +4932,8 @@ export interface UseStep {
 export interface UseOutcome {
   /** Everything that was used, moved by a signal or went back by itself, in order. */
   readonly events: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string; readonly cause: "used" | "peer" | "signal" | "returned" }[];
+  /** Steps that did nothing for want of power, and what is off above them. */
+  readonly stopped: readonly { readonly step: number; readonly element: string; readonly use: string; readonly why: string }[];
   /** What no longer stands where the model has it. */
   readonly changed: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string }[];
 }
@@ -4980,6 +5011,52 @@ export interface CompactClashFinding {
   readonly severityFrom?: "error" | "warning" | "info";
   readonly setBy?: readonly ("firm" | "project" | "session")[];
 }
+/** What a person turns on or off: a switch or a thermostat, a panel's main, or with \`position\` one of its circuits. */
+export interface EffectHandleRef {
+  /** The placed part, or its id. */
+  readonly part: string | PlacedPart;
+  /** A circuit number on a panel. Absent: the part's switch or main. */
+  readonly position?: number;
+  /** One of the things people use on it, by the id \`use.list\` gives, in place of a position. */
+  readonly use?: string;
+}
+
+export interface EffectStep extends EffectHandleRef {
+  readonly turn: "on" | "off";
+}
+
+export interface EffectHandleInfo {
+  readonly part: string;
+  readonly mark: string;
+  /** The circuit numbers it takes on a panel. */
+  readonly positions?: readonly number[];
+  /** "Circuit 3", "Main", "Switch a". */
+  readonly name: string;
+  /** What the circuit is for, as its description says. */
+  readonly note?: string;
+  /** The use that works it, for \`use.play\`. */
+  readonly use?: string;
+}
+
+export interface EffectPart {
+  readonly part: string;
+  readonly mark: string;
+}
+
+export interface EffectPartState extends EffectPart {
+  readonly running: boolean;
+  /** False without power. A part switched off at the wall still has its supply. */
+  readonly supplied: boolean;
+  /** What is off above it, by name. Empty while it runs. */
+  readonly because: readonly string[];
+}
+
+export interface EffectOutcome {
+  /** Parts that ended up different from how the model starts. */
+  readonly changed: readonly EffectPartState[];
+  /** Links the model leaves open, and what to add. */
+  readonly unstated: readonly string[];
+}
 export interface StraightSlider {
   format: "mutiny.straight-slider.v1";
   parent: { partId: string; frame: string };
@@ -5019,6 +5096,13 @@ export interface WalkGame {
 }
 /** A name in the game's \`parts\`, a placed part, or a placed element's id. */
 export type GamePart = string | PlacedPart;
+/** How far sound carries to whoever stands there: voices in a meeting, when they fade with distance, and the game's own sounds. Voices never fade out altogether. */
+export interface GameHearing {
+  /** This close, it is at full volume. Default 3 m; 0.5 to 100 m. */
+  readonly fullWithin?: Measure;
+  /** From here on, voices are at their quietest and the game's sounds are gone. More than \`fullWithin\`. Default 30 m; 1 to 500 m. */
+  readonly faintFrom?: Measure;
+}
 /** A place on a floor, and how much of it counts as there. */
 export interface GamePlace {
   readonly x: Measure;
@@ -5035,6 +5119,8 @@ export interface GamePlace {
   readonly size?: { readonly x: Measure; readonly y: Measure };
   /** The way a person put here faces and a rectangle turns, counterclockwise from east. */
   readonly turnDeg?: number;
+  /** For whoever stands here, in place of the game's. Where two overlap, the smaller place's holds. */
+  readonly hearing?: GameHearing;
 }
 /** A name in the game's \`places\`, or a place. */
 export type GameAt = string | GamePlace;
@@ -5221,6 +5307,8 @@ export interface GameSpec {
   readonly ordered?: boolean;
   /** Added for every whole second left on the clock when it is won. */
   readonly pointsPerSecondLeft?: number;
+  /** How far voices and the game's sounds carry. Default: voices as people talking in a building, and sounds 40 m. */
+  readonly hearing?: GameHearing;
   readonly counters?: readonly GameCounterSpec[];
   /** Each person has a score of their own. Default: one score for everybody. */
   readonly scoreEach?: boolean;
@@ -9667,6 +9755,14 @@ export interface ViewAtmosphere {
   readonly emitterDimmer?: number; readonly emitterColorTempK?: number | null;
   readonly interiorSpotShadows?: boolean;
   readonly siteContext?: ViewSiteContextVisibility;
+  /** How much daylight, sky and fill light is taken away, 0 to 1. Lamps and the flashlight stay. */
+  readonly darkness?: number;
+  /** How far you can see, mm (500 to 1,000,000). null: clear air. */
+  readonly fog?: { readonly visibilityMm: number; readonly color?: string } | null;
+  /** How far lamps dip as they flicker, 0 to 1. Never more than three flashes a second. */
+  readonly flicker?: number;
+  /** What a person may carry while walking (1 switches it). {} is an ordinary one, off. null: none. */
+  readonly flashlight?: { readonly on?: boolean; readonly beamDeg?: number; readonly reachMm?: number; readonly brightness?: number; readonly color?: string } | null;
 }
 export interface RenderingRealisticViewSpec {
   readonly id?: string; readonly name: string;
@@ -10066,7 +10162,7 @@ export function referenceMarkdown(): string {
     "",
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
-    "For a guest walkthrough, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Only the owner can create or end links in the hosted editor.",
+    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Only the owner can create or end links in the hosted editor.",
     "",
     "## Start here: whole example scripts",
     "",

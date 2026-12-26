@@ -4006,7 +4006,7 @@ export default defineScript({
 
 ## Door clearance for beams, pipes and fixtures
 
-Draws an exterior entry door with a low beam across one landing, a 2 in. drain stack 12 in. in front of it, a pipe above the door head and a sink beside the door, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.
+Draws an exterior entry door with a low beam across one landing, a 2 in. drain stack 12 in. in front of it, a pipe above the door head, a sink beside the door and the door's own frame and levers as a mounted part, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.
 
 Run it: `npm run example -- door-clearance-mep`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-clearance-mep.ts`](../../packages/bim-script/examples/door-clearance-mep.ts).
 
@@ -4023,12 +4023,16 @@ Run it: `npm run example -- door-clearance-mep`, or paste it to an assistant con
 // An element in the landing of an exterior door is an error (architecture.exterior_door_landing), otherwise a
 // warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error.
 //
+// A door's own frame, levers or panic bar drawn as a separate part is not an obstruction once the model says it is
+// the door's: declare its type an opening accessory (`opening_accessory`) and mount it on the wall at the door. A
+// solid of it more than 4 in. proud of the wall, or in the clear width below 34 in., is still reported.
+//
 // `checks.doorClearance` runs the rule alone; `checks.clashes` runs it with every other coordination rule.
 // It checks doors in a linked architectural IFC the same way (both landings; a linked door's swing
 // isn't in the link). With a linked model attached, the last report lists those findings.
 //
 // Run with `bim_run_script` or `npm run example -- door-clearance-mep`.
-import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
 
 const { ft } = units;
 const inch = units.in;
@@ -4065,6 +4069,16 @@ export default defineScript({
     const girt = building.beam(ctx, { level, from: at(3, -21), to: at(9, -21), mark: "DC-B1",
       width: inch(4), depth: inch(4), baseOffset: ft(3) });
 
+    // The door's own frame and levers as one part: from the wall's inside face, x along it and y into the room.
+    const kit = parts.part("Door frame and levers", { type: "36 x 80 in., 6 in. wall", category: "generic", hosting: "wall_face" });
+    kit.param("opening_accessory", { label: "Opening accessory", value: true });
+    const solid = (l: number, w: number, h: number, x: number, y: number, base: number) => kit.box({ length: inch(l), width: inch(w), height: inch(h) }, { x: inch(x), y: inch(y), base: inch(base) });
+    solid(2, 8.5, 80, -17, -3, 0);
+    solid(2, 8.5, 80, 17, -3, 0);
+    solid(32, 8.5, 2, 0, -3, 78);
+    solid(4.5, 2.75, 1, 13, 1.375, 38.5);
+    const hardware = equipment.place(ctx, { id: "door-clearance-hardware", level, type: "example.door-frame-and-levers", definition: kit.build(), onWall: { wall, along: ft(6), side: 1 }, mark: "DC-H1" });
+
     // The check on what this script drew, then the same check under the IBC landing depth.
     const found = checks.clashes(ctx, { types: ["door_clearance"], scope: "touched", maxFindings: 50 });
     // checks.doorClearance runs that rule alone; ruleParams on checks.clashes sets the same parameters by rule id.
@@ -4082,6 +4096,8 @@ export default defineScript({
       throw new Error("The pipe above the head and the sink beside the door clear the doorway.");
     }
 
+    if (found.some((f) => f.elementIds.includes(hardware.id))) throw new Error("The door's own frame and levers are not an obstruction.");
+
     // Doors in a linked architectural model, when one is attached: every element in their landings, model-wide.
     const linkedDoors = ctx.model.linkedOpenings({ levelId: ctx.model.levels().find((l) => l.name === "Level 1")?.id, kind: "door" });
     const linked = linkedDoors.length > 0 ? checks.clashes(ctx, { onlyRules: RULES, scope: "all", maxFindings: 50 }).filter((f) => (f.linked?.length ?? 0) > 0) : [];
@@ -4096,8 +4112,8 @@ export default defineScript({
       linkedDoors: linkedDoors.length,
       linkedFindings: linked.map((f) => ({ severity: f.severity, door: f.linked?.[0]?.globalId, elements: f.elementIds, message: f.message })),
     });
-    ctx.note({ publicNote: "Check a low beam, a drain stack, an overhead pipe and a sink against a door's swing and landing." });
-    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack and one on the low beam. Overhead pipe and sink clear`);
+    ctx.note({ publicNote: "Check a low beam, a drain stack, an overhead pipe, a sink and the door's own hardware against a door's swing and landing." });
+    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack and one on the low beam. Overhead pipe, sink and the door's own hardware clear`);
   },
 });
 ```
@@ -8671,17 +8687,18 @@ export default defineScript({
 });
 ```
 
-## Scissor lift to drive, and a dock leveler
+## Scissor lift and pickup to drive, and a dock leveler
 
-A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift and press E.
+A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.
 
 Run it: `npm run example -- site-vehicles`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/site-vehicles.ts`](../../packages/bim-script/examples/site-vehicles.ts).
 
 ```ts
 /**
- * A scissor lift whose platform the driver raises and rides, and what a yard
- * has round one: a mezzanine to step off onto, buttons that call the lift, and
- * a loading dock whose leveler rises, folds its lip out and settles on a truck.
+ * A scissor lift whose platform the driver raises and rides, a pickup truck to
+ * sit in and drive, and what a yard has round them: a mezzanine to step off
+ * onto, buttons that call the lift, and a loading dock whose leveler rises,
+ * folds its lip out and settles on a truck.
  * Each is an ordinary part: solids grouped into bodies, joints that move them,
  * a `drive` that says how a person drives it, and an `interaction` for what
  * they use from beside it.
@@ -8690,14 +8707,15 @@ Run it: `npm run example -- site-vehicles`, or paste it to an assistant connecte
  * stops short of whoever is in its way, and goes on once they step aside.
  *
  * Sizes are nominal for each class of machine, no maker's: a 19 ft slab
- * scissor lift 72 x 32 in, and a 6 x 8 ft leveler with a 16 in lip on a 48 in
- * dock.
+ * scissor lift 72 x 32 in, a crew-cab pickup 5.9 m long with a 5.5 ft bed, and a
+ * 6 x 8 ft leveler with a 16 in lip on a 48 in dock.
  *
  * The yard goes 5 m east of the floors already beside it. Every part stands on
- * z = 0, the lift and the dock facing +x. Run it:
+ * z = 0, the lift, the pickup and the dock facing +x. Run it:
  * `npm run example -- site-vehicles`. Then press W in 3D, walk up to the lift
  * and press E. W A S D drives; R F raise it and T G roll its deck out. E gets
- * off: on the mezzanine when you are level with it, else on the platform.
+ * off: on the mezzanine when you are level with it, else on the platform. In the
+ * pickup, R F work the tailgate.
  */
 import { building, defineScript, equipment, parts, units, type PartBuilder } from "@permitzip/bim-script";
 
@@ -8709,7 +8727,7 @@ type Outline = readonly (readonly [number, number])[];
 /** One outline of a skin: where it is along the skin, its half sizes across it, and its centre. */
 type Ring = readonly [at: number, halfU: number, halfV: number, u?: number, v?: number];
 
-const BLACK = "#1b1e23", RUBBER = "#26282c", STEEL = "#aab2ba", DARK = "#3b4149", WHITE = "#f4f6f7", RED = "#c8322b", AMBER = "#ff9d2e";
+const BLACK = "#1b1e23", RUBBER = "#26282c", STEEL = "#aab2ba", DARK = "#3b4149", WHITE = "#f4f6f7", RED = "#c8322b", AMBER = "#ff9d2e", LAMP = "#fdf6da";
 const sides = [{ s: 1, k: "l" }, { s: -1, k: "r" }] as const;
 const DEG = 180 / Math.PI;
 
@@ -9067,13 +9085,162 @@ function dock(): PartBuilder {
   return b.interaction({ id: "level", name: "Dock leveler", trigger: "use", body: "button", seconds: 7, states: [{ name: "Stored", action: "Put away", values: { cycle: 0 } }, { name: "On the truck", action: "Lower onto a truck", values: { cycle: 100 } }] });
 }
 
+/** The same outline drawn in from its edges, corner by corner. */
+function inset(outline: Outline, by: number): Outline {
+  const at = (i: number) => outline[(i + outline.length) % outline.length] ?? [0, 0];
+  const area = outline.reduce((sum, [u, v], i) => sum + u * at(i + 1)[1] - at(i + 1)[0] * v, 0);
+  const inward = ([u0, v0]: readonly [number, number], [u1, v1]: readonly [number, number]) => {
+    const long = Math.hypot(u1 - u0, v1 - v0) * Math.sign(area) || 1;
+    return [(v0 - v1) / long, (u1 - u0) / long] as const;
+  };
+  return outline.map(([u, v], i) => {
+    const [a, b] = inward(at(i - 1), at(i)), [c, d] = inward(at(i), at(i + 1));
+    const k = by / Math.max(0.35, 1 + a * c + b * d);
+    return [Math.round((u + (a + c) * k) * 10) / 10, Math.round((v + (b + d) * k) * 10) / 10] as const;
+  });
+}
+/** A crew-cab pickup: 5920 long, 2040 wide without its mirrors and 1960 high, 3680 between axles, with a 1690 bed. */
+function pickup(): PartBuilder {
+  const b = parts.part("Pickup truck", { type: "Crew cab, 5.5 ft bed", category: "generic" });
+  const { skin, panel, slab, block, rod, turned, other, pair, hang, rolls, done, row, ring, bolt, fine, near, plan } = workshop(b);
+  const PAINT = "#1f5f86", TRIM = "#202429", CHROME = "#c7cdd2", SEAT = "#4a4f57", INSIDE = "#33383e", GLASS = "architecture.clear_glazing";
+  // It turns about its back axle, so x is measured from it.
+  const FRONT = 3680, R = 407, ARCH = 478, TRACK = 868;
+  b.instanceParam("tailgate", { label: "Tailgate let down", kind: "angle", min: 0, max: 88, default: 0 });
+  const roll = rolls(R, 30);
+  /** A wall of the body, rounded off at its outside. */
+  const wall = (outline: Outline) => panel("side", PAINT, [[870, outline], [985, outline], [1006, inset(outline, 10)], [1015, inset(outline, 34)]]);
+
+  // The front: fenders and doors in one wall each side, a hood over them, and the nose.
+  const cabWall: Outline = [[640, 420], ...arc(FRONT, R, ARCH, 178.4, 1.6), [4440, 440], [4560, 540], [4590, 800], [4588, 1080], [4552, 1196], [4410, 1262], [3600, 1296], [2760, 1318], [640, 1336]];
+  const bedWall: Outline = [[-1150, 520], ...arc(0, R, ARCH, 166.3, 13.7), [626, 520], [626, 1405], [-1150, 1405]];
+  other([
+    // Rails, leaf springs and an exhaust under it.
+    block(TRIM, [1650, 420, 340], [5500, 80, 120]), ...near(() => [rod(STEEL, "x", [-100, 560, 330], 60, 2100), slab("side", "#3a3d41", [...arc(0, 1500, 1190, 242, 298, 14), ...arc(0, 1500, 1170, 298, 242, 14)], 500, 560)]),
+    wall(cabWall), wall(bedWall), slab("side", TRIM, soft([680, 340, 3160, 396], 20), 930, 1065), ...fine(() => row([block("#4b5158", [760, 1010, 396], [40, 70, 5])], "x", 24, 100)), ...row([block(TRIM, [820, 850, 370], [60, 200, 60])], "x", 3, 1100),
+    // Lips round the wheels, liners over them, and the gaps round the doors.
+    ...[0, FRONT].flatMap((x) => [panel("side", TRIM, [[1000, band(x, R, ARCH - 10, ARCH + 62, x ? 178 : 166, x ? 2 : 14)], [1022, band(x, R, ARCH - 10, ARCH + 56, x ? 178 : 166, x ? 2 : 14)], [1040, band(x, R, ARCH - 4, ARCH + 30, x ? 178 : 166, x ? 2 : 14)]]), slab("side", TRIM, band(x, R, ARCH, ARCH + 18, x ? 178 : 166, x ? 2 : 14), x ? 520 : 625, 880)]),
+    // Doors stand a little proud of the body with rounded edges. A raised line runs along the whole side.
+    ...[[1665, 2692], [720, 1647]].map(([x0 = 0, x1 = 0]) => panel("side", PAINT, [[1000, soft([x0, 446, x1, 1318], 46)], [1016, soft([x0, 446, x1, 1318], 46)], [1023, soft([x0, 446, x1, 1318], 46, 8)]])), slab("side", "#0c2938", soft([704, 430, 2708, 1322], 40), 1008, 1017.5),
+    ...[[-1120, 600], [640, 4500]].map(([x0 = 0, x1 = 0]) => panel("side", PAINT, [[1008, [[x0, 1130], [x1, 1096], [x1, 1150], [x0, 1236]]], [1028, [[x0 + 10, 1150], [x1 - 40, 1112], [x1 - 40, 1132], [x0 + 10, 1212]]]])),
+    ...row([slab("side", CHROME, soft([770, 1196, 960, 1226], 12), 1020, 1052)], "x", 2, 940), slab("side", TRIM, soft([690, 1318, 2700, 1342], 6), 944, 992), ...row([slab("side", TRIM, soft([740, 560, 1628, 640], 26), 1016, 1036)], "x", 2, 1044),
+    slab("side", TRIM, soft([-1150, 1402, 626, 1424], 6), 862, 1010), block(INSIDE, [1665, 866, 530], [1950, 8, 785]), ...row([block(SEAT, [1130, 850, 930], [560, 30, 60]), block(CHROME, [1010, 846, 1040], [120, 14, 20])], "x", 2, 940),
+    ...near(() => row([slab("side", STEEL, band(-1000, 1310, 16, 26, 0.2, 359.8, 12), 852, 868)], "x", 3, 660)), block(TRIM, [-560, 868, 280], [16, 260, 230]), slab("side", CHROME, soft([2790, 1190, 3000, 1236], 8), 1014, 1034),
+    // Lamps at the back and the front.
+    panel("front", RED, [[-1162, soft([905, 1010, 1004, 1350], 18, 6)], [-1156, soft([900, 1005, 1010, 1355], 18)], [-1100, soft([900, 1005, 1018, 1355], 18)]]), slab("front", WHITE, soft([918, 1080, 996, 1150], 10), -1166, -1160), ...fine(() => row([block("#8f1f1a", [-1164, 957, 1176], [6, 84, 6])], "z", 8, 22)),
+    // The headlamps wrap round the corner: a dark housing, two lenses, and a bright strip down and along.
+    panel("front", TRIM, [[4530, soft([690, 850, 1019, 1176], 36)], [4600, soft([690, 850, 1010, 1176], 36)], [4618, soft([700, 860, 980, 1166], 36)]]), slab("front", WHITE, [[706, 876], [724, 876], [724, 1142], [968, 1142], [968, 1160], [706, 1160]], 4616, 4626),
+    ...row([rod(CHROME, "x", [4614, 790, 1050], 112, 14), ...near(() => [turned(LAMP, 4622, 1050, [[754, 20], [762, 34], [790, 38], [818, 34], [826, 20]])])], "y", 2, 118), slab("front", AMBER, soft([740, 880, 960, 930], 12), 4614, 4624),
+    rod(TRIM, "x", [4640, 800, 630], 116, 14), rod(LAMP, "x", [4646, 800, 630], 96, 16),
+    // Mirrors.
+    slab("front", TRIM, [[940, 1330], [1090, 1350], [1090, 1390], [940, 1372]], 2560, 2590), panel("plan", TRIM, [[1326, soft([2540, 1070, 2620, 1230], 26, 10)], [1350, soft([2532, 1060, 2628, 1240], 26)], [1530, soft([2536, 1064, 2624, 1236], 26)], [1560, soft([2548, 1080, 2612, 1220], 22)]]), slab("front", "#8fa3b0", soft([1076, 1352, 1226, 1536], 18), 2526, 2536),
+  ]);
+  for (const x of [0, FRONT]) rod(TRIM, "y", [x, 0, R], 90, 1500);
+  skin("side", TRIM, [[-150, 60, 60, 0, R], [-60, 150, 150, 0, R], [60, 150, 150, 0, R], [150, 60, 60, 0, R]], 2, 20);
+  const hood = (edge: number, crown: number, low = 1060): Outline => [[-880, low], [880, low], [880, edge - 14], [866, edge], [640, edge + 6], [560, edge + crown], [0, edge + crown + 6], [-560, edge + crown], [-640, edge + 6], [-866, edge], [-880, edge - 14]];
+  panel("front", PAINT, [[2690, hood(1318, 34)], [3600, hood(1296, 50)], [4410, hood(1262, 44)], [4552, hood(1204, 30)], [4590, hood(1130, 14)]]);
+  block(TRIM, [3640, 0, 500], [1740, 960, 580]); block(PAINT, [4530, 0, 540], [112, 1760, 540]);
+  // The grille: a frame round a dark opening, a mesh of thin bars, and two wide ones across it.
+  panel("front", CHROME, [[4570, soft([-672, 770, 672, 1186], 70)], [4622, soft([-672, 770, 672, 1186], 70)], [4634, soft([-672, 770, 672, 1186], 70, 10)]]);
+  slab("front", "#0e1114", soft([-634, 806, 634, 1150], 52), 4622, 4636); fine(() => row([block("#30363c", [4636, -600, 812], [8, 8, 332])], "y", 41, 30)); fine(() => row([block("#30363c", [4636, 0, 830], [10, 1220, 7])], "z", 9, 36));
+  row([panel("front", CHROME, [[4634, soft([-630, 900, 630, 946], 14)], [4650, soft([-626, 906, 626, 940], 14)]])], "z", 2, 108);
+  panel("plan", CHROME, ([[516, 18], [540, 0], [716, 0], [740, 18]] as const).map(([z, by]) => [z, inset([[4430, -1018], [4540, -1018], [4630, -900], [4672, -500], [4684, 0], [4672, 500], [4630, 900], [4540, 1018], [4430, 1018]], by)] as const));
+  slab("plan", TRIM, [[4430, -990], [4560, -960], [4646, -500], [4646, 500], [4560, 960], [4430, 990]], 420, 520); slab("front", TRIM, soft([-420, 580, 420, 680], 24), 4668, 4687); fine(() => row([block("#3b4148", [4688, 0, 592], [6, 780, 8])], "z", 4, 22));
+  // Wipers and the vents under the glass.
+  row([slab("plan", TRIM, [[2790, -640], [2800, -640], [2796, -60], [2788, -60]], 1358, 1370)], "y", 2, 700); fine(() => row([block(TRIM, [2830, -520, 1355], [70, 12, 5])], "y", 40, 26.6));
+
+  // The bed, with room for the wheels, and a bumper with a step.
+  slab("plan", TRIM, [[-1150, -875], [-ARCH - 18, -875], [-ARCH - 18, -625], [ARCH + 18, -625], [ARCH + 18, -875], [626, -875], [626, 875], [ARCH + 18, 875], [ARCH + 18, 625], [-ARCH - 18, 625], [-ARCH - 18, 875], [-1150, 875]], 820, 850);
+  row([block("#343a41", [-265, -525, 850], [1700, 46, 7])], "y", 11, 105); other([slab("side", TRIM, arc(0, R, ARCH + 18, 166, 14), 610, 626)]);
+  block(PAINT, [606, 0, 520], [40, 1750, 885]); slab("front", TRIM, soft([-870, 1402, 870, 1424], 6), 580, 632);
+  panel("plan", CHROME, ([[536, 12], [552, 0], [704, 0], [720, 12]] as const).map(([z, by]) => [z, inset([[-1130, -985], [-1180, -985], [-1232, -900], [-1232, 900], [-1180, 985], [-1130, 985]], by)] as const));
+  slab("plan", TRIM, soft([-1222, -330, -1150, 330], 14), 718, 726); slab("front", WHITE, soft([-150, 574, 150, 672], 8), -1237, -1230); rod(TRIM, "x", [-1200, 0, 490], 90, 120); block(TRIM, [-1190, 0, 460], [60, 100, 90]);
+
+  // The cab: floor, back and front walls, pillars that lean in, a roof and glass.
+  block(INSIDE, [1690, 0, 500], [2100, 1750, 30]); block(PAINT, [660, 0, 500], [40, 1750, 836]); block(INSIDE, [684, 0, 530], [8, 1740, 790]); block(INSIDE, [2736, 0, 500], [40, 1750, 780]);
+  const [SILL, HEAD] = [1314, 1882];
+  const pillar = (x0: number, x1: number, half: number) => skin("plan", PAINT, [[SILL, half + 14, 26, x0, 955], [HEAD, half, 24, x1, 792]], 5, 16);
+  const pane = (x0: readonly [number, number], x1: readonly [number, number]) => panel("plan", GLASS, [[SILL + 4, [[x0[0], 952], [x0[1], 952], [x0[1], 958], [x0[0], 958]]], [HEAD, [[x1[0], 791], [x1[1], 791], [x1[1], 797], [x1[0], 797]]]]);
+  other([pillar(2690, 2190, 36), pillar(1650, 1650, 36), pillar(730, 874, 78), pane([1690, 2650], [1690, 2150]), pane([800, 1605], [930, 1605])]);
+  const across = (x0: number, x1: number) => panel("plan", GLASS, [[SILL + 4, [[x0, -935], [x0 + 8, -935], [x0 + 8, 935], [x0, 935]]], [HEAD, [[x1, -775], [x1 + 8, -775], [x1 + 8, 775], [x1, 775]]]]);
+  across(2704, 2204); across(676, 800);
+  skin("plan", PAINT, [[1866, 732, 818, 1512], [1892, 740, 821, 1512], [1924, 722, 802, 1508], [1947, 660, 740, 1504], [1960, 500, 580, 1500]], 9, 40);
+  skin("plan", "#d5d8d6", [[1856, 690, 790, 1490], [1868, 690, 790, 1490]], 7, 24); block(TRIM, [2130, 0, 1786], [16, 250, 64]); skin("plan", TRIM, [[1950, 60, 22, 960], [1996, 24, 8, 940]], 2.5, 16); row([rod(AMBER, "x", [2206, -220, 1916], 26, 30)], "y", 5, 110);
+
+  // Inside: seats, a dash, screens and pedals.
+  const seat = (x: number, y: number, half: number) => near(() => [
+    panel("plan", SEAT, [[660, soft([x - 230, y - half, x + 300, y + half], 50, 20)], [700, soft([x - 230, y - half, x + 300, y + half], 50)], [850, soft([x - 230, y - half, x + 300, y + half], 50)], [872, soft([x - 230, y - half, x + 300, y + half], 50, 16)]]),
+    panel("plan", SEAT, [[830, soft([x - 250, y - half, x - 120, y + half], 40)], [1310, soft([x - 370, y - half + 20, x - 260, y + half - 20], 40)], [1430, soft([x - 390, y - half + 50, x - 300, y + half - 50], 34)]]),
+    block(TRIM, [x + 20, y, 530], [360, half * 1.5, 135]),
+  ]);
+  other([...seat(1820, 380, 250), ...near(() => [skin("plan", SEAT, [[1445, 40, 120, 1470, 380], [1470, 48, 135, 1467, 380], [1590, 44, 130, 1458, 380], [1612, 30, 105, 1456, 380]], 4, 20)])]); seat(1060, 0, 790);
+  const dash: Outline = [[2400, 860], [2720, 860], [2724, 1306], [2470, 1296], [2380, 1224], [2376, 1020]];
+  near(() => [
+    slab("side", INSIDE, dash, -862, 862),
+    block(INSIDE, [2100, 0, 530], [700, 220, 330]),
+    slab("front", "#10151b", soft([-150, 1045, 150, 1250], 14), 2362, 2378),
+    slab("front", "#4d86b8", soft([-134, 1061, 134, 1234], 10), 2359, 2363),
+    panel("front", TRIM, [[2350, soft([250, 1220, 510, 1326], 30)], [2470, soft([250, 1220, 510, 1326], 30)]]),
+    slab("front", "#7fb2d6", soft([268, 1238, 492, 1308], 20), 2346, 2351),
+    ...row([block(STEEL, [2640, 310, 600], [20, 70, 110])], "y", 2, 130),
+  ]);
+  // The wheel turns on a column that leans, so the lean is a body of its own. It goes round half as far again as
+  // the front wheels do, 45 degrees each way. Past 50, the lower hand would have to let go and turn over.
+  const [WX, WY, WZ, LEAN] = [2230, 380, 1195, 24];
+  hang("column", "Steering column", "ground", near(() => [rod(TRIM, "x", [WX + 110, WY, WZ], 70, 190)]), "y", [WX, WY, WZ], `${LEAN}`);
+  hang("steering_wheel", "Steering wheel", "column", near(() => [
+    slab("front", TRIM, band(WY, WZ, 160, 188, 0.2, 359.8, 28), WX - 13, WX + 13), panel("front", TRIM, [[WX - 26, soft([WY - 60, WZ - 45, WY + 60, WZ + 45], 26, 8)], [WX + 20, soft([WY - 60, WZ - 45, WY + 60, WZ + 45], 26)]]),
+    block(TRIM, [WX, WY, WZ - 14], [14, 330, 30]), block(TRIM, [WX, WY, WZ - 170], [14, 34, 150]),
+  ]), "x", [WX, WY, WZ], "-1.5 * steer");
+
+  const spoke = (x: number): Outline => [[x - 34, R + 52], [x + 34, R + 52], [x + 50, R + 248], [x + 14, R + 248], [x, R + 150], [x - 14, R + 248], [x - 50, R + 248]];
+  const wheel = (x: number) => {
+    const at: Point = [x, 0, R];
+    return [
+      turned(RUBBER, x, R, [[TRACK - 134, 300], [TRACK - 130, 368], [TRACK - 112, 394], [TRACK - 90, R - 6], [TRACK + 90, R - 6], [TRACK + 112, 394], [TRACK + 130, 368], [TRACK + 134, 300], [TRACK + 120, 262]]),
+      // Tread: blocks across the middle and lugs on both shoulders.
+      ...fine(() => ring([slab("side", RUBBER, band(x, R, 396, R, 88, 92.8, 2), TRACK - 44, TRACK - 4), slab("side", RUBBER, band(x, R, 396, R, 92.1, 96.9, 2), TRACK + 6, TRACK + 46)], "y", at, 44)),
+      ...fine(() => ring([[56, 88], [-56, 93]].map(([y = 0, from = 0]) => panel("side", RUBBER, [[TRACK + y, band(x, R, 394, R, from, from + 5.4, 2)], [TRACK + y * 1.64, band(x, R, 386, R - 2, from, from + 5.4, 2)], [TRACK + y * 2.1, band(x, R, 374, R - 14, from, from + 5.4, 2)]])), "y", at, 36)),
+      ...near(() => [turned("#5b6168", x, R, [[TRACK + 40, 170], [TRACK + 58, 170]])]), turned(TRIM, x, R, [[TRACK + 20, 238], [TRACK + 60, 238]]), slab("side", CHROME, band(x, R, 236, 268, 0.2, 359.8, 28), TRACK + 60, TRACK + 138),
+      ...ring([slab("side", CHROME, spoke(x), TRACK + 100, TRACK + 130)], "y", at, 6), ...near(() => [turned(CHROME, x, R, [[TRACK + 80, 84], [TRACK + 130, 80], [TRACK + 136, 66]]), turned(TRIM, x, R, [[TRACK + 134, 34], [TRACK + 146, 28]])]), ...ring(bolt("y", [x, TRACK + 134, R + 54], 1, 17), "y", at, 6),
+    ];
+  };
+  // The back wheels are the front ones again, one wheelbase behind.
+  const front = pair(wheel(FRONT)), back = pair(row(front.l, "x", 2, -FRONT).slice(-1)), knuckles = pair(near(() => [rod(TRIM, "y", [FRONT, 760, R], 170, 60)]));
+  for (const { s, k } of sides) {
+    hang(`knuckle_${k}`, "Wheel knuckle", "ground", knuckles[k], "z", [FRONT, s * TRACK, 0], "steer");
+    hang(`front_wheel_${k}`, "Front wheel", `knuckle_${k}`, front[k], "y", [FRONT, 0, R], roll);
+    hang(`rear_wheel_${k}`, "Rear wheel", "ground", back[k], "y", [0, 0, R], roll);
+  }
+  const gate: readonly [number, number, number, number] = [-862, 856, 862, 1404];
+  hang("tailgate", "Tailgate", "ground", [
+    panel("front", PAINT, [[-1154, soft(gate, 30, 14)], [-1142, soft(gate, 30)], [-1092, soft(gate, 30)]]), slab("front", TRIM, soft([-130, 1240, 130, 1316], 16), -1160, -1150), slab("front", CHROME, soft([-90, 1258, 90, 1296], 14), -1164, -1158), panel("front", PAINT, [[-1168, soft([-690, 930, 690, 1180], 40, 14)], [-1150, soft([-690, 930, 690, 1180], 40)]]), slab("front", TRIM, soft([-862, 1402, 862, 1424], 6), -1154, -1092),
+    ...row([block("#184a67", [-1090, -660, 910], [8, 90, 440])], "y", 7, 220),
+  ], "y", [-1120, 0, 862], "-tailgate");
+  plan([
+    [[-1232, -900], [-1180, -985], [-1130, -1015], [4430, -1015], [4540, -1015], [4630, -900], [4684, 0], [4630, 900], [4540, 1015], [4430, 1015], [-1130, 1015], [-1180, 985], [-1232, 900]],
+    box(-1092, -862, 586, 862), soft([780, -806, 2220, 806], 90), [[2700, -935], [2212, -775], [2212, 775], [2700, 935]], [[2790, -860], [4420, -860], [4560, -640], [4560, 640], [4420, 860], [2790, 860]], ...twice(2532, 1060, 2628, 1240), ...twice(-496, 625, 496, 862),
+  ]);
+  done();
+  /** One side of the steering wheel, a little above its middle, as it is drawn: the column leans it, and it takes the hand round. */
+  const rim = (side: 1 | -1) => {
+    const [rise, across] = [Math.sin(25 / DEG), Math.cos(25 / DEG)];
+    return { kind: "bar", body: "steering_wheel", at: [mm(WX), mm(WY + side * across * 174), mm(WZ + rise * 174)], out: [-1, 0, 0], along: [0, -side * rise, across], thickness: mm(27) } as const;
+  };
+  return b.drive({
+    name: "Pickup truck", seat: { x: mm(1720), y: mm(380), z: mm(872) }, forwardDeg: 0, topSpeed: mm(11_000), acceleration: mm(3500), turnDegPerSec: 32, rolled: "rolled", steered: "steer",
+    controls: [{ name: "Tailgate", param: "tailgate", perSecond: 60 }],
+    grips: { left: rim(1), right: rim(-1) },
+  });
+}
+
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "Placed a scissor lift to drive, a mezzanine it reaches, two buttons that call it and a loading dock with a leveler." },
+  notes: { publicNote: "Placed a scissor lift and a pickup truck to drive, a mezzanine the lift reaches, two buttons that call it and a loading dock with a leveler." },
   reads: { levels: true, kinds: ["slab"] },
   parameters: {},
   run(ctx) {
-    const types = { lift: scissorLift(), mezzanine: mezzanine(), button: callButton(), dock: dock() };
+    const types = { lift: scissorLift(), mezzanine: mezzanine(), button: callButton(), dock: dock(), truck: pickup() };
     ctx.edit({ type: "save_part_types", types: Object.entries(types).map(([name, part]) => ({ typeId: `example.site-${name}`, definition: part.build() })) });
     const level = building.level(ctx, { name: "Yard", elevation: mm(0) });
     // East of the floors already here, so the yard never lands in a building. In an empty model it starts at the origin.
@@ -9089,7 +9256,82 @@ export default defineScript({
     place("button", "CALL-1", 2200, 2600, { values: link });
     place("button", "CALL-2", 3100, 3750, { values: link, height: mm(MEZZANINE) });
     place("dock", "DOCK-1", 11000, 7000);
-    ctx.label("A lift to drive or call, and a dock leveler: press W in 3D, walk up to one and press E");
+    place("truck", "PICKUP-1", 8400, 2400);
+    ctx.label("A lift to drive or call, a pickup to drive and a dock leveler: press W in 3D, walk up to one and press E");
+  },
+});
+```
+
+## Look of a place: time of day, dark, fog, lamps, flashlight
+
+One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.
+
+Run it: `npm run example -- after-hours-walk`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/after-hours-walk.ts`](../../packages/bim-script/examples/after-hours-walk.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Set the look of a place: the time of day, how dark and foggy it is, the
+ * color and strength of its lamps, how bright the picture is, and the light a
+ * person carries.
+ *
+ * One room with four lamps, and two walks through it. The first is an
+ * afternoon. The second is after hours: nearly no daylight, fog, warm dim
+ * lamps that dip now and then, and a flashlight, on when the walk starts. The
+ * look is saved on the view, so the drawings and every other view stay as they
+ * are.
+ *
+ * Lamps never flash more than three times a second, and hold steady for
+ * people who ask their computer for less motion.
+ *
+ * Run it: `npm run example -- after-hours-walk`. Press W in 3D to walk, and 1
+ * to switch the flashlight.
+ */
+import { building, defineScript, equipment, rendering, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+// Keep this hall clear of the Showcase reception and its two walks on G-450.
+const at = (x: number, y: number) => ({ x: m(260 + x), y: m(200 + y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Added one room with a daytime walk and an after-hours walk." },
+  reads: { levels: true },
+  parameters: {
+    darkness: { type: "number", default: 0.9, min: 0, max: 1, label: "Darkness, 0 to 1" },
+    visibility: { type: "number", default: 9, min: 0.5, max: 1000, label: "How far you can see, m" },
+    lampColor: { type: "number", default: 2700, min: 1800, max: 6500, label: "Lamp color, K (low is warm)" },
+    lampLevel: { type: "number", default: 0.5, min: 0, max: 2, label: "Lamp level, 1 is as built" },
+    flicker: { type: "number", default: 0.5, min: 0, max: 1, label: "Lamp flicker, 0 to 1" },
+    exposure: { type: "number", default: 0, min: -4, max: 4, label: "Brighter or darker picture" },
+  },
+  run(ctx, { darkness, visibility, lampColor, lampLevel, flicker, exposure }) {
+    const level = building.level(ctx, { name: "After hours", elevation: m(0) });
+    const outline = [at(0, 0), at(10, 0), at(10, 7), at(0, 7)];
+    building.floor(ctx, { level, points: outline, thickness: mm(150) });
+    outline.forEach((from, i) => building.wall(ctx, { level, from, to: outline[(i + 1) % outline.length]!, thickness: mm(150), height: m(3) }));
+    const roomId = building.room(ctx, { level, number: "101", name: "Hall", outline });
+
+    for (const [x, y] of [[2.5, 2], [7.5, 2], [2.5, 5], [7.5, 5]] as const) {
+      equipment.place(ctx, { level, type: "builtin:troffer-2x4-led@1", at: at(x, y), height: m(2.7), mark: "Light" });
+    }
+
+    const day = rendering.walkthroughPreset(ctx, { roomId, name: "Hall walk, daytime" });
+    rendering.setViewAtmosphere(ctx, day, { lightingPreset: "afternoon", useSolarTime: true, localTimeHours: 15.5, dayOfYear: 172 });
+    const night = rendering.walkthroughPreset(ctx, { roomId, name: "Hall walk, after hours" });
+    rendering.setViewAtmosphere(ctx, night, {
+      lightingPreset: "night",
+      darkness,
+      fog: { visibilityMm: visibility * 1000, color: "#5b6470" },
+      emitterColorTempK: lampColor,
+      emitterDimmer: lampLevel,
+      flicker,
+      exposureOffset: exposure,
+      flashlight: { on: true, beamDeg: 38, reachMm: 16_000 },
+    });
+    const view = ctx.model.get(night);
+    ctx.report("Walks", { day, night, look: view.kind === "view" ? view.props?.atmosphere : null });
+    ctx.label("Add a daytime walk and an after-hours walk of one room");
   },
 });
 ```
@@ -9430,6 +9672,126 @@ export default defineScript({
 });
 ```
 
+## Make a room something people can play with
+
+A bare room gets a door, a caretaker with a look of its own who walks a round through it, and a toy chest that opens when anyone comes close. The plan and its sheet show the same door and chest. All in one script, tried out without a viewer.
+
+Run it: `npm run example -- play-in-a-room`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/play-in-a-room.ts`](../../packages/bim-script/examples/play-in-a-room.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Make a room something people can play with, in one script.
+ *
+ * Somebody walking in a bare room asks: "Put a door here, a little caretaker who walks through it, and a chest that
+ * opens when anyone comes close. And show it on the sheet." This is the whole answer: a door, a character with a look
+ * of its own, a part that reacts, and the plan and sheet that say so.
+ *
+ * The room is made here so the script runs in an empty model. In a real one, read the level and the wall instead.
+ *
+ * Run it: `npm run example -- play-in-a-room`. In the editor, open Caretaker's round, press W and walk to the chest.
+ */
+import { building, defineScript, documents, equipment, games, parts, units, type PartBuilder } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+/** A character is a part with an avatar: anything you can shape, with a value that moves it. This one bobs as it goes. */
+function caretaker(): PartBuilder {
+  const one = parts.part("Caretaker", { type: "Round, in overalls", category: "generic" });
+  one.instanceParam("bob", { label: "Bob", kind: "length", min: 0, max: 80, default: 0 });
+  one.cylinder({ diameter: mm(420), height: mm(700) }, { base: mm(120), id: "overalls", material: one.material({ id: "overalls", color: "#2f6fb5" }) });
+  one.cylinder({ diameter: mm(300), height: mm(280) }, { base: mm(850), id: "head", material: one.material({ id: "face", color: "#f0c9a4" }) });
+  one.cylinder({ diameter: mm(340), height: mm(60) }, { base: mm(1130), id: "cap", material: one.material({ id: "cap", color: "#d9482b" }) });
+  one.mechanism({
+    bodies: [{ id: "body", name: "Body", features: ["overalls", "head", "cap"] }],
+    joints: [{ kind: "prismatic", id: "up", name: "Bob", parent: "ground", child: "body", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "bob" } }],
+    closures: [],
+  });
+  return one.avatar({
+    eyeHeight: mm(1000),
+    motions: [
+      { when: "still", seconds: 3, poses: [{ values: { bob: 0 } }, { values: { bob: 15 } }] },
+      { when: "walk", stride: mm(700), poses: [{ values: { bob: 0 } }, { values: { bob: 70 } }] },
+    ],
+  });
+}
+
+/** A chest with a lid. People open it by hand, and a rule can open it too. */
+function chest(): PartBuilder {
+  const box = parts.part("Toy chest", { type: "900 wide", category: "generic" });
+  box.instanceParam("lid", { label: "Lid angle", kind: "angle", min: 0, max: 100, default: 0 });
+  box.box({ length: mm(900), width: mm(500), height: mm(450) }, { id: "case" });
+  box.box({ length: mm(900), width: mm(500), height: mm(60) }, { base: mm(450), id: "lid" });
+  box.mechanism({
+    bodies: [{ id: "lid", name: "Lid", features: ["lid"] }],
+    joints: [{ kind: "revolute", id: "hinge", name: "Lid hinge", parent: "ground", child: "lid", axis: { at: { x: 0, y: 250, z: 450 }, along: "x" }, value: { formula: "-lid" } }],
+    closures: [],
+  });
+  box.interaction({ id: "lid", name: "Toy chest", trigger: "use", body: "lid", seconds: 0.6, states: [{ name: "Shut", action: "Shut", values: { lid: 0 } }, { name: "Open", action: "Open", values: { lid: 100 } }] });
+  return box;
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Added a door, a caretaker who walks a round through it, and a toy chest that opens when someone comes close. The plan and its sheet show the door and the chest." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    // The bare room, cut in two by a wall.
+    const level = building.level(ctx, { name: "Playroom", elevation: mm(0) });
+    building.floor(ctx, { level, points: [at(0, 0), at(8000, 0), at(8000, 6000), at(0, 6000)], thickness: mm(150) });
+    const wall = (from: ReturnType<typeof at>, to: ReturnType<typeof at>) => building.wall(ctx, { level, from, to, thickness: mm(150), height: mm(2700) });
+    wall(at(0, 0), at(8000, 0)); wall(at(8000, 0), at(8000, 6000)); wall(at(8000, 6000), at(0, 6000)); wall(at(0, 6000), at(0, 0));
+    const middle = wall(at(4000, 0), at(4000, 6000));
+
+    // The door. It can be opened by hand like any other, and stands open for whoever walks up to it.
+    const door = building.door(ctx, { wall: middle, along: mm(3000), width: mm(914), height: mm(2134), mark: "P-1" });
+
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.caretaker", definition: caretaker().build() },
+      { typeId: "example.toy-chest", definition: chest().build() },
+    ] });
+    const toys = equipment.place(ctx, { level, type: "example.toy-chest", mark: "Toy chest", at: at(6800, 5300) });
+
+    // What everyone does is data on a 3D view: nobody has to win anything, and no script runs while they play.
+    const round = games.save(ctx, {
+      name: "Caretaker's round",
+      intro: "Follow the caretaker, or go and see what is in the chest.",
+      level,
+      parts: { door, toys },
+      places: { desk: at(1000, 3000), window: at(6800, 1200), stop: at(6800, 4300), byChest: { part: "toys", ...at(0, 0), radius: mm(1200) }, doorway: { ...at(4000, 3000), radius: mm(1300) } },
+      roles: [
+        { id: "you", name: "Visitor", start: at(1200, 1200), many: 8 },
+        { id: "caretaker", name: "Caretaker", start: "desk", npc: true, avatar: "example.caretaker", does: [
+          { kind: "patrol", places: ["window", "stop"] }, { kind: "say", text: "All in order" }, { kind: "wait", seconds: 4 }, { kind: "patrol", places: ["desk"] },
+        ] },
+      ],
+      // One person leaving must not shut the lid on someone still there. Count the caretaker too.
+      counters: [{ id: "nearby" }],
+      rules: [
+        { id: "door-opens", when: { kind: "enter", place: "doorway" }, do: { kind: "set", part: "door", interaction: "door", state: "Open" } },
+        { id: "chest-opens", when: { kind: "enter", place: "byChest" }, do: [{ kind: "count", counter: "nearby", by: 1 }, { kind: "set", part: "toys", interaction: "lid", state: "Open" }, { kind: "sound", sound: "chime", place: "byChest" }] },
+        { id: "step-away", when: { kind: "leave", place: "byChest" }, do: { kind: "count", counter: "nearby", by: -1 } },
+        { id: "chest-shuts", when: { kind: "counter", counter: "nearby", atMost: 0 }, do: { kind: "set", part: "toys", interaction: "lid", state: "Shut" } },
+      ],
+      // Through the door, not through the wall.
+      aisles: [[at(1000, 3000), at(6800, 3000)], [at(6800, 1200), at(6800, 4300)]],
+    });
+
+    // The drawings say the same thing: they are views of the model, so there is nothing to draw twice.
+    const plan = documents.planView(ctx, { level, name: "Playroom plan", scale: 50 });
+    const sheet = documents.sheet(ctx, { number: "A-901", name: "PLAYROOM", discipline: "architecture" });
+    documents.place(ctx, sheet, plan, { x: mm(300), y: mm(250) });
+
+    // Try it before anyone walks in: does the caretaker get to the chest, and does it open?
+    const played = games.simulate(ctx, round, { maxSeconds: 30 });
+    ctx.report("What happened in 30 seconds", played.log);
+    ctx.label("Add a door, a caretaker and a toy chest, and show them on A-901");
+  },
+});
+```
+
 ## A game to play in the building
 
 A small kitchen and dining room with a dinner service to play in it: a chef roasts and plates a turkey, a server takes it to the table, and both race a clock. Also plays it through with NPCs and reports how far each one walked.
@@ -9527,7 +9889,9 @@ export default defineScript({
         inOven: { ...at(0, 2400), radius: mm(1300) },
         pass: { ...at(1000, -1000), radius: mm(1100) },
         byBell: at(1700, -200),
-        kitchen: { ...at(1000, 1400), size: at(7000, 2800) },
+        kitchen: { ...at(1000, 1400), size: at(7000, 2800),
+          // A loud kitchen: come close to be heard. In the dining room voices carry as they do anywhere.
+          hearing: { fullWithin: mm(1500), faintFrom: mm(8000) } },
         table1: at(-900, -5000), table2: at(3500, -4600),
         onTable2: { ...at(3500, -5500), radius: mm(1200) },
       },
@@ -9579,6 +9943,87 @@ export default defineScript({
     const tries = (first: readonly GameActivity[]) => games.simulate(ctx, dinner, { maxSeconds: 60, people: { server: [...first, { kind: "use", part: "wine", interaction: "door", state: "Open" }] } });
     ctx.report("Bottles found without and with the key", [tries([]), tries([{ kind: "pick", part: "key" }])].map((played) => played.counters[0]?.value ?? 0));
     ctx.label("Dinner service to play in 3D: open the view, press W and pick a role");
+  },
+});
+```
+
+## A room that works as it is wired
+
+A panel with a circuit for two switched lights and one for a power door. In a walk the switch works the lights and the door needs its circuit, and effects reports the same without a viewer.
+
+Run it: `npm run example -- wired-room`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wired-room.ts`](../../packages/bim-script/examples/wired-room.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A room that works as it is wired.
+ *
+ * A panel feeds two lights with a wall switch, and a door with a motor. Walk
+ * up to the switch in 3D and press E, and the lights it shares a switch leg
+ * with go out. Open the panel's circuit 3 and the door stays put. A light
+ * over the door follows the door itself, which no wiring says: a script
+ * made that link with `use.follow`.
+ *
+ * `effects` asks the same thing without a viewer: what follows this breaker,
+ * and what changes when these are turned off in this order.
+ *
+ * It shows how the design is connected. It is no load calculation and no
+ * safety check.
+ *
+ * Run it: `npm run example -- wired-room`.
+ */
+import { building, defineScript, effects, equipment, parts, units, use } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed a panel, a switch with two lights, and a power door, and wired them." },
+  // The links can lead anywhere, so effects reads the whole model.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    // needsSupply: the motor moves it, so without power it stays where it is.
+    const door = parts.part("Power door", { type: "Sliding 1200", category: "generic" });
+    door.instanceParam("open", { label: "Distance open", kind: "length", min: 0, max: 1200, default: 0 });
+    door.box({ length: mm(2500), width: mm(60), height: mm(150) }, { x: mm(600), y: mm(60), base: mm(2180), id: "track" });
+    door.box({ length: mm(1280), width: mm(50), height: mm(2160) }, { base: mm(20), id: "leaf" });
+    door.connector("top", { id: "power", label: "Door motor", domain: "electrical", systemKind: "power", shape: "none", voltage: 277, poles: 1 });
+    door.mechanism({
+      bodies: [{ id: "leaf", name: "Leaf", features: ["leaf"] }],
+      joints: [{ kind: "prismatic", id: "track", name: "Track", parent: "ground", child: "leaf", axis: { at: { x: 0, y: 0, z: 0 }, along: "x" }, value: { param: "open" } }],
+      closures: [],
+    });
+    door.interaction({ id: "slide", name: "Power door", trigger: "use", seconds: 1.4, needsSupply: true, states: [{ name: "Shut", action: "Shut", values: { open: 0 } }, { name: "Open", action: "Open", values: { open: 1200 } }] });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.power-door", definition: door.build() }] });
+
+    const level = building.level(ctx, { name: "Wired room", elevation: mm(0) });
+    building.floor(ctx, { level, points: [at(-500, -500), at(7500, -500), at(7500, 5500), at(-500, 5500)], thickness: mm(150) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225-480@3", mark: "LP-1", at: at(1200, 4800), values: { panel_name: "LP-1" } });
+    const wallSwitch = equipment.place(ctx, { level, type: "builtin:switch-single-pole@1", mark: "S-1", at: at(2400, 4900), height: mm(1100) });
+    const lights = [1800, 5400].map((x, i) => equipment.place(ctx, { level, type: "builtin:troffer-2x4-led-em@1", mark: `L-${i + 1}`, at: at(x, 2500), height: mm(2700) }));
+    const powerDoor = equipment.place(ctx, { level, type: "example.power-door", mark: "D-1", at: at(6900, 2000), rotationDeg: 90 });
+
+    const doorLight = equipment.place(ctx, { level, type: "builtin:downlight-6-led@1", mark: "L-3", at: at(6200, 2000), height: mm(2700) });
+    use.follow(ctx, doorLight, powerDoor);
+
+    // What the walk reads: two circuits, and one switch leg shared by the switch and its lights.
+    ctx.edit({ type: "create_service_link", linkId: "wired-lights", sourceId: panel.id, positions: [1], members: lights.map((l) => ({ elementId: l.id })), electrical: { ratingA: 20 }, description: "Room lights" });
+    ctx.edit({ type: "create_service_link", linkId: "wired-door", sourceId: panel.id, positions: [3], members: [{ elementId: powerDoor.id }], electrical: { ratingA: 20 }, description: "Power door" });
+    equipment.controlZone(ctx, { leg: "a", controllers: [wallSwitch], loads: lights });
+
+    ctx.report("What people can turn off", effects.handles(ctx));
+    ctx.report("What circuit 1 feeds", effects.feeds(ctx, { part: panel, position: 1 }));
+    ctx.report("Switch off", effects.simulate(ctx, [{ part: wallSwitch, turn: "off" }]).changed);
+    const outcome = effects.simulate(ctx, [{ part: panel, position: 1, turn: "off" }, { part: panel, position: 3, turn: "off" }, { part: panel, position: 1, turn: "on" }]);
+    ctx.report("Circuit 3 off", outcome.changed);
+    if (outcome.changed.length !== 1 || outcome.changed[0]?.part !== powerDoor.id) throw new Error("Only the door should have lost its power.");
+    // The same with the things people use: the door stays shut without its circuit, and opens with it.
+    const played = use.play(ctx, [{ element: panel, use: "electrical:way:wired-door", to: "Off" }, { element: powerDoor }, { element: panel, use: "electrical:way:wired-door", to: "On" }, { element: powerDoor, wait: 2 }]);
+    ctx.report("Tried in order", played);
+    if (played.stopped.length !== 1 || played.events.length !== 3) throw new Error("The door should have opened only once its circuit was back on.");
+    ctx.label("Place a wired room: press W in 3D, then E at the switch, the panel or the door");
   },
 });
 ```
