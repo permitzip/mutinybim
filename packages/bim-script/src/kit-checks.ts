@@ -12,7 +12,7 @@ import {
 import { withDefaultModelStatePacks, withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
-import { DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   MAX_REFERENCE_TRIANGLES,
@@ -68,7 +68,6 @@ import {
   type ThreeWayMerge,
 } from "@permitzip/bim-kernel";
 import { placementIndexSteps, previewPlacementFindings } from "./duplicate-preview";
-import { clashComparisonKey } from "./clash-comparison-key";
 import { touchedScopeOf, touchedScopeWarning } from "./touched-scope";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
@@ -680,6 +679,7 @@ function* scopedClashSteps(
   input?: ModelSlice | ModelState,
   linkedSources?: readonly LinkedSurfaceSource[],
   unavailable?: RuleNotRun[],
+  belowThreshold?: Set<string>,
 ): Steps<readonly Finding[]> {
   const scope: ClashScope = options.scope ?? "all";
   const ids =
@@ -777,7 +777,10 @@ function* scopedClashSteps(
     if (rules && !rules.has(f.rule)) return false;
     if (idSet && (f.rule === "duplicate-footprint" || f.rule === DUPLICATE_PIPE_RULE.id || f.rule === NEARBY_FAMILY_RULE.id) &&
         !f.elementIds.some((id) => idSet.has(id))) return false;
-    if (SEVERITY_RANK[f.severity] > minRank) return false;
+    if (SEVERITY_RANK[f.severity] > minRank) {
+      belowThreshold?.add(clashComparisonKey(f));
+      return false;
+    }
     if (idPrefix !== undefined && !f.elementIds.some((id) => id.startsWith(idPrefix))) return false;
     if (wantedLevel !== null && !findingOnLevel(f, model, wantedLevel)) return false;
     // A touched dependency can trigger a recheck without being named in its finding.
@@ -957,7 +960,11 @@ function* reportSteps(
   const reach = touchedScopeOf(model, options, touchedIds);
   const scoped = reach?.ids ?? touchedIds;
   const unavailable: RuleNotRun[] = [];
-  const all = yield* scopedClashSteps(model, options, scoped, input, linkedSources, unavailable);
+  // A severity edit can hide the very same finding without removing the obstruction.
+  // Track those identities only for comparisons that filter severities.
+  const trackSeverity = options.compare && options.minSeverity && options.minSeverity !== "info";
+  const hiddenAfter = trackSeverity ? new Set<string>() : undefined;
+  const all = yield* scopedClashSteps(model, options, scoped, input, linkedSources, unavailable, hiddenAfter);
   yield;
   const summarize = (changes?: ClashReport["changes"]) => clashSummary(model, options, all, scoped, reach, input, linkedSources, unavailable, changes);
   if (!options.compare) return summarize();
@@ -967,10 +974,15 @@ function* reportSteps(
   const before = "format" in input ? sliceAsModel(input) : input;
   // Keep exactly the same touched IDs, type reach, filters and attached geometry on both sides.
   const beforeUnavailable: RuleNotRun[] = [];
-  const original = yield* scopedClashSteps(before, options, scoped, input, linkedSources, beforeUnavailable);
+  const hiddenBefore = trackSeverity ? new Set<string>() : undefined;
+  const original = yield* scopedClashSteps(before, options, scoped, input, linkedSources, beforeUnavailable, hiddenBefore);
   yield;
   // Losing coverage can make a finding disappear without fixing it. Ignore unrelated idle rules.
-  const coverageGap = (state: ModelState, skipped: readonly RuleNotRun[], other: readonly Finding[], side: string) => {
+  const coverageGap = (state: ModelState, skipped: readonly RuleNotRun[], other: readonly Finding[], side: string, hidden?: ReadonlySet<string>) => {
+    if (hidden?.size) {
+      const filtered = other.find(f => hidden.has(clashComparisonKey(f)));
+      if (filtered) return `${filtered.rule} still found the clash, but the severity filter hid it on the ${side} model. Include lower severities to compare.`;
+    }
     // The availability list only covers enabled rules. Stored settings can differ across the edit.
     const disabled = clashRulesTurnedOff(state, options);
     if (!skipped.length && !disabled.length) return;
@@ -982,7 +994,7 @@ function* reportSteps(
     return missing ? `${missing.rule} did not run on the ${side} model. ${missing.reason}` : undefined;
   };
   const failed = notCheckedWords(original) ?? notCheckedWords(all)
-    ?? coverageGap(model, unavailable, original, "edited") ?? coverageGap(before, beforeUnavailable, all, "input");
+    ?? coverageGap(model, unavailable, original, "edited", hiddenAfter) ?? coverageGap(before, beforeUnavailable, all, "input", hiddenBefore);
   if (failed) {
     const report = summarize();
     return { ...report, warning: [report.warning, "Could not compare clashes.", failed].filter(Boolean).join(" ") };

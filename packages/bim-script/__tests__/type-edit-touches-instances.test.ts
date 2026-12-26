@@ -148,6 +148,29 @@ describe("a part type edit touches its placed parts", () => {
     expect(evaluateClashReport(before, options, [], before).changes).toMatchObject({ retained: 1, resolved: 0, introduced: 0 });
   });
 
+  it("does not call a clash resolved or introduced when a severity filter hides it", async () => {
+    const before = model(2200);
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        checks.configureRules(ctx, { rules: { "clash-hard": { severity: "warning" } } });
+      },
+    });
+    const slice = sliceModel(before, script.manifest.reads, [], serverProtocol().features);
+    const output = await withUpgradePolicy(() => true, () => runScript(script, { slice, values: {}, scriptHash: "sha256:severity" }));
+    const { after } = afterEdits(before, output);
+    const options = { scope: "all", types: ["hard"], compare: true, minSeverity: "error" } as const;
+    const hidden = evaluateClashReport(after, options, [], before);
+    expect(hidden.total).toBe(0);
+    expect(hidden.changes).toBeUndefined();
+    expect(hidden.warning).toMatch(/clash-hard.*severity/);
+    const revealed = evaluateClashReport(before, options, [], after);
+    expect(revealed.total).toBe(1);
+    expect(revealed.changes).toBeUndefined();
+    expect(evaluateClashReport(after, { ...options, minSeverity: "warning" }, [], before).changes)
+      .toMatchObject({ retained: 1, resolved: 0, introduced: 0 });
+  });
+
   it("reuses the duplicate index across previews and committed revisions without leaking draft heights", () => {
     const base = apply(model(), [{
       type: "place_part", partId: "above", typeId: TYPE_ID, levelId: "L1", position: { x: 1500, y: 1500 },
