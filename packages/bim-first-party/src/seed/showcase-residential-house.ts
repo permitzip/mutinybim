@@ -85,7 +85,7 @@ function lateral(): Record<string, string | number> {
     basis: { basis: "asd", source: "Synthetic: ASD level forces as stated" },
     diaphragms: [
       { id: ids.roof, distribution: "flexible", forces: {}, chordCapacity: { lb: 3000, source: SYN }, collectorCapacity: { lb: 3000, source: SYN }, sdpws: deck(15 / 32, "8d common", 16) },
-      { id: ids.floor, distribution: "flexible", forces: {}, chordCapacity: { lb: 3000, source: SYN }, collectorCapacity: { lb: 3000, source: SYN }, sdpws: deck(23 / 32, "10d common", 16) },
+      { id: ids.floor, distribution: "flexible", forces: {}, chordCapacity: { lb: 3000, source: SYN }, collectorCapacity: { lb: 3000, source: SYN }, openingTie: { lb: 1200, source: SYN }, sdpws: deck(23 / 32, "10d common", 16) },
     ],
     lines: [
       line("RA", "x", ids.roof, ids.upper[0]), line("RB", "x", ids.roof, ids.upper[1], "ftao"), line("R1", "y", ids.roof, ids.upper[2]), line("R2", "y", ids.roof, ids.upper[3]),

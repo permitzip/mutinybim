@@ -106,3 +106,25 @@ it("each check has a sheet that carries its standing", () => {
     expect(s.sections!.find((x) => x.title.startsWith("Checks"))!.rows.length).toBeGreaterThan(1);
   }
 });
+it("a notch where none is permitted is named, never called over its limit or left to read as a pass", () => {
+  const base = reads(model).cut_section!;
+  const [first, second] = Object.values(model.elements).flatMap((e) => (e.kind === "run_segment" ? [e] : [])).sort((a, b) => a.start.y - b.start.y);
+  // One pipe left, moved to mid-span and down until it cuts the joist's bottom edge.
+  const cuts = [...(base.input.cuts as { at_in: number }[])].sort((a, b) => a.at_in - b.at_in);
+  const along = (Number(base.input.length_in) / 2 - cuts[0]!.at_in) * 25.4;
+  const moved = (p: { x: number; y: number; z?: number }) => ({ ...p, y: p.y + along, z: (p.z ?? 0) - 4.5 * 25.4 });
+  const next = without({ ...model, elements: { ...model.elements, [first!.id]: { ...first!, start: moved(first!.start), end: moved(first!.end) } as BimElement } }, second!.id);
+  const r = reads(next).cut_section!;
+  const id = (r.input.cuts as { id: string; kind: string }[]).find((c) => c.kind === "notch")!.id;
+  expect(r.status).toBe("fails");
+  expect(r.utilisation).toBeLessThan(1);
+  expect(r.notPermitted).toBe(`${id} is in the middle third of the span`);
+  const said = r.findings.find((f) => f.code === "fails")!.message;
+  expect(said).toContain(`not permitted, whatever its strength: ${id} is in the middle third of the span`);
+  expect(said).not.toContain("over its limit");
+  const s = woodEngineeringSheet(next, { template: WOOD_ENGINEERING_SHEET_ID, subjectId: r.id } as never);
+  if ("refused" in s) throw new Error(s.refused);
+  expect(s.result.label).toMatch(/^NOT PERMITTED/);
+  expect(s.inputs[0]!.basis).toMatch(/^NOT PERMITTED: /);
+  expect(s.sections!.find((x) => x.title.startsWith("Checks"))!.rows[0]).toEqual(["What may be cut", `${id} is in the middle third of the span`, "-", "BARRED", "NDS 4.4.3"]);
+});
