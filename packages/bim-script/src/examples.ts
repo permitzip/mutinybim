@@ -1301,6 +1301,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "lumber", "cut list", "cutting plan", "stock length", "purchasing", "waste", "board feet", "takeoff", "framing", "residential"],
   },
   {
+    name: "wood-panels-and-purchase",
+    title: "Lay a house's sheathing, count its nails and price what to buy",
+    builds: "A framed two-story 40 ft x 24 ft house with doors and windows, then its wall, floor and roof panels laid on the framing (structural.woodPanels), with cuts, joints and nails; the nailing between members and one purchase list (structural.woodPurchase); SAMPLE prices, one a quotation that goes out of date when a window is widened. A list to CSV and back.",
+    topics: ["structural", "wood", "sheathing", "panel", "plywood", "nails", "fasteners", "purchase", "price", "quote", "takeoff", "CSV", "house", "residential"],
+  },
+  {
     name: "wood-house-status",
     title: "Where a wood house stands, and what it is built from",
     builds: "A 24 ft x 12 ft room of 2x6 walls, then structural.woodHouseStatus: the framing passes and every stage not started says so. With a lumber order, structural.woodTakeoff counts the lumber and the faces to sheathe and lists what it can't count. Saved wall parts turn stale when the window is widened.",

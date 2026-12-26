@@ -45,6 +45,13 @@ a window and asks again (Showcase sheet S-629):
 npm run example -- wood-house-status
 ```
 
+The next lays a house's sheathing, counts its nails and lists what to buy with
+made-up prices, then widens a window (sheets S-630 and S-631):
+
+```bash
+npm run example -- wood-panels-and-purchase
+```
+
 ## The order of work
 
 1. Record the codes: NDS 2018 or 2024, SDPWS 2021, IRC 2021 and ASCE 7, each with its
@@ -73,8 +80,12 @@ npm run example -- wood-house-status
    `structural.holeRules` (`structural.catalogHoleRules` takes them from a
    product catalog). For a run that cuts too much, ask
    `structural.suggestServiceRoutes` for another way.
-8. Order it: `structural.lumberOrder` for the sticks to buy,
-   `structural.woodTakeoff` for the rest, and the schedules on sheets.
+8. Order it: `structural.lumberOrder` for the sticks and
+   `structural.woodPanels` for the sheathing, subfloor and roof deck. Then
+   `structural.woodPurchase` puts them in one list with the nails, connectors
+   and anchors. Add prices with `structural.woodPrices`, or send the list out
+   as CSV and read it back. `structural.woodTakeoff` is the same count with no
+   prices.
 9. At any point, ask `structural.woodHouseStatus` what is done and what isn't.
 
 ## What works, and where it stops
@@ -92,6 +103,7 @@ npm run example -- wood-house-status
 | Prescriptive bracing | R602.10.1 to R602.10.5: lines, spacing, panels, partial credit, adjustments, ends, mixed methods, walls at an angle. R602.10.6: portal frames, alternate panels and veneer above the first story, on stated hold-down and strap forces, with each panel's construction compared with its figure. R602.9 and R602.10.10: cripple walls. A line designed as a shear wall instead | Panel connections (R602.10.8) and supports (R602.10.9), SDC E, wind of 140 mph or more, a townhouse in SDC D with veneer above the first story |
 | Connections | Nails, screws, lag screws and bolts by NDS Chapters 11 and 12; bearing by 3.10; stated product capacities against the reaction at the real end; the wood member there (net section, tear-out, shear near the end); cast-in anchors in concrete by ACI 318-19 at strength level | Any manufacturer's catalog; load across the grain at a connection; anchors under seismic load in Seismic Design Category C to F, post-installed anchors and a hooked bolt's pullout |
 | Services | Runs, flexible runs, bends, fittings, boxes and other placed parts against each member, by R602.6, R502.8, R802.7 and P2603.2.1. Engineered wood by the maker's hole rows you state. Trusses by their own chords, webs and plates. Other ways for one straight run | The strength of a member with a hole in it; any cut in a truss; a maker's hole chart nobody stated; another way for a riser, a flexible run or a run with branches |
+| Quantities and prices | Panels cut from each real face, by a cutting plan; nails counted where they go; one purchase list with your prices, kinds kept apart, and a quotation that goes out of date when the house changes | A price nobody gave; tax, delivery and labour; whether a panel spans its supports |
 | Fire blocking | R302.11 places and blocks, R302.12 draftstops on request, services through a block. Stated by the engineer and measured against the framing: soffits, blocks placed between stair stringers, chimneys (R1003.18, R1003.19), chases, two-family cornices, the lining of a space under a stair (R302.7). A listed assembly you supply is checked against the rated shaft or wall it is for | Finding a chimney, chase or soffit nobody stated; working out any fire rating; reading a listing for you; the lining's joints, fasteners and finish |
 | Lumber and quantities | Cuts by size, stock to buy with the spare you state, pieces too long for stock; faces to sheathe, connectors, anchors and fire blocks | Prices, panel layout, nails and other fasteners, trusses, concrete |
 

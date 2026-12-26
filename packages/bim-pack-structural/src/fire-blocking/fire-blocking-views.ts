@@ -62,19 +62,19 @@ export const FIRE_BLOCKING_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       out.push({ form: "polyline", points: b.outline, closed: true, pen: "thin" }, { form: "polyline", points: [p, r], closed: false, pen: "thin" });
     }
     // A draftstop hangs under its floor, drawn on that floor's own plan.
-    for (const d of read.draftstops) if (d.top >= base - FRAMING_MM && d.top < next - FRAMING_MM) out.push({ form: "line", a: d.a, b: d.b, pen: "wide", dash: "8 3 2 3" }, { form: "text", at: { x: (d.a.x + d.b.x) / 2, y: (d.a.y + d.b.y) / 2 }, text: "DRAFTSTOP", heightMm: 2, rotationDeg: 0, anchor: "middle" });
+    for (const d of read.draftstops) if (d.top >= base - FRAMING_MM && d.top < next - FRAMING_MM) out.push({ form: "line", a: d.a, b: d.b, pen: "wide", dash: "center" }, { form: "text", at: { x: (d.a.x + d.b.x) / 2, y: (d.a.y + d.b.y) / 2 }, text: "DRAFTSTOP", heightMm: 2, rotationDeg: 0, anchor: "middle" });
     // A stated space on its own level's plan, and on each floor's it passes through.
     for (const s of read.outlines) if (Math.abs(s.z - base) < 1) {
       const n = s.outline.length || 1;
-      out.push({ form: "polyline", points: s.outline, closed: true, pen: "medium", ...(s.word === "CHIMNEY" ? {} : { dash: "4 2" }) }, { form: "text", at: { x: s.outline.reduce((t, p) => t + p.x, 0) / n, y: s.outline.reduce((t, p) => t + p.y, 0) / n }, text: s.word, heightMm: 2, rotationDeg: 0, anchor: "middle" });
+      out.push({ form: "polyline", points: s.outline, closed: true, pen: "medium", ...(s.word === "CHIMNEY" ? {} : { dash: "dashed" }) }, { form: "text", at: { x: s.outline.reduce((t, p) => t + p.x, 0) / n, y: s.outline.reduce((t, p) => t + p.y, 0) / n }, text: s.word, heightMm: 2, rotationDeg: 0, anchor: "middle" });
     }
     // The space under a stair: its outline, and a heavy line on the face of each wall that is lined (R302.7).
     for (const u of read.underStairs) if (Math.abs(u.z - base) < 1 && u.applies) {
       const open = u.covers.some((c) => c.problem !== null);
       const all = u.footprints.flat();
       const n = all.length || 1;
-      for (const points of u.footprints) out.push({ form: "polyline", points, closed: true, pen: "thin", dash: "4 2" });
-      for (const f of u.faces) out.push({ form: "line", a: f.a, b: f.b, pen: "wide", ...(open ? { dash: "3 3" } : {}) });
+      for (const points of u.footprints) out.push({ form: "polyline", points, closed: true, pen: "thin", dash: "dashed" });
+      for (const f of u.faces) out.push({ form: "line", a: f.a, b: f.b, pen: "wide", ...(open ? { dash: "hidden" } : {}) });
       // In short lines, clear of the stair's centerline and its arrow.
       const mid = { x: all.reduce((t, p) => t + p.x, 0) / n, y: all.reduce((t, p) => t + p.y, 0) / n };
       for (const [text, up] of [["UNDER STAIR (R302.7)", 190], [open ? "LINING TO DECIDE" : `${boardText(u.requiredIn, ctx.unitSystem ?? "imperial").toUpperCase()} INSIDE`, -190]] as const) out.push({ form: "text", at: { x: mid.x, y: mid.y + up }, text, heightMm: 1.6, rotationDeg: 0, anchor: "middle" });

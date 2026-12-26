@@ -45,9 +45,9 @@ export interface OrderGroup {
   /** No plan from these lengths buys less than this. */
   readonly boundMm: number;
   readonly least: boolean;
-  /** Nominal, of the plan, and with the spare sticks. */
-  readonly boardFeet: number;
-  readonly orderedBoardFeet: number;
+  /** Nominal, of the plan, and with the spare sticks. Null for engineered wood, which is not sold by the board foot. */
+  readonly boardFeet: number | null;
+  readonly orderedBoardFeet: number | null;
 }
 export interface LeftOut { readonly why: "no_material" | "too_long" | "not_sawn"; readonly piece: OrderPiece }
 export interface OrderFinding { readonly code: string; readonly severity: "error" | "warning" | "info"; readonly message: string; readonly ids: readonly string[] }
@@ -149,7 +149,8 @@ function readOrder(elements: Elements, el: BimElement, units: UnitSystem): Lumbe
   let joined = 0;
   const used = new Set<string>();
   for (const p of all) {
-    if (!lumberOf(p.size)) { leftOut.push({ why: "not_sawn", piece: p }); continue; }
+    // Engineered wood is planned only where a material names its size: its maker sells the lengths, not a yard.
+    if (!lumberOf(p.size) && !s.materials.some((m) => m.sizes.includes(p.size))) { leftOut.push({ why: "not_sawn", piece: p }); continue; }
     const material = s.materials.reduce<LumberOrderSettings["materials"][number] | null>((m, x) => (x.sizes.includes(p.size) && (!x.roles || x.roles.includes(p.role)) && (!x.sets || x.sets.includes(p.set)) ? x : m), null);
     if (!material) { leftOut.push({ why: "no_material", piece: p }); continue; }
     used.add(material.id);
@@ -181,7 +182,7 @@ function readOrder(elements: Elements, el: BimElement, units: UnitSystem): Lumbe
     const buy = new Map<number, number>();
     for (const x of r.sticks) buy.set(x.stockMm, (buy.get(x.stockMm) ?? 0) + 1);
     const [w = 0, d = 0] = size.split("x").map(Number);
-    const feet = (mm: number) => (w * d * (mm / 304.8)) / 12;
+    const feet = (mm: number) => (lumberOf(size) ? (w * d * (mm / 304.8)) / 12 : null);
     // 5% of 40 is 2, not 3: the sum in binary can land a hair over a whole number.
     const list = [...buy].map(([stockMm, count]) => ({ stockMm, count, spare: Math.ceil((count * (material.spare?.percent ?? 0)) / 100 - 1e-9) })).sort((a, b) => a.stockMm - b.stockMm);
     return {

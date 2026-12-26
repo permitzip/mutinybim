@@ -71,6 +71,8 @@ export interface RoofFramingRead {
   readonly facets: readonly { readonly id: string; readonly slope: number; readonly uphillDeg: number }[];
   /** Roofs framed together: where each plane carries the roof's load, and where another roof is built over it. */
   readonly areas?: readonly RoofLoadedArea[];
+  /** Each whole plane the deck lies on, with the openings cut in it: what is sheathed. Absent when the planes can't be read. */
+  readonly deck?: readonly { readonly facet: RoofFacetInput; readonly holes: readonly (readonly Vec2[])[] }[];
   readonly signature: string;
 }
 
@@ -311,7 +313,8 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
     const others = [...new Set(twins)].filter((t) => t.id !== el.id);
     if (others.length) all.push({ code: "framed-twice", severity: "warning", message: `Roof ${roof.id} also has roof framing set(s) ${others.map((t) => t.id).join(", ")}, which frame nothing. Delete them.` });
     const dependsOn = [...new Set([...roofs.map((r) => r.roof.id), ...hosted, ...s.supports, ...corners, ...s.trusses, ...others.map((t) => t.id)])].filter((id) => id !== el.id && !!elements[id]);
-    return { ...base, facets: facetInfo, ...(joined ? { areas } : {}), members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature, ...extra };
+    const deck = facets.map((facet) => ({ facet, holes: holesBy[Math.max(0, roofs.findIndex((_, i) => facet.id.startsWith(facetPrefix(i))))] ?? [] }));
+    return { ...base, facets: facetInfo, deck, ...(joined ? { areas } : {}), members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature, ...extra };
   };
 
   if (s.system === "trusses") {

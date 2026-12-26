@@ -46,7 +46,7 @@ describe("Showcase S-629", () => {
     const t = inPack(() => woodTakeoffOf(e, sets));
     const order = inPack(() => lumberOrderOf(e, e[LUMBER_ORDER_IDS.order]!)!);
     const total = (g: string) => t.lines.filter((l) => l.group === g).reduce((n, l) => n + l.quantity, 0);
-    expect(total("lumber")).toBeCloseTo(order.groups.reduce((n, g) => n + g.orderedBoardFeet, 0), 6);
+    expect(total("lumber")).toBeCloseTo(order.groups.reduce((n, g) => n + g.orderedBoardFeet!, 0), 6);
     const c = inPack(() => connectorSetOf(e, e[HOUSE.connectors]!)!);
     // S-626's own set checks these hold-downs another way: they are still ten hold-downs.
     expect(inPack(() => connectorSetOf(e, e["s626-connectors"]!)!).connections[0]!.points.map((p) => p.id)).toEqual(c.connections.find((x) => x.id === "HD1")!.points.map((p) => p.id));

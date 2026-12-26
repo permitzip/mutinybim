@@ -39,7 +39,7 @@ describe("a wood house's status", () => {
     const s = woodHouseStatus(bare.elements, setsIn(bare));
     expect([...new Set(s.rows.map((r) => r.stage))]).toEqual([...HOUSE_STAGES]);
     for (const r of s.rows) expect(r.reasons.join("").length).toBeGreaterThan(10);
-    for (const stage of ["member_design", "gravity", "lateral", "connections", "anchors", "concealed_spaces", "services", "lumber"]) expect([stage, stateOf(bare, stage)]).toEqual([stage, ["not_started"]]);
+    for (const stage of ["member_design", "gravity", "lateral", "connections", "anchors", "concealed_spaces", "services", "lumber", "panels", "purchase"]) expect([stage, stateOf(bare, stage)]).toEqual([stage, ["not_started"]]);
   });
   it("turns stale when the model leaves the saved framing behind, and says the worst state for the house", () => {
     const framing = stateOf(room.model, "framing");
@@ -96,7 +96,7 @@ describe("a wood house's takeoff", () => {
   it("lists what it can't count, and never writes a zero", () => {
     const t = woodTakeoffOf(room.model.elements, setsIn(room.model));
     expect(t.lines.every((l) => l.quantity > 0 && l.from.length > 0)).toBe(true);
-    for (const g of ["connectors", "anchors", "fire_blocking", "sheathing"]) expect(t.missing.map((m) => m.group)).toContain(g);
+    for (const g of ["connectors", "anchors", "fire_blocking", "panels", "fasteners"]) expect(t.missing.map((m) => m.group)).toContain(g);
   });
 });
 

@@ -29,7 +29,7 @@ export const WALL_BRACING_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       const past = 2 * FT;
       const across = (read?.lines ?? []).filter((o) => o.levelId === l.levelId && o.dir === l.dir).map((o) => o.at);
       const side = l.at < (Math.min(...across) + Math.max(...across)) / 2 ? -1 : 1;
-      out.push({ form: "line", a: p(l.from - past, l.at), b: p(l.to + past, l.at), pen: "thin", dash: "12 3 2 3" });
+      out.push({ form: "line", a: p(l.from - past, l.at), b: p(l.to + past, l.at), pen: "thin", dash: "center" });
       text(p(l.from - past - 1.5 * FT, l.at), `BWL ${l.id}`, true);
       for (const s of l.panels) {
         if (!s.counted) continue;

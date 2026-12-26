@@ -51,15 +51,18 @@ recorded.
 | Services through trusses | `framing-cuts/truss-contacts.ts`; `wood-service-contacts` | Partial | A truss redrawn by hand stays with the shared clash check | Any contact with a member or plate is refused and names the supplier |
 | Route suggestions round framing | `kit-service-routes.ts`; `wood-service-routes` | Partial | One straight run with fixed ends and square turns; no riser, branch or flexible run | Reuses the kernel's path search and route command. Nothing is applied without a person's approval |
 | Framing across two models | `shared-site-clashes.ts`; `wood-shared-site` | Partial | I-joist floors, saved parts and round runs by a box; linked IFC services not compared with members | |
-| Lumber to buy | `lumber-order/`, `wood-order/`; `stock-plan`, `lumber-order-model`, `wood-framing-cuts` | Partial | No prices, sheathing or fasteners. Not in the procurement ledger, which refuses lines tied to model elements | One cutting planner. The quick list and the order can't disagree; the order keeps species, grade and treatment apart |
+| Lumber to buy | `lumber-order/`, `wood-order/`; `stock-plan`, `lumber-order-model`, `wood-framing-cuts` | Complete | Lengths only. Not in the procurement ledger, which refuses lines tied to model elements | One cutting planner, for sawn and engineered wood. The quick list and the order can't disagree; the order keeps species, grade and treatment apart |
+| Sheathing, subfloor and roof deck panels | `wood-panels/`; `panel-layout`, `wood-panels-purchase-model`, `showcase-wood-panels-s630` | Complete | Panels at their nominal size on flat faces. Whether a panel spans its supports, its rating, adhesive and tape. Curved and stepped walls. The cutting plan is close to the least and says how close | Every panel is a cut from the real face, never an area divided by a sheet. A piece keeps its strength axis. A joint with nothing behind it is given as a length and gets no nails |
+| Fasteners | `wood-purchase/fastening.ts`, `wood-panels/`; the same tests | Complete | Counted only from a stated schedule. Nails that come fixed to a product, and a truss's own | Panel nails come from the layout, member nails from the schedule, connector nails from the connector set. An end in a hanger is left to the hanger, so none is counted twice |
+| Purchase list and prices | `wood-purchase/`; the same tests | Complete | Tax, delivery, labour and returns. No link to a supplier's system | No price is built in. List prices, estimates and quotations are added apart. A quotation for another quantity, or past its day, is out of date and left out of the total |
 
 ## Drawings, status and quantities
 
 | Capability | What there is, and its tests | Status | Limits | Decision and why |
 | --- | --- | --- | --- | --- |
-| Sheets and schedules | S-608 to S-618, S-624 to S-629 and their Showcase tests | Partial | Fabrication details, truss shop drawings and nailing schedules aren't drawn | A refused calculation prints INCOMPLETE and its reason, never a ratio or a zero |
+| Sheets and schedules | S-608 to S-618, S-624 to S-631 and their Showcase tests | Partial | Fabrication details, truss shop drawings and nailing schedules aren't drawn | A refused calculation prints INCOMPLETE and its reason, never a ratio or a zero |
 | Status of a whole house | `wood-house/house-status.ts`; `wood-house-model`, `showcase-wood-house-status` | Complete | It repeats what each set and check says and works out nothing itself. A stage passes only for what was modelled | The worst state counts for the house. A stage nobody started, and a house with no services modelled, are not passes |
-| Material takeoff | `wood-house/house-takeoff.ts`; the same two tests | Partial | No prices, panel layout, nails, truss plates or concrete. Waste is only the spare the lumber order states | It repeats the lumber order's plan instead of counting again. Hardware listed by two sets at one place is counted once. What can't be counted is listed with its reason |
+| Material takeoff | `wood-house/house-takeoff.ts`; the same two tests | Complete | Truss plates and concrete. Waste is only the spare the lumber order, panel layout or purchase list states | It repeats the lumber order's and panel layout's plans instead of counting again. Hardware listed by two sets at one place is counted once. What can't be counted is listed with its reason |
 
 ## Trusses
 
@@ -93,7 +96,7 @@ reached, so the copy that names it as author was read.
 | Loads to the ground | None | Connections only, with set reactions | Each load case from roof to footing, with equilibrium shown |
 | Wind and seismic | Lists braced panels, and says lengths aren't verified | A percentage with no source; set hold-down forces | Prescriptive bracing on stated table lengths, and SDPWS walls and diaphragms |
 | Connections | Uplift hardware placed | Capacities listed, not compared with demand | Product, wood and anchor each checked against the reaction |
-| Lumber and hardware lists | Stock lengths, waste, sheets and fasteners | Priced list | Stock lengths, board feet, areas, connectors and anchors. **Behind both: no fasteners, sheets or prices** |
+| Lumber, panels, fasteners, hardware and prices | Stock lengths and waste. Sheets as area over 32 sq ft plus 10%. Nails by the pound from a table | Priced list, with unit costs built in | Stock lengths and panels each cut by a plan, nails counted where they go, and only the prices you enter, with their date |
 | Light-gauge steel, masonry | Yes | No | Outside this wood program |
 
 The same author's plumbing, HVAC and electrical plugins, at `5715b42c`,

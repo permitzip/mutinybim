@@ -88,10 +88,10 @@ describe("lumber order", () => {
     const plain = read(room).groups[0]!;
     const g = read(having({ materials: stated().materials.map((x) => ({ ...x, spare: { percent: 5, source: "Test" } })) })).groups[0]!;
     expect(plain.buy.every((b) => b.spare === 0)).toBe(true);
-    expect(plain.orderedBoardFeet).toBeCloseTo(plain.boardFeet, 9);
+    expect(plain.orderedBoardFeet).toBeCloseTo(plain.boardFeet!, 9);
     expect(g.buy).toEqual(plain.buy.map((b) => ({ ...b, spare: Math.ceil(b.count / 20) })));
     expect(g).toMatchObject({ boughtMm: plain.boughtMm, patterns: plain.patterns });
-    expect(g.orderedBoardFeet - g.boardFeet).toBeCloseTo(g.buy.reduce((n, b) => n + (b.spare * b.stockMm) / 304.8, 0), 6);
+    expect(g.orderedBoardFeet! - g.boardFeet!).toBeCloseTo(g.buy.reduce((n, b) => n + (b.spare * b.stockMm) / 304.8, 0), 6);
   });
   it("joins only what the engineer allows, never from a piece shorter than they say", () => {
     const parts = read(room).groups.flatMap((g) => g.pieces).filter((p) => p.part);

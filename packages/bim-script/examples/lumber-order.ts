@@ -68,7 +68,7 @@ export default defineScript({
     const one = structural.lumberOrderOf(ctx, order);
     structural.lumberOrder(ctx, { id: order, sets, kerfIn: 0.125, materials: [studs, sills, headers], joined });
     const many = structural.lumberOrderOf(ctx, order);
-    const feet = (o: typeof one) => Math.round(o.groups.reduce((n, g) => n + g.boardFeet, 0));
+    const feet = (o: typeof one) => Math.round(o.groups.reduce((n, g) => n + (g.boardFeet ?? 0), 0));
     ctx.report("3. Board feet bought", { sixteenFootOnly: feet(one), everyLength: feet(many) });
     ctx.label(`Lumber order: ${many.count.framing} members, ${feet(many)} board feet. SAMPLE wood and lengths, not for construction.`);
   },

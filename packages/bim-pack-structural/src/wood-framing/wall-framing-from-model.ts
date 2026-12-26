@@ -112,7 +112,7 @@ function wallOf(elements: Elements, id: string | null): (BimElement & { kind: "w
 }
 
 /** What each end of `wall` meets, and the tees on its faces, from the kernel's join solve. */
-function joinsOf(elements: Elements, wall: BimElement & { kind: "wall" }): { start: FramingEnd; end: FramingEnd; tees: FramingTee[]; met: string[] } {
+export function joinsOf(elements: Elements, wall: BimElement & { kind: "wall" }): { start: FramingEnd; end: FramingEnd; tees: FramingTee[]; met: string[] } {
   const meetings = lineMeetingsOf(elements, wall.id);
   const met = [...(meetings?.atEnds ?? []), ...(meetings?.onFace ?? [])].map((m) => m.otherId);
   const ends: Record<"start" | "end", FramingEnd> = { start: { kind: "free" }, end: { kind: "free" } };
@@ -175,7 +175,7 @@ function joinsOf(elements: Elements, wall: BimElement & { kind: "wall" }): { sta
 }
 
 /** Which side of `wall` each wall it meets runs off to, for a detail that lies against one face. */
-function sidesOf(elements: Elements, wall: BimElement & { kind: "wall" }): MeetingSides {
+export function sidesOf(elements: Elements, wall: BimElement & { kind: "wall" }): MeetingSides {
   const met = lineMeetingsOf(elements, wall.id);
   const side = (otherId: string, otherEnd: "start" | "end" | null): 1 | -1 => {
     const o = wallOf(elements, otherId);
