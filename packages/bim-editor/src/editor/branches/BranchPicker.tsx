@@ -62,7 +62,7 @@ export interface BranchPickerProps {
 
 /** Whether agents ask before their edits land. Main always asks; unknown is said as unknown. */
 export function approvalRuleWords(state: BranchListState, onBranch: boolean): string | null {
-  if (state.status === 'loading' || state.status === 'unavailable') return null
+  if (state.status === 'loading' || state.status === 'unavailable' || (state.status === 'ready' && state.refreshing)) return null
   const rule = state.status === 'ready' ? state.approvals : undefined
   if (!rule) return `Couldn't check whether assistants ask before each change ${onBranch ? 'here' : 'on branches'}.`
   if (onBranch) return rule === 'none' ? "Assistants' changes land here without asking." : 'Assistants ask before each change here.'

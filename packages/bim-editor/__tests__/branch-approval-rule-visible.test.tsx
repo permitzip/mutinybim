@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom'
 import { useState } from 'react'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { asRevision, DEFAULT_SETTINGS, type BranchApprovals, type BranchRef } from '@permitzip/bim-kernel'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
@@ -117,7 +117,16 @@ test.each(['nothing', 'refused'] as const)('says it could not check when the ser
 test('a rule read earlier is not claimed once it can no longer be read', async () => {
   let now: Says = 'none'
   const channel = channelOn(branch, () => now)
-  const failing: BranchChannel = { ...channel, request: async (msg) => { if (now === 'refused') throw new Error('offline'); return channel.request(msg) } }
+  let release!: () => void
+  const retry = new Promise<void>((resolve) => { release = resolve })
+  const failing: BranchChannel = {
+    ...channel,
+    request: async (msg) => {
+      if (now === 'refused') throw new Error('offline')
+      if (now === 'each_step') await retry
+      return channel.request(msg)
+    },
+  }
   jest.spyOn(console, 'error').mockImplementation(() => undefined)
   render(header(failing, null))
   const open = await menu()
@@ -126,6 +135,38 @@ test('a rule read earlier is not claimed once it can no longer be read', async (
   fireEvent(window, new Event('focus'))
   expect(await within(open).findByText("Couldn't check whether assistants ask before each change here.")).toBeVisible()
   expect(open).not.toHaveTextContent('without asking')
+
+  now = 'each_step'
+  fireEvent.click(within(open).getByRole('button', { name: 'Retry' }))
+  expect(await within(open).findByTestId('branch-list-refreshing')).toBeVisible()
+  expect(within(open).queryByTestId('branch-approval-rule')).toBeNull()
+  expect(open).not.toHaveTextContent('without asking')
+  await act(async () => { release() })
+  expect(await line(open)).toHaveTextContent('Assistants ask before each change here.')
+})
+
+test('Main keeps its branch rows during a refresh but waits for the new rule', async () => {
+  let now: Says = 'none'
+  const channel = channelOn(null, () => now)
+  let release!: () => void
+  const refresh = new Promise<void>((resolve) => { release = resolve })
+  const delayed: BranchChannel = {
+    ...channel,
+    request: async (msg) => {
+      if (now === 'each_step') await refresh
+      return channel.request(msg)
+    },
+  }
+  render(header(delayed, null))
+  const open = await menu()
+  expect(await line(open)).toHaveTextContent('without asking')
+  now = 'each_step'
+  fireEvent(window, new Event('focus'))
+  expect(await within(open).findByTestId('branch-list-refreshing')).toBeVisible()
+  expect(within(open).getByTestId('branch-row')).toHaveTextContent('Playground')
+  expect(within(open).queryByTestId('branch-approval-rule')).toBeNull()
+  await act(async () => { release() })
+  expect(await line(open)).toHaveTextContent('On branches, assistants ask before each change.')
 })
 
 test('a closed branch says nothing about it', async () => {

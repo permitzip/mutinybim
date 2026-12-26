@@ -19,7 +19,7 @@ export type BranchListState =
   | { readonly status: 'error'; readonly message: string }
   /** `refreshing`: a newer list was asked for; the last answer stays on screen until it comes (no blank list in between). */
   /** `refreshError`: the newest ask failed; the list shown is the last one the server gave. */
-  /** `approvals`: whether agents' edits ask first on the open branch (on Main: on its branches). Absent: the server couldn't say, or the newest ask failed. */
+  /** `approvals`: whether agents' edits ask first on the open branch (on Main: on its branches). Only the current response can supply the rule. */
   | { readonly status: 'ready'; readonly branches: readonly BranchRef[]; readonly refreshing?: boolean; readonly refreshError?: string; readonly approvals?: BranchApprovals }
 
 class BranchRequestRefused extends Error {}
@@ -37,6 +37,8 @@ export async function ask<T extends BranchServerMessage['type']>(channel: Branch
 
 export type BranchRebaseReply = Extract<BranchServerMessage, { type: 'branch_rebase_result' }>
 export type BranchMergeIntoReply = Extract<BranchServerMessage, { type: 'branch_merge_into_result' }>
+/** What an apply expects to find: the previewed heads, and where each branch's numbers started (a rebase reuses numbers). */
+export type MergeIntoExpect = Pick<BranchMergeIntoReply, 'sourceHead' | 'targetHead' | 'sourceStart' | 'targetStart'>
 
 /** A branch's parent's name: the branch it was started from, or Main (#1339; older servers send no parent). */
 export function parentNameOf(branch: BranchRef, branches: readonly BranchRef[]): string {
@@ -76,8 +78,8 @@ export function useBranches(channel: BranchChannel | null, connected: boolean, s
   const [nonce, setNonce] = useState(0)
   // The answer remembers which channel and request it answers; anything else reads as loading.
   const [answer, setAnswer] = useState<{ readonly channel: BranchChannel; readonly scope: string | undefined; readonly nonce: number; readonly state: BranchListState } | null>(null)
-  // The last list the server gave, shown while a newer one is on its way.
-  const [shown, setShown] = useState<{ readonly channel: BranchChannel; readonly scope: string | undefined; readonly branches: readonly BranchRef[]; readonly approvals?: BranchApprovals } | null>(null)
+  // Keep branch rows during a refresh. The owner may have changed the approval rule since the last list.
+  const [shown, setShown] = useState<{ readonly channel: BranchChannel; readonly scope: string | undefined; readonly branches: readonly BranchRef[] } | null>(null)
   const available = channel !== null && connected && channel.branchesAvailable()
 
   useEffect(() => {
@@ -92,7 +94,7 @@ export function useBranches(channel: BranchChannel | null, connected: boolean, s
         if (!live) return
         const list = { branches: got.branches, ...(got.approvals ? { approvals: got.approvals } : {}) }
         setAnswer({ channel, scope, nonce, state: { status: 'ready', ...list } })
-        setShown({ channel, scope, ...list })
+        setShown({ channel, scope, branches: got.branches })
       },
       (err: unknown) => {
         console.error('[branches] listing branches failed', err)
@@ -115,7 +117,7 @@ export function useBranches(channel: BranchChannel | null, connected: boolean, s
           ? { status: 'ready', branches: lastList.branches, refreshError: answer.state.message }
           : answer.state
         : lastList
-          ? { status: 'ready', branches: lastList.branches, refreshing: true, ...(lastList.approvals ? { approvals: lastList.approvals } : {}) }
+          ? { status: 'ready', branches: lastList.branches, refreshing: true }
           : { status: 'loading' }
 
   const reload = useCallback(() => setNonce((n) => n + 1), [])
@@ -125,7 +127,7 @@ export function useBranches(channel: BranchChannel | null, connected: boolean, s
     (branch: BranchRef) => {
       if (channel) setShown((prev) => {
         const last = prev && prev.channel === channel && prev.scope === scope ? prev : null
-        return { channel, scope, branches: withBranch(last?.branches ?? [], branch), ...(last?.approvals ? { approvals: last.approvals } : {}) }
+        return { channel, scope, branches: withBranch(last?.branches ?? [], branch) }
       })
       reload()
     },
@@ -164,7 +166,7 @@ export function useBranches(channel: BranchChannel | null, connected: boolean, s
    * carries the heads the person saw, so a branch that moved since is refused.
    */
   const mergeInto = useCallback(
-    async (input: { readonly source: string; readonly target: string; readonly preview: boolean; readonly expect?: { readonly sourceHead: number; readonly targetHead: number } }): Promise<BranchMergeIntoReply> => {
+    async (input: { readonly source: string; readonly target: string; readonly preview: boolean; readonly expect?: MergeIntoExpect }): Promise<BranchMergeIntoReply> => {
       if (!channel) throw new Error('Not connected to the model server yet. Try again in a moment.')
       const reply = await ask(channel, { type: 'branch_merge_into', source: input.source, target: input.target, ...(input.preview ? { preview: true } : {}), ...(input.expect ? { expect: input.expect } : {}) }, 'branch_merge_into_result')
       if (reply.status === 'merged') reload()
