@@ -46,18 +46,24 @@ export interface RoofUpliftInfo {
   readonly joints: readonly UpliftJointInfo[];
   readonly foundations: readonly { readonly id: string; readonly worst: UpliftForceInfo }[];
   readonly balance: readonly { readonly case: string; readonly rows: readonly { readonly what: string; readonly windLb: number; readonly trussNetLb: number; readonly deadLb: number }[] }[];
-  /** Each uplift pressure, and how it was worked out where it was. */
-  readonly pressures: readonly { readonly case: string; readonly framing: string; readonly members: readonly string[] | null; readonly psf: number; readonly how: string | null; readonly source: string }[];
+  /** Each uplift pressure: which wind it is (main system by either method, or components), the way it blows, its zone and coefficient, and how it was worked out where it was. */
+  readonly pressures: readonly { readonly case: string; readonly method: "directional" | "envelope" | "components" | null; readonly direction: string | null; readonly zone: string | null; readonly coefficient: number | null; readonly framing: string; readonly members: readonly string[] | null; readonly psf: number; readonly how: string | null; readonly source: string }[];
+  /** Whether ASCE 7-22's tornado loads apply. They are never worked out here: required or unknown leaves the path open. */
+  readonly tornado: { readonly state: "none" | "not_required" | "required" | "unknown"; readonly why: string } | null;
   /** Shear wall chords with the paired uplift added. Pounds, up positive. */
   readonly chords: readonly { readonly chord: string; readonly wall: string; readonly case: string; readonly overturningLb: number; readonly upliftLb: number; readonly netLb: number; readonly holdDownLb: number | null; readonly status: "ok" | "over" | "unresolved"; readonly forces: readonly { readonly case: string; readonly netLb: number }[] }[];
   readonly members: readonly { readonly id: string; readonly on: string; readonly count: number; readonly turned: number; readonly status: "ok" | "over" | "unresolved"; readonly checks: readonly UpliftCheckInfo[] }[];
+  /** Walls pulled up: panels that carry uplift with shear (SDPWS 2021 4.4), the bottom plate's detail, its bolts and washers. */
+  readonly walls: readonly { readonly id: string; readonly label: string; readonly status: "ok" | "over" | "unresolved"; readonly checks: readonly UpliftCheckInfo[] }[];
+  /** Wood under the straps and washers that hold it down. */
+  readonly seats: readonly { readonly id: string; readonly on: string; readonly count: number; readonly pulled: number; readonly status: "ok" | "over" | "unresolved"; readonly checks: readonly UpliftCheckInfo[] }[];
   readonly footings: readonly { readonly id: string; readonly label: string; readonly contact: number | null; readonly status: "ok" | "over" | "unresolved"; readonly checks: readonly UpliftCheckInfo[] }[];
   /** Every link from the roof to the ground, with the case that governs it. `resolved` only when each is checked and holds. */
-  readonly loadPath: { readonly resolved: boolean; readonly links: readonly { readonly step: string; readonly what: string; readonly on: string; readonly case: string; readonly demandLb: number | null; readonly capacityLb: number | null; readonly ratio: number | null; readonly status: string; readonly by: string }[]; readonly unresolved: readonly string[] };
+  readonly loadPath: { readonly resolved: boolean; readonly links: readonly { readonly step: string; readonly what: string; readonly on: string; readonly case: string; readonly demandLb: number | null; readonly capacityLb: number | null; readonly ratio: number | null; readonly status: string; readonly basis: "asd" | "strength" | null; readonly by: string }[]; readonly unresolved: readonly string[]; readonly notes: readonly string[] };
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
 
-const SPEC = knownOptionKeys<RoofUpliftSpec>({ gravityTransfer: true, basis: true, cases: true, resistingDead: true, wallWeight: true, trusses: true, site: true, lateral: true, members: true, footings: true, level: true, id: true });
+const SPEC = knownOptionKeys<RoofUpliftSpec>({ gravityTransfer: true, basis: true, cases: true, resistingDead: true, wallWeight: true, trusses: true, site: true, lateral: true, members: true, footings: true, sheathing: true, solePlates: true, bearing: true, footingStrength: true, footingJoints: true, level: true, id: true });
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
 const lb = (n: number) => Math.round(n / 4.4482216152605) + 0;
 const forceInfo = (f: UpliftForce): UpliftForceInfo => ({ case: f.case, windLb: lb(f.wind), trussNetLb: lb(f.stated), deadLb: lb(f.dead), netLb: lb(f.net) });
@@ -78,10 +84,13 @@ function info(ctx: ScriptContext, el: BimElement): RoofUpliftInfo {
     foundations: r.foundations.map((f) => ({ id: f.id, worst: forceInfo(f.worst) })),
     balance: r.balance.map((b) => ({ case: b.case, rows: b.rows.map((x) => ({ what: x.what, windLb: lb(x.wind), trussNetLb: lb(x.stated), deadLb: lb(x.dead) })) })),
     pressures: r.pressures.map((p) => ({ ...p, psf: r2(p.psf) })),
+    tornado: r.tornado,
+    walls: c.walls.map((w) => ({ id: w.id, label: w.label, status: w.status, checks: w.items.map(checkInfo) })),
+    seats: c.seats.map((x) => ({ id: x.id, on: x.on, count: x.count, pulled: x.turned, status: x.status, checks: x.items.map(checkInfo) })),
     chords: c.chords.map((x) => ({ chord: x.chord, wall: x.wallId, case: x.worst.name, overturningLb: lb(x.worst.overturning), upliftLb: lb(x.worst.uplift), netLb: lb(x.worst.net), holdDownLb: x.holdDown ? lb(x.holdDown.n) : null, status: x.status, forces: x.forces.map((f) => ({ case: f.name, netLb: lb(f.net) })) })),
     members: c.members.map((m) => ({ id: m.id, on: m.on, count: m.count, turned: m.turned, status: m.status, checks: m.items.map(checkInfo) })),
     footings: c.footings.map((f) => ({ id: f.id, label: f.label, contact: f.contact === null ? null : r2(f.contact), status: f.status, checks: f.items.map(checkInfo) })),
-    loadPath: { resolved: path.complete, unresolved: path.unresolved, links: path.links.map((l) => ({ step: l.step, what: l.what, on: l.on, case: l.case, demandLb: l.demand === null ? null : lb(l.demand), capacityLb: l.capacity === null ? null : lb(l.capacity), ratio: l.ratio === null ? null : r2(l.ratio), status: l.status, by: l.by })) },
+    loadPath: { resolved: path.complete, unresolved: path.unresolved, notes: path.notes, links: path.links.map((l) => ({ step: l.step, what: l.what, on: l.on, case: l.case, demandLb: l.demand === null ? null : lb(l.demand), capacityLb: l.capacity === null ? null : lb(l.capacity), ratio: l.ratio === null ? null : r2(l.ratio), status: l.status, basis: l.basis, by: l.by })) },
     findings: [...r.findings, ...c.findings].map((f) => ({ severity: f.severity, code: f.code, message: f.message, ids: f.ids })),
   };
 }
@@ -90,7 +99,8 @@ export const roofUplift = {
   /**
    * State the uplift on framed roofs and what may be taken against it, to be carried down a gravity transfer's path.
    * Optional: `site` with a coefficient in place of a pressure (ASCE 7-16 or 7-22), `lateral` to add it to shear walls' overturning, `members` to
-   * check what it bends the wrong way, `footings` to check what holds it down. With the id of a set, rewrites it. It moves no framing. Returns its id.
+   * check what it bends the wrong way, `footings` to check what holds it down, `sheathing` for panels that carry uplift with shear, `solePlates`,
+   * `bearing`, `footingStrength` and `footingJoints`. With the id of a set, rewrites it. It moves no framing. Returns its id.
    */
   roofUplift(ctx: ScriptContext, spec: RoofUpliftSpec): string {
     const call = "structural.roofUplift";

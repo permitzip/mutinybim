@@ -20589,11 +20589,18 @@ Run it: `npm run example -- roof-uplift-to-connectors`, or paste it to an assist
  *    straps at the window's jambs, and ties from the studs to the footing
  *    (structural.connectors). The tie is short in the edge zone, and
  *    the joints with nothing on them are counted.
- * 5. The shear walls' wind is paired with the uplift that blows with it, so
- *    each hold-down gets both, with the dead load counted once. The rafters,
- *    the window's header and the studs are checked bent and pulled up, and
- *    the footings for staying down. The load path lists every link from the
- *    roof to the ground, and says which are not resolved.
+ * 5. The main system's cases say which way they blow, so each is paired with
+ *    the shear walls' wind in that direction and each hold-down gets both,
+ *    with the dead load counted once. The rafters, the window's header, the
+ *    studs and the chord posts are checked bent and pulled up, and the
+ *    footings for staying down and for their own bending.
+ * 6. The long walls' panels carry the rafters' uplift down while they carry
+ *    shear (SDPWS 2021 4.4): the engineer states the nominal value and the
+ *    nailing, and the section's construction rules are checked. The bottom
+ *    plate has no strength across its grain, so its bolts and plate washers
+ *    are checked as a detail, and the wood under the washers for bearing.
+ * 7. The load path lists every link from the roof to the ground, and says
+ *    which are not resolved.
  *
  * Every load, source, product and capacity is a made-up SAMPLE. Not for
  * construction.
@@ -20649,9 +20656,9 @@ export default defineScript({
       gravityTransfer: transfer, basis: "asd" as const,
       site: { speedMph: 115, riskCategory: "II" as const, exposure: "C" as const, meanRoofHeightFt: 15, leastWidthFt: 24, enclosure: "enclosed" as const, kzt: 1, source: "SAMPLE site: speed as if read from the ASCE hazard tool" },
       cases: [
-        { name: "W1", method: "directional" as const, roofs: [{ framing, psf: 24, source: wind }] },
+        { name: "W1", method: "directional" as const, direction: "x" as const, roofs: [{ framing, psf: 24, source: wind }] },
         { name: "W2 edge", method: "components" as const, roofs: [{ framing, psf: 18, source: wind }, { framing, psf: 60, source: `${wind}, edge zone`, members: ["R1-f0", "R2-f0", "R3-f0"] }] },
-        { name: "W3 site", method: "directional" as const, roofs: [{ framing, coefficient: { value: -0.7, zone: "SAMPLE G x Cp" }, source: "SAMPLE coefficient, not read from a figure" }] },
+        { name: "W3 site", method: "directional" as const, direction: "y" as const, roofs: [{ framing, coefficient: { value: -0.7, zone: "SAMPLE G x Cp" }, source: "SAMPLE coefficient, not read from a figure" }] },
       ],
       resistingDead: [{ framing, psf: 8, source: "SAMPLE: least dead load, sheathing and one layer of shingles" }],
       wallWeight: [south, north, west, east].map((w) => ({ wall: w, plf: 64, source: "SAMPLE: 8 psf by 8 ft" })),
@@ -20693,7 +20700,7 @@ export default defineScript({
     for (const [connection, chosen] of [["UP2", "STRAP"], ["UP3", "STRAP"], ["UP4", "SOLE"]] as const) structural.chooseConnector(ctx, set, { connection, product: chosen });
     ctx.report("3. Chosen", status());
 
-    // 5. The shear walls in the same wind. W1 blows along x; along y the engineer pairs W1 too.
+    // 5. The shear walls in the same wind: W1 blows along x and W3 along y, so each goes with its own overturning.
     const sample = (v: number) => ({ lb: v, source: "SAMPLE base shear calculation W-1, not a real demand" });
     const line = (id: string, direction: "x" | "y", w: string) => ({ id, direction, supports: roof, walls: [{ wall: w, type: "SW1" }] });
     const lateral = structural.lateralSystem(ctx, {
@@ -20703,15 +20710,15 @@ export default defineScript({
       wallTypes: { SW1: { unitShear: { wind: { plf: 490, source: "SAMPLE panel value" }, seismic: { plf: 350, source: "SAMPLE panel value" } }, maxAspect: { ratio: 3.5, source: "SAMPLE" }, holdDown: { lb: 1800, source: "SAMPLE hold-down report" }, sillAnchorage: { plf: 600, source: "SAMPLE" }, wallDead: { psf: 8, source: "SAMPLE" } } },
       options: { deadFactor: { factor: 0.6, source: "SAMPLE: 0.6D" }, holdDownOffsetIn: { in: 3, source: "SAMPLE" } },
     });
-    if (!structural.ndsCodeOfRecord(ctx).ok) ctx.edit({
-      type: "record_determination", determinationId: "det-code-structural-nds-sample", subject: { kind: "model" }, key: "code_of_record.structural.nds", title: "Structural Code of Record: NDS 2018 (SAMPLE)", value: "NDS 2018",
-      inputs: [{ key: "instrument", value: "NDS" }, { key: "edition", value: "2018" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
-      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2018", confidence: "low",
+    for (const [key, instrument, edition] of [["nds", "NDS", "2018"], ["sdpws", "SDPWS", "2021"]] as const) if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${instrument} ${edition} (SAMPLE)`, value: `${instrument} ${edition}`,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
     });
     const wood = { fb: 900, fv: 180, ft: 575, e: 1_600_000, emin: 580_000, cd: 1.6, source: "SAMPLE design values, not a real grade" };
     structural.roofUplift(ctx, {
       ...stated, id: uplift,
-      lateral: { system: lateral, pairs: [{ case: "W1", direction: "x" }, { case: "W1", direction: "y" }], upliftBy: "hold_downs", source: "SAMPLE detail: panels lap the plate and the sole" },
+      lateral: { system: lateral, upliftBy: "hold_downs", source: "SAMPLE detail: panels lap the plate and the sole" },
       members: [
         { id: "rafters", on: { framing, members: "all", role: "rafter" }, ...wood, cf: 1.2, cr: 1.15, bottomBraceFt: 0, deflection: 180 },
         { id: "ridge", on: { framing, members: ["RB1"] }, ...wood, cf: 1, bottomBraceFt: 12, deflection: 240, pliesLb: 900 },
@@ -20720,18 +20727,33 @@ export default defineScript({
         { id: "studs", on: { walls: [south, north], part: "studs" }, section: { thicknessIn: 1.5, depthIn: 5.5 }, ...wood, cft: 1.3, cf: 1.3, cr: 1.15, studSpacingIn: 16, facePsf: 26 },
         { id: "jambs", on: { walls: [south], part: "jambs" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cft: 1.3, cf: 1.3, studSpacingIn: 45, facePsf: 26 },
         { id: "plates", on: { walls: [south, north], part: "top_plate" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cfu: 1.15, studSpacingIn: 16 },
+        { id: "chords", on: { walls: [south, north, west, east], part: "chords" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cft: 1.3, holeIn: 0.6875 },
       ],
       footings: { concretePcf: 145, soilPcf: 100, soilDepthFt: 0, allowablePsf: 1500, friction: 0.35, slidingFactor: 1, source: "SAMPLE soil report" },
+      footingStrength: [{ footings: read.foundations.map((f) => f.id), hogLbFt: 3000, sagLbFt: 5000, shearLb: 4000, basis: "asd", source: "SAMPLE footing design F-1" }],
+      // 6. Uplift and shear in the same panels. The nominal value is the engineer's, from SDPWS 2021 Table 4.4.1; this one is made up.
+      sheathing: [{
+        walls: [south, north], panel: "osb", thicknessIn: 0.4375, g: { value: 0.5, source: "SAMPLE framing" }, nominal: { plf: 600, source: "SAMPLE, not Table 4.4.1's value" },
+        rows: 1, rowSpacingIn: 3, edgeIn: 0.75, joints: "none", top: { upperPlate: true, sameSide: true }, base: { to: "foundation", maxSpacingIn: 24, endMinIn: 6, endMaxIn: 9, source: "SAMPLE, not Table 4.4.1.6's value" }, source: "SAMPLE wall detail S-4",
+      }],
+      solePlates: [{
+        walls: [south, north], load: "through_plate", washer: { thicknessIn: 0.25, widthIn: 3, lengthIn: 3, edgeIn: 0.5 }, bolt: { diaIn: 0.625, spacingIn: 24, upLb: 1400, basis: "asd", source: "SAMPLE anchor calculation A-1" },
+        fcPerp: { psi: 425, source: "SAMPLE" }, source: "SAMPLE sill detail S-5",
+      }],
+      bearing: [{ id: "ridge straps", on: { framing, posts: "top" }, kind: "strap", lengthIn: 1.25, widthIn: 4.5, endIn: 0, fcPerp: 425, source: "SAMPLE strap over the ridge" }],
     });
     const all = structural.roofUpliftOf(ctx, uplift);
     const ratio = (c: { readonly check: string; readonly ratio: number | null; readonly status: string }) => `${c.check} ${c.ratio?.toFixed(2) ?? "-"} ${c.status}`;
-    ctx.report("4. With the shear walls, members and footings", {
+    ctx.report("4. With the shear walls, panels, members and footings", {
       pressures: all.pressures.map((p) => `${p.case}: ${p.psf} psf${p.how ? ` (${p.how})` : ""}`),
       holdDowns: all.chords.filter((c) => c.netLb > 0).map((c) => `${c.chord}: overturning ${c.overturningLb} + roof less dead ${c.upliftLb} = ${c.netLb} of ${c.holdDownLb ?? "-"} lb, ${c.status} (${c.case})`),
+      walls: all.walls.map((w) => `${w.label}: ${w.checks.map(ratio).join("; ")}`),
+      seats: all.seats.map((x) => `${x.id}: ${x.checks.map(ratio).join("; ")}`),
+      tornado: all.tornado?.why ?? "",
       members: all.members.map((m) => `${m.id}: ${m.turned} of ${m.count} turned: ${m.checks.map(ratio).join("; ")}`),
       footings: all.footings.map((f) => `${f.label}: ${f.checks.map(ratio).join("; ")}`),
       path: all.loadPath.links.filter((l) => l.step !== "load").map((l) => `${l.step}: ${l.what}, ${l.on}: ${l.demandLb ?? "-"} / ${l.capacityLb ?? "-"} lb, ${l.ratio?.toFixed(2) ?? "-"} ${l.status}`),
-      resolved: all.loadPath.resolved, unresolved: all.loadPath.unresolved,
+      resolved: all.loadPath.resolved, unresolved: all.loadPath.unresolved, notes: all.loadPath.notes,
       findings: all.findings.map((f) => `${f.severity}: ${f.message}`),
     });
     ctx.label(`Roof uplift: ${read.joints.filter((j) => j.worst.netLb > 0).length} joints pulled up, ${read.combination}. SAMPLE loads, not for construction.`);

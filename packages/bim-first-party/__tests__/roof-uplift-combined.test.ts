@@ -28,6 +28,8 @@ const LB = 4.4482216152605;
 const lb = (n: number) => n / LB;
 
 let house: ModelState;
+/** The example as it ends: panels carry the long walls' uplift. */
+let detailed: ModelState;
 let set = "";
 let south = "";
 let lateral = "";
@@ -36,10 +38,13 @@ beforeAll(async () => {
   set = roofUpliftSets(house.elements)[0]!.id;
   lateral = Object.values(house.elements).find((e) => isLateralSystem(e))!.id;
   south = stated().wallWeight[0]!.wall;
+  detailed = house;
+  // Most of what follows is with the hold-downs gathering the studs' uplift, one uplift case in both directions.
+  house = withInput({ sheathing: undefined, solePlates: undefined, bearing: undefined, cases: stated().cases.map(({ direction: _, ...c }) => c), lateral: { ...stated().lateral!, pairs: [{ case: "W1", direction: "x" }, { case: "W1", direction: "y" }] } });
 }, 90_000);
 const stated = () => readRoofUpliftSettings(house.elements[set]!).settings!;
 const withInput = (patch: { [K in keyof RoofUpliftInput]?: RoofUpliftInput[K] | undefined }, m: ModelState = house): ModelState => {
-  const r = roofUpliftValues({ ...stated(), ...patch } as RoofUpliftInput);
+  const r = roofUpliftValues({ ...readRoofUpliftSettings(m.elements[set]!).settings!, ...patch } as RoofUpliftInput);
   if ("refused" in r) throw new Error(r.refused);
   return { ...m, elements: { ...m.elements, [set]: { ...m.elements[set]!, values: Object.fromEntries(Object.entries(r.values).filter(([, v]) => v !== null)) } as BimElement } };
 };
@@ -225,11 +230,92 @@ describe("a framed roof opening", () => {
   }, 90_000);
 });
 
+describe("two footings", () => {
+  // F1 runs along the south wall and F3 up the west one; they cross at the corner. Bars through the corner make them one.
+  const id = (label: string) => checks(house).footings.find((f) => f.label === label)!.id;
+  const join = (over: object = {}) => withInput({ footingJoints: [{ a: id("F1"), b: id("F3"), momentLbFt: 60_000, shearLb: 20_000, basis: "asd", source: "SAMPLE bars", ...over }] as never });
+  it("are one body only where the joint is stated, with every load on either", () => {
+    const f = checks(join()).footings, one = f.find((x) => x.label.includes(" + "))!, item = (what: string) => one.items.find((i) => i.what === what)!;
+    expect(f.filter((x) => x.id === id("F1") || x.id === id("F3") || x === one)).toHaveLength(1);
+    expect(item("joint")).toMatchObject({ status: "ok" });
+    // F1 is 312 x 24 in. and F3 24 x 264 in.; they share 2.75 x 24 in. at the corner, counted once: a foot of soil at 100 pcf adds 0.6 of 95.54 ft² of it.
+    const buried = checks(withInput({ footings: { ...stated().footings!, soilDepthFt: 1 } }, join())).footings.find((x) => x.label.includes(" + "))!.items.find((i) => i.what === "held_down")!;
+    expect(buried.capacity! - item("held_down").capacity!).toBeCloseTo(0.6 * 100 * (26 * 2 + 2 * 22 - (2.75 * 24) / 144), 0);
+    expect(checks(join()).open.join(" ")).toMatch(/joined: not worked out here/);
+  });
+  it("part again where the joint can't take it, is at the other level, or closes a ring", () => {
+    expect(checks(join({ momentLbFt: 50 })).footings.find((x) => x.label.includes(" + "))!.status).toBe("over");
+    expect(checks(join({ basis: "strength" })).footings.find((x) => x.label.includes(" + "))!.items.find((i) => i.what === "joint")!.why).toMatch(/stated as strength/);
+    expect(codes(join({ b: "nothing" }))).toContain("joint-lost");
+    const at = (a: string, b: string) => ({ a: id(a), b: id(b), momentLbFt: 60_000, shearLb: 20_000, basis: "asd", source: "SAMPLE" }), ring = withInput({ footingJoints: [at("F1", "F3"), at("F3", "F2"), at("F2", "F4"), at("F4", "F1")] as never });
+    expect(checks(ring).footings.find((x) => x.label.includes(" + "))!.items[0]!.why).toMatch(/ring/);
+  });
+});
+
+describe("a footing of another shape, and a pedestal", () => {
+  const pad = (m: ModelState) => checks(m).footings.find((f) => f.label === "P1")!, held = (m: ModelState) => pad(m).items.find((i) => i.what === "held_down")!;
+  const change = (m: ModelState, id: string, over: (e: BimElement) => object): ModelState => ({ ...m, elements: { ...m.elements, [id]: { ...m.elements[id]!, ...over(m.elements[id]!) } as BimElement } });
+  it("weighs a footing by its own outline", () => {
+    // 30 x 30 in. with a 15 x 15 in. corner cut off: three quarters of it.
+    const h = 15 * 25.4, cut = change(house, pad(house).id, (e) => ({ values: { ...(e as { values?: object }).values, "struct.footing_outline": JSON.stringify([[-h, -h], [h, -h], [h, 0], [0, 0], [0, h], [-h, h]]) } }));
+    expect(held(cut).capacity! / held(house).capacity!).toBeCloseTo(0.75, 4);
+  });
+  it("puts what stands on a pedestal on the footing under it, with the pedestal's weight in place of the soil's", () => {
+    // P1 goes 2 ft down with a 12 x 12 in. pedestal on it and 2 ft of soil at 100 pcf: 0.6 x (6.25 x 145 + 6.25 x 200 + 1 x 2 x (145 - 100)) = 1,348 lb.
+    const low = change(house, pad(house).id, (e) => { const p = (e as unknown as { placement: { offsetMm?: number } }).placement; return { placement: { ...p, offsetMm: (p.offsetMm ?? 0) - 24 * 25.4 } }; }), p1 = low.elements[pad(house).id] as unknown as { placement: object; levelId?: string };
+    const soil = (m: ModelState) => withInput({ footings: { ...stated().footings!, soilDepthFt: 2, soilPcf: 100 } }, m);
+    const with_ = soil({ ...low, elements: { ...low.elements, "ped-1": { ...low.elements[pad(house).id]!, ...p1, id: "ped-1", mark: "PD1", category: "pedestal", classId: "struct.pedestal", size: { x: 304.8, y: 304.8 }, values: { "struct.pedestal_height_mm": 609.6 } } as unknown as BimElement } });
+    expect(held(with_).demand).toBeCloseTo(1338, 0);
+    expect(held(with_).capacity).toBeCloseTo(0.6 * (6.25 * 145 + 6.25 * 200 + 2 * 45), 0);
+  });
+});
+
+describe("engineered members in the model", () => {
+  const as = (over: object) => checks(withInput({ members: stated().members!.map((m) => (m.id === "rafters" ? { ...m, ...over } : m)) as never })).members.find((m) => m.id === "rafters")!;
+  const section = { thicknessIn: 1.75, depthIn: 7.25 };
+  const glued = { section, cv: 1, cf: undefined };
+  it("are not passed upside down without the values that are for it", () => {
+    expect(as({ family: "i_joist", section }).status).toBe("unresolved");
+    expect(as({ family: "i_joist", section }).items.find((i) => i.why)!.why).toMatch(/maker/);
+    expect(as({ family: "glulam", section, cv: 1 }).items.find((i) => i.what === "bending_up")!.why).toMatch(/top/);
+    expect(as({ family: "scl", section }).items.find((i) => i.what === "bending_up")!.status).toBe("unresolved");
+    expect(as({ family: "scl", section, cv: 1 }).items.find((i) => i.why)!.why).toMatch(/not a size factor/);
+    // The same with what each asks for.
+    const reversed = { momentLbFt: 2000, shearLb: 900, reactionLb: 700, unbracedFt: 2, webStiffeners: "fitted", eiLbIn2: 2e8, source: "SAMPLE maker" };
+    expect(as({ family: "i_joist", section, reversed }).status).toBe("ok");
+    expect(as({ family: "glulam", ...glued, fbNeg: 1450 }).status).toBe("ok");
+    expect(as({ family: "scl", ...glued }).status).toBe("ok");
+  });
+});
+
+describe("panels that carry the uplift with the shear", () => {
+  const wall = (m: ModelState) => checks(m).walls.find((w) => w.id === south)!;
+  const change = (over: object) => withInput(over, detailed);
+  it("are compared with the wall's own uplift, foot by foot", () => {
+    // Edge zone rafters lift the wall's top at 16 in.; 600 plf nominal / 2.0 x 1.08.
+    const p = wall(detailed).items.find((i) => i.what === "sheathing")!, j = checks(detailed).uplift.joints.filter((x) => x.in === south && x.kind === "wall_top" && !x.jamb && x.worst.net > 0);
+    expect(p.capacity).toBeCloseTo(324, 6);
+    expect(p.demand).toBeCloseTo(Math.max(...j.map((x) => lb(x.worst.net))) / (16 / 12), 0);
+  });
+  it("leave the hold-downs the overturning alone", () => { for (const c of checks(detailed).chords.filter((x) => x.wallId === south)) expect(c.worst.uplift).toBeLessThanOrEqual(0); });
+  it("are not checked with no SDPWS 2021 on record, and leave the jambs to ties", () => {
+    const none = { ...detailed, elements: Object.fromEntries(Object.entries(detailed.elements).filter(([, e]) => !(e.kind === "determination" && JSON.stringify(e).includes("structural.sdpws")))) } as ModelState;
+    expect(codes(none)).toContain("sheathing-record");
+    expect(wall(none).items.find((i) => i.what === "sheathing")!.status).toBe("unresolved");
+    expect(upliftLoadPathOf(detailed.elements, detailed.elements[set]!)!.links.some((l) => l.step === "joint" && /at jambs/.test(l.what))).toBe(true);
+  });
+  it("say so when a wall they name is gone, and refuse a wall named twice or two nominal values", () => {
+    const s = readRoofUpliftSettings(detailed.elements[set]!).settings!, x = s.sheathing![0]!;
+    expect(codes(change({ sheathing: [{ ...x, walls: ["nothing"] }] }))).toContain("wall-check-lost");
+    for (const bad of [[x, x], [{ ...x, nails: { plateFt: 4, shearFt: 2, zLb: 80, cd: 1.6, source: "s" } }], [{ ...x, nominal: undefined }], [{ ...x, thicknessIn: Number.NaN }], [{ ...x, rowSpacingIn: -3 }]]) expect(roofUpliftValues({ ...s, sheathing: bad } as never)).toHaveProperty("refused");
+  });
+});
+
 describe("the load path", () => {
   const path = (m: ModelState) => upliftLoadPathOf(m.elements, m.elements[set]!)!;
   it("lists every kind of link and resolves only what is checked", () => {
     const p = path(house);
-    expect(p.links.map((l) => l.step)).toEqual([...p.links.map((l) => l.step)].sort((a, b) => ["load", "member", "joint", "hold_down", "footing"].indexOf(a) - ["load", "member", "joint", "hold_down", "footing"].indexOf(b)));
+    expect(p.links.map((l) => l.step)).toEqual([...p.links.map((l) => l.step)].sort((a, b) => ["load", "member", "seat", "joint", "wall", "hold_down", "footing"].indexOf(a) - ["load", "member", "seat", "joint", "wall", "hold_down", "footing"].indexOf(b)));
     expect(p.complete).toBe(false);
     expect(p.links.filter((l) => l.step === "joint" && l.status === "ok").every((l) => l.capacity! >= l.demand!)).toBe(true);
   });
