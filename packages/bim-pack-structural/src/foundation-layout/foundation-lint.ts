@@ -32,7 +32,7 @@ export const foundationCheckStaleRule = (pack: string): RuleDef => ({
   title: "Footing or stem wall's strength check is out of date, or not met",
   scope: "element", kinds: ["component", "wall"], reads: [...TRANSFER_SUPPORT_KINDS, "level", "element_type", "organization"],
   dependencyIds: (model, el) => { const kept = storedFoundationCheck(el); return kept ? [...foundationDependsOn(el, model.elements), ...(kept !== "unreadable" && kept.transfer ? [kept.transfer.id] : [])] : []; },
-  limits: "Only footings and stem walls laid by structural.layFoundation with a design. It compares the footing, what stands on it, the inputs kept with it and the gravity transfer with what was checked. Values changed only in the script show when the foundation is planned again.",
+  limits: "Only footings and stem walls laid by structural.layFoundation with a design. It compares the footing, what stands on it, the inputs kept with it and the gravity transfer with what was checked. Values changed only in the script show when the foundation is planned again. A neighboring footing that moves is reported on itself, not on the footings whose elastic settlement counted it.",
   run(ctx, el) {
     const kept = storedFoundationCheck(el);
     if (!kept || (el.kind !== "component" && el.kind !== "wall")) return;

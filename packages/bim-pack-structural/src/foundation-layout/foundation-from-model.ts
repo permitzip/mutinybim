@@ -146,20 +146,21 @@ export function foundationBasis(model: Pick<ModelState, "elements">, el: BimElem
   });
   return sha384Digest(canonicalBytes({ v: version, outline: (outlineOf(elements, el) ?? []).map((p) => [r(p.x), r(p.y)]), thickness: r(el.kind === "component" ? drawnFootingThicknessMm(elements, el) : null), top: r(el.kind === "component" ? footingTopMm(elements, el) : null), hosts, ...(version > 1 ? { meets: idsOf(el, FOUNDATION_WITH_KEY).map((id) => { const o = elements[id]; return o ? [(outlineOf(elements, o) ?? []).map((p) => [r(p.x), r(p.y)]), r(footingTopMm(elements, o))] : null; }), parts: parts.map((id) => partBasis(elements, id)) } : {}) } as never));
 }
-// Through JSON once, so a value left out and one never stated read alike.
-const digestOf = (v: unknown): string => { const plain: unknown = JSON.parse(JSON.stringify(v)); return sha384Digest(canonicalBytes(plain as never)).slice(-32); };
+const digestOf = (v: unknown): string => sha384Digest(canonicalBytes(z.json().parse(v))).slice(-32);
+/** A digest of a stated object as its kept text reads, where a value left out isn't there at all. */
+const digestOfText = (text: string): string => { const read: unknown = JSON.parse(text); return digestOf(read); };
 /** What a design states about one footing or stem wall, to keep with its check, by parameter: the soil, its bars, its own loads and its own fill. An element's value holds 400 characters; a longer one keeps its digest, which still shows when it changes. */
 export type FoundationInputs = Readonly<Record<(typeof FOUNDATION_INPUT_KEYS)[number], string | null>>;
 export function foundationInputs(design: FoundationDesignRead, hosts: readonly string[], kind: "strip" | "pad" | "combined" | "stem"): FoundationInputs {
   const { allowableBearingPsf, soilSource, soilDepthFt, bearingStrength, stability, subgrade, settlement, fcPsi, fyPsi, plain, dowels, junctions, loadSource, loading, loads, retained, stems } = design;
   const strip = kind === "strip" || kind === "stem", fill = strip ? hosts.flatMap((id) => { const s = stems?.[id]; return s ? [s] : []; })[0] : undefined;
-  const keep = (v: object): string | null => { const text = JSON.stringify(v); return text === "{}" ? null : text.length <= PARAM_TEXT_DEFAULT_MAX ? text : JSON.stringify({ tooLongToKeep: digestOf(v) }); };
+  const keep = (v: object): string | null => { const text = JSON.stringify(v); return text === "{}" ? null : text.length <= PARAM_TEXT_DEFAULT_MAX ? text : JSON.stringify({ tooLongToKeep: digestOfText(text) }); };
   return {
     [FOUNDATION_SOIL_INPUTS_KEY]: keep(kind === "stem" ? {} : { allowableBearingPsf, soilSource, soilDepthFt, bearingStrength, stability, subgrade, settlement }),
     [FOUNDATION_BAR_INPUTS_KEY]: keep({ fcPsi, fyPsi, plain, ...(kind === "strip" ? { strip: design.strip } : kind === "combined" ? { combined: design.combined } : kind === "pad" ? { pad: design.pad } : {}), ...(strip ? {} : { dowels }) }),
     [FOUNDATION_JUNCTION_INPUTS_KEY]: keep(strip ? { ...junctions } : {}),
     // Elastic settlement adds every other footing's load.
-    [FOUNDATION_LOAD_INPUTS_KEY]: keep({ loadSource, loading, loads: hosts.map((id) => loads[id] ?? null), ...(kind !== "stem" && settlement?.method === "elastic" ? { all: digestOf(loads) } : {}) }),
+    [FOUNDATION_LOAD_INPUTS_KEY]: keep({ loadSource, loading, loads: hosts.map((id) => loads[id] ?? null), ...(kind !== "stem" && settlement?.method === "elastic" ? { all: digestOfText(JSON.stringify(loads)) } : {}) }),
     [FOUNDATION_EARTH_INPUTS_KEY]: keep(fill ? { ...retained } : {}),
     [FOUNDATION_FILL_INPUTS_KEY]: keep(fill ? { side: fill.side, backfill: fill.backfill, support: fill.support, base: fill.base } : {}),
     [FOUNDATION_STEM_BARS_KEY]: keep(fill?.bars ? { ...fill.bars } : {}),
