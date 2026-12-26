@@ -1,9 +1,10 @@
 /** @jest-environment node */
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { exampleRooftopUnit, paintPart } from '@permitzip/bim-kernel'
+import { exampleRooftopUnit, libraryPicture, paintPart, partPictures } from '@permitzip/bim-kernel'
 import { LocalFirmParts } from '../src/firm-parts'
 
 it('rolls the revision back if its receipt cannot be stored, then accepts the same request on retry', () => {
@@ -78,4 +79,48 @@ it('keeps what was drawn on a part and no picture file, whoever sends it', () =>
     catalog.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+describe('the pictures it keeps', () => {
+  const png = (of: number, size = 64) => {
+    const bytes = new Uint8Array(size)
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 8, 0, 0, 0, 8])
+    bytes[40] = of
+    return bytes
+  }
+  const digestOf = (body: unknown) => (body && typeof body === 'object' && 'contentHash' in body ? String(body.contentHash) : '')
+  let dir: string
+  let catalog: LocalFirmParts
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'mutiny-parts-kept-'))
+    catalog = new LocalFirmParts(path.join(dir, 'parts.sqlite'), 150)
+  })
+  afterEach(() => {
+    catalog.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('are its own copies, named by their SHA-384 digest, each once, within its room', () => {
+    const first = catalog.keepPicture(png(1))
+    expect(first).toEqual({ status: 200, body: { contentHash: `sha384:${createHash('sha384').update(png(1)).digest('hex')}` } })
+    expect(catalog.picture(digestOf(first.body))).toEqual({ mime: 'image/png', bytes: png(1) })
+    expect(catalog.keepPicture(png(2)).status).toBe(200)
+    const full = catalog.keepPicture(png(3))
+    expect(full).toMatchObject({ status: 413, body: { error: expect.stringContaining('no room') } })
+    // One it has takes no more room.
+    expect(catalog.keepPicture(png(1))).toEqual(first)
+    expect(catalog.keepPicture(new TextEncoder().encode('<svg onload="x()">')).status).toBe(400)
+    expect(catalog.picture(`sha384:${'0'.repeat(96)}`)).toBeNull()
+  })
+
+  it('are all a published part can name: not a project file, nor a copy it never got', () => {
+    const contentHash = digestOf(catalog.keepPicture(png(1)).body)
+    const marks = [{ fileId: 'private-file', contentHash }, libraryPicture(contentHash), libraryPicture(`sha384:${'1'.repeat(96)}`)]
+      .map((picture) => ({ kind: 'picture', picture, x: 0, y: 0, width: 9, height: 9 }) as const)
+    const definition = paintPart(exampleRooftopUnit(), { id: 'part.badge', name: 'Badge', color: '#ffffff', textures: { paint: { color: { width: 64, height: 64, marks } } } })
+    expect(catalog.publish({ definition, requestId: 'badge', baseRevision: 0 }).status).toBe(200)
+    const stored = catalog.list().partTypes[0]?.definition
+    expect(stored && 'materials' in stored ? partPictures({ materials: stored.materials }) : null).toEqual([libraryPicture(contentHash)])
+    expect(JSON.stringify(stored)).not.toContain('private-file')
+  })
 })
