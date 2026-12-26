@@ -34,12 +34,14 @@ import {
   type PricingIntegrityAudit,
   type QuantityDelta,
   type QuantityDeltaEvidence,
+  deltaDigest,
   roomWallFinishes,
   type ReaderParty,
   type RoomWallFinishTakeoff,
   type TakeoffTotal,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { QUANTITY_CHANGE_SHEET_ID, quantityChangeInputFromOptions, quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
 import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf, workingSlice } from "./working";
@@ -124,6 +126,49 @@ export type {
   ProFormaUseLine,
   ProFormaWarning,
 } from "@permitzip/bim-pack-development";
+
+/** What `cost.quantityChange` measures and a quantity change block (`cost.quantityChangeBlock`) prints. */
+export interface QuantityChangeSpec {
+  /** The elements the later issue added (ids). The earlier issue is the model without them. */
+  readonly added: readonly string[];
+}
+
+/** The quantity change some elements make to the model as it stands (`cost.quantityChange`). */
+export interface QuantityChangeRead {
+  /** Named elements in the model now, in the order named. */
+  readonly present: readonly string[];
+  /** Named elements that aren't in the model any more. */
+  readonly missing: readonly string[];
+  /** One line per measure and group: `measure`, `group`, `delta`, `unit`, `label` and the `contributors` behind it. */
+  readonly lines: readonly QuantityDeltaEvidence[];
+  /** `sha256:<hex>` of the lines without contributors, as a change order signs them. */
+  readonly digest: string;
+}
+
+/** The two issue names a quantity change block prints, and the elements the later one added. */
+export interface QuantityChangeBlockSpec extends QuantityChangeSpec {
+  /** The earlier issue's name, as printed ("Issue 1"). */
+  readonly from: string;
+  /** The later issue's name, as printed ("Issue 2"). */
+  readonly to: string;
+}
+
+/** What `documents.placeCalcBlock` takes to place a live quantity change block. */
+export interface QuantityChangeBlock {
+  readonly template: string;
+  readonly options: Readonly<Record<string, string>>;
+}
+
+const QUANTITY_CHANGE_OPTIONS = knownOptionKeys<QuantityChangeSpec>({ added: true });
+const QUANTITY_CHANGE_BLOCK_OPTIONS = knownOptionKeys<QuantityChangeBlockSpec>({ added: true, from: true, to: true });
+
+function addedIds(helper: string, spec: unknown): readonly string[] {
+  const added = (spec as { added?: unknown } | null)?.added;
+  if (!Array.isArray(added) || added.length === 0 || !added.every((id) => typeof id === "string" && id.trim() !== "" && !id.includes(","))) {
+    throw new ScriptRunError(`${helper}: added must be a list of element ids (the elements the later issue added).`);
+  }
+  return added as readonly string[];
+}
 
 /** The two saved versions `cost.versionDelta` compares: each a version id or exact name, earlier first. */
 export interface VersionDeltaSpec {
@@ -239,6 +284,42 @@ export const cost = {
       lines: read.lines,
       digest: read.digest,
     };
+  },
+  /**
+   * The quantity change some elements make to the model as it stands: the model without them against the model with
+   * them, measured with the model's add-ons in force (#2274). The same lines a live quantity change block prints on a
+   * sheet (`cost.quantityChangeBlock`), worked from the elements' current records, so they follow every edit. Not a
+   * comparison of saved versions: that is `cost.versionDelta`. Quantities only. Needs the complete model
+   * (reads: { all: true }), so a host's openings are measured with it.
+   */
+  quantityChange(ctx: ScriptContext, spec: QuantityChangeSpec): QuantityChangeRead {
+    const helper = "cost.quantityChange";
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptRunError(`${helper}(ctx, { added }) takes the elements the later issue added.`);
+    assertKnownOptions(spec, QUANTITY_CHANGE_OPTIONS, helper);
+    const added = addedIds(helper, spec);
+    return onCompleteWorking(ctx, helper, (model) =>
+      withPackSet(modelPackSet(model.modelId), () => {
+        const change = quantityChangeOf(model, added);
+        return { present: change.present, missing: change.missing, lines: change.lines, digest: deltaDigest(change.lines) };
+      }),
+    );
+  },
+  /**
+   * A live quantity change block for a sheet: pass `template` and `options` to `documents.placeCalcBlock`. The block
+   * stores only the two issue names and the elements the later issue added; each time the sheet draws or prints it
+   * measures them again (`cost.quantityChange`), so an edit to one of them, or its undo, changes the printed lines.
+   * The block says in its own rows that the earlier issue is the model without those elements, not a saved copy.
+   */
+  quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock {
+    const helper = "cost.quantityChangeBlock";
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptRunError(`${helper}({ from, to, added }) takes the two issue names and the elements the later one added.`);
+    assertKnownOptions(spec, QUANTITY_CHANGE_BLOCK_OPTIONS, helper);
+    const added = addedIds(helper, spec);
+    if (typeof spec.from !== "string" || typeof spec.to !== "string") throw new ScriptRunError(`${helper}: from and to are the two issue names the block prints.`);
+    const options = quantityChangeSheetOptions({ from: spec.from, to: spec.to, added });
+    const checked = quantityChangeInputFromOptions(options);
+    if ("refused" in checked) throw new ScriptRunError(`${helper}: ${checked.refused}`);
+    return { template: QUANTITY_CHANGE_SHEET_ID, options };
   },
   /** Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. */
   compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison {

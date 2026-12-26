@@ -6,6 +6,7 @@ import type { ElementId, ModelState } from "../types";
 import type { DesignLimitSources } from "../policy/design-limits";
 import { evaluateSheet } from "./evaluate";
 import type { CalcSheetEvaluation, CalcSheetSpec, CalcTableSource } from "./types";
+import { QUANTITY_CHANGE_SHEET } from "./quantity-change";
 
 /**
  * Calculation sheet templates (contract 1.10.0, `kernel.calc_sheet` v1).
@@ -72,8 +73,11 @@ export function calcSheetSpecProblems(spec: CalcSheetSpec): string[] {
 
 const tableOf = (set: PackSet): ReadonlyMap<string, CalcSheetTemplateRow> => new Map(set.items(CALC_SHEET_POINT).map((r) => [r.id, r] as const));
 
+/** The kernel's own templates (every trade's), found without an add-on. Placed by scripts with their options, so not listed in Insert › Calculation. */
+const KERNEL_CALC_SHEETS: ReadonlyMap<string, CalcSheetTemplateRow> = new Map([[QUANTITY_CHANGE_SHEET.id, QUANTITY_CHANGE_SHEET]]);
+
 export function calcSheetTemplate(id: string): CalcSheetTemplateRow | null {
-  return activePackSet().memo("kernel.calc_sheet#table", tableOf).get(id) ?? null;
+  return activePackSet().memo("kernel.calc_sheet#table", tableOf).get(id) ?? KERNEL_CALC_SHEETS.get(id) ?? null;
 }
 
 export function calcSheetTemplates(): readonly CalcSheetTemplateRow[] {

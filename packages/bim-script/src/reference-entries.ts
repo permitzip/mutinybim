@@ -421,6 +421,20 @@ export default defineScript({
     example: kitExampleSource("version-delta"),
   },
   {
+    name: "cost.quantityChange",
+    summary: "The quantity change some elements make to the model as it stands: the model without them against the model with them (what an issue that added a storm network adds). Pass added: the element ids. Returns present and missing ids, one line per measure and group (+98 ft of 15\" reinforced concrete pipe) with the elements behind it, and the lines' digest. Worked from the elements' current records, so it follows every edit; the same lines a live quantity change block prints (cost.quantityChangeBlock). Not saved versions: that is cost.versionDelta. Quantities only. Needs reads: { all: true }.",
+    signature: "quantityChange(ctx: ScriptContext, spec: QuantityChangeSpec): QuantityChangeRead",
+    topics: ["cost", "change summary", "what changed", "issue", "quantity delta", "quantity change", "delta", "added elements", "live", "sheet", "5d"],
+    example: kitExampleSource("quantity-change-block"),
+  },
+  {
+    name: "cost.quantityChangeBlock",
+    summary: "A live quantity change table for a sheet (Showcase G-935). Pass from and to (the two issue names it prints) and added (the elements the later issue added); hand the returned template and options to documents.placeCalcBlock. The block stores only those, and measures the elements again each time the sheet draws or prints, so an edit to one of them, or its undo, changes the printed lines. It says on the sheet that the earlier issue is the model without those elements, not a saved copy. Quantities only.",
+    signature: "quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock",
+    topics: ["cost", "change summary", "quantity change", "issue", "live block", "calc block", "sheet", "placeCalcBlock", "G-935", "delta"],
+    example: kitExampleSource("quantity-change-block"),
+  },
+  {
     name: "cost.repeatingAssembly",
     summary: "Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings. Declare one member per full pitch across X or Y and one unspliced stock piece per run. Set allowancePct to 10 for 10% waste. The report separates face area, installed length, allowance, required length and whole pieces to order. Missing pitch or convention and partial modules return not_assessed.",
     signature: "repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff",

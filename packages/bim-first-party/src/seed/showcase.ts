@@ -9611,9 +9611,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [showcaseHeatingDutyNote(m)]);
   // E-102: every placed F3 pendant a type input power change would reach, read from the finished model.
   m = runCmds(m, [showcaseTypeChangeImpactNote(m)]);
-  // G-935: the quantity change between two issues of the set (before and after the C-101 storm network), worked with
-  // the measure cost.versionDelta reads between saved versions; quantities only.
-  m = runCmds(m, showcaseVersionDeltaSheet(m));
+  // G-935: the quantity change between two issues of the set (before and after the C-101 storm network): a live block
+  // that works the lines again from the storm elements each time the sheet draws, with the measure cost.versionDelta
+  // reads between saved versions; quantities only.
+  m = runCmds(m, showcaseVersionDeltaSheet());
   // M-304: the finished envelope checked against IECC 2021 C402 as a Group R building in climate zone 1A (an alternate).
   m = runCmds(m, showcaseEnvelopeCodeSheet(m, ARCH_HIDE_MEP, { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }));
   // Model the ceiling return over room 103 before the M-309 and M-305 energy snapshots.
