@@ -23,7 +23,7 @@ async function cut(a: readonly [number, number], b: readonly [number, number], o
     const wall = building.wall(ctx, { level, from: at(T, T), to: at(287.625 - T, T), thickness: inch(2 * T), height: inch(120) });
     building.wallOpening(ctx, { wall, along: inch(68), sill: inch(0), width: inch(40.375), height: inch(88), mark: "D1" });
     out.set = structural.masonryWall(ctx, { wallId: wall, layout: { ...LAYOUT, lintel: o.lintel ?? LINTEL! } });
-    out.view = documents.sectionView(ctx, { name: "Cut", from: at(...a), to: at(...b), direction: 1, depth: ft(2), scale: o.scale ?? 12, discipline: "structure", hideElements: [wall], crop: { from: { x: ft(-1), y: ft(-1) }, to: { x: ft(26), y: ft(11) } } });
+    out.view = documents.sectionView(ctx, { name: "Cut", from: at(...a), to: at(...b), direction: 1, depth: ft(2), scale: o.scale ?? 12, discipline: "structure", crop: { from: { x: ft(-1), y: ft(-1) }, to: { x: ft(26), y: ft(11) } } });
   });
   return { model, ...out };
 }

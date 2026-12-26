@@ -5,6 +5,7 @@ import { z } from "zod";
 import { jsonParameters, partKeys, readJson, writeJson, type JsonField } from "../json-parts";
 import { masonryMaterialSchema } from "./masonry-strength";
 import { barSizeSchema, masonryUnitSchema } from "./masonry-units";
+import { FLASHING_PLACES } from "./masonry-veneer-edges";
 
 /**
  * What a masonry wall set stores: the wall it builds, the units, bond beams,
@@ -62,8 +63,10 @@ const veneer = z.strictObject({
   side: z.enum(["left", "right"]),
   unit: z.strictObject({ thicknessIn: z.number().finite().min(1.5).max(8), highIn: z.number().finite().min(1.5).max(16), lengthIn: z.number().finite().min(4).max(24), /** The veneer as laid, with its mortar. */ weightPsf: z.number().finite().positive().max(200).optional(), source: words }),
   jointIn: z.number().finite().min(0.25).max(0.5).default(0.375), cavityIn: z.number().finite().min(0.5).max(12),
-  ties: z.strictObject({ product: words, acrossIn: inches.min(4).max(48), upIn: inches.min(4).max(48), attachment: z.enum(["bed_joint", "fastened"]), adjustIn: non.max(3).optional(), source: words }),
-  support: words, overOpenings: words.optional(), flashing: z.strictObject({ detail: words, weepIn: inches.min(4).max(48) }).optional(),
+  ties: z.strictObject({ product: words, acrossIn: inches.min(4).max(48), upIn: inches.min(4).max(48), attachment: z.enum(["bed_joint", "fastened"]), adjustIn: non.max(3).optional(),
+    /** Ties added beside openings, ends and movement joints: how near the edge, and how far apart along it. */
+    edges: z.strictObject({ withinIn: inches.min(3).max(24), apartIn: inches.min(4).max(48), openingsOverIn: non.max(48).optional(), source: words }).optional(), source: words }),
+  support: words, overOpenings: words.optional(), flashing: z.strictObject({ detail: words, weepIn: inches.min(4).max(48), at: z.array(z.enum(FLASHING_PLACES)).min(1).max(4).optional(), pastIn: non.max(24).optional(), damIn: inches.min(0.5).max(12).optional(), upIn: inches.min(2).max(24).optional() }).optional(),
   jointsAt: z.array(z.number().finite().positive().max(12_000)).max(40).optional(), jointWidthIn: z.number().finite().min(0.25).max(1).optional(), pastStartIn: past.optional(), pastEndIn: past.optional(),
 });
 
@@ -262,7 +265,7 @@ export function masonryGuestValues(el: BimElement, elements: Readonly<Record<str
     ...rest, unit: { ...unit, source: UNSHARED }, openings: Object.fromEntries(mine), ...(every ? { lintel: bare(every) } : {}),
     junctions: Object.fromEntries(Object.entries(junctions).filter(([id]) => known(id)).map(([id, j]) => [id, { ...j, detail: UNSHARED }])),
     ...(steps ? { steps: steps.map(({ supportId: s, ...x }) => ({ ...x, ...(known(s) ? { supportId: s } : {}) })) } : {}), ...(bondSource ? { bondSource: UNSHARED } : {}),
-    ...(veneer ? { veneer: { ...veneer, unit: { thicknessIn: veneer.unit.thicknessIn, highIn: veneer.unit.highIn, lengthIn: veneer.unit.lengthIn, source: UNSHARED }, ties: { ...veneer.ties, product: UNSHARED, source: UNSHARED }, support: UNSHARED, ...(veneer.overOpenings ? { overOpenings: UNSHARED } : {}), ...(veneer.flashing ? { flashing: { ...veneer.flashing, detail: UNSHARED } } : {}) } } : {}), ...(anchors ? { anchors: { ...anchors, source: UNSHARED } } : {}), ...(movementJoints ? { movementJoints: { ...movementJoints, source: UNSHARED } } : {}), ...(jointReinforcement ? { jointReinforcement: { ...jointReinforcement, product: UNSHARED, source: UNSHARED } } : {}), ...(known(supportId) ? { supportId } : {}), ...(known(aboveId) ? { aboveId } : {}),
+    ...(veneer ? { veneer: { ...veneer, unit: { thicknessIn: veneer.unit.thicknessIn, highIn: veneer.unit.highIn, lengthIn: veneer.unit.lengthIn, source: UNSHARED }, ties: { ...veneer.ties, product: UNSHARED, source: UNSHARED, ...(veneer.ties.edges ? { edges: { ...veneer.ties.edges, source: UNSHARED } } : {}) }, support: UNSHARED, ...(veneer.overOpenings ? { overOpenings: UNSHARED } : {}), ...(veneer.flashing ? { flashing: { ...veneer.flashing, detail: UNSHARED } } : {}) } } : {}), ...(anchors ? { anchors: { ...anchors, source: UNSHARED } } : {}), ...(movementJoints ? { movementJoints: { ...movementJoints, source: UNSHARED } } : {}), ...(jointReinforcement ? { jointReinforcement: { ...jointReinforcement, product: UNSHARED, source: UNSHARED } } : {}), ...(known(supportId) ? { supportId } : {}), ...(known(aboveId) ? { aboveId } : {}),
   }, out);
   return refused ? {} : Object.fromEntries(Object.entries(out).flatMap(([k, v]) => (v === null ? [] : [[k, v]])));
 }

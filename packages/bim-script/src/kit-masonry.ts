@@ -48,6 +48,8 @@ export interface MasonryWallInfo {
   readonly joints: readonly { readonly key: string; readonly kind: string; readonly atMm: number; readonly widthMm: number }[];
   /** The veneer on its side: its own quantities, never in the wall's. Null without one. */
   readonly veneer: VeneerQuantities | null;
+  /** Where a published guide would have movement joints, beside the ones laid. Advice: it lays and settles nothing. Null where nothing is laid. */
+  readonly jointAdvice: { readonly mostMm: number; readonly longestMm: number; readonly over: readonly { readonly fromMm: number; readonly toMm: number }[]; readonly stepsAtMm: readonly number[]; readonly horizontalSteelIn2PerFt: number; readonly source: string } | null;
   /** How it is joined to each wall it meets. `laid` false: only described, so no bar or joint is there. */
   readonly junctions: readonly MasonryJunction[];
   readonly quantities: MasonryQuantities;
@@ -77,6 +79,7 @@ function info(ctx: ScriptContext, call: string, el: BimElement): MasonryWallInfo
     joints: r.joints.map((j) => ({ key: j.key, kind: j.kind, atMm: (j.u0 + j.u1) / 2 - r.startMm, widthMm: j.u1 - j.u0 })),
     junctions: r.junctions,
     veneer: r.veneer?.quantities ?? null,
+    jointAdvice: r.jointAdvice && { mostMm: r.jointAdvice.mostIn * 25.4, longestMm: r.jointAdvice.longestIn * 25.4, over: r.jointAdvice.over.map(([a, b]) => ({ fromMm: a * 25.4, toMm: b * 25.4 })), stepsAtMm: r.jointAdvice.stepsAt.map((x) => x * 25.4), horizontalSteelIn2PerFt: r.jointAdvice.steelIn2PerFt, source: r.jointAdvice.source },
     code: r.code.ok ? `TMS 402-${r.code.record.edition}` : r.code.reason,
     design: r.design.map((d) => ({ target: d.target, status: d.status, worst: d.result?.worst ?? null, why: d.why, checks: d.result?.checks ?? [] })),
     findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message })),
