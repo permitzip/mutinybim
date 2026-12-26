@@ -22,16 +22,16 @@ const run = (severity: "error" | "warning", rule: string) => (ctx: RuleContext, 
   }
 };
 const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => foundationDepthOf(model.elements, el, unitSystemOf(model))?.dependsOn ?? [];
-const reads = ["component", "wall", "opening", "slab", "level", "element_type", "determination", "civil.grading_surface"] as const;
-const limits = "Only the footings and walls a review lists, against the depths it states. Slopes are read only as far as the ground surface goes. Bolt strength needs stated loads. Soil and slope stability are outside it.";
+const reads = ["component", "wall", "opening", "slab", "level", "element_type", "determination", "civil.grading_surface", "architecture.roof"] as const;
+const limits = "Only the footings and walls a review lists, against the depths it states. Slopes are read only as far as the ground surface goes. Bolt and hold-down strength needs stated loads. Soil and slope stability are outside it.";
 
 export const foundationDepthShortRule = (pack: string): RuleDef => ({
   id: FOUNDATION_DEPTH_SHORT_RULE_ID, version: 1, pack, severity: "error",
-  title: "A footing shallower than the frost or least depth asked for or too near a slope, a sill bolt that doesn't pass, or a depth review that names something it can't measure",
+  title: "A footing shallower than the frost or least depth asked for or too near a slope, a sill bolt or hold-down that doesn't pass, or a depth review that names something it can't measure",
   scope: "element", kinds: ["component"], reads, dependencyIds, limits, run: run("error", FOUNDATION_DEPTH_SHORT_RULE_ID),
 });
 export const foundationDepthReviewRule = (pack: string): RuleDef => ({
   id: FOUNDATION_DEPTH_REVIEW_RULE_ID, version: 1, pack, severity: "warning",
-  title: "Foundation depth not settled: no confirmed frost depth, jurisdiction or ground, a footing nobody reviewed, or sill bolts not laid or not checked",
+  title: "Foundation depth not settled: no confirmed frost depth, jurisdiction or ground, a footing nobody reviewed, or sill bolts or a hold-down not laid or not checked",
   scope: "element", kinds: ["component"], reads, dependencyIds, limits, run: run("warning", FOUNDATION_DEPTH_REVIEW_RULE_ID),
 });

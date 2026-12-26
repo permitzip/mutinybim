@@ -17,9 +17,14 @@ type DrawnBolt = readonly [x: number, y: number, z0: number, z1: number, radius:
 const boltsOf = (read: FoundationDepthRead): DrawnBolt[] => {
   const c = read.criteria;
   const r = (n: number) => Math.round(n * 100) / 100;
-  return c ? read.bolts.map((b): DrawnBolt => [r(b.at.x), r(b.at.y), r(b.plateBottomMm - c.embedIn * 25.4), r(b.plateTopMm + 25.4), r((c.diameterIn * 25.4) / 2)]) : [];
+  const sill = c ? read.bolts.map((b): DrawnBolt => [r(b.at.x), r(b.at.y), r(b.plateBottomMm - c.embedIn * 25.4), r(b.plateTopMm + 25.4), r((c.diameterIn * 25.4) / 2)]) : [];
+  // A hold-down's anchor, where one is stated, to 4 in over the concrete.
+  return [...sill, ...read.holdDowns.flatMap((h): DrawnBolt[] => {
+    const a = read.settings?.holdDowns?.find((x) => x.id === h.id)?.anchor;
+    return a && h.at && h.plateBottomMm !== null ? [[r(h.at.x), r(h.at.y), r(h.plateBottomMm - a.embedIn * 25.4), r(h.plateBottomMm + 101.6), r((a.diameterIn * 25.4) / 2)]] : [];
+  })];
 };
-/** The sill bolts. The footings and walls draw themselves. */
+/** The sill bolts and hold-down anchors. The footings and walls draw themselves. */
 export const FOUNDATION_DEPTH_BODY: ClassSolidsRow = {
   classId: FOUNDATION_DEPTH_CLASS, label: "Foundation depth review",
   solids(el, ctx) {
@@ -44,6 +49,7 @@ export const FOUNDATION_DEPTH_PLAY_VALUES: PlayValuesRow = {
     },
   },
 };
+const diamond = (c: Vec2, r: number, turnDeg: number): Vec2[] => [0, 90, 180, 270].map((a) => ({ x: c.x + r * Math.cos(((a + turnDeg) * Math.PI) / 180), y: c.y + r * Math.sin(((a + turnDeg) * Math.PI) / 180) }));
 const COVER_TEXT = 1.8;
 /** Where a line through a footing's outline goes in and out, as distances along it. */
 function crossings(outline: readonly Vec2[], start: Vec2, axis: Vec2): readonly (readonly [number, number])[] {
@@ -113,7 +119,7 @@ function groundInSection(el: BimElement, ctx: SectionGraphicsContext): readonly 
   }
   return out;
 }
-/** Each bolt as a cross in a circle, drawn a little over size so it reads on a foundation plan. A triangle marks where a footing's least depth is. */
+/** Each bolt as a cross in a circle, drawn a little over size so it reads on a foundation plan. A triangle marks where a footing's least depth is, a square a hold-down. A diamond round a bolt or a hold-down says its strength isn't shown: placed is not checked. */
 export const FOUNDATION_DEPTH_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   classId: FOUNDATION_DEPTH_CLASS, label: "Foundation depth review",
   planGraphics(el, ctx) {
@@ -127,6 +133,8 @@ export const FOUNDATION_DEPTH_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
         { form: "polyline", points: [{ x: at.x - 57, y: at.y }, { x: at.x + 57, y: at.y }], closed: false, pen: "thin" },
         { form: "polyline", points: [{ x: at.x, y: at.y - 57 }, { x: at.x, y: at.y + 57 }], closed: false, pen: "thin" },
       ]),
+      ...(read?.holdDowns ?? []).flatMap((h): PlanGraphic[] => (h.at ? [{ form: "polyline", closed: true, pen: "medium", points: diamond(h.at, 76, 45) }] : [])),
+      ...[...(read?.bolts ?? []).filter((b) => b.strength !== "met"), ...(read?.holdDowns ?? []).flatMap((h) => (h.at && h.status !== "met" ? [{ at: h.at }] : []))].map(({ at }): PlanGraphic => ({ form: "polyline", closed: true, pen: "medium", points: diamond(at, 120, 0) })),
       ...(read?.joints ?? []).map(({ at, wallId }): PlanGraphic => {
         const w = ctx.elements[wallId], l = w?.kind === "wall" ? Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) || 1 : 1;
         const n = w?.kind === "wall" ? { x: (-(w.end.y - w.start.y) / l) * 110, y: ((w.end.x - w.start.x) / l) * 110 } : { x: 110, y: 0 };
@@ -161,10 +169,16 @@ export function foundationDepthSheet(model: ModelState, request: CalcSheetBuildR
   const short = read.footings.some((f) => f.frost.status === "short" || f.minimum.status === "short"), near = read.footings.some((f) => f.slope.status === "short"), weak = read.bolts.some((b) => b.checks.some((c) => c.status === "over"));
   const cell = (c: DepthCheck) => (c.requiredMm === null || c.status === "excepted" ? WORD[c.status] : `${say(c.requiredMm)}, ${WORD[c.status]}`);
   const c = read.criteria;
+  const hold = read.holdDowns.some((h) => h.status === "over"), low = read.drainage?.status === "short", foam = read.insulation?.status === "short", step = read.stepped.some((l) => l.status === "short");
+  const placed = read.bolts.length > 0 && !s?.anchors?.design, unseen = read.footings.some((f) => f.slope.status === "not_checked");
+  const verdict = short ? "A FOOTING IS TOO SHALLOW" : near ? "A FOOTING IS TOO NEAR A SLOPE" : low ? "THE FOUNDATION IS TOO LOW OVER ITS DRAIN" : foam ? "THE FROST INSULATION FALLS SHORT" : weak ? "A SILL BOLT DOES NOT PASS" : hold ? "A HOLD-DOWN DOES NOT PASS" : step ? "A STEPPED WALL LINE DOES NOT PASS"
+    : placed ? "SILL BOLTS PLACED, STRENGTH NOT CHECKED" : !read.complete ? "not fully checked" : unseen ? "every listed depth met or excepted, slopes not all seen" : "every listed depth met or excepted";
+  const RESULT = { met: "ok", over: "OVER", short: "SHORT", not_checked: "NOT CHECKED", not_applicable: "doesn't apply", excepted: "accepted" } as const;
+  const lb = (v: number | null) => (v === null ? "-" : `${Math.round(v).toLocaleString("en-US")} lb`);
   const minimum = s?.minimum ? `${say(s.minimum.depthIn * 25.4)}: ${print(s.minimum.source)}` : read.code.ok ? `${say(304.8)}: IRC 2021 R403.1.4, exterior footings` : "NOT STATED";
   return {
     template: FOUNDATION_DEPTH_SHEET_ID,
-    title: `Foundation depth: ${short ? "A FOOTING IS TOO SHALLOW" : near ? "A FOOTING IS TOO NEAR A SLOPE" : weak ? "A SILL BOLT DOES NOT PASS" : read.complete ? "every listed depth met or excepted" : "not fully checked"}`,
+    title: `Foundation depth: ${verdict}`,
     inputs: [{ key: "footings", label: "Footings reviewed", unit: "1", bind: { from: "typed", value: read.footings.length }, basis: "listed by the engineer" }],
     lookups: [], steps: [], checks: [],
     citations: [
@@ -182,9 +196,13 @@ export function foundationDepthSheet(model: ModelState, request: CalcSheetBuildR
         print(f.mark), f.place, say(f.bottomMm), f.lowestGradeMm === null ? "NOT KNOWN" : say(f.lowestGradeMm), f.coverMm === null ? "NOT KNOWN" : say(f.coverMm), cell(f.frost), cell(f.minimum), SLOPE_WORD[f.slope.status],
       ]) : [["-", "-", "-", "-", "-", "-", "-", "-"]] },
       ...(read.footings.some((f) => f.frost.status === "excepted") ? [{ title: "Exceptions to frost depth", headers: ["Mark", "Reason and source"], rows: read.footings.filter((f) => f.frost.status === "excepted").map((f) => [print(f.mark), print(f.frost.why)]) }] : []),
-      ...(s?.anchors ? [{ title: "Sill bolts", headers: ["Wall", "Plate", "Bolts", "Widest gap", "Note"], rows: read.plates.length ? read.plates.map((p) => [print(p.wallId), say(p.lengthMm), String(p.bolts), p.bolts > 1 ? say(p.widestGapMm) : "-", p.why ? print(p.why) : `${fineLengthText(s.anchors ? s.anchors.diameterIn * 25.4 : 0, units)} bolts, ${say(s.anchors ? s.anchors.embedIn * 25.4 : 0)} embedment`]) : [["-", "-", "-", "-", "NOT LAID OUT"]] }] : []),
+      ...(s?.anchors ? [{ title: "Sill bolts", headers: ["Wall", "Plate", "Bolts", "Widest gap", "Note"], rows: read.plates.length ? read.plates.map((p) => [print(p.wallId), say(p.lengthMm), String(p.bolts), p.bolts > 1 ? say(p.widestGapMm) : "-", p.why ? print(p.why) : `${fineLengthText(s.anchors ? s.anchors.diameterIn * 25.4 : 0, units)} bolts, ${say(s.anchors ? s.anchors.embedIn * 25.4 : 0)} embedment${placed ? ". STRENGTH NOT CHECKED" : ""}`]) : [["-", "-", "-", "-", "NOT LAID OUT"]] }] : []),
       ...(c ? [{ title: "Bolt rule", headers: ["Item", "Value"], rows: [["Spacing, at most", say(c.spacingIn * 25.4)], ["End distance", `${fineLengthText(c.endMinIn * 25.4, units)} to ${fineLengthText(c.endMaxIn * 25.4, units)}`], ["Bolts in a plate, at least", String(c.perPiece)], ["Source", print(c.source)]] }] : []),
       ...(s?.anchors?.design ? [{ title: "Sill bolt strength, the governing bolt of each wall", headers: ["Wall", "Check", "Demand", "Strength", "Result", "Clause"], rows: boltRows(read).length ? boltRows(read) : [["-", "NOT CHECKED", "-", "-", "-", "-"]] }] : []),
+      ...(read.holdDowns.length ? [{ title: "Hold-downs, from the wall to the footing", headers: ["Mark", "Link", "Name", "Load", "Strength", "Result", "Why"], rows: read.holdDowns.flatMap((h) => h.links.map((l, i) => [i === 0 ? print(h.id) : "", l.label, print(l.name), lb(l.demandLb), lb(l.capacityLb), `${l.ratio === null ? "" : `${l.ratio.toFixed(2)} `}${RESULT[l.status]}`, print(l.why)])) }] : []),
+      ...(read.stepped.length ? [{ title: "Braced wall lines on a stepped foundation (IRC R602.11.2)", headers: ["Line", "Item", "Result", "Reading"], rows: read.stepped.flatMap((l) => (l.items.length ? l.items.map((i, k) => [k === 0 ? print(l.line) : "", i.label, RESULT[i.status], print(i.why)]) : [[print(l.line), "-", RESULT[l.status], print(l.why)]])) }] : []),
+      ...(read.insulation ? [{ title: "Frost-protected shallow foundation (IRC R403.3)", headers: ["Item", "Result", "Reading"], rows: read.insulation.items.map((i) => [i.label, RESULT[i.status], print(i.why)]) }] : []),
+      ...(read.drainage ? [{ title: `Foundation over the ${s?.drainage?.to.replace("_", " ") ?? "gutter"} (IRC R403.1.7.3)`, headers: ["Footing", "Top", "Asked for", "Result"], rows: read.drainage.rows.length ? read.drainage.rows.map((r) => [print(read.footings.find((f) => f.id === r.footingId)?.mark ?? r.footingId), r.topMm === null ? "NOT KNOWN" : say(r.topMm), say(r.neededMm), r.topMm === null ? "NOT CHECKED" : r.topMm >= r.neededMm - 0.5 ? "ok" : read.drainage?.status === "excepted" ? "accepted" : "LOW"]) : [["-", "-", "-", "NOT CHECKED"]] }] : []),
       ...(read.footings.some((f) => f.slope.worst || f.slope.status === "excepted") ? [{ title: "Slopes near a footing (IRC R403.1.7)", headers: ["Mark", "Reading"], rows: read.footings.filter((f) => f.slope.worst).map((f) => [print(f.mark), print(f.slope.why)]) }] : []),
       { title: "Open items", headers: ["Severity", "Item"], rows: read.findings.length ? read.findings.slice(0, 30).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },
     ],
@@ -200,5 +218,5 @@ export const FOUNDATION_DEPTH_BLOCK_DEPENDENCY: BlockDependencyDef = {
     for (const dep of foundationDepthOf(elements, el)?.dependsOn ?? []) { const other = elements[dep]; if (other) out.add(other.id); }
     return true;
   },
-  couldRead: (elements, id, candidate) => isFoundationDepth(elements[id]) && ["wall", "opening", "component", "slab", "element_type", "determination", "level", "civil.grading_surface"].includes(candidate.kind),
+  couldRead: (elements, id, candidate) => isFoundationDepth(elements[id]) && ["wall", "opening", "component", "slab", "element_type", "determination", "level", "civil.grading_surface", "architecture.roof"].includes(candidate.kind),
 };

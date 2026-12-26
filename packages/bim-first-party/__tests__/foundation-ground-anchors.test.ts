@@ -106,7 +106,7 @@ describe("frost exceptions with limits", () => {
   const with_ = (exception: object) => review(base, () => ({ ...at, footings: [{ id: strip, place: "exterior", exception: { source: "the engineer", ...exception } as never }] }));
   it("still holds an insulated shallow footing to the depth its design gives", async () => {
     expect((await with_({ kind: "insulated_shallow" })).info.footings[0]!.frost.status).toBe("not_checked");
-    expect((await with_({ kind: "insulated_shallow", depthIn: 16 })).info.footings[0]!.frost.status).toBe("met");
+    expect((await with_({ kind: "insulated_shallow", depthIn: 16 })).info.footings[0]!.frost).toMatchObject({ status: "not_checked", why: expect.stringContaining("Deep enough") });
     expect((await with_({ kind: "insulated_shallow", depthIn: 31 })).info.footings[0]!.frost.status).toBe("short");
   });
   it("lets a small accessory building off, and no other", async () => {

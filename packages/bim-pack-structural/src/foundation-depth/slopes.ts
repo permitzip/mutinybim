@@ -27,7 +27,11 @@ export const SLOPE_MIN_HEIGHT_MM = 0.5 * FT;
 export const SLOPE_REACH_MM = 200 * FT;
 export const SLOPE_SEEN_MM = 40 * FT;
 
-/** Slopes along a line out from a footing's face (`s` = 0), whose bottom is at `bottomMm` and top at `topMm`. */
+/**
+ * Slopes along a line out from a footing's face (`s` = 0), whose bottom is at `bottomMm` and top at `topMm`. The line
+ * may start behind the face, at less than 0: a falling slope the footing stands on is then counted at its whole
+ * height. A rising one counts from the face on, since only the part above can come down on the building.
+ */
 export function slopesAlong(line: readonly GroundPoint[], bottomMm: number, topMm: number): readonly SlopeRead[] {
   const out: SlopeRead[] = [];
   const last = line.length - 1;
@@ -38,9 +42,9 @@ export function slopesAlong(line: readonly GroundPoint[], bottomMm: number, topM
     if (Math.abs(g) <= STEEP + 1e-9) { i++; continue; }
     let j = i + 1;
     while (j < last && Math.sign(grade(j)) === Math.sign(g) && Math.abs(grade(j)) > STEEP + 1e-9) j++;
-    const a = line[i], b = line[j];
-    if (a && b && Math.abs(b.z - a.z) >= SLOPE_MIN_HEIGHT_MM) {
-      const steep = Math.abs(b.z - a.z) > b.s - a.s + 1e-6, open = j === last;
+    const b = line[j], first = line[i], a = g > 0 && first && first.s < 0 ? { s: 0, z: heightAt(line.slice(i, j + 1), 0) ?? first.z } : first;
+    if (a && b && b.s > 1e-6 && Math.abs(b.z - a.z) >= SLOPE_MIN_HEIGHT_MM) {
+      const steep = Math.abs(b.z - a.z) > b.s - a.s + 1e-6, open = j === last || (i === 0 && a.s < -1e-6);
       if (g < 0) {
         const heightMm = a.z - b.z;
         // A bottom under the toe never meets this slope's face.
@@ -57,6 +61,13 @@ export function slopesAlong(line: readonly GroundPoint[], bottomMm: number, topM
     i = j;
   }
   return out;
+}
+function heightAt(line: readonly GroundPoint[], s: number): number | null {
+  for (let k = 0; k + 1 < line.length; k++) {
+    const a = line[k], b = line[k + 1];
+    if (a && b && a.s <= s && b.s >= s && b.s > a.s) return a.z + ((b.z - a.z) * (s - a.s)) / (b.s - a.s);
+  }
+  return null;
 }
 function meets(line: readonly GroundPoint[], z: number): number | null {
   for (let k = 0; k + 1 < line.length; k++) {

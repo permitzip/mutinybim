@@ -98,8 +98,10 @@ describe("one sill bolt", () => {
     // Pullout governs the tension: 2,400 / 4,889 = 0.491. Shear 1,800 / 3,210 = 0.561. Together 1.052 of 1.2.
     expect(r.get("interaction")).toMatchObject({ status: "met", capacity: 1.2 });
     expect(r.get("interaction")?.demand).toBeCloseTo(1.052, 2);
-    // 3 x 3 less the hole = 8.75 in2 at 625 psi.
-    expect(r.get("washer_bearing")?.capacity).toBeCloseTo(5470, -1);
+    // 3 x 3 less the hole = 8.7515 in2 at 625 psi = 5,470 lb, times (3 + 0.375) / 3 = 1.125 for a bearing under 6 in (NDS 3.10.4) = 6,153 lb.
+    expect(r.get("washer_bearing")?.capacity).toBeCloseTo(6153, 0);
+    // Under 3 in from the plate's end that factor is lost: 4 - 1.5 = 2.5 in.
+    expect(check({}, { plateEndIn: 4 }, [400, 0, 0]).get("washer_bearing")?.capacity).toBeCloseTo(5470, 0);
   });
   it("passes and fails on each side of a strength", () => {
     const at = 3210.3 / 6;
@@ -141,5 +143,20 @@ describe("one sill bolt", () => {
     const full = check({}, {}, [0, 100, 0]).get("plate_shear_along")?.capacity ?? 0;
     expect(check({}, { plateEndIn: 2.5 }, [0, 100, 0]).get("plate_shear_along")?.capacity).toBeCloseTo((full * 2.5) / 3.5, 6);
     expect(check({}, { plateEndIn: 1.5 }, [0, 100, 0]).get("plate_shear_along")?.status).toBe("not_checked");
+  });
+});
+
+describe("a footing standing on the slope itself", () => {
+  it("counts the slope's whole height, up behind it as well", () => {
+    // 1 in 2 from 10 ft behind the face to 14 ft past it: 12 ft high, 4 ft asked for. Level with a bottom 7 ft under the crest at 14 - 10 = 4 ft out.
+    const whole = slopesAlong(line([-30, 0], [-10, 0], [14, -12], [60, -12]), -7 * FT, -6 * FT);
+    expect(one(whole)).toEqual([{ kind: "descending", h: 12, need: 4, at: 4, open: false }]);
+    // Seen from the face alone it is 7 ft high.
+    expect(one(slopesAlong(line([0, -5], [14, -12], [60, -12]), -7 * FT, -6 * FT))[0]).toMatchObject({ h: 7 });
+    // One wholly behind it is another side's.
+    expect(slopesAlong(line([-30, 0], [-26, -4], [60, -4]), -7 * FT, -6 * FT)).toEqual([]);
+    expect(one(slopesAlong(line([-10, 0], [14, -12], [60, -12]), -7 * FT, -6 * FT))[0]).toMatchObject({ open: true });
+    // Rising ground counts from the face: 10 ft of it above, at no distance.
+    expect(one(slopesAlong(line([-40, -10], [-20, -10], [20, 10], [60, 10]), -2 * FT, -1 * FT))[0]).toMatchObject({ kind: "ascending", h: 10, need: 5, at: 0, open: false });
   });
 });
