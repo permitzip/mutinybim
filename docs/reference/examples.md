@@ -132,6 +132,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["opening", "wall", "element_type"] },
   parameters: { showcase: { type: "boolean", label: "Use D102 on Showcase", default: false } },
   run(ctx, { showcase }) {
+    ctx.note({ publicNote: showcase ? "Demonstrate an in-place door size change on the A-103 schedule." : "Demonstrate an in-place door size change on a new door." });
     if (!showcase) {
       const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
       const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }],
@@ -144,7 +145,6 @@ export default defineScript({
     const door = ctx.model.get("d-102");
     if (door.kind !== "opening" || door.openingType !== "door" || door.mark !== "D102")
       throw new Error("Choose the Showcase with door D102.");
-    ctx.note({ publicNote: "Demonstrate an in-place door size change on the A-103 schedule." });
     building.resizeOpening(ctx, door.id, { width: units.in(40) });
     ctx.report("Review D102", { id: door.id, host: door.hostId, fromMm: door.width, toMm: 1016 });
   },
@@ -13080,6 +13080,7 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Place an HVAC system schematic and an empty hydronic schematic on a sheet at their printed size, and proof the frames." });
     // A one-room building with a rooftop unit ducted down into it.
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     building.walls(ctx, { level, points: [at(0, 0), at(40, 0), at(40, 30), at(0, 30)], closed: true, thickness: units.in(8), height: ft(14) });
@@ -13094,9 +13095,10 @@ export default defineScript({
     routes.along(ctx, { level, domain: "duct", size: duct, system: { id: "sa-1", kind: "supply_air", name: "Supply air" }, height: ft(11), from: unit.connector("supply"), points: [at(10, 15), at(4, 15)] });
     routes.along(ctx, { level, domain: "duct", size: duct, system: { id: "ra-1", kind: "return_air", name: "Return air" }, height: ft(11), from: unit.connector("return"), points: [at(30, 15), at(36, 15)] });
 
-    // The schematic of what RTU-1 serves, and a hydronic schematic with nothing to draw yet.
-    const air = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "RTU-1 HVAC System Schematic", systemScope: "RTU-1" });
-    const water = mechanical.createSchematicView(ctx, { kind: "hydronic_schematic", name: "Hydronic Schematic" });
+    // The schematic of what this RTU-1 serves, and a hydronic schematic of it with nothing to draw yet. Both are scoped
+    // by the unit's id: a model may already have another RTU-1 and its own hydronic systems (the Showcase has both).
+    const air = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "RTU-1 HVAC System Schematic", systemScope: unit.id });
+    const water = mechanical.createSchematicView(ctx, { kind: "hydronic_schematic", name: "Hydronic Schematic", systemScope: unit.id });
 
     // Its printed size (scale: null, not to scale) places it: the centre is half a frame in from the margin.
     const airSize = documents.printedSize(ctx, air.viewId);
@@ -17929,6 +17931,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Work one panel's load three ways: the standard method, a derived project profile and a written one. The project figures are made up." });
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // A 40 ft x 20 ft tenant space split into a lab and an office.
@@ -18293,6 +18296,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
   parameters: { showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false } },
   run(ctx, { showcase }) {
+    ctx.note({ publicNote: showcase ? "Read the gravity load path of the existing frame. Nothing changes." : "Build a two-beam frame and read its gravity load path. One unfactored service case." });
     if (!showcase) buildBay(ctx);
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
@@ -26964,6 +26968,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["wall", "opening", "run_segment", "run_fitting", "mep_system"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Run three ducts through wall openings made for them and check which are penetrations and which still clash." });
     const p = (x: number, y: number) => ({ x: ft(400 + x), y: ft(y) });
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     const wall = building.wall(ctx, { level, from: p(0, 0), to: p(30, 0), thickness: inch(8), height: ft(12) });
@@ -27671,6 +27676,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["wall", "slab", "beam", "architecture.roof"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Check partition tops against the structure above, with and without a gap allowance, then attach them." });
     const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     const l2 =
       ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 2")?.id ??
