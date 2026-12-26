@@ -18509,14 +18509,14 @@ export default defineScript({
 
 ## Truck terrain on C-107 and C-108
 
-Reads six SU-30 paths and checks a custom yard truck on ramp B, without saving a vehicle to the feature line. Reports first conflicts for grade, cross slope, crest and overhangs.
+Reads eight SU-30 paths and checks a custom yard truck on ramp B, without saving a vehicle to the feature line. Reports grade, cross slope, crest, overhang and missing ground findings, including a known grade conflict with incomplete coverage.
 
 Run it: `npm run example -- civil-swept-terrain --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-swept-terrain.ts`](../../packages/bim-script/examples/civil-swept-terrain.ts).
 
 ```ts
 // Run with npm run example -- civil-swept-terrain --showcase.
 // C-107 compares ramp grades. C-108 isolates cross slope, crest clearance
-// and both overhangs. Each route checks one synthetic limit at sampled points.
+// both overhangs and grades with missing ground. Each route checks one synthetic limit at sampled points.
 import { civil, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -18534,6 +18534,8 @@ export default defineScript({
       ["fl-c107-b", ramp],
       ["fl-c108-cross", { surfaceId: "gs-c108-cross", maxCrossSlopePct: 3 }],
       ["fl-c108-crest", { surfaceId: "gs-c108-crest", groundClearanceMm: 250 }],
+      ["fl-c108-grade-gap", { surfaceId: "gs-c108-grade-gap", maxGradePct: 5 }],
+      ["fl-c108-mild-gap", { surfaceId: "gs-c108-mild-gap", maxGradePct: 5 }],
       ["fl-c108-front", { surfaceId: "gs-c108-front", approachAngleDeg: 5 }],
       ["fl-c108-rear", { surfaceId: "gs-c108-rear", departureAngleDeg: 5 }],
     ] as const;

@@ -2136,7 +2136,13 @@ describe("createShowcaseDemoModel", () => {
         for (const issue of ["CROSS SLOPE EXCEEDED", "HIGH CENTRED", "FRONT OVERHANG STRIKE", "REAR OVERHANG STRIKE"]) {
           expect(plain).toContain(`STA 0+00.00 ft  /  ${issue}`);
         }
-        expect(plain).not.toContain("NOT EVALUATED");
+        // The mixed lane keeps its witnessed grade conflict despite missing ground;
+        // the mild lane has no such witness and must remain unevaluated.
+        expect(plain).toContain("SU-30  /  10% grade + gap  /  TERRAIN CONFLICT");
+        expect(plain).toContain("STA 0+00.00 ft  /  GRADE EXCEEDED");
+        expect(plain).toContain("SU-30  /  2% grade + gap  /  TERRAIN NOT EVALUATED");
+        expect(plain).toContain("STA 0+00.00 ft  /  OFF SURFACE");
+        expect(plain.match(/TERRAIN NOT EVALUATED/g)).toHaveLength(1);
       }
       if (sh.number === "C-001") {
         const text = svg.replace(/\u00a0/g, " ");

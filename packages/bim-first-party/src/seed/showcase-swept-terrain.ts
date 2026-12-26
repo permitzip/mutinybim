@@ -55,28 +55,35 @@ export function showcaseSweptTerrain(): readonly Command[] {
   ];
 }
 
-// Four independent TIN strips. Local x=0 is the initial front axle. Place
+// Six independent terrain cases. Local x=0 is the initial front axle. Place
 // breaks at the SU-30 front axle, wheelbase midpoint and rear axle in metres.
 function clearanceCases(): readonly Command[] {
   const groupId = "group-c108", viewId = "view-c108", sheetId = "sheet-c108";
   const cases = [
-    { id: "cross", label: "3% cross slope limit", east: 630, north: 406, limits: { maxCrossSlopePct: 3 },
+    { id: "cross", label: "3% cross slope limit", east: 630, north: 406, limits: { maxCrossSlopePct: 3 }, gap: false,
       z: (_x: number, y: number) => 0.05 * y },
-    { id: "crest", label: "250 mm clearance", east: 652, north: 406, limits: { groundClearanceMm: 250 },
+    { id: "crest", label: "250 mm clearance", east: 652, north: 406, limits: { groundClearanceMm: 250 }, gap: false,
       z: (x: number) => -0.10 * Math.abs(x + 3.048) },
-    { id: "front", label: "5 deg approach", east: 630, north: 394, limits: { approachAngleDeg: 5 },
+    { id: "grade-gap", label: "10% grade + gap", east: 630, north: 400, limits: { maxGradePct: 5 },
+      gap: true, z: (x: number) => 0.10 * x },
+    { id: "mild-gap", label: "2% grade + gap", east: 652, north: 400, limits: { maxGradePct: 5 },
+      gap: true, z: (x: number) => 0.02 * x },
+    { id: "front", label: "5 deg approach", east: 630, north: 394, limits: { approachAngleDeg: 5 }, gap: false,
       z: (x: number) => 0.20 * Math.max(x, 0) },
-    { id: "rear", label: "5 deg departure", east: 652, north: 394, limits: { departureAngleDeg: 5 },
+    { id: "rear", label: "5 deg departure", east: 652, north: 394, limits: { departureAngleDeg: 5 }, gap: false,
       z: (x: number) => 0.20 * Math.max(-x - 6.096, 0) },
   ];
   const xs = [-9, -6.096, -3.048, 0, 6];
-  const surfaces = cases.map(({ id, east, north, z }) => {
-    const points = xs.flatMap((x, i) => [-1.5, 1.5].map((y, j) =>
-      `<P id="${2 * i + j + 1}">${north + y} ${east + x} ${z(x, y)}</P>`));
-    const faces = xs.slice(1).map((_, i) => {
-      const a = 2 * i + 1;
+  const surfaces = cases.map(({ id, east, north, z, gap }) => {
+    // Leave a 100 mm strip unsupported between the centre and wheel probes.
+    // Each half has its own faces; no triangle spans the gap.
+    const strips = gap ? [[-1.5, 0.4], [0.5, 1.5]] : [[-1.5, 1.5]];
+    const points = strips.flatMap((ys, strip) => xs.flatMap((x, i) => ys.map((y, j) =>
+      `<P id="${strip * 2 * xs.length + 2 * i + j + 1}">${north + y} ${east + x} ${z(x, y)}</P>`)));
+    const faces = strips.flatMap((_, strip) => xs.slice(1).map((_, i) => {
+      const a = strip * 2 * xs.length + 2 * i + 1;
       return `<F>${a} ${a + 2} ${a + 3}</F><F>${a} ${a + 3} ${a + 1}</F>`;
-    });
+    }));
     return `<Surface name="C108 ${id}"><Definition surfType="TIN"><Pnts>${points.join("")}</Pnts><Faces>${faces.join("")}</Faces></Definition></Surface>`;
   });
   const landXml = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces>${surfaces.join("")}</Surfaces></LandXML>`;
@@ -103,10 +110,11 @@ function clearanceCases(): readonly Command[] {
     },
     { type: "create_sheet", sheetId, number: "C-108", name: "TRUCK CLEARANCE STUDIES", discipline: "civil", group: "Civil", sortOrder: 58 },
     { type: "place_viewport", viewportId: "vp-c108", sheetId, viewId, center: { x: 385, y: 300 }, scale: 65, title: "none" },
-    note("title", 42, "SU-30   /   Four ways the ground can interfere", true),
+    note("title", 42, "SU-30   /   Measured conflicts and missing ground", true),
     note("top", 65, "Top row   /   A 5% cross slope exceeds the 3% input. The crest rises 304.8 mm above the axle chord against 250 mm of clearance."),
-    note("bottom", 84, "Bottom row   /   A 20% slope beyond each end of the vehicle tests the front and rear overhangs independently."),
-    note("scope", 510, "Synthetic inputs only. Each case checks one limit, starting at the front axle at station zero. The heavy outline shows the first conflict."),
+    note("middle", 84, "Middle row   /   Both 100 mm gaps leave coverage unknown. Left: 10% grade exceeds the 5% input; right: 2% does not. See both findings in the script."),
+    note("bottom", 103, "Bottom row   /   A 20% slope beyond each end of the vehicle tests the front and rear overhangs independently."),
+    note("scope", 510, "Synthetic inputs only. Each case checks one limit, starting at the front axle at station zero. The heavy outline shows the first conflict, not complete coverage."),
     note("replay", 528, "Run civil-swept-terrain on Showcase for sampled margins. Verify actual vehicle limits and intervening ground before design use."),
   ];
 }

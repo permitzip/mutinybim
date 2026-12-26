@@ -141,15 +141,15 @@ function checkBody(
       departure = Math.min(departure, start + overhangHeight(-x, -pitch, limits.departureAngleDeg) - ground);
     }
   }
-  if (terrain) {
-    const peak = footprintRise(terrain, rear, heading, length, edge, rearEnd, frontEnd, support);
-    if (peak === null) return "off_surface";
-    if (peak === "ambiguous_surface") return peak;
-    rise = Math.max(rise, peak);
-  }
-  const clearance = limits.groundClearanceMm === undefined ? null : limits.groundClearanceMm - rise;
+  const peak = terrain ? footprintRise(terrain, rear, heading, length, edge, rearEnd, frontEnd, support) : 0;
+  // An ambiguous footprint cannot establish trustworthy support. A gap away
+  // from all discrete probes does not erase their known axle measurements.
+  if (peak === "ambiguous_surface") return peak;
   if (limits.maxGradePct !== undefined) flag("grade_exceeded", (limits.maxGradePct / 100 - Math.abs(grade)) * length);
   if (limits.maxCrossSlopePct !== undefined) flag("cross_slope_exceeded", (limits.maxCrossSlopePct / 100 - Math.abs(cross)) * track);
+  if (peak === null) return "off_surface";
+  rise = Math.max(rise, peak);
+  const clearance = limits.groundClearanceMm === undefined ? null : limits.groundClearanceMm - rise;
   if (clearance !== null) flag("high_centred", clearance);
   flag("front_overhang_strike", approach);
   flag("rear_overhang_strike", departure);
