@@ -124,7 +124,7 @@ function forklift() {
 
 /** A 1,200 x 1,000 pallet with three layers of cartons strapped to it. Straight sides all round, which the walk's exact check can read. */
 function cartons(massKg: number) {
-  const b = parts.part("Pallet of cartons", { type: "1200 x 1000", category: "generic" });
+  const b = parts.part("Pallet of cartons", { type: `1200 x 1000, ${massKg} kg`, category: "generic" });
   const box = (material: string, [x, y, base]: Point, [length, width, height]: Point) => b.box({ length: mm(length), width: mm(width), height: mm(height) }, { x: mm(x), y: mm(y), base: mm(base), material });
   for (const y of [-450, 0, 450]) box(WOOD, [0, y, 0], [1200, 100, 22]);
   for (const x of [-575, 0, 575]) box(WOOD, [x, 0, 22], [50, 1000, 100]);
@@ -182,12 +182,14 @@ export default defineScript({
       const far = FIRST + BEHIND * Math.ceil(pallets / ACROSS) + 2000;
       building.floor(ctx, { level, points: [from(-4000, -6000), from(far, -6000), from(far, 6000), from(-4000, 6000)].map(plan), thickness: mm(150) });
     } else {
-      const floors = ctx.model.ofKind("slab").filter((slab) => [found.id, found.name].includes(slab.placement?.levelId ?? slab.partition?.level ?? ""));
-      const off = [{ x, y }, ...spots].filter((p) => !floors.some((slab) => inside(p.x, p.y, slab.outline))).length;
+      const floors = ctx.model.ofKind("slab")
+        .filter((slab) => [found.id, found.name].includes(slab.placement?.levelId ?? slab.partition?.level ?? ""))
+        .map((slab) => building.planArea(ctx, slab.id));
+      const off = [{ x, y }, ...spots].filter((p) => !floors.some(({ outline, holes }) =>
+        inside(p.x, p.y, outline) && !holes.some((hole) => inside(p.x, p.y, hole)))).length;
       if (off > 0) ctx.report("No floor there", `${off} of the ${spots.length + 1} places are not on a floor of ${found.name}. The truck stops where a floor ends, so check x and y.`);
     }
 
-    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.carrying-forklift", definition: forklift() }, { typeId: "example.pallet-of-cartons", definition: cartons(kg) }] });
     const marks = new Set(ctx.model.ofKind("part").map((part) => part.mark));
     const next = (prefix: string) => {
       let n = 1;
@@ -198,8 +200,12 @@ export default defineScript({
     // Both are drawn with their front toward +y.
     const rotationDeg = facing - 90;
     const truck = next("FL");
-    equipment.place(ctx, { level, type: "example.carrying-forklift", mark: truck, at: plan({ x, y }), rotationDeg });
-    for (const spot of spots) equipment.place(ctx, { level, type: "example.pallet-of-cartons", mark: next("PAL"), at: plan(spot), rotationDeg });
+    equipment.place(ctx, { level, type: "example.carrying-forklift", definition: forklift(), mark: truck, at: plan({ x, y }), rotationDeg });
+    // Mass belongs to the type. Reuse a matching type without changing pallets placed earlier.
+    const type = `example.pallet-of-cartons-${kg}kg`;
+    for (const [i, spot] of spots.entries()) {
+      equipment.place(ctx, { level, type, ...(i === 0 ? { definition: cartons(kg) } : {}), mark: next("PAL"), at: plan(spot), rotationDeg });
+    }
     ctx.label(`Place ${truck}, a forklift that carries loads, and ${pallets === 1 ? "a pallet" : `${pallets} pallets`} for it: press W in 3D, walk up to it and press E`);
   },
 });

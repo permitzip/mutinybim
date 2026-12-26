@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // The example's truck lifts the example's pallets by the check a walk asks, wherever it is told to stand.
-import { asRevision, DEFAULT_SETTINGS, elementsOfKind, executeCommand, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type Command, type LoadPlace, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, DEFAULT_SETTINGS, elementsOfKind, executeCommand, forkLoadOf, partTypeDefinitionSchema, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type Command, type LoadPlace, type ModelState } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { openDrive } from "@permitzip/bim-moves";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
@@ -62,6 +62,31 @@ it.each([90, 0, 215])("lifts the pallet ahead of it, facing %d", async (facing) 
 it("leaves a pallet that is too heavy", async () => {
   const { model } = await run(EMPTY, { kg: 2001 });
   expect(lift(model).under).toMatchObject({ refused: "heavy", place: null });
+}, 60_000);
+
+it("reuses matching types and keeps earlier pallets at their original mass", async () => {
+  const first = await run(EMPTY, { pallets: 1 });
+  const second = await run(first.model, { pallets: 1, x: 3000 });
+  const { model } = await run(second.model, { pallets: 1, x: -3000, kg: 2001 });
+  const types = elementsOfKind(model.elements, "part_type");
+  expect(types).toHaveLength(3);
+  const masses = ["PAL-1", "PAL-2", "PAL-3"].map((mark) => {
+    const type = must(types.find((t) => t.id === byMark(model, mark).typeId), mark);
+    return forkLoadOf(type.definition)?.massKg;
+  });
+  expect(masses).toEqual([450, 450, 2001]);
+  expect(lift(model, "PAL-1").under?.refused).toBeNull();
+}, 60_000);
+
+it("reports a missing floor when a pallet stands over a slab opening", async () => {
+  const outline = [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 10000 }, { x: 0, y: 10000 }];
+  const hole = [{ x: 4000, y: 6500 }, { x: 4000, y: 8500 }, { x: 6000, y: 8500 }, { x: 6000, y: 6500 }];
+  const model = apply(EMPTY, [
+    { type: "create_level", levelId: "shop", name: "Shop", elevationMm: 0 },
+    { type: "create_element", elementId: "floor", levelId: "shop", kind: "slab", placement: { kind: "area", outline, holes: [hole] }, size: { thicknessMm: 150 } },
+  ]);
+  const { report } = await run(model, { x: 5000, y: 3000, pallets: 1 });
+  expect(report).toEqual([expect.objectContaining({ label: "No floor there", value: expect.stringContaining("1 of the 2 places are not on a floor of Shop") })]);
 }, 60_000);
 
 it("goes on the level it is told, beside what is there, and says when there is no floor", async () => {
