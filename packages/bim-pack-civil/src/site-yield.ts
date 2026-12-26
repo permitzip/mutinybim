@@ -275,7 +275,12 @@ export function evaluateSiteYield(model: ModelState, input: SiteYieldInput, scop
   const grossAreaMm2 = farCapMm2 === null ? envelopeGrossMm2 : Math.min(farCapMm2, envelopeGrossMm2);
   // 4. Net area, units rounded down, stalls rounded up.
   const netAreaMm2 = grossAreaMm2 * request.efficiency;
-  const units = Math.floor(netAreaMm2 / request.unitSizeMm2);
+  // A FAR cap followed by efficiency can put an exact fit just below an integer.
+  // Compare the areas at machine precision so a real shortfall still rounds down.
+  const count = netAreaMm2 / request.unitSizeMm2;
+  const nearest = Math.round(count);
+  const shortfall = nearest * request.unitSizeMm2 - netAreaMm2;
+  const units = shortfall <= 2 * Number.EPSILON * netAreaMm2 ? nearest : Math.floor(count);
   const stalls = request.parkingPerUnit === undefined ? null : requiredStalls(units, request.parkingPerUnit);
 
   const footprintControls: SiteYieldControl[] = coverageTies ? ["coverage", "setbacks"] : [coverageBinds ? "coverage" : "setbacks"];

@@ -60,6 +60,17 @@ const sf = (mm2: number | null) => (mm2 === null ? null : Math.round(mm2 / SF));
 describe("site yield study", () => {
   const model = site("site-yield");
 
+  it("counts an exact FAR-limited fit without granting a unit for a real shortfall", () => {
+    const at = (far: number) => run(model, inputs({
+      controls: { ...inputs().controls, maxFar: { value: far, ...src("FAR") } },
+      unitSizeMm2: 160 * SF,
+      parkingPerUnit: 1,
+    }));
+    // 20,000 sf × 0.57 × 0.8 = 9,120 sf, exactly 57 units of 160 sf.
+    expect(at(0.57)).toMatchObject({ units: 57, stalls: 57 });
+    expect(at(0.57 - 1e-12)).toMatchObject({ units: 56, stalls: 56 });
+  });
+
   it("lets the height and setbacks bind when FAR allows more", () => {
     const r = run(model, inputs());
     expect(r.state).toBe("computed");
