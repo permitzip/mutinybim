@@ -925,6 +925,7 @@ export class ModelViewer3D {
       this.lightEmitterRoot,
       this.studioEnv,
       this.palette.background,
+      (id, material) => this.glowOf(id, material),
     );
     // Drawn without the environment picture: the sky light makes up for it from the first frame.
     if (softwareGpu) this.lightingController.reapply({ is3d: true, shadowsEnabled: false, renderQuality: this.renderQuality });
@@ -4226,6 +4227,17 @@ export class ModelViewer3D {
     ensureBoxUVs(mesh.geometry);
     placeSolid(mesh, solid);
     return mesh;
+  }
+
+  /** An element's pieces whose material gives light, drawn once more in another one. */
+  private glowOf(id: string, material: THREE.Material): THREE.Mesh[] {
+    return (this.solidsById.get(id) ?? []).flatMap((solid) => {
+      const finish = this.finishOf(solid);
+      if (!finish?.emissive || finish.emissiveIntensity === 0) return [];
+      const mesh = this.solidMesh(solid, material);
+      mesh.userData.nonPickable = true;
+      return [mesh];
+    });
   }
 
   private rideOn(carrierId: string, id: string): Ride | null {

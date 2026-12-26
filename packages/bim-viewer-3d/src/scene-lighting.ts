@@ -752,6 +752,8 @@ export class SceneLightingController {
   private lenses: readonly THREE.MeshBasicMaterial[] = [];
   /** Plain grey, as light or dark as the room. It is kept while the lamps are drawn anew, so no switch makes three.js compile it again. */
   private readonly dullLens = new THREE.MeshStandardMaterial({ color: 0xb8bbbf, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, userData: { kept: true } });
+  /** The same over a piece that glows, a hair nearer than the piece it lies on. */
+  private readonly dullPiece = Object.assign(this.dullLens.clone(), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
   private lampLevels = new Float32Array(FLICKER_GROUPS).fill(1);
   /** The settings the scene is lit by now. */
   private lit: ScenePresetConfig | null = null;
@@ -791,6 +793,8 @@ export class SceneLightingController {
     private readonly emitterRoot: THREE.Group,
     private readonly defaultDayEnv: THREE.Texture | null,
     private readonly dayBackground: THREE.Color,
+    /** The pieces of an element that glow by themselves, to draw over it in `material` while it is off. */
+    private readonly glowOf: (elementId: string, material: THREE.Material) => readonly THREE.Object3D[] = () => [],
   ) {
     this.standInLight.name = "environment-stand-in";
     this.standInLight.visible = false;
@@ -1156,7 +1160,9 @@ export class SceneLightingController {
     const group = new THREE.Group();
     group.name = "scene-light-emitters";
     const shining = new Set(active.map(({ emitter }) => emitter.id));
-    this.lenses = buildDiffuserMeshes(group, active, { items: all.active.filter(({ emitter }) => !shining.has(emitter.id)), material: this.dullLens });
+    const off = all.active.filter(({ emitter }) => !shining.has(emitter.id));
+    const covered = this.coverGlow(group, active, off);
+    this.lenses = buildDiffuserMeshes(group, active, { items: off.filter(({ emitter }) => !covered.has(emitter.elementId ?? "")), material: this.dullLens });
 
     const poolMood: "day" | "evening" | "night" = cfg.mood === "day" && cfg.emitterFactor >= 0.85 ? "evening" : cfg.mood;
     // The pool holds the same lights however many are switched off, dark ones at no intensity: a different
@@ -1235,6 +1241,20 @@ export class SceneLightingController {
 
     this.setLampLevels(this.lampLevels);
     this.emitterRoot.add(group);
+  }
+
+  /** Draw what glows by itself on the lamps that are off dull, whatever its shape. The elements that had something to cover. */
+  private coverGlow(group: THREE.Group, active: readonly ActiveEmitterItem[], off: readonly ActiveEmitterItem[]): ReadonlySet<string> {
+    // One that still shines, on its battery or as a sign, is left as it is.
+    const shining = new Set(active.map(({ emitter }) => emitter.elementId));
+    const covered = new Set<string>();
+    for (const id of new Set(off.map(({ emitter }) => emitter.elementId))) {
+      const pieces = id === undefined || shining.has(id) ? [] : this.glowOf(id, this.dullPiece);
+      if (id === undefined || pieces.length === 0) continue;
+      covered.add(id);
+      group.add(...pieces);
+    }
+    return covered;
   }
 
   /** What shines with some lights switched off or without power; null when every light is on. */
@@ -1346,6 +1366,7 @@ export class SceneLightingController {
     this.scene.onBeforeRender = () => {};
     clearEmitterGroup(this.emitterRoot);
     this.dullLens.dispose();
+    this.dullPiece.dispose();
     this.spotPool = [];
     this.bouncePool = [];
     this.spotCandidates = [];
