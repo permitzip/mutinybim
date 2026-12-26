@@ -76,6 +76,7 @@ import { showcaseBudgetReview } from "./showcase-budget-review";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
+import { showcaseSiteSummary } from "./showcase-site-summary";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { EXCLUDE_FRAMING_STUDIES, EXCLUDE_SHOWCASE_STUDIES, isShowcaseStudyGroup, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
 import { AVATAR_PART_TYPE_ID, sectionalDoorCommands, DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, evaluateExitWidth, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
@@ -226,6 +227,10 @@ import { SHOWCASE_PRECAST_GROUP, showcasePrecastBearing } from "./showcase-preca
 import { showcaseSteelConnectivity } from "./showcase-steel-connectivity";
 import { DOUBLE_TEE_TROUGH_GROUP, showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
 import { showcaseWoodTrusses } from "./showcase-wood-trusses";
+import { showcaseWallFraming } from "./showcase-wall-framing";
+import { showcaseWoodDesign, showcaseWoodDesignSheet } from "./showcase-wood-design";
+import { showcaseFloorFraming, showcaseFloorFramingSheet } from "./showcase-floor-framing";
+import { showcaseRoofFraming, showcaseRoofFramingSheet } from "./showcase-roof-framing";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
@@ -3904,9 +3909,10 @@ function buildShowcase(modelId: string): ModelState {
         // One face, nominal inches. D104 has two 96 in jambs and a 42 in head, or 19.5 ft. Round in feet and display in project units.
         { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", precision: { kind: "decimals", digits: 2 } },
       ],
-      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_INDOOR_DECKS],
+      // The isolated framing studies' doors and windows (S-607) aren't the building's.
+      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES],
     } } },
-    { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS] } } },
+    { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES] } } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
       ...WALL_TYPES_SCHEDULE,
       // Use the same building inventory as the campus quantity schedules.
@@ -3933,6 +3939,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "PRINT / PLOTTER 105", bold: true }] },
         { runs: [{ text: "Join the west and south partitions at the southwest corner." }] },
         { runs: [{ text: "CAD reference · A-101_Arch_Floor_Plan.dwg" }] },
+        { runs: [{ text: "Run view-annotations with sheet-a101 to list these notes." }] },
       ],
     },
 
@@ -5331,7 +5338,7 @@ function buildShowcase(modelId: string): ModelState {
       viewType: "floor_plan",
       crop: { min: pt(-12 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 3 * FT) },
       // Tags off on this overall plan only. The enlarged water-core plan keeps its tags, and the callout stays because callouts are their own drafting category.
-      props: { level: "Level 1", scale: 96, viewBottomMm: Math.round(-4 * FT), viewDepthMm: 0, viewTemplateId: "vt-plumb-water", hiddenDraftingCategories: ["tags"] },
+      props: { level: "Level 1", scale: 96, viewBottomMm: Math.round(-4 * FT), viewDepthMm: 0, viewTemplateId: "vt-plumb-water", browserGroup: "Plumbing / Domestic Water", hiddenDraftingCategories: ["tags"] },
     },
     // Live L-shape P-line callout & polygonal crop on P-101 wrapping Restroom 102 + MEP Room 101 + Break Room KS-1 while excluding dry corridor/stairwell!
     {
@@ -5345,7 +5352,7 @@ function buildShowcase(modelId: string): ModelState {
         scale: 48,
         viewBottomMm: Math.round(-4 * FT),
         viewDepthMm: 0,
-        viewTemplateId: "vt-plumb-water",
+        viewTemplateId: "vt-plumb-water", browserGroup: "Plumbing / Domestic Water",
         showClearanceLabels: false,
         offsetStackedRuns: true,
         stackedRunSpacingMm: 1.8,
@@ -5391,17 +5398,17 @@ function buildShowcase(modelId: string): ModelState {
       name: "Level 2 — Domestic Water Plan",
       viewType: "floor_plan",
       crop: { min: pt(-2 * FT, 18.5 * FT), max: pt(21 * FT, D_ALL + 2 * FT) },
-      props: { level: "Level 2", scale: 48, viewTemplateId: "vt-plumb-water", offsetStackedRuns: true, stackedRunSpacingMm: 1.8, stackedRunCallout: true },
+      props: { level: "Level 2", scale: 48, viewTemplateId: "vt-plumb-water", browserGroup: "Plumbing / Domestic Water", offsetStackedRuns: true, stackedRunSpacingMm: 1.8, stackedRunCallout: true },
     },
     {
       type: "create_view",
       viewId: "view-plumb-riser-water",
       name: "Domestic Water & DHWR Riser Diagram",
       viewType: "detail",
-      props: { discipline: reviewPartition(waterReturn).discipline, diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM] } } },
+      props: { discipline: reviewPartition(waterReturn).discipline, browserGroup: "Plumbing / Domestic Water", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM] } } },
     },
     { type: "create_view", viewId: "view-sched-plumb", name: "Plumbing Fixture Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: plumbingScheduleDef } },
-    { type: "create_view", viewId: "view-sched-wh", name: "Water Heater Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: waterHeaterScheduleDef } },
+    { type: "create_view", viewId: "view-sched-wh", name: "Water Heater Schedule", viewType: "schedule", props: { discipline: "plumbing", browserGroup: "Plumbing / Domestic Water", scheduleV2: waterHeaterScheduleDef } },
     { type: "create_view", viewId: "view-sched-pumps", name: "Plumbing Pump Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: pumpScheduleDef } },
     { type: "create_view", viewId: "view-sched-pipe-insulation", name: "Pipe Insulation Schedule", viewType: "schedule", props: { discipline: "plumbing", formSchedule: { kind: "pipe_insulation", template: builtinFormTemplate("pipe_insulation") } } },
     { type: "create_sheet", sheetId: "sheet-p101", number: "P-101", name: "DOMESTIC WATER PLANS, RISER & SCHEDULES", discipline: "plumbing", group: "Plumbing", sortOrder: 601 },
@@ -5585,7 +5592,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Level 1 — Fuel Gas Plan",
       viewType: "floor_plan",
       crop: { min: pt(-12 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 3 * FT) },
-      props: { level: "Level 1", scale: 96, viewTopMm: Math.round(10.5 * FT), viewTemplateId: "vt-plumb-gas" },
+      props: { level: "Level 1", scale: 96, viewTopMm: Math.round(10.5 * FT), viewTemplateId: "vt-plumb-gas", browserGroup: "Plumbing / Gas" },
     },
     {
       type: "create_view",
@@ -5599,7 +5606,7 @@ function buildShowcase(modelId: string): ModelState {
         viewBottomMm: 0,
         cutHeightMm: Math.round(4 * FT),
         viewTopMm: Math.round(12 * FT),
-        viewTemplateId: "vt-plumb-gas",
+        viewTemplateId: "vt-plumb-gas", browserGroup: "Plumbing / Gas",
       },
     },
     {
@@ -5607,21 +5614,21 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-gas",
       name: "ASPE Fuel Gas Riser Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["natural_gas"] } } },
+      props: { discipline: "plumbing", browserGroup: "Plumbing / Gas", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["natural_gas"] } } },
     },
     {
       type: "create_view",
       viewId: "view-sched-gas-equip",
       name: "Gas Equipment Schedule",
       viewType: "schedule",
-      props: { discipline: "plumbing", formSchedule: { kind: "gas_equipment", template: builtinFormTemplate("gas_equipment") } },
+      props: { discipline: "plumbing", browserGroup: "Plumbing / Gas", formSchedule: { kind: "gas_equipment", template: builtinFormTemplate("gas_equipment") } },
     },
     {
       type: "create_view",
       viewId: "view-sched-gas-conn",
       name: "Gas Connection Schedule",
       viewType: "schedule",
-      props: { discipline: "plumbing", formSchedule: { kind: "gas_connections", template: builtinFormTemplate("gas_connections") } },
+      props: { discipline: "plumbing", browserGroup: "Plumbing / Gas", formSchedule: { kind: "gas_connections", template: builtinFormTemplate("gas_connections") } },
     },
     { type: "create_sheet", sheetId: "sheet-p103", number: "P-103", name: "FUEL GAS PLAN, RISER & SCHEDULES", discipline: "plumbing", group: "Plumbing", sortOrder: 603 },
     { type: "place_viewport", viewportId: "vp-gas-l1", sheetId: "sheet-p103", viewId: "view-plumb-gas-l1", center: { x: 155, y: 120 } },
@@ -7481,7 +7488,8 @@ function buildShowcase(modelId: string): ModelState {
         phaseFilterId: "pf-complete",
         viewBottomMm: Math.round(-6 * FT),
         viewDepthMm: 0,
-        categoryOverrides: CIVIL_C100_SITE_PLAN_HIDE,
+        // Per-view civil ink: the parcel and setback print in their own colours on this sheet only.
+        categoryOverrides: { ...CIVIL_C100_SITE_PLAN_HIDE, "civil.parcel": { colour: "#9a3412" }, "civil.setback": { colour: "#15803d", lineWeights: { projection: "wide" } } },
         civilSite: {
           mode: "site_plan",
           maskBuildingInterior: true,
@@ -7489,6 +7497,8 @@ function buildShowcase(modelId: string): ModelState {
           showMetesAndBounds: true,
           showSweptPath: true,
           showLegend: true,
+          // The west fire easement reads apart from the utility easements.
+          zoneStyles: { "easement-fire-west": { colour: "#b45309", weight: "wide" } },
         },
       },
     },
@@ -8593,6 +8603,17 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStructuralFrameParts());
   // S-606: prefabricated wood trusses from their shop drawings: a framed bay, their schedule and each named shape.
   m = runCmds(m, showcaseWoodTrusses());
+  // S-607: wood wall framing derived from a room's walls: studs, plates, headers, corners and an opening override.
+  m = runCmds(m, showcaseWallFraming());
+  // S-608: a window header designed and a wall's studs checked from the framing, saved beside it, the header size applied.
+  m = runCmds(m, showcaseWoodDesign());
+  m = runCmds(m, showcaseWoodDesignSheet(m));
+  // S-609: a Level 2 floor framed in wood round a stair hole, on two walls and a girder on posts; a joist and header checked.
+  m = runCmds(m, showcaseFloorFraming());
+  m = runCmds(m, showcaseFloorFramingSheet(m));
+  // S-610: a gable roof framed in wood on two eave walls and a ridge beam on posts; a rafter and the ridge beam checked.
+  m = runCmds(m, showcaseRoofFraming());
+  m = runCmds(m, showcaseRoofFramingSheet(m));
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
@@ -9419,7 +9440,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", note: SHOWCASE_RULE_SETTINGS_NOTE, rules: SHOWCASE_RULE_SETTINGS } },
     { type: "create_sheet", sheetId: "sheet-g027-rules", number: "G-027", name: "CHECK RULE SETTINGS", discipline: "general", group: "Coordination", sortOrder: 814 },
     { type: "add_drawing_item", itemId: "g027-frame", ownerId: "sheet-g027-rules", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
-    { type: "add_drawing_item", itemId: "g027-hdr-rule", ownerId: "sheet-g027-rules", shape: "line", points: [{ x: 20, y: 36 }, { x: 336, y: 36 }] },
+    { type: "add_drawing_item", itemId: "g027-hdr-rule", ownerId: "sheet-g027-rules", shape: "line", points: [{ x: 20, y: 36 }, { x: 336, y: 36 }], lineStyle: { colour: "#1d4ed8" } },
     { type: "create_text_note", itemId: "note-g027-rules", ownerId: "sheet-g027-rules", at: { x: 28, y: 26 }, width: 300, textSize: 3.9,
       paragraphs: [
         { runs: [{ text: "PROJECT CHECK RULE SETTINGS  •  KEPT IN THE MODEL", bold: true }] },
@@ -9656,7 +9677,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseUnitEnergy(m));
   // Sheet G-945: Level 1 grid intersections and sleeves named and in site coordinates, as the layout point file has them.
   m = runCmds(m, showcaseLayoutPointsSheet());
-  return runCmds(m, showcaseCo2Control(m));
+  m = runCmds(m, showcaseCo2Control(m));
+  // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
+  return runCmds(m, showcaseSiteSummary(m));
 }
 
 /** The Showcase presentation flythrough: shots framed by the saved realistic views, captions, title cards and a soundtrack. */

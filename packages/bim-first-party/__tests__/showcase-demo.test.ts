@@ -839,8 +839,9 @@ describe("createShowcaseDemoModel", () => {
     expect(count("grid")).toBe(30); // 17, plus S-520's five anchored-footing grid lines and S-530's eight grid-head demonstration lines
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
-    // sloped wall follows, A-205's three and the A-1109 gable roof with openings.
-    expect(count("architecture.roof")).toBe(20);
+    // sloped wall follows, A-205's three, the A-1109 gable roof with openings
+    // and S-610's framed gable.
+    expect(count("architecture.roof")).toBe(21);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -1267,6 +1268,7 @@ describe("createShowcaseDemoModel", () => {
       "E-203",
       "E-204",
       "E-205",
+      "G-011",
       "G-023",
       "G-024",
       "G-025",
@@ -1432,6 +1434,10 @@ describe("createShowcaseDemoModel", () => {
       "S-604",
       "S-605",
       "S-606",
+      "S-607",
+      "S-608",
+      "S-609",
+      "S-610",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -1942,6 +1948,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toEqual(expect.arrayContaining(["SF-6", "40 x 2 in. orifices at 4, 6 and 8 o'clock", "0.48 in. w.c.", "10 assumed, not confirmed", "GRAND TOTAL"]));
         expect(scene.primitives.filter((p) => p.kind === "circle").length).toBeGreaterThanOrEqual(40);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m406-fabric-duct")).toBe(true);
+      } else if (sh.number === "G-011") {
+        // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
+        expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
@@ -2216,6 +2226,8 @@ describe("createShowcaseDemoModel", () => {
         for (const issue of ["CROSS SLOPE EXCEEDED", "HIGH CENTRED", "FRONT OVERHANG STRIKE", "REAR OVERHANG STRIKE"]) {
           expect(plain).toContain(`STA 0+00.00 ft  /  ${issue}`);
         }
+        expect(plain).toContain("STA 0+11.81 ft  /  GRADE EXCEEDED");
+        expect(plain).toContain("880 mm trench");
         expect(plain).not.toContain("NOT EVALUATED");
       }
       if (sh.number === "C-001") {
