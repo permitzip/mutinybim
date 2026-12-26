@@ -995,10 +995,17 @@ export default defineScript({
   },
   {
     name: "routes.anchorPoints",
-    summary: "List where to drill for each hanger, trapeze or rack that carries a run. Each rod (a vertical cylinder up to 1-1/2 in. in the part type's geometry, else the insertion point) is projected up to the underside of the slab or deck above, or to the bottom of a beam in the way. Each point gives the support, its run, the host slab, the hole in model and shared site coordinates, the drop, and the distance to the slab edge, beams and openings. Flags: on_beam, near_beam, slab_edge, opening (default zone 6 in.). Points with nothing above go in unhosted, never in points. Layout data only: no anchor capacity, embedment or tendon check. Needs reads: { all: true }.",
+    summary: "List where to drill for each hanger, trapeze or rack that carries a run. Each rod (a vertical cylinder up to 1-1/2 in. in the part type's geometry, else the insertion point) is projected up to the underside of the slab or deck above (deeper under a thickened slab edge), or to the bottom of a beam whose square-ended footprint holds it. Each point gives the support, its run, the host slab, the hole in model and shared site coordinates, the drop, and the distance to the slab edge, beams and openings. Flags: on_beam, near_beam, slab_edge, opening (default zone 6 in.). Points with nothing above go in unhosted, never in points. Layout data only: no anchor capacity, embedment or tendon check. Needs reads: { all: true }. To print the same points live on a sheet, use routes.placeAnchorPoints.",
     signature: "anchorPoints(ctx: ScriptContext, options?: AnchorPointsOptions): AnchorPointSet",
     example: kitExampleSource("anchor-drill-points"),
-    topics: ["anchor points", "drill points", "hanger anchors", "ceiling anchors", "drilling robot", "layout points", "trapeze rods", "hanger rods", "slab underside", "insert layout", "point file", "overhead drilling", "beam hit", "slab edge distance"],
+    topics: ["anchor points", "drill points", "hanger anchors", "ceiling anchors", "drilling robot", "layout points", "trapeze rods", "hanger rods", "slab underside", "insert layout", "point file", "overhead drilling", "beam hit", "slab edge distance", "anchor points on a sheet", "live anchor list"],
+  },
+  {
+    name: "routes.placeAnchorPoints",
+    summary: "Put a support's anchor points on a sheet, live: a field block listing its holes (the {anchor_points} field with the support as subject) at a top-left corner in paper mm, and, with view, that floor or ceiling plan ringing and numbering them A1, A2, ... (the anchorPoints view setting). Nothing is typed in: both are read from the model at every print, so moving the support, its rods or the slab above updates the sheet. Returns the block's id. Refuses a part id that isn't a placed part and a view that isn't a plan.",
+    signature: "placeAnchorPoints(ctx: ScriptContext, spec: PlaceAnchorPointsSpec): string",
+    example: kitExampleSource("anchor-drill-points"),
+    topics: ["anchor points on a sheet", "live anchor list", "drill points on a sheet", "ring anchor holes", "anchor point plan", "hanger anchors", "ceiling anchors", "field block"],
   },
   {
     name: "routes.serviceRuns",

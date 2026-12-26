@@ -4812,6 +4812,8 @@ export interface AnchorPoint { readonly id: string; readonly code: "anchor"; rea
 export interface UnhostedAnchor { readonly id: string; readonly supportId: string; readonly mark: string; readonly runId: string | null; readonly at: { readonly x: number; readonly y: number }; readonly reason: string; }
 /** routes.anchorPoints: the holes, the points with nothing above, the parts that give none, and whether the model has a site (else shared coordinates are model coordinates). */
 export interface AnchorPointSet { readonly points: readonly AnchorPoint[]; readonly unhosted: readonly UnhostedAnchor[]; readonly skipped: readonly { readonly supportId: string; readonly reason: string }[]; readonly siteDefined: boolean; readonly edgeZoneMm: number; readonly beamZoneMm: number; }
+/** routes.placeAnchorPoints: the support whose holes a live block lists, the sheet and the block's top-left corner (paper mm), and optionally a floor or ceiling plan view that rings them too. */
+export interface PlaceAnchorPointsSpec { readonly support: string; readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly view?: string; readonly title?: string; readonly textSize?: Measure; readonly id?: string; }
 /** checks.orphanRuns: one system (id or name), and the seeds; absent seeds: every part joined to a run of the system, directly or through a fitting port. */
 export interface OrphanRunsOptions { readonly system?: string; readonly seeds?: readonly string[]; }
 export type SprinklerEvidenceState = "specified" | "drawn" | "modelled" | "tested";

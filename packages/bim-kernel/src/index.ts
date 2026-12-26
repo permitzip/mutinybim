@@ -249,6 +249,7 @@ export { AvatarReach, type HeldPoint, type HeldPoints } from "./part-model/avata
 export * from "./spatial";
 export * from "./commands/spatial";
 export * from "./anchor-points";
+export * from "./anchor-points-sheet";
 export * from "./annotation/callouts";
 export * from "./annotation/grid-heads";
 export * from "./drawing/polygon-clip";

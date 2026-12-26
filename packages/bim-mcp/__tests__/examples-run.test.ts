@@ -1315,6 +1315,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("anchor-drill-points with onSheet puts RS-1's holes on a new sheet as a live block, not typed rows", async () => {
+    const run = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["anchor-drill-points"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { onSheet: true } });
+    expect(run.preview?.status).toBe("previewed");
+    const sheet = ofKind(run.model, "sheet").find((s) => field(s, "number") === "E-ANCHOR");
+    if (!sheet) throw new Error("No E-ANCHOR sheet");
+    const blocks = Object.values(run.model.elements).filter((e) => e.kind === "drawing_item" && e.shape === "field_block" && e.ownerId === sheet.id);
+    expect(blocks).toEqual([expect.objectContaining({ block: expect.objectContaining({ template: "{anchor_points}", subjectId: "hp1-saddle", title: "RS-1 ANCHOR POINTS" }) })]);
+    const scene = buildSheetSceneFor(run.model, sheet.id, { projectName: "Showcase" });
+    const text = (scene.textBlocks ?? []).flatMap((b) => b.layout.lines.map((l) => l.pieces.map((p) => p.text).join(""))).join(" ");
+    expect(text).toContain("hp1-saddle#1: drill 11'-4\" el. into slab-l2-main");
+  }, 120_000);
+
   it("undo-delete-keeps-phase inspects the untouched Showcase fixture without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["undo-delete-keeps-phase"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

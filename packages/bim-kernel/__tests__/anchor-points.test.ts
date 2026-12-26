@@ -89,4 +89,34 @@ describe("support anchor points", () => {
       skipped: [{ supportId: "slab", reason: "slab is a slab, not a placed part." }, { supportId: "gone", reason: "gone is not in the model." }],
     });
   });
+
+  it("tests a beam's square end: a point just past it is beside the beam, not on it", () => {
+    const short = {
+      ...part("Level 2"), id: asElementId("short"), kind: "beam", sectionName: "W8x10", start: { x: 1000, y: 2000 }, end: { x: 3000, y: 2000 }, widthMm: 200, depthMm: 400,
+      placement: { kind: "line", levelId: "L2", start: { x: 1000, y: 2000 }, end: { x: 3000, y: 2000 }, startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "top" },
+    } as unknown as BimElement;
+    const m = frame([short, hangerType, support("past", "clevis", { x: 3050, y: 2000 }), support("under", "clevis", { x: 2950, y: 2080 })]);
+    const set = supportAnchorPoints(m, { supportIds: ["past", "under"] });
+    expect(set.points.map((p) => [p.id, p.beamId, p.at.z, p.beamDistanceMm, p.flags])).toEqual([
+      ["past#1", null, 3400, 50, ["near_beam"]],
+      ["under#1", "short", 3200, 0, ["on_beam"]],
+    ]);
+  });
+
+  it("drills into a turned-down slab edge at the thickening's bottom, and through the taper in between", () => {
+    const thick = {
+      ...part("Level 2"), id: asElementId("slab"), kind: "slab", thickness: 200,
+      outline: [{ x: 0, y: 0 }, { x: 10_000, y: 0 }, { x: 10_000, y: 10_000 }, { x: 0, y: 10_000 }],
+      placement: { kind: "area", levelId: "L2", offsetMm: 0, vertical: "top", outline: [{ x: 0, y: 0 }, { x: 10_000, y: 0 }, { x: 10_000, y: 10_000 }, { x: 0, y: 10_000 }] },
+      edgeThickenings: [{ id: "te1", run: { from: { x: 0, y: 0 }, to: { x: 10_000, y: 0 }, ordinal: 0, edgeCount: 1, vertexCount: 4 }, widthMm: 600, depthMm: 400, profile: "tapered", bottomWidthMm: 300 }],
+    } as unknown as BimElement;
+    const plain = frame([hangerType, support("band", "clevis", { x: 5000, y: 200 }), support("taper", "clevis", { x: 5000, y: 450 }), support("field", "clevis", { x: 5000, y: 3000 })]);
+    const m: ModelState = { ...plain, elements: { ...plain.elements, slab: thick } };
+    const set = supportAnchorPoints(m, { supportIds: ["band", "taper", "field"] });
+    expect(set.points.map((p) => [p.id, p.hostSlabId, p.at.z, p.dropMm])).toEqual([
+      ["band#1", "slab", 3000, 200],
+      ["taper#1", "slab", 3200, 400],
+      ["field#1", "slab", 3400, 600],
+    ]);
+  });
 });

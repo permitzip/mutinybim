@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-import { distanceToOutline, pointInOutline, pointSegmentDistanceMm } from "./geometry";
+import { distanceToOutline, pointInOutline } from "./geometry";
 import { beamDimensions } from "./elements/read";
 import { beamTopZ } from "./elements/member-section";
 import { resolveGeometry } from "./parts";
 import { mountedGeometry } from "./part-mount";
 import { inspectPlanRings } from "./placement/plan-rings";
+import { readSlabEdgeThickenings } from "./placement/slab-edge-thickening";
 import { modelToShared, siteOf, SITE_ID, type SharedCoordinates } from "./site";
 import { partBaseMm, slabTopElevationMm, storeyElevationMm } from "./spatial";
 import { elementsOfKind } from "./store";
@@ -20,7 +21,8 @@ import type { Beam, ModelState, PartInstance, Slab, Vec2 } from "./types";
  * Its rods are the vertical cylinders in its type's geometry no thicker than
  * `ROD_MAX_RADIUS_MM`; a type with none gives one point at its insertion.
  * The structure above is the lowest slab whose outline holds the point and
- * whose underside is at or above the support's insertion height; a beam under
+ * whose underside, counting any thickened edge over the point, is at or above
+ * the support's insertion height; a beam (its square-ended footprint) under
  * that slab, between the support and the slab, takes the hole instead. A
  * point with nothing above is listed in `unhosted`, never in `points`.
  * Layout data, not anchor design: capacity, embedment and tendons are not checked.
@@ -116,6 +118,50 @@ function beamLines(model: ModelState): BeamLine[] {
   });
 }
 
+/**
+ * Signed plan distance from the point to the beam's square-ended footprint
+ * (`rectangularBeamPrism`): negative inside, by how far to the nearest face;
+ * positive outside, the distance to the footprint.
+ */
+function beamFootprintDistance(line: BeamLine, p: Vec2): number {
+  const dx = line.b.x - line.a.x;
+  const dy = line.b.y - line.a.y;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return Math.hypot(p.x - line.a.x, p.y - line.a.y) - line.halfWidth;
+  const along = ((p.x - line.a.x) * dx + (p.y - line.a.y) * dy) / len;
+  const across = Math.abs(((p.x - line.a.x) * dy - (p.y - line.a.y) * dx) / len);
+  const outAlong = Math.max(-along, along - len);
+  const outAcross = across - line.halfWidth;
+  if (outAlong <= 0 && outAcross <= 0) return Math.max(outAlong, outAcross);
+  return Math.hypot(Math.max(0, outAlong), Math.max(0, outAcross));
+}
+
+/**
+ * How far below the slab's underside its turned-down or thickened edges reach
+ * at the point, mm (0 away from them). Inside a band's bottom width the full
+ * depth; across a tapered band's sloping side, in proportion.
+ */
+function edgeThickeningDepthAt(slab: Slab, p: Vec2): number {
+  let deepest = 0;
+  for (const r of readSlabEdgeThickenings(slab).resolved) {
+    const t = r.thickening;
+    const bottomWidth = t.profile === "tapered" && t.bottomWidthMm !== undefined ? t.bottomWidthMm : t.widthMm;
+    for (const s of r.segments) {
+      if (!pointInOutline(p, [s.outerA, s.outerB, s.innerTopB, s.innerTopA])) continue;
+      const ex = s.outerB.x - s.outerA.x;
+      const ey = s.outerB.y - s.outerA.y;
+      const len = Math.hypot(ex, ey);
+      if (len === 0) continue;
+      const inward = Math.abs(((p.x - s.outerA.x) * ey - (p.y - s.outerA.y) * ex) / len);
+      const depth = inward <= bottomWidth || t.widthMm <= bottomWidth
+        ? t.depthMm
+        : t.depthMm * Math.max(0, (t.widthMm - inward) / (t.widthMm - bottomWidth));
+      deepest = Math.max(deepest, depth);
+    }
+  }
+  return deepest;
+}
+
 /** A beam's top where it passes nearest the point. */
 function beamTopAt(line: BeamLine, p: Vec2): number {
   const dx = line.b.x - line.a.x;
@@ -193,7 +239,8 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
       for (const slab of slabs) {
         if (!pointInOutline(p, slab.outline)) continue;
         const top = slabTopElevationMm(model, slab, p);
-        const under = top - slab.thickness;
+        // The local underside: a turned-down or thickened edge over the point is concrete to drill too.
+        const under = top - slab.thickness - edgeThickeningDepthAt(slab, p);
         if (under < base - 1) continue;
         if (!host || under < host.under) host = { slab, top, under };
       }
@@ -208,7 +255,7 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
       for (const line of beams) {
         const beamTop = beamTopAt(line, p);
         if (beamTop > host.top + 1 || beamTop < base) continue;
-        const d = pointSegmentDistanceMm(p, line.a, line.b) - line.halfWidth;
+        const d = beamFootprintDistance(line, p);
         const bottom = beamTop - line.depth;
         if (d <= 0 && bottom < host.under - 1 && bottom >= base - 1) {
           if (beamId === null || bottom < z) {

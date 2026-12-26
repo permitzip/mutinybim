@@ -23,6 +23,8 @@ import {
   routeFittingSlotsFor,
   segmentWidthAxis,
   collectHeightChange,
+  ANCHOR_POINTS_FIELD,
+  ANCHOR_POINTS_HINTS_KEY,
   type AnchorPointSet,
   type BranchCollection,
   type Command,
@@ -48,6 +50,7 @@ import { levelOf } from "./levels";
 import { runReachability, type ReachableFromOptions, type RunReachability } from "./kit-reachability";
 import { onCompleteWorking, onWorking } from "./working";
 import { partTypeRef } from "./part-type-ref";
+import { resolveSheetElement } from "./sheet-reference";
 
 /**
  * `routes`: the kit's route helpers. Each one builds the kernel's own
@@ -375,6 +378,26 @@ function zoneMm(m: Measure | undefined, name: string): number | undefined {
   return v;
 }
 
+/** What `routes.placeAnchorPoints` puts on a sheet. */
+export interface PlaceAnchorPointsSpec {
+  /** The support (a placed part id) whose holes the block lists. */
+  readonly support: string;
+  /** The sheet (id or number) the block goes on. */
+  readonly sheet: string;
+  /** The block's top-left corner on the sheet, paper mm from its top-left corner (y down). */
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  /** A floor or ceiling plan view (id) that should ring and number this support's holes too. */
+  readonly view?: string;
+  /** The block's title. Default: "<mark> ANCHOR POINTS". */
+  readonly title?: string;
+  /** Text cap height on paper. Default the note size. */
+  readonly textSize?: Measure;
+  /** The block's id. Default a new one. */
+  readonly id?: string;
+}
+
+const PLACE_ANCHOR_OPTIONS = knownOptionKeys<PlaceAnchorPointsSpec>({ support: true, sheet: true, at: true, view: true, title: true, textSize: true, id: true });
+
 const TRIM_EXTEND_OPTIONS = knownOptionKeys<TrimExtendRunsOptions>({
   mode: true, primaryId: true, targetIds: true, keepSide: true, end: true, toHeight: true, by: true, toFitting: true, closeWith: true, cap: true, id: true,
 });
@@ -543,12 +566,14 @@ export const routes = {
    * Where to drill for each hanger, trapeze or rack that carries a run: its
    * rods (vertical cylinders up to 1-1/2 in. in its type's geometry, or its
    * insertion when it has none) projected up to the underside of the slab or
-   * deck above, or to the bottom of a beam in the way. Each point gives the
+   * deck above (deeper under a thickened slab edge), or to the bottom of a
+   * beam whose square-ended footprint holds it. Each point gives the
    * support, its run, the host slab, the hole in model and shared site
    * coordinates, the distance to the slab edge, beams and openings, and flags
    * (`on_beam`, `near_beam`, `slab_edge`, `opening`). Points with nothing above
    * are in `unhosted`, never in `points`. Layout data, not anchor design. A
-   * whole-model read: needs `reads: { all: true }`.
+   * whole-model read: needs `reads: { all: true }`. `placeAnchorPoints` puts
+   * the same holes on a sheet, live.
    */
   anchorPoints(ctx: ScriptContext, options: AnchorPointsOptions = {}): AnchorPointSet {
     assertKnownOptions(options, ANCHOR_OPTIONS, "routes.anchorPoints");
@@ -561,6 +586,45 @@ export const routes = {
       ...(edgeZoneMm !== undefined ? { edgeZoneMm } : {}),
       ...(beamZoneMm !== undefined ? { beamZoneMm } : {}),
     }));
+  },
+  /**
+   * Put a support's anchor points on a sheet, live: a field block listing its
+   * holes (`{anchor_points}` with the support as subject) at `at`, and, with
+   * `view`, that plan ringing and numbering them (`anchorPoints` view setting).
+   * Both are read from the model at every print, so moving the support, its
+   * rods or the slab above updates the sheet. Returns the block's id.
+   */
+  placeAnchorPoints(ctx: ScriptContext, spec: PlaceAnchorPointsSpec): string {
+    assertKnownOptions(spec, PLACE_ANCHOR_OPTIONS, "routes.placeAnchorPoints");
+    const { sheetId, mark, hints } = onWorking(ctx, "routes.placeAnchorPoints", (m) => {
+      const part = m.elements[spec.support];
+      if (part?.kind !== "part") throw new ScriptRunError(`routes.placeAnchorPoints: ${spec.support} is not a placed part. Name a support's id, such as one routes.anchorPoints lists.`);
+      let viewHints: { viewId: string; supportIds: string[] } | null = null;
+      if (spec.view !== undefined) {
+        const view = m.elements[spec.view];
+        if (view?.kind !== "view" || (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan")) {
+          throw new ScriptRunError(`routes.placeAnchorPoints: ${spec.view} is not a floor or ceiling plan view. Rings draw on plans only.`);
+        }
+        const prior = (view.props as Readonly<Record<string, unknown>> | undefined)?.[ANCHOR_POINTS_HINTS_KEY] as { readonly supportIds?: readonly string[] } | undefined;
+        viewHints = { viewId: view.id, supportIds: [...new Set([...(prior?.supportIds ?? []), part.id])].sort() };
+      }
+      return { sheetId: resolveSheetElement(ctx, m, spec.sheet).id, mark: part.mark || part.id, hints: viewHints };
+    });
+    const itemId = spec.id ?? ctx.id("anchor-points");
+    ctx.edit({
+      type: "add_field_block",
+      itemId,
+      sheetId,
+      at: { x: measureIn(spec.at.x, "mm"), y: measureIn(spec.at.y, "mm") },
+      ...(spec.textSize !== undefined ? { textSize: measureIn(spec.textSize, "mm") } : {}),
+      block: {
+        template: `{${ANCHOR_POINTS_FIELD}}`,
+        title: spec.title ?? `${mark.toUpperCase()} ANCHOR POINTS`,
+        subjectId: spec.support,
+      },
+    });
+    if (hints) ctx.edit({ type: "set_view_properties", viewId: hints.viewId, props: { [ANCHOR_POINTS_HINTS_KEY]: { supportIds: hints.supportIds } } });
+    return itemId;
   },
   /** Read the declared run id, even when the target is outside this read. */
   supportedRun(ctx: ScriptContext, partId: string): string | null {
