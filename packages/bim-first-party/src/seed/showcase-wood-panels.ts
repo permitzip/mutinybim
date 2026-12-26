@@ -83,8 +83,8 @@ export function showcaseWoodPanelsSheets(model: ModelState): readonly Command[] 
       props: { ...show, detailLevel: "medium", section: { start: at(-2, -3), end: at(28, -3), depthMm: 6 * FT, direction: 1 } },
     } as Command,
     { type: "create_sheet", sheetId: WOOD_PANELS_SHEET_S641, number: "S-641", name: "PANEL LAYOUT AND CUTTING PLAN", discipline: "structure", group: "Structural", sortOrder: 367.999997 },
-    { type: "place_viewport", viewportId: "vp-s641-floor", sheetId: WOOD_PANELS_SHEET_S641, viewId: ids.plan, center: { x: 160, y: 120 } },
-    { type: "place_viewport", viewportId: "vp-s641-south", sheetId: WOOD_PANELS_SHEET_S641, viewId: ids.wall, center: { x: 160, y: 300 } },
+    { type: "place_viewport", viewportId: "vp-s641-floor", sheetId: WOOD_PANELS_SHEET_S641, viewId: ids.plan, center: { x: 166, y: 120 } },
+    { type: "place_viewport", viewportId: "vp-s641-south", sheetId: WOOD_PANELS_SHEET_S641, viewId: ids.wall, center: { x: 166, y: 300 } },
     { type: "add_field_block", itemId: "calc-s641-panels", sheetId: WOOD_PANELS_SHEET_S641, at: { x: 320, y: 24 }, textSize: 2.1, block: { template: "Panel layout and cutting plan", subjectId: ids.panels, title: "PANELS FOR S-613'S HOUSE (SYNTHETIC)", calc: { template: WOOD_PANELS_SHEET_ID } } } as Command,
     note("note-s641-basis", WOOD_PANELS_SHEET_S641, 390, "HOW TO READ THIS SHEET", [
       "1. EACH NUMBER IS A PANEL: ITS ROW AND PLACE ON THE FACE, THE SAME IN THE CUTTING PLAN.",
@@ -95,7 +95,7 @@ export function showcaseWoodPanelsSheets(model: ModelState): readonly Command[] 
     { type: "create_sheet", sheetId: WOOD_PURCHASE_SHEET_S642, number: "S-642", name: "WOOD PURCHASE LIST", discipline: "structure", group: "Structural", sortOrder: 367.999998 },
     { type: "add_field_block", itemId: "calc-s642-list", sheetId: WOOD_PURCHASE_SHEET_S642, at: { x: 320, y: 24 }, textSize: 2.1, block: { template: "Wood purchase list, with prices", subjectId: ids.list, title: "WHAT TO BUY FOR S-613'S HOUSE (SYNTHETIC)", calc: { template: WOOD_PURCHASE_SHEET_ID } } } as Command,
     note("note-s642-basis", WOOD_PURCHASE_SHEET_S642, 24, "HOW TO READ THIS SHEET", [
-      "1. MEASURED IS IN THE MODEL. BUY IS WHOLE STICKS, PANELS AND PIECES, WITH THE ALLOWANCE STATED.",
+      "1. BUY IS WHOLE STICKS, PANELS AND PIECES, WITH THE SPARE STATED ALREADY IN IT.",
       "2. LIST PRICES, ESTIMATES AND SUPPLIER QUOTATIONS ARE ADDED APART.",
       "3. A LINE WITH NO PRICE, OR A QUOTATION FOR ANOTHER QUANTITY, IS LEFT OUT OF THE TOTALS AND SAYS SO.",
       "4. NAILS FOR A HANGER COME WITH THE HANGER. THE END IT HOLDS IS NOT NAILED TWICE.",
