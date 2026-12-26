@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { planePressure, rectangle } from "./soil-plane";
+
 /**
  * Statics and strength of a footing, in pounds, inches and psi: soil pressure
  * under a rigid footing with a moment, plain concrete strength, punching with
@@ -17,11 +19,11 @@ export function rigidPressure(load: number, moment: number, length: number, widt
   if (from <= length * 1e-6) return { max: Infinity, min: 0, contact: 0, stands: false };
   return { max: (2 * load) / (3 * width * from), min: 0, contact: (3 * from) / length, stands: true };
 }
-/** Bent both ways and in full contact only: past that the pressure block has no simple form, so null. */
+/** Bent both ways. In full contact by the closed form; with a corner lifted, by balancing the pressed part (planePressure). Null when that can't be balanced. */
 export function rigidPressureTwoWay(load: number, mx: number, my: number, lx: number, ly: number): SoilPressure | null {
   if (load <= 0) return { max: 0, min: 0, contact: 0, stands: false };
   const kx = (6 * Math.abs(mx)) / (load * lx), ky = (6 * Math.abs(my)) / (load * ly);
-  if (kx + ky > 1 + 1e-9) return kx < 1e-9 ? rigidPressure(load, my, ly, lx) : ky < 1e-9 ? rigidPressure(load, mx, lx, ly) : null;
+  if (kx + ky > 1 + 1e-9) return kx < 1e-9 ? rigidPressure(load, my, ly, lx) : ky < 1e-9 ? rigidPressure(load, mx, lx, ly) : planePressure(rectangle(lx, ly), load, Math.abs(mx), Math.abs(my));
   const q = load / (lx * ly);
   return { max: q * (1 + kx + ky), min: q * (1 - kx - ky), contact: 1, stands: true };
 }
@@ -52,8 +54,9 @@ export const punchingStrength = (beta: number, bo: number, d: number, fc: number
 export const bearingStrength = (loadedIn2: number, fc: number, spread: number, phi: number): number => phi * 0.85 * fc * loadedIn2 * Math.min(2, Math.max(1, spread));
 
 /* ---------- a strip on soil springs ---------- */
-export interface BeamPoint { /** Inches from the start. */ readonly at: number; readonly load: number }
-export interface StripOnSprings { readonly maxPressure: number; readonly maxPressureAt: number; readonly minPressure: number; readonly sag: { readonly moment: number; readonly at: number }; readonly hog: { readonly moment: number; readonly at: number }; readonly maxShear: number }
+export interface BeamPoint { /** Inches from the start. */ readonly at: number; readonly load: number; /** Turning the strip down toward its far end, lb-in. */ readonly moment?: number }
+/** Shear and moment along it at a point; sagging is positive. */
+export interface StripOnSprings { readonly at: (x: number) => { readonly shear: number; readonly moment: number }; readonly maxPressure: number; readonly maxPressureAt: number; readonly minPressure: number; readonly sag: { readonly moment: number; readonly at: number }; readonly hog: { readonly moment: number; readonly at: number }; readonly maxShear: number }
 /**
  * A free-ended beam of width `b` on springs that push in proportion to how far it settles (Winkler), by beam elements
  * with a consistent spring stiffness. `ks` in lb/in3. Where the least pressure is negative the springs pull, which soil can't.
@@ -75,7 +78,7 @@ export function stripOnSprings(length: number, b: number, ei: number, ks: number
     m.forEach((row, i) => row.forEach((v, j) => put(n + i, n + j, v)));
     [uniform * h / 2, uniform * h * h / 12, uniform * h / 2, -uniform * h * h / 12].forEach((v, i) => { f[n + i] = (f[n + i] ?? 0) + v; });
   }
-  for (const p of points) { const at = Math.min(length, Math.max(0, p.at)); let i = 0; x.forEach((q, j) => { if (Math.abs(q - at) < Math.abs((x[i] ?? 0) - at)) i = j; }); f[2 * i] = (f[2 * i] ?? 0) + p.load; }
+  for (const p of points) { const at = Math.min(length, Math.max(0, p.at)); let i = 0; x.forEach((q, j) => { if (Math.abs(q - at) < Math.abs((x[i] ?? 0) - at)) i = j; }); f[2 * i] = (f[2 * i] ?? 0) + p.load; f[2 * i + 1] = (f[2 * i + 1] ?? 0) + (p.moment ?? 0); }
   // Cholesky on the band.
   const L = (i: number, c: number) => k[i]?.[c] ?? 0;
   for (let i = 0; i < dof; i++) for (let j = Math.max(0, i - half + 1); j <= i; j++) {
@@ -86,12 +89,13 @@ export function stripOnSprings(length: number, b: number, ei: number, ks: number
   }
   for (let i = 0; i < dof; i++) { let v = f[i] ?? 0; for (let q = Math.max(0, i - half + 1); q < i; q++) v -= L(i, i - q) * (f[q] ?? 0); f[i] = v / L(i, 0); }
   for (let i = dof - 1; i >= 0; i--) { let v = f[i] ?? 0; for (let q = i + 1; q < Math.min(dof, i + half); q++) v -= L(q, q - i) * (f[q] ?? 0); f[i] = v / L(i, 0); }
+  const line: { x: number; shear: number; moment: number }[] = [];
   let out = { maxPressure: -Infinity, maxPressureAt: 0, minPressure: Infinity, sag: { moment: 0, at: 0 }, hog: { moment: 0, at: 0 }, maxShear: 0 };
   x.forEach((at, i) => { const q = ks * (f[2 * i] ?? 0); if (q > out.maxPressure) out = { ...out, maxPressure: q, maxPressureAt: at }; if (q < out.minPressure) out = { ...out, minPressure: q }; });
   // Shear and moment from the free end by statics: springs up, loads down. Settlement is positive down.
   let shear = 0, moment = 0;
-  const loadAt = new Map<number, number>();
-  for (const p of points) { const at = Math.min(length, Math.max(0, p.at)); let i = 0; x.forEach((q, j) => { if (Math.abs(q - at) < Math.abs((x[i] ?? 0) - at)) i = j; }); loadAt.set(i, (loadAt.get(i) ?? 0) + p.load); }
+  const loadAt = new Map<number, number>(), turnAt = new Map<number, number>();
+  for (const p of points) { const at = Math.min(length, Math.max(0, p.at)); let i = 0; x.forEach((q, j) => { if (Math.abs(q - at) < Math.abs((x[i] ?? 0) - at)) i = j; }); loadAt.set(i, (loadAt.get(i) ?? 0) + p.load); turnAt.set(i, (turnAt.get(i) ?? 0) + (p.moment ?? 0)); }
   x.forEach((at, i) => {
     if (i > 0) {
       const h = at - (x[i - 1] ?? 0), [y0, t0, y1, t1] = [f[2 * i - 2] ?? 0, f[2 * i - 1] ?? 0, f[2 * i] ?? 0, f[2 * i + 1] ?? 0];
@@ -102,11 +106,34 @@ export function stripOnSprings(length: number, b: number, ei: number, ks: number
       if (moment > out.sag.moment) out = { ...out, sag: { moment, at } };
       if (moment < out.hog.moment) out = { ...out, hog: { moment, at } };
     }
-    shear -= loadAt.get(i) ?? 0;
+    line.push({ x: at, shear, moment });
+    shear -= loadAt.get(i) ?? 0; moment += turnAt.get(i) ?? 0;
+    line.push({ x: at, shear, moment });
+    if (moment > out.sag.moment) out = { ...out, sag: { moment, at } };
+    if (moment < out.hog.moment) out = { ...out, hog: { moment, at } };
     out.maxShear = Math.max(out.maxShear, Math.abs(shear));
   });
-  return out;
+  const at = (to: number) => {
+    const i = line.findIndex((q) => q.x >= to), [a, b] = [line[Math.max(0, i - 1)], line[i]];
+    if (!a || !b) return { shear: 0, moment: 0 };
+    const t = b.x - a.x < 1e-12 ? 0 : (to - a.x) / (b.x - a.x);
+    return { shear: a.shear + (b.shear - a.shear) * t, moment: a.moment + (b.moment - a.moment) * t };
+  };
+  return { ...out, at };
 }
+
+/* ---------- when a footing may be taken as rigid ---------- */
+/**
+ * Hetenyi, Beams on Elastic Foundation (1946), section 17: a beam shorter than a quarter turn of its own wave, lambda L under
+ * pi/4, may be taken as rigid. `ei` in lb-in2 over the width `b`, `ks` in lb/in3, lengths in inches.
+ */
+export const RIGID_LAMBDA_L = Math.PI / 4;
+export const lambdaL = (length: number, b: number, ei: number, ks: number): number => length * ((ks * b) / (4 * ei)) ** 0.25;
+/** The stiffest soil a footing of that length and stiffness is still rigid on, lb/in3. */
+export const stiffestRigid = (length: number, b: number, ei: number): number => ((4 * ei) / b) * (RIGID_LAMBDA_L / length) ** 4;
+/** Cracked, as ACI 318-19 Table 6.6.3.1.1(a) takes a flat plate: a quarter of the whole section. */
+export const crackedEi = (b: number, h: number, fc: number): number => 0.25 * grossEi(b, h, fc);
+export const grossEi = (b: number, h: number, fc: number): number => 57_000 * root(fc) * ((b * h ** 3) / 12);
 
 /* ---------- a rigid pad under a line of columns ---------- */
 export interface LineOfColumns { readonly pressure: SoilPressure; /** Shear and moment along the pad, sagging positive (steel at the bottom). */ readonly at: (x: number) => { readonly shear: number; readonly moment: number }; readonly sag: { readonly moment: number; readonly at: number }; readonly hog: { readonly moment: number; readonly at: number } }
@@ -140,9 +167,11 @@ export interface SoilLayer {
     | { readonly kind: "consolidation"; readonly cc: number; readonly cr?: number; readonly e0: number; /** Effective stress at the layer's middle before building, psf. */ readonly initialPsf: number; readonly pastPsf?: number };
 }
 /** One-dimensional compression, in inches, of each layer under the pressure added at its middle, spread 2 down to 1 across. */
-export function settlement(netPsf: number, widthFt: number, lengthFt: number, layers: readonly SoilLayer[]): { readonly totalIn: number; readonly byLayer: readonly { readonly addedPsf: number; readonly inches: number }[] } {
+export const settlement = (netPsf: number, widthFt: number, lengthFt: number, layers: readonly SoilLayer[]) => compression(layers, (z) => (netPsf * widthFt * lengthFt) / ((widthFt + z) * (lengthFt + z)));
+/** The same compression under any added pressure, psf, by feet below the footing. */
+export function compression(layers: readonly SoilLayer[], added: (depthFt: number) => number): { readonly totalIn: number; readonly byLayer: readonly { readonly addedPsf: number; readonly inches: number }[] } {
   const byLayer = layers.map((l) => {
-    const z = (l.fromFt + l.toFt) / 2, h = l.toFt - l.fromFt, addedPsf = Math.max(0, (netPsf * widthFt * lengthFt) / ((widthFt + z) * (lengthFt + z)));
+    const z = (l.fromFt + l.toFt) / 2, h = l.toFt - l.fromFt, addedPsf = Math.max(0, added(z));
     if (l.how.kind === "modulus") return { addedPsf, inches: (addedPsf / (l.how.ksf * 1000)) * h * 12 };
     const { cc, e0, initialPsf: s0 } = l.how, cr = l.how.cr ?? cc, past = Math.max(s0, l.how.pastPsf ?? s0), end = s0 + addedPsf;
     const strain = (cr * Math.log10(Math.min(end, past) / s0) + (end > past ? cc * Math.log10(end / past) : 0)) / (1 + e0);
