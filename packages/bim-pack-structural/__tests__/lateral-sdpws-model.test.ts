@@ -53,7 +53,7 @@ const rewrite = (m: ModelState, change: (s: LateralSettings) => { wall?: object;
     id: read(m).id, basis: s.basis!, lines: s.lines.filter((l) => !c.only || l.supports === c.only),
     diaphragms: s.diaphragms.filter((d) => !c.only || d.id === c.only).map(({ allowable: _a, eccentricity: _e, ...d }) => ({ ...d, distribution: "flexible" as const, sdpws: { ...deckSpec, ...c.deck } as never })),
     wallTypes: { SW1: { ...rest, sdpws: { ...wallSpec, ...c.wall } as never } },
-    options: { ...s.options, drift: { wind: { maxRatio: 0.0025, source: "test: H/400" } }, ...c.options },
+    options: { ...s.options, seismicDesignCategory: { sdc: "B", source: "test" }, drift: { wind: { maxRatio: 0.0025, source: "test: H/400" } }, ...c.options },
   });
 });
 
@@ -95,6 +95,30 @@ describe("SDPWS design of a modeled house", () => {
     const r = read(apply(await rewrite(stated, () => ({ wall: { nominal: { plf: 200, source: T } } })), [record("2021")]));
     expect(r.findings.some((f) => f.code === "over-capacity" && /unit shear/.test(f.message))).toBe(true);
     expect(r.complete).toBe(false);
+  });
+  it("an assembly outside the standard's conditions gets no capacity, whatever its demand", async () => {
+    const deckOf = async (deck: object) => read(apply(await rewrite(stated, () => ({ deck })), [record("2021")]));
+    const shear = (r: ReturnType<typeof read>) => r.capacity.filter((c) => c.what === "diaphragm" || c.what === "diaphragm_deflection");
+    const tenD = { blocked: true, nail: { size: "10d common", edgeIn: 3, fieldIn: 12 }, edgeFramingIn: 2 };
+    const nominal = (faceIn?: number) => ({ x: { plf: 5000, ga: 20, source: "test", faceIn }, y: { plf: 5000, ga: 20, source: "test", faceIn } });
+    for (const [deck, says] of [
+      [{ ...tenD, nominal: nominal() }, /State continuousEdgeFramingIn.*state faceIn/],
+      [{ ...tenD, nominal: nominal(2), continuousEdgeFramingIn: 2 }, /2 in is stated at the continuous edges/],
+      [{ ...tenD, nominal: nominal(3), continuousEdgeFramingIn: 3 }, /use the table's value for 2 in/],
+      [{ nail: { size: "8d common", edgeIn: 8, fieldIn: 12 }, nominal: nominal() }, /over the 6 in maximum/],
+    ] as const) {
+      const r = await deckOf(deck);
+      expect(shear(r).length).toBeGreaterThan(4);
+      expect(shear(r).every((c) => c.status === "refused" && c.capacity === null && says.test(c.how ?? ""))).toBe(true);
+      expect(r.diaphragmDeflections).toEqual([]);
+      expect(r.complete).toBe(false);
+    }
+    const permitted = await deckOf({ ...tenD, nominal: nominal(2), continuousEdgeFramingIn: 3 });
+    expect(permitted.capacity.filter((c) => c.what === "diaphragm").every((c) => c.status === "ok")).toBe(true);
+    // The same on a shear wall: nails at 8 in are not in Table 4.3A.
+    const wide = read(apply(await rewrite(stated, () => ({ wall: { nail: { size: "8d common", edgeIn: 8, fieldIn: 12 }, nominal: { plf: 5000, source: T } } })), [record("2021")]));
+    expect(wide.capacity.filter((c) => c.what === "unit_shear" || c.what === "drift").every((c) => c.status === "refused")).toBe(true);
+    expect(wide.deflections).toEqual([]);
   });
   it("seismic drift from ASD forces is refused, never quietly compared", async () => {
     const r = read(apply(await rewrite(stated, () => ({ options: { drift: { seismic: { maxRatio: 0.02, cd: 4, ie: 1, source: "test: ASCE 7 Table 12.12-1" } } } })), [record("2021")]));
