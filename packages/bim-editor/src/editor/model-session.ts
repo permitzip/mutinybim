@@ -1735,12 +1735,19 @@ export class ModelSession {
    * Fetch the mesh files the model names that this tab hasn't yet (an imported object's exact shape), each checked
    * against its digest; redraw once any arrive. One that can't be had is said once: its parts draw nothing, never a box.
    */
-  private loadMeshFiles(elements: ModelState['elements']) {
-    if (this.meshFilesFor === elements || !this.kernel) return
+  private loadMeshFiles(model: ModelState) {
+    const { elements, modelId } = model
+    if (this.meshFilesFor === elements || !this.kernel || this.disposed) return
     this.meshFilesFor = elements
     const kernel = this.kernel
+    if (this.meshFilesOpen?.modelId !== modelId) {
+      this.meshFilesOpen?.close()
+      const closeFiles = kernel.meshFileBodies.open(modelId)
+      const closeModel = kernel.setOpenModel(modelId)
+      this.meshFilesOpen = { modelId, close: () => { closeFiles(); closeModel() } }
+    }
     const port = this.references?.meshFile
-    const wanted = kernel.meshFileDigestsOf(elements).filter((d) => !kernel.meshFileBodies.has(d) && !this.meshFilesTried.has(d))
+    const wanted = kernel.meshFileDigestsOf(elements).filter((d) => !kernel.meshFileBodies.has(modelId, d) && !this.meshFilesTried.has(d))
     if (wanted.length === 0) return
     for (const d of wanted) this.meshFilesTried.add(d)
     const asking = new Set(wanted)
@@ -1749,10 +1756,12 @@ export class ModelSession {
         // One already asked for and not had isn't asked again until the tab reloads.
         if (!port || !asking.has(digest)) return null
         const answer = await port({ digest })
-        return answer.ok ? new Uint8Array(await answer.arrayBuffer()) : null
+        const bytes = answer.ok ? new Uint8Array(await answer.arrayBuffer()) : null
+        // Closed while it was on its way: its files were let go, so this one isn't kept either.
+        return this.disposed ? null : bytes
       },
     }
-    void kernel.loadMeshFiles(elements, store).then(
+    void kernel.loadMeshFiles(model, store).then(
       ({ loaded, missing: all }) => {
         if (this.disposed) return
         const missing = all.filter((m) => asking.has(m.digest))
@@ -1767,10 +1776,12 @@ export class ModelSession {
   }
 
   private readonly meshFilesTried = new Set<string>()
+  /** The model this session holds mesh files for, let go when the session ends. */
+  private meshFilesOpen: { readonly modelId: string; readonly close: () => void } | null = null
 
   private redraw() {
     if (!this.accepted || !this.view) return
-    this.loadMeshFiles(this.accepted.elements)
+    this.loadMeshFiles(this.accepted)
     const shown = this.preview ?? this.view
     if (!this.is2dDrawingActive) {
       this.viewer?.setAuthored(this.accepted, shown)
@@ -5687,6 +5698,8 @@ export class ModelSession {
     this.container.classList.remove(CLICK_TAKEN_CLASS)
     this.closeLine()
     this.viewer?.dispose()
+    this.meshFilesOpen?.close()
+    this.meshFilesOpen = null
   }
 }
 
