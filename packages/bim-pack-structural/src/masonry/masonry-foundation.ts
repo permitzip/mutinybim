@@ -107,7 +107,7 @@ export function rodGap(p: Rod, q: Rod): number {
 }
 
 /** A footing as its dowels see it: in the wall's own frame, mm, with z from the wall's base. */
-export interface MasonryFootingRead { readonly id: string; readonly thicknessMm: number | null; readonly outline: readonly (readonly [number, number])[]; readonly stepped: boolean; readonly rods: readonly Rod[] }
+export interface MasonryFootingRead { readonly id: string; readonly thicknessMm: number | null; readonly outline: readonly (readonly [number, number])[]; readonly stepped: boolean; /** A stepped bottom: each depth and the part of the footing at least that deep. Null where the stored steps can't be read. */ readonly depths: readonly { readonly thicknessMm: number; readonly outlines: readonly (readonly (readonly [number, number])[])[] }[] | null; readonly rods: readonly Rod[] }
 const bars = new WeakMap<object, readonly BimElement[]>();
 export function footingRead(elements: Readonly<Record<string, BimElement>>, footing: BimElement, local: (p: Vec2) => readonly [number, number]): MasonryFootingRead | null {
   const outline = footingPlanOutline(footing), top = footingTopMm(elements, footing);
@@ -124,7 +124,20 @@ export function footingRead(elements: Readonly<Record<string, BimElement>>, foot
     const end = (way: 1 | -1): P3 => { const [u, v] = local({ x: el.position.x + way * half * Math.cos(turn), y: el.position.y + way * half * Math.sin(turn) }); return [u, v, z]; };
     rods.push({ id: el.id, a: end(-1), b: end(1), r: el.size.y / 2 });
   }
-  return { id: footing.id, thicknessMm, outline: outline.map(local), stepped: "values" in footing && readFootingSteps(footing.values).kind !== "none", rods: rods.sort((a, b) => (a.id < b.id ? -1 : 1)) };
+  const steps = "values" in footing ? readFootingSteps(footing.values) : { kind: "none" as const };
+  // A step's corners are in the footing's own frame.
+  const turned = "rotationDeg" in footing ? (footing.rotationDeg * Math.PI) / 180 : 0, at = "position" in footing ? footing.position : { x: 0, y: 0 };
+  const place = (p: Vec2): readonly [number, number] => local({ x: at.x + p.x * Math.cos(turned) - p.y * Math.sin(turned), y: at.y + p.x * Math.sin(turned) + p.y * Math.cos(turned) });
+  const depths = steps.kind === "ok" ? steps.steps.map((s) => ({ thicknessMm: s.thicknessMm, outlines: s.outlines.map((o) => o.map(place)) })) : steps.kind === "none" ? [] : null;
+  return { id: footing.id, thicknessMm, outline: outline.map(local), stepped: steps.kind !== "none", depths, rods: rods.sort((a, b) => (a.id < b.id ? -1 : 1)) };
+}
+
+/** How deep the footing is at a point with this much concrete round it: a dowel near a step counts the shallower side. Null where it can't be read. */
+export function footingDepthMm(f: MasonryFootingRead, p: readonly [number, number], clearMm: number): number | null {
+  if (!f.stepped) return f.thicknessMm;
+  if (!f.depths?.length) return null;
+  const inside = (o: readonly (readonly [number, number])[]) => { let is = false; for (const [i, a] of o.entries()) { const b = o[(i + 1) % o.length] ?? a; if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) is = !is; } return is; };
+  return f.depths.reduce<number | null>((deep, d, i) => (i === 0 || d.outlines.some((o) => inside(o) && toEdge(o, p) >= clearMm) ? d.thicknessMm : deep), null);
 }
 
 /** Distance from a point to the nearest edge of an outline, or to the first edge met going along +u. */

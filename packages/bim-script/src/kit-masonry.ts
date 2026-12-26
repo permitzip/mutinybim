@@ -50,6 +50,8 @@ export interface MasonryWallInfo {
   readonly veneer: VeneerQuantities | null;
   /** Where a published guide would have movement joints, beside the ones laid. Advice: it lays and settles nothing. Null where nothing is laid. */
   readonly jointAdvice: { readonly mostMm: number; readonly longestMm: number; readonly over: readonly { readonly fromMm: number; readonly toMm: number }[]; readonly stepsAtMm: readonly number[]; readonly horizontalSteelIn2PerFt: number; readonly source: string } | null;
+  /** Whether the masonry over each lintel could arch, by published conditions of geometry. Advice: the thrust is never worked out and no lintel's load is reduced. */
+  readonly arching: readonly { readonly openingId: string; readonly state: "not_possible" | "thrust_open"; readonly why: readonly string[]; readonly spanMm: number; readonly needOverMm: number; readonly overMm: number; readonly besideMm: readonly [number, number]; readonly triangleLb: number | null; readonly source: string }[];
   /** How it is joined to each wall it meets. `laid` false: only described, so no bar or joint is there. */
   readonly junctions: readonly MasonryJunction[];
   readonly quantities: MasonryQuantities;
@@ -80,6 +82,7 @@ function info(ctx: ScriptContext, call: string, el: BimElement): MasonryWallInfo
     junctions: r.junctions,
     veneer: r.veneer?.quantities ?? null,
     jointAdvice: r.jointAdvice && { mostMm: r.jointAdvice.mostIn * 25.4, longestMm: r.jointAdvice.longestIn * 25.4, over: r.jointAdvice.over.map(([a, b]) => ({ fromMm: a * 25.4, toMm: b * 25.4 })), stepsAtMm: r.jointAdvice.stepsAt.map((x) => x * 25.4), horizontalSteelIn2PerFt: r.jointAdvice.steelIn2PerFt, source: r.jointAdvice.source },
+    arching: r.arching.map((a) => ({ openingId: a.openingId, state: a.state, why: a.why, spanMm: a.spanIn * 25.4, needOverMm: a.needOverIn * 25.4, overMm: a.overIn * 25.4, besideMm: [a.besideIn[0] * 25.4, a.besideIn[1] * 25.4] as const, triangleLb: a.triangleLb, source: a.source })),
     code: r.code.ok ? `TMS 402-${r.code.record.edition}` : r.code.reason,
     design: r.design.map((d) => ({ target: d.target, status: d.status, worst: d.result?.worst ?? null, why: d.why, checks: d.result?.checks ?? [] })),
     findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message })),
