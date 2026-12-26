@@ -67,6 +67,18 @@ describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
 
+  it("starts the D101 walkthrough on the floor facing a door in reach", () => {
+    const view = model.elements["view-3d-walkthrough-door"];
+    const slab = model.elements["slab-l1-main"];
+    const door = model.elements["d-101"];
+    const camera = view?.kind === "view" && view.props?.camera3d;
+    if (!camera || slab?.kind !== "slab" || door?.kind !== "opening") throw new Error("Missing D101 walkthrough");
+    const { eye, target } = camera;
+    expect(pointInPolygon(eye, slab.outline)).toBe(true);
+    expect(Math.hypot(eye.x - door.position.x, eye.y - door.position.y, eye.z - door.height / 2)).toBeLessThan(2400);
+    expect(Math.hypot(target.x - door.position.x, target.y - door.position.y)).toBeLessThan(1);
+  });
+
   it("holds only part types that a script or a command could save", () => {
     const refused = active.flatMap((el) => {
       if (el.kind !== "part_type") return [];
