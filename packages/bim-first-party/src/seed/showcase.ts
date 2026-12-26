@@ -69,7 +69,7 @@ import {
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { measure, readDurationText } from "@permitzip/bim-units";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
-import { partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
+import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
@@ -202,10 +202,14 @@ import { showcaseDrivablePartsSheet } from "./showcase-drivable-parts";
 import { showcasePlaceLookSheet } from "./showcase-place-look";
 import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcaseAvatarsSheet } from "./showcase-avatars";
+import { showcaseChaseGameSheet } from "./showcase-chase-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseSkinsSheet } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
+import { showcaseMovesSheet } from "./showcase-moves";
+import { showcaseCarrySheet } from "./showcase-carry";
+import { showcaseYardSheet } from "./showcase-yard";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -5268,6 +5272,18 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-p001", number: "P-001", name: "PLUMBING GENERAL NOTES, SYMBOLS & LEGEND", discipline: "plumbing", group: "Plumbing", sortOrder: 600 },
     {
       type: "create_text_note",
+      itemId: "note-p001-stack-search",
+      ownerId: "sheet-p001",
+      at: { x: 420, y: 380 },
+      width: 350,
+      paragraphs: [
+        { runs: [{ text: "SHOWCASE   /   FIND PLUMBING STACKS", bold: true }] },
+        { runs: [{ text: 'Open a plan with nothing selected. Press /, type "condensate stack" and press Enter to open Stacks.' }] },
+        { runs: [{ text: "Compare the list with the condensate-stack script. The short drop from CN-1 does not cross a floor, so it stays off the list." }] },
+      ],
+    },
+    {
+      type: "create_text_note",
       itemId: "note-p001-short-takeoff",
       ownerId: "sheet-p001",
       at: { x: 420, y: 440 },
@@ -8535,6 +8551,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAvatarsSheet());
   // G-443: a dinner service to play in a small restaurant, as its chef or its server.
   m = runCmds(m, showcaseWalkGameSheet());
+  // G-448: a dark hall with somebody in it who chases whoever they see.
+  m = runCmds(m, showcaseChaseGameSheet());
   // G-444: a forklift people drive while walking, its forks and mast on keys of their own.
   m = runCmds(m, showcaseDrivablePartsSheet());
   // G-445: a trampoline whose weave, stitching, badge, seams and rating plate a script drew, one with its pad lifted.
@@ -8547,6 +8565,12 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSkinsSheet());
   // G-450: one spot walked on a June afternoon, and after hours in the dark with fog, warm lamps and a flashlight.
   m = runCmds(m, showcasePlaceLookSheet());
+  // G-451: what Moves finds when a forklift drives ahead, a door swings and a truck turns, checked by the check-showcase-moves script.
+  m = runCmds(m, showcaseMovesSheet());
+  // G-452: forklifts and dumpers to race round a yard whose short way goes under a low beam.
+  m = runCmds(m, showcaseYardSheet());
+  // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
+  m = runCmds(m, showcaseCarrySheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());
@@ -8612,6 +8636,19 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTerminalNeckSwapRuns());
   m = runCmds(m, showcaseTerminalNeckSwap(m));
   m = runCmds(m, showcaseTerminalNeckSwapSheet(m));
+  const pressureChecks = [1, 20, 40].map(value => {
+    const pair = gasPressurePair({ value: 2, unit: "psi" }, { value, unit: "psi" });
+    return { runs: [{ text: value + " psi drop   /   " + (pair.ok ? "Outlet " + pair.outletPsig + " psig" : "Refused (" + pair.input + ")") }] };
+  });
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-p103-gas-domain", ownerId: "sheet-p103", at: { x: 560, y: 327 }, width: 205, textSize: 3.8,
+    paragraphs: [
+      { runs: [{ text: "SYNTHETIC INPUT CHECK  /  2 PSIG INLET", bold: true }] },
+      ...pressureChecks,
+      { runs: [{ text: "Both rejected drops leave a non-positive absolute outlet pressure." }] },
+      { runs: [{ text: "Run gas-pressure-pair to repeat the sizing checks. Appliance requirements need separate review." }] },
+    ],
+  }]);
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseCrossBusLineup());

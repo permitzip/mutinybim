@@ -5225,6 +5225,8 @@ export type GameWhen =
   | { readonly kind: "pick"; readonly part: GamePart; readonly role?: string }
   | { readonly kind: "drop"; readonly part: GamePart; readonly role?: string; readonly place?: GameAt }
   | { readonly kind: "done"; readonly objective: string }
+  /** \`role\` (left out: anyone playing) came \`within\` this of the role \`other\`. Default 1.2 m. \`sees\`: and \`other\` can see them. Again only once they have parted. */
+  | { readonly kind: "near"; readonly other: string; readonly role?: string; readonly within?: Measure; readonly sees?: boolean }
   | GameAddedWord;
 /** What must hold. \`not\` turns it round. A role left out: whoever set the rule off, or anyone when nobody did. */
 export type GameIf =
@@ -5236,6 +5238,9 @@ export type GameIf =
   | { readonly kind: "role"; readonly role: string; readonly not?: boolean }
   | { readonly kind: "inside"; readonly place: GameAt; readonly role?: string; readonly not?: boolean }
   | { readonly kind: "done"; readonly objective: string; readonly not?: boolean }
+  | { readonly kind: "near"; readonly other: string; readonly role?: string; readonly within?: Measure; readonly sees?: boolean; readonly not?: boolean }
+  /** Whoever plays asked for a gentle game: nothing sudden, loud or flashing. */
+  | { readonly kind: "gentle"; readonly not?: boolean }
   | GameAddedWord;
 /** What happens. */
 export type GameDo =
@@ -5245,10 +5250,16 @@ export type GameDo =
   | { readonly kind: "count"; readonly counter: string; readonly by?: number; readonly to?: number }
   /** Words on the screen, or standing at a place. */
   | { readonly kind: "say"; readonly text: string; readonly seconds?: number; readonly place?: GameAt }
-  /** chime, bell, click, buzzer, alarm, cheer, or the https address of a sound. */
+  /** chime, bell, click, buzzer, alarm, cheer, creak, thud, whoosh, heartbeat, music_box, or the https address of a sound. */
   | { readonly kind: "sound"; readonly sound: string; readonly place?: GameAt }
   /** Put someone somewhere else at once. A role left out: whoever set the rule off. */
   | { readonly kind: "move"; readonly place: GameAt; readonly role?: string }
+  /** Or in front of a role and facing them, this far \`ahead\` (default 1.5 m), never past a wall. */
+  | { readonly kind: "move"; readonly before: string; readonly ahead?: Measure; readonly role?: string }
+  /** Take an \`npc: true\` role out of the game until something moves it. */
+  | { readonly kind: "away"; readonly role: string }
+  /** Change how the view is lit, for this play only. */
+  | { readonly kind: "look"; readonly atmosphere: ViewAtmosphere }
   /** End the game. Lost, unless \`won\`. */
   | { readonly kind: "end"; readonly won?: boolean }
   | GameAddedWord;
@@ -5267,6 +5278,23 @@ export type GameActivity =
   /** Set down what they carry, here or at a place. */
   | { readonly kind: "drop"; readonly place?: GameAt }
   | GameDo;
+/** Whom an NPC goes after. It leaves its round when it sees them, on or off the aisles, and goes back to it when it has lost them. */
+export interface GameChaseSpec {
+  /** Default: every role people can play. */
+  readonly roles?: readonly string[];
+  /** Default 12 m. Walls, columns, shut doors and the game's \`hides\` keep people out of sight. Furniture doesn't. */
+  readonly sees?: Measure;
+  /** How near it comes. Default 0.6 m. */
+  readonly near?: Measure;
+  /** Default: the role's own. A person walks 1.4 m a second and can run much faster. */
+  readonly speedPerSecond?: Measure;
+  /** How long it looks about where it last saw them. Default 4. */
+  readonly lookSeconds?: number;
+  /** Places it never goes into, such as a raised stage. It goes round them by the \`aisles\`, and leaves whoever is in one alone. */
+  readonly avoids?: readonly GameAt[];
+  /** It goes after someone only while these hold of them. */
+  readonly if?: readonly GameIf[];
+}
 export interface GameRoleSpec {
   /** What the rest of the game calls it: letters, digits, \`-\` and \`_\`. */
   readonly id: string;
@@ -5282,6 +5310,10 @@ export interface GameRoleSpec {
   /** How many people can play it at once, up to 32. They share its objectives. Default 1. */
   readonly many?: number;
   readonly does?: readonly GameActivity[];
+  /** Whom its NPC goes after. What happens when it reaches them is a rule's to say, with \`near\`. */
+  readonly chases?: GameChaseSpec;
+  /** Not in the game until a rule moves it in. Needs \`npc: true\`. */
+  readonly away?: boolean;
 }
 export interface GameItemSpec {
   readonly part: GamePart;
@@ -5346,6 +5378,11 @@ export interface GameLockSpec {
   /** What someone it refuses reads. Default: Locked. */
   readonly say?: string;
 }
+/** Nobody outside sees the people in this place while all of \`if\` hold: a cupboard while its door is shut. */
+export interface GameHideSpec {
+  readonly place: GameAt;
+  readonly if?: readonly GameIf[];
+}
 export interface GameCounterSpec {
   readonly id: string;
   /** Shown while playing. Default: kept quiet. */
@@ -5396,6 +5433,7 @@ export interface GameSpec {
   readonly objectives?: readonly GameObjectiveSpec[];
   readonly penalties?: readonly GamePenaltySpec[];
   readonly locks?: readonly GameLockSpec[];
+  readonly hides?: readonly GameHideSpec[];
   readonly rules?: readonly GameRuleSpec[];
   /** Lines NPCs walk along, joined where they meet or cross. Default: straight from place to place, through anything between. */
   readonly aisles?: readonly (readonly GamePlace[])[];
@@ -5495,13 +5533,50 @@ export type SavedSliderStatus =
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
 }
+/** Angles are in degrees. Each bracket runs between a pose proven free and one that touches, at most 0.001 apart. */
+export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
+  kind: "turn"; contacts: {partId:string;obstacleId:string;atDeg:number;overlapMm:number;loDeg:number;hiDeg:number;widthDeg:number}[];
+  /** Null even when contacts exist if an earlier obstacle wasn't resolved. */
+  firstContactDeg: {loDeg:number;hiDeg:number;widthDeg:number} | null;
+  unresolvedEvidence: {obstacleId:string;reason:string;travelDeg:number}[];
+  prefix: {travelDeg:number;includesLimit:boolean;limits:readonly {kind:"witness"|"uncertainty";obstacleId:string}[]};
+  /** Only for a clear turn. lowerMm is proven over every obstacle; the rest describe the smallest gap measured. */
+  minimumClearance: {lowerMm:number;upperMm:number|null;atDeg:number|null;obstacleId:string|null} | null;
+}
 export interface MoveAnswer {
   state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
+  /** One row for each unbroken span in which an obstacle might be met. */
   unresolvedEvidence: readonly {obstacleId:string;reason:string;earliestPossibleMm:number;possibleSpanMm:readonly [number,number]|null}[];
   prefix: {distanceMm:number;includesLimit:boolean;limits:readonly {kind:"witness"|"uncertainty";obstacleId:string}[]};
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
+}
+/** One rigid vehicle, stopping to turn its wheels. The origin is the middle of the axle that doesn't steer (a forklift's front axle): x ahead, y left, z above the level's floor. */
+export interface VehicleCheckSpec {
+  kind: "vehicle";
+  /** maxSteerDeg is the most the steered wheels turn from straight ahead. Pieces are upright boxes that start above the floor: touching counts as contact. */
+  vehicle: { wheelbase: Measure; maxSteerDeg: number; pieces: readonly { id: string; x: readonly [Measure, Measure]; y: readonly [Measure, Measure]; z: readonly [Measure, Measure] }[] };
+  levelId: string;
+  /** The placed part this vehicle stands for, so it isn't an obstacle to itself. It must stand where the drive starts. */
+  partId?: string;
+  start: { x: Measure; y: Measure; headingDeg: number };
+  /** Negative lengths and angles reverse. side is where the centre of the turn lies, looking ahead. */
+  segments: readonly ({ kind: "straight"; length: Measure } | { kind: "arc"; radius: Measure; side: "left" | "right"; deg: number })[];
+  /** Things in the way that aren't modelled, in world x and y. Each needs an id nothing else has. */
+  obstacles?: readonly ({ id: string; z: readonly [Measure, Measure] } & ({ kind: "box"; x: readonly [Measure, Measure]; y: readonly [Measure, Measure]; rotDeg?: number } | { kind: "post"; at: { x: Measure; y: Measure }; radius: Measure }))[];
+}
+export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "clearBeforeMm" | "coverage" | "basis" | "unresolved"> {
+  kind: "vehicle"; lengthMm: number;
+  /** One row per obstacle, earliest first: proven apart before clearBeforeMm, surely touching or overlapping at touchesByMm. */
+  contacts: readonly { obstacleId: string; piece: string; clearBeforeMm: number; touchesByMm: number }[];
+  /** Null even when contacts exist if something earlier wasn't settled. */
+  firstContact: { obstacleId: string; piece: string; clearBeforeMm: number; touchesByMm: number } | null;
+  unresolvedEvidence: readonly { obstacleId: string; piece: string | null; reason: string; earliestPossibleMm: number }[];
+  /** Only for a clear drive: the least gap it surely keeps, beside, above or below. The floor is left out. */
+  closest: { obstacleId: string; piece: string; gapMm: number } | null;
+  halt: { reason: "invalid-input" | "steering-lock"; segment: number | null; detail: string } | null;
+  assumes: string;
 }
 export interface ClashReport {
   readonly warning?: string;
@@ -6739,6 +6814,13 @@ export interface SetInsulationScheduleResult {
   readonly appliedSystems: readonly { readonly systemId: string; readonly updatedSegments: number }[];
 }
 export interface GasReportOptions { readonly method?: "longest_length" | "branch_length"; readonly elementId?: string; readonly fuelGasEdition?: string; readonly fuel_gas_edition?: string; readonly state?: string }
+export interface GasPressureInput {
+  readonly value: number;
+  readonly unit: "psi" | "in_wc";
+}
+export type GasPressurePair =
+  | { readonly ok: true; readonly inletPsig: number; readonly outletPsig: number }
+  | { readonly ok: false; readonly input: "inlet" | "drop"; readonly reason: string };
 export interface GasSystemReport {
   readonly ok: boolean; readonly systemId: string; readonly systemName: string; readonly method: string | null; readonly totalMbh: number | null;
   readonly zones: readonly unknown[]; readonly proposals: readonly PlumbingPipeSizeChange[];
@@ -7579,6 +7661,7 @@ export interface VentilationMultiZoneResult {
   readonly criticalZoneName: string | null;
   readonly occupantDiversity: { readonly value: number; readonly stored: number; readonly reason: string; readonly used: boolean } | null;
   readonly supplyCases: { readonly cooling: VentilationSupplyCase; readonly heating: VentilationSupplyCase; readonly governing: "cooling" | "heating" } | null;
+  /** A split-dependent verdict returns "insufficient_data" and null votCfm. */
   readonly unitComparison: string;
   readonly heatingOutdoorAir: { readonly outdoorAirCfm: number; readonly requiredCfm: number | null; readonly comparison: string; readonly marginCfm: number | null } | null;
   readonly zoningNotes: readonly string[];

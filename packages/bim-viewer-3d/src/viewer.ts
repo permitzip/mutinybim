@@ -54,14 +54,16 @@ import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
 import { GROUP_STYLE } from "./group-style";
-import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, partTypeSkinSteps, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { SolidGrid } from "./solid-grid";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partCarriedSolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, partTypeSkinSteps, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { broadFirst, shadeInstances } from "./instance-shadows";
 import { layingKey } from "./paint-uvs";
 import { paintedGeometry } from "./paint-geometry";
 import { PaintTextures, type PictureReader } from "./paint-textures";
-import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
+import { cleanEdgesGeometry } from "./feature-edges";
+import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
 import { isProjectAssetRef, materialFingerprint, materialIn, parseHexColor, type MaterialDef, type MaterialTextureMaps, type PictureRef } from "@permitzip/bim-kernel";
 import { readAuthoringTool, readReferenceItem, type ReferenceItemProperties } from "./item-properties";
 import { nearestTurn, type Orientation, type PlanRectMm } from "./orientation";
@@ -86,6 +88,7 @@ import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { WalkEffects } from "./walk-effects";
+import type { DriveCheck, DriveGuard } from "./walk-guard";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
@@ -510,6 +513,9 @@ export class ModelViewer3D {
   private releaseGameWalkMode: (() => void) | null = null;
   private readonly gameFlightListeners = new Set<(active: boolean) => void>();
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
+  private driveGuard: DriveGuard | null = null;
+  /** The part last asked about, for as long as the model stays the same. */
+  private driveChecked: { readonly model: ModelState; readonly id: string; readonly check: DriveCheck | null } | null = null;
   private readonly walkPlayHost: WalkPlayHost = {
     part: (id) => {
       const elements = this.lastAuthored?.view.elements;
@@ -543,6 +549,7 @@ export class ModelViewer3D {
       return ride ? this.takeRider(asElementId(rider), ride, restore) : [];
     }),
     solids: (part) => (this.lastAuthored ? partBodySolids(part, this.elevations, this.lastAuthored.view) : []),
+    whole: (part) => (this.lastAuthored ? elementSolids(part, this.elevations, this.lastAuthored.view).map((solid) => ({ bodyId: part.id, solid })) : []),
     placed: (part) => {
       if (!this.lastAuthored) return null;
       const at = new THREE.Object3D();
@@ -572,6 +579,14 @@ export class ModelViewer3D {
       this.syncCropCaps();
       this.invalidateShadows();
     },
+    driveCheck: (id) => {
+      const model = this.lastAuthored?.view;
+      if (!model || !this.driveGuard) return null;
+      if (this.driveChecked?.model !== model || this.driveChecked.id !== id) this.driveChecked = { model, id, check: this.driveGuard(model, id) };
+      return this.driveChecked.check;
+    },
+    drawnNear: (x, z, reach) => [...this.drawnNear({ x, z, reach }), ...this.batchedNear(x, z, reach)],
+    nameOf: (id) => this.markOf(id) || id,
   };
   /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
   private readonly walkPlay = new WalkPlay(this.walkPlayHost);
@@ -719,6 +734,8 @@ export class ModelViewer3D {
   private authoredLevels: ReadonlySet<string> | null = null;
   private lastAuthored: { readonly accepted: ModelState; readonly view: ModelState } | null = null;
   private nativeEntries: NativeEntry[] = [];
+  /** Where the batched ones stand. Null until someone drives in this drawing. */
+  private batchGrid: SolidGrid | null = null;
   private instancesShaded = false;
   /** Native objects owned by each id, rebuilt with `nativeEntries` on every authored draw. */
   private readonly nativeEntriesByElement = new Map<ElementId, NativeEntry[]>();
@@ -740,6 +757,9 @@ export class ModelViewer3D {
   private lastFrameMs = 0;
   private mode: ViewMode = "3d";
   private visualStyle: ViewerVisualStyle = "shaded_edges";
+  /** What a walk is drawn in where nobody chose a style, null for the view's own. */
+  private walkVisualStyle: ViewerVisualStyle | null = null;
+  private styleBeforeWalk: ViewerVisualStyle | null = null;
   private sectionPlanes: THREE.Plane[] = [];
   private cutPlane: THREE.Plane | null = null;
   /** The open 3D view's crop box (kernel mm), its planes while cropping, and its outline (drawn unclipped, over the model). */
@@ -1635,6 +1655,7 @@ export class ModelViewer3D {
     this.surfaceDecalRenderer?.sync(siteOf(view).visualContext?.decals);
     this.renderDirty = true;
     this.nativeEntries = [];
+    this.batchGrid = null;
     this.nativeEntriesByElement.clear();
     this.instanceLookup.clear();
     this.instanceSlotsByElement.clear();
@@ -2391,6 +2412,8 @@ export class ModelViewer3D {
   }
 
   setVisualStyle(style: ViewerVisualStyle) {
+    // Whoever sets one during a walk keeps it afterwards.
+    this.styleBeforeWalk = null;
     if (style === this.visualStyle) return;
     const wasRealistic = this.visualStyle === "realistic";
     this.visualStyle = style;
@@ -2411,6 +2434,24 @@ export class ModelViewer3D {
     this.syncRoomLamps();
     this.syncExposure();
     this.syncRealisticPipeline();
+  }
+
+  /**
+   * Draw walks in this style, for a view whose own style nobody chose; null
+   * walks in the view's own. A computer without the graphics for it, and draft
+   * quality, keep the view's own too. Set before a walk starts. Entering and
+   * leaving draws the model again, as an edit does.
+   */
+  setWalkVisualStyle(style: ViewerVisualStyle | null): void {
+    this.walkVisualStyle = style;
+  }
+
+  private styleForWalk(): void {
+    const style = this.walkVisualStyle;
+    if (!style || style === this.visualStyle || this.renderQuality === "draft" || this.deviceBudgets.tier === "constrained") return;
+    const own = this.visualStyle;
+    this.setVisualStyle(style);
+    this.styleBeforeWalk = own;
   }
 
   getVisualStyle(): ViewerVisualStyle {
@@ -3006,7 +3047,7 @@ export class ModelViewer3D {
       edges.computeLineDistances();
       mesh.add(edges);
     } else if (outline) {
-      const edges = shared && meshes ? meshes.outline(shared) : cleanEdgesGeometry(geometry, 30);
+      const edges = shared && meshes && s.mesh ? meshes.outline(shared, s.mesh) : cleanEdgesGeometry(geometry, 30);
       mesh.add(new THREE.LineSegments(edges, this.palette.edge));
     }
     this.nativeRoot.add(holdStill(mesh));
@@ -3074,6 +3115,7 @@ export class ModelViewer3D {
     this.nativeRoot.add(holdStill(mesh));
     const first = b.owners[0];
     if (first !== undefined) this.nativeEntries.push({ object: mesh, elementId: first, batch: b, solids: b.solids });
+    this.batchGrid = null;
     for (const id of b.owners) this.batchedIds.add(id);
   }
 
@@ -4035,6 +4077,12 @@ export class ModelViewer3D {
     return true;
   }
 
+  /** Check what someone drives while walking against the model itself, as well as by the look around the walk always has. */
+  setDriveGuard(guard: DriveGuard | null): void {
+    this.driveGuard = guard;
+    this.driveChecked = null;
+  }
+
   /** Hear what people use while walking: what it was, the state it is in now, and why. Returns an unsubscribe. */
   onWalkUse(listener: (event: UseEvent) => void): () => void {
     this.useListeners.add(listener);
@@ -4092,6 +4140,15 @@ export class ModelViewer3D {
       if (typeof id === "string") ids.add(id);
     }
     return ids;
+  }
+
+  /** `drawnNear` for what is drawn many to a mesh, which carries no one element's id. */
+  private batchedNear(x: number, z: number, reach: number): Set<string> {
+    if (!this.batchGrid) {
+      this.batchGrid = new SolidGrid();
+      for (const { object, batch, solids } of this.nativeEntries) if (batch) this.batchGrid.add(object, solids);
+    }
+    return this.batchGrid.near(x, z, reach);
   }
 
   /** What a walker looks at, and then what is round them, nearest first. */
@@ -4235,7 +4292,7 @@ export class ModelViewer3D {
     this.gameRun?.dispose();
     const run = new WalkGameRun({
       scene: this.scene,
-      drawing: this.walkPlayHost,
+      drawing: { ...this.walkPlayHost, solids: (part) => (this.lastAuthored ? partCarriedSolids(part, this.elevations, this.lastAuthored.view) : []) },
       parts: this.walkPlay,
       wardrobe: this.avatars.wardrobe,
       elements: () => this.lastAuthored?.view.elements ?? {},
@@ -4251,6 +4308,8 @@ export class ModelViewer3D {
         this.avatars.dress(typeId);
         this.dressWalker();
       },
+      light: (atmosphere) => this.setWalkLook(atmosphere),
+      steady: (on) => this.setSteadyLight(on),
       others: () => (id === undefined ? [] : this.together?.others() ?? []),
       guest: (connection) => (connection === "" ? this.walksAsGuest : this.together?.isGuest(connection) ?? false),
       tell: (said, runs) => { if (id !== undefined) this.together?.say({ id, said, ...(runs ? { runs } : {}) }); },
@@ -4265,6 +4324,7 @@ export class ModelViewer3D {
     return {
       missing: run.missing(),
       begin: redraw((role: string | null) => run.begin(role)),
+      gentle: redraw((on: boolean) => run.gentle(on)),
       end: redraw(() => run.end()),
       change: (next: WalkGame) => {
         run.change(next);
@@ -4433,6 +4493,7 @@ export class ModelViewer3D {
     const target = eye.clone().addScaledVector(forward, 3.0);
     this.controls.enabled = true;
     void this.controls.setLookAt(eye.x, eye.y, eye.z, target.x, target.y, target.z, false);
+    if (this.styleBeforeWalk) this.setVisualStyle(this.styleBeforeWalk);
     for (const listener of this.gameWalkListeners) listener(false);
   }
 
@@ -4466,6 +4527,7 @@ export class ModelViewer3D {
         }
       }
       this.releaseCameraMode();
+      this.styleForWalk();
       this.releaseGameWalkMode = this.claimCameraMode("game-walk", () => this.finishGameWalk());
       this.gameWalkOn = true;
       this.controls.enabled = false;
@@ -5873,7 +5935,7 @@ export const READS: ReadonlySet<string> = new Set([
   "requestRedraw", "tick", "aimLights", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
-  "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
+  "batchedNear", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "litBy", "walkLight", "onWalkLightChange", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
   "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",
