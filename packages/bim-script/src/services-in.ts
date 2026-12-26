@@ -365,8 +365,11 @@ function depthInZone(zone: Zone, piece: Convex, grow: number): number {
 
 const mmOut = (v: number): Measure => measure("length", Math.round(v * 10) / 10, "mm");
 
-/** How far past its stored points an unreadable service may still reach, mm: wide enough for any run or part body. */
-const ROUGH_REACH_MM = 3000;
+/**
+ * How far past its stored points an unreadable service may still reach, mm: a run's section or a fitting's
+ * body round its points, or a part's body round its insertion point.
+ */
+const ROUGH_REACH_MM = { run: 1000, part: 3000 } as const;
 
 type ShapeRead =
   | { readonly kind: "shape"; readonly shape: NonNullable<ReturnType<typeof elementShape>> }
@@ -434,7 +437,7 @@ export function servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesIn
         // A service whose body can't be read: unless where it is stored puts it well clear of the zone,
         // say it wasn't checked rather than drop it from both lists.
         const rough = roughBox(elements, el);
-        if (!rough || overlaps(rough, zone.box, marginMm + ROUGH_REACH_MM)) notChecked.push({ id, element: el.kind, reason: read.reason });
+        if (!rough || overlaps(rough, zone.box, marginMm + (el.kind === "part" ? ROUGH_REACH_MM.part : ROUGH_REACH_MM.run))) notChecked.push({ id, element: el.kind, reason: read.reason });
         continue;
       }
       const shape = read.shape;

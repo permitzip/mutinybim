@@ -10,7 +10,7 @@ export { SHOWCASE_CARRY } from "./showcase-carry";
 export { showcaseVehicleType } from "./showcase-site-vehicles";
 export { SHOWCASE_OUTLINE } from "./showcase-outline";
 export { HIDDEN_SERVICES_REGION, HIDDEN_SERVICES_SHEET, HIDDEN_SERVICES_WALL, type HiddenServiceRow } from "./showcase-hidden-services";
-export { RECORDED_HIDDEN_SERVICES } from "./showcase-hidden-services.recorded";
+export { RECORDED_HIDDEN_SERVICES, RECORDED_HIDDEN_SERVICES_NOT_CHECKED } from "./showcase-hidden-services.recorded";
 export { starterOutlineOf, type StarterOutline } from "./starter-outline";
 export { RISER_TAKEOFF_SYSTEM } from "./showcase-duct-riser-takeoffs";
 export { RISK_REPORT_LEVEL, RISK_REPORT_MODEL_PLAN, RISK_REPORT_PLAN, RISK_REPORT_PLANT_DUCT, RISK_REPORT_QUESTIONS, RISK_REPORT_ROOMS, RISK_REPORT_SHADING, RISK_REPORT_SHEET } from "./showcase-risk-report";

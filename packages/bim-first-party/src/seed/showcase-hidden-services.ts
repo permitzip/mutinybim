@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command } from "@permitzip/bim-kernel";
-import { RECORDED_HIDDEN_SERVICES } from "./showcase-hidden-services.recorded";
+import { RECORDED_HIDDEN_SERVICES, RECORDED_HIDDEN_SERVICES_NOT_CHECKED } from "./showcase-hidden-services.recorded";
 
 /**
  * G-950: what is inside the Level 1 wet wall before anyone cuts it. A planned 3 ft by 2 ft cut in the
@@ -69,6 +69,9 @@ export function showcaseHiddenServicesSheet(): Command[] {
           footerNotes: [
             "Nearest the face first. Depth 0 means the item reaches the face.",
             "Read from the model only. A circuit listed here may be live: confirm on site before cutting.",
+            ...(RECORDED_HIDDEN_SERVICES_NOT_CHECKED.length > 0
+              ? [`Not checked, so look there before cutting: ${RECORDED_HIDDEN_SERVICES_NOT_CHECKED.map((n) => `${n.id} (${n.reason})`).join("; ")}.`]
+              : []),
           ],
         },
       },

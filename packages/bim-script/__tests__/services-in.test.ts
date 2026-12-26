@@ -7,7 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { createShowcaseDemoModel, HIDDEN_SERVICES_REGION, HIDDEN_SERVICES_WALL, RECORDED_HIDDEN_SERVICES, type HiddenServiceRow } from "@permitzip/bim-first-party/seed";
+import { createShowcaseDemoModel, HIDDEN_SERVICES_REGION, HIDDEN_SERVICES_WALL, RECORDED_HIDDEN_SERVICES, RECORDED_HIDDEN_SERVICES_NOT_CHECKED, type HiddenServiceRow } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, equipment, routes, runScript, sliceModel, units, type ScriptContext, type ServiceInZone } from "@permitzip/bim-script";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
@@ -208,9 +208,12 @@ function sheetRows(items: readonly ServiceInZone[]): HiddenServiceRow[] {
 it("matches the Showcase G-950 table: the read on the finished Showcase", async () => {
   const model = createShowcaseDemoModel("services-in-showcase");
   let rows: HiddenServiceRow[] = [];
+  let notChecked: { id: string; reason: string }[] = [];
   await run(model, (ctx) => {
     const r = HIDDEN_SERVICES_REGION;
-    rows = sheetRows(checks.servicesIn(ctx, { wall: HIDDEN_SERVICES_WALL, face: "left", region: { from: ft(r.from), to: ft(r.to), bottom: ft(r.bottom), top: ft(r.top) } }).items);
+    const found = checks.servicesIn(ctx, { wall: HIDDEN_SERVICES_WALL, face: "left", region: { from: ft(r.from), to: ft(r.to), bottom: ft(r.bottom), top: ft(r.top) } });
+    rows = sheetRows(found.items);
+    notChecked = found.notChecked.map((n) => ({ id: n.id, reason: n.reason }));
   });
   if (process.env.RECORD_HIDDEN_SERVICES === "1") {
     writeFileSync(RECORDING, [
@@ -220,9 +223,13 @@ it("matches the Showcase G-950 table: the read on the finished Showcase", async 
       "",
       `export const RECORDED_HIDDEN_SERVICES: readonly HiddenServiceRow[] = ${JSON.stringify(rows, null, 2)};`,
       "",
+      "/** Services near the cut whose bodies couldn't be read, so the read couldn't say whether the cut meets them. */",
+      `export const RECORDED_HIDDEN_SERVICES_NOT_CHECKED: readonly { readonly id: string; readonly reason: string }[] = ${JSON.stringify(notChecked, null, 2)};`,
+      "",
     ].join("\n"));
   }
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.some((row) => row.circuit)).toBe(true);
   expect(RECORDED_HIDDEN_SERVICES).toEqual(rows);
+  expect(RECORDED_HIDDEN_SERVICES_NOT_CHECKED).toEqual(notChecked);
 }, 180_000);

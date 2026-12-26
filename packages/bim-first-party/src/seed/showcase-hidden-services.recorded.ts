@@ -44,3 +44,15 @@ export const RECORDED_HIDDEN_SERVICES: readonly HiddenServiceRow[] = [
     "circuit": ""
   }
 ];
+
+/** Services near the cut whose bodies couldn't be read, so the read couldn't say whether the cut meets them. */
+export const RECORDED_HIDDEN_SERVICES_NOT_CHECKED: readonly { readonly id: string; readonly reason: string }[] = [
+  {
+    "id": "co-lav1",
+    "reason": "it has no body to read"
+  },
+  {
+    "id": "co-lav2",
+    "reason": "it has no body to read"
+  }
+];
