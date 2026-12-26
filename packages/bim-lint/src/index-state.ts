@@ -570,6 +570,13 @@ export class IndexState {
         if (host && surfaceFaceRow(host.kind)?.role === "roof") (out ??= new Set(ids)).add(hostId);
       }
     }
+    // A bend whose section turns with the riser on it moves its tangent points too.
+    for (const id of this.turnDependents(prev, next, out ? [...out] : ids)) {
+      const el = next[id];
+      if (el?.kind !== "run_fitting" || !isSweptElbow(el)) continue;
+      (out ??= new Set(ids)).add(id);
+      for (const leg of joinedRunIds(el)) if (next[leg]?.kind === "run_segment") out.add(leg);
+    }
     return out ? [...out] : ids;
   }
 
