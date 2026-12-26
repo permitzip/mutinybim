@@ -76,7 +76,8 @@ export function showcaseConcealedSpaces(): readonly Command[] {
     ({ type: "create_element", elementId, levelId, kind: "component", category, classId, placement: { kind: "point", position: at(x, y), rotationDeg: 0 }, size, values } as Command);
   const wall = (elementId: string, y: number): Command =>
     ({ type: "create_element", elementId, levelId: "L1", kind: "wall", placement: { kind: "line", start: at(0, y), end: at(W, y) }, size: { thicknessMm: 5.5 * IN }, topSurface: { to: "structure", elementId: ids.floor, offsetMm: -9.25 * IN } } as Command);
-  const closet = (elementId: string, start: { x: number; y: number }, end: { x: number; y: number }, heightFt = 11): Command => ({ type: "create_element", elementId, levelId: "L1", kind: "wall", placement: { kind: "line", start, end }, size: { thicknessMm: 4.5 * IN, heightMm: heightFt * FT } } as Command);
+  // A full-height wall is held to the floor's deck, 11 ft up, just under the joists. The low one is its stated height.
+  const closet = (elementId: string, start: { x: number; y: number }, end: { x: number; y: number }, lowFt?: number): Command => ({ type: "create_element", elementId, levelId: "L1", kind: "wall", placement: { kind: "line", start, end }, size: { thicknessMm: 4.5 * IN, ...(lowFt === undefined ? {} : { heightMm: lowFt * FT }) }, ...(lowFt === undefined ? { topSurface: { to: "structure", elementId: ids.floor, offsetMm: -11.25 * IN } } : {}) } as Command);
   const framing = (elementId: string, wallId: string, y: number): Command => record(elementId, "L1", WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS, W / 2, y, {
     [FRAMING_KEYS.wall]: wallId, [FRAMING_KEYS.studSize]: "2x6", [FRAMING_KEYS.studSpacing]: 16 * IN, [FRAMING_KEYS.topPlates]: 2, [FRAMING_KEYS.bearing]: "bearing", [FRAMING_KEYS.headerSize]: "2-2x10", [FRAMING_KEYS.jacksPerSide]: 1,
   }, { widthMm: Math.round(W * FT), depthMm: Math.round(5.5 * IN) });
