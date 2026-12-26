@@ -6240,6 +6240,59 @@ export default defineScript({
 });
 ```
 
+## View annotations
+
+Read annotation IDs and shapes on one view or sheet, in pages of at most 100 with the total count and the start of the next page. On Showcase compare view-plan-l1 with its A-101 sheet using sheet-a101.
+
+Run it: `npm run example -- view-annotations --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/view-annotations.ts`](../../packages/bim-script/examples/view-annotations.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Read stored annotations, not automatically generated graphics or sheet overlaps.
+// On Showcase the default is the floor plan placed on A-101. Pass sheet-a101
+// instead to list the notes on the paper itself. A busy view lists in pages:
+// `count` is the total, and `next` is the `start` for the next page (null at the end).
+import { defineScript } from "@permitzip/bim-script";
+
+// Limit both the count and the serialized size. Leave 2 KiB for the owner ID and report fields.
+const MAX_PAGE = 100;
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["view", "sheet", "drawing_item"] },
+  parameters: {
+    owner: { type: "text", label: "Exact view or sheet ID", default: "view-plan-l1" },
+    start: { type: "number", label: "First item to list (0 is the first)", default: 0, min: 0 },
+    page_size: { type: "number", label: `Items per page, at most ${MAX_PAGE}`, default: MAX_PAGE, min: 1, max: MAX_PAGE },
+  },
+  run(ctx, values) {
+    const ownerId = String(values.owner).trim();
+    const owner = ctx.model.find(ownerId);
+    if (!owner || (owner.kind !== "view" && owner.kind !== "sheet")) {
+      ctx.report("Annotations", { status: "owner_unavailable", ownerId });
+      return;
+    }
+    const all = ctx.model.ofKind("drawing_item").filter(item => item.ownerId === owner.id && !item.deleted);
+    const start = Math.max(0, Math.floor(Number(values.start) || 0));
+    const size = Math.min(MAX_PAGE, Math.max(1, Math.floor(Number(values.page_size) || MAX_PAGE)));
+    const items = [];
+    let remaining = 14 * 1024;
+    for (const { id, shape } of all.slice(start, start + size)) {
+      const item = { id, shape };
+      // Count the escaped JSON. A non-ASCII UTF-16 code unit takes at most three UTF-8 bytes.
+      const json = JSON.stringify(item);
+      let bytes = json.length + 1;
+      for (let i = 0; i < json.length; i++) if (json.charCodeAt(i) > 127) bytes += 2;
+      if (bytes > remaining) break;
+      remaining -= bytes;
+      items.push(item);
+    }
+    const next = start + items.length < all.length ? start + items.length : null;
+    ctx.report("Annotations", { status: "listed", ownerId, kind: owner.kind, count: all.length, start, next, items });
+  },
+});
+```
+
 ## Condensate stack
 
 Read the Stacks list on Showcase P-001 or name a synthetic condensate stack CD-1 on a new model.
@@ -6738,7 +6791,7 @@ export default defineScript({
 
 ## DWV material transition
 
-Routes a 2 in. PVC drain and changes its middle 800 mm to cast iron at the same size, with a no-hub transition coupling named for each end (routes.resize with transition: { family: "dwv.transition_coupling" }). Set coupling off to read the refusal, which says a material change needs a transition fitting made for that pair. The router never picks a material-change fitting for you, and a coupling is made for one pair of materials at one size.
+Routes a 2 in. PVC drain and changes its middle 800 mm to cast iron at the same size, with a no-hub transition coupling named for each end (routes.resize with transition: { family: "dwv.transition_coupling" }). Then resizes the whole drain to 3 in. with keepMaterial, so the PVC stays PVC and the cast iron stays cast iron. Set coupling off to read the refusal, which says a material change needs a transition fitting made for that pair. The router never picks a material-change fitting for you, and a coupling is made for one pair of materials at one size.
 
 Run it: `npm run example -- dwv-material-transition`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dwv-material-transition.ts`](../../packages/bim-script/examples/dwv-material-transition.ts).
 
@@ -6777,6 +6830,13 @@ export default defineScript({
       size: routes.pipe(units.in(2), "cast_iron"),
       ...(coupling ? { transition: { family: "dwv.transition_coupling" } } : {}),
     });
+
+    // Then the whole drain goes up to 3". `keepMaterial` changes only the size: the PVC stays PVC and the
+    // cast iron stays cast iron, and both couplings take the new size.
+    if (coupling) {
+      const drain = ctx.model.ofKind("run_segment").filter((s) => s.systemId === system.id).map((s) => s.id);
+      routes.resize(ctx, { id: "demo-dwv-mat-3", segments: drain, size: routes.pipe(units.in(3), "pvc"), keepMaterial: true });
+    }
 
     ctx.note({ publicNote: "A cast iron stretch in a PVC drain, joined at each end by a named no-hub transition coupling. Check the coupling's listing and both pipe standards." });
     ctx.label("PVC drain with a cast iron stretch and two transition couplings");
@@ -9568,6 +9628,226 @@ export default defineScript({
 });
 ```
 
+## Forklift that carries loads, with pallets, on any level
+
+A forklift whose forks lift and carry loads while people walk, and up to nine pallets of cartons for it, on the level you name and facing the way you say. Drive in under a pallet, hold R to lift it, take it anywhere and stack it. Says so if there is no floor there.
+
+Run it: `npm run example -- forklift-and-pallets`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/forklift-and-pallets.ts`](../../packages/bim-script/examples/forklift-and-pallets.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A forklift that carries loads, and pallets of cartons for it, on any level.
+ *
+ * Give it a level's name, where the truck stands and which way it faces. The
+ * pallets stand in rows of three ahead of it. Then press W in 3D, walk up to
+ * the forklift and press E. W A S D drives, Space brakes, R and F work the
+ * forks, T and G tilt the mast. Drive the forks in under a pallet until the
+ * carriage meets it, hold R, and it comes along. F sets it down, on the floor
+ * or on another pallet. Others in the walk see it move, and leaving the walk
+ * puts everything back: none of it edits the model.
+ *
+ * Two lines do the lifting. `drive({ forks })` names the body that goes in
+ * under a load and the most it lifts, and `load({ massKg })` says a part can be
+ * lifted. Draw a load of your own with straight sides and room under it for the
+ * forks, 190 to 310 mm each side of its middle and up to 95 mm high.
+ *
+ * It needs about 6 x 9 m of clear floor, and says so when there is no floor
+ * there: the truck stops where a floor ends. In an empty model it makes one.
+ * Sizes are nominal, no maker's. Run it: `npm run example -- forklift-and-pallets`.
+ */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+type Point = readonly [number, number, number];
+const YELLOW = "#f2b01e", DARK = "#30353c", STEEL = "#9aa3ab", RUBBER = "#212327", WOOD = "#c79f68", CARTON = ["#c69563", "#bb8954"] as const;
+const SIDES = [["left", -1], ["right", 1]] as const;
+/** How far ahead of the truck's middle the first row stands, and the space from pallet to pallet. */
+const FIRST = 4500, ASIDE = 2100, BEHIND = 2600, ACROSS = 3;
+
+/** Its front is toward +y. The mast tilts, the inner rails rise half as far as the carriage, and the forks go with the carriage. */
+function forklift() {
+  const b = parts.part("Forklift", { type: "2 t, 3 m lift", category: "generic" });
+  /** A box by two of its corners. */
+  const box = (id: string, material: string, [x0, y0, z0]: Point, [x1, y1, z1]: Point) => {
+    b.box({ length: mm(x1 - x0), width: mm(y1 - y0), height: mm(z1 - z0) }, { x: mm((x0 + x1) / 2), y: mm((y0 + y1) / 2), base: mm(z0), id, material });
+    return id;
+  };
+  /** The same box on the left and on the right, `x0` to `x1` from the middle. */
+  const pair = (id: string, material: string, [x0, y0, z0]: Point, [x1, y1, z1]: Point) =>
+    SIDES.map(([side, s]) => box(`${id}_${side}`, material, [Math.min(s * x0, s * x1), y0, z0], [Math.max(s * x0, s * x1), y1, z1]));
+  b.instanceParam("lift", { label: "Forks raised", kind: "length", min: 0, max: 3000, default: 0 });
+  b.instanceParam("tilt", { label: "Mast tilted back", kind: "angle", min: -4, max: 8, default: 0 });
+  b.instanceParam("steer", { label: "Steered left", kind: "angle", min: -40, max: 40, default: 0 });
+  // Radii 31 to 23: after this far both sizes of wheel have gone round a whole number of times.
+  b.instanceParam("rolled", { label: "Distance rolled", kind: "length", min: 0, max: 2 * Math.PI * 10 * 31 * 23, default: 0 });
+
+  box("chassis", YELLOW, [-360, -1200, 150], [360, 700, 630]);
+  box("counterweight", DARK, [-520, -1200, 630], [520, -700, 1050]);
+  box("bumper", DARK, [-400, -1240, 260], [400, -1200, 560]);
+  box("seat", DARK, [-250, -660, 630], [250, -180, 930]);
+  box("backrest", DARK, [-250, -695, 930], [250, -605, 1410]);
+  box("dash", YELLOW, [-350, 440, 630], [350, 600, 1150]);
+  box("floor_plate", STEEL, [-340, -170, 630], [340, 430, 642]);
+  // The sides stop short of the wheels, so the rear ones have room to steer.
+  pair("skirt", YELLOW, [360, -570, 250], [540, 90, 630]);
+  pair("fender", YELLOW, [360, -1200, 490], [540, -570, 630]);
+  pair("tail_light", "#d3261f", [380, -1208, 800], [500, -1200, 900]);
+  pair("rear_post", DARK, [445, -1085, 630], [515, -1015, 2150]);
+  pair("front_post", DARK, [445, 525, 630], [515, 595, 2150]);
+  pair("headlight", "#fdf6da", [445, 595, 1880], [525, 640, 1980]);
+  // An open guard: the driver has to see up through it to a pallet on the forks.
+  pair("guard_side", DARK, [480, -1090, 2150], [540, 610, 2210]);
+  for (const [n, y] of [-1060, -780, -500, -220, 60, 340, 580].entries()) box(`guard_bar_${n}`, DARK, [-480, y - 30, 2150], [480, y + 30, 2200]);
+  b.cylinder({ diameter: mm(300), length: mm(760), axis: "x" }, { y: mm(-950), base: mm(1060), id: "gas_bottle", material: "#d9dde1" });
+  pair("bottle_strap", DARK, [180, -1106, 1050], [220, -794, 1364]);
+  // A wheel to steer by, lying flat on its column. Its rim is as thick as fingers close round.
+  box("column", DARK, [-30, 140, 630], [30, 200, 1172]);
+  box("spoke", DARK, [-145, 158, 1172], [145, 182, 1186]);
+  b.extrude(parts.circle(mm(330)).hole(parts.circle(mm(274))).at(mm(0), mm(170)), { on: "plan", from: mm(1166), to: mm(1194), id: "steering_wheel", material: RUBBER });
+
+  const wheels = SIDES.flatMap(([side, s]) => ([["front", 420, 310, 200, "ground"], ["rear", -880, 230, 180, `knuckle_${side}`]] as const).map(([end, y, radius, width, parent]) => {
+    const id = `${end}_wheel_${side}`, x = s * 480;
+    b.cylinder({ diameter: mm(2 * radius), length: mm(width), axis: "x" }, { x: mm(x), y: mm(y), base: mm(0), id: `${id}_tire`, material: RUBBER });
+    b.cylinder({ diameter: mm(1.1 * radius), length: mm(width + 10), axis: "x" }, { x: mm(x), y: mm(y), base: mm(0.45 * radius), id: `${id}_rim`, material: "#e8e6df" });
+    // Bars across the rim, so it shows that it turns.
+    box(`${id}_bar`, DARK, [x - width / 2 - 9, y - 30, 0.6 * radius], [x + width / 2 + 9, y + 30, 1.4 * radius]);
+    return { id, x, y, radius, parent, side };
+  }));
+
+  const mast = pair("outer", DARK, [285, 735, 100], [375, 865, 2150]);
+  mast.push(box("mast_tie", DARK, [-285, 735, 2060], [285, 765, 2150]));
+  const inner = pair("inner", STEEL, [209, 755, 110], [279, 845, 2110]);
+  const carriage = [
+    box("carriage_low", DARK, [-480, 880, 140], [480, 930, 260]), box("carriage_high", DARK, [-480, 880, 480], [480, 930, 600]),
+    box("load_guard", DARK, [-480, 890, 1180], [480, 930, 1240]),
+    ...[-450, -270, -90, 90, 270, 450].map((x, n) => box(`load_guard_bar_${n}`, DARK, [x - 15, 890, 260], [x + 15, 930, 1180])),
+  ];
+  const forks = pair("fork", STEEL, [190, 930, 50], [310, 2000, 95]);
+
+  const up = { at: { x: 0, y: 800, z: 0 }, along: "z" } as const;
+  b.mechanism({
+    bodies: [
+      { id: "steering", name: "Steering wheel", features: ["steering_wheel", "spoke"] },
+      ...SIDES.map(([side]) => ({ id: `knuckle_${side}`, name: `Steering knuckle, ${side}`, features: [] })),
+      ...wheels.map(({ id }) => ({ id, name: id.replaceAll("_", " "), features: [`${id}_tire`, `${id}_rim`, `${id}_bar`] })),
+      { id: "mast", name: "Mast", features: mast },
+      { id: "inner", name: "Inner rails", features: inner },
+      { id: "carriage", name: "Carriage", features: carriage },
+      // A body of their own, so they slide under a load that the carriage stops at.
+      { id: "forks", name: "Forks", features: forks },
+    ],
+    joints: [
+      // It steers from the back: to go left, the rear wheels point right, and the driver's wheel goes round further than they do.
+      { kind: "revolute", id: "steering", name: "Steering column", parent: "ground", child: "steering", axis: { at: { x: 0, y: 170, z: 0 }, along: "z" }, value: { formula: "1.5 * steer" } },
+      ...SIDES.map(([side, s]) => ({ kind: "revolute" as const, id: `steer_${side}`, name: `Kingpin, ${side}`, parent: "ground", child: `knuckle_${side}`, axis: { at: { x: s * 480, y: -880, z: 230 }, along: "z" as const }, value: { formula: "-steer" } })),
+      ...wheels.map(({ id, x, y, radius, parent }) => ({ kind: "revolute" as const, id: `${id}_axle`, name: "Axle", parent, child: id, axis: { at: { x, y, z: radius }, along: "x" as const }, value: { formula: `-rolled / ${radius} * 57.29577951` } })),
+      { kind: "revolute", id: "tilt", name: "Tilt cylinders", parent: "ground", child: "mast", axis: { at: { x: 0, y: 700, z: 300 }, along: "x" }, value: { param: "tilt" } },
+      { kind: "prismatic", id: "inner_lift", name: "Inner lift", parent: "mast", child: "inner", axis: up, value: { formula: "lift / 2" } },
+      { kind: "prismatic", id: "carriage_lift", name: "Carriage lift", parent: "mast", child: "carriage", axis: up, value: { param: "lift" } },
+      { kind: "prismatic", id: "fork_lift", name: "Fork lift", parent: "mast", child: "forks", axis: up, value: { param: "lift" } },
+    ],
+    closures: [],
+  });
+  const grip = (side: -1 | 1) => ({ kind: "bar", body: "steering", at: [mm(side * 107), mm(277), mm(1180)], out: [0, -0.45, 0.89], along: [0.71, side * -0.71, 0], thickness: mm(28) }) as const;
+  b.drive({
+    name: "Forklift", seat: { y: mm(-400), z: mm(930) }, topSpeed: mm(5000), acceleration: mm(2500), turnDegPerSec: 95, steered: "steer", rolled: "rolled",
+    controls: [{ name: "Forks", param: "lift", perSecond: mm(700) }, { name: "Mast", param: "tilt", perSecond: 8 }],
+    grips: { left: grip(-1), right: grip(1) },
+    forks: { body: "forks", capacityKg: 2000 },
+  });
+  return b.build();
+}
+
+/** A 1,200 x 1,000 pallet with three layers of cartons strapped to it. Straight sides all round, which the walk's exact check can read. */
+function cartons(massKg: number) {
+  const b = parts.part("Pallet of cartons", { type: `1200 x 1000, ${massKg} kg`, category: "generic" });
+  const box = (material: string, [x, y, base]: Point, [length, width, height]: Point) => b.box({ length: mm(length), width: mm(width), height: mm(height) }, { x: mm(x), y: mm(y), base: mm(base), material });
+  for (const y of [-450, 0, 450]) box(WOOD, [0, y, 0], [1200, 100, 22]);
+  for (const x of [-575, 0, 575]) box(WOOD, [x, 0, 22], [50, 1000, 100]);
+  for (const y of [-450, -270, -90, 90, 270, 450]) box(WOOD, [0, y, 122], [1200, 100, 22]);
+  for (const layer of [0, 1, 2]) {
+    for (const [i, x] of [-390, 0, 390].entries()) for (const [j, y] of [-242, 242].entries()) {
+      box(CARTON[(i + j + layer) % 2 ? 1 : 0], [x, y, 144 + 300 * layer], [386, 480, 297]);
+      // A shipping label on the side that faces out.
+      box("#f1efe9", [x + 90, y + Math.sign(y) * 240.5, 144 + 300 * layer + 90], [130, 1, 90]);
+    }
+  }
+  for (const x of [-390, 390]) {
+    box(DARK, [x, 0, 1041], [16, 970, 3]);
+    for (const y of [-483.5, 483.5]) box(DARK, [x, y, 144], [16, 3, 900]);
+  }
+  b.load({ massKg });
+  return b.build();
+}
+
+/** Whether a point is inside an outline. */
+const inside = (x: number, y: number, outline: readonly { readonly x: number; readonly y: number }[]) =>
+  outline.reduce((is, a, i) => {
+    const b = outline[(i + 1) % outline.length] ?? a;
+    return (a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x ? !is : is;
+  }, false);
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed a forklift that carries loads while people walk, and pallets for it." },
+  reads: { levels: true, kinds: ["slab", "part"] },
+  parameters: {
+    level: { type: "text", label: "Level name (empty: the lowest one)", default: "", maxLength: 200 },
+    x: { type: "number", label: "Truck, x (mm)", default: 0 },
+    y: { type: "number", label: "Truck, y (mm)", default: 0 },
+    facing: { type: "number", label: "Way it faces, degrees from +x, counterclockwise", default: 90, min: -360, max: 360 },
+    pallets: { type: "number", integer: true, label: "Pallets", default: 3, min: 1, max: 9 },
+    kg: { type: "number", label: "What each pallet weighs, kg (the truck lifts 2,000)", default: 450, min: 1, max: 20000 },
+  },
+  run(ctx, { level: wanted, x, y, facing, pallets, kg }) {
+    const levels = [...ctx.model.ofKind("level")].sort((a, b) => a.elevationMm - b.elevationMm);
+    const name = wanted.trim().toLowerCase();
+    const found = name ? levels.find((l) => l.name.toLowerCase() === name) : levels[0];
+    if (!found && levels.length > 0) throw new Error(`There is no level "${wanted}". This model has ${levels.map((l) => l.name).join(", ")}.`);
+    const level = found?.id ?? building.level(ctx, { name: wanted.trim() || "Level 1", elevation: mm(0) });
+
+    const turn = (facing * Math.PI) / 180;
+    /** A place so far ahead of the truck and to its left. */
+    const from = (ahead: number, left: number) => ({ x: Math.round(x + ahead * Math.cos(turn) - left * Math.sin(turn)), y: Math.round(y + ahead * Math.sin(turn) + left * Math.cos(turn)) });
+    const spots = Array.from({ length: pallets }, (_, i) => {
+      const row = Math.floor(i / ACROSS), inRow = Math.min(ACROSS, pallets - row * ACROSS);
+      return from(FIRST + BEHIND * row, ((inRow - 1) / 2 - (i % ACROSS)) * ASIDE);
+    });
+    const plan = (p: { readonly x: number; readonly y: number }) => ({ x: mm(p.x), y: mm(p.y) });
+    if (!found) {
+      const far = FIRST + BEHIND * Math.ceil(pallets / ACROSS) + 2000;
+      building.floor(ctx, { level, points: [from(-4000, -6000), from(far, -6000), from(far, 6000), from(-4000, 6000)].map(plan), thickness: mm(150) });
+    } else {
+      const floors = ctx.model.ofKind("slab")
+        .filter((slab) => [found.id, found.name].includes(slab.placement?.levelId ?? slab.partition?.level ?? ""))
+        .map((slab) => building.planArea(ctx, slab.id));
+      const off = [{ x, y }, ...spots].filter((p) => !floors.some(({ outline, holes }) =>
+        inside(p.x, p.y, outline) && !holes.some((hole) => inside(p.x, p.y, hole)))).length;
+      if (off > 0) ctx.report("No floor there", `${off} of the ${spots.length + 1} places are not on a floor of ${found.name}. The truck stops where a floor ends, so check x and y.`);
+    }
+
+    const marks = new Set(ctx.model.ofKind("part").map((part) => part.mark));
+    const next = (prefix: string) => {
+      let n = 1;
+      while (marks.has(`${prefix}-${n}`)) n++;
+      marks.add(`${prefix}-${n}`);
+      return `${prefix}-${n}`;
+    };
+    // Both are drawn with their front toward +y.
+    const rotationDeg = facing - 90;
+    const truck = next("FL");
+    equipment.place(ctx, { level, type: "example.carrying-forklift", definition: forklift(), mark: truck, at: plan({ x, y }), rotationDeg });
+    // Mass belongs to the type. Reuse a matching type without changing pallets placed earlier.
+    const type = `example.pallet-of-cartons-${kg}kg`;
+    for (const [i, spot] of spots.entries()) {
+      equipment.place(ctx, { level, type, ...(i === 0 ? { definition: cartons(kg) } : {}), mark: next("PAL"), at: plan(spot), rotationDeg });
+    }
+    ctx.label(`Place ${truck}, a forklift that carries loads, and ${pallets === 1 ? "a pallet" : `${pallets} pallets`} for it: press W in 3D, walk up to it and press E`);
+  },
+});
+```
+
 ## Lift a crate and check a forklift at a gate with empty and loaded forks
 
 On Showcase sheet G-456, the same forklift backs out through the same gate twice: with its forks empty, and with the long crate on them as one more piece of the vehicle. Reports what each one meets and how far the truck had gone. Changes nothing.
@@ -12164,7 +12444,7 @@ export default defineScript({
     ctx.report("Circuit 3 off", outcome.changed);
     if (outcome.changed.length !== 1 || outcome.changed[0]?.part !== powerDoor.id) throw new Error("Only the door should have lost its power.");
     // The same with the things people use: the door stays shut without its circuit, and opens with it.
-    const played = use.play(ctx, [{ element: panel, use: "electrical:way:wired-door", to: "Off" }, { element: powerDoor }, { element: panel, use: "electrical:way:wired-door", to: "On" }, { element: powerDoor, wait: 2 }]);
+    const played = use.play(ctx, [{ element: panel, use: "way:3", to: "Off" }, { element: powerDoor }, { element: panel, use: "way:3", to: "On" }, { element: powerDoor, wait: 2 }]);
     ctx.report("Tried in order", played);
     if (played.stopped.length !== 1 || played.events.length !== 3) throw new Error("The door should have opened only once its circuit was back on.");
     ctx.label("Place a wired room: press W in 3D, then E at the switch, the panel or the door");
@@ -12956,6 +13236,96 @@ export default defineScript({
 });
 ```
 
+## Where clashes and open questions cluster, by room
+
+Three rooms on a level of their own with duct crossings and open questions, a risk report that puts each finding once in its room (else its level) with counts and density per 1,000 sf, and a plan sheet hatching each room by density. Counts side by side, no score.
+
+Run it: `npm run example -- design-risk-report`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-risk-report.ts`](../../packages/bim-script/examples/design-risk-report.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Where the design is weakest: open clashes and open questions put in the
+ * room they are in, counted and divided by the room's area, then hatched on a
+ * plan. Three 20 x 20 ft rooms on a level of their own: the plant room has two
+ * duct crossings and a question, the corridor a question pinned to a point,
+ * the office nothing. A third crossing sits on the level but in no room: it
+ * is counted on the level, with no area, so no density. There is no score:
+ * the plan hatches by density and the table lists counts side by side; which
+ * room to fix first is the reader's call.
+ *
+ * The plan hatches each room: crosshatch for the densest, then diagonal, then
+ * dots. Line hatches let the ducts show through, and the sheet prints black
+ * on white.
+ *
+ * Run locally with `npm run example -- design-risk-report`.
+ */
+import { building, checks, defineScript, documents, drafting, routes, units, type RiskBucket } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const X0 = 900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
+const square = (x: number, y: number) => [at(x, y), at(x + 20, y), at(x + 20, y + 20), at(x, y + 20)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Show where clashes and open questions cluster, by room");
+    ctx.note({ publicNote: "Counted clashes and open questions by room on a sample level and hatched the plan by density." });
+    // A level of its own, so the report reads only this sample on a model that has others (the Showcase).
+    const level = building.level(ctx, { id: "risk-sample-level", name: "Risk sample level", elevation: ft(400) });
+    const rooms = {
+      plant: building.room(ctx, { level, number: "R-1", name: "Plant", outline: square(0, 0) }),
+      corridor: building.room(ctx, { level, number: "R-2", name: "Corridor", outline: square(20, 0) }),
+      office: building.room(ctx, { level, number: "R-3", name: "Office", outline: square(40, 0) }),
+    };
+
+    const size = routes.rect(units.in(20), units.in(12));
+    const cross = (tag: string, x: number, y: number) => {
+      const supply = routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-supply-${tag}`, kind: "supply_air", name: `Supply ${tag}` }, height: ft(9), points: [at(x - 4, y), at(x + 4, y)] });
+      routes.along(ctx, { level, domain: "duct", size, system: { id: `risk-return-${tag}`, kind: "return_air", name: `Return ${tag}` }, height: ft(9), points: [at(x, y - 4), at(x, y + 4)] });
+      return supply.segment(1);
+    };
+    const plantDuct = cross("a", 6, 6);
+    cross("b", 14, 14);
+    cross("c", 30, 32);
+    documents.addQuestion(ctx, { text: "Can the supply duct drop 6 in. in the plant room?", askOf: "Mechanical", elementIds: [plantDuct] });
+    // A question's pin is plain millimetres.
+    documents.addQuestion(ctx, { text: "Is the corridor ceiling at 9 ft?", askOf: "Architect", point: { levelId: level, position: { x: (X0 + 30) * 304.8, y: 10 * 304.8 } } });
+
+    const risk = checks.riskReport(ctx, { levels: [level], clashes: { types: ["hard"] } });
+    ctx.report("Where findings cluster", risk);
+
+    // Plan and sheet: each room hatched by its density, crosshatch for the densest.
+    const plan = documents.planView(ctx, { level, name: "Risk sample level - findings by room", scale: 96, crop: { from: at(-4, -4), to: at(64, 40) } });
+    const densest = Math.max(0, ...risk.buckets.map((b) => b.density?.total ?? 0));
+    const hatchOf = (b: RiskBucket) => {
+      const d = b.density?.total ?? 0;
+      return d === 0 || densest === 0 ? null : d / densest > 2 / 3 ? "crosshatch" : d / densest > 1 / 3 ? "diagonal" : "dots";
+    };
+    const outlines: Record<string, ReturnType<typeof square>> = { [rooms.plant]: square(0, 0), [rooms.corridor]: square(20, 0), [rooms.office]: square(40, 0) };
+    const hatched: Record<string, string | null> = {};
+    for (const b of risk.buckets) {
+      const outline = b.roomId ? outlines[b.roomId] : undefined;
+      const hatch = hatchOf(b);
+      hatched[b.roomNumber ?? b.levelName] = hatch;
+      if (outline && hatch !== null) drafting.region(ctx, { view: plan, points: outline, hatch });
+    }
+    ctx.report("Hatch by room", hatched);
+
+    const sheet = documents.sheet(ctx, { number: "G-994", name: "DESIGN RISK BY ROOM (SAMPLE)", discipline: "general" });
+    documents.place(ctx, sheet, plan, { x: mm(200), y: mm(130) });
+    const row = (b: RiskBucket) => `${b.roomNumber ? `${b.roomNumber} ${b.roomName}` : `${b.levelName} (no room)`}: ${b.counts.clashes ?? 0} clashes, ${b.counts["questions:open"] ?? 0} open questions, ${b.density ? `${b.density.total} per ${risk.densityPer}` : "no area"}`;
+    drafting.note(ctx, {
+      view: sheet, at: { x: mm(30), y: mm(220) }, width: mm(300),
+      text: ["FINDINGS BY ROOM, MOST FIRST (COUNTS, NOT A SCORE)", ...risk.buckets.map(row), "Crosshatch: the most findings per floor area; diagonal, then dots, fewer."].join("\n"),
+    });
+  },
+});
+```
+
 ## Check rule settings
 
 Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.
@@ -13103,6 +13473,50 @@ export default defineScript({
 });
 ```
 
+## Separate stacked pipes beside a parallel run
+
+Compares two plans on one sheet. Three stacked pipes spread toward the clear side, keeping a fourth pipe visible at 3 mm paper spacing.
+
+Run it: `npm run example -- parallel-run-spacing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/parallel-run-spacing.ts`](../../packages/bim-script/examples/parallel-run-spacing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Compare the same four pipes in two plan views");
+    ctx.note({ publicNote: "Three pipes share an axis. Leave the adjacent pipe visible when separating them on paper." });
+    const level = building.level(ctx, { name: "Parallel pipes", elevation: units.mm(32000) });
+    for (const height of [950, 700, 450, 850]) {
+      const adjacent = height === 850;
+      const x = adjacent ? 150 : 0;
+      const system = adjacent
+        ? { id: "sample-cold", kind: "domestic_cold_water", name: "Cold" }
+        : { id: "sample-hot", kind: "domestic_hot_water", name: "Hot" };
+      routes.along(ctx, { id: "sample-run-" + height, level, domain: "pipe", size: routes.pipe(units.in(0.75), "copper"),
+        system, height: units.mm(height), points: [point(x, 0), point(x, 3000)] });
+    }
+
+    const sheet = documents.sheet(ctx, { id: "sample-spacing", number: "P-908", name: "Parallel pipes", discipline: "plumbing" });
+    for (const separate of [false, true]) {
+      const plan = documents.planView(ctx, {
+        id: separate ? "sample-separated" : "sample-axes", name: separate ? "Separated pipes" : "Pipe axes",
+        level, discipline: "plumbing", scale: 50, detailLevel: "medium", hideDrafting: ["run_labels"],
+        crop: { from: point(-3000, -1000), to: point(3000, 4000) },
+      });
+      documents.setView(ctx, plan, { offsetStackedRuns: separate, stackedRunSpacingMm: 3 });
+      documents.place(ctx, sheet, plan, point(separate ? 500 : 300, 250));
+    }
+  },
+});
+```
+
 ## Stagger overlapping grid bubbles on a plan
 
 Separate crowded grid heads on a 1:96 plan. Jog both ends of adjacent grid lines by signed paper lengths without moving the axes or changing dimensions.
@@ -13194,6 +13608,75 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "S-101", name: "LEVEL 1 FRAMING PLAN", discipline: "structure" });
     documents.place(ctx, sheet, plan, { x: units.mm(400), y: units.mm(300) });
     ctx.report(`${numbered.length} numbered and ${lettered.length} lettered grid lines dimensioned on ${plan}`, { plan, sheet, bottom, bays: BAYS, overallFt: east });
+  },
+});
+```
+
+## One-page site summary for Parcel B-1 (G-011)
+
+Prints zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state. The unverified FAR limit marks the zoning block, the pro forma amounts are withheld, carbon reads not estimated, and Print Proof checks the page.
+
+Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-summary-sheet.ts`](../../packages/bim-script/examples/site-summary-sheet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A one-page site summary for Parcel B-1: zoning fit, yield, cost and carbon, each figure
+ * with its source and state, as on Showcase sheet G-011. Every zoning control is stated with
+ * its source. Floors outside the parcel prevent a parcel FAR comparison. The pro forma
+ * assumptions are PLACEHOLDERS. They stay in the script. The
+ * amounts print as "withheld" unless you turn showAmounts on. Carbon reads "not estimated".
+ * The page gives no verdict. Print Proof then checks the page and gives its print hash.
+ * It reads the model's first parcel; on a model with none, the zoning block says so.
+ *
+ * npm run example -- site-summary-sheet
+ */
+import { defineScript, documents, type ProFormaInput, type SiteSummarySheetSpec } from "@permitzip/bim-script";
+
+const TABLE = "Synthetic C-2 zoning table (made-up figures)";
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+
+const sources: SiteSummarySheetSpec["sources"] = {
+  far: { source: "FAR limit stored on the parcel, not yet checked against the code" },
+  impervious: { source: `${TABLE}, impervious coverage`, verified: true },
+  openSpace: { source: `${TABLE}, open space`, verified: true },
+  parking: { source: `${TABLE}, parking ratio`, verified: true },
+  ada: { source: "2010 ADA 208.2 table", verified: true },
+  setbacks: { source: `${TABLE}, yards`, verified: true },
+  easements: { source: "Synthetic plat easements (made up)", verified: true },
+};
+
+// PLACEHOLDER assumptions, for illustration only. Replace every figure with your own.
+const proForma: ProFormaInput = {
+  currency: "USD",
+  columns: "none",
+  capRate: 0.06,
+  vacancy: 0.05,
+  opex: { shareOfIncome: 0.35 },
+  softCostShare: 0.25,
+  land: usd(2_500_000),
+  uses: {
+    residential: { label: "Residential", hardCost: { amount: usd(190), per: "ft2" }, rent: { amount: usd(2_400), per: "unit", period: "month" }, units: 24 },
+    parking_garage: { label: "Structured parking", hardCost: { amount: usd(24_000), per: "stall" }, rent: { amount: usd(80), per: "stall", period: "month" } },
+    office_space: { label: "Office", hardCost: { amount: usd(240), per: "ft2" }, rent: { amount: usd(36), per: "ft2", period: "year" } },
+  },
+  ignore: ["struct.roof_ordinary", "corridor"],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
+  },
+  run(ctx, { showAmounts }) {
+    ctx.label("One-page site summary for Parcel B-1");
+    ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
+    const page = documents.siteSummarySheet(ctx, { number: "G-011A", name: "SITE SUMMARY (SCRIPT)", sources, proForma, showAmounts });
+    ctx.report("Blocks", page.blocks.map((b) => ({ block: b.name, state: b.state, rows: b.rows.map((r) => `${r.label}: ${r.value} (${r.state})`) })));
+    const proof = documents.proofSheet(ctx, page.sheetId);
+    ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof.counts);
+    ctx.report(`Sheet ${proof.sheetNumber} print hash`, proof.printHash);
   },
 });
 ```
@@ -20810,6 +21293,47 @@ export default defineScript({
 });
 ```
 
+## See which zoning limits are set and which are built-in
+
+Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.
+
+Run it: `npm run example -- zoning-limit-sources`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/zoning-limit-sources.ts`](../../packages/bim-script/examples/zoning-limit-sources.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- zoning-limit-sources
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["zone", "slab", "room", "space", "part"], calc: ["civil.site_statistics"] },
+  parameters: {},
+  run(ctx) {
+    const { ft } = units;
+    const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const parcel = civil.siteZone(ctx, { name: "Lot 7", purpose: "civil.parcel", level, outline: [at(0, 0), at(200, 0), at(200, 150), at(0, 150)] });
+    building.floor(ctx, { level, points: [at(60, 50), at(140, 50), at(140, 110), at(60, 110)], thickness: ft(0.5) });
+
+    // No limit is set yet. Built-in values stand in, so the result is CHECK with a warning, never PASS.
+    const before = civil.siteStatistics(ctx, { parcelId: parcel });
+    // The parcel names two limits. An option wins over the parcel for this one run.
+    civil.setZoningRequirements(ctx, parcel, { maxFar: 0.5, maxImperviousPct: 80 });
+    const after = civil.siteStatistics(ctx, { parcelId: parcel, maxImperviousPct: 70 });
+
+    const read = (result: typeof before) => !result.ok ? result.reason : ({
+      warnings: result.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
+      sources: result.run.steps[0]?.detail,
+      status: result.run.values.find((v) => v.key === "status")?.value,
+    });
+    ctx.report("No limits set", read(before));
+    ctx.report("Two set on the parcel, one given for this run", read(after));
+    ctx.label("Show which zoning limits are set");
+    ctx.note({ publicNote: "Take every limit from the local ordinance. The built-in values are placeholders." });
+  },
+});
+```
+
 ## Civil site constraints
 
 Creates a synthetic terrain, parcel, phase limits, access and drainage lines, and a utility run. Checks exact native evidence against supplied criteria and reports missing external evidence separately.
@@ -24860,6 +25384,76 @@ export default defineScript({
 });
 ```
 
+## Civil site-plan colour and graphics controls
+
+Two civil site plans of one parcel on sheet C-110: the standard overlay, and coloured parcel and setback lines with contours, fills, hatching and zone labels hidden (civil.setSitePlanGraphics switches and zoneStyles, category overrides for colour and line weight, and a coloured drafting line).
+
+Run it: `npm run example -- civil-site-graphics`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/civil-site-graphics.ts`](../../packages/bim-script/examples/civil-site-graphics.ts).
+
+```ts
+/**
+ * Civil site-plan colour and graphics, per view.
+ *
+ * Two plans of one site. The first keeps the overlay's standard graphics. The
+ * second keeps coloured parcel and setback lines while hiding contours, fills,
+ * hatching and zone labels:
+ *
+ * - colour and line weight per civil class come from the view's category
+ *   overrides (`civil.parcel`, `civil.setback`, `civil.grading_surface`, …);
+ * - `civil.setSitePlanGraphics` switches fills, outlines, hatching and labels,
+ *   and `zoneStyles` restyles one zone;
+ * - `drafting.line` takes a `colour` for hand-drawn linework.
+ *
+ * Sheets print the colours unless the project prints black only.
+ *
+ * Run it: `npm run example -- civil-site-graphics`.
+ */
+import { defineScript, units, building, documents, civil, drafting } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const xy = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "view"] },
+  parameters: {},
+  notes: { publicNote: "Lays out two civil site plans of one parcel: standard graphics, and coloured boundaries with contours and fills hidden." },
+  run(ctx) {
+    ctx.label("Civil site-plan colour and graphics controls");
+    const level = building.level(ctx, { name: "Site", elevation: ft(0) });
+    const parcel = civil.siteZone(ctx, { name: "Parcel", purpose: "civil.parcel", level, outline: [xy(0, 0), xy(120, 0), xy(120, 80), xy(0, 80)] });
+    civil.siteZone(ctx, { name: "Setback", purpose: "civil.setback", level, outline: [xy(10, 10), xy(110, 10), xy(110, 70), xy(10, 70)] });
+    civil.siteZone(ctx, { name: "Utility easement", purpose: "civil.easement", level, outline: [xy(0, 62), xy(120, 62), xy(120, 76), xy(0, 76)] });
+    civil.siteZone(ctx, { name: "Drive", purpose: "civil.pavement_area", level, outline: [xy(44, 0), xy(68, 0), xy(68, 40), xy(44, 40)] });
+
+    // Leave room above the north parcel line for each plan’s legend.
+    const crop = { from: xy(-10, -10), to: xy(130, 102) };
+    const standard = documents.planView(ctx, { level, name: "Site Plan - standard", scale: 120, discipline: "civil", crop });
+    civil.setSitePlanGraphics(ctx, standard, { mode: "site_plan" });
+
+    const boundaries = documents.planView(ctx, { level, name: "Site Plan - boundaries", scale: 120, discipline: "civil", crop });
+    civil.setSitePlanGraphics(ctx, boundaries, {
+      mode: "site_plan",
+      showFills: false,
+      showHatching: false,
+      showZoneLabels: false,
+      zoneStyles: { [parcel]: { colour: "#c2410c", weight: "heavy" } },
+    });
+    documents.setView(ctx, boundaries, {
+      categoryOverrides: {
+        "civil.setback": { colour: "#15803d", lineWeights: { projection: "wide" } },
+        "civil.grading_surface": { visible: false },
+      },
+    });
+    drafting.line(ctx, { view: boundaries, from: xy(10, 40), to: xy(44, 40), colour: "#1d4ed8", weight: "wide" });
+
+    const sheet = documents.sheet(ctx, { number: "C-110", name: "Site Graphics", discipline: "civil", group: "Civil" });
+    documents.place(ctx, sheet, standard, { x: units.mm(210), y: units.mm(275) });
+    documents.place(ctx, sheet, boundaries, { x: units.mm(585), y: units.mm(275) });
+  },
+});
+```
+
 ## Fuel gas (hybrid 2 psi / 7 in. w.c.)
 
 A commercial kitchen and mechanical room supplied at 2 psi natural gas through a line pressure regulator to 7 in. w.c. appliances, with shutoff valve, drip leg, combustion exhaust/intake venting, IFGC 2021 zone-by-zone gas sizing, and a plan, live riser diagram, and gas schedules on sheet P-401.
@@ -25431,7 +26025,7 @@ export default defineScript({
       viewTopRef: "level_above",
       viewBottom: ft(0),
       viewDepth: ft(0),
-      browserGroup: "Plumbing",
+      browserGroup: "Plumbing / Domestic Water",
       sortOrder: 201,
       detailLevel: "medium",
     });
@@ -25441,6 +26035,7 @@ export default defineScript({
       // Keep fixture marks and pipe sizes. The pressure report still uses every fixture load.
       hints: { detail: "schematic", pipeLabels: ["size"] },
     });
+    documents.setDiagram(ctx, waterRiser, { discipline: "plumbing", browserGroup: "Plumbing / Domestic Water" });
     const fixtureSchedule = documents.schedule(ctx, {
       name: uniqueViewName("Plumbing Fixture Schedule"),
       category: "plumbing_fixture",
@@ -29534,6 +30129,71 @@ export default defineScript({
     building.setFurnitureHeight(ctx, table, units.mm(1050));
     ctx.note({ publicNote: "Place furniture and casework at their own heights, an upper cabinet above the floor, and raise a table to counter height." });
     ctx.label("Place furniture and casework at their own heights");
+  },
+});
+```
+
+## Wall thickness against its type
+
+Draws two walls of one 6 in. partition type, one at the type's thickness and one 4 1/2 in. thick, and runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.
+
+Run it: `npm run example -- wall-type-thickness`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-type-thickness.ts`](../../packages/bim-script/examples/wall-type-thickness.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// A wall whose thickness differs from its type's: the `wall-thickness-differs-from-type` check.
+//
+// Picking a type sets a wall to the type's thickness. A wall drawn at its own size keeps that size, and a type whose
+// thickness changes later leaves its walls behind. The IFC export then writes the type beside a body of another
+// thickness. The coordination check warns on each typed wall whose thickness is not its type's, naming the wall,
+// the type, both thicknesses and the difference. Walls with no type, and types with no thickness, are not checked.
+// The check reports only; `fix` puts the wall back on its type's thickness with `building.setType`.
+//
+// Showcase sheet A-1108 shows the same two walls. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+const RULE = "wall-thickness-differs-from-type";
+const TYPE = "example-partition-p6";
+
+export default defineScript({
+  kind: "layout",
+  // The check reads each wall and its type.
+  reads: { levels: true, kinds: ["wall", "element_type"] },
+  parameters: { fix: { type: "boolean", label: "Give the thinner wall its type's thickness", default: false } },
+  run(ctx, { fix }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // Well clear of the Showcase building.
+    const at = (xFt: number, yFt: number) => ({ x: units.mm(262_000 + Math.round(xFt * 304.8)), y: units.mm(380_000 + Math.round(yFt * 304.8)) });
+
+    // A 6 in. partition type: its size is the thickness every wall of the type should have.
+    ctx.edit({ type: "create_element_type", typeId: TYPE, name: "Partition P6", forKinds: ["wall"], size: { thicknessMm: 152.4 } });
+    // This wall takes the type's thickness.
+    const matchesId = building.wall(ctx, { level, from: at(0, 8), to: at(12, 8), typeId: TYPE, height: ft(9) });
+    // This one is drawn at its own 4 1/2 in.
+    const differsId = building.wall(ctx, { level, from: at(0, 0), to: at(12, 0), typeId: TYPE, thickness: inch(4.5), height: ft(9) });
+
+    const rule = checks.rules(ctx, { ids: [RULE] })[0];
+    const found = checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" });
+    if (found.length !== 1 || !found[0]!.elementIds.includes(differsId) || found.some((f) => f.elementIds.includes(matchesId))) {
+      throw new Error(`Expected one warning, on the 4 1/2 in. wall only; got ${JSON.stringify(found.map((f) => f.message))}`);
+    }
+    // Picking the type again sets the wall to the type's 6 in. and the warning clears. Setting the type it already has
+    // changes nothing, so clear the type first (clearing keeps the size), then give it back.
+    if (fix) {
+      building.setType(ctx, differsId, null);
+      building.setType(ctx, differsId, TYPE);
+    }
+    const after = fix ? checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" }) : found;
+
+    ctx.report("Wall thickness against its type", {
+      rule: rule ? { id: rule.id, title: rule.title, severity: rule.severity, pack: rule.pack } : null,
+      findings: found.map((f) => ({ severity: f.severity, elements: f.elementIds, message: f.message })),
+      afterFix: fix ? after.map((f) => f.message) : null,
+    });
+    ctx.note({ publicNote: "Check two walls of one 6 in. partition type, one drawn 4 1/2 in. thick, against their type's thickness." });
+    ctx.label(fix ? `Thinner wall set to its type: ${after.length} finding(s) left` : "1 wall differs from its type: 4 1/2 in. wall, 6 in. type (the report has the message)");
   },
 });
 ```
