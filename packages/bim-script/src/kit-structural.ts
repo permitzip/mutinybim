@@ -231,4 +231,4 @@ function equipmentMass(ctx: ScriptContext, partId: string): Measure | null {
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...serviceNetworks, ...woodOrder, ...houseFraming });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...serviceNetworks, ...woodOrder, ...houseFraming });

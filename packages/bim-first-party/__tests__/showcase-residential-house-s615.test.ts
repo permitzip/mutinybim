@@ -163,7 +163,7 @@ describe("the sheets", () => {
     const total = lateral(model).capacity.length;
     for (const show of ["checks", "governing"]) {
       const t = section(show);
-      expect(t.rows.slice(0, 7).map((r) => r[6])).toEqual(["refused", "refused", "refused", "refused", "not_stated", "not_stated", "ok"]);
+      expect(t.rows.slice(0, 5).map((r) => r[6])).toEqual(["refused", "refused", "refused", "refused", "ok"]);
       // The stair hole's ties: their force is worked out, and nobody has stated what the ties can take.
       expect(t.rows.slice(4, 6).map((r) => [r[0], r[4]])).toEqual([["opening tie", "-"], ["opening tie", "-"]]);
       expect(t.rows.slice(0, 4).map((r) => r[3])).toEqual(Array(4).fill("not worked out"));

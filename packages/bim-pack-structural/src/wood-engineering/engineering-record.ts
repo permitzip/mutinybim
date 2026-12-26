@@ -70,6 +70,8 @@ export interface WoodEngineeringRead {
   readonly status: "passes" | "fails" | "incomplete" | "refused";
   readonly governing: string | null;
   readonly utilisation: number | null;
+  /** What the standard doesn't permit whatever the strength, in words; null when nothing is. */
+  readonly notPermitted: string | null;
   readonly stale: boolean;
   readonly findings: readonly EngineeringFinding[];
   readonly dependsOn: readonly string[];
@@ -161,7 +163,7 @@ export function woodEngineeringOf(elements: Elements, el: BimElement, units: Uni
   const stored = readJson(el, RECORD, problems) ?? null;
   const stated = readJson(el, INPUT, problems) ?? null;
   const made = !stored || !stated
-    ? { id: el.id, record: stored, stated: stated ?? {}, input: {}, digest: "", output: null, status: "refused" as const, governing: null, utilisation: null, stale: false, dependsOn: [el.id],
+    ? { id: el.id, record: stored, stated: stated ?? {}, input: {}, digest: "", output: null, status: "refused" as const, governing: null, utilisation: null, notPermitted: null, stale: false, dependsOn: [el.id],
         findings: [{ severity: "error" as const, code: "unreadable" as const, message: `Wood engineering check ${el.id}: ${problems[0] ?? "nothing is stated in it"}`, ids: [el.id] }] }
     : { id: el.id, ...work(elements, el.id, stored, stated, units) };
   byId.set(key, made);
@@ -175,8 +177,10 @@ function work(elements: Elements, self: string, stored: EngineeringRecord, state
   const say = (severity: EngineeringFinding["severity"], code: EngineeringFinding["code"], message: string, ids: readonly string[] = []) => findings.push({ severity, code, message: `${stored.name}: ${message}`, ids: [self, ...ids] });
   const member = stored.member ? [stored.member.framing] : [];
   const stale = run.digest !== stored.digest;
-  if (run.status === "fails") say("error", "fails", `${run.governing ?? "a check"} is over its limit${run.utilisation === null ? "" : ` (${Math.round(run.utilisation * 100)}%)`}, or a cut isn't permitted`, member);
-  else if (run.status !== "passes") say("warning", "incomplete", run.open[0] ?? "not everything it needs is stated", member);
+  if (run.status === "fails") {
+    const over = run.utilisation === null || run.utilisation > 1 ? `${run.governing ?? "a check"} is over its limit${run.utilisation === null ? "" : ` (${Math.round(run.utilisation * 100)}%)`}` : null;
+    say("error", "fails", [run.notPermitted && `not permitted, whatever its strength: ${run.notPermitted}`, over].filter(Boolean).join(". Also, "), member);
+  } else if (run.status !== "passes") say("warning", "incomplete", run.open[0] ?? "not everything it needs is stated", member);
   if (stale) say("warning", "stale", `what it was worked out from has changed since revision ${stored.revision} was saved. The answer shown is today's`, member);
   const truss = isTruss(run.output);
   for (const f of stored.feeds ?? []) {
@@ -189,22 +193,22 @@ function work(elements: Elements, self: string, stored: EngineeringRecord, state
     const off = Object.entries(f.bearings).filter(([joint, b]) => differs(read.data.bearings.find((x) => x.id === b)?.cases ?? [], cases[joint] ?? []));
     if (off.length) say("warning", "reactions", `truss ${read.data.mark}'s reactions at ${off.map(([, b]) => b).join(", ")} aren't this analysis's any more. Hand them on again, or take the link out`, [f.truss]);
   }
-  return { record: stored, stated, input: run.input, digest: run.digest, output: run.output, status: run.status, governing: run.governing, utilisation: run.utilisation, stale, findings, dependsOn: [...dependsOn] };
+  return { record: stored, stated, input: run.input, digest: run.digest, output: run.output, status: run.status, governing: run.governing, utilisation: run.utilisation, notPermitted: run.notPermitted, stale, findings, dependsOn: [...dependsOn] };
 }
 
-export interface EngineeringRun { readonly input: EngineeringInput; readonly digest: string; readonly output: Output | null; readonly status: WoodEngineeringRead["status"]; readonly governing: string | null; readonly utilisation: number | null; readonly open: readonly string[]; readonly dependsOn: readonly string[] }
+export interface EngineeringRun { readonly input: EngineeringInput; readonly digest: string; readonly output: Output | null; readonly status: WoodEngineeringRead["status"]; readonly governing: string | null; readonly utilisation: number | null; readonly notPermitted: string | null; readonly open: readonly string[]; readonly dependsOn: readonly string[] }
 /** Runs one check on what is stated and what the model gives now. Stores nothing. */
 export function runEngineering(elements: Elements, kind: EngineeringKind, name: string, member: EngineeringRecord["member"], stated: EngineeringInput, units: UnitSystem = "imperial"): EngineeringRun {
   const { input, problems, dependsOn } = fill(elements, kind, name, member, stated, units);
   const digest = inputDigest(input);
-  if (problems.length) return { input, digest, output: null, status: "incomplete", governing: null, utilisation: null, open: problems, dependsOn };
+  if (problems.length) return { input, digest, output: null, status: "incomplete", governing: null, utilisation: null, notPermitted: null, open: problems, dependsOn };
   const output = RUN[kind](input);
   const value = (key: string) => output.values.find((v) => v.key === key)?.value;
   const status = value("status");
-  const worst = value("max_utilisation"), governing = value("governing");
+  const worst = value("max_utilisation"), governing = value("governing"), barred = value("not_permitted");
   return {
     input, digest, output, status: status === "passes" || status === "fails" || status === "incomplete" ? status : "refused",
-    governing: typeof governing === "string" ? governing : null, utilisation: typeof worst === "number" ? worst : null, open: output.issues.filter((i) => i.severity === "error").map((i) => i.message), dependsOn,
+    governing: typeof governing === "string" ? governing : null, utilisation: typeof worst === "number" ? worst : null, notPermitted: typeof barred === "string" ? barred : null, open: output.issues.filter((i) => i.severity === "error").map((i) => i.message), dependsOn,
   };
 }
 
@@ -212,7 +216,7 @@ export function runEngineering(elements: Elements, kind: EngineeringKind, name: 
 export function woodEngineeringValues(elements: Elements, spec: Omit<EngineeringRecord, "digest"> & { readonly input: EngineeringInput }, units: UnitSystem = "imperial"): { readonly values: Readonly<Record<string, string | null>>; readonly run: EngineeringRun } | { readonly refused: string } {
   const { input, ...rest } = spec;
   // As it reads back: JSON has no undefined.
-  const stated = JSON.parse(JSON.stringify(input)) as EngineeringInput;
+  const stated: EngineeringInput = INPUT.schema.parse(JSON.parse(JSON.stringify(input)));
   const run = runEngineering(elements, rest.kind, rest.name, rest.member, stated, units);
   const out: Record<string, string | null> = {};
   const refused = writeJson(RECORD, { ...rest, digest: run.digest }, out) ?? writeJson(INPUT, { ...stated }, out);
