@@ -1,3 +1,4 @@
+import { hostIdOf, ReadIndex, withElementReads, type ReadSource } from "../elements/reads";
 import { elementClass } from "../categories/element";
 import { isRegisteredDiscipline } from "../disciplines/registry";
 import { modelStatePackSet, withPackSet } from "../packs/scope";
@@ -5,7 +6,6 @@ import { avatarOf } from "../part-model/avatar";
 import { levelOf, ownLevelId } from "../fields/providers/level-room";
 import { ORGANIZATION_ZONE } from "../organization/model";
 import { GLOBAL_LEVEL } from "../partition";
-import { ReadIndex, withElementReads } from "../elements/reads";
 import { elementKindTable, kernelKindRow } from "../registry/element-kind-point";
 import { asElementId } from "../types";
 import { elementKeys, elementsOfKind } from "../store";
@@ -38,10 +38,9 @@ export interface PlayCopy {
 }
 
 interface Following {
-  /** What each record in the copy was made reading. */
   readonly readers: ReadIndex;
-  /** The model it was last made from: what an edit changed is read off it. */
-  from: ModelState["elements"];
+  /** When a record's kind or host stays behind, keep just that dependency metadata for deletion. */
+  readonly omitted: Map<string, ReadSource>;
   /** How many placed parts are of each type. */
   readonly placed: Map<string, number>;
   readonly left: Map<string, Left>;
@@ -156,7 +155,7 @@ const levelName = (el: BimElement | undefined): string | undefined => (el?.kind 
 const levelNames = (elements: ModelState["elements"]) => new Map(elementsOfKind(elements, "level").flatMap((l) => (gone(l) ? [] : [[l.id as string, l.name] as const])));
 
 /** Makes one record of the copy at a time, noting what each one read on the way. */
-function maker(model: ModelState, startViewId: string | null, { readers, placed, left, byLevelName }: Following): (id: string) => BimElement | null {
+function maker(model: ModelState, startViewId: string | null, { readers, omitted, placed, left, byLevelName }: Following): (id: string) => BimElement | null {
   const view = startViewId === null ? undefined : model.elements[asElementId(startViewId)];
   const viewWords = wordsIn(view?.kind === "view" ? view.props : undefined);
   const usesType = (id: string) => {
@@ -170,15 +169,24 @@ function maker(model: ModelState, startViewId: string | null, { readers, placed,
     const without = el && leftOf(el, face, model, ctx);
     if (without) left.set(id, without);
     else left.delete(id);
-    // Each record reads through a view of its own. In a shared one, an index built for the first would answer the rest unnoted.
-    const made = !el || !face ? null : withElementReads(model.elements, (read) => {
-      // Which of its hosts an opening's level comes from.
-      if (el.kind === "opening") void read[el.hostId];
-      // `updatePlayCopy` and `needsNew` know what the starting view reads, so it needs no notes.
-      return projected(el, face, { ...ctx, elements: el.kind === "view" ? model.elements : read }, model, byLevelName);
-    });
-    readers.put(id, made?.reads ?? null);
-    return made?.result ?? null;
+    let own: BimElement | null = null;
+    if (el && face && el.kind !== "view") {
+      // Each answer gets its own view so a cached lookup never hides a second reader.
+      const { result, reads } = withElementReads(model.elements, (elements) => {
+        // An opening's level comes from its host, read by partitionFor on the original model.
+        if (el.kind === "opening") void elements[el.hostId];
+        return projected(el, face, { ...ctx, elements }, model, byLevelName);
+      });
+      readers.put(id, reads);
+      own = result;
+    } else {
+      readers.put(id, null);
+      // The starting view's dependencies are handled by updatePlayCopy and needsNew.
+      if (el && face) own = projected(el, face, { ...ctx, elements: model.elements }, model, byLevelName);
+    }
+    if (el && (!own || el.kind !== own.kind || hostIdOf(el) !== hostIdOf(own))) omitted.set(id, { kind: el.kind, hostId: hostIdOf(el) });
+    else omitted.delete(id);
+    return own;
   };
 }
 
@@ -195,7 +203,7 @@ function playSettings({ minStraightMm, tapEndClearanceMm, minTapSpacingMm, conne
 export function* makePlayCopy(model: ModelState, wantedView?: string | null): Generator<undefined, PlayCopy> {
   const startViewId = playStartView(model, wantedView);
   const elements: Record<string, BimElement> = Object.create(null) as Record<string, BimElement>;
-  const following: Following = { readers: new ReadIndex(), from: model.elements, placed: new Map(), left: new Map(), levels: levelNames(model.elements), byLevelName: new Set() };
+  const following: Following = { readers: new ReadIndex(), omitted: new Map(), placed: new Map(), left: new Map(), levels: levelNames(model.elements), byLevelName: new Set() };
   for (const part of elementsOfKind(model.elements, "part")) count(following.placed, typeOfPlaced(part), 1);
   const make = maker(model, startViewId, following);
   const all = elementKeys(model.elements);
@@ -245,11 +253,12 @@ function needsNew({ startViewId, model: own, following: { levels } }: PlayCopy, 
  */
 export function updatePlayCopy(copy: PlayCopy, model: ModelState, changedIds: Iterable<string>): { readonly copy: PlayCopy; readonly change: PlayChange } | null {
   const { startViewId, following } = copy;
-  const { readers, placed, left, levels, byLevelName } = following;
+  const { readers, omitted, placed, left, levels, byLevelName } = following;
   const changed = new Set(changedIds);
   if (needsNew(copy, model, changed)) return null;
   const elements = copy.model.elements as Record<string, BimElement>;
-  const ids = new Set([...changed, ...readers.touchedBy([...changed].map((id) => ({ id, was: following.from[asElementId(id)], is: model.elements[asElementId(id)] })))]);
+  const touched = readers.touchedBy([...changed].map((id) => ({ id, was: omitted.get(id) ?? elements[id], is: model.elements[asElementId(id)] })));
+  const ids = new Set([...changed, ...touched]);
   for (const id of changed) {
     const called = levelName(model.elements[asElementId(id)]);
     if (called !== undefined && called !== levels.get(id)) {
@@ -257,15 +266,14 @@ export function updatePlayCopy(copy: PlayCopy, model: ModelState, changedIds: It
       for (const one of byLevelName) ids.add(one);
       if (startViewId !== null) ids.add(startViewId);
     }
-    const had = typeOfPlaced(elements[id]);
+    const was = typeOfPlaced(elements[id]);
     const is = typeOfPlaced(model.elements[asElementId(id)]);
-    if (had === is) continue;
-    count(placed, had, -1);
+    if (was === is) continue;
+    count(placed, was, -1);
     count(placed, is, 1);
     // The first of a type brings it, and the last takes it away.
-    for (const type of [had, is]) if (type !== undefined) ids.add(type);
+    for (const type of [was, is]) if (type !== undefined) ids.add(type);
   }
-  following.from = model.elements;
   const make = maker(model, startViewId, following);
   const put: BimElement[] = [];
   const removed: string[] = [];

@@ -1,5 +1,4 @@
-import { hostIdOf } from "../elements/host-id";
-import { readingHosted } from "../elements/reads";
+import { hostIdOf, readingHost } from "../elements/reads";
 import { registerRevisionCarry } from "../revision-carry";
 import { elementValues } from "../store";
 import type { BimElement } from "../types";
@@ -90,8 +89,8 @@ function derive(base: Layer, from: Elements, to: Elements, changedIds: Iterable<
 }
 
 /** The ids of the elements hosted on `hostId` in this record, in no particular order. */
-export function hostedIds(given: Elements, hostId: string): readonly string[] {
-  const elements = readingHosted(given, hostId);
+export function hostedIds(source: Elements, hostId: string): readonly string[] {
+  const elements = readingHost(source, hostId);
   let layer = cache.get(elements);
   if (!layer) {
     layer = build(elements);
