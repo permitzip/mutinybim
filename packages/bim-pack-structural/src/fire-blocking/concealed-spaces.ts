@@ -52,13 +52,21 @@ const chase = z.strictObject({
   /** A shaft the project gives a fire-resistance rating. */
   rating: z.strictObject({ text: z.string().trim().min(2).max(120), source }).optional(), source,
 });
+/** A masonry fireplace, or a factory-built one, whose listing gives its clearance (R1001.11, R1004.1). Its chimney is stated apart. */
+const fireplace = z.strictObject({
+  kind: z.literal("fireplace"), id: name, level: ident, build: z.enum(["masonry", "factory_built"]), outline,
+  /** A point on its back face: 4 in. there, 2 in. at its front and sides. */
+  back: point, topMm: above,
+  listing: z.strictObject({ text: z.string().trim().min(3).max(160), clearanceIn: z.number().min(0).max(36), source }).optional(), source,
+});
 const separation = z.strictObject({ kind: z.literal("unit_separation"), from: point, to: point, source });
 
-export const concealedSpace = z.discriminatedUnion("kind", [soffit, stringers, underStair, chimney, chase, separation]);
+export const concealedSpace = z.discriminatedUnion("kind", [soffit, stringers, underStair, chimney, fireplace, chase, separation]);
 export type ConcealedSpace = z.infer<typeof concealedSpace>;
 export type StatedSoffit = z.infer<typeof soffit>;
 export type StatedStringers = z.infer<typeof stringers>;
 export type StatedChimney = z.infer<typeof chimney>;
+export type StatedFireplace = z.infer<typeof fireplace>;
 export type StatedChase = z.infer<typeof chase>;
 
 /** Two stated spaces that would answer for the same place, or null. */
@@ -105,6 +113,29 @@ export function chimneyClearance(c: Pick<StatedChimney, "build" | "stands" | "li
   if (c.listing) return { mm: c.listing.clearanceIn * IN, section: c.build === "masonry" ? "R1003.18 exception 1" : "R1005.1" };
   if (c.build === "factory_built") return null;
   return { mm: (c.stands === "outside" ? 1 : 2) * IN, section: "R1003.18" };
+}
+
+/** A strip outside one edge of a ring, `mm` wide. */
+export function stripOutside(ring: readonly Vec2[], i: number, mm: number): Vec2[] {
+  const [a, b] = [ring[i] ?? { x: 0, y: 0 }, ring[(i + 1) % ring.length] ?? { x: 0, y: 0 }];
+  const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const turn = Math.sign(ring.reduce((s, p, k) => { const q = ring[(k + 1) % ring.length] ?? p; return s + p.x * q.y - q.x * p.y; }, 0)) || 1;
+  const n = { x: ((b.y - a.y) / l) * mm * turn, y: (-(b.x - a.x) / l) * mm * turn };
+  return [a, b, { x: b.x + n.x, y: b.y + n.y }, { x: a.x + n.x, y: a.y + n.y }];
+}
+/**
+ * How far combustible framing stands from each edge of a fireplace. Masonry:
+ * 2 in. from its front and sides, 4 in. from its back (R1001.11). A listing
+ * gives one distance all round. Factory-built with no listing: nothing to
+ * measure against (R1004.1).
+ */
+export function fireplaceClearance(f: Pick<StatedFireplace, "build" | "listing" | "outline" | "back">): { readonly byEdgeMm: readonly number[]; readonly section: string } | null {
+  const ring = ringOf(f.outline);
+  if (f.listing) { const mm = f.listing.clearanceIn * IN; return { byEdgeMm: ring.map(() => mm), section: f.build === "masonry" ? "R1001.11 exception 1" : "R1004.1" }; }
+  if (f.build === "factory_built") return null;
+  const off = ring.map((a, i) => toEdge({ x: f.back[0], y: f.back[1] }, a, ring[(i + 1) % ring.length] ?? a));
+  const back = off.indexOf(Math.min(...off));
+  return { byEdgeMm: ring.map((_, i) => (i === back ? 4 : 2) * IN), section: "R1001.11" };
 }
 
 export interface CorniceCrossing { readonly at: Vec2; /** From the roof's edge to the outer face of the wall under it, along the line; null when no listed wall stands under it. */ readonly overhangMm: number | null }

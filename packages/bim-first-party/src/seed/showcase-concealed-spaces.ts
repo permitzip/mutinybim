@@ -95,8 +95,8 @@ export function showcaseConcealedSpaces(): readonly Command[] {
     { type: "create_element", elementId: ids.stair, levelId: "L1", kind: "architecture.stair", placement: { kind: "line", start: at(STAIR.from, (STAIR.y0 + STAIR.y1) / 2), end: at(STAIR.to, (STAIR.y0 + STAIR.y1) / 2) }, size: { widthMm: 3 * FT }, values: { "architecture.top_level": "L2", "architecture.risers": 21, "architecture.arrival_slab": ids.floor } } as Command,
     closet(ids.closet.side, at(STAIR.closet, STAIR.y0 - CLOSET_WALL / 2), at(STAIR.to + CLOSET_WALL, STAIR.y0 - CLOSET_WALL / 2)),
     closet(ids.closet.end, at(STAIR.to + CLOSET_WALL / 2, STAIR.y0), at(STAIR.to + CLOSET_WALL / 2, D - 5.5 / 12)),
-    // Under the stair, which is 6 ft 1 in. clear here.
-    closet("s623-closet-foot", at(STAIR.closet, STAIR.y0), at(STAIR.closet, D - 5.5 / 12), 6),
+    // Up to the stair, which is 6 ft 1 1/2 in. clear at this wall's low face: 6 ft left a gap over it.
+    closet("s623-closet-foot", at(STAIR.closet, STAIR.y0), at(STAIR.closet, D - 5.5 / 12), 6 + 1.5 / 12),
     { type: "create_hosted", elementId: ids.closet.door, hostId: ids.closet.side, kind: "opening", openingType: "door", s: 5.75 * FT, side: -1, size: { widthMm: 2.5 * FT, heightMm: 6 * FT }, mark: "S623-1" } as Command,
     // The stair is one more way out for the Showcase's emergency lighting check, so it has battery lights at its foot and head.
     ...([["L1", 7, 9], ["L2", 17, 8]] as const).map(([levelId, x, h], i): Command => ({

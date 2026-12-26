@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isCodeRecordOf } from "../code-record";
-import { elementsOfKind, unitSystemOf, type BimElement, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, unitSystemOf, fineLengthText, type BimElement, type UnitSystem, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
 import { areaBoth, fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
-import { assemblyName } from "./listed-assemblies";
+import { gapText } from "./enclosure";
+import { assemblyName, assemblyStale, type ListedAssembly } from "./listed-assemblies";
 import { boardText } from "./under-stair";
 import { FIRE_BLOCKING_CLASS, FIRE_BLOCKS_DRAWN_KEY, FIREBLOCK_MATERIALS, isFireBlocking, readDrawnBlocks } from "./fire-blocking-settings";
 
@@ -62,19 +63,21 @@ export const FIRE_BLOCKING_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       out.push({ form: "polyline", points: b.outline, closed: true, pen: "thin" }, { form: "polyline", points: [p, r], closed: false, pen: "thin" });
     }
     // A draftstop hangs under its floor, drawn on that floor's own plan.
-    for (const d of read.draftstops) if (d.top >= base - FRAMING_MM && d.top < next - FRAMING_MM) out.push({ form: "line", a: d.a, b: d.b, pen: "wide", dash: "8 3 2 3" }, { form: "text", at: { x: (d.a.x + d.b.x) / 2, y: (d.a.y + d.b.y) / 2 }, text: "DRAFTSTOP", heightMm: 2, rotationDeg: 0, anchor: "middle" });
+    for (const d of read.draftstops) if (d.top >= base - FRAMING_MM && d.top < next - FRAMING_MM) out.push({ form: "line", a: d.a, b: d.b, pen: "wide", dash: "center" }, { form: "text", at: { x: (d.a.x + d.b.x) / 2, y: (d.a.y + d.b.y) / 2 }, text: "DRAFTSTOP", heightMm: 2, rotationDeg: 0, anchor: "middle" });
     // A stated space on its own level's plan, and on each floor's it passes through.
     for (const s of read.outlines) if (Math.abs(s.z - base) < 1) {
       const n = s.outline.length || 1;
-      out.push({ form: "polyline", points: s.outline, closed: true, pen: "medium", ...(s.word === "CHIMNEY" ? {} : { dash: "4 2" }) }, { form: "text", at: { x: s.outline.reduce((t, p) => t + p.x, 0) / n, y: s.outline.reduce((t, p) => t + p.y, 0) / n }, text: s.word, heightMm: 2, rotationDeg: 0, anchor: "middle" });
+      out.push({ form: "polyline", points: s.outline, closed: true, pen: "medium", ...(s.word === "CHIMNEY" ? {} : { dash: "dashed" }) }, { form: "text", at: { x: s.outline.reduce((t, p) => t + p.x, 0) / n, y: s.outline.reduce((t, p) => t + p.y, 0) / n }, text: s.word, heightMm: 2, rotationDeg: 0, anchor: "middle" });
     }
     // The space under a stair: its outline, and a heavy line on the face of each wall that is lined (R302.7).
     for (const u of read.underStairs) if (Math.abs(u.z - base) < 1 && u.applies) {
       const open = u.covers.some((c) => c.problem !== null);
       const all = u.footprints.flat();
       const n = all.length || 1;
-      for (const points of u.footprints) out.push({ form: "polyline", points, closed: true, pen: "thin", dash: "4 2" });
-      for (const f of u.faces) out.push({ form: "line", a: f.a, b: f.b, pen: "wide", ...(open ? { dash: "3 3" } : {}) });
+      for (const points of u.footprints) out.push({ form: "polyline", points, closed: true, pen: "thin", dash: "dashed" });
+      for (const f of u.faces) out.push({ form: "line", a: f.a, b: f.b, pen: "wide", ...(open ? { dash: "hidden" } : {}) });
+      // Where nothing closes the space in, named as the sheet names it.
+      for (const [i, g] of u.regions.flatMap((r) => r.gaps).entries()) out.push({ form: "line", a: g.a, b: g.b, pen: "medium", dash: "dotted" }, { form: "text", at: { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 - 60 }, text: `GAP ${i + 1}`, heightMm: 1.6, rotationDeg: 0, anchor: "middle" });
       // In short lines, clear of the stair's centerline and its arrow.
       const mid = { x: all.reduce((t, p) => t + p.x, 0) / n, y: all.reduce((t, p) => t + p.y, 0) / n };
       for (const [text, up] of [["UNDER STAIR (R302.7)", 190], [open ? "LINING TO DECIDE" : `${boardText(u.requiredIn, ctx.unitSystem ?? "imperial").toUpperCase()} INSIDE`, -190]] as const) out.push({ form: "text", at: { x: mid.x, y: mid.y + up }, text, heightMm: 1.6, rotationDeg: 0, anchor: "middle" });
@@ -94,6 +97,19 @@ export const FIRE_BLOCKING_PLAY_VALUES: PlayValuesRow = {
   },
 };
 
+/** What a listing allows, in its own limits: whatever it doesn't state is said, not filled in. */
+function permitsText({ permits: p, kind }: ListedAssembly, units: UnitSystem): string {
+  const len = (v: number) => fineLengthText(v * 25.4, units);
+  const said = (what: string, v: string | undefined) => `${what} ${v ?? "NOT STATED"}`;
+  return [
+    p.host.replace(/_/g, " "), said("in", p.constructions?.join(" or ")), ...(p.hostThicknessMinIn === undefined ? [] : [`${len(p.hostThicknessMinIn)} thick or more`]),
+    ...(kind === "shaft" ? [] : [
+      said("round", p.penetrant ? `${p.penetrant.what} to ${len(p.penetrant.maxIn)}` : undefined), said("of", p.penetrant?.materials?.join(" or ")), said("gap", p.annularIn ? `${len(p.annularIn.min)} to ${len(p.annularIn.max)}` : undefined),
+      said("insulation", p.insulationIn ? `${len(p.insulationIn.min)} to ${len(p.insulationIn.max)}` : undefined), said("sleeve", p.sleeve?.replace(/_/g, " ")),
+    ]),
+  ].join(", ");
+}
+
 export const FIRE_BLOCKING_SHEET_ID = "struct.fire_blocking_schedule";
 export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
   const el = request.subjectId ? model.elements[request.subjectId] : undefined;
@@ -108,7 +124,7 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
     inputs: [{ key: "blocks", label: "Fire blocks", unit: "1", bind: { from: "typed", value: read.blocks.length }, basis: "one per open stud or stringer space" }], lookups: [], steps: [], checks: [],
     citations: [
       { section: "IRC 2021 R302.11, R302.11.1, R302.12", note: "Fireblocking locations 1, 2, 3, 5 and 6, its materials, and draftstopping over 1,000 sq ft. Item 4 (openings around services) is the model check struct.fire_blocking_services." },
-      ...(read.underStairs.length ? [{ section: "IRC 2021 R302.7", note: "An enclosed space under a stair with a door or access panel into it: its walls, the stair's underside and any soffits are lined on the enclosed side. Fireblocking between the stringers (R302.11 item 3) is a separate rule and does not stand in for it." }] : []),
+      ...(read.underStairs.length ? [{ section: "IRC 2021 R302.7", note: "An enclosed space under a stair with a door or access panel into it: its walls, the stair's underside and any soffits are lined on the enclosed side. Fireblocking between the stringers (R302.11 item 3) is a separate rule and does not stand in for it. It asks nothing of the door, the fasteners or the joints; R702.3.5 has the rule for fastening gypsum board, and what is stated is compared only with the specification stated." }] : []),
       { section: "IRC 2021 R1003.18, R1003.19, R1005.1", note: "A chimney's clearance to the listed framing, and noncombustible fireblocking round it. A factory-built chimney goes by its listing, as stated. Soffits, stringers, linings, chimneys and chases are stated by the engineer, not modeled." },
       { section: "Not a rating", note: "Fireblocking slows fire in concealed spaces. It is not a tested fire-resistance rating or a listed penetration firestop, and none is worked out here. A listed assembly below is what someone supplied." },
     ],
@@ -122,11 +138,15 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
       ] },
       { title: "Places", headers: ["Place", "Section", "Closed by", "Status", "Spaces"], rows: read.places.slice(0, 60).map((p) => [print(p.text), p.section, p.closure === "rated" ? "rated assembly" : p.closure === "lining" ? "gypsum board" : p.closure, p.status === "input" ? "TO DECIDE" : p.status, p.spaces ? String(p.spaces) : "-"]) },
       { title: "Fire block cut list", headers: ["Size", "Length", "Count"], rows: read.blocks.length ? fireBlockCuts(read.blocks).map((r) => [r.size, lengthText(r.lengthMm, units), String(r.count)]) : [["-", read.materialFaceMm2 ? `${quantityText(units, "area", read.materialFaceMm2 / 1e6)} of material` : "none", "-"]] },
-      ...(read.underStairs.some((u) => u.applies) ? [{ title: "Lining under stairs, on the enclosed side (IRC R302.7; not fireblocking, not a rating)", headers: ["Surface", "Where", "Area", "Covered by"], rows: read.underStairs.filter((u) => u.applies).flatMap((u) => u.covers.map((c) => [
-        print(`${u.stair}: ${c.surface}`), c.surface === "walls" ? print(u.faces.map((f) => `${f.wall}, ${f.faces} face`).join("; ") || "none in the model") : c.surface === "underside" ? "stringers and landing" : "as built", c.areaMm2 === null ? "NOT MEASURED" : area(c.areaMm2), c.by ? print(c.by) : `TO DECIDE: ${print(c.problem ?? "")}`,
+      ...(read.underStairs.some((u) => u.applies) ? [{ title: "Lining under stairs, on the enclosed side (IRC R302.7; not fireblocking, not a rating)", headers: ["Surface", "Where", "Area", "Covered by", "Put up"], rows: read.underStairs.filter((u) => u.applies).flatMap((u) => u.covers.map((c) => [
+        print(`${u.stair}: ${c.surface}`), c.surface === "walls" ? print(u.faces.map((f) => `${f.wall}, ${f.faces} face`).join("; ") || "none in the model") : c.surface === "underside" ? "stringers and landing" : "as built", c.areaMm2 === null ? "NOT MEASURED" : area(c.areaMm2), c.by ? print(c.by) : `TO DECIDE: ${print(c.problem ?? "")}`, print(c.attachment),
       ])) }] : []),
-      ...(read.settings.assemblies.length ? [{ title: "Listed assemblies supplied (hours are the listing's, as stated)", headers: ["For", "Assembly", "Permits", "Limits", "Compared by"], rows: read.settings.assemblies.map((a) => [
-        print(a.covers.join(", ")), print(assemblyName(a)), print(`${a.permits.host.replace(/_/g, " ")}${a.permits.penetrant ? `, ${a.permits.penetrant.what} to ${a.permits.penetrant.maxIn} in` : ""}${a.permits.annularIn ? `, gap ${a.permits.annularIn.min} to ${a.permits.annularIn.max} in` : ""}`), print(a.limits), a.matched ? print(`${a.matched.text} (${a.matched.source})`) : "NOT COMPARED",
+      ...(read.underStairs.some((u) => u.regions.length) ? [{ title: "What closes the space under stairs in (read from the walls; 1/2 in tolerance, this check's own)", headers: ["Stair", "Closed by", "Gaps", "Doors (R302.7 asks nothing of them)"], rows: read.underStairs.filter((u) => u.regions.length).map((u) => {
+        const gaps = u.regions.flatMap((r) => r.gaps);
+        return [print(u.stair), print([...new Set(u.regions.flatMap((r) => r.walls))].join(", ") || "no wall"), gaps.length ? print(gaps.map((g, i) => `GAP ${i + 1}: ${gapText(g, area, (mm) => lengthText(mm, units))}`).join("; ")) : "none", print(u.doors.map((d) => `${d.id}, ${area(d.areaMm2)}`).join("; ") || "none")];
+      }) }] : []),
+      ...(read.settings.assemblies.length ? [{ title: "Listed assemblies supplied (hours are the listing's, as stated)", headers: ["For", "Assembly", "Permits", "Limits", "Compared by", "Current"], rows: read.settings.assemblies.map((a) => [
+        print(a.covers.join(", ")), print(assemblyName(a)), print(permitsText(a, units)), print(a.limits), a.matched ? print(`${a.matched.text} ${a.matched.on ? `, ${a.matched.on}` : ""} (${a.matched.source})`) : "NOT COMPARED", print(assemblyStale(a, scope?.asOf).join("; ") || (a.expires ? `to ${a.expires}` : "no last day stated")),
       ]) }] : []),
       ...(read.chimneyRings.length ? [{ title: "Noncombustible fireblocking round chimneys (never lumber)", headers: ["Place", "Material", "Area"], rows: read.chimneyRings.map((r) => [print(r.place), print(r.material), r.areaMm2 ? area(r.areaMm2) : "NO OPENING FRAMED"]) }] : []),
       ...(read.draftstops.length ? [{ title: "Draftstops (1/2 in gypsum board, 3/8 in wood structural panel or another R302.12.1 material, fastened to the framing)", headers: ["Draftstop", "Floor framing", "Length", "Height"], rows: read.draftstops.map((d, i) => [`D${i + 1}`, print(d.place.split("/")[0] ?? ""), lengthText(d.lengthMm, units), lengthText(d.top - d.under, units)]) }] : []),
