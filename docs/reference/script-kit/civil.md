@@ -1098,7 +1098,7 @@ Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilit
 setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string
 ```
 
-Topics: civil, site plan, grading plan, plan graphics, view overlay, civilSite, esc plan, landscape plan, utility plan, metes and bounds, parking striping, swept path, contours, ffe, finished floor elevation, vertical datum, navd88, datum elevations, project elevations, spot grades, view settings
+Topics: civil, site controls, site plan, grading plan, plan graphics, view overlay, civilSite, esc plan, landscape plan, utility plan, metes and bounds, parking striping, swept path, contours, ffe, finished floor elevation, vertical datum, navd88, datum elevations, project elevations, spot grades, view settings
 
 <details><summary>Example script</summary>
 

@@ -22065,11 +22065,12 @@ export default defineScript({
     civil.siteZone(ctx, { name: "Utility easement", purpose: "civil.easement", level, outline: [xy(0, 62), xy(120, 62), xy(120, 76), xy(0, 76)] });
     civil.siteZone(ctx, { name: "Drive", purpose: "civil.pavement_area", level, outline: [xy(44, 0), xy(68, 0), xy(68, 40), xy(44, 40)] });
 
-    const crop = { from: xy(-10, -10), to: xy(130, 90) };
-    const standard = documents.planView(ctx, { level, name: "Site Plan - standard", scale: 240, discipline: "civil", crop });
+    // Leave room above the north parcel line for each plan’s legend.
+    const crop = { from: xy(-10, -10), to: xy(130, 102) };
+    const standard = documents.planView(ctx, { level, name: "Site Plan - standard", scale: 120, discipline: "civil", crop });
     civil.setSitePlanGraphics(ctx, standard, { mode: "site_plan" });
 
-    const boundaries = documents.planView(ctx, { level, name: "Site Plan - boundaries", scale: 240, discipline: "civil", crop });
+    const boundaries = documents.planView(ctx, { level, name: "Site Plan - boundaries", scale: 120, discipline: "civil", crop });
     civil.setSitePlanGraphics(ctx, boundaries, {
       mode: "site_plan",
       showFills: false,
@@ -22086,8 +22087,8 @@ export default defineScript({
     drafting.line(ctx, { view: boundaries, from: xy(10, 40), to: xy(44, 40), colour: "#1d4ed8", weight: "wide" });
 
     const sheet = documents.sheet(ctx, { number: "C-110", name: "Site Graphics", discipline: "civil", group: "Civil" });
-    documents.place(ctx, sheet, standard, { x: units.mm(150), y: units.mm(200) });
-    documents.place(ctx, sheet, boundaries, { x: units.mm(380), y: units.mm(200) });
+    documents.place(ctx, sheet, standard, { x: units.mm(210), y: units.mm(275) });
+    documents.place(ctx, sheet, boundaries, { x: units.mm(585), y: units.mm(275) });
   },
 });
 ```

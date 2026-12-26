@@ -11,7 +11,8 @@ import { PackSet, bindModelPacks, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK } from "@permitzip/bim-pack-civil";
 import { PROTOCOL_FEATURES, CLIENT_FEATURES, SERVER_FEATURES } from "@permitzip/bim-sync";
 import { renderSheetPdfWith } from "../../bim-sheets/src/pdf-core";
-import { checkScriptOutput, civil, defineScript, documents, drafting, building, runScript, sliceModel, units } from "../src";
+import { checkScriptOutput, civil, defineScript, documents, drafting, building, runScript, searchReference, sliceModel, units } from "../src";
+import graphicsExample from "../examples/civil-site-graphics";
 
 const ft = units.ft;
 const xy = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
@@ -77,6 +78,22 @@ let base: ModelState;
 beforeAll(async () => { base = await apply(site); });
 
 describe("civil site graphics, per view", () => {
+  it("finds the view settings when a script author asks for civil site controls", () => {
+    expect(searchReference("civil site controls", 3).map((hit) => hit.name)).toContain("civil.setSitePlanGraphics");
+  });
+
+  it("keeps both C-110 legends clear of the parcel lines they key", async () => {
+    const model = await apply(graphicsExample);
+    const sheet = Object.values(model.elements).find((e) => e.kind === "sheet");
+    if (!sheet) throw new Error("C-110 is missing");
+    const all = prims(model, sheet.id);
+    const legends = all.flatMap((p) => p.kind === "rect" && p.color === PARCEL ? [p.at.y + p.size.y] : []);
+    const parcelEdges = [PARCEL, "#c2410c"].flatMap((ink) => lines(all, ink).filter((p) => Math.abs(p.a.x - p.b.x) > 100));
+    expect(legends).toHaveLength(2);
+    expect(parcelEdges).toHaveLength(4);
+    expect(Math.max(...legends)).toBeLessThan(Math.min(...parcelEdges.map((p) => p.a.y)));
+  });
+
   it("draws the standard overlay when nothing is overridden", () => {
     const all = prims(base);
     expect(lines(all, PARCEL).length).toBeGreaterThan(1);
