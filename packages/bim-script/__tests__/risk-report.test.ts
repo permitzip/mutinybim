@@ -102,6 +102,8 @@ it("keeps only the levels or rooms asked for and counts the rest as outside", as
 
 it("refuses a source, bucket or option it does not know, in words", async () => {
   await expect(report(model, { sources: ["clashs" as never] })).rejects.toThrow(/"clashs" is not a source.*did you mean "clashes"/);
+  await expect(report(model, { sources: null as never })).rejects.toThrow(/sources is a list/);
+  await expect(report(model, { maxBuckets: 1.5 })).rejects.toThrow(/whole number/);
   await expect(report(model, { bucket: "grid" as never })).rejects.toThrow(/bucket is "room" or "level"/);
   await expect(report(model, { zone: "A" } as never)).rejects.toThrow(/zone/);
 });

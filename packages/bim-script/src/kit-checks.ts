@@ -1640,18 +1640,21 @@ export const checks = {
    */
   riskReport(ctx: ScriptContext, spec: RiskReportSpec = {}): RiskReport {
     assertKnownOptions(spec, RISK_OPTIONS, "checks.riskReport");
-    const sources = spec.sources ?? (["clashes", "questions:open"] as const);
-    if (!Array.isArray(sources) || sources.length === 0) throw new ScriptBuildError(`checks.riskReport: sources is a list of ${RISK_SOURCES.map((s) => `"${s}"`).join(", ")}.`);
-    for (const source of sources) {
-      if (!RISK_SOURCES.includes(source)) {
+    const requested: unknown = spec.sources === undefined ? ["clashes", "questions:open"] : spec.sources;
+    if (!Array.isArray(requested) || requested.length === 0) throw new ScriptBuildError(`checks.riskReport: sources is a list of ${RISK_SOURCES.map((s) => `"${s}"`).join(", ")}.`);
+    const sources = new Set<RiskSource>();
+    for (const source of requested) {
+      const known = RISK_SOURCES.find((candidate) => candidate === source);
+      if (known === undefined) {
         throw new ScriptBuildError(`checks.riskReport: "${String(source)}" is not a source. Use ${RISK_SOURCES.map((s) => `"${s}"`).join(", ")}${nearestOf(String(source), RISK_SOURCES) ? `; did you mean "${nearestOf(String(source), RISK_SOURCES)}"?` : "."}`);
       }
+      sources.add(known);
     }
     if (spec.bucket !== undefined && !RISK_BUCKETS.includes(spec.bucket)) throw new ScriptBuildError(`checks.riskReport: bucket is "room" or "level"; "${String(spec.bucket)}" was given.`);
     if (spec.units !== undefined && spec.units !== "imperial" && spec.units !== "metric") throw new ScriptBuildError(`checks.riskReport: units is "imperial" or "metric"; "${String(spec.units)}" was given.`);
-    if (spec.maxBuckets !== undefined && (typeof spec.maxBuckets !== "number" || !Number.isFinite(spec.maxBuckets) || spec.maxBuckets < 1)) throw new ScriptBuildError("checks.riskReport: maxBuckets is a whole number, 1 or more.");
+    if (spec.maxBuckets !== undefined && (typeof spec.maxBuckets !== "number" || !Number.isInteger(spec.maxBuckets) || spec.maxBuckets < 1)) throw new ScriptBuildError("checks.riskReport: maxBuckets is a whole number, 1 or more.");
     const inputs: RiskFindingInput[] = [];
-    for (const source of new Set(sources)) {
+    for (const source of sources) {
       if (source === "questions:open") continue;
       const ruleset: Ruleset = source === "clashes" ? "coordination" : (source.slice("ruleset:".length) as Ruleset);
       inputs.push({ source, findings: checks.clashes(ctx, { ...spec.clashes, scope: spec.clashes?.scope ?? "all", ruleset }) });
@@ -1664,7 +1667,7 @@ export const checks = {
       ...(spec.maxBuckets !== undefined ? { maxBuckets: spec.maxBuckets } : {}),
     };
     return onWorking(ctx, "checks.riskReport", (model) =>
-      evaluateRiskReport(model, inputs, sources.includes("questions:open") ? openQuestionsOf(model) : null, options));
+      evaluateRiskReport(model, inputs, sources.has("questions:open") ? openQuestionsOf(model) : null, options));
   },
   /** Collapse consecutive repetitive micro-commits on the same lane & actor into expandable groups while preserving tips, tags, fork points, and merge endpoints. */
   collapseHistoryRows(
