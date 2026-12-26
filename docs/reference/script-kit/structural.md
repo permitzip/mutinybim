@@ -5920,7 +5920,7 @@ export default defineScript({
 
 ## structural.steelMember
 
-Check one simply supported lipped C-section (stud, joist, rafter or header) to AISI S100-16 by the Effective Width Method: compression or tension, strong-axis bending, shear, their combinations, the web and the axial load at each end, a load at one place, and deflection, with or without punchouts. The same check as calc struct.cfs_member. external names what the member's own checks leave to a connector. weakAxis adds bending the other way, twist a load off the shear center, sheathing a stud its board braces, and coldWork the strength forming adds; each says what it can't combine. A check with no input is reported as not checked.
+Check one simply supported lipped C-section (stud, joist, rafter or header) to AISI S100-16 by the Effective Width Method: compression or tension, strong-axis bending, shear, their combinations, the web and the axial load at each end, a load at one place, and deflection, with or without punchouts. The same check as calc struct.cfs_member. external names what the member's own checks leave to a connector. weakAxis adds bending the other way, twist a load off the shear center (twist.combined takes it together with compression or bending both ways, a second-order analysis under S100 A1.2(c) that you choose, not a provision of the standard), sheathing a stud its board braces, and coldWork the strength forming adds; each says what it can't combine. A check with no input is reported as not checked.
 
 ```ts
 steelMember(input: CfsMemberInput): SteelMemberResult
@@ -8908,7 +8908,8 @@ Topics: structural, cold-formed steel, light gauge, steel stud, metal stud, trac
  *    (structural.steelBuiltUpColumn), a header (structural.steelHeader), a
  *    track (structural.steelTrack), an uplift path (structural.steelUplift)
  *    and a Type II shear wall (structural.steelShearWall), then a stud bent
- *    both ways and one under load off its shear center (structural.steelMember).
+ *    both ways and one under load off its shear center (structural.steelMember),
+ *    alone and with compression.
  * 5. The prescriptive standard for a whole house, with what is still missing.
  *
  * Loads, connection strengths and table values are SAMPLE numbers. The table
@@ -9030,13 +9031,18 @@ export default defineScript({
       basis: "other", method: "ASD", type: "II", heightFt: 9, lengthFt: 16, segmentsFt: [5, 6], openingHeightFt: 4, shearLb: 2400, combination: "SAMPLE: 0.6D + 0.6W", loadSource: SAMPLE,
       sheathing: { material: "wood", nominalPlf: 900, table: { document: NOT_A_TABLE, table: "SAMPLE table", row: "SAMPLE row, 6 in edges", maxAspect: 2, minMils: 33 }, blocked: true, edgeScrewIn: 6, detail: "SAMPLE: detail 7/S-900" }, framing: { stud: "600S162-54", track: "600T125-54", fyKsi: 50, spacingIn: 16 },
       chord: { ...chord, designation: "600S162-54", count: 2, fyKsi: 50, fuKsi: 65, materialSource: SAMPLE }, holdDown: { availableLb: 4500, stretchIn: 0.1, source: SAMPLE }, shearAnchorage: { availableLb: 4000, source: SAMPLE }, collector: { share: 0.5, availableLb: 2000, source: SAMPLE }, anchorageUplift: { availablePlf: 500, source: SAMPLE },
+      // The standards have no equation for a Type II wall's movement, so a test or an analysis of this wall states it.
+      measured: { deflectionIn: 0.21, shearLb: 2600, heightFt: 9, lengthFt: 16, withHoldDown: true, source: "SAMPLE: finite element model, by the project" }, drift: { amplify: 1, limitIn: 0.54, source: "SAMPLE: H/200" },
     });
     const stud = { ...steel, designation: "600S162-54", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, uniformPlf: 24, service: { uniformPlf: 16, spanOver: 240, source: SAMPLE }, end: { kind: "connector" as const, source: SAMPLE } };
     const bothWays = structural.steelMember({ ...stud, axialLb: 800, weakAxis: { uniformPlf: 5, spanIn: 54, compresses: "lips", servicePlf: 5, source: SAMPLE } });
     const offCenter = structural.steelMember({ ...stud, axialLb: 0, twist: { offsetIn: 0.8, source: SAMPLE } });
+    // Compression with twist is past S100 H4. The engineer chooses the second-order analysis, or it stays unchecked.
+    const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
+    const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
       joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
-      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter),
+      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
     });
 
     // 5. The prescriptive standard. It says what is missing, and a value outside a limit ends it.
@@ -9088,7 +9094,8 @@ Topics: structural, cold-formed steel, light gauge, steel stud, metal stud, trac
  *    (structural.steelBuiltUpColumn), a header (structural.steelHeader), a
  *    track (structural.steelTrack), an uplift path (structural.steelUplift)
  *    and a Type II shear wall (structural.steelShearWall), then a stud bent
- *    both ways and one under load off its shear center (structural.steelMember).
+ *    both ways and one under load off its shear center (structural.steelMember),
+ *    alone and with compression.
  * 5. The prescriptive standard for a whole house, with what is still missing.
  *
  * Loads, connection strengths and table values are SAMPLE numbers. The table
@@ -9210,13 +9217,18 @@ export default defineScript({
       basis: "other", method: "ASD", type: "II", heightFt: 9, lengthFt: 16, segmentsFt: [5, 6], openingHeightFt: 4, shearLb: 2400, combination: "SAMPLE: 0.6D + 0.6W", loadSource: SAMPLE,
       sheathing: { material: "wood", nominalPlf: 900, table: { document: NOT_A_TABLE, table: "SAMPLE table", row: "SAMPLE row, 6 in edges", maxAspect: 2, minMils: 33 }, blocked: true, edgeScrewIn: 6, detail: "SAMPLE: detail 7/S-900" }, framing: { stud: "600S162-54", track: "600T125-54", fyKsi: 50, spacingIn: 16 },
       chord: { ...chord, designation: "600S162-54", count: 2, fyKsi: 50, fuKsi: 65, materialSource: SAMPLE }, holdDown: { availableLb: 4500, stretchIn: 0.1, source: SAMPLE }, shearAnchorage: { availableLb: 4000, source: SAMPLE }, collector: { share: 0.5, availableLb: 2000, source: SAMPLE }, anchorageUplift: { availablePlf: 500, source: SAMPLE },
+      // The standards have no equation for a Type II wall's movement, so a test or an analysis of this wall states it.
+      measured: { deflectionIn: 0.21, shearLb: 2600, heightFt: 9, lengthFt: 16, withHoldDown: true, source: "SAMPLE: finite element model, by the project" }, drift: { amplify: 1, limitIn: 0.54, source: "SAMPLE: H/200" },
     });
     const stud = { ...steel, designation: "600S162-54", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, uniformPlf: 24, service: { uniformPlf: 16, spanOver: 240, source: SAMPLE }, end: { kind: "connector" as const, source: SAMPLE } };
     const bothWays = structural.steelMember({ ...stud, axialLb: 800, weakAxis: { uniformPlf: 5, spanIn: 54, compresses: "lips", servicePlf: 5, source: SAMPLE } });
     const offCenter = structural.steelMember({ ...stud, axialLb: 0, twist: { offsetIn: 0.8, source: SAMPLE } });
+    // Compression with twist is past S100 H4. The engineer chooses the second-order analysis, or it stays unchecked.
+    const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
+    const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
       joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
-      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter),
+      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
     });
 
     // 5. The prescriptive standard. It says what is missing, and a value outside a limit ends it.
@@ -9268,7 +9280,8 @@ Topics: structural, cold-formed steel, light gauge, steel stud, metal stud, trac
  *    (structural.steelBuiltUpColumn), a header (structural.steelHeader), a
  *    track (structural.steelTrack), an uplift path (structural.steelUplift)
  *    and a Type II shear wall (structural.steelShearWall), then a stud bent
- *    both ways and one under load off its shear center (structural.steelMember).
+ *    both ways and one under load off its shear center (structural.steelMember),
+ *    alone and with compression.
  * 5. The prescriptive standard for a whole house, with what is still missing.
  *
  * Loads, connection strengths and table values are SAMPLE numbers. The table
@@ -9390,13 +9403,18 @@ export default defineScript({
       basis: "other", method: "ASD", type: "II", heightFt: 9, lengthFt: 16, segmentsFt: [5, 6], openingHeightFt: 4, shearLb: 2400, combination: "SAMPLE: 0.6D + 0.6W", loadSource: SAMPLE,
       sheathing: { material: "wood", nominalPlf: 900, table: { document: NOT_A_TABLE, table: "SAMPLE table", row: "SAMPLE row, 6 in edges", maxAspect: 2, minMils: 33 }, blocked: true, edgeScrewIn: 6, detail: "SAMPLE: detail 7/S-900" }, framing: { stud: "600S162-54", track: "600T125-54", fyKsi: 50, spacingIn: 16 },
       chord: { ...chord, designation: "600S162-54", count: 2, fyKsi: 50, fuKsi: 65, materialSource: SAMPLE }, holdDown: { availableLb: 4500, stretchIn: 0.1, source: SAMPLE }, shearAnchorage: { availableLb: 4000, source: SAMPLE }, collector: { share: 0.5, availableLb: 2000, source: SAMPLE }, anchorageUplift: { availablePlf: 500, source: SAMPLE },
+      // The standards have no equation for a Type II wall's movement, so a test or an analysis of this wall states it.
+      measured: { deflectionIn: 0.21, shearLb: 2600, heightFt: 9, lengthFt: 16, withHoldDown: true, source: "SAMPLE: finite element model, by the project" }, drift: { amplify: 1, limitIn: 0.54, source: "SAMPLE: H/200" },
     });
     const stud = { ...steel, designation: "600S162-54", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, uniformPlf: 24, service: { uniformPlf: 16, spanOver: 240, source: SAMPLE }, end: { kind: "connector" as const, source: SAMPLE } };
     const bothWays = structural.steelMember({ ...stud, axialLb: 800, weakAxis: { uniformPlf: 5, spanIn: 54, compresses: "lips", servicePlf: 5, source: SAMPLE } });
     const offCenter = structural.steelMember({ ...stud, axialLb: 0, twist: { offsetIn: 0.8, source: SAMPLE } });
+    // Compression with twist is past S100 H4. The engineer chooses the second-order analysis, or it stays unchecked.
+    const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
+    const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
       joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
-      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter),
+      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
     });
 
     // 5. The prescriptive standard. It says what is missing, and a value outside a limit ends it.
@@ -9448,7 +9466,8 @@ Topics: structural, cold-formed steel, light gauge, steel stud, metal stud, trac
  *    (structural.steelBuiltUpColumn), a header (structural.steelHeader), a
  *    track (structural.steelTrack), an uplift path (structural.steelUplift)
  *    and a Type II shear wall (structural.steelShearWall), then a stud bent
- *    both ways and one under load off its shear center (structural.steelMember).
+ *    both ways and one under load off its shear center (structural.steelMember),
+ *    alone and with compression.
  * 5. The prescriptive standard for a whole house, with what is still missing.
  *
  * Loads, connection strengths and table values are SAMPLE numbers. The table
@@ -9570,13 +9589,18 @@ export default defineScript({
       basis: "other", method: "ASD", type: "II", heightFt: 9, lengthFt: 16, segmentsFt: [5, 6], openingHeightFt: 4, shearLb: 2400, combination: "SAMPLE: 0.6D + 0.6W", loadSource: SAMPLE,
       sheathing: { material: "wood", nominalPlf: 900, table: { document: NOT_A_TABLE, table: "SAMPLE table", row: "SAMPLE row, 6 in edges", maxAspect: 2, minMils: 33 }, blocked: true, edgeScrewIn: 6, detail: "SAMPLE: detail 7/S-900" }, framing: { stud: "600S162-54", track: "600T125-54", fyKsi: 50, spacingIn: 16 },
       chord: { ...chord, designation: "600S162-54", count: 2, fyKsi: 50, fuKsi: 65, materialSource: SAMPLE }, holdDown: { availableLb: 4500, stretchIn: 0.1, source: SAMPLE }, shearAnchorage: { availableLb: 4000, source: SAMPLE }, collector: { share: 0.5, availableLb: 2000, source: SAMPLE }, anchorageUplift: { availablePlf: 500, source: SAMPLE },
+      // The standards have no equation for a Type II wall's movement, so a test or an analysis of this wall states it.
+      measured: { deflectionIn: 0.21, shearLb: 2600, heightFt: 9, lengthFt: 16, withHoldDown: true, source: "SAMPLE: finite element model, by the project" }, drift: { amplify: 1, limitIn: 0.54, source: "SAMPLE: H/200" },
     });
     const stud = { ...steel, designation: "600S162-54", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, uniformPlf: 24, service: { uniformPlf: 16, spanOver: 240, source: SAMPLE }, end: { kind: "connector" as const, source: SAMPLE } };
     const bothWays = structural.steelMember({ ...stud, axialLb: 800, weakAxis: { uniformPlf: 5, spanIn: 54, compresses: "lips", servicePlf: 5, source: SAMPLE } });
     const offCenter = structural.steelMember({ ...stud, axialLb: 0, twist: { offsetIn: 0.8, source: SAMPLE } });
+    // Compression with twist is past S100 H4. The engineer chooses the second-order analysis, or it stays unchecked.
+    const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
+    const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
       joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
-      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter),
+      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
     });
 
     // 5. The prescriptive standard. It says what is missing, and a value outside a limit ends it.
@@ -9628,7 +9652,8 @@ Topics: structural, cold-formed steel, light gauge, steel stud, metal stud, trac
  *    (structural.steelBuiltUpColumn), a header (structural.steelHeader), a
  *    track (structural.steelTrack), an uplift path (structural.steelUplift)
  *    and a Type II shear wall (structural.steelShearWall), then a stud bent
- *    both ways and one under load off its shear center (structural.steelMember).
+ *    both ways and one under load off its shear center (structural.steelMember),
+ *    alone and with compression.
  * 5. The prescriptive standard for a whole house, with what is still missing.
  *
  * Loads, connection strengths and table values are SAMPLE numbers. The table
@@ -9750,13 +9775,18 @@ export default defineScript({
       basis: "other", method: "ASD", type: "II", heightFt: 9, lengthFt: 16, segmentsFt: [5, 6], openingHeightFt: 4, shearLb: 2400, combination: "SAMPLE: 0.6D + 0.6W", loadSource: SAMPLE,
       sheathing: { material: "wood", nominalPlf: 900, table: { document: NOT_A_TABLE, table: "SAMPLE table", row: "SAMPLE row, 6 in edges", maxAspect: 2, minMils: 33 }, blocked: true, edgeScrewIn: 6, detail: "SAMPLE: detail 7/S-900" }, framing: { stud: "600S162-54", track: "600T125-54", fyKsi: 50, spacingIn: 16 },
       chord: { ...chord, designation: "600S162-54", count: 2, fyKsi: 50, fuKsi: 65, materialSource: SAMPLE }, holdDown: { availableLb: 4500, stretchIn: 0.1, source: SAMPLE }, shearAnchorage: { availableLb: 4000, source: SAMPLE }, collector: { share: 0.5, availableLb: 2000, source: SAMPLE }, anchorageUplift: { availablePlf: 500, source: SAMPLE },
+      // The standards have no equation for a Type II wall's movement, so a test or an analysis of this wall states it.
+      measured: { deflectionIn: 0.21, shearLb: 2600, heightFt: 9, lengthFt: 16, withHoldDown: true, source: "SAMPLE: finite element model, by the project" }, drift: { amplify: 1, limitIn: 0.54, source: "SAMPLE: H/200" },
     });
     const stud = { ...steel, designation: "600S162-54", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, uniformPlf: 24, service: { uniformPlf: 16, spanOver: 240, source: SAMPLE }, end: { kind: "connector" as const, source: SAMPLE } };
     const bothWays = structural.steelMember({ ...stud, axialLb: 800, weakAxis: { uniformPlf: 5, spanIn: 54, compresses: "lips", servicePlf: 5, source: SAMPLE } });
     const offCenter = structural.steelMember({ ...stud, axialLb: 0, twist: { offsetIn: 0.8, source: SAMPLE } });
+    // Compression with twist is past S100 H4. The engineer chooses the second-order analysis, or it stays unchecked.
+    const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
+    const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
       joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
-      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter),
+      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
     });
 
     // 5. The prescriptive standard. It says what is missing, and a value outside a limit ends it.
@@ -9776,7 +9806,7 @@ export default defineScript({
 
 ## structural.steelShearWall
 
-Check one story of a sheathed steel stud shear wall, Type I or Type II, to AISI S400-15 E1, E2 or E6 (basis seismic) or S240-15 B5.2 (basis other). nominalPlf is typed in from the standard's table with the document, table, row and that row's limits; none is supplied here. Checks shape and framing limits, wall shear, chords, hold-downs, track anchorage, collector and, for blocked Type I walls of wood or steel, drift. The same check as calc struct.cfs_shear_wall.
+Check one story of a sheathed steel stud shear wall, Type I or Type II, to AISI S400-15 E1, E2 or E6 (basis seismic) or S240-15 B5.2 (basis other). nominalPlf is typed in from the standard's table with the document, table, row and that row's limits; none is supplied here. Checks shape and framing limits, wall shear, chords, hold-downs, track anchorage, collector and, for blocked Type I walls of wood or steel, drift. For the others the standards give no equation: measured states how far this wall moved in a test or an analysis, used as stated up to that shear. The same check as calc struct.cfs_shear_wall.
 
 ```ts
 steelShearWall(input: SteelShearWallInput): SteelShearWallResult
@@ -9808,7 +9838,8 @@ Topics: structural, cold-formed steel, light gauge, steel stud, metal stud, trac
  *    (structural.steelBuiltUpColumn), a header (structural.steelHeader), a
  *    track (structural.steelTrack), an uplift path (structural.steelUplift)
  *    and a Type II shear wall (structural.steelShearWall), then a stud bent
- *    both ways and one under load off its shear center (structural.steelMember).
+ *    both ways and one under load off its shear center (structural.steelMember),
+ *    alone and with compression.
  * 5. The prescriptive standard for a whole house, with what is still missing.
  *
  * Loads, connection strengths and table values are SAMPLE numbers. The table
@@ -9930,13 +9961,18 @@ export default defineScript({
       basis: "other", method: "ASD", type: "II", heightFt: 9, lengthFt: 16, segmentsFt: [5, 6], openingHeightFt: 4, shearLb: 2400, combination: "SAMPLE: 0.6D + 0.6W", loadSource: SAMPLE,
       sheathing: { material: "wood", nominalPlf: 900, table: { document: NOT_A_TABLE, table: "SAMPLE table", row: "SAMPLE row, 6 in edges", maxAspect: 2, minMils: 33 }, blocked: true, edgeScrewIn: 6, detail: "SAMPLE: detail 7/S-900" }, framing: { stud: "600S162-54", track: "600T125-54", fyKsi: 50, spacingIn: 16 },
       chord: { ...chord, designation: "600S162-54", count: 2, fyKsi: 50, fuKsi: 65, materialSource: SAMPLE }, holdDown: { availableLb: 4500, stretchIn: 0.1, source: SAMPLE }, shearAnchorage: { availableLb: 4000, source: SAMPLE }, collector: { share: 0.5, availableLb: 2000, source: SAMPLE }, anchorageUplift: { availablePlf: 500, source: SAMPLE },
+      // The standards have no equation for a Type II wall's movement, so a test or an analysis of this wall states it.
+      measured: { deflectionIn: 0.21, shearLb: 2600, heightFt: 9, lengthFt: 16, withHoldDown: true, source: "SAMPLE: finite element model, by the project" }, drift: { amplify: 1, limitIn: 0.54, source: "SAMPLE: H/200" },
     });
     const stud = { ...steel, designation: "600S162-54", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: SAMPLE, uniformPlf: 24, service: { uniformPlf: 16, spanOver: 240, source: SAMPLE }, end: { kind: "connector" as const, source: SAMPLE } };
     const bothWays = structural.steelMember({ ...stud, axialLb: 800, weakAxis: { uniformPlf: 5, spanIn: 54, compresses: "lips", servicePlf: 5, source: SAMPLE } });
     const offCenter = structural.steelMember({ ...stud, axialLb: 0, twist: { offsetIn: 0.8, source: SAMPLE } });
+    // Compression with twist is past S100 H4. The engineer chooses the second-order analysis, or it stays unchecked.
+    const loaded = { ...stud, axialLb: 800, uniformPlf: 16 };
+    const both = (combined?: { source: string }) => structural.steelMember({ ...loaded, twist: { offsetIn: 0.8, source: SAMPLE, ...(combined ? { combined } : {}) } }).checks.find((c) => c.key === "twist");
     ctx.report("4. On their own", {
       joist: say(joist), columnTiedAt12: `${together.acts}, ${say(together)}`, columnTiedAt48: `${apart.acts}: ${apart.why[0] ?? ""}`, header: say(header), track: say(track), uplift: say(uplift),
-      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter),
+      typeTwoWall: `opening factor ${perforated.openingFactor.toFixed(3)}, ${say(perforated)}`, studBothWays: say(bothWays), studOffCenter: say(offCenter), compressedAndTwisted: { asked: both()?.how, chosen: both({ source: SAMPLE })?.how },
     });
 
     // 5. The prescriptive standard. It says what is missing, and a value outside a limit ends it.
