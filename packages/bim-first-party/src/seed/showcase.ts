@@ -232,6 +232,7 @@ import { showcaseWoodDesign, showcaseWoodDesignSheet } from "./showcase-wood-des
 import { showcaseFloorFraming, showcaseFloorFramingSheet } from "./showcase-floor-framing";
 import { showcaseRoofFraming, showcaseRoofFramingSheet } from "./showcase-roof-framing";
 import { showcaseGravityTransfer, showcaseGravityTransferSheet } from "./showcase-gravity-transfer";
+import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
@@ -8590,6 +8591,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCarrySheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
+  // Every view title on the set prints in this text type: edit it once (Annotate › Text styles) and all of them follow.
+  m = runCmds(m, [{ type: "create_text_style", styleId: "txt-view-title", name: "View title", textSizeMm: 3.5, bold: true, uppercase: true, background: "transparent", defaultFor: ["view_title"] }]);
   m = runCmds(m, showcaseOpeningSills());
   // A-1098: one door size in three holes: its own, a frame opening past it, and one off to a side.
   m = runCmds(m, showcaseDoorHoles());
@@ -8626,6 +8629,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-611: a two-story wood house's gravity load path from the roof to its footings, under stated synthetic loads.
   m = runCmds(m, showcaseGravityTransfer());
   m = runCmds(m, showcaseGravityTransferSheet());
+  // S-612: a two-story wood house's lateral load path: shear walls, diaphragms, chords, hold-downs and footing reactions.
+  m = runCmds(m, showcaseLateral());
+  m = runCmds(m, showcaseLateralSheet());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.

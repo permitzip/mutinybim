@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, type BimElement, type Command, type ModelState } from '@permitzip/bim-kernel'
+import { TooltipProvider } from '../src/ui/tooltip'
+import { EditorHostProvider } from '../src/host'
+import { createLocalEditorHost } from '../src/host/local'
+import { ProvenanceStorybook } from '../src/editor/checklist/ProvenanceStorybook'
+import { ProjectHubSurface } from '../src/editor/hub/ProjectHubSurface'
 import { UnifiedStorybookBoard } from '../src/editor/hub/UnifiedStorybookBoard'
 
 const EOR = { partyId: 'firm:mep-eor', text: 'Confirm the brace calculation before issue.' }
@@ -28,7 +33,7 @@ function saveAs(readerPartyId: string | null, model: ModelState, edit: () => voi
     return null
   })
   render(
-    <UnifiedStorybookBoard projectId="p" userId="u" model={model} lineageId="main" readerPartyId={readerPartyId} canEdit blockedReason="" submit={submit} onShowInModel={jest.fn()} onOpenSheet={jest.fn()} />,
+    <UnifiedStorybookBoard projectId="p" userId="u" authorName="Ana Reyes" model={model} lineageId="main" readerPartyId={readerPartyId} canEdit blockedReason="" submit={submit} onShowInModel={jest.fn()} onOpenSheet={jest.fn()} />,
   )
   fireEvent.click(screen.getByRole('button', { name: /notes/i }))
   edit()
@@ -47,10 +52,10 @@ test.each([null, '*'])('saving the public note in the %s view keeps every privat
   expect(decision.privateNotes).toEqual([EOR, GC])
 })
 
-test.each([null, '*'])('the %s view says where to edit a private note instead of showing an empty box', (reader) => {
-  saveAs(reader, modelWith({ privateNotes: [EOR] }), () => {
+test('the public view says where to edit a private note instead of showing an empty box', () => {
+  saveAs(null, modelWith({ privateNotes: [EOR] }), () => {
     expect(screen.queryByLabelText(/private/i)).toBeNull()
-    expect(screen.getByTestId('private-note-needs-party')).toHaveTextContent('choose a firm in Privacy View')
+    expect(screen.getByTestId('private-note-needs-party')).toHaveTextContent('choose another Privacy View')
   })
 })
 
@@ -71,4 +76,106 @@ test("a firm's own note can be changed, and cleared on purpose, without touching
 test('clearing a private note in its own view removes that note only', () => {
   const { decision } = saveAs(EOR.partyId, modelWith({ privateNotes: [EOR, GC] }), () => type(/Private/, ''))
   expect(decision.privateNotes).toEqual([GC])
+})
+
+test('a note written while all notes are shown is the project team\'s, under the real name, beside the firms\' notes', () => {
+  const { decision } = saveAs('*', modelWith({ privateNotes: [EOR] }), () => {
+    expect(screen.getByLabelText('Private note (Project team)')).toHaveValue('')
+    type(/Private/, 'Ask the owner about access.')
+  })
+  expect(decision.privateNotes).toEqual([EOR, expect.objectContaining({ partyId: 'internal', text: 'Ask the owner about access.', updatedBy: 'Ana Reyes' })])
+})
+
+test("an older note with no party opens as the project team's, and editing it replaces it", () => {
+  const { decision } = saveAs('*', modelWith({ privateNote: 'Old wording.' }), () => {
+    expect(screen.getByLabelText(/Private/)).toHaveValue('Old wording.')
+    type(/Private/, 'New wording.')
+  })
+  expect(decision.privateNote).toBeUndefined()
+  expect(decision.privateNotes).toEqual([expect.objectContaining({ partyId: 'internal', text: 'New wording.' })])
+})
+
+test('the Hub opens on every private note, and lists only parties the model has notes for', () => {
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} }
+  Element.prototype.scrollIntoView ??= () => {}
+  Element.prototype.hasPointerCapture ??= () => false
+  const host = createLocalEditorHost({ authorityUrl: 'http://localhost:3100', token: 't', displayName: 'Ana Reyes' })
+  const hub = (model: ModelState) => (
+    <EditorHostProvider host={host}><TooltipProvider>
+      <ProjectHubSurface projectId="p" projectName="P" model={model} section="storybook" onSectionChange={jest.fn()} canEdit blockedReason="" submit={() => null} selectedIds={[]}
+        onShowInModel={jest.fn()} onOpenSheet={jest.fn()} onOpenView={jest.fn()} onOpenDialog={jest.fn()} />
+    </TooltipProvider></EditorHostProvider>
+  )
+  const { unmount } = render(hub(modelWith({ privateNotes: [EOR, { partyId: 'firm:surveyor', text: 'Benchmark moved.' }] })))
+  expect(screen.getByText(EOR.text)).toBeVisible()
+  expect(screen.getByText('Benchmark moved.')).toBeVisible()
+  const options = () => {
+    fireEvent.keyDown(screen.getByTestId('hub-privacy-perspective-select'), { key: 'ArrowDown' })
+    return screen.getAllByRole('option').map((o) => o.textContent)
+  }
+  expect(options()).toEqual(['All private notes', 'Project team', 'firm:mep-eor', 'firm:surveyor', 'Public (no private notes)'])
+  unmount()
+  render(hub(modelWith({})))
+  expect(options()).toEqual(['All private notes', 'Project team', 'Public (no private notes)'])
+})
+
+test('the Checklist shows notes saved for a party, with who each is for', () => {
+  render(<ProvenanceStorybook model={modelWith({ privateNotes: [EOR, { partyId: 'internal', text: 'Team reminder.' }] })} />)
+  const notes = screen.getAllByTestId(`storybook-private-note-${DECISION}`).map((n) => n.textContent)
+  expect(notes).toEqual([`Private (firm:mep-eor)${EOR.text}`, 'Private (Project team)Team reminder.'])
+  expect(screen.getByTestId('storybook-private-count')).toHaveTextContent('1 internal note')
+})
+
+test('hosted editors lose private drafts and can still save the public rationale', () => {
+  const host = createLocalEditorHost({ authorityUrl: 'http://localhost:3100', token: 't', displayName: 'Ana Reyes' })
+  const submit = jest.fn((_command: Command) => null)
+  const model = modelWith({ privateNotes: [EOR], privateNote: 'Team only' })
+  const hub = (visible: boolean) => (
+    <EditorHostProvider host={host}><TooltipProvider>
+      <ProjectHubSurface projectId="p" projectName="P" model={model} section="storybook" onSectionChange={jest.fn()}
+        canEdit privateNotesVisible={visible} blockedReason="" submit={submit} selectedIds={[]}
+        onShowInModel={jest.fn()} onOpenSheet={jest.fn()} onOpenView={jest.fn()} onOpenDialog={jest.fn()} />
+    </TooltipProvider></EditorHostProvider>
+  )
+  const { rerender } = render(hub(true))
+  fireEvent.click(screen.getByRole('button', { name: /notes/i }))
+  type(/Private note/, 'Owner draft')
+  rerender(hub(false))
+  expect(screen.queryByTestId('hub-privacy-perspective-select')).toBeNull()
+  expect(screen.getByText(/Only the model owner can see private notes/)).toBeVisible()
+  expect(screen.queryByText(EOR.text)).toBeNull()
+  expect(screen.queryByText('Team only')).toBeNull()
+  expect(screen.queryByDisplayValue('Owner draft')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /notes/i }))
+  expect(screen.queryByLabelText(/Private note/)).toBeNull()
+  expect(screen.getByTestId('private-note-needs-party')).toHaveTextContent(/hidden for this account/)
+  type(/Public Rationale/, 'Amended public note')
+  fireEvent.click(screen.getByRole('button', { name: 'Save Notes' }))
+  expect(submit.mock.calls[0]?.[0]).toEqual({ type: 'set_record_notes', recordId: DECISION, publicNote: 'Amended public note' })
+  rerender(hub(true))
+  fireEvent.click(screen.getByRole('button', { name: /notes/i }))
+  expect(screen.getByLabelText('Private note (Project team)')).toHaveValue('Team only')
+})
+
+test('a withheld Checklist never counts or searches private text, even with a cached owner model', () => {
+  const model = modelWith({ privateNotes: [GC] })
+  const { rerender } = render(<ProvenanceStorybook model={model} />)
+  fireEvent.click(screen.getByTestId('storybook-filter-private'))
+  rerender(<ProvenanceStorybook model={model} privateNotesVisible={false} />)
+  expect(screen.getByText(/Private notes are hidden/)).toBeVisible()
+  expect(screen.queryByTestId('storybook-filter-private')).toBeNull()
+  expect(screen.queryByTestId('storybook-private-count')).toBeNull()
+  expect(screen.queryByText(GC.text)).toBeNull()
+  expect(screen.getByText('Busway height')).toBeVisible()
+  fireEvent.change(screen.getByPlaceholderText(/Search decisions/), { target: { value: 'hanger kits' } })
+  expect(screen.queryByText('Busway height')).toBeNull()
+})
+
+test('a legacy team note is not copied into a different firm', () => {
+  const { decision } = saveAs(GC.partyId, modelWith({ privateNote: 'Team only' }), () => {
+    expect(screen.getByLabelText(/Private note/)).toHaveValue('')
+    type(/Private note/, 'For the GC')
+  })
+  expect(decision.privateNote).toBe('Team only')
+  expect(decision.privateNotes).toEqual([expect.objectContaining({ partyId: GC.partyId, text: 'For the GC' })])
 })

@@ -549,6 +549,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s609-floor-framing", 2],
       ["group-s610-roof-framing", 2],
       ["group-s611-gravity-transfer", 4],
+      ["group-s612-lateral", 4],
     ] as const) {
       // The Level 1 plan is checked against Level 1 walls: a two-story study's upper walls aren't compared with it.
       const studyWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId && levelOf(showcase.elements, el)?.id === "L1");

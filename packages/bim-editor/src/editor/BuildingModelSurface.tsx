@@ -3981,6 +3981,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openCodes: () => openItem({ kind: 'hub', section: 'governance' }),
       openMessageUnits: () => setOrganizationDialog('message-units'),
       openTagStyles: () => setTagStylesOpen({ styleId: null, sampleElementId: null }),
+      openTextStyles: () => setTextStylesOpen(true),
     },
     route:
       tool === 'route'
@@ -5177,6 +5178,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     projectId={projectId}
                     projectName={projectName ?? 'Building Model'}
                     model={hubModel}
+                    privateNotesVisible={sessionChrome.privateNotesVisible}
                     section={open.section}
                     onSectionChange={(section) => {
                       setHubFocusRecordId(null)
@@ -5749,6 +5751,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     canEdit={canEdit}
                     blockedReason={blockedReason ?? "Changing the checklist needs edit access to this project's model; ask a project lead."}
                     manageBlocked={sessionChrome.manageBlocked}
+                    privateNotesVisible={sessionChrome.privateNotesVisible}
                     actorName={userName}
                     submit={(command, label) => submitWithUndo(command, label)}
                     onWitness={setWitness}
