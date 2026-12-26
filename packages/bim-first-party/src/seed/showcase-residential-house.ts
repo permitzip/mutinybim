@@ -241,7 +241,7 @@ export function showcaseHouseSheets(m: ModelState): readonly Command[] {
   } as Command);
   const port = (sheetId: string, viewId: string, x: number, y: number): Command => ({ type: "place_viewport", viewportId: `vp-${viewId.slice(5)}`, sheetId, viewId, center: { x, y } } as Command);
   const block = (key: string, sheetId: string, x: number, y: number, template: string, subjectId: string, title: string, calc: string, options?: Readonly<Record<string, unknown>>): Command =>
-    ({ type: "add_field_block", itemId: `calc-s615-${key}`, sheetId, at: { x, y }, textSize: sheetId === lists && key !== "checks" ? 2 : 1.4, block: { template, subjectId, title, calc: { template: calc, ...(options ? { options } : {}) } } } as Command);
+    ({ type: "add_field_block", itemId: `calc-s615-${key}`, sheetId, at: { x, y }, textSize: sheetId === lists && key !== "checks" && key !== "details" ? 2 : 1.4, block: { template, subjectId, title, calc: { template: calc, ...(options ? { options } : {}) } } } as Command);
   const note = (key: string, ownerId: string, x: number, y: number, width: number, title: string, lines: readonly string[]): Command => ({
     type: "create_text_note", itemId: `note-s615-${key}`, ownerId, at: { x, y }, width, textSize: 2.1, paragraphs: [{ runs: [{ text: title, bold: true }] }, ...lines.map((text) => ({ runs: [{ text }] }))],
   } as Command);
@@ -293,8 +293,9 @@ export function showcaseHouseSheets(m: ModelState): readonly Command[] {
     sheet(lists, "S-618", "TWO-STORY WOOD HOUSE: SCHEDULES", 367.996),
     block("bracing", lists, 30, 24, "Braced wall lines (IRC 2021 R602.10)", ids.bracing, "PRESCRIPTIVE WALL BRACING, AS AN ALTERNATIVE (SYNTHETIC LENGTHS)", WALL_BRACING_SHEET_ID),
     block("lumber", lists, 205, 24, "Wood cut list", ids.fireBlocking, "LUMBER FOR THE WHOLE HOUSE", WOOD_ORDER_SHEET_ID),
-    block("checks", lists, 380, 24, "Lateral system schedule", ids.lateral, "CAPACITY AND DRIFT CHECKS BY SDPWS 2021 (SYNTHETIC)", LATERAL_SHEET_ID, { show: "governing" }),
-    note("lists", lists, 555, 24, 180, "TWO WAYS TO BRACE, ONE LUMBER LIST", [
+    block("checks", lists, 380, 24, "Lateral system schedule", ids.lateral, "CAPACITY CHECKS BY SDPWS 2021 (SYNTHETIC)", LATERAL_SHEET_ID, { show: "governing_capacity" }),
+    block("details", lists, 555, 24, "Lateral system schedule", ids.lateral, "ASSEMBLIES, DESIGN FACTORS AND DRIFT (SYNTHETIC)", LATERAL_SHEET_ID, { show: "check_details" }),
+    note("lists", lists, 30, 395, 300, "TWO WAYS TO BRACE, ONE LUMBER LIST", [
       "1. THE PRESCRIPTIVE BRACING IS AN ALTERNATIVE TO THE DESIGNED SHEAR WALLS OF S-616, NOT AN ADDITION. THE LENGTHS IN PLACE OF TABLE R602.10.3 ARE SYNTHETIC.",
       "2. THE LUMBER LIST TAKES EVERY MEMBER OF THE HOUSE'S WALL, FLOOR AND ROOF FRAMING AND ITS FIRE BLOCKS. SHEATHING, CONNECTORS AND FASTENERS ARE NOT IN IT, AND NO WASTE IS ADDED.",
       "SYNTHETIC. NOT FOR CONSTRUCTION.",
