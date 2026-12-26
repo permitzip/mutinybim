@@ -9,6 +9,7 @@ import { MeshCache, type SolidEngine } from "@permitzip/bim-geometry";
 import { exampleRooftopUnit, setPartMeshProvider, withUpgradePolicy, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { LintEngine } from "../src";
+import { elementShape, measuredFinding } from "../src/shapes";
 import { config, FT, IN, Model, SUPPLY } from "./fixtures";
 
 let engine: SolidEngine;
@@ -84,5 +85,16 @@ it("a part with an imported body that isn't loaded here is read as its boxes, an
       ],
     },
   };
-  expect(hard(onFloor((34 * IN) / FT, mixed))).toEqual([expect.stringMatching(/^near .*Measured on an outline box \(feature boxes\)/)]);
+  const model = onFloor((34 * IN) / FT, mixed);
+  expect(hard(model)).toEqual([expect.stringMatching(/^near .*Measured on an outline box \(feature boxes\)/)]);
+
+  const { elements } = model.head;
+  const pieces = (id: string) => elementShape(elements, elements[id]!, () => 0)!.pieces();
+  const mesh = pieces("far"), boxes = pieces("near");
+  for (const bodies of [[mesh, boxes], [boxes, mesh]]) {
+    expect(measuredFinding("error", "Check clearance", bodies)).toEqual({
+      severity: "warning",
+      message: "Measured on an outline box (feature boxes, mesh hulls): Check clearance",
+    });
+  }
 });

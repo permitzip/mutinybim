@@ -586,7 +586,8 @@ function cutDepth(a: readonly Convex[], b: readonly Convex[], touching: readonly
     const limits = known.of(pa, pb);
     return { pa, pb, limits, depth: limits[0]?.at ?? known.furthest };
   });
-  const contact = Math.max(...pairs.map((p) => p.depth));
+  // Two cut parts can have more touching pairs than a function can take as arguments.
+  const contact = pairs.reduce((deepest, pair) => Math.max(deepest, pair.depth), 0);
   if (contact > enoughMm) return atLeast(contact);
   // Only a body in several cells can hide more depth in the next one.
   const splitA = a.length > 1 && pairs.some(({ pa }) => pa.uncut), splitB = b.length > 1 && pairs.some(({ pb }) => pb.uncut);
@@ -600,6 +601,13 @@ function cutDepth(a: readonly Convex[], b: readonly Convex[], touching: readonly
   if (middleClear && allRound(pairs.flatMap(({ limits }) => limits.slice(0, 1)))) return { kind: "overlap", depthMm: contact };
   const { move, length } = clearingMove(a, b, boxesOf(a), boxesOf(b), known);
   if (middleClear) {
+    // The cutoff can hide a way out that eases every contact, as in a
+    // widening slot. Only then retry without the distance cutoff. The step
+    // cap still applies, and the infinite cutoff cannot trigger another retry.
+    if (!move && length > enoughMm) {
+      const full = cutDepth(a, b, touching, proved, Infinity);
+      return full.kind === "overlap" && full.depthMm > enoughMm ? atLeast(Math.min(length, full.depthMm)) : full;
+    }
     const start = move && scale(move, 1e-3);
     if (!start || !pairs.every(({ limits, depth }) => depthAfter(limits, start) < depth - 1e-9)) return { kind: "overlap", depthMm: contact };
   }
@@ -615,7 +623,8 @@ function cutDepth(a: readonly Convex[], b: readonly Convex[], touching: readonly
     };
     if (!pairs.some(({ pa, pb }) => (pa.uncut && through(pb, move)) || (pb.uncut && through(pa, back)))) return { kind: "overlap", depthMm: length };
   }
-  return { kind: "overlap", depthMm: Math.max(length, ...pairs.map(({ pa, pb }) => penetration(pa.uncut ?? pa, pb.uncut ?? pb, "separation"))) };
+  const depthMm = pairs.reduce((deepest, { pa, pb }) => Math.max(deepest, penetration(pa.uncut ?? pa, pb.uncut ?? pb, "separation")), length);
+  return { kind: "overlap", depthMm };
 }
 
 /** Up to this many pairs of pieces, measuring them is as quick as boxing them first. */

@@ -318,5 +318,6 @@ export function clearingMove(a: readonly Convex[], b: readonly Convex[], boxesA:
     seen.add(key);
     tryStep(next);
   }
-  return { move: null, length };
+  // The next queued move can exceed an omitted limit on a shorter axis.
+  return { move: null, length: Math.min(length, limitsFor.furthest) };
 }
