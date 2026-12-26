@@ -18827,7 +18827,7 @@ export default defineScript({
 
 ## Ceiling anchor drill points
 
-List where to drill for the run supports on Level 1: RS-1's two rods on E-104 projected up to the Level 2 slab underside, in model and site coordinates, with slab edge, beam and opening distances and flags. Changes nothing.
+List where to drill for the run supports on Level 1: RS-1's two rods on E-104 projected up to the Level 2 slab underside, in model and site coordinates, with slab edge, beam and opening distances and flags. Changes nothing unless onSheet is on: then each support's holes go on a new sheet as a live list (routes.placeAnchorPoints).
 
 Run it: `npm run example -- anchor-drill-points --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/anchor-drill-points.ts`](../../packages/bim-script/examples/anchor-drill-points.ts).
 
