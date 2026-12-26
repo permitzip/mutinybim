@@ -33,8 +33,8 @@ function walls(): readonly Command[] {
       size: { heightMm: 3600, thicknessMm: 300 },
       values: { "material.id": "architecture.brick_red", "architecture.is_external": true },
     })),
-    { type: "create_hosted", elementId: holeId, kind: "opening", openingType: "opening", hostId: wallId, s: 3000, side: 1, mark: "WO-1", size: { widthMm: 4000, heightMm: 2700 }, values: { "opening.sill_mm": 0 } },
-    { type: "create_hosted", elementId: emptyId, kind: "opening", openingType: "opening", hostId: wallId, s: 7500, side: 1, mark: "WO-2", size: { widthMm: 1200, heightMm: 1200 }, values: { "opening.sill_mm": 900 } },
+    { type: "create_hosted", elementId: holeId, kind: "opening", openingType: "opening", hostId: wallId, s: 3000, side: 1, mark: "SF-WO-1", size: { widthMm: 4000, heightMm: 2700 }, values: { "opening.sill_mm": 0 } },
+    { type: "create_hosted", elementId: emptyId, kind: "opening", openingType: "opening", hostId: wallId, s: 7500, side: 1, mark: "SF-WO-2", size: { widthMm: 1200, heightMm: 1200 }, values: { "opening.sill_mm": 900 } },
     {
       type: "create_element", elementId: frontId, kind: "wall", levelId: "L1", typeId: "type-wall-curtain",
       placement: { kind: "line", start: placed(1000, 0), end: placed(5000, 0) }, size: { heightMm: 2700, thicknessMm: 115 },
@@ -56,7 +56,8 @@ export function storefrontInWallStudy(model: ModelState, run: SeedRunner) {
   return { south, empty: unfilledExteriorOpenings([room]), load };
 }
 
-const area = (m2: number): string => `${m2.toFixed(2)} m² (${convert(m2, "m2", "ft2").toFixed(1)} ft²)`;
+// Use m² alongside the U-values and include the equivalent area on US prints.
+const area = (m2: number): string => `${m2.toFixed(2)} m²[ (${convert(m2, "m2", "ft2").toFixed(1)} {units.ft2|})]`;
 const heat = (watts: number): string => `${Math.round(watts)} W (${Math.round(convert(watts, "W", "Btu/h")).toLocaleString("en-US")} Btu/h)`;
 
 export function showcaseStorefrontInWall(model: ModelState, run: SeedRunner): readonly Command[] {
@@ -64,7 +65,7 @@ export function showcaseStorefrontInWall(model: ModelState, run: SeedRunner): re
   const study = run(model, built);
   const { south, empty, load } = storefrontInWallStudy(study, run);
   const opening = study.elements[holeId];
-  if (opening?.kind !== "opening") throw new Error("Showcase A-1114: missing storefront opening WO-1.");
+  if (opening?.kind !== "opening") throw new Error("Showcase A-1114: missing storefront opening SF-WO-1.");
   const sum = (id: string): number => south.subSurfaces.reduce((t, s) => t + (s.elementId === id ? s.grossAreaM2 : 0), 0);
   const glass = south.subSurfaces.find((s): s is AnalyticalSubSurface => s.elementId === frontId);
   const hole = empty.find((o) => o.elementId === emptyId);
@@ -87,22 +88,22 @@ export function showcaseStorefrontInWall(model: ModelState, run: SeedRunner): re
       crop: { min: { x: -400, y: -200 }, max: { x: 11_500, y: 3900 } },
       props: { ...show, section: { start: placed(0, -1500), end: placed(9000, -1500), direction: 1, depthMm: 2500 }, scale: 96 },
     },
-    { type: "create_sheet", sheetId, number: "A-1114", name: "STOREFRONT IN A MASONRY WALL", discipline: "architecture", group: "Architectural", sortOrder: 1114, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "A-1114", name: "STOREFRONT IN BRICK", discipline: "architecture", group: "Architectural", sortOrder: 1114, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-a1114", ownerId: sheetId, at: { x: 22, y: 20 }, width: 310, textSize: 3.4,
       paragraphs: [
         { runs: [{ text: "A STOREFRONT IN A WALL OPENING IS THAT WALL'S GLASS", bold: true }] },
-        { runs: [{ text: "The storefront is a wall of its own, set in opening WO-1 of the brick wall. The energy tools count its glass once, on the brick wall, with the storefront's own U-value and SHGC. Door SF-3 counts as a door." }] },
-        { runs: [{ text: "Nothing stands in opening WO-2. It is not glass. The loads count it as wall, and each energy tool names it until something fills it." }] },
+        { runs: [{ text: "The storefront is a wall of its own, set in opening SF-WO-1 of the brick wall. The energy tools count its glass once, on the brick wall, with the storefront's own U-value and SHGC. Door SF-3 counts as a door." }] },
+        { runs: [{ text: "Nothing stands in opening SF-WO-2. It is not glass. The loads count it as wall, and each energy tool names it until something fills it." }] },
         { runs: [{ text: "Run the example storefront-in-wall-opening, or call building.envelopeAudit(ctx) on your own model." }] },
       ],
     },
     showcaseTable(sheetId, tableId, 2.8, 212, 168, 128, "WHAT THE ENERGY TOOLS READ IN THE SOUTH WALL", [
       "Item | Counts as | Value",
-      `Opening WO-1 | The hole | ${area(holeM2)}`,
+      `Opening SF-WO-1 | The hole | ${area(holeM2)}`,
       `Storefront | Glass, U ${glass.uValue.parsedNumericSi} W/(m²·K), SHGC ${glass.shgc.parsedNumericSi} | ${area(sum(frontId))}`,
       `Door SF-3 | Door, U ${DEFAULT_DOOR_U_SI} W/(m²·K), default | ${area(sum(doorId))}`,
-      `Opening WO-2 | Wall, named as empty | ${area(hole.areaM2)}`,
+      `Opening SF-WO-2 | Wall, named as empty | ${area(hole.areaM2)}`,
       `Brick around them | Wall | ${area(south.netAreaM2)}`,
       `Sun through glass at the room's peak | Cooling load | ${heat(load.components.glazingSolarW)}`,
     ]),
