@@ -27,3 +27,4 @@ export {
   lintelTagPlaces, masonryLintelOf, masonryLintelText, MASONRY_LINTEL_SCHEDULE_DEFINITION, MASONRY_LINTEL_STYLE_NAME, MASONRY_LINTEL_TAG_PRESETS, MASONRY_LINTEL_TAG_STYLE, type LintelTagPlace, type MasonryLintelRead,
 } from "./masonry-lintels";
 export { MASONRY_SHEET_ID } from "./masonry-wall-views";
+export { MASONRY_LINTEL_FIELD_PROVIDER } from "./masonry-lintels";
