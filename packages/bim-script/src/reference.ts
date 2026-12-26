@@ -553,10 +553,10 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.compareScenarios",
-    summary: "Purely compare the working baseline model against N `ScenarioOverlay` design alternatives (envelope UA/WWR, peak cooling/heating loads, annual EUI, energy cost savings, quantity deltas, and optional simple payback) without mutating the model.",
+    summary: "Compare the baseline with each `ScenarioOverlay` without changing the model. Read `annualEnergy.source` on each result to distinguish analytical estimates from supplied EnergyPlus reports. Peak loads use the analytical design day. Compare envelope UA/WWR, annual EUI, energy cost savings, quantity deltas and optional simple payback.",
     topics: ["thermal", "energyplus", "scenario", "ScenarioOverlay", "compare", "eui", "payback", "alternatives", "what-if", "envelope", "annual"],
     signature: "compareScenarios(ctx: ScriptContext, scenarios: readonly ScenarioOverlay[], opts?: CompareScenariosOptions): ScenarioComparisonReport",
-    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const report = thermal.compareScenarios(ctx, [{ scenario: { id: "high-perf-glass", label: "Triple Low-E Glazing", kind: "alternative" }, selectors: [{ where: { kind: "opening" }, values: { "architecture.thermal_transmittance": 1.25, "architecture.shgc": 0.24 } }] }]);\n    ctx.report("Scenario EUI ranking", { rankedByEui: report.rankedByEui, scenarios: report.scenarios.map((s) => ({ id: s.id, euiDelta: s.siteEuiDeltaKbtuPerFt2Yr, savingsUsd: s.annualEnergyCostSavingsUsd })) });\n  },\n});\n`,
+    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const report = thermal.compareScenarios(ctx, [{ scenario: { id: "high-perf-glass", label: "Triple Low-E Glazing", kind: "alternative" }, selectors: [{ where: { kind: "opening" }, values: { "architecture.thermal_transmittance": 1.25, "architecture.shgc": 0.24 } }] }]);\n    ctx.report("Scenario EUI ranking", { baselineAnnualSource: report.baseline.annualEnergy.source, rankedByEui: report.rankedByEui, scenarios: report.scenarios.map((s) => ({ id: s.id, annualSource: s.annualEnergy.source, euiDelta: s.siteEuiDeltaKbtuPerFt2Yr, savingsUsd: s.annualEnergyCostSavingsUsd })) });\n  },\n});\n`,
   },
   {
     name: "thermal.applyScenario",
@@ -4247,7 +4247,7 @@ export interface RegisteredSystemKind { readonly id: string; readonly label: str
 /** A linked reference-model element involved in a coordination finding (read-only). */
 export interface LinkedRef { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }
 /** A coordination finding: the rule, the elements, where, and what to do. */
-export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
+export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
 export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; linkedPoints?: { xMm: number; yMm: number }[]; undo?: number | true }
@@ -4485,6 +4485,7 @@ export interface ResizeRunsOptions {
   /** Where a neighbour keeps its size. { family: "duct.transition.eccentric", params: { flat: "top" } } keeps that side flat and moves the resized pieces onto its shifted centreline. */
   readonly transition?: Extract<EditCommand, { type: "resize_stretch" }>["transition"];
   readonly slideHosted?: boolean;
+  readonly keepMaterial?: boolean;
   /** Swap the part at the end of the run for a type whose neck takes the new size, in the same edit (no transition). */
   readonly retypeEnd?: { readonly part: string; readonly type: string };
   readonly id?: string;
@@ -5015,7 +5016,7 @@ export interface SiteLocationReport {
 /** Wall-face placement. A type's wall_recess_offset shifts its pocket vertically, leaving the placement height unchanged. */
 export interface WallMountSpec { readonly wall: string; readonly along?: Measure; readonly side?: 1 | -1; readonly toward?: PlanPoint; readonly offset?: Measure }
 export interface CalloutBoundarySpec { readonly from?: PlanPoint; readonly to?: PlanPoint; readonly polygon?: readonly PlanPoint[]; readonly head?: PlanPoint; readonly showLabel?: boolean; readonly syncViewCrop?: boolean }
-export type TextStyleRole = "part_mark" | "link_label" | "tag" | "dimension" | "note" | "space_label";
+export type TextStyleRole = "part_mark" | "link_label" | "tag" | "dimension" | "note" | "space_label" | "view_title";
 export interface CircuitGraphicsSettingsSpec {
   /** Plan radius in paper mm where space allows. Pass null for automatic rounding. Use setWireChamferRadius to override one span. */
   readonly chamferRadiusMm?: number | null;
@@ -6224,6 +6225,59 @@ export interface GroupedLintReport {
     readonly rules: readonly LintRuleCheck[];
     readonly omittedRules: number;
   };
+}
+export type RiskSource = "clashes" | "questions:open" | "ruleset:default" | "ruleset:coordination" | "ruleset:documents" | "ruleset:issue";
+export interface RiskReportSpec {
+  /** Default ["clashes", "questions:open"]. "clashes" is the coordination check; "ruleset:<name>" one lint rule set. */
+  readonly sources?: readonly RiskSource[];
+  /** "room" (default: the room or space a finding is in, else its level) or "level". */
+  readonly bucket?: "room" | "level";
+  /** Level ids or names: only findings located on these levels. */
+  readonly levels?: readonly string[];
+  /** Room or space ids: only findings located in these. */
+  readonly rooms?: readonly string[];
+  /** Passed to each clash or rule-set source (default scope "all"). */
+  readonly clashes?: Omit<ClashCheckSpec, "ruleset" | "maxFindings">;
+  /** Default: the model's units. Density is per 1,000 sf (imperial) or per 100 m² (metric). */
+  readonly units?: "imperial" | "metric";
+  /** At most this many buckets (default 20, at most 200). */
+  readonly maxBuckets?: number;
+}
+export interface RiskBucket {
+  /** "room:<id>" or "level:<id>". */
+  readonly key: string;
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly roomId?: string;
+  readonly roomName?: string;
+  readonly roomNumber?: string;
+  /** sf or m²; null for a level bucket in a room report (on the level, in no room) or a level with no rooms drawn. */
+  readonly area: number | null;
+  readonly counts: Readonly<Record<string, number>>;
+  /** By rule id, or question type ("question", "assumption", "field_verify"). */
+  readonly categories: Readonly<Record<string, number>>;
+  readonly total: number;
+  /** Per source and "total"; null when the area is unknown. */
+  readonly density: Readonly<Record<string, number>> | null;
+  readonly elementIds: readonly string[];
+  readonly elementCount: number;
+  readonly findingIds: readonly string[];
+}
+export interface RiskReport {
+  readonly bucket: "room" | "level";
+  readonly units: "imperial" | "metric";
+  readonly areaUnit: "sf" | "m²";
+  readonly densityPer: "1,000 sf" | "100 m²";
+  readonly sources: readonly RiskSource[];
+  readonly totals: Readonly<Record<string, number>>;
+  /** Most findings first: a sort, not a score. */
+  readonly buckets: readonly RiskBucket[];
+  readonly omittedBuckets: number;
+  readonly unlocated: { readonly total: number; readonly counts: Readonly<Record<string, number>>; readonly findingIds: readonly string[] };
+  readonly locatedBy: Readonly<Record<"point" | "element" | "level", number>>;
+  readonly outside: number;
+  readonly repeated: number;
+  readonly notChecked: number;
 }
 export interface OpenEndDisposition {
   readonly status: ConnectorDispositionStatus;
@@ -10061,10 +10115,22 @@ export interface CompareScenariosOptions {
   readonly defaultHeatingEfficiency?: number;
   readonly occupiedHoursPerYear?: number;
 }
+export interface ScenarioEvaluationEntry extends Readonly<Record<string, unknown>> {
+  readonly id: string;
+  readonly label: string;
+  readonly annualEnergy: Readonly<Record<string, unknown>> & {
+    readonly source: "energyplus_json" | "energyplus_csv" | "analytical_estimate";
+    readonly warnings: readonly string[];
+  };
+}
+export interface ScenarioComparisonRow extends ScenarioEvaluationEntry {
+  readonly siteEuiDeltaKbtuPerFt2Yr: number;
+  readonly annualEnergyCostSavingsUsd: number;
+}
 export interface ScenarioComparisonReport {
   readonly climateZone: string;
-  readonly baseline: Readonly<Record<string, unknown>>;
-  readonly scenarios: readonly Readonly<Record<string, unknown>>[];
+  readonly baseline: ScenarioEvaluationEntry;
+  readonly scenarios: readonly ScenarioComparisonRow[];
   readonly rankedByEui: readonly string[];
   readonly rankedByAnnualCost: readonly string[];
   readonly warnings: readonly string[];
