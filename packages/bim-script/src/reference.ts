@@ -6162,6 +6162,15 @@ export interface VehicleMoveAnswer extends Pick<MoveAnswer, "state" | "clearBefo
   assumes: string;
 }
 export interface ClashReport {
+  /** With compare, counts before truncation. Details list new, then resolved, then retained findings. */
+  readonly changes?: {
+    readonly introduced: number;
+    readonly retained: number;
+    readonly resolved: number;
+    /** Pass this as offset to continue the changes list, which also includes resolved findings. */
+    readonly next_offset?: number;
+    readonly findings?: readonly (CompactClashFinding & { readonly change: "introduced" | "retained" | "resolved" })[];
+  };
   readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";
@@ -6513,6 +6522,27 @@ export interface ScriptExportRequest {
   readonly centerAtOrigin?: boolean;
   readonly unit?: "m" | "mm" | "in" | "ft";
   readonly upAxis?: "y" | "z";
+  /** The points of a \`layout-points-csv\` file, model millimetres. */
+  readonly points?: readonly ScriptLayoutPoint[];
+  readonly columns?: "northing_easting" | "easting_northing";
+}
+/** One point of a layout point file, model millimetres. */
+export interface ScriptLayoutPoint { readonly name: string; readonly code: string; readonly x: number; readonly y: number; readonly z: number }
+/** \`documents.layoutPoints\`: one point, \`local\` in model millimetres, \`site\` in the saved CRS unit (null without a survey basis). */
+export interface LayoutPointRow {
+  readonly name: string;
+  readonly code: string;
+  readonly local: { readonly x: number; readonly y: number; readonly z: number };
+  readonly site: { readonly northing: number; readonly easting: number; readonly elevation: number } | null;
+}
+export interface LayoutPointSet {
+  readonly points: readonly LayoutPointRow[];
+  /** The saved survey basis in words, or null when there is none. */
+  readonly basis: string | null;
+  readonly unit: "m" | "ft" | "ftUS" | null;
+  /** What to set before a point file can be written. */
+  readonly basisProblem?: string;
+  readonly skipped: readonly string[];
 }
 export interface ExportModelSpec {
   /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3; the file's metadata.skipped lists what it left out and why. */
@@ -6526,6 +6556,10 @@ export interface ExportModelSpec {
   readonly upAxis?: "y" | "z";
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   readonly mode?: "3d" | "2d";
+  /** Format "layout-points-csv" only: the result of documents.layoutPoints, or its points. */
+  readonly points?: LayoutPointSet | readonly LayoutPointRow[];
+  /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
+  readonly columns?: "northing_easting" | "easting_northing";
 }
 export type CadUnit = "mm" | "cm" | "m" | "in" | "ft";
 export type UnderlayDisplayMode = "background" | "foreground";
