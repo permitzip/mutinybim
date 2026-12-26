@@ -6,6 +6,9 @@
   "packages/bim-first-party/__tests__/foundation-layout-model.test.ts": [
     "struct.foundation_moved"
   ],
+  "packages/bim-first-party/__tests__/foundation-layout-shapes-model.test.ts": [
+    "struct.foundation_check_stale"
+  ],
   "packages/bim-first-party/__tests__/fire-blocking-services.test.ts": [
     "struct.fire_blocking_inputs",
     "struct.fire_blocking_review",
