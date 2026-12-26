@@ -754,6 +754,8 @@ export class SceneLightingController {
   private readonly dullLens = new THREE.MeshStandardMaterial({ color: 0xb8bbbf, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, userData: { kept: true } });
   /** The same over a piece that glows, a hair nearer than the piece it lies on. */
   private readonly dullPiece = Object.assign(this.dullLens.clone(), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  /** What is drawn dull over each element, in a group of its own. */
+  private covers: { readonly group: THREE.Group; readonly ids: readonly string[] } | null = null;
   private lampLevels = new Float32Array(FLICKER_GROUPS).fill(1);
   /** The settings the scene is lit by now. */
   private lit: ScenePresetConfig | null = null;
@@ -793,7 +795,7 @@ export class SceneLightingController {
     private readonly emitterRoot: THREE.Group,
     private readonly defaultDayEnv: THREE.Texture | null,
     private readonly dayBackground: THREE.Color,
-    /** The pieces of an element that glow by themselves, to draw over it in `material` while it is off. */
+    /** The pieces of an element that glow by themselves, to draw over it in `material` while it is off. Each call makes its own shapes, since they are disposed of here. */
     private readonly glowOf: (elementId: string, material: THREE.Material) => readonly THREE.Object3D[] = () => [],
   ) {
     this.standInLight.name = "environment-stand-in";
@@ -1137,6 +1139,7 @@ export class SceneLightingController {
     this.spotShown = [];
     this.bounceShown = [];
     this.lenses = [];
+    this.covers = null;
     this.unlightRoom();
     this.lastCamPos.set(Infinity, Infinity, Infinity);
     if (!is3d) return;
@@ -1248,13 +1251,24 @@ export class SceneLightingController {
     // One that still shines, on its battery or as a sign, is left as it is.
     const shining = new Set(active.map(({ emitter }) => emitter.elementId));
     const covered = new Set<string>();
+    const covers = new THREE.Group();
     for (const id of new Set(off.map(({ emitter }) => emitter.elementId))) {
       const pieces = id === undefined || shining.has(id) ? [] : this.glowOf(id, this.dullPiece);
       if (id === undefined || pieces.length === 0) continue;
       covered.add(id);
-      group.add(...pieces);
+      covers.add(...pieces);
     }
+    if (covered.size > 0) group.add(covers);
+    this.covers = covered.size > 0 ? { group: covers, ids: [...covered] } : null;
     return covered;
+  }
+
+  /** The model was drawn again: draw what covers the lamps that are off as they are now. */
+  coverAgain(): void {
+    if (!this.covers) return;
+    const { group, ids } = this.covers;
+    clearEmitterGroup(group);
+    for (const id of ids) group.add(...this.glowOf(id, this.dullPiece));
   }
 
   /** What shines with some lights switched off or without power; null when every light is on. */
