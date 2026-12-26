@@ -108,7 +108,7 @@ import { NOTE_FIELDS, executeTextNoteCommand, isTextNoteCommand, noteFieldValue,
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
 import { BOX_EDGE_ANCHORS, dimensionPoints, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
-import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
+import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_LINE_COLOUR_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
 import { carryClassIndexes } from "../registry/recognition";
 import { carryRevision } from "../revision-carry";
@@ -549,6 +549,12 @@ const WALK_SETTINGS = [["walkCourse", VIEW_WALK_COURSE_FEATURE, "walk course"], 
 /** Shared by writes, document restore and collaborative undo. Preserve settings
  * when only an unrelated field changes, even with an older peer connected. */
 export function documentRestoreRefusal(restored: BimElement, current: BimElement | undefined): string | null {
+  if (restored.kind === "drawing_item" && !restored.deleted && restored.lineStyle?.colour) {
+    const previous = current?.kind === "drawing_item" && !current.deleted ? current.lineStyle?.colour : undefined;
+    if (restored.lineStyle.colour !== previous && !peersReadStoredFeature(DRAFTING_LINE_COLOUR_FEATURE)) {
+      return "Line colours can't be saved yet. The model server or another open page is an older version. Leave the colour off or update it first.";
+    }
+  }
   if (restored.kind === "sheet" && !restored.deleted && restored.props) {
     return titleBlockSettingsRefusal(restored.props, current?.kind === "sheet" && !current.deleted ? current.props : undefined);
   }
@@ -2940,6 +2946,12 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           mustBeNew(model, nid);
           // Tags label the model: they copy only into a plan or section.
           if (it.tag && !(target.kind === "view" && MODEL_VIEW_TYPES.has(target.viewType))) fail("Tags copy only into a plan or a section.", [it.id]);
+          // Keep the dictionary, but collect its keys from the new sheet's viewports.
+          let block = it.block;
+          if (block?.table?.kind === "keynotes") {
+            if (target.kind !== "sheet") fail("A keynote list reads the views placed on its sheet. Copy it to a sheet.", [it.id], "wrong_kind");
+            block = { ...block, table: { ...block.table, sheetId: target.id } };
+          }
           const base = copyFollowing(reader, it, fromView?.kind === "view" ? fromView : null, copied, newId, d, command.detachReferences === true);
           const note = base.note ? { ...base.note, ...(base.note.leader ? { leader: { ...base.note.leader, to: shift(base.note.leader.to), ...(base.note.leader.elbow ? { elbow: shift(base.note.leader.elbow) } : {}) } } : {}), ...(base.note.leaders ? { leaders: base.note.leaders.map((l) => ({ ...l, to: shift(l.to), ...(l.elbow ? { elbow: shift(l.elbow) } : {}) })) } : {}) } : undefined;
           const tag = it.tag?.elbow && it.tag.elbow !== "auto" ? { ...it.tag, elbow: shift(it.tag.elbow) } : it.tag;
@@ -2950,6 +2962,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             id: asElementId(nid),
             ownerId: target.id,
             points: base.points.map(shift),
+            ...(block ? { block } : {}),
             ...(tag ? { tag } : {}),
             ...(base.dim ? { dim: base.dim } : {}),
             ...(note ? { note } : {}),
