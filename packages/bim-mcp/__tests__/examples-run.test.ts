@@ -239,6 +239,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("persists the W-beam section through the core preview and approved apply transaction", async () => {
+    // runExample uses the normal check → preview → bim_apply_output path with
+    // the local example runner's explicit approval adapter. This verifies
+    // committed model state, not just command construction; it is not a live
+    // human-approval/UI test.
+    const result = await run("w-beam-design-workflow");
+    const beam = Object.values(result.model.elements).find((element) => element.id === "EXAMPLE-W-BEAM-SIZING");
+    if (beam?.kind !== "beam") throw new Error("The applied example did not retain its W-beam.");
+    // W16X26 is 5.50 in wide and 15.70 in deep. The same approved edit must redraw it.
+    expect(beam).toMatchObject({ sectionName: "W16X26", widthMm: 139.7, depthMm: 398.8 });
+    expect(beam.values).toMatchObject({
+      "struct.section": "W16X26",
+      "struct.w_beam.sizing_state": "calculation_selected",
+      "struct.w_beam.sizing_section": "W16X26",
+    });
+    expect(result.steps).toBeGreaterThan(0);
+    expect(result.model.revision).toBeGreaterThan(0);
+  }, 120_000);
+
   it("pocket-and-casing creates a leafless passage and a pocket door on one wall", async () => {
     const result = await run("pocket-and-casing");
     expect(ofKind(result.model, "wall")).toHaveLength(1);
@@ -919,12 +938,30 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(footings.length).toBeGreaterThan(0);
     for (const footing of footings) expect(start.elements[footing.id]?.kind).toBe("component");
     // Every report fits the run's size limit, and every footing is named once: with its load, or with why it has none.
-    expect(report.map((r) => r.label)).toEqual(["Beam reactions (kips)", "Footing loads (kips)", "Footings with no load to report", "Load path notes"]);
+    expect(report.map((r) => r.label)).toEqual(["Beam reactions (kips)", "Beams with incomplete live load", "Footing loads (kips)", "Footings with no load to report", "Load path notes"]);
     const unloaded = report.find((r) => r.label === "Footings with no load to report")?.value as Record<string, string[]>;
     expect(unloaded["Its column carries no counted load"]).toContain("s508-ftg-1");
     expect([...footings.map((f) => f.id), ...Object.values(unloaded).flat()].sort()).toEqual(structuralLoadPath(start).footings.map((f) => f.id).sort());
     // A beam whose load was never counted gives no reaction, not zero.
     expect(beams.find((b) => b.id === "s508-beam-1")?.start).toBeNull();
+  }, 120_000);
+
+  // A-1081 sends a person here: the same read, on the same Showcase surfaces, with the same supplied numbers.
+  it("fall-hazards with showcase reads the A-1081 edges and changes nothing", async () => {
+    const start = freshShowcase("showcase-demo");
+    const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["fall-hazards"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true } });
+    expect(run.preview?.status).toBe("reported");
+    expect(run.model.revision).toBe(start.revision);
+    const report = run.preview?.report as { label: string; value: unknown }[];
+    const edges = report.find((r) => r.label === "Fall hazards: unguarded edges")?.value as { edges: string[]; note: string };
+    // The roof and its deck have different holes. Keep both sets of measurements.
+    expect(edges.edges).toHaveLength(6);
+    expect(edges.edges.filter(e => e.includes("roof-east-flat") && e.includes("guard 25 in"))).toHaveLength(3);
+    expect(edges.edges.filter(e => e.includes("deck-roof-east") && e.includes("guard 36 in"))).toHaveLength(3);
+    expect(edges.edges.some((e) => e.includes("rtu-1"))).toBe(true);
+    expect(edges.note).toContain("not a code compliance check");
+    const surfaces = report.find((r) => r.label === "Fall hazards: guarded length per surface")?.value as { surface: string; unguarded_ft: number; guards: string }[];
+    expect(surfaces.find((s) => s.surface === "slab-l2-terrace")).toMatchObject({ unguarded_ft: 0, guards: "rail-l2-balcony" });
   }, 120_000);
 
   it("service-runs distinguishes an assigned span from an unassigned feeder without claiming coverage", async () => {
