@@ -108,6 +108,15 @@ describe("floor framing from the model", () => {
       building.floor(ctx, FLOOR_SPEC([]));
       structural.frameFloor(ctx, { floor: "FL2", joistSize: "2x10", spacing: inch(16), direction: 0, supports: ["wW-1", "B1"], id: "FF1" });
     })).model;
+    // A 3.5 in. beam starting a quarter inch outside the slab is close to the
+    // floor edge, but not under either the rim or joist. A stated seat cannot bridge air.
+    const offEdge = recordNds(await onBeam({
+      from: { x: inch(194), y: ft(0) }, to: { x: inch(194), y: ft(12) },
+    }), "2018");
+    const free = read(offEdge).members.find((j) => j.key.startsWith("J1:"))!;
+    expect(free.ends?.[1]).toBe("none");
+    expect(read(offEdge).findings.some((f) => f.code === "missing-support")).toBe(true);
+    await expect(design(offEdge, free.key, { bearing_length_in: 3 })).rejects.toThrow(/nothing under its end/);
     const level = await onBeam({});
     expect(errors(level)).toEqual([]);
     const joists = read(level).members.filter((x) => x.role === "joist");
