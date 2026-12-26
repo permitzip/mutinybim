@@ -144,8 +144,8 @@ describe("runner temporary folders", () => {
       return [ending, { ended: ended.signal ?? ended.code, left: runnerDirs(root) }] as const;
     }));
     // Each host ended the way it was told to (the runner swallows no signal), and left nothing.
-    // Windows has no POSIX signals: Node ends the process outright for any of them and may report another name (SIGHUP comes back as SIGKILL).
-    const bySignal = (e: string) => (process.platform === "win32" ? expect.stringMatching(/^SIG/) : e);
+    // Node on Windows maps SIGHUP to SIGKILL and preserves the other signals in this test.
+    const bySignal = (e: string) => (process.platform === "win32" && e === "SIGHUP" ? "SIGKILL" : e);
     expect(Object.fromEntries(outcomes)).toEqual(Object.fromEntries(endings.map((e) => [e, { ended: e === "exit" ? 0 : e === "throw" ? 1 : bySignal(e), left: [] }])));
   }, 60_000);
 
