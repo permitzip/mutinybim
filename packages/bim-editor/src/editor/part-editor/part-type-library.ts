@@ -44,6 +44,17 @@ export class LibraryReadError extends Error {
   }
 }
 
+/** Sent, with no answer that says what became of it. `sent` is the part as it went: sending that again under the same request ID recovers the receipt, and reads no picture again. */
+export class PublishUnconfirmed extends Error {
+  constructor(
+    readonly sent: PartTypeDefinition,
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : 'No matching publish receipt was received.', { cause })
+    this.name = 'PublishUnconfirmed'
+  }
+}
+
 type LibraryPort = EditorDataHost['firmLibrary']
 const PART_TYPES = "The firm library's part types"
 
@@ -100,6 +111,14 @@ export async function publishPartTypeFrom(port: LibraryPort, whole: PartTypeDefi
     console.error('[part-type-library] copying a picture failed', err)
     return { ok: false, message: `Nothing was published, because a picture on this part couldn't be copied to the library. ${err instanceof Error ? err.message : ''}`.trim() }
   }
+  try {
+    return await sendPart(port, definition, baseRevision, requestId)
+  } catch (err) {
+    throw new PublishUnconfirmed(definition, err)
+  }
+}
+
+async function sendPart(port: NonNullable<LibraryPort>, definition: PartTypeDefinition, baseRevision: number | undefined, requestId: string | undefined): Promise<PublishAnswer> {
   let request: EditorPartPublishRequest | undefined
   let res: EditorDataAnswer
   if (port.publishPartTypeAtRevision) {

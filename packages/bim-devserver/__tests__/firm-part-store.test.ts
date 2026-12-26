@@ -113,11 +113,31 @@ describe('the pictures it keeps', () => {
     expect(catalog.picture(`sha384:${'0'.repeat(96)}`)).toBeNull()
   })
 
-  it('are all a published part can name: not a project file, nor a copy it never got', () => {
+  const badge = (...pictures: { fileId: string; contentHash: string }[]) => {
+    const marks = pictures.map((picture) => ({ kind: 'picture', picture, x: 0, y: 0, width: 9, height: 9 }) as const)
+    return paintPart(exampleRooftopUnit(), { id: 'part.badge', name: 'Badge', color: '#ffffff', textures: { paint: { color: { width: 64, height: 64, marks } } } })
+  }
+
+  it('that only another library has refuse the part, in words, until this one has them too', () => {
+    const other = new LocalFirmParts(path.join(dir, 'other.sqlite'))
+    try {
+      const copy = libraryPicture(digestOf(catalog.keepPicture(png(1)).body))
+      const request = { definition: badge(copy), requestId: 'badge', baseRevision: 0 }
+      expect(catalog.publish(request).status).toBe(200)
+      expect(other.publish(request)).toEqual({ status: 422, body: { error: expect.stringContaining("doesn't have a picture") } })
+      expect(other.list().partTypes).toEqual([])
+      other.keepPicture(png(1))
+      expect(other.publish(request).status).toBe(200)
+      const stored = other.list().partTypes[0]?.definition
+      expect(stored && 'materials' in stored ? partPictures({ materials: stored.materials }) : null).toEqual([copy])
+    } finally {
+      other.close()
+    }
+  })
+
+  it('are all a published part can name, never a project file', () => {
     const contentHash = digestOf(catalog.keepPicture(png(1)).body)
-    const marks = [{ fileId: 'private-file', contentHash }, libraryPicture(contentHash), libraryPicture(`sha384:${'1'.repeat(96)}`)]
-      .map((picture) => ({ kind: 'picture', picture, x: 0, y: 0, width: 9, height: 9 }) as const)
-    const definition = paintPart(exampleRooftopUnit(), { id: 'part.badge', name: 'Badge', color: '#ffffff', textures: { paint: { color: { width: 64, height: 64, marks } } } })
+    const definition = badge({ fileId: 'private-file', contentHash }, libraryPicture(contentHash))
     expect(catalog.publish({ definition, requestId: 'badge', baseRevision: 0 }).status).toBe(200)
     const stored = catalog.list().partTypes[0]?.definition
     expect(stored && 'materials' in stored ? partPictures({ materials: stored.materials }) : null).toEqual([libraryPicture(contentHash)])

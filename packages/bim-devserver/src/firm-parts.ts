@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { DatabaseSync } from 'node:sqlite'
-import { canonicalJson, isLibraryPicture, partTypeDefinitionSchema, partTypeIssues, partWithoutPictures, PICTURE_LIMITS, readPictureFile, storedPartTypeDefinitionSchema, type StoredPartTypeDefinition } from '@permitzip/bim-kernel'
+import { canonicalJson, isLibraryPicture, partPictures, partTypeDefinitionSchema, partTypeIssues, partWithoutPictures, PICTURE_LIMITS, readPictureFile, storedPartTypeDefinitionSchema, type StoredPartTypeDefinition } from '@permitzip/bim-kernel'
 import type { EditorPartPublishReceipt } from '@permitzip/bim-editor-host'
 import { drawnPartItemId, sizeHashes, type LibraryPartTypeEntry } from '@permitzip/bim-editor/contracts/bim/firm-part-versions'
 
@@ -162,6 +162,11 @@ export class LocalFirmParts {
       if (!parsed.success || !family || parsed.data.source.kind === 'script') {
         db.exec('ROLLBACK')
         return { status: 400, body: { error: 'A firm part must have a valid drawn definition and family ID.' } }
+      }
+      // A copy another library keeps. Saving without it would lose the picture and call that a success.
+      if (partPictures(parsed.data).some(({ fileId, contentHash }) => isLibraryPicture(fileId) && !this.holds(contentHash))) {
+        db.exec('ROLLBACK')
+        return { status: 422, body: { error: "This library doesn't have a picture that's on this part. Put the picture on the part again, then publish." } }
       }
       const { definition } = partWithoutPictures(parsed.data, ({ fileId, contentHash }) => (isLibraryPicture(fileId) && this.holds(contentHash) ? contentHash : null))
       const issue = partTypeIssues(definition)[0]

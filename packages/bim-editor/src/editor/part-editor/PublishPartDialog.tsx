@@ -11,12 +11,12 @@ import { drawnPartItemId } from '../../contracts/bim/firm-part-versions'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import type { ReadPaintedPicture } from '@permitzip/bim-editor/host/project-picture'
 import { newElementId } from '../placement'
-import { fetchLibraryPartTypesFrom, publishPartTypeFrom } from './part-type-library'
+import { fetchLibraryPartTypesFrom, publishPartTypeFrom, PublishUnconfirmed } from './part-type-library'
 
 type Stage =
   | { readonly kind: 'checking' }
   | { readonly kind: 'ready' | 'saving'; readonly current: number }
-  | { readonly kind: 'unconfirmed'; readonly request: { definition: PartTypeDefinition; baseRevision: number; requestId: string }; readonly message: string }
+  | { readonly kind: 'unconfirmed'; readonly request: { definition: PartTypeDefinition; sent?: PartTypeDefinition; baseRevision: number; requestId: string }; readonly message: string }
   | { readonly kind: 'failed'; readonly message: string }
 
 interface Props {
@@ -79,17 +79,17 @@ export function PublishPartDialog({ open, onOpenChange, definition, baseRevision
   const current = stage.kind === 'ready' || stage.kind === 'saving' ? stage.current : null
   const publish = async () => {
     if (stage.kind !== 'ready' && stage.kind !== 'unconfirmed') return
-    const request = stage.kind === 'unconfirmed' ? stage.request : {
+    const request: Extract<Stage, { kind: 'unconfirmed' }>['request'] = stage.kind === 'unconfirmed' ? stage.request : {
       definition, baseRevision: stage.current, requestId: newElementId('publish'),
     }
     setStage({ kind: 'saving', current: request.baseRevision })
     let answer
     try {
-      answer = await publishPartTypeFrom(library, request.definition, request.baseRevision, request.requestId, readPicture)
+      answer = await publishPartTypeFrom(library, request.sent ?? request.definition, request.baseRevision, request.requestId, readPicture)
     } catch (err) {
       console.error('[part-editor] publish failed', err)
       setStage(library?.publishPartTypeAtRevision
-        ? { kind: 'unconfirmed', request, message: `The library did not confirm the save. Retry this same publish to recover its receipt. ${err instanceof Error ? err.message : ''}`.trim() }
+        ? { kind: 'unconfirmed', request: err instanceof PublishUnconfirmed ? { ...request, sent: err.sent } : request, message: `The library did not confirm the save. Retry this same publish to recover its receipt. ${err instanceof Error ? err.message : ''}`.trim() }
         : { kind: 'failed', message: 'The library did not confirm the save. Close and reopen Publish to check the current revision.' })
       return
     }

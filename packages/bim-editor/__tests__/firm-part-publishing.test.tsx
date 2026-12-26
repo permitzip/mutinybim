@@ -51,13 +51,13 @@ function parts(entries: LibraryPartTypeEntry[] = []) {
   }
 }
 
-function openPublish(firmParts: ReturnType<typeof parts>, onCatalogUpdate: (definition: PartTypeDefinition) => Promise<string | null> = async () => null, definition: PartTypeDefinition = revised) {
+function openPublish(firmParts: ReturnType<typeof parts>, onCatalogUpdate: (definition: PartTypeDefinition) => Promise<string | null> = async () => null, definition: PartTypeDefinition = revised, readPicture?: (fileId: string) => Promise<Uint8Array>) {
   const host = createLocalEditorHost({ authorityUrl, firmParts })
   const done = jest.fn()
   const view = render(
     <EditorHostProvider host={host}>
       <PublishPartDialog open definition={definition} partName="Rooftop unit" sizesText="3 sizes"
-        onOpenChange={jest.fn()} onDone={done} alsoSaveForPlacePart={onCatalogUpdate} />
+        onOpenChange={jest.fn()} onDone={done} readPicture={readPicture} alsoSaveForPlacePart={onCatalogUpdate} />
     </EditorHostProvider>,
   )
   return { done, view }
@@ -481,6 +481,24 @@ describe('a library that keeps pictures', () => {
     await expect(drawn(kernel.libraryPicture(contentHash).fileId)).resolves.toEqual(bytes)
     expect(firmParts.picture).toHaveBeenCalledWith(expect.objectContaining({ contentHash }))
     await expect(paintedPictures({}, 'p')(kernel.libraryPicture(contentHash).fileId)).rejects.toThrow()
+  })
+
+  it('finds out what became of a lost publish without reading the picture again', async () => {
+    const { firmParts } = library()
+    firmParts.publishPartTypeAtRevision.mockRejectedValueOnce(new Error('Connection closed'))
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    const read = jest.fn(async () => bytes)
+    const { done } = openPublish(firmParts, undefined, painted(), read)
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish revision 1' }))
+    const again = await screen.findByRole('button', { name: 'Retry publish' })
+    // Somebody deleted the project's file meanwhile. The library may have saved the part before the line dropped.
+    read.mockRejectedValue(new Error('The picture isn\'t in this project'))
+    fireEvent.click(again)
+    await waitFor(() => expect(done).toHaveBeenCalledWith({ ok: true, revision: 1, text: expect.stringContaining('revision 1') }))
+    expect(read).toHaveBeenCalledTimes(1)
+    const calls = firmParts.publishPartTypeAtRevision.mock.calls
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toEqual(calls[0])
   })
 
   it.each([
