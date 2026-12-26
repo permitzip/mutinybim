@@ -46,6 +46,8 @@ export class LintDeadline extends Error {
 }
 
 export interface LintRunOptions {
+  /** The model itself is incomplete, independently of the requested check scope. */
+  readonly partial?: boolean;
   readonly config: LintConfig;
   /** A scoped caller can flag dependencies it could not load for a subject. */
   readonly readIssue?: (element: BimElement) => string | undefined;
@@ -361,7 +363,7 @@ export class LintEngine {
     // The firm's and the project's rule settings travel with the model: merged here, under the caller's own, so every caller checks alike.
     const config = effectiveLintConfig(model, given.config);
     const opts = config === given.config ? given : { ...given, config };
-    const avail = { model, scopedEdit: scope.pairsFrom !== undefined, linked: this.linkedFor(config), hasNativeCeilings: state.hasNativeCeilings() };
+    const avail = { model, partial: opts.partial, scopedEdit: scope.pairsFrom !== undefined, linked: this.linkedFor(config), hasNativeCeilings: state.hasNativeCeilings() };
     const only = opts.onlyRules ? new Set(opts.onlyRules) : null;
     if (only) {
       const known = new Set(this.rules.map((r) => r.id));
@@ -561,12 +563,12 @@ export class LintEngine {
   }
 
   /** Which rules this configuration runs, and which can't run on this model yet (and why). */
-  availability(given: LintConfig): RuleAvailability[] {
+  availability(given: LintConfig, { partial }: Pick<LintRunOptions, "partial"> = {}): RuleAvailability[] {
     const model = this.current;
     return this.inModelPacks(() => {
       const config = model ? effectiveLintConfig(model, given) : given;
       return rulesFor(this.rules, config).map((r) => {
-        const reason = model && r.available ? r.available({ model, linked: this.linkedFor(config), hasNativeCeilings: this.state?.hasNativeCeilings() ?? false }) : null;
+        const reason = model && r.available ? r.available({ model, partial, linked: this.linkedFor(config), hasNativeCeilings: this.state?.hasNativeCeilings() ?? false }) : null;
         const skipped = model && reason === null ? ruleNotChecked(r, model) : null;
         return { rule: r.id, pack: r.pack, title: r.title, available: reason === null, reason, ...(skipped ? { notChecked: skipped } : {}) };
       });

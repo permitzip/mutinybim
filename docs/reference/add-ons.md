@@ -199,7 +199,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
-| Lint rules | 14 |
+| Lint rules | 15 |
 | Material layer sets | 9 |
 | Materials | 42 |
 | Measure rules | 1 |

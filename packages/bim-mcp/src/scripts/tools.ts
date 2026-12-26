@@ -764,7 +764,8 @@ function reportLevelContacts(
 
 /** A scoped session cannot tell whether an absent surface was deleted or is on another storey. */
 function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: ModelArgs, base: ModelState): ReadBoundSurfaces | undefined {
-  if (!args.level && !args.zone) return undefined;
+  // Match interestOf: a zone only limits the read within a named level.
+  if (!args.level) return undefined;
   const cutKinds = withModelStatePacks(base, slabCutKinds);
   const junctions = withModelStatePacks(base, junctionInputRules);
   const junctionKinds = new Set<string>(junctions.flatMap(rule => rule.kinds));
@@ -1452,6 +1453,14 @@ async function checkRun(
   const result = run.result;
   if (!result.ok) return { stopped: result };
   const signal = abandonedRunSignal();
+  // Named dependencies can fill out a slice without proving that the host
+  // has every cutter or neighbour. Trust only a certified complete read of
+  // the same records.
+  if (clashOptions && run.readSurfaces && (!run.slice.complete ||
+      elementCount(run.head.elements) !== elementCount(run.slice.elements) ||
+      run.head.connections.length !== run.slice.connections.length)) {
+    clashOptions = { ...clashOptions, partialModel: true };
+  }
   const output = withModelStatePacks(run.head, () => parseScriptOutput(result.output));
   // Before anything is checked, and for the run's pictures and files after it: without the engine a modeled part is its feature boxes, so the first check after a start would answer differently from the next.
   await drawingEngine(helpers);

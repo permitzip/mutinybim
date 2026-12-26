@@ -578,10 +578,25 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       toleranceMm: 30,
       searchRadiusMm,
     });
+    // A-103's seam study is inside the DWG extents, but only the two outer
+    // type samples belong to the CAD plan. The middle run must remain absent.
+    const seamWalls = ["split-wall-a", "split-wall-b"];
+    for (const id of seamWalls) {
+      const sample = showcase.elements[id];
+      if (sample?.kind !== "wall" || sample.groupId !== "group-a103-seam") throw new Error(`Missing A-103 seam sample ${id}`);
+      for (const outerId of ["type-swap-partition", "type-swap-cmu"]) {
+        const outer = showcase.elements[outerId];
+        if (outer?.kind !== "wall") throw new Error(`Missing type sample ${outerId}`);
+        const faceGap = Math.abs(outer.start.y - sample.start.y) - (outer.thickness + sample.thickness) / 2;
+        expect(faceGap).toBeGreaterThan(searchRadiusMm);
+        expect(align.items.find(item => item.elementId === outerId)?.status).toBe("aligned");
+      }
+    }
+    const expectedUnmatched = [...offCampus, ...seamWalls];
     expect(align.alignedCount).toBeGreaterThan(5);
-    expect(align.alignedCount).toBe(align.checkedCount - offCampus.length);
+    expect(align.alignedCount).toBe(align.checkedCount - expectedUnmatched.length);
     expect(align.shiftedCount).toBe(0);
-    expect(align.items.filter((i) => i.status === "unmatched").map((i) => i.elementId).sort()).toEqual(offCampus.sort());
+    expect(align.items.filter((i) => i.status === "unmatched").map((i) => i.elementId).sort()).toEqual(expectedUnmatched.sort());
 
     // Export Showcase Building Section — East-West to binary DWG (AC1018)
     const secDwg = exportDwg(
