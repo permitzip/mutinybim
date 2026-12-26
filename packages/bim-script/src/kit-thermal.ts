@@ -82,7 +82,7 @@ import { units } from "./define";
 import { building, type PlanPoint } from "./kit-building";
 import { documents } from "./kit-documents";
 import type { ScriptAnalysisRequest, ScriptExportRequest } from "./output";
-import { onCompleteWorking, onWorking, onWorkingIfAny } from "./working";
+import { onCompleteWorking, onWorking, onWorkingIfAny, sliceOf } from "./working";
 
 export type {
   CompiledUnitVentilation,
@@ -700,17 +700,30 @@ export const thermal = {
         assemblyCount += 1;
       }
 
-      const allWarnings = [
-        ...(annualResolved?.warning ? [annualResolved.warning] : []),
+      // Validation only sees the exported objects. A missing window can leave a valid opaque wall.
+      const slice = sliceOf(ctx);
+      const coverage = slice?.areaOnly
+        ? "This epJSON covers a partial model limited to one level or zone. Open the whole model to check building totals."
+        : slice && !slice.complete
+          ? "This epJSON may cover only a partial model. Check for missing openings or equipment. Set reads: { all: true } to check the whole model."
+          : undefined;
+      // Neither a limited model nor synthesized weather can be hidden by
+      // truncation. Share the last slot when the caller requests a short list.
+      const priority = [
+        ...(coverage ? [coverage] : []),
+        ...(annualResolved ? [annualResolved.warning] : []),
+      ];
+      const warnings = [
+        ...priority,
         ...compiled.warnings,
         ...validation.warnings.map((w) => `${w.path}: ${w.message}`),
       ];
-      const warnings =
-        allWarnings.length <= maxWarnings
-          ? allWarnings
-          : maxWarnings === 1 && annualResolved
-            ? [`${annualResolved.warning} ${allWarnings.length - 1} additional warning(s) omitted.`]
-            : [...allWarnings.slice(0, maxWarnings - 1), `${allWarnings.length - (maxWarnings - 1)} additional warning(s) omitted.`];
+      if (warnings.length > maxWarnings) {
+        const last = priority.slice(maxWarnings - 1);
+        const omitted = warnings.length - (maxWarnings - 1) - last.length;
+        if (omitted > 0) last.push(`${omitted} additional warning(s) omitted.`);
+        warnings.splice(maxWarnings - 1, warnings.length, last.join(" "));
+      }
 
       const summary: CompileEpJsonSummary = {
         version: opts.version?.trim() || EPJSON_VERSION,

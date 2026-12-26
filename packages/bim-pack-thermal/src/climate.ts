@@ -146,7 +146,8 @@ export function resolveSiteWeatherStation(model: ModelState) {
     if (!ref) continue;
     const match = ref === asset ? assetMatch : resolveBuiltInWeatherStation(ref);
     if (match) {
-      return { climate, zone, selection: { ...match, ref, source, unresolvedAsset: Boolean(asset && !assetMatch) } };
+      const skippedAsset = assetMatch && assetMatch.station.ref !== match.station.ref ? assetMatch.station : undefined;
+      return { climate, zone, selection: { ...match, ref, source, skippedAsset, unresolvedAsset: Boolean(asset && !assetMatch) } };
     }
   }
   return { climate, zone, selection: null };
@@ -175,6 +176,10 @@ export function resolveAnnualStarterWeather(
     reason = `Selected by ${requested?.key ?? "the site climate settings"}.`;
   }
   if (site?.selection?.unresolvedAsset) reason += " The site weather asset could not be matched to a built-in station.";
+  const skipped = site?.selection?.skippedAsset;
+  if (skipped) {
+    reason += ` The site weather asset for ${skipped.city} was not used. Select "${skipped.ref}" explicitly to use that station.`;
+  }
   if (site && site.zone !== station.climateZone) {
     reason += ` The station zone differs from the site's ${site.climate.source === "assumed_default" ? "assumed" : "configured"} zone (${site.climate.climateZone}).`;
   }
