@@ -12,6 +12,8 @@ import {
   type Changeset,
   type ModelState,
   type PullRules,
+  elementCount,
+  timedWork,
 } from "@permitzip/bim-kernel";
 import {
   assertLineageAncestry,
@@ -330,6 +332,11 @@ export class InMemoryBranchHost {
     return { head: () => served.store.head(), history: lineageHistory(chain, (id) => readers.get(id)) };
   }
 
+  /** Main, or a copy that is already open here. It opens nothing. */
+  async ifOpen(modelId: string): Promise<ServedModel | null> {
+    return modelId === (await this.baseModelId()) ? this.main : (await this.branches.get(modelId)) ?? null;
+  }
+
   /** The hub for a model id: Main, an existing copy at any depth, or null ("No such model"). */
   async open(modelId: string): Promise<ServedModel | null> {
     const mainId = await this.baseModelId();
@@ -424,7 +431,7 @@ export class InMemoryBranchHost {
     const fork = asBranchState(forkState(parentHead, pin, pin < parentHead.revision ? await parent.store.changesSince(pin) : []), modelId);
     const own = this.ownLog.get(modelId) ?? [];
     const checkpoint = this.lineageOptions.checkpoints && own.length > 0 ? await this.lineageOptions.checkpoints.latest(modelId, Math.max(...own.map((c) => c.revision))) : null;
-    const opened = openLineageHead({ fork, checkpoint, own });
+    const opened = timedWork("rebuild a branch", elementCount(fork.elements), () => openLineageHead({ fork, checkpoint, own }));
     // The copy's own changesets stay in its log, so a later reopen, undo or save still has them.
     const store = InMemoryBranchHost.storeFor(opened.model, own, this.persistence);
     const sequencer = await Sequencer.start(store);

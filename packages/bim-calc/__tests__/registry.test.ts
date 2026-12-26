@@ -125,7 +125,10 @@ describe("the catalogue", () => {
       "mech.duct_friction",
       "mech.duct_system_pressure",
       "mech.energy_code_check",
+      "mech.fabric_duct_airflow",
+      "mech.fabric_duct_outlets",
       "mech.heat_pump_electrical",
+      "mech.indoor_air_quality",
       "mech.load_calculation_report",
       "mech.makeup_air_heat",
       "mech.pressurization",
@@ -172,6 +175,11 @@ describe("the catalogue", () => {
       "struct.spread_footing",
       "struct.wall_footing",
       "struct.wood_beam",
+      // Wood floor members, from the floor framing, NDS 2018 only.
+      "struct.wood_floor_member",
+      // Wood header selection and stud compression, NDS 2018 only, from the project's NDS Code of Record.
+      "struct.wood_header_design",
+      "struct.wood_stud",
     ]);
     for (const c of list) {
       // The version is fingerprinted into every runKey. The simple-beam

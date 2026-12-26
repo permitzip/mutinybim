@@ -17,9 +17,10 @@ import { danglingReferences, entityCounts, exportIfc4Architecture, importIfc, re
 import { asRevision, commandSchema, executeCommand, withUpgradePolicy, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { CORE_TOOL_BUDGET } from "@permitzip/bim-mcp";
 import { starterModel } from "@permitzip/bim-mcp/local";
-import { KIT_EXAMPLES } from "@permitzip/bim-script";
+import { evaluateClashReport, KIT_EXAMPLES } from "@permitzip/bim-script";
 import { runMutiny, type MutinyIo } from "../src/cli";
-import { modelIdForPath, parseModelFile } from "../src/model-file";
+import { crossingGridModel } from "../../bim-mcp/testing/crossing-grid";
+import { modelFileText, modelIdForPath, parseModelFile } from "../src/model-file";
 
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 
@@ -292,6 +293,30 @@ describe("mutiny check: an exit code for CI", () => {
   it("refuses a ruleset it doesn't know", async () => {
     expect((await mutiny("check", at("office.model.json"), "--ruleset", "everything")).code).toBe(2);
   });
+
+  it("points to the last page at the clash limit and explains named scope", async () => {
+    installFirstPartyAddOns();
+    const grid = crossingGridModel("large-grid", 77); // 13 × 77 = 1001
+    writeFileSync(at("large-grid.model.json"), modelFileText(grid));
+    const first = await mutiny("check", at("large-grid.model.json"), "--max", "1000");
+    expect(first.out.match(/\[clash-hard\]/g)).toHaveLength(1000);
+    expect(first.out).toContain('1 more. For the next page, use checks.clashReport(ctx, { ruleset: "coordination", offset: 1000 }');
+    expect(first.out).not.toContain("List more with --max");
+    expect(evaluateClashReport(grid, { ruleset: "coordination", offset: 1000 })).toMatchObject({ shown: 1, total: 1001 });
+    const named = evaluateClashReport(grid, { scope: "touched", ids: ["duct-01-s1"], involving: true }, ["L1"]);
+    expect(named.total).toBe(77);
+    expect(named.warning).toContain("supplied ids replace the edited elements");
+  }, 60_000);
+
+  it("check lists every finding of a long list with --max, and says how many it left out", async () => {
+    writeFileSync(at("grid.model.json"), modelFileText(crossingGridModel("grid")));
+    const some = await mutiny("check", at("grid.model.json"));
+    expect(some.out.match(/\[clash-hard\]/g)).toHaveLength(50);
+    expect(some.out).toContain("  210 more. List more with --max.");
+    const all = await mutiny("check", at("grid.model.json"), "--max", "300");
+    expect(all.out.match(/\[clash-hard\]/g)).toHaveLength(260);
+    expect(all.out).not.toContain("more. List more");
+  }, 60_000);
 });
 
 describe("mutiny export ifc and render sheet", () => {
@@ -737,6 +762,43 @@ describe("mutiny mcp: the tool server on a model file", () => {
     expect(saved.revision).toBe(1);
     expect(kinds(saved)).toContain("wall");
     expect(readFileSync(filePath + ".bak", "utf8")).toBe(before);
+  }, 90_000);
+
+  it("a free move on a model file stays not proven, and the reference says why", async () => {
+    const box = (id: string, y: number) => ({
+      [`${id}-type`]: { id: `${id}-type`, kind: "part_type", version: 1, authoredRev: {}, definition: { familyName: id, typeName: id, category: "generic", typeParams: [], typeValues: {}, instanceParams: [],
+        geometry: [{ kind: "box", center: [0, 0, 500], size: [600, 600, 1000] }], symbol: [], connectors: [], tagFields: [], source: { kind: "builtin", libraryVersion: "1" } } },
+      [id]: { id, kind: "part", version: 1, authoredRev: {}, typeId: `${id}-type`, levelId: "level-1", position: { x: 0, y }, offsetMm: 0, rotationDeg: 0, mark: id, values: {} },
+    });
+    const model = starterModel("slide");
+    const filePath = at("slide.model.json");
+    writeFileSync(filePath, modelFileText({ ...model, elements: { ...model.elements, ...box("cart", 0), ...box("post", 2000) } } as unknown as ModelState));
+    let stop: () => void = () => {};
+    const stopped = new Promise<void>((resolve) => (stop = resolve));
+    const err: string[] = [];
+    const serving = runMutiny(["mcp", filePath, "--http", "--port", "0", "--read-only"], io({ untilStopped: () => stopped }, { out: [], err }));
+    const started = Date.now();
+    while (!err.some((l) => /serving .* at http/.test(l))) {
+      if (Date.now() - started > 30_000) throw new Error(`mutiny mcp didn't start: ${err.join("\n")}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const client = new Client({ name: "mutiny-test", version: "1.0.0" });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(/at (http:\/\/\S+\/mcp)/.exec(err.join("\n"))?.[1] ?? "")));
+      const text = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })) as { content: { text: string }[] }).content[0]?.text ?? "";
+      const source = `import { checks, defineScript, units } from "@permitzip/bim-script";
+export default defineScript({ kind: "layout", reads: { all: true }, parameters: {}, async run(ctx) {
+  const answer = await checks.move(ctx, { partId: "cart", kind: "slide", localAxis: [1, 0, 0], from: units.mm(0), to: units.mm(4000) });
+  ctx.report("cart", { state: answer.state, unresolved: answer.unresolved });
+} });`;
+      const ran = JSON.parse(await text("bim_run_script", { model_id: "slide", script: { source, reads: { all: true } } })) as { report?: { value: unknown }[] };
+      expect(ran.report?.[0]?.value).toEqual({ state: "not-proven", unresolved: ["$linked-inventory"] });
+      expect(await text("bim_script_reference", { topic: "checks.move" })).toContain("A model file opened with `mutiny mcp`");
+    } finally {
+      await client.close();
+      stop();
+    }
+    expect(await serving).toBe(0);
   }, 90_000);
 
   it("refuses mutinybim-mcp's --model and --model-server: the file is the model", async () => {
