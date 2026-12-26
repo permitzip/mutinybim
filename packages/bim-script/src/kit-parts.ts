@@ -1,5 +1,7 @@
 import {
   builtinPartType,
+  withLeadTime,
+  type LeadTimeInput,
   avatarOf,
   BUILTIN_SERVICES,
   BUILTIN_SYSTEM_KIND_IDS,
@@ -50,6 +52,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  LOAD_BEHAVIOR,
   RIDES_BEHAVIOR,
   type PartBehavior,
   type ModelState,
@@ -1331,6 +1334,8 @@ export interface PartDriveSpec {
   readonly turnsInPlace?: boolean;
   /** False: it only goes forward. Default: it reverses, at half its top speed. */
   readonly reverses?: boolean;
+  /** The body that goes in under a load (`load`) and lifts it, by id, and the most it lifts, in kilograms: heavier ones stay put. Default: it lifts nothing. */
+  readonly forks?: { readonly body: string; readonly capacityKg?: number };
   /** Joints that extra keys move, each between its parameter's own min and max. */
   readonly controls?: readonly {
     /** "Forks", "Boom". */
@@ -1526,6 +1531,17 @@ export class PartBuilder {
   rides(spec: PartRide): this {
     this.rideLines.push(spec);
     return this.behavior({ kind: RIDES_BEHAVIOR.kind, bodies: [...this.rideLines] });
+  }
+
+  /**
+   * Forks can lift the part while people walk (`drive` with `forks`): they go
+   * at least two thirds of the way under it, square to it and level, and lift.
+   * It then counts as part of the truck until the forks set it down. Leave
+   * room under it for them. Draw it with straight sides, or the exact check
+   * can't read it and it stays put. Moving it never edits the model.
+   */
+  load(spec: { readonly massKg?: number } = {}): this {
+    return this.behavior({ kind: LOAD_BEHAVIOR.kind, ...spec });
   }
 
   /**
@@ -2934,6 +2950,29 @@ export const parts = {
    * - Hybrid floor (`units: "model"` + `minPaperMm`): mid-sized meters/valves plotted 1:1 at 1/4" and
    *   uniformly floored (geometry + embedded text together) at 1/8" or smaller scales.
    */
+  /**
+   * Stores a lead time on a part type already in the model: weeks from order to delivery, where the figure
+   * came from, and optionally its basis rung. A lead time with no source is refused: none is guessed.
+   * Geometry, connectors and every other value are kept; `schedule.billOfMaterials` and the bill of
+   * materials schedule read it back. One undo step.
+   */
+  setLeadTime(ctx: ScriptContext, partTypeRef: string, input: LeadTimeInput): { readonly typeId: string } {
+    const resolved = onWorking(ctx, "parts.setLeadTime", (model) => {
+      let pt;
+      try {
+        pt = partTypeAt(model, partTypeRef);
+      } catch (err) {
+        throw new ScriptRunError(`parts.setLeadTime: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      try {
+        return { typeId: pt.id, definition: withLeadTime(pt.definition, input) };
+      } catch (err) {
+        throw new ScriptRunError(`parts.setLeadTime: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+    ctx.edit({ type: "save_part_types", label: `Set the lead time of ${resolved.definition.familyName} ${resolved.definition.typeName}`, types: [{ typeId: resolved.typeId, definition: resolved.definition }] });
+    return { typeId: resolved.typeId };
+  },
   setPlanSymbol(
     ctx: ScriptContext,
     partTypeRef: string,
