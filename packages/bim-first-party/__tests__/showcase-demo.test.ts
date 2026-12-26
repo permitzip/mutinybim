@@ -1309,6 +1309,7 @@ describe("createShowcaseDemoModel", () => {
       "G-451",
       "G-452",
       "G-456",
+      "G-459",
       "G-700",
       "G-704",
       "G-705",
@@ -1652,6 +1653,10 @@ describe("createShowcaseDemoModel", () => {
         // The same truck through the same gate, empty and loaded. bim-script's showcase-carry test asks Moves for the stop, and bim-viewer-3d's walk-load drives one.
         const svg = sceneToSvg(scene);
         for (const mark of ["FORKLIFT-3", "LOWBEAM-2", "CRATE-1", "CRATE-4", "DROP-1", "13,000 mm", "7,170 mm"]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-459") {
+        // Two of one unit behind a screen. bim-script's showcase-service test asks for each line on it.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["RTU-21", "RTU-22", "SCREEN-1", "There is room.", "There is 14 in. to SCREEN-1."]) expect(svg).toContain(mark);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {

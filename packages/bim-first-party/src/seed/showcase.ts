@@ -212,6 +212,7 @@ import { showcaseSkinsSheet } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
+import { showcaseServiceSheet } from "./showcase-service";
 import { showcaseYardSheet } from "./showcase-yard";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
@@ -8629,6 +8630,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseYardSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
+  // G-459: two of the same rooftop unit behind a screen, one with room to open its panels and one without.
+  m = runCmds(m, showcaseServiceSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   // Every view title on the set prints in this text type: edit it once (Annotate › Text styles) and all of them follow.

@@ -7,6 +7,7 @@ export { adoptShowcaseTemplate, buildShowcaseTemplate, copyOfShowcase, prepareSh
 export { SHOWCASE_MOVES, SHOWCASE_MOVES_DRIVE } from "./showcase-moves";
 export { SHOWCASE_YARD } from "./showcase-yard";
 export { SHOWCASE_CARRY } from "./showcase-carry";
+export { SHOWCASE_SERVICE } from "./showcase-service";
 export { showcaseVehicleType } from "./showcase-site-vehicles";
 export { SHOWCASE_OUTLINE } from "./showcase-outline";
 export { starterOutlineOf, type StarterOutline } from "./starter-outline";

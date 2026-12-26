@@ -3671,6 +3671,17 @@ export default defineScript({
     topics: ["move", "translation", "stroke", "service pull-out", "forklift", "drive", "aisle", "stands on a floor", "door swing", "hinge", "door opens and hits a duct", "vehicle", "truck", "swept path", "turning radius", "tail swing", "rear steer", "steering lock"],
   },
   {
+    name: "checks.uses",
+    searchPhrases: ["can the panel open", "service clearance to open a door", "room to pull the filter", "is it serviceable"],
+    summary: "Whether things people use on placed parts can be opened all the way where they stand: a panel on hinges, a drawer or a rack that slides out. For each it answers clear, blocked or not-proven, the room it needs (needsMm) and the room there is (hasMm), both measured the way the piece sets off, what is in the way by id, and one sentence in the project's units (says). Something off to the side leaves hasMm null, and the sentence says how far it goes instead. Only the pieces that move are tried, against everything solid but the part itself and what rides on it. Touching isn't blocked: a panel may slide along its frame. Ask about a clearance by id in place of a use, for equipment that has a service space but no moving pieces. blocked and clear are proven. not-proven is neither, so never count it as either: notChecked gives each thing that couldn't be read and why, such as an add-on that moves the part its own way, a piece that rides on another moving piece, something the piece starts inside, or linked models this host can't list. With person it also says whether someone fits standing there, reaches it, and is met by it as it opens. The model is read once for the whole list, so ask about everything in one call.",
+    signature: "uses(ctx: ScriptContext, asks: readonly UseCheckSpec[]): Promise<readonly UseMoveAnswer[]>",
+    example: layout(`    const unit = "showcase-service-unit-2";
+    const [panel, filters] = await checks.uses(ctx, [{ part: unit, use: "panel" }, { part: unit, use: "filters", person: { at: { x: units.mm(68_300), y: units.mm(831_600) } } }]);
+    ctx.report("Panel", { state: panel?.state ?? null, says: panel?.says ?? null, inTheWay: panel?.inTheWay.map((o) => o.obstacleId) ?? [] });
+    ctx.report("Filters", { state: filters?.state ?? null, hasMm: filters?.hasMm ?? null, standsIn: [...filters?.person?.standsIn ?? []] });`, "{ all: true }").replace("run(ctx)", "async run(ctx)"),
+    topics: ["service", "serviceable", "access panel", "hinge", "swing", "slide", "drawer", "filter", "coil pull", "clearance", "screen", "in the way", "how much room", "reach", "stand", "interaction", "use", "maintenance", "G-459"],
+  },
+  {
     name: "electrical.comparePowerVariants",
     summary: "Compare two declared port graphs on one saved revision. Identify a named load's permitted, prohibited or unresolved source path, using only connections in that variant's mode and explicitly declared evidence-pinned internal transfers. The intent report is not an operating, sizing or electrical safety check.",
     signature: "comparePowerVariants(ctx: ScriptContext, input: PowerVariantComparisonSpec): PowerVariantComparison",

@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`checks.sprinklered`](#checkssprinklered): Read the model sprinklered decision and inherit its evidence state on dependent code notes.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
+- [`checks.uses`](#checksuses): Whether things people use on placed parts can be opened all the way where they stand: a panel on hinges, a drawer or a rack that slides out.
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
 - [`checks.floorFinishCoverage`](#checksfloorfinishcoverage): Find gaps in a floor finish before staging edits.
 - [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
@@ -125,6 +126,37 @@ export default defineScript({
     ctx.report("door-leaf", { state: swing.state, meets: swing.contacts[0]?.obstacleId ?? null, meetsAtDeg: swing.firstContactDeg?.hiDeg ?? null,
       freeDeg: swing.prefix.travelDeg, provenGapMm: swing.minimumClearance?.lowerMm ?? null,
       measuredGapMm: swing.minimumClearance?.upperMm ?? null, unresolvedCount: swing.unresolved.length });
+  },
+});
+```
+
+</details>
+
+## checks.uses
+
+Whether things people use on placed parts can be opened all the way where they stand: a panel on hinges, a drawer or a rack that slides out. For each it answers clear, blocked or not-proven, the room it needs (needsMm) and the room there is (hasMm), both measured the way the piece sets off, what is in the way by id, and one sentence in the project's units (says). Something off to the side leaves hasMm null, and the sentence says how far it goes instead. Only the pieces that move are tried, against everything solid but the part itself and what rides on it. Touching isn't blocked: a panel may slide along its frame. Ask about a clearance by id in place of a use, for equipment that has a service space but no moving pieces. blocked and clear are proven. not-proven is neither, so never count it as either: notChecked gives each thing that couldn't be read and why, such as an add-on that moves the part its own way, a piece that rides on another moving piece, something the piece starts inside, or linked models this host can't list. With person it also says whether someone fits standing there, reaches it, and is met by it as it opens. The model is read once for the whole list, so ask about everything in one call.
+
+```ts
+uses(ctx: ScriptContext, asks: readonly UseCheckSpec[]): Promise<readonly UseMoveAnswer[]>
+```
+
+Topics: service, serviceable, access panel, hinge, swing, slide, drawer, filter, coil pull, clearance, screen, in the way, how much room, reach, stand, interaction, use, maintenance, G-459
+
+Search phrases: can the panel open, service clearance to open a door, room to pull the filter, is it serviceable
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const unit = "showcase-service-unit-2";
+    const [panel, filters] = await checks.uses(ctx, [{ part: unit, use: "panel" }, { part: unit, use: "filters", person: { at: { x: units.mm(68_300), y: units.mm(831_600) } } }]);
+    ctx.report("Panel", { state: panel?.state ?? null, says: panel?.says ?? null, inTheWay: panel?.inTheWay.map((o) => o.obstacleId) ?? [] });
+    ctx.report("Filters", { state: filters?.state ?? null, hasMm: filters?.hasMm ?? null, standsIn: [...filters?.person?.standsIn ?? []] });
   },
 });
 ```

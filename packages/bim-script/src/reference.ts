@@ -6153,6 +6153,36 @@ export interface MoveAnswer {
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
+/** One thing people can use on a placed part, or one of its clear spaces, to be tried where the part stands. */
+export interface UseCheckSpec {
+  /** A placed part, or its id. */
+  part: string | { readonly id: string };
+  /** Which of its uses, by id (use.list has them). Left out: the only one a person works. */
+  use?: string;
+  /** States by name, or a level's values. Left out: from the state it is in, to the last one (or the first, when it is in the last). */
+  from?: string | number; to?: string | number;
+  /** In place of a use: one of the part's clear spaces, by id. */
+  clearance?: string;
+  /** Someone standing there to work it. Without z, on what the part stands on. */
+  person?: { at: { x: Measure; y: Measure; z?: Measure } };
+}
+export interface UseMoveAnswer {
+  kind: "use"; partId: string; use: string;
+  /** blocked and clear are both proven. not-proven is neither: notChecked, or an obstacle that isn't sure, says why. */
+  state: "clear" | "blocked" | "not-proven";
+  /** How far it goes in all, and the share of that proven free. */
+  opens: { share: number; of: number; unit: "mm" | "deg" } | null;
+  /** The room it takes to go all the way, and the room there is, both measured the way the piece sets off. hasMm is null when nothing straight ahead stops it. */
+  needsMm: number | null; hasMm: number | null;
+  /** Nearest first. share is how much of the way is free of it. sure is false when only its outline is known. */
+  inTheWay: readonly { obstacleId: string; share: number; hasMm: number | null; sure: boolean }[];
+  notChecked: readonly { id: string; reason: string }[];
+  /** reachMm is from their eyes. standsIn is what they would be standing in. meetsAt is the share of the way after which it meets them. */
+  person: { reachMm: number; reaches: boolean; standsIn: readonly string[]; meetsAt: number | null } | null;
+  /** The answer in a sentence or two, in the project's units. */
+  says: string;
+  basis: { modelId: string; revision: number };
+}
 /** One rigid vehicle, stopping to turn its wheels. The origin is the middle of the axle that doesn't steer (a forklift's front axle): x ahead, y left, z above the level's floor. */
 export interface VehicleCheckSpec {
   kind: "vehicle";
