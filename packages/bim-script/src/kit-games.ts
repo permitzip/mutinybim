@@ -5,6 +5,7 @@ import {
   builtinPartTypes,
   elementsOfKind,
   simulateWalkGame,
+  effectLinksOf,
   usableKinds,
   usablesOf,
   WALK_GAME_MAX_SECONDS,
@@ -458,7 +459,9 @@ class GameReader {
     const { typeId, hostId } = el as { readonly typeId?: string; readonly hostId?: string };
     // Without its type, or the wall it is in, nothing says what it does.
     if ([typeId, hostId].some((id) => id !== undefined && !this.model.elements[id])) return;
-    const all = usablesOf(this.model.elements, el.id);
+    let all = usablesOf(this.model.elements, el.id);
+    // A breaker or a wall switch has something to use because of what it is wired to.
+    if (!all.some((i) => i.id === interaction)) all = effectLinksOf(this.model.elements).uses.usesOf(el.id);
     const found = all.find((i) => i.id === interaction);
     if (!found) {
       throw new ScriptRunError(all.length === 0
