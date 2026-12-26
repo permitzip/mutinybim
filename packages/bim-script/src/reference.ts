@@ -2791,6 +2791,18 @@ export interface LumberOrderSpec {
   readonly level?: string;
   readonly id?: string;
 }
+export interface WoodHouseOptions { readonly framing: readonly string[] }
+export type WoodHouseState = "fail" | "stale" | "incomplete" | "unsupported" | "not_started" | "review_required" | "pass";
+export type WoodHouseStage = "framing" | "member_design" | "gravity" | "lateral" | "connections" | "anchors" | "concealed_spaces" | "services" | "lumber";
+export interface WoodHouseStatusInfo {
+  /** The worst state of any row. A pass is not an approval. */
+  readonly state: WoodHouseState;
+  readonly rows: readonly { readonly stage: WoodHouseStage; readonly id: string | null; readonly state: WoodHouseState; readonly reasons: readonly string[] }[];
+}
+export interface WoodTakeoffInfo {
+  readonly lines: readonly { readonly group: string; readonly item: string; readonly quantity: Measure | number; readonly unit: "ea" | "bd ft" | "length" | "area"; readonly from: readonly string[]; readonly basis: string }[];
+  readonly missing: readonly { readonly group: string; readonly why: string }[];
+}
 export interface LumberOrderInfo {
   readonly id: string; readonly complete: boolean; readonly groups: readonly LumberGroupInfo[];
   readonly leftOut: readonly { readonly why: "no_material" | "too_long" | "not_sawn"; readonly set: string; readonly member: string; readonly role: string; readonly size: string; readonly lengthIn: number }[];
