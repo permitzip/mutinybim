@@ -42,7 +42,7 @@ export const cfsLoadCaseSchema = z.strictObject({
   /** In place of the first loads over the whole floor or roof. Absent: those stay. */
   everywhere: onPlan.optional(),
   /** In place of both on single roof planes, by the plane's id (f0, f1 ...). */
-  planes: z.record(z.string().regex(/^f\d{1,3}$/, "is a roof plane such as f0"), onPlan).default({}),
+  planes: z.record(z.string().regex(/^(r\d{1,2})?f\d{1,3}[a-z]?$/, "is a roof plane such as f0, or r2f0 on the second of two joined roofs"), onPlan).default({}),
   source: words,
 });
 export type CfsLoadCase = z.output<typeof cfsLoadCaseSchema>;
@@ -56,6 +56,8 @@ export const fourOf = (l: Pick<CfsPlacedLoad, "steady" | "pattern" | "service">)
 export interface LoadedLine { readonly key: string; readonly at: number; readonly t0: number; readonly t1: number }
 export interface LoadedRegion {
   readonly outline: readonly Vec2[];
+  /** Parts another roof is built over: a load on plan there is on that roof, and not on this deck. */
+  readonly covered?: readonly (readonly Vec2[])[];
   /** Along the members, and across them. */
   readonly d: Vec2; readonly c: Vec2;
   readonly lines: readonly LoadedLine[];
@@ -74,7 +76,7 @@ const dot = (p: Vec2, v: Vec2): number => p.x * v.x + p.y * v.y;
 const times = (v: Four, f: number): Four => [v[0] * f, v[1] * f, v[2] * f, v[3] * f];
 
 /** The lengths across the members at `t` that lie in a ring, as pairs. */
-function chords(ring: readonly Vec2[], d: Vec2, c: Vec2, t: number): [number, number][] {
+export function chords(ring: readonly Vec2[], d: Vec2, c: Vec2, t: number): [number, number][] {
   const xs = ring.flatMap((p, i) => {
     const q = ring[(i + 1) % ring.length] ?? p;
     const [tp, tq] = [dot(p, d), dot(q, d)];
@@ -82,6 +84,10 @@ function chords(ring: readonly Vec2[], d: Vec2, c: Vec2, t: number): [number, nu
   }).sort((a, b) => a - b);
   return xs.flatMap((x, i): [number, number][] => { const y = xs[i + 1]; return i % 2 === 0 && y !== undefined ? [[x, y]] : []; });
 }
+
+/** The same, less what another roof covers. */
+const open = (ring: readonly Vec2[], r: LoadedRegion, t: number): [number, number][] => (r.covered ?? []).reduce<[number, number][]>((all, cover) => chords(cover, r.d, r.c, t).reduce((left, [c0, c1]) =>
+  left.flatMap(([x0, x1]): [number, number][] => (c1 <= x0 || c0 >= x1 ? [[x0, x1]] : [...(c0 > x0 ? [[x0, c0] as [number, number]] : []), ...(c1 < x1 ? [[c1, x1] as [number, number]] : [])])), all), chords(ring, r.d, r.c, t));
 
 /**
  * Puts a load on the members under it, and says how much of it, in lb, found none.
@@ -104,14 +110,14 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
     /** Loaded width of a member's own deck at one place, each length of it times how much of the load is there. */
     const width = (r: LoadedRegion, l: LoadedLine, t: number, reach = t): number => {
       const [lo, hi] = [l.at - r.side(l, t, -1), l.at + r.side(l, t, 1)];
-      return chords(area, r.d, r.c, reach).reduce((sum, [x0, x1]) => {
+      return open(area, r, reach).reduce((sum, [x0, x1]) => {
         const [a, b] = [Math.max(lo, x0), Math.min(hi, x1)];
         // Thirds, so a load that stops falling part of the way over is still read closely.
         return b - a < 0.01 ? sum : sum + [1, 3, 5].reduce((s, n) => { const x = a + ((b - a) * n) / 6; return s + (partAt({ x: r.c.x * x + r.d.x * reach, y: r.c.y * x + r.d.y * reach }) * (b - a)) / 3; }, 0);
       }, 0);
     };
     for (const r of regions) {
-      const marks = [...area, ...r.outline].map((p) => dot(p, r.d));
+      const marks = [...area, ...r.outline, ...(r.covered ?? []).flat()].map((p) => dot(p, r.d));
       for (const l of r.lines) {
         const cuts = [...new Set([l.t0, l.t1, ...marks.filter((t) => t > l.t0 + 1 && t < l.t1 - 1)])].sort((a, b) => a - b);
         for (const [i, t1] of cuts.slice(1).entries()) {
@@ -153,7 +159,7 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
   const drop = (p: Vec2, amountOf: Four, spread: number): boolean => {
     for (const r of regions) {
       const [x, t] = [dot(p, r.c), dot(p, r.d)];
-      if (!r.inside(x, t)) continue;
+      if (!r.inside(x, t) || (r.covered ?? []).some((c) => chords(c, r.d, r.c, t).some(([x0, x1]) => x > x0 && x < x1))) continue;
       const near = r.lines.map((l) => ({ l, off: l.at - x, past: Math.max(0, l.t0 - t, t - l.t1) })).filter((n) => n.past < REACH);
       const left = near.filter((n) => n.off <= 0.5).sort((a, b) => b.off - a.off || a.past - b.past)[0];
       const right = near.filter((n) => n.off > 0.5).sort((a, b) => a.off - b.off || a.past - b.past)[0];

@@ -4,7 +4,7 @@ import { insidePolygon } from "../wood-floor/floor-framing-members";
 import { selectedProduct } from "./cfs-catalog";
 import { checkCfsMember, type CfsCheck } from "./cfs-member";
 import type { DeckArea } from "./cfs-deck-from-model";
-import { placeOnMembers, type CfsLoadCase, type CfsOnPlan, type CfsPlacedLoad, type LoadedLine, type LoadedRegion } from "./cfs-deck-loads";
+import { chords, placeOnMembers, type CfsLoadCase, type CfsOnPlan, type CfsPlacedLoad, type LoadedLine, type LoadedRegion } from "./cfs-deck-loads";
 import { unit, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport } from "./cfs-deck-members";
 import type { CfsConnectionKind, CfsDeckDesign, CfsDeckItemKind, CfsDeckSettings } from "./cfs-deck-settings";
 import { checkCfsBeam, placeReactions, type CfsPointLoad, type CfsSpansParsed, type CfsStripLoad } from "./cfs-spans";
@@ -58,20 +58,21 @@ export interface CfsDeckDesignRead {
 }
 
 const TAKES: ReadonlySet<CfsDeckRole> = new Set(["joist", "tail_joist", "trimmer", "rafter", "jack_rafter", "tail_rafter"]);
-const CARRIES: ReadonlySet<CfsDeckRole> = new Set(["header", "girder", "hip_rafter", "ridge_beam"]);
-/** Everything that lands on a member is worked out before it. */
-const ORDER: readonly (readonly CfsDeckRole[])[] = [["tail_joist", "tail_rafter"], ["header"], ["joist", "trimmer", "rafter", "jack_rafter"], ["hip_rafter"], ["girder", "ridge_beam"]];
-const NAMES: Partial<Record<CfsDeckRole, string>> = { joist: "Joists", tail_joist: "Tail joists", trimmer: "Trimmers", header: "Headers", girder: "Girder", rafter: "Rafters", jack_rafter: "Jack rafters", tail_rafter: "Tail rafters", hip_rafter: "Hips", ridge_beam: "Ridge", post: "Posts" };
+const CARRIES: ReadonlySet<CfsDeckRole> = new Set(["header", "girder", "hip_rafter", "valley_rafter", "ridge_beam"]);
+/** Where nothing else decides it: a member is worked out after everything that lands on it. */
+const ORDER: readonly CfsDeckRole[] = ["tail_joist", "tail_rafter", "header", "jack_rafter", "joist", "trimmer", "rafter", "valley_plate", "hip_rafter", "valley_rafter", "girder", "ridge_beam"];
+const NAMES: Partial<Record<CfsDeckRole, string>> = { joist: "Joists", tail_joist: "Tail joists", trimmer: "Trimmers", header: "Headers", girder: "Girder", rafter: "Rafters", jack_rafter: "Jack rafters", tail_rafter: "Tail rafters", hip_rafter: "Hips", valley_rafter: "Valleys", ridge_beam: "Ridge", post: "Posts" };
 const CONNECTIONS: Readonly<Record<CfsConnectionKind, string>> = {
   seat: "Joist held down at its bearing", joist_beam: "Joist hung on a beam", tail_header: "Tail to header", header_trimmer: "Header to trimmer", girder_seat: "Girder or ridge held at its bearing",
-  rafter_wall: "Rafter to wall", rafter_ridge: "Rafter to ridge", rafter_hip: "Jack to hip", hip_wall: "Hip to wall", hip_ridge: "Hip to ridge", post_ends: "Post ends",
+  rafter_wall: "Rafter to wall", rafter_ridge: "Rafter to ridge", rafter_hip: "Jack to hip", hip_wall: "Hip to wall", hip_ridge: "Hip to ridge", rafter_valley: "Jack to valley or its plate", valley_wall: "Valley to wall", valley_ridge: "Valley to ridge", valley_plate: "Valley plate to a rafter under it", ridge_ridge: "Ridge to ridge", post_ends: "Post ends",
 };
 
 /** Lb at one place: always there, live, and each of those in service, down; and off the roof, up. */
 type Five = readonly [steady: number, pattern: number, serviceSteady: number, servicePattern: number, up: number];
 interface Landing { readonly atMm: number; readonly lb: Five; /** The most a live load elsewhere on the member landing here can lift, lb, zero or less. */ readonly lift: number }
 interface Beam { readonly key: string; readonly role: CfsDeckRole; readonly plies: readonly CfsDeckMember[]; readonly a: Vec2; readonly b: Vec2; readonly planMm: number; readonly k: number; readonly supports: readonly CfsDeckSupport[]; readonly first: CfsDeckMember }
-interface Strip { readonly from: number; readonly to: number; readonly widthMm: number }
+/** `openMm` is the part of the width no other roof covers: snow and wind reach only that. */
+interface Strip { readonly from: number; readonly to: number; readonly widthMm: number; readonly openMm: number }
 
 function beamsOf(members: readonly CfsDeckMember[]): Beam[] {
   const groups = new Map<string, CfsDeckMember[]>();
@@ -114,7 +115,7 @@ function regionsOf(members: readonly CfsDeckMember[], area: DeckArea): Region[] 
       const next = Math.min(...lines.filter((l) => l.key !== key && t > l.t0 && t < l.t1).map((l) => (l.at - at) * way).filter((x) => x > 1));
       return Math.min(edge, next / 2 < edge && next <= edge + 1 ? next / 2 : edge);
     };
-    return [{ outline: region.outline, d, c, rings, lines, inside, side }];
+    return [{ outline: region.outline, ...(region.covered ? { covered: region.covered } : {}), d, c, rings, lines, inside, side }];
   });
 }
 
@@ -122,22 +123,24 @@ function regionsOf(members: readonly CfsDeckMember[], area: DeckArea): Region[] 
 export function cfsDeckStrips(members: readonly CfsDeckMember[], area: DeckArea): ReadonlyMap<string, { readonly strips: readonly Strip[]; readonly ends: readonly [Strip | null, Strip | null] }> { return stripsOf(regionsOf(members, area)); }
 function stripsOf(regions: readonly Region[]): ReadonlyMap<string, { readonly strips: readonly Strip[]; readonly ends: readonly [Strip | null, Strip | null] }> {
   const out = new Map<string, { strips: Strip[]; ends: [Strip | null, Strip | null] }>();
-  for (const { d, c, rings, lines, inside, side } of regions) {
-    const marks = [...rings.flatMap((ring) => ring.map((p) => dot(p, d))), ...lines.flatMap((l) => [l.t0, l.t1])];
+  for (const { d, c, rings, lines, inside, side, covered = [] } of regions) {
+    const marks = [...covered.flat().map((p) => dot(p, d)), ...rings.flatMap((ring) => ring.map((p) => dot(p, d))), ...lines.flatMap((l) => [l.t0, l.t1])];
     const width = (l: DeckLine, t: number) => side(l, t, 1) + side(l, t, -1);
+    const under = (l: DeckLine, t: number) => { const [lo, hi] = [l.at - side(l, t, -1), l.at + side(l, t, 1)]; return covered.reduce((sum, ring) => sum + chords(ring, d, c, t).reduce((n, [x0, x1]) => n + Math.max(0, Math.min(hi, x1) - Math.max(lo, x0)), 0), 0); };
     for (const l of lines) {
       const cuts = [...new Set([l.t0, l.t1, ...marks.filter((t) => t > l.t0 + 1 && t < l.t1 - 1)])].sort((a, b) => a - b).filter((t, i, all) => i === 0 || t - (all[i - 1] ?? 0) > 0.5);
       const strips: Strip[] = [];
       // An edge within 1 mm of the member's own end makes no piece of its own, so the width is read further in than that.
       const taper = (t0: number, t1: number) => Math.abs(width(l, t0 + 2) - width(l, t1 - 2)) > 5;
-      const fine = cuts.slice(1).flatMap((t1, i): [number, number][] => { const t0 = cuts[i] ?? t1; return t1 - t0 > 100 && taper(t0, t1) ? [0, 1, 2].map((n) => [t0 + ((t1 - t0) * n) / 3, t0 + ((t1 - t0) * (n + 1)) / 3]) : [[t0, t1]]; });
+      const fine = cuts.slice(1).flatMap((t1, i): [number, number][] => { const t0 = cuts[i] ?? t1; const n = Math.ceil((t1 - t0) / 300); if (covered.length && n > 1 && Array.from({ length: n + 1 }, (_, j) => under(l, t0 + 2 + ((t1 - t0 - 4) * j) / n)).some((x) => x > 1)) return Array.from({ length: n }, (_, j): [number, number] => [t0 + ((t1 - t0) * j) / n, t0 + ((t1 - t0) * (j + 1)) / n]); return t1 - t0 > 100 && taper(t0, t1) ? [0, 1, 2].map((n) => [t0 + ((t1 - t0) * n) / 3, t0 + ((t1 - t0) * (n + 1)) / 3]) : [[t0, t1]]; });
       fine.forEach(([t0, t1]) => {
         const e = Math.min(2, (t1 - t0) / 4);
         // A width that tapers, as beside a hip, is taken in thirds, each at its wider end.
         const widthMm = Math.max(width(l, t0 + e), width(l, t1 - e));
+        const openMm = covered.length ? Math.max(0, ...[t0 + e, t1 - e].map((t) => width(l, t) - under(l, t))) : widthMm;
         const last = strips[strips.length - 1];
-        if (last && Math.abs(last.widthMm - widthMm) < 0.5) strips[strips.length - 1] = { ...last, to: t1 - l.t0 };
-        else strips.push({ from: t0 - l.t0, to: t1 - l.t0, widthMm });
+        if (last && Math.abs(last.widthMm - widthMm) < 0.5 && Math.abs(last.openMm - openMm) < 0.5) strips[strips.length - 1] = { ...last, to: t1 - l.t0 };
+        else strips.push({ from: t0 - l.t0, to: t1 - l.t0, widthMm, openMm });
       });
       const past = (t: number, way: 1 | -1): Strip | null => {
         const beside = lines.filter((x) => x !== l && Math.abs(x.at - l.at) < 5).map((x) => (way > 0 ? x.t0 - t : t - x.t1)).filter((g) => g > -1);
@@ -145,7 +148,7 @@ function stripsOf(regions: readonly Region[]): ReadonlyMap<string, { readonly st
         const [half, all] = [Math.min(...beside) / 2, Math.min(...rim)];
         const gap = Math.min(half, all);
         if (gap > REACH || gap < 0.5 || !inside(l.at, t + (way * gap) / 2)) return null;
-        return { from: 0, to: gap, widthMm: (way > 0 ? strips[strips.length - 1] : strips[0])?.widthMm ?? 0 };
+        return { from: 0, to: gap, ...((x) => ({ widthMm: x?.widthMm ?? 0, openMm: x?.openMm ?? 0 }))(way > 0 ? strips[strips.length - 1] : strips[0]) };
       };
       const flip = dot(l.b.a, d) > dot(l.b.b, d);
       const ends: [Strip | null, Strip | null] = [past(l.t0, -1), past(l.t1, 1)];
@@ -175,6 +178,27 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
   const strength = (designation: string) => { const p = selectedProduct(s.products, designation); return { designation, fyKsi: p?.fyKsi ?? d.fyKsi, fuKsi: p?.fuKsi ?? d.fuKsi, ...(p?.dimensions ? { dimensions: { ...p.dimensions, source: p.source } } : {}), materialSource: p ? `${p.maker}${p.productId ? ` ${p.productId}` : ""}, ${p.source}`.slice(0, 200) : d.materialSource }; };
   const placed = (d.placed ?? []).map((load) => ({ load, ...placeOnMembers(load, regions) }));
 
+  const carrierOf = (id: string, p: Vec2): Beam | null => {
+    const near = beams.filter((b) => (b.role === "header" && (id === `H-${b.first.openingId}` || id.startsWith(`${b.first.openingId}-header`))) || (b.role === "trimmer" && b.key.startsWith(id)) || (b.role === "girder" && b.first.carrierId === id) || b.key === id || (CARRIES.has(b.role) && ( b.key.replace(/-\d+$/, "") === id)) || (b.role === "post" && (b.key === id || `${b.first.carrierId}:post` === id)))
+      .map((b) => { const u = unit(b.a, b.b); const t = Math.max(0, Math.min(b.planMm, dot({ x: p.x - b.a.x, y: p.y - b.a.y }, u))); return { b, off: Math.hypot(b.a.x + u.x * t - p.x, b.a.y + u.y * t - p.y) }; })
+      .sort((x, y) => x.off - y.off);
+    return near[0]?.b ?? null;
+  };
+
+  const at_ = (b: Beam, mm: number): Vec2 => { const u = unit(b.a, b.b); return { x: b.a.x + u.x * mm, y: b.a.y + u.y * mm }; };
+  // Each after everything that lands on it: a small ridge hung on a larger one, a roof built over another before the rafters under it.
+  const queue = beams.filter((b) => ORDER.includes(b.role)).sort((x, y) => ORDER.indexOf(x.role) - ORDER.indexOf(y.role));
+  const onto = new Map(queue.map((b) => [b, [...new Set(b.supports.map((x) => carrierOf(x.id, at_(b, x.atMm))))].filter((c): c is Beam => c !== null && c !== b && ORDER.includes(c.role))] as const));
+  const waits = new Map<Beam, number>();
+  for (const list of onto.values()) for (const c of list) waits.set(c, (waits.get(c) ?? 0) + 1);
+  const order: Beam[] = [];
+  const ready = queue.filter((b) => !waits.get(b));
+  for (let b = ready.shift(); b; b = ready.shift()) {
+    order.push(b);
+    for (const c of onto.get(b) ?? []) { const n = (waits.get(c) ?? 0) - 1; waits.set(c, n); if (n === 0) ready.push(c); }
+  }
+  order.push(...queue.filter((b) => !order.includes(b)));
+
   /** The whole framing under one set of loads: the first ones, or a load case. */
   const pass = (given: CfsLoadCase | null): Pass => {
     const landed = new Map<string, Landing[]>();
@@ -188,11 +212,29 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
     const acting = placed.filter(({ load }) => !load.cases || (given !== null && load.cases.includes(given.id)));
     const single: Single[] = [];
 
-    const carrierOf = (id: string, p: Vec2): Beam | null => {
-      const near = beams.filter((b) => (b.role === "header" && (id === `H-${b.first.openingId}` || id.startsWith(`${b.first.openingId}-header`))) || (b.role === "trimmer" && b.key.startsWith(id)) || (b.role === "girder" && b.first.carrierId === id) || (CARRIES.has(b.role) && (b.key === id || b.key.replace(/-\d+$/, "") === id)) || (b.role === "post" && (b.key === id || `${b.first.carrierId}:post` === id)))
-        .map((b) => { const u = unit(b.a, b.b); const t = Math.max(0, Math.min(b.planMm, dot({ x: p.x - b.a.x, y: p.y - b.a.y }, u))); return { b, off: Math.hypot(b.a.x + u.x * t - p.x, b.a.y + u.y * t - p.y) }; })
-        .sort((x, y) => x.off - y.off);
-      return near[0]?.b ?? null;
+    /** A plate laid flat: each thing on it goes to the rafters either side, by its place between them. */
+    const spread = (b: Beam): void => {
+      const rest = [...b.supports].sort((x, y) => x.atMm - y.atMm);
+      const [first, last] = [rest[0], rest[rest.length - 1]];
+      if (!first || !last || first === last) return;
+      const got = new Map<string, { at: number; lb: Five; lift: number }>();
+      const give = (x: CfsDeckSupport, on: Landing, f: number) => { const g = got.get(x.id) ?? { at: x.atMm, lb: FIVE, lift: 0 }; got.set(x.id, { ...g, lb: plus(g.lb, by(on.lb, f)), lift: g.lift + on.lift * f }); };
+      for (const on of landed.get(b.key) ?? []) {
+        const i = Math.max(1, rest.findIndex((x, n) => n > 0 && x.atMm >= on.atMm) < 0 ? rest.length - 1 : rest.findIndex((x, n) => n > 0 && x.atMm >= on.atMm));
+        const [lo, hi] = [rest[i - 1] ?? first, rest[i] ?? last];
+        const f = (on.atMm - lo.atMm) / Math.max(1, hi.atMm - lo.atMm);
+        // Past its last rafter the plate levers on it, and what that lifts off the one before is not counted.
+        if (f > 0) give(hi, on, f);
+        if (f < 1) give(lo, on, 1 - f);
+      }
+      for (const [id, g] of got) {
+        const p = at_(b, g.at);
+        const carrier = carrierOf(id, p);
+        if (carrier) land(carrier.key, { atMm: dot({ x: p.x - carrier.a.x, y: p.y - carrier.a.y }, unit(carrier.a, carrier.b)), lb: g.lb, lift: g.lift });
+        const [most, up] = [g.lb[0] + g.lb[1], Math.max(0, g.lb[4], -(g.lb[0] + g.lift))];
+        const j = joints.get("valley_plate") ?? { most: 0, up: 0, keys: new Set<string>(), at: b.key };
+        joints.set("valley_plate", { most: Math.max(j.most, most), up: Math.max(j.up, up), keys: j.keys.add(b.key), at: most > j.most ? b.key : j.at });
+      }
     };
 
     const work = (b: Beam): void => {
@@ -224,11 +266,13 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
       for (const x of landed.get(b.key) ?? []) { add(x.atMm, x.lb); if (x.lift < -0.5) lifted.push({ atFt: snap(x.atMm), loadLb: x.lift / b.k }); }
       for (const x of extra?.points ?? []) add(x.atMm, [x.loadLb, 0, x.loadLb, 0, 0]);
       const lines: { from: number; to: number; plf: Five }[] = [];
-      const share = (widthMm: number): Five => { const g = by(psf, widthMm / FT); return [g[0] / b.k ** 2, g[1] / b.k ** 2, g[2] / b.k ** 2, g[3] / b.k ** 2, g[4]]; };
-      const area_ = (x: Strip, mm: number) => add(mm, down(by(psf, (x.widthMm * (x.to - x.from)) / FT ** 2), 1));
+      /** What a width of deck brings, lb a foot along the plan: what is always there on all of it, the rest where no other roof covers it. */
+      const on1 = (x: Strip): Five => [(psf[0] * x.widthMm) / FT, (psf[1] * x.openMm) / FT, (psf[2] * x.widthMm) / FT, (psf[3] * x.openMm) / FT, (psf[4] * x.openMm) / FT];
+      const share = (x: Strip): Five => { const g = on1(x); return [g[0] / b.k ** 2, g[1] / b.k ** 2, g[2] / b.k ** 2, g[3] / b.k ** 2, g[4]]; };
+      const area_ = (x: Strip, mm: number) => add(mm, by(on1(x), (x.to - x.from) / FT));
       for (const x of own?.strips ?? []) {
         const [f0, f1] = [ft(x.from), ft(x.to)];
-        if (f1 - f0 > 0.005) lines.push({ from: f0, to: f1, plf: share(x.widthMm) });
+        if (f1 - f0 > 0.005) lines.push({ from: f0, to: f1, plf: share(x) });
         // Deck over the bearing itself goes straight down.
         if (x.from < from) area_({ ...x, to: Math.min(from, x.to) }, from);
         if (x.to > to) area_({ ...x, from: Math.max(to, x.from) }, to);
@@ -327,7 +371,7 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
       checked.set(memoKey, result);
       single.push({ ...base, spansFt, reactions, ...result });
     };
-    for (const roles of ORDER) for (const b of beams) if (roles.includes(b.role)) work(b);
+    for (const b of order) if (b.role === "valley_plate") spread(b); else work(b);
 
     for (const b of beams.filter((x) => x.role === "post")) {
       const total = (landed.get(b.key) ?? []).reduce((sum, x) => plus(sum, x.lb), FIVE);
@@ -445,11 +489,14 @@ function connectionOf(b: Beam, x: CfsDeckSupport, carrier: Beam | null): CfsConn
       if (carrier?.role === "header") return "tail_header";
       if (carrier?.role === "ridge_beam") return "rafter_ridge";
       if (carrier?.role === "hip_rafter") return "rafter_hip";
+      if (carrier?.role === "valley_rafter" || carrier?.role === "valley_plate") return "rafter_valley";
       if (b.first.facetId) return "rafter_wall";
       return x.end === "seat" ? "seat" : "joist_beam";
     case "header": return "header_trimmer";
     case "hip_rafter": return carrier?.role === "ridge_beam" ? "hip_ridge" : "hip_wall";
-    case "girder": case "ridge_beam": return "girder_seat";
+    case "valley_rafter": return carrier?.role === "ridge_beam" ? "valley_ridge" : "valley_wall";
+    case "ridge_beam": return carrier?.role === "ridge_beam" ? "ridge_ridge" : "girder_seat";
+    case "girder": return "girder_seat";
     default: return null;
   }
 }
@@ -501,6 +548,8 @@ function itemsOf(s: CfsDeckSettings, d: CfsDeckDesign | null, members: readonly 
     ...(floor ? [["vibration", "Floor vibration", "not worked out", []] as [CfsDeckItemKind, string, string, string[]]] : [["uplift", "Net uplift", "state the net uplift (uplift), or where it is worked out", []] as [CfsDeckItemKind, string, string, string[]]]),
     ["other_loads", floor ? "Walls, equipment and other loads on the floor" : "Drift, unbalanced snow, ponding and equipment", `${d?.placed?.length || d?.cases?.length ? `${d.placed?.length ?? 0} placed loads and ${d.cases?.length ?? 0} load cases are taken. Say in separately.other_loads that nothing else acts, or where it is worked out` : "only the loads stated here are taken: place others on plan (placed, cases)"}`, []],
   ];
+  const plates = keys("valley_plate");
+  if (plates.length) list.push(["valley_plates", "Plates along the valleys of the roof built over", "each spreads what stands on it to the rafters it crosses, and its own bending between them is not worked out", plates]);
   return list.map(([item, label, open, own]): CfsDeckItem => {
     if (item === "uplift" && d?.uplift) return { item, label, status: "worked_out", why: `${d.uplift.netPsf} psf square to the roof, ${d.uplift.source}, to each wall`, members: own };
     const where = d?.separately[item];

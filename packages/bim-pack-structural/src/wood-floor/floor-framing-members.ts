@@ -557,7 +557,9 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
         const [u0, u1] = [p.at + (i > 0 ? (half.get(p.at) ?? 0) : 0), q.at - (i + 2 < stops.length ? (half.get(q.at) ?? 0) : 0)];
         // A cut piece over a dropped support bears on half of it, and its reaction acts at the middle of that half.
         const [from, to] = [i > 0 ? (p.end === "hung" ? u0 : u0 + p.len / 2) : p.bear, i + 2 < stops.length ? (q.end === "hung" ? u1 : u1 - q.len / 2) : q.bear];
-        out.push({ u0, u1, from: p.tag, to: q.tag, span: to - from, bearing: [r1(p.len), r1(q.len)], ends: [p.end, q.end], over: [0, 0], between: [], steel: { bearAtMm: [r1(from - u0), r1(to - u0)] } });
+// Supports a cantilever's joist runs on over.
+        const passed = interior.filter((c) => runOver.has(c.id) && (c.s0 + c.s1) / 2 > from + EPS && (c.s0 + c.s1) / 2 < to - EPS).map((c) => ({ id: c.id, atMm: r1((c.s0 + c.s1) / 2 - u0), bearingMm: r1(c.s1 - c.s0) }));
+                out.push({ u0, u1, from: p.tag, to: q.tag, span: to - from, bearing: [r1(p.len), r1(q.len)], ends: [p.end, q.end], over: [0, 0], between: [], steel: { bearAtMm: [r1(from - u0), r1(to - u0)], ...(passed.length ? { over: passed } : {}) } });
         continue;
       }
       const over: [number, number] = [i === 0 && freeA ? p.bear - p.at : 0, i + 2 === stops.length && freeB ? q.at - q.bear : 0];
@@ -627,7 +629,14 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
         used.add(k);
         // An end on an angled edge is cut to the rim behind it, each side of the joist by where that rim is.
         const cut = (at: number, end: number, edge: number, v: number) => (Math.abs(at - end) <= EPS && angledEdge(edges[edge] as Edge) ? rimFace(edge, v) : at);
-        const ring = [{ x: cut(p.u0, from, interval.ea, v0), y: v0 }, { x: cut(p.u1, to, interval.eb, v0), y: v0 }, { x: cut(p.u1, to, interval.eb, v1), y: v1 }, { x: cut(p.u0, from, interval.ea, v1), y: v1 }] as const;
+        // Steel hung on a flush beam at an angle is cut to that beam's face.
+        const face = (at: number, end: 0 | 1, v: number): number | null => {
+          const on = steel && p.ends[end] === "hung" ? input.supports.find((s) => s.hangs && s.id === (end ? p.to : p.from)) : undefined;
+          const [mid, own] = on ? [footprintRangeU(on.footprint, vc), footprintRangeU(on.footprint, v)] : [null, null];
+          return mid && own && Math.abs(mid[end ? 0 : 1] - at) <= EPS ? own[end ? 0 : 1] : null;
+        };
+        const [c0, c1] = [(v: number) => face(p.u0, 0, v) ?? cut(p.u0, from, interval.ea, v), (v: number) => face(p.u1, 1, v) ?? cut(p.u1, to, interval.eb, v)];
+        const ring = [{ x: c0(v0), y: v0 }, { x: c1(v0), y: v0 }, { x: c1(v1), y: v1 }, { x: c0(v1), y: v1 }] as const;
         const box = boxOf(ring);
         const square = ring[0].x === ring[3].x && ring[1].x === ring[2].x;
         members.push({ key: k, role: role === "joist" && tail ? "tail_joist" : role, size: input.joist.label, lengthMm: r1(box.u1 - box.u0), u0: box.u0, u1: box.u1, v0, v1, ...(square ? {} : { corners: ring }), ...(free0 || free1 ? { overhangMm: [r1(free0), r1(free1)] as const } : {}), ...(p.between.length ? { between: p.between } : {}), z0: -d, z1: 0, bearsOn: [p.from, p.to], spanMm: r1(p.span), bearingMm: p.bearing, ends: p.ends, ...p.steel, ...extra });

@@ -50,7 +50,17 @@ export function cfsDeckPartPlan(m: CfsDeckMember, levelMm: number): PartPlan {
   const cross = m.top.rise.x * left.x + m.top.rise.y * left.y;
   const at = (piece: CfsPiece, z: number, p: Vec2) => planeZ({ at: piece.tilt?.at ?? p, z, rise: piece.tilt?.rise ?? { x: 0, y: 0 } }, p);
   const low = Math.min(...m.pieces.flatMap((piece) => piece.outline.map((p) => at(piece, piece.z0, p))));
-  if (Math.abs(cross) > 1e-6) {
+  if (m.skew) {
+    // Level, with an end cut at an angle in plan: each flat is its own plan shape, raised.
+    const local = (p: Vec2): [number, number] => [r((p.x - m.a.x) * d.x + (p.y - m.a.y) * d.y), r(across(p))];
+    const xs = m.outline.map((p) => local(p)[0]);
+    const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+    return {
+      name, geometry: m.pieces.map((piece) => ({ kind: "extrusion", profile: piece.outline.map(local), z: r(piece.z0 - low), height: r(piece.z1 - piece.z0), material })),
+      size: [r(x1 - x0), r(2 * h)], centre: [r((x0 + x1) / 2), 0], position: { x: r(m.a.x), y: r(m.a.y) }, rotationDeg: deg(d.x, d.y), offsetMm: r(low - levelMm),
+    };
+  }
+  if (Math.abs(cross) > 1e-6 && Math.abs(m.slope) < 1e-6) {
     // A strap across a slope lies along its length, its section tilted: local x from -L to 0, from the end at b.
     return {
       name, geometry: m.pieces.map((piece) => {
@@ -64,10 +74,16 @@ export function cfsDeckPartPlan(m: CfsDeckMember, levelMm: number): PartPlan {
   }
   // On its side: local y along the member, local x from -width to 0 across it, height up. Its right edge is the origin.
   return {
-    name, geometry: m.pieces.map((piece) => {
+    name, geometry: m.pieces.flatMap((piece) => {
       const [s0, s1] = [Math.min(...piece.outline.map(across)), Math.max(...piece.outline.map(across))];
-      const z = (v: number, p: Vec2) => r(at(piece, v, p) - low);
-      return { kind: "extrusion", profile: [[z(piece.z0, m.a), 0], [z(piece.z0, m.b), r(L)], [z(piece.z1, m.b), r(L)], [z(piece.z1, m.a), 0]], z: r(s0 + h), height: r(s1 - s0), material };
+      // A valley plate tilts across its length too, and an extrusion can't: it is saved in strips an inch wide, each level across.
+      const n = Math.abs(cross) > 1e-6 ? Math.ceil((s1 - s0) / 25.4) : 1;
+      return Array.from({ length: n }, (_, i) => {
+        const [w0, w1] = [s0 + ((s1 - s0) * i) / n, s0 + ((s1 - s0) * (i + 1)) / n];
+        const off = n > 1 ? (w0 + w1) / 2 : 0;
+        const z = (v: number, p: Vec2) => r(at(piece, v, { x: p.x + left.x * off, y: p.y + left.y * off }) - low);
+        return { kind: "extrusion" as const, profile: [[z(piece.z0, m.a), 0], [z(piece.z0, m.b), r(L)], [z(piece.z1, m.b), r(L)], [z(piece.z1, m.a), 0]] as [number, number][], z: r(w0 + h), height: r(w1 - w0), material };
+      });
     }),
     size: [r(2 * h), r(L)], centre: [r(-h), r(L / 2)], position: { x: r(m.a.x - left.x * h), y: r(m.a.y - left.y * h) }, rotationDeg: deg(d.y, -d.x), offsetMm: r(low - levelMm), mount: "on_side",
   };

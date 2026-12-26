@@ -112,3 +112,45 @@ export async function shed(o: RoofOptions = {}): Promise<ModelState> {
   }));
 }
 export const SKYLIGHT = [{ x: inch(64), y: inch(48) }, { x: inch(96), y: inch(48) }, { x: inch(96), y: inch(96) }, { x: inch(64), y: inch(96) }];
+
+/**
+ * Two 6/12 gables that cross: 40 ft x 24 ft, with a 24 ft wide wing 10 ft south of it, on 8 ft walls with 12 in eaves.
+ * On plan, 480 x 312 in and the wing past the main eave 312 x 108 in: 1,274 sq ft.
+ */
+export async function crossGable(o: RoofOptions = {}): Promise<ModelState> {
+  return withCodes(await edit(empty(), (ctx) => {
+    building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    wall(ctx, "wN", [0, 285.25], [480, 285.25], EAVE_WALL);
+    wall(ctx, "wSW", [0, 2.75], [125.5, 2.75], EAVE_WALL); wall(ctx, "wSE", [402.5, 2.75], [480, 2.75], EAVE_WALL);
+    wall(ctx, "wWW", [122.75, -120], [122.75, 0], EAVE_WALL); wall(ctx, "wWE", [405.25, -120], [405.25, 0], EAVE_WALL);
+    const gable = { level: "L1", form: "gable" as const, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(EAVE_WALL + PLUMB - 6) };
+    const ring = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x: inch(x!), y: inch(y!) }));
+    building.roof(ctx, { ...gable, id: "RF", points: ring(0, -12, 480, 300), slopeDirectionDeg: 90 });
+    building.roof(ctx, { ...gable, id: "RW", points: ring(108, -120, 420, 144), slopeDirectionDeg: 0 });
+    if (!o.skipFrame) structural.steelRoof(ctx, {
+      roof: "RF", id: "SR", design: ROOF_DESIGN, ...o.spec,
+      layout: {
+        rafter: "800S162-54", spacingMm: 16 * IN, supports: ["wN-1", "wSW-1", "wSE-1", "wWW-1", "wWE-1"], joined: ["RW"], valley: { kind: "rafters", size: "800S250-97", plies: 2 },
+        ridge: { ...RIDGE, postsMm: [2.75 * IN, 264 * IN, 477.25 * IN], postsBy: { RB2: [2.75 * IN] } }, ...o.layout,
+      },
+    });
+  }));
+}
+/** A 24 ft square 6/12 gable with a 10 ft wide gable over its door, built over the main roof on plates. */
+export async function overbuilt(o: RoofOptions = {}): Promise<ModelState> {
+  return withCodes(await edit(empty(), (ctx) => {
+    building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    wall(ctx, "wS", [0, 2.75], [288, 2.75], EAVE_WALL); wall(ctx, "wN", [0, 285.25], [288, 285.25], EAVE_WALL);
+    const gable = { level: "L1", form: "gable" as const, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(EAVE_WALL + PLUMB - 6) };
+    const ring = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x: inch(x!), y: inch(y!) }));
+    building.roof(ctx, { ...gable, id: "RF", points: ring(0, -12, 288, 300), slopeDirectionDeg: 90 });
+    building.roof(ctx, { ...gable, id: "RD", points: ring(84, -12, 204, 60), slopeDirectionDeg: 0 });
+    if (!o.skipFrame) structural.steelRoof(ctx, {
+      roof: "RF", id: "SR", design: ROOF_DESIGN, ...o.spec,
+      layout: {
+        rafter: "800S162-54", spacingMm: 16 * IN, supports: ["wS-1", "wN-1"], joined: ["RD"], valley: { kind: "overbuilt", size: "600T125-54" },
+        ridge: { ...RIDGE, postsMm: [2.75 * IN, 144 * IN, 285.25 * IN], postsBy: { RB2: [2.75 * IN] } }, ...o.layout,
+      },
+    });
+  }));
+}

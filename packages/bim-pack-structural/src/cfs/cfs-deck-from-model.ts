@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, levelOf, planHostHoles, slabTop, surfaceFaceRow, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, derivedId, hostVoidsOf, lengthText, levelOf, planHostHoles, slabTop, surfaceFaceRow, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { codeRecordIds, type CodeRecordRead } from "../code-record";
 import { otherHostMaterial } from "../host-material";
 import { inputDigest } from "../json-parts";
@@ -10,7 +10,7 @@ import { readRoofHost, ROOF_BEARING_TOLERANCE_MM, roofSupportOf, type RoofHost }
 import { frameRoof, planeZ, type RoofMember, type RoofOpeningInput, type RoofSupportInput } from "../wood-roof/roof-framing-members";
 import { canRoll, selectedProduct, twiceSelected, type CfsRolling } from "./cfs-catalog";
 import { designCfsDeck, type CfsDeckDesignRead } from "./cfs-deck-design";
-import { cfsPieces, cfsPostPieces, unit, webSide, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport, type CfsPiece } from "./cfs-deck-members";
+import { cfsPieces, cfsPostPieces, cfsPlatePieces, deckStrip, unit, webSide, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport, type CfsPiece, type CfsSkew } from "./cfs-deck-members";
 import { cfsDeckIndex, cfsDeckKind, drawnDeckSection, readCfsDeckSettings, type CfsDeckKind, type CfsDeckSettings } from "./cfs-deck-settings";
 import { studTrackMisfit, type CfsShape } from "./cfs-section";
 import { cfsCodeRecord } from "./cfs-wall-from-model";
@@ -87,11 +87,13 @@ interface Laid {
   readonly signature: string;
   readonly reads: readonly string[];
   readonly area: DeckArea | null;
+  /** What the layout leaves to be framed by hand, for the list of what is open. */
+  readonly byHand?: readonly string[];
 }
 
 /** The plan the loads come from: its regions with their openings, for the width each member carries. */
 export interface DeckArea {
-  readonly regions: readonly { readonly id: string; readonly outline: readonly Vec2[]; readonly openings: readonly (readonly Vec2[])[] }[];
+  readonly regions: readonly { readonly id: string; readonly outline: readonly Vec2[]; readonly openings: readonly (readonly Vec2[])[]; /** Parts of a roof plane another roof is built over. */ readonly covered?: readonly (readonly Vec2[])[] }[];
 }
 
 function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: UnitSystem | undefined): CfsDeckRead {
@@ -116,6 +118,13 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
   if (first && first !== el.id) return fail([...findings, error("duplicate-set", `The ${kind} ${hostId} is already framed by ${first}. This set frames nothing: delete it.`)], [first], { duplicateOf: first });
   const conflict = otherHostMaterial(elements, hostId, "steel");
   if (conflict) return fail([...findings, error("framed-in-wood", `Not framed: ${conflict.words}.`)], conflict.setIds);
+  for (const id of settings.roof?.joined ?? []) {
+    if (id === hostId || !isRoof(elements[id])) return fail([...findings, error("host-missing", `The joined roof ${id} is not another roof in the model.`)]);
+    const by = (cfsDeckIndex(elements).get(id) ?? [])[0];
+    if (by && by !== el.id) return fail([...findings, error("duplicate-set", `The joined roof ${id} is already framed by ${by}. Delete one of the two sets.`)], [id, by], { duplicateOf: by });
+    const wood = otherHostMaterial(elements, id, "steel");
+    if (wood) return fail([...findings, error("framed-in-wood", `Not framed: ${wood.words}.`)], [id, ...wood.setIds]);
+  }
   if (settings.drawingOnly && settings.saved) return fail([{ code: "no-loads", severity: "info", message: `Steel framing of ${kind} ${hostId} is saved as parts: ${NOT_SHARED}.` }], [], { stale: false });
   const layout = kind === "floor" ? settings.floor : settings.roof;
   const supports = layout?.supports ?? [];
@@ -163,6 +172,7 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
   }
   const used = [...new Set(members.filter((m) => m.role !== "strap").map((m) => m.designation))].sort();
   const unresolved = [
+    ...(laid.byHand ?? []),
     ...(complete ? [] : [`framing incomplete: ${findings.find((f) => f.severity === "error" || f.incomplete)?.message ?? "see its findings"}`]),
     ...(d ? [] : [settings.drawingOnly ? NOT_SHARED : "no loads are stated"]),
     ...designed.rows.filter((r) => r.status !== "ok").map((r) => `${r.target}: ${r.why}`), ...open.map((i) => `${i.label}: ${i.why}`),
@@ -214,7 +224,7 @@ const strapName = (b: { readonly widthIn: number; readonly mils: number }) => `$
 /** S100 designs with the least base steel over 0.95. */
 export const strapThicknessIn = (mils: number): number => mils / 1000 / 0.95;
 
-interface Raw { readonly key: string; readonly role: CfsDeckRole; readonly shape: CfsShape; readonly beam: string; readonly a: Vec2; readonly b: Vec2; readonly top: CfsDeckMember["top"]; readonly dropMm: number; readonly supports: readonly CfsDeckSupport[]; readonly web?: 1 | -1; readonly openingId?: string; readonly carrierId?: string; readonly facetId?: string }
+interface Raw { readonly key: string; readonly role: CfsDeckRole; readonly shape: CfsShape; readonly beam: string; readonly a: Vec2; readonly b: Vec2; readonly top: CfsDeckMember["top"]; readonly dropMm: number; readonly supports: readonly CfsDeckSupport[]; readonly web?: 1 | -1; readonly skew?: CfsSkew; readonly flat?: boolean; readonly openingId?: string; readonly carrierId?: string; readonly facetId?: string }
 
 /** Members from their centrelines: plies found by the member they belong to, webs turned the way the pair is made. */
 function assemble(setId: string, raw: readonly Raw[], pair: "back_to_back" | "box"): CfsDeckMember[] {
@@ -226,19 +236,20 @@ function assemble(setId: string, raw: readonly Raw[], pair: "back_to_back" | "bo
     const group = [...(groups.get(r.beam) ?? [r])].sort((x, y) => across(x) - across(y));
     const place = group.indexOf(r);
     const web = r.web ?? webSide(place, group.length, pair);
-    const pieces = cfsPieces(r.shape, r.a, r.b, r.top, r.dropMm, web);
+    const pieces = r.flat ? cfsPlatePieces(r.shape, r.a, r.b, r.top, r.dropMm) : cfsPieces(r.shape, r.a, r.b, r.top, r.dropMm, web, r.skew);
     const plan = Math.hypot(r.b.x - r.a.x, r.b.y - r.a.y);
     const slope = r.top.rise.x * d.x + r.top.rise.y * d.y;
-    const w = (r.shape.flangeIn * IN) / 2;
-    const n = { x: -d.y * w, y: d.x * w };
-    const outline = [{ x: r.a.x - n.x, y: r.a.y - n.y }, { x: r.b.x - n.x, y: r.b.y - n.y }, { x: r.b.x + n.x, y: r.b.y + n.y }, { x: r.a.x + n.x, y: r.a.y + n.y }];
+    const w = ((r.flat ? r.shape.webIn : r.shape.flangeIn) * IN) / 2;
+    const outline = deckStrip(r.a, r.b, -w, w, r.skew);
+    // Ordered by its longest side to side, before its ends are cut at an angle.
+    const longer = r.skew ? w * (Math.abs(r.skew[0]) + Math.abs(r.skew[1])) : 0;
     const zs = outline.map((p) => planeZ(r.top, p));
     const ends = r.supports;
     const [from, to] = [ends[0], ends[ends.length - 1]];
     return {
       key: r.key, id: cfsDeckMemberId(setId, r.key), role: r.role, designation: r.shape.designation, beam: r.beam, ply: place + 1, plies: group.length, ...(group.length > 1 ? { pair } : {}),
       ...(r.openingId ? { openingId: r.openingId } : {}), ...(r.carrierId ? { carrierId: r.carrierId } : {}), ...(r.facetId ? { facetId: r.facetId } : {}),
-      a: r.a, b: r.b, lengthMm: Math.round(plan * Math.hypot(1, slope) * 10) / 10, slope, outline, zMin: Math.min(...zs) - r.dropMm, zMax: Math.max(...zs), pieces, supports: ends,
+      a: r.a, b: r.b, lengthMm: Math.round((plan + longer) * Math.hypot(1, slope) * 10) / 10, slope, ...(r.skew ? { skew: r.skew } : {}), outline, zMin: Math.min(...zs) - r.dropMm, zMax: Math.max(...zs), pieces, supports: ends,
       spanMm: from && to && ends.length > 1 ? Math.round((to.atMm - from.atMm) * 10) / 10 : null, top: r.top, dropMm: r.dropMm, widthMm: 2 * w, web,
     };
   });
@@ -297,13 +308,16 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   const l = s.floor;
   const findings: FramingFinding[] = [];
   const level = levelOf(elements, slab)?.elevationMm ?? 0;
-  const holes = slab.placement?.kind === "area" ? (slab.placement.holes ?? []) : [];
-  const reads = [...(l?.supports ?? [])];
+  const holes = planHostHoles(elements, slab);
+  const hosted = hostVoidsOf(elements, slab.id).map((v) => v.elementId as string);
+  const reads = [...(l?.supports ?? []), ...hosted];
   const joistTop = level + slabTop(slab).topMm - slab.thickness;
   const nothing = (): Laid => ({ members: [], findings, openings: [], signature: inputDigest([slab.outline, holes, joistTop, l, findings.map((f) => f.message)]), reads, area: null });
   if (!l) return nothing();
   const cant = floorNotFramed(slab, "steel");
   if (cant) { findings.push(error("unsupported-floor", cant)); return nothing(); }
+  const overlap = hosted.length ? areaRingsProblem(slab.outline, holes) : null;
+  if (overlap) findings.push(error("openings-overlap", `Floor ${slab.id}'s openings can't be framed as drawn (its holes and the voids of ${hosted.join(", ")}): ${overlap}.`));
   const { read, asDeep } = sections(s, findings);
   const joist = read("Joists", l.joist, "stud");
   const rim = read("Rim track", l.rim, "track");
@@ -313,13 +327,19 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   const trimmer = holes.length ? asDeep("Trimmers", l.trimmer, joist) : joist;
   const frame = floorFrameAt(l.directionDeg);
   const openings: FloorOpeningInput[] = [];
+  const byHand: string[] = [];
+  const squared = new Set<string>();
   holes.forEach((ring, i) => {
     const id = `hole${i + 1}`;
     const own = l.openings[id];
     const [h, t] = [own?.headerPlies ?? l.headerPlies, own?.trimmerPlies ?? l.trimmerPlies];
     if (h === undefined || t === undefined) { findings.push(error("missing-settings", `Floor opening ${id} is not framed: state how many C-sections make its headers and its trimmers.`, { openingId: id })); return; }
     const { square, ...box } = floorHoleBox(ring, frame);
-    if (!square) { findings.push(error("invalid-opening", `Floor opening ${id} is not framed: it is not a rectangle square to the joists. Frame it by hand, or redraw the hole.`, { openingId: id })); return; }
+    if (!square) {
+      squared.add(id);
+      findings.push({ code: "opening-squared", severity: "warning", openingId: id, message: `Floor opening ${id} is not a rectangle square to the joists: its headers and trimmers frame the smallest one around it, ${lengthText(box.u1 - box.u0, units)} along the joists by ${lengthText(box.v1 - box.v0, units)} across, and are checked as if the deck ran over all of it. Framing in to the hole's own edges is by hand.` });
+      byHand.push(`Floor opening ${id}: the framing from its rectangle in to its own edges is by hand`);
+    }
     openings.push({ id, ...box, headerPlies: h, trimmerPlies: t });
   });
   findings.push(...openingNames(Object.keys(l.openings), "hole", holes.length, `floor ${slab.id}`));
@@ -358,13 +378,9 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   const t = rim.thicknessIn * IN;
   const rimStock: FloorStock = { label: rim.designation, widthMm: rim.flangeIn * IN, depthMm: (rim.webIn + 2 * rim.thicknessIn) * IN, plies: 1, kind: "cfs" };
   const outline = slab.outline.map((p) => toFloorFrame(frame, p));
-  if (outline.some((p, i) => { const q = outline[(i + 1) % outline.length] ?? p; return Math.abs(p.x - q.x) > 0.5 && Math.abs(p.y - q.y) > 0.5; })) {
-    findings.push(error("angled-edge", "An edge of the floor is not square to the joists: a skewed steel edge is not framed here. Turn the joists, or frame it by hand."));
-    return nothing();
-  }
   const result = frameFloor({
     ...(units ? { unitSystem: units } : {}), outline, joist: stock(joist), rim: rimStock, header: stock(header), trimmer: stock(trimmer), spacingMm: l.spacingMm, layoutFrom: l.layoutFrom, supports: at.rows, girders, openings,
-    blockingAtSupports: l.blockingAtSupports, blockingRows: l.blockingRowsMm, bridgingRows: l.bridging?.rowsMm ?? [], overrides: l.joists, steel: { rimWebMm: t, rimRiseMm: t, girderSupports, continuous: l.continuous },
+    blockingAtSupports: l.blockingAtSupports, blockingRows: l.blockingRowsMm, bridgingRows: l.bridging?.rowsMm ?? [], overrides: l.joists, ...(l.cantilevers ? { cantilevers: l.cantilevers } : {}), steel: { rimWebMm: t, rimRiseMm: t, girderSupports, continuous: l.continuous },
   });
   // The seat's lengths are the layout's own; the words for sawn stock are not steel's.
   findings.push(...result.findings);
@@ -372,6 +388,9 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   for (const n of joists) findings.push({ code: "orphan-override", severity: "warning", subject: n, message: `The override for joist ${n} changes nothing: this floor frames no joist ${n}.` });
 
   const shapeOf = (m: FloorMember): CfsShape => (m.role === "header" ? header : m.role === "trimmer" ? trimmer : m.role === "rim_joist" || m.role === "band_joist" ? rim : m.role === "girder" ? (girderShapes.get(m.girderId ?? "") ?? joist) : joist);
+  // Over a wall or beam at an angle the web sits on more of it than its width. No more than the width is counted.
+  const seats = new Map(at.rows.map((r) => [r.id, Math.min(...r.footprint.map((p, i) => { const q = r.footprint[(i + 1) % r.footprint.length] ?? p; return Math.hypot(q.x - p.x, q.y - p.y); }))] as const));
+  const seatOf = (id: string, mm: number) => Math.min(mm, seats.get(id) ?? Infinity);
   const raw: Raw[] = [];
   const members: CfsDeckMember[] = [];
   for (const m of result.members) {
@@ -384,15 +403,22 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
     if (!role) continue;
     const alongU = role === "joist" || role === "tail_joist" || role === "trimmer" || role === "band_track";
     const [uc, vc] = [(m.u0 + m.u1) / 2, (m.v0 + m.v1) / 2];
-    const [a, b] = alongU ? [fromFloorFrame(frame, m.u0, vc), fromFloorFrame(frame, m.u1, vc)] : [fromFloorFrame(frame, uc, m.v0), fromFloorFrame(frame, uc, m.v1)];
+    const ends = m.corners ? skewed(m.corners, alongU, m.role === "rim_joist") : null;
+    const at2 = (p: Vec2) => fromFloorFrame(frame, p.x, p.y);
+    const [a, b] = ends ? [at2(ends.a), at2(ends.b)] : alongU ? [fromFloorFrame(frame, m.u0, vc), fromFloorFrame(frame, m.u1, vc)] : [fromFloorFrame(frame, uc, m.v0), fromFloorFrame(frame, uc, m.v1)];
     // A track's web is on the floor's edge. Left of a joist is up v; left of a rim is down u.
-    const outer = role === "rim_track" ? (insidePolygon(outline, { x: m.u0 - 1, y: vc }) ? -1 : 1) : role === "band_track" ? (insidePolygon(outline, { x: uc, y: m.v0 - 1 }) ? 1 : -1) : undefined;
+    const outer = ends?.web ? ends.web : role === "rim_track" ? (insidePolygon(outline, { x: m.u0 - 1, y: vc }) ? -1 : 1) : role === "band_track" ? (insidePolygon(outline, { x: uc, y: m.v0 - 1 }) ? 1 : -1) : undefined;
     raw.push({
-      key: m.key, role, shape: shapeOf(m), beam: floorBeam(m), a, b, top: { at: a, z: joistTop + m.z1, rise: { x: 0, y: 0 } }, dropMm: m.z1 - m.z0, supports: floorSupports(m), ...(outer ? { web: outer } : {}),
+      key: m.key, role, shape: shapeOf(m), beam: floorBeam(m), a, b, top: { at: a, z: joistTop + m.z1, rise: { x: 0, y: 0 } }, dropMm: m.z1 - m.z0, supports: floorSupports(m, seatOf), ...(outer ? { web: outer } : {}), ...(ends?.skew ? { skew: ends.skew } : {}),
       ...(m.openingId ? { openingId: m.openingId } : {}), ...(m.girderId ? { carrierId: m.girderId } : {}),
     });
   }
   members.unshift(...assemble(setId, raw, l.pairs));
+  const cut = members.filter((m) => m.role !== "rim_track" && m.role !== "band_track" && m.skew);
+  if (cut.length) {
+    const most = Math.round((Math.atan(Math.max(...cut.flatMap((m) => (m.skew ?? []).map(Math.abs)))) * 180) / Math.PI);
+    findings.push({ code: "skewed-ends", severity: "info", message: `${cut.length} joists have an end cut up to ${most} degrees off square, against an angled edge or beam. A square clip or hanger does not fit there: the strengths stated for these connections have to be for that angle.` });
+  }
   if (l.bridging) for (const run of strapRuns(result.members, joist.flangeIn * IN)) {
     members.push(...straps(setId, run.key, l.bridging, fromFloorFrame(frame, run.u, run.v0), fromFloorFrame(frame, run.u, run.v1), { at: fromFloorFrame(frame, run.u, run.v0), z: joistTop, rise: { x: 0, y: 0 } }, joist.webIn * IN));
   }
@@ -401,12 +427,30 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   return {
     members, findings, reads, openings: openings.map((o) => ({ id: o.id, headerPlies: o.headerPlies, trimmerPlies: o.trimmerPlies })),
     signature: inputDigest([slab.outline, holes, joistTop, at.rows, girderSupports, laidFrom, drawn]),
-    area: { regions: [{ id: "floor", outline: slab.outline, openings: openings.map((o) => box(frame, o)) }] },
+    area: { regions: [{ id: "floor", outline: slab.outline, openings: openings.filter((o) => !squared.has(o.id)).map((o) => box(frame, o)) }] },
+    byHand,
   };
 }
 const box = (f: FloorFrame, o: { readonly u0: number; readonly u1: number; readonly v0: number; readonly v1: number }): Vec2[] => [fromFloorFrame(f, o.u0, o.v0), fromFloorFrame(f, o.u1, o.v0), fromFloorFrame(f, o.u1, o.v1), fromFloorFrame(f, o.u0, o.v1)];
 
-function floorSupports(m: FloorMember): CfsDeckSupport[] {
+/**
+ * A member with a mitred or angled end: its centreline, and how far each end's cut moves along it across its width. An
+ * angled rim runs with the floor on its left, so its web is on its right.
+ */
+function skewed(c: readonly [Vec2, Vec2, Vec2, Vec2], alongU: boolean, rim: boolean): { readonly a: Vec2; readonly b: Vec2; readonly skew?: CfsSkew; readonly web?: 1 | -1 } {
+  const square = Math.abs(c[0].x - c[3].x) < 0.01 && Math.abs(c[1].x - c[2].x) < 0.01;
+  const angled = rim && !square;
+  const left = (c[1].x - c[0].x) * (c[3].y - c[0].y) - (c[1].y - c[0].y) * (c[3].x - c[0].x) > 0;
+  const [ra, rb, lb, la] = angled ? (left ? c : [c[1], c[0], c[3], c[2]] as const) : alongU ? c : [c[1], c[2], c[3], c[0]] as const;
+  const d = unit(ra, rb);
+  const w = d.x * (la.y - ra.y) - d.y * (la.x - ra.x) || 1;
+  const off = (r: Vec2, l: Vec2) => ((l.x - r.x) * d.x + (l.y - r.y) * d.y) / w;
+  const skew: CfsSkew = [off(ra, la), off(rb, lb)];
+  const mid = (p: Vec2, q: Vec2) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+  return { a: mid(ra, la), b: mid(rb, lb), ...(skew.some((k) => Math.abs(k) > 1e-6) ? { skew } : {}), ...(angled ? { web: -1 as const } : {}) };
+}
+
+function floorSupports(m: FloorMember, seatOf: (id: string, mm: number) => number): CfsDeckSupport[] {
   const [from, to] = m.bearsOn ?? [];
   const [e0, e1] = m.ends ?? [];
   const [n0, n1] = m.bearingMm ?? [0, 0];
@@ -415,9 +459,9 @@ function floorSupports(m: FloorMember): CfsDeckSupport[] {
   const [s0, s1] = m.bearAtMm ?? (m.role === "girder" ? [n0 / 2, m.lengthMm - n1 / 2] : [0, m.lengthMm]);
   const name = (id: string) => (m.role === "girder" && id === "post" ? `${m.girderId}:post` : id);
   return [
-    ...(e0 === "none" ? [] : [{ id: name(from), atMm: s0, bearingMm: n0, end: e0 }]),
-    ...(m.over ?? []).map((o) => ({ id: o.id, atMm: o.atMm, bearingMm: o.bearingMm, end: "seat" as const })),
-    ...(e1 === "none" ? [] : [{ id: name(to), atMm: s1, bearingMm: n1, end: e1 }]),
+    ...(e0 === "none" ? [] : [{ id: name(from), atMm: s0, bearingMm: seatOf(from, n0), end: e0 }]),
+    ...(m.over ?? []).map((o) => ({ id: o.id, atMm: o.atMm, bearingMm: seatOf(o.id, o.bearingMm), end: "seat" as const })),
+    ...(e1 === "none" ? [] : [{ id: name(to), atMm: s1, bearingMm: seatOf(to, n1), end: e1 }]),
   ];
 }
 
@@ -437,15 +481,15 @@ function strapRuns(members: readonly FloorMember[], flangeMm: number): { readonl
 
 // ------------------------------------------------------------------ roofs
 
-const ROOF_ROLES: Partial<Record<RoofMember["role"], CfsDeckRole>> = { rafter: "rafter", jack_rafter: "jack_rafter", tail_rafter: "tail_rafter", trimmer: "trimmer", header: "header", hip_rafter: "hip_rafter", ridge_beam: "ridge_beam", blocking: "blocking" };
+const ROOF_ROLES: Partial<Record<RoofMember["role"], CfsDeckRole>> = { rafter: "rafter", jack_rafter: "jack_rafter", tail_rafter: "tail_rafter", trimmer: "trimmer", header: "header", hip_rafter: "hip_rafter", valley_rafter: "valley_rafter", valley_plate: "valley_plate", ridge_beam: "ridge_beam", blocking: "blocking" };
 const roofBeam = (m: RoofMember): string =>
   m.role === "trimmer" || m.role === "header" ? m.key.replace(/\d+$/, "") : m.role === "ridge_beam" ? m.key.replace(/p\d+$/, "") : m.key.replace(/^([RJT]\d+)\.\d+-/, "$1-");
 
 function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeckSettings, units: UnitSystem | undefined): Laid {
   const l = s.roof;
   const findings: FramingFinding[] = [];
-  const host: RoofHost | { readonly problem: string } = readRoofHost(elements, [roof.id]);
-  const reads = [...(l?.supports ?? []), ...("problem" in host ? [] : host.hosted)];
+  const host: RoofHost | { readonly problem: string } = readRoofHost(elements, [roof.id, ...(l?.joined ?? [])], l?.valley?.kind ?? null);
+  const reads = [...(l?.supports ?? []), ...(l?.joined ?? []), ...("problem" in host ? [] : host.hosted)];
   const nothing = (): Laid => ({ members: [], findings, openings: [], signature: inputDigest(["problem" in host ? planHostHoles(elements, roof) : [host.footprint, host.facets, host.holes], l, findings.map((f) => f.message)]), reads, area: null });
   if (!l) return nothing();
   if ("problem" in host) { findings.push(error("unsupported-geometry", host.problem)); return nothing(); }
@@ -456,6 +500,9 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
   const trimmer = host.holes.length ? asDeep("Trimmers", l.trimmer, rafter) : rafter;
   if (host.needsHips && !l.hip) findings.push(error("no-hip", "State the hip members' section: this roof has hips."));
   if (host.needsRidge && !l.ridge) findings.push(error("no-ridge", "State the ridge: this roof's rafters meet at one, and it has to carry them. A ridge that carries nothing, with ties across the building, is not framed here."));
+  if (host.needsValleys && !l.valley) findings.push(error("no-valley", "State how the valleys are framed: valley members, or the smaller roof built over the other (valley)."));
+  if (l.joined && l.valley?.kind === "overbuilt" && l.joined.length > 1) findings.push(error("unsupported-geometry", "One roof at a time is built over another here. Frame the rest with valley members, or by hand."));
+  const valley = host.needsValleys && l.valley ? read(l.valley.kind === "rafters" ? "Valleys" : "Valley plates", l.valley.size, l.valley.kind === "rafters" ? "stud" : "track") : null;
   const hip = host.needsHips && l.hip ? read("Hips", l.hip.size, "stud") : null;
   const ridge = host.needsRidge && l.ridge ? read("Ridge", l.ridge.size, "stud") : null;
   const own = host.needsRidge && l.ridge?.post ? read("Ridge posts", l.ridge.post, "stud") : null;
@@ -466,21 +513,22 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
     const over = l.openings[id];
     const [h, t] = [over?.headerPlies ?? l.headerPlies, over?.trimmerPlies ?? l.trimmerPlies];
     if (h === undefined || t === undefined) findings.push(error("missing-settings", `Roof opening ${id} is not framed: state how many C-sections make its headers and its trimmers.`, { openingId: id }));
-    else openings.push({ id, outline: ring, headerPlies: h, trimmerPlies: t });
+    else openings.push({ id, outline: ring, ...(host.joined ? { facetIds: host.facetsOfHole(i) } : {}), headerPlies: h, trimmerPlies: t });
   });
   findings.push(...openingNames(Object.keys(l.openings), "opening", host.holes.length, `roof ${roof.id}`));
   const supports: RoofSupportInput[] = [];
   for (const id of new Set(l.supports)) {
     const r = roofSupportOf(elements, id);
     if ("error" in r) findings.push(error("bad-support", `Steel roof framing: ${r.error}.`, { subject: id }));
-    else if (/^(H|RB)\d+$/.test(id)) findings.push(error("bad-support", `Wall ${id} has the name of a member of this framing. Give the wall another id.`, { subject: id }));
+    else if (/^(H|V|VP|RB)\d+$/.test(id)) findings.push(error("bad-support", `Wall ${id} has the name of a member of this framing. Give the wall another id.`, { subject: id }));
     else supports.push(r);
   }
   if (!rafter || !header || !trimmer || findings.some((f) => f.severity === "error")) return nothing();
   const roofStock = (shape: CfsShape, plies = 1) => stock(shape, plies);
   const result = frameRoof({
     ...(units ? { unitSystem: units } : {}), facets: host.facets, rafter: roofStock(rafter), header: roofStock(header), trimmer: roofStock(trimmer), hip: hip && l.hip ? roofStock(hip, l.hip.plies) : null,
-    ridge: ridge && l.ridge ? { kind: "beam", stock: roofStock(ridge, l.ridge.plies), postsAt: l.ridge.postsMm, post: own ? { label: own.designation, widthMm: own.flangeIn * IN * l.ridge.postPlies, depthMm: own.webIn * IN, plies: 1, kind: "cfs" } : null, postBaseZ: l.ridge.postBaseMm ?? null } : null,
+    ...(valley && l.valley ? { valley: { kind: l.valley.kind, stock: roofStock(valley, l.valley.kind === "rafters" ? l.valley.plies : 1) } } : {}),
+    ridge: ridge && l.ridge ? { kind: "beam", stock: roofStock(ridge, l.ridge.plies), postsAt: l.ridge.postsMm, ...(l.ridge.postsBy ? { postsBy: l.ridge.postsBy } : {}), post: own ? { label: own.designation, widthMm: own.flangeIn * IN * l.ridge.postPlies, depthMm: own.webIn * IN, plies: 1, kind: "cfs" } : null, postBaseZ: l.ridge.postBaseMm ?? null } : null,
     spacingMm: l.spacingMm, layoutFrom: l.layoutFrom, supports, openings, blockingAtSupports: l.blockingAtSupports, overrides: l.rafters, toleranceMm: ROOF_BEARING_TOLERANCE_MM, steel: true,
   });
   for (const f of result.findings) {
@@ -490,11 +538,14 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
   }
   for (const n of Object.keys(l.rafters)) if (!l.rafters[n]?.skip && !result.members.some((m) => new RegExp(`^[RJT]${n}[.-]`).test(m.key))) findings.push({ code: "orphan-override", severity: "warning", subject: n, message: `The override for rafter ${n} changes nothing: this roof frames no rafter ${n}.` });
 
-  const shapeOf = (m: RoofMember): CfsShape => (m.role === "header" ? header : m.role === "trimmer" ? trimmer : m.role === "hip_rafter" ? (hip ?? rafter) : m.role === "ridge_beam" ? (ridge ?? rafter) : rafter);
+  const shapeOf = (m: RoofMember): CfsShape => (m.role === "header" ? header : m.role === "trimmer" ? trimmer : m.role === "hip_rafter" ? (hip ?? rafter) : m.role === "valley_rafter" || m.role === "valley_plate" ? (valley ?? rafter) : m.role === "ridge_beam" ? (ridge ?? rafter) : rafter);
   const raw: Raw[] = [];
   const members: CfsDeckMember[] = [];
-  const ridgeLine = result.members.find((m) => m.role === "ridge_beam");
+  const byKey = new Map(result.members.map((m) => [m.key, m]));
+  const half = ridge && l.ridge ? (ridge.flangeIn * IN * l.ridge.plies) / 2 : 0;
+  const byHand: string[] = [];
   for (const m of result.members) {
+    const ridgeLine = m.role === "post" ? result.members.find((x) => x.role === "ridge_beam" && x.key.startsWith(`${m.key.replace(/-post-\d+$/, "")}-`)) : undefined;
     if (m.role === "post") {
       if (own && l.ridge) members.push(...post(setId, m.key, own, l.ridge.postPlies, l.pairs, m.a, ridgeLine ? unit(ridgeLine.a, ridgeLine.b) : { x: 0, y: 1 }, m.zBottom ?? 0, m.zTop ?? 0, m.key.replace(/-post-\d+$/, "")));
       continue;
@@ -502,10 +553,23 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
     const role = ROOF_ROLES[m.role];
     if (!role) continue;
     const shape = shapeOf(m);
-    const shared = { role, shape, beam: roofBeam(m), top: m.top, dropMm: m.dropMm, supports: roofSupports(m), ...(m.openingId ? { openingId: m.openingId } : {}), ...(m.facetId ? { facetId: m.facetId } : {}) };
-    const plies = role === "hip_rafter" ? (l.hip?.plies ?? 1) : 1;
+    const shared = { role, shape, beam: roofBeam(m), top: m.top, dropMm: m.dropMm, supports: m.role === "valley_plate" ? plateSupports(m, byKey) : roofSupports(m), ...(m.role === "valley_plate" ? { flat: true } : {}), ...(m.openingId ? { openingId: m.openingId } : {}), ...(m.facetId ? { facetId: m.facetId } : {}) };
+    const plies = role === "hip_rafter" ? (l.hip?.plies ?? 1) : role === "valley_rafter" && l.valley?.kind === "rafters" ? l.valley.plies : 1;
+    if (role === "ridge_beam" && m.bearsOn) {
+      // A ridge that ends on another ridge stops at its face. One that ends on the plates runs into the roof under it.
+      const u = unit(m.a, m.b);
+      const ridgeName = m.key.replace(/-.*$/, "");
+      const other = (id: string) => /^RB\d+$/.test(id) && !m.key.startsWith(`${id}-`);
+      const [c0, c1] = m.bearsOn.map((id) => { const on = other(id) ? result.members.find((x) => x.key.startsWith(`${id}-`)) : undefined; const d = on ? unit(on.a, on.b) : null; return d ? half / Math.max(0.2, Math.abs(u.x * d.y - u.y * d.x)) : 0; });
+      if (m.bearsOn.some((id) => /^VP\d+$/.test(id)) && !byHand.some((x) => x.startsWith(`Ridge ${ridgeName} `))) {
+        byHand.push(`Ridge ${ridgeName} runs into the roof it is built over at its end there: tapering it, or stopping it short on a post down to that roof, is by hand`);
+        findings.push({ code: "overbuilt-ridge", severity: "warning", subject: ridgeName, message: `${byHand[byHand.length - 1] ?? ""}.` });
+      }
+      raw.push({ ...shared, supports: shared.supports.map((x, i) => (i === 0 ? { ...x, atMm: c0 ? 0 : x.atMm } : { ...x, atMm: x.atMm - (c0 ?? 0) - (c1 ?? 0) })), key: m.key, a: { x: m.a.x + u.x * (c0 ?? 0), y: m.a.y + u.y * (c0 ?? 0) }, b: { x: m.b.x - u.x * (c1 ?? 0), y: m.b.y - u.y * (c1 ?? 0) } });
+      continue;
+    }
     if (plies === 1) { raw.push({ ...shared, key: m.key, a: m.a, b: m.b }); continue; }
-    // The layout gives a hip its whole width: its two C-sections stand either side of the middle.
+    // The layout gives a hip or a valley its whole width: its two C-sections stand either side of the middle.
     const d = unit(m.a, m.b);
     for (const i of [0, 1]) {
       const off = (i - 0.5) * shape.flangeIn * IN;
@@ -515,12 +579,13 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
   }
   members.unshift(...assemble(setId, raw, l.pairs));
   if (l.bridging) members.push(...roofStraps(setId, l.bridging, host, members, openings, l.spacingMm));
-  const drawn = [rafter, header, trimmer, hip, ridge, own].map((x) => x && [x.designation, x.webIn, x.flangeIn, x.lipIn, x.thicknessIn]);
+  const drawn = [rafter, header, trimmer, hip, ridge, own, valley].map((x) => x && [x.designation, x.webIn, x.flangeIn, x.lipIn, x.thicknessIn]);
   const { coating: _coating, ...laidFrom } = l;
   return {
     members, findings, reads, openings: openings.map((o) => ({ id: o.id, headerPlies: o.headerPlies, trimmerPlies: o.trimmerPlies })),
     signature: inputDigest([host.footprint, host.facets, host.holes, supports.map((x) => [x.id, x.footprint, x.footprint.map((p) => x.topAt(p))]), laidFrom, drawn]),
-    area: { regions: host.facets.map((f) => ({ id: f.id, outline: f.outline, openings: openings.map((o) => o.outline) })) },
+    area: { regions: host.facets.map((f) => { const covered = host.areas.find((x) => x.facetId === f.id)?.covered ?? []; return { id: f.id, outline: f.outline, openings: openings.filter((o) => !o.facetIds || o.facetIds.includes(f.id)).map((o) => o.outline), ...(covered.length ? { covered } : {}) }; }) },
+    byHand,
   };
 }
 
@@ -532,7 +597,20 @@ function roofSupports(m: RoofMember): CfsDeckSupport[] {
   const [from, to] = m.bearsOn;
   if (m.role === "header") return [{ id: from, atMm: 0, bearingMm: 0, end: "hung" }, { id: to, atMm: plan, bearingMm: 0, end: "hung" }];
   if (from === "nothing" || to === "nothing") return [];
-  return [{ id: from, atMm: n0 / 2, bearingMm: n0, end: n0 > 0 ? "seat" : "unstated" }, { id: to, atMm: plan - n1 / 2, bearingMm: n1, end: n1 > 0 ? "seat" : "unstated" }];
+  const hung = (id: string) => /^RB\d+$/.test(id);
+  return [{ id: from, atMm: n0 / 2, bearingMm: n0, end: hung(from) ? "hung" : n0 > 0 ? "seat" : "unstated" }, { id: to, atMm: plan - n1 / 2, bearingMm: n1, end: hung(to) ? "hung" : n1 > 0 ? "seat" : "unstated" }];
+}
+
+/** Where a valley plate crosses each rafter it lies on, by the rafter it is and not its ply. */
+function plateSupports(m: RoofMember, byKey: ReadonlyMap<string, RoofMember>): CfsDeckSupport[] {
+  const u = unit(m.a, m.b);
+  return [m.bearsOn?.[0], ...(m.between ?? []).map((x) => x.on), m.bearsOn?.[1]].flatMap((key): CfsDeckSupport[] => {
+    const x = byKey.get(key ?? "");
+    if (!x) return [];
+    const e = { x: x.b.x - x.a.x, y: x.b.y - x.a.y };
+    const k = u.x * e.y - u.y * e.x;
+    return Math.abs(k) < 1e-6 ? [] : [{ id: roofBeam(x), atMm: ((x.a.x - m.a.x) * e.y - (x.a.y - m.a.y) * e.x) / k, bearingMm: x.widthMm, end: "seat" }];
+  }).sort((p, q) => p.atMm - q.atMm);
 }
 
 /** Rows of strap along each plane, level, this far up the slope in plan from its eave, broken at openings. */

@@ -16,7 +16,7 @@ export const CFS_MEMBER_CLASSES = {
 } as const;
 const MEMBER_CLASS: Readonly<Record<CfsDeckRole, keyof typeof CFS_MEMBER_CLASSES>> = {
   joist: "joist", tail_joist: "joist", rim_track: "edge", band_track: "edge", girder: "beam", header: "beam", trimmer: "beam", ridge_beam: "beam",
-  rafter: "rafter", jack_rafter: "rafter", tail_rafter: "rafter", hip_rafter: "rafter", post: "post", blocking: "brace", strap: "brace",
+  rafter: "rafter", jack_rafter: "rafter", tail_rafter: "rafter", hip_rafter: "rafter", valley_rafter: "rafter", valley_plate: "edge", post: "post", blocking: "brace", strap: "brace",
 };
 export const cfsMemberClassOf = (role: CfsDeckRole): string => CFS_MEMBER_CLASSES[MEMBER_CLASS[role]].id;
 

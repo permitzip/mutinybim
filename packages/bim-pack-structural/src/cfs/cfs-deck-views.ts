@@ -39,7 +39,7 @@ export const CFS_DECK_PLAN_GRAPHICS: readonly ClassPlanGraphicsRow[] = ([["floor
       if (m.role === "post") { for (const p of m.pieces) out.push({ form: "polyline", points: [...p.outline], closed: true, pen: "cut" }); continue; }
       out.push({ form: "polyline", points: [...m.outline], closed: true, pen: "thin" });
       const [web] = m.pieces;
-      if (m.role === "strap" || !web) continue;
+      if (m.role === "strap" || m.role === "valley_plate" || !web) continue;
       const [a, b, c, d] = web.outline;
       if (a && b && c && d) { const inner = m.web > 0 ? [a, b] : [d, c]; out.push({ form: "polyline", points: inner, closed: false, pen: "thin" }); }
     }
@@ -81,12 +81,13 @@ function guestValues(el: BimElement, elements: Readonly<Record<string, BimElemen
   if (!l) return named;
   const supports = l.supports.map((id) => (elements[id]?.kind === "wall" || elements[id]?.kind === "beam" ? id : WITHHELD));
   const openings = Object.fromEntries(Object.entries(l.openings).filter(([k]) => /^(hole|opening)[1-9]\d{0,2}$/.test(k)));
-  const codes = [l.header, l.trimmer, ...(s.floor ? [s.floor.joist, s.floor.rim, ...s.floor.girders.flatMap((g) => [g.size, g.post])] : []), ...(s.roof ? [s.roof.rafter, s.roof.hip?.size, s.roof.ridge?.size, s.roof.ridge?.post] : [])].filter((c) => c !== undefined);
+  const codes = [l.header, l.trimmer, ...(s.floor ? [s.floor.joist, s.floor.rim, ...s.floor.girders.flatMap((g) => [g.size, g.post])] : []), ...(s.roof ? [s.roof.rafter, s.roof.hip?.size, s.roof.valley?.size, s.roof.ridge?.size, s.roof.ridge?.post] : [])].filter((c) => c !== undefined);
   if (codes.some((c) => !drawnDeckSection(s, c).ok)) return named;
   const shapes: Record<string, CfsEnteredDimensions> = {};
   for (const c of codes) { const own = drawnDeckDimensions(s.products, s.shapes, c); if (Object.keys(own).length) shapes[designationKey(c)] = own; }
   const { coating: _coating, ...rest } = l;
-  const out = cfsDeckGuestRecord(s, { ...rest, supports, openings }, shapes);
+  const joined = s.roof?.joined?.map((id) => (surfaceFaceRow(elements[id]?.kind ?? "")?.role === "roof" ? id : WITHHELD));
+  const out = cfsDeckGuestRecord(s, { ...rest, supports, openings, ...(joined ? { joined } : {}) }, shapes);
   return Object.keys(out).length ? out : named;
 }
 export const CFS_DECK_PLAY_VALUES: readonly PlayValuesRow[] = ([["floor", CFS_FLOOR_CLASS], ["roof", CFS_ROOF_CLASS]] as const).map(([kind, classId]) => ({
@@ -114,7 +115,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
   const braced = (b: NonNullable<typeof d>["bracing"]) => { const side = (v: number | "held" | undefined) => (v === undefined ? "none" : v === "held" ? "held" : `${v} in`); return b ? `top flange ${side(b.topIn)}, bottom ${side(b.bottomIn)}: ${print(b.source)}` : "none counted"; };
   const layoutRows: string[][] = !l ? [["-", "NOT STATED"]] : [
     ...(s.floor ? [["Joists", `${made(s.floor.joist)} at ${say(s.floor.spacingMm)}${s.floor.continuous ? ", continuous over dropped supports" : ""}`], ["Rim track", made(s.floor.rim)], ...s.floor.girders.map((g) => [`Girder ${g.id}`, `${g.plies}-${made(g.size)}`])] : []),
-    ...(s.roof ? [["Rafters", `${made(s.roof.rafter)} at ${say(s.roof.spacingMm)}`], ...(s.roof.ridge ? [["Ridge", `${s.roof.ridge.plies}-${made(s.roof.ridge.size)}`]] : []), ...(s.roof.hip ? [["Hips", `${s.roof.hip.plies}-${made(s.roof.hip.size)}`]] : [])] : []),
+    ...(s.roof ? [["Rafters", `${made(s.roof.rafter)} at ${say(s.roof.spacingMm)}`], ...(s.roof.ridge ? [["Ridge", `${s.roof.ridge.plies}-${made(s.roof.ridge.size)}`]] : []), ...(s.roof.hip ? [["Hips", `${s.roof.hip.plies}-${made(s.roof.hip.size)}`]] : []), ...(s.roof.joined ? [["Framed with", s.roof.joined.join(", ")]] : []), ...(s.roof.valley ? [["Valleys", s.roof.valley.kind === "rafters" ? `${s.roof.valley.plies}-${made(s.roof.valley.size)}` : `built over, on ${made(s.roof.valley.size)} laid flat`]] : [])] : []),
     ["Bears on", l.supports.join(", ") || "NOTHING STATED"], ["Acceptance", print(accepted)], ["Coating", l.coating ? print(l.coating) : "NOT STATED"],
     ["Bridging", l.bridging ? `${l.bridging.widthIn} in x ${l.bridging.mils} mil strap, both flanges, ${l.bridging.rowsMm.length} rows` : "none stated"],
     ["Joist and rafter bracing", braced(d?.bracing)], ["Header, girder, hip and ridge bracing", braced(d?.carrierBracing)],

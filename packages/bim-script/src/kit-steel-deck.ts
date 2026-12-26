@@ -104,6 +104,15 @@ function frame(ctx: ScriptContext, call: string, hostId: string, id: string | un
   const host = elements[hostId];
   if (!host || (kind === "floor" ? host.kind !== "slab" : surfaceFaceRow(host.kind)?.role !== "roof")) return fail(call, `${hostId} is not a ${kind}.`);
   const existing = cfsDeckIndex(elements).get(hostId)?.[0];
+  const main = existing ? readCfsDeckSettings(elements[existing] as BimElement).settings.hostId : null;
+  if (existing && main !== hostId) fail(call, `${kind} ${hostId} is framed as a joined roof by ${existing}. Change that set through its main roof ${main}, or delete it first.`);
+  for (const joined of (input.kind === "roof" ? input.layout.joined : undefined) ?? []) {
+    if (joined === hostId || !elements[joined] || surfaceFaceRow(elements[joined].kind)?.role !== "roof") fail(call, `the joined roof ${joined} is not another roof in the model. Read roofs in the script's reads.`);
+    const by = cfsDeckIndex(elements).get(joined)?.find((x) => x !== (id ?? existing));
+    if (by) fail(call, `the joined roof ${joined} is already framed by ${by}. Delete that set first.`);
+    const wood = otherHostMaterial(elements, joined, "steel");
+    if (wood) fail(call, `${wood.words}.`);
+  }
   if (existing && id !== undefined && id !== existing) fail(call, `${kind} ${hostId} is already framed by ${existing}. Change that set (leave id out), or delete it first.`);
   const other = otherHostMaterial(elements, hostId, "steel");
   if (other) fail(call, `${other.words}.`);

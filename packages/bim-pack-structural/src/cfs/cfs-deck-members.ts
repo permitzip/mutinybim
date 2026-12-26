@@ -13,7 +13,7 @@ const IN = 25.4;
 
 export type CfsDeckRole =
   | "joist" | "tail_joist" | "rim_track" | "band_track" | "girder"
-  | "rafter" | "jack_rafter" | "tail_rafter" | "hip_rafter" | "ridge_beam"
+  | "rafter" | "jack_rafter" | "tail_rafter" | "hip_rafter" | "valley_rafter" | "valley_plate" | "ridge_beam"
   | "trimmer" | "header" | "post" | "blocking" | "strap";
 
 /** A flat piece: a plan outline between two planes with one tilt. Heights are at `tilt.at`, or everywhere without one. */
@@ -66,30 +66,41 @@ export interface CfsDeckMember {
   readonly widthMm: number;
   /** Which side of a→b its web is on: 1 left, -1 right. */
   readonly web: 1 | -1;
+  /** Where an end is not cut square: how far along a→b the cut moves for each mm left of the middle, at a and at b. */
+  readonly skew?: CfsSkew;
 }
+export type CfsSkew = readonly [number, number];
 
 export const unit = (a: Vec2, b: Vec2): Vec2 => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l }; };
-const strip = (a: Vec2, b: Vec2, s0: number, s1: number): Vec2[] => {
+export const deckStrip = (a: Vec2, b: Vec2, s0: number, s1: number, skew: CfsSkew = [0, 0]): Vec2[] => {
   const d = unit(a, b);
   const n = { x: -d.y, y: d.x };
-  const at = (p: Vec2, s: number) => ({ x: p.x + n.x * s, y: p.y + n.y * s });
-  return [at(a, s0), at(b, s0), at(b, s1), at(a, s1)];
+  const at = (p: Vec2, s: number, k: number) => ({ x: p.x + n.x * s + d.x * s * k, y: p.y + n.y * s + d.y * s * k });
+  return [at(a, s0, skew[0]), at(b, s0, skew[1]), at(b, s1, skew[1]), at(a, s1, skew[0])];
 };
 const flat = (rise: Vec2) => Math.hypot(rise.x, rise.y) < 1e-9;
 
 /** A C-section or track along a→b: `drop` is plumb, and so are its thicknesses once the top slopes. */
-export function cfsPieces(shape: CfsShape, a: Vec2, b: Vec2, top: { readonly at: Vec2; readonly z: number; readonly rise: Vec2 }, dropMm: number, web: 1 | -1): CfsPiece[] {
+export function cfsPieces(shape: CfsShape, a: Vec2, b: Vec2, top: { readonly at: Vec2; readonly z: number; readonly rise: Vec2 }, dropMm: number, web: 1 | -1, skew: CfsSkew = [0, 0]): CfsPiece[] {
   const k = Math.hypot(1, top.rise.x, top.rise.y);
   const [w, t, tz, lip] = [shape.flangeIn * IN, shape.thicknessIn * IN, shape.thicknessIn * IN * k, shape.lipIn * IN * k];
   const tilt = flat(top.rise) ? {} : { tilt: { at: top.at, rise: top.rise } };
   const [z1, z0] = [top.z, top.z - dropMm];
-  const make = (s0: number, s1: number, lo: number, hi: number): CfsPiece => ({ outline: strip(a, b, Math.min(s0 * web, s1 * web), Math.max(s0 * web, s1 * web)), z0: lo, z1: hi, ...tilt });
+  const make = (s0: number, s1: number, lo: number, hi: number): CfsPiece => ({ outline: deckStrip(a, b, Math.min(s0 * web, s1 * web), Math.max(s0 * web, s1 * web), skew), z0: lo, z1: hi, ...tilt });
   const h = w / 2;
   return [
     make(h - t, h, z0, z1),
     make(-h, h - t, z1 - tz, z1), make(-h, h - t, z0, z0 + tz),
     ...(lip > tz ? [make(-h, -h + t, z1 - lip, z1 - tz), make(-h, -h + t, z0 + tz, z0 + lip)] : []),
   ];
+}
+
+/** A track laid flat along a→b, web up and flanges down, on a plane that may tilt both ways. */
+export function cfsPlatePieces(shape: CfsShape, a: Vec2, b: Vec2, top: { readonly at: Vec2; readonly z: number; readonly rise: Vec2 }, dropMm: number): CfsPiece[] {
+  const [h, t, tz] = [(shape.webIn * IN) / 2, shape.thicknessIn * IN, shape.thicknessIn * IN * Math.hypot(1, top.rise.x, top.rise.y)];
+  const tilt = flat(top.rise) ? {} : { tilt: { at: top.at, rise: top.rise } };
+  const make = (s0: number, s1: number, z0: number, z1: number): CfsPiece => ({ outline: deckStrip(a, b, s0, s1), z0, z1, ...tilt });
+  return [make(-h, h, top.z - tz, top.z), make(-h, -h + t, top.z - dropMm, top.z - tz), make(h - t, h, top.z - dropMm, top.z - tz)];
 }
 
 /** An upright C in plan, its web along the y axis of (x, y). */
@@ -108,12 +119,13 @@ export function webSide(place: number, plies: number, pair: "back_to_back" | "bo
 
 export const pieceZ = (p: CfsPiece, z: number, at: Vec2): number => (p.tilt ? z + p.tilt.rise.x * (at.x - p.tilt.at.x) + p.tilt.rise.y * (at.y - p.tilt.at.y) : z);
 
-export interface CfsDeckCutRow { readonly designation: string; readonly role: CfsDeckRole; readonly lengthMm: number; readonly slope: number; readonly count: number }
+const skewDeg = (k: CfsSkew): [number, number] => { const [p, q] = k.map((v) => Math.round((Math.atan(Math.abs(v)) * 1800) / Math.PI) / 10).sort((x, y) => x - y); return [p ?? 0, q ?? 0]; };
+export interface CfsDeckCutRow { readonly designation: string; readonly role: CfsDeckRole; readonly lengthMm: number; readonly slope: number; /** Degrees each end is off square in plan, where one is. */ readonly skewDeg?: readonly [number, number]; readonly count: number }
 /** What to cut: section, use, length and the slope of the end cuts, longest first. */
 export function cfsDeckCutList(members: readonly CfsDeckMember[]): CfsDeckCutRow[] {
   const rows = new Map<string, CfsDeckCutRow>();
   for (const m of members) {
-    const row = { designation: m.designation, role: m.role, lengthMm: Math.round(m.lengthMm), slope: Math.round(Math.abs(m.slope) * 10000) / 10000 };
+    const row = { designation: m.designation, role: m.role, lengthMm: Math.round(m.lengthMm), slope: Math.round(Math.abs(m.slope) * 10000) / 10000, ...(m.skew ? { skewDeg: skewDeg(m.skew) } : {}) };
     const key = JSON.stringify(row);
     rows.set(key, { ...row, count: (rows.get(key)?.count ?? 0) + 1 });
   }

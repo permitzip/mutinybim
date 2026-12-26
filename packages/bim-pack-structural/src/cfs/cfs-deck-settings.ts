@@ -52,6 +52,8 @@ const floorLayout = z.strictObject({
   supports: z.array(id).max(24),
   /** One joist over its interior supports, or one cut at each. */
   continuous: z.boolean().default(false),
+  /** Supports the joists run past to a free end, and the least each runs back behind it. */
+  cantilevers: z.record(id, mm).optional(),
   header: code.optional(), trimmer: code.optional(), headerPlies: plies.optional(), trimmerPlies: plies.optional(), pairs,
   openings: z.record(z.string(), opening).default({}),
   girders: z.array(girder).max(8).default([]),
@@ -65,8 +67,12 @@ const roofLayout = z.strictObject({
   header: code.optional(), trimmer: code.optional(), headerPlies: plies.optional(), trimmerPlies: plies.optional(), pairs,
   openings: z.record(z.string(), opening).default({}),
   hip: z.strictObject({ size: code, plies }).optional(),
+  /** Other roofs that meet this one in valleys, framed with it. */
+  joined: z.array(id).min(1).max(6).optional(),
+  /** How they meet: valley members that carry the jacks of both, or the others built over this one on a track laid flat along each valley. */
+  valley: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("rafters"), size: code, plies }), z.strictObject({ kind: z.literal("overbuilt"), size: code })]).optional(),
   /** A ridge that carries the rafters. There is no other kind here: a ridge that carries nothing leaves the rafters pushing the walls out. */
-  ridge: z.strictObject({ size: code, plies, postsMm: z.array(z.number().finite().nonnegative().max(100_000)).max(12).default([]), post: code.optional(), postPlies: plies.default(1), postBaseMm: height.optional() }).optional(),
+  ridge: z.strictObject({ size: code, plies, postsMm: z.array(z.number().finite().nonnegative().max(100_000)).max(12).default([]), /** Posts of one ridge by its key, where joined roofs give more than one: { RB2: [...] }. */ postsBy: z.record(z.string().regex(/^RB\d{1,2}$/, "is a ridge such as RB2"), z.array(z.number().finite().nonnegative().max(100_000)).max(12)).optional(), post: code.optional(), postPlies: plies.default(1), postBaseMm: height.optional() }).optional(),
   blockingAtSupports: z.boolean().default(false), bridging: bridging.optional(),
   rafters: z.record(layoutNumber, override).default({}), coating,
 });
@@ -78,9 +84,9 @@ const held = z.union([inches, z.literal("held")]);
 const bracing = z.strictObject({ topIn: held.optional(), bottomIn: held.optional(), /** The free end past the last support is held against moving sideways and twisting. */ freeEndHeld: z.boolean().optional(), source: words });
 /** Available strength of one connection by the stated method, from its own calculation or its maker's document. */
 const connection = z.strictObject({ availableLb: z.number().finite().positive().max(1e6), upliftLb: z.number().finite().positive().max(1e6).optional(), source: words });
-export const CFS_CONNECTIONS = ["seat", "joist_beam", "tail_header", "header_trimmer", "girder_seat", "rafter_wall", "rafter_ridge", "rafter_hip", "hip_wall", "hip_ridge", "post_ends"] as const;
+export const CFS_CONNECTIONS = ["seat", "joist_beam", "tail_header", "header_trimmer", "girder_seat", "rafter_wall", "rafter_ridge", "rafter_hip", "hip_wall", "hip_ridge", "rafter_valley", "valley_wall", "valley_ridge", "valley_plate", "ridge_ridge", "post_ends"] as const;
 export type CfsConnectionKind = (typeof CFS_CONNECTIONS)[number];
-export const CFS_DECK_ITEMS = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"] as const;
+export const CFS_DECK_ITEMS = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration", "valley_plates"] as const;
 export type CfsDeckItemKind = (typeof CFS_DECK_ITEMS)[number];
 
 const design = z.strictObject({
@@ -131,7 +137,7 @@ interface Fields {
 }
 const LAYOUT_TEXT: Readonly<Record<CfsDeckKind, string>> = {
   floor: "JSON: { joist, rim (a track), spacingMm, directionDeg (the way the joists run), supports: [wall and beam ids], layoutFrom?, continuous?, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { hole1: { headerPlies?, trimmerPlies? } }, girders?: [{ id, x, y, size, plies, postsMm?, post?, postPlies?, postBaseMm? }], blockingAtSupports?, blockingRowsMm?, bridging?: { widthIn, mils, rowsMm }, joists?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
-  roof: "JSON: { rafter, spacingMm, supports: [wall ids], layoutFrom?, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { opening1: { headerPlies?, trimmerPlies? } }, hip?: { size, plies }, ridge?: { size, plies, postsMm?, post?, postPlies?, postBaseMm? }, blockingAtSupports?, bridging?: { widthIn, mils, rowsMm }, rafters?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
+  roof: "JSON: { rafter, spacingMm, supports: [wall ids], layoutFrom?, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { opening1: { headerPlies?, trimmerPlies? } }, hip?: { size, plies }, joined?: [other roof ids], valley?: { kind: rafters, size, plies } | { kind: overbuilt, size (a track) }, ridge?: { size, plies, postsMm?, postsBy?, post?, postPlies?, postBaseMm? }, blockingAtSupports?, bridging?: { widthIn, mils, rowsMm }, rafters?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
 };
 function fieldsOf(kind: CfsDeckKind): Fields {
   const at = `struct.cfs_${kind}`;
@@ -275,15 +281,15 @@ export function cfsDeckGuestRecord(s: CfsDeckSettings, layout: unknown, shapes: 
 }
 
 const index = new WeakMap<object, ReadonlyMap<string, readonly string[]>>();
-/** Every floor and roof with a steel framing set: its sets in id order. The first frames it. */
+/** Every floor and roof with a steel framing set, joined roofs too: its sets in id order. The first frames it. */
 export function cfsDeckIndex(elements: Readonly<Record<string, BimElement>>): ReadonlyMap<string, readonly string[]> {
   const hit = index.get(elements);
   if (hit) return hit;
   const out = new Map<string, string[]>();
   for (const el of elementsOfKind(elements, "component")) {
     if (!isCfsDeck(el)) continue;
-    const { hostId } = readCfsDeckSettings(el).settings;
-    if (hostId) out.set(hostId, [...(out.get(hostId) ?? []), el.id].sort());
+    const { hostId, roof } = readCfsDeckSettings(el).settings;
+    for (const host of new Set([...(hostId ? [hostId] : []), ...(roof?.joined ?? [])])) out.set(host, [...(out.get(host) ?? []), el.id].sort());
   }
   index.set(elements, out);
   return out;
