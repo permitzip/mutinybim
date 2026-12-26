@@ -533,7 +533,9 @@ export function parseAnnualEnergyResults(
     totalSiteKwh = endUseSum > 0 ? endUseSum : monthlySum;
   }
   if (electricityTotalKwh === 0 && fuelTotalKwh === 0 && totalSiteKwh > 0) {
-    electricityTotalKwh = totalSiteKwh;
+    // District heat and cooling can account for the whole site. The fallback
+    // price below does not identify the energy source.
+    warnings.push("The cost estimate uses the electricity rate for all site energy. Check the energy sources and rates before using this estimate.");
   }
   if (monthlySum <= 0 && totalSiteKwh > 0) {
     const avg = totalSiteKwh / 12;
