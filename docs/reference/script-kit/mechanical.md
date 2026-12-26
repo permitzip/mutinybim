@@ -1686,7 +1686,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "service_catalog", "sheet", "view", "title_block"] },
   parameters: {
-    joint_length: { type: "length", unit: "in", label: "Finished joint length", default: 56, min: 12, max: 120 },
+    joint_length: { type: "quantity", kind: "length", unit: "in", label: "Finished joint length", default: units.in(56), min: units.in(12), max: units.in(120) },
   },
   run(ctx, { joint_length }) {
     const { ft, in: inch } = units;
@@ -1770,7 +1770,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "service_catalog", "sheet", "view", "title_block"] },
   parameters: {
-    joint_length: { type: "length", unit: "in", label: "Finished joint length", default: 56, min: 12, max: 120 },
+    joint_length: { type: "quantity", kind: "length", unit: "in", label: "Finished joint length", default: units.in(56), min: units.in(12), max: units.in(120) },
   },
   run(ctx, { joint_length }) {
     const { ft, in: inch } = units;
@@ -1856,7 +1856,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "service_catalog", "sheet", "view", "title_block"] },
   parameters: {
-    joint_length: { type: "length", unit: "in", label: "Finished joint length", default: 56, min: 12, max: 120 },
+    joint_length: { type: "quantity", kind: "length", unit: "in", label: "Finished joint length", default: units.in(56), min: units.in(12), max: units.in(120) },
   },
   run(ctx, { joint_length }) {
     const { ft, in: inch } = units;
