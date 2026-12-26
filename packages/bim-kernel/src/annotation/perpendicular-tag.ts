@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { DrawingItem } from "../documents";
-import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
+import { resolveViewElement, type DrawingItem } from "../documents";
+import { partTagOutline, type PlanOutline } from "../drawing/part-outline";
 import { add, distance, dot, perp, pointSegmentDistanceMm, scale, sub, unit } from "../geometry";
 import type { ModelState, Vec2 } from "../types";
 import { drawingHull } from "../view-mapping/outline";
@@ -32,14 +32,13 @@ function rectangleFaces(outline: readonly PlanOutline[]) {
  * update, with no permanent constraint. Null if no visible leader fits.
  */
 export function perpendicularTagMove(model: ModelState, item: DrawingItem, head: Vec2): { points: Vec2[]; tag: TagSpec } | null {
-  const view = model.elements[item.ownerId];
+  const owner = model.elements[item.ownerId];
   const spec = item.tag;
-  if (!spec || item.deleted || view?.kind !== "view" || view.deleted || (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan")) return null;
+  if (!spec || item.deleted || owner?.kind !== "view" || owner.deleted || (owner.viewType !== "floor_plan" && owner.viewType !== "ceiling_plan")) return null;
   const part = model.elements[spec.elementId];
   if (part?.kind !== "part") return null;
-  const { outline } = partPlanOutline(model, part, {
-    scale: view.props?.scale, symbolScale: view.props?.symbolScale, detail: view.props?.detailLevel,
-  });
+  const view = resolveViewElement(model.elements, owner);
+  const { outline } = partTagOutline(model, view, part, "face");
   const faces = rectangleFaces(outline);
   if (!faces.length) return null;
   const hit = tagLeaderTarget(model, view, spec, head);

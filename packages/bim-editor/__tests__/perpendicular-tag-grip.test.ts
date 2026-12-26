@@ -6,6 +6,7 @@ import {
   paperMapping,
   planCommit,
   perpendicularTagMove,
+  snapPointToPartRim,
   withUpgradePolicy,
   type Changeset,
   type Command,
@@ -122,6 +123,29 @@ test('a round symbol has no face, so Shift leaves the usual drag alone', () => {
   drag(to, true)
   expect(read().item.points).toEqual([to])
   expect(read().item.tag?.elbow).toBe('auto')
+})
+
+test('Shift leaves a text-only symbol on the ordinary drag path', () => {
+  const { read, drag } = fixture(0, undefined, { ...type, symbol: [{ kind: 'text', at: [0, 4], text: 'X', units: 'paper', heightMm: 2 }] })
+  const to = { x: 1200, y: 206 }
+  drag(to, true)
+  expect(read().item.points).toEqual([to])
+  expect(read().item.tag?.elbow).toBe('auto')
+})
+
+test('the category detail override controls the face, printed tip and attachment grip', () => {
+  const { read, commit, drag, lines } = fixture(0, undefined, { ...type, symbol: [
+    { kind: 'circle', center: [0, 200], radius: 200, detailLevels: ['medium'] },
+    { kind: 'rect', center: [0, 200], size: [600, 400], detailLevels: ['fine'] },
+  ] })
+  commit({ type: 'set_view_properties', viewId: 'plan', props: { categoryOverrides: { electrical_equipment: { detailLevel: 'fine' } } } })
+  drag({ x: 1200, y: 206 }, true)
+  const { item, model, view } = read()
+  expect(item.points).toEqual([{ x: 1200, y: 200 }])
+  expect(lines()).toEqual([expect.objectContaining({ b: { x: 6, y: -4 } })])
+  const part = model.elements.part
+  if (part?.kind !== 'part') throw new Error('missing part')
+  expect(snapPointToPartRim(model, view, part, { x: 1200, y: 200 })).toEqual({ x: 300, y: 200 })
 })
 
 test('a perpendicular drop overrides a disabled leader only on the moved tag', () => {
