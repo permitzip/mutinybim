@@ -9,6 +9,7 @@ import { openingsOf, wallFramingOf, type PlacedMember, type WallFramingRead } fr
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { FIRE_BLOCK_PART_KEYS, FIREBLOCK_MATERIALS, isFireBlocking, readFireBlockingSettings, savedValues, type FireBlockingDecision, type FireBlockingSettings } from "./fire-blocking-settings";
+import { draftstopLayout, type Draftstop } from "./draftstops";
 import { openPlateLengths, studBays, type StudBay } from "./stud-bays";
 
 /**
@@ -26,7 +27,8 @@ import { openPlateLengths, studBays, type StudBay } from "./stud-bays";
  * What it can't settle is asked, never assumed: a ceiling hung below the plate
  * (does the wall board carry on up?), two rows of studs side by side, stairs
  * (their concealed spaces are not modeled), a two-family cornice, a floor over
- * 1,000 sq ft whose ceiling isn't stated (draftstopping). Openings around
+ * 1,000 sq ft whose ceiling isn't stated (draftstopping; once it is, the
+ * engineer can have draftstops laid out beside the joists). Openings around
  * services at floor and ceiling levels are the model check's, which reads the
  * services' bodies. Structural blocking is counted apart: it is not taken as
  * fire blocking. No fire-resistance rating is stated for anything.
@@ -77,6 +79,8 @@ export interface FireBlockingRead {
   readonly record: CodeRecordRead;
   readonly places: readonly FirePlace[];
   readonly blocks: readonly FireBlock[];
+  /** Draftstops laid out where the engineer asked for them (R302.12). */
+  readonly draftstops: readonly (Draftstop & { readonly place: string; readonly under: number; readonly top: number })[];
   /** Face area of the material in each place, mm², where it is not cut as lumber. */
   readonly materialFaceMm2: number;
   /** Members the framing calls blocking, for load or stability: not taken as fire blocking. */
@@ -137,6 +141,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
   const deps = new Set<string>(codeRecordIds(elements, "irc"));
   const places: FirePlace[] = [];
   const blocks: FireBlock[] = [];
+  const draftstops: FireBlockingRead["draftstops"][number][] = [];
   const walls: FireWall[] = [];
   let face = 0;
   let structuralBlocking = 0;
@@ -278,7 +283,15 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
       const said = settings.floors.find((x) => x.framing === fl.set.id);
       const p = { key: `${fl.set.id}/draftstop`, kind: "draftstop" as const, section: "R302.12", ids: [fl.set.id], at: fl.outline[0] ?? { x: 0, y: 0 }, z: fl.top };
       if (said?.members === "solid" && said.ceiling === "direct") put({ ...p, text: `Floor framing ${fl.set.id}, ${Math.round(area)} sq ft: solid members with the ceiling fixed to them (${said.source}), so R302.12's two conditions are not met` }, "met");
-      else if (said) ask({ ...p, text: `Floor framing ${fl.set.id}, ${Math.round(area)} sq ft, ${said.ceiling === "suspended" ? "ceiling suspended under it" : "open-web or perforated members"}: draftstop its concealed space into at least ${Math.ceil(area / DRAFTSTOP_FT2)} about equal areas where there is usable space above and below` }, "Draftstops are not laid out here: say where they go.");
+      else if (said) {
+        const why = `Floor framing ${fl.set.id}, ${Math.round(area)} sq ft, ${said.ceiling === "suspended" ? "ceiling suspended under it" : "open-web or perforated members"}`;
+        const asked = { ...p, text: `${why}: draftstop its concealed space into at least ${Math.ceil(area / DRAFTSTOP_FT2)} about equal areas where there is usable space above and below` };
+        if (ask(asked, "Say where they go, or have them laid out (block) beside its joists.")?.do !== "block") continue;
+        const laid = draftstopLayout(fl.outline, fl.holes, fl.read.members.filter((m) => m.role === "joist").map((m) => m.outline), DRAFTSTOP_FT2 * FT2);
+        if ("refused" in laid) { put(asked, "input"); find({ code: "input-draftstop", severity: "warning", ids: [el.id, fl.set.id], at: p.at, z: p.z, message: `${why}: draftstops are not laid out, because ${laid.refused}. Say where they go.` }); continue; }
+        put({ ...p, text: `${why}: ${laid.stops.length} draftstop${laid.stops.length === 1 ? "" : "s"} beside its joists, areas of ${laid.areasMm2.map((v) => Math.round(v / FT2)).join(", ")} sq ft` }, "blocked");
+        for (const d of laid.stops) draftstops.push({ ...d, place: p.key, under: fl.under, top: fl.top });
+      }
       else ask({ ...p, text: `Floor framing ${fl.set.id} is ${Math.round(area)} sq ft` }, "Over 1,000 sq ft, draftstopping turns on its members and its ceiling: state both in floors.");
     }
 
@@ -300,7 +313,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
   const rank = (s: FireFinding["severity"]) => (s === "error" ? 0 : s === "warning" ? 1 : 2);
   findings.sort((a, b) => rank(a.severity) - rank(b.severity));
   return {
-    id: el.id, settings, record, places, blocks, materialFaceMm2: face, structuralBlocking, walls, findings, saved: settings.saved !== null, stale, signature,
+    id: el.id, settings, record, places, blocks, draftstops, materialFaceMm2: face, structuralBlocking, walls, findings, saved: settings.saved !== null, stale, signature,
     complete: record.ok && scope !== null && !findings.some((f) => f.severity !== "info"), dependsOn: [...deps].filter((id) => id !== el.id && elements[id]).sort(),
   };
 }
