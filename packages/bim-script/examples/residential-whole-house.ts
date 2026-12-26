@@ -11,7 +11,7 @@
  * 3. Loads down to the footings, and stud packs under the concentrated ones.
  * 4. Wind and seismic by SDPWS.
  * 5. Connectors and fire blocking.
- * 6. Water, a drain, a duct and a conduit through the framing, and another
+ * 6. Water, a drain and a duct through the framing, and another
  *    way for the ones that cut it. Services in a linked IFC file near the
  *    framing are read too, where the model links one.
  * 7. Lumber, panels, one purchase list, and the pieces to cut, issued as
@@ -195,15 +195,14 @@ export default defineScript({
     const g42 = { value: 0.42, source: "SAMPLE: SPF, G as stated" };
     const chord = { areaIn2: 16.5, ePsi: 1_400_000, source: "SAMPLE: two 2x6 end studs" };
     const vn = { plf: 600, ga: 9, source: "SAMPLE vn and Ga, to be read from SDPWS-2021 Table 4.2C" };
-    const force = (pounds: number) => ({ lb: pounds, source: "SAMPLE story force" });
-    const diaphragm = (id: string, wx: number, wy: number, thicknessIn: number, size: "8d common" | "10d common") => ({
-      id, distribution: "flexible" as const, forces: { x: { wind: force(wx), seismic: force(1200) }, y: { wind: force(wy), seismic: force(1200) } }, chordCapacity: { lb: 3000, source: SAMPLE }, collectorCapacity: { lb: 3000, source: SAMPLE },
+    const diaphragm = (id: string, thicknessIn: number, size: "8d common" | "10d common") => ({
+      id, distribution: "flexible" as const, forces: {}, chordCapacity: { lb: 3000, source: SAMPLE }, collectorCapacity: { lb: 3000, source: SAMPLE },
       sdpws: { panel: "WSP sheathing" as const, thicknessIn, nail: { size, edgeIn: 6, fieldIn: 12 }, blocked: false, framingSpacingIn: 16, g: g42, nominal: { x: vn, y: vn }, chord, splices: [] },
     });
     const line = (id: string, direction: "x" | "y", supports: string, ...on: string[]) => ({ id, direction, supports, walls: on.map((w) => ({ wall: w, type: "SW1" })) });
     const lateral = structural.lateralSystem(ctx, {
       basis: { basis: "asd", source: "SAMPLE: ASD level forces (0.6W, 0.7E)" },
-      diaphragms: [diaphragm(main, 2000, 2600, 15 / 32, "8d common"), diaphragm(deck, 2200, 2800, 23 / 32, "10d common")],
+      diaphragms: [diaphragm(main, 15 / 32, "8d common"), diaphragm(deck, 23 / 32, "10d common")],
       lines: [
         line("RA", "x", main, upper.southWest, upper.southEast), line("RB", "x", main, upper.north), line("R1", "y", main, upper.west), line("R2", "y", main, upper.east),
         line("FA", "x", deck, lower.south), line("FB", "x", deck, lower.north), line("F1", "y", deck, lower.west), line("F2", "y", deck, lower.east),
@@ -215,11 +214,15 @@ export default defineScript({
         },
         holdDown: { lb: 4500, source: "SAMPLE: the HD5 of the connector library" }, sillAnchorage: { plf: 500, source: SAMPLE }, plateUplift: { plf: 500, source: SAMPLE }, wallDead: { psf: 12, source: SAMPLE },
       } },
-      options: { deadFactor: { factor: 0.6, source: "SAMPLE: 0.6D" }, holdDownOffsetIn: { in: 3, source: SAMPLE }, seismicDesignCategory: { sdc: "B", source: SAMPLE }, drift: { wind: { maxRatio: 0.0025, source: "SAMPLE: H/400" } } },
+      // Story forces from the house itself, so a change to it changes them.
+      options: { loads: {
+        wind: { x: { wallPsf: 10, roofPsf: 6 }, y: { wallPsf: 10, roofPsf: 6 }, source: "SAMPLE net pressures at ASD level" },
+        seismic: { cs: 0.05, k: 1, floorPsf: 15, roofPsf: 18, wallPsf: 10, source: "SAMPLE coefficient and weights at ASD level" },
+      }, deadFactor: { factor: 0.6, source: "SAMPLE: 0.6D" }, holdDownOffsetIn: { in: 3, source: SAMPLE }, seismicDesignCategory: { sdc: "B", source: SAMPLE }, drift: { wind: { maxRatio: 0.0025, source: "SAMPLE: H/400" } } },
     });
     const sideways = structural.lateralSystemOf(ctx, lateral);
     const count = (state: string) => sideways.capacity.filter((c) => c.status === state).length;
-    ctx.report("4. Lateral", { checks: `${count("ok")} pass, ${count("over")} over, ${count("refused")} refused`, notes: sideways.findings.filter((f) => f.severity !== "info").map((f) => f.code) });
+    ctx.report("4. Lateral", { forces: sideways.storyForces.filter((f) => f.kind === "wind" || f.direction === "x").map((f) => `${f.diaphragm === deck ? "floor" : "roof"} ${f.kind} ${f.direction}: ${f.source}`), checks: `${count("ok")} pass, ${count("over")} over, ${count("refused")} refused`, notes: sideways.findings.filter((f) => f.severity !== "info").map((f) => f.code) });
 
     // 5. Connectors where something hangs, hold-downs at the chords, and fire blocking.
     const engineers = { origin: "engineer", basis: "asd", source: "SAMPLE generic connector, values not from any product" } as const;
