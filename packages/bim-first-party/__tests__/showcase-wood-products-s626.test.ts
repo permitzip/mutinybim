@@ -5,7 +5,8 @@
  */
 import { commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { connectorSetOf, lateralSystemOf, woodDesignRecords, woodDesignState } from "@permitzip/bim-pack-structural";
+import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { connectorSetOf, connectorSettingValues, lateralSystemOf, readConnectorSettings, woodDesignRecords, woodDesignState } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { RESIDENTIAL_DESIGN_IDS } from "../src/seed/showcase-residential-design";
 import { WOOD_PRODUCTS_IDS as ids, WOOD_PRODUCTS_SHEET, woodProductsCatalogValues, woodProductsJoist } from "../src/seed/showcase-wood-products";
@@ -40,6 +41,23 @@ describe("Showcase S-626: wood products and connections", () => {
     expect(withModelStatePacks(footing, () => lateralSystemOf(footing.elements, footing.elements[RESIDENTIAL_DESIGN_IDS.lateral]!)!.complete)).toBe(false);
     expect(set(footing).complete).toBe(false);
   });
+  it("is reported by the model check when an anchor is too shallow or in Seismic Design Category D", () => {
+    const { settings } = readConnectorSettings(model.elements[ids.connectors] as never);
+    const [ab1, ab2] = settings.anchorages!;
+    const spec = (a: typeof ab1, o: object) => ({ ...a!, anchorage: { ...a!.anchorage, ...o } });
+    const encoded = connectorSettingValues({ ...settings, anchorages: [
+      spec(ab1, { anchors: { ...(ab1!.anchorage.anchors as object), embedment_in: 2.5 } }),
+      { ...spec(ab2, { seismic: { sdc: "D", source: "test" } }), demands: ab2!.demands!.map((d) => ({ ...d, kind: "seismic" as const })) },
+    ] });
+    if ("refused" in encoded) throw new Error(encoded.refused);
+    const anchorages = Object.fromEntries(Object.entries(encoded.values).filter(([k]) => k.startsWith("struct.connector_anchorages")));
+    const found = (m: ModelState) => withModelStatePacks(m, () => { const e = new LintEngine(); e.build(m, []); return e.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule.startsWith("struct.wood_connector_") && f.elementIds.includes(ids.connectors)).map((f) => f.message); });
+    expect(found(model)).toEqual([]);
+    const said = found(run(model, { type: "set_element_values", elementIds: [ids.connectors], values: anchorages } as Command)).join("\n");
+    expect(said).toMatch(/Anchors AB1: Concrete breakout in tension is over/);
+    expect(said).toMatch(/Anchors AB2: not fully checked. Seismic design of the anchors in Seismic Design Category D/);
+    expect(said).toMatch(/Anchors AB1: they were checked for other loads, anchors or concrete/);
+  }, 120_000);
   it("prints clean on its sheet, and a guest's copy holds no value, load or anchor", () => {
     expect(sheetProof(model, WOOD_PRODUCTS_SHEET, { projectName: "Showcase" }).findings.map((f) => f.message)).toEqual([]);
     const guest = playCopy(model).model;
