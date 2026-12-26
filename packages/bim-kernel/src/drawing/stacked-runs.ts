@@ -418,8 +418,8 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       calloutNormal = { x: r0.n.x * sideSign, y: r0.n.y * sideSign };
     } else {
       // Keep the highest run in place. Search far enough for all other runs
-      // to fit on one side if the opposite side is occupied.
-      const bandExpand = offsetStepMm * (group.length - 1) + stackTolMm;
+      // to fit on one side, plus a full paper step beyond the outermost slot.
+      const bandExpand = offsetStepMm * group.length + stackTolMm;
       const nearby = queryGrid(
         runGrid,
         r0.minX - bandExpand,

@@ -175,9 +175,9 @@ describe("stacked-runs spatial part grid and multi-trade parity (#1068)", () => 
   it.each(["pipe", "conduit"] as const)("keeps a third stacked %s clear of an adjacent run", (domain) => {
     const size: RunSize = domain === "pipe" ? { shape: "pipe", nominalMm: 20, material: "copper" } : { shape: "conduit", tradeSizeMm: 20, conduitType: "emt" };
     const stack = [3050, 2800, 2550].map((z, i) => makeRun("stack-" + i, domain, "a", size, 0, 0, 0, 3000, z));
-    const draw = (x: number, offsetStackedRuns = true, start = 0, opposite?: number) => {
+    const draw = (x: number, offsetStackedRuns = true, start = 0, opposite?: number, count = stack.length) => {
       const neighbors = opposite === undefined ? [x] : [x, opposite];
-      const runs = [...stack, ...neighbors.map((at, i) => makeRun("parallel-" + i, domain, "b", size, at, start, at, start + 3000, 2850))];
+      const runs = [...stack.slice(0, count), ...neighbors.map((at, i) => makeRun("parallel-" + i, domain, "b", size, at, start, at, start + 3000, 2850))];
       const input = buildLayoutInput(Object.fromEntries(runs.map(r => [r.id, r])), runs, 50);
       const layout = computePlanRunLayout({
         ...input, detail: "fine", lookOf: () => ({ visible: true, singleLineBelowMm: 60 }),
@@ -191,6 +191,9 @@ describe("stacked-runs spatial part grid and multi-trade parity (#1068)", () => 
     expect(draw(150, true, 3500)).toEqual([0, -150, 150, 150]);
     expect(draw(150)).toEqual([0, -150, -300, 150]);
     expect(draw(-150)).toEqual([0, 150, 300, -150]);
+    // A neighbour just beyond the last possible slot still needs one full step.
+    expect(draw(-250, true, 0, undefined, 2)).toEqual([0, 150, -250]);
+    expect(draw(250, true, 0, undefined, 2)).toEqual([0, -150, 250]);
     expect(draw(300, true, 0, -300)).toEqual([0, -150, 150, 300, -300]);
 
     // Neither side has a free slot. The compact fallback can still overlap
