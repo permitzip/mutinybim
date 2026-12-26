@@ -38,8 +38,8 @@ export default defineScript({
     const detail = drafting.view(ctx, { name: "Pipe plan offset correction", scale: 24, discipline: "plumbing" });
     const a = point(0, 0), b = point(k, 0), c = point(dx, dy);
     drafting.line(ctx, { view: detail, from: a, to: c, lineStyle: "hidden" });
-    drafting.line(ctx, { view: detail, from: a, to: b, lineStyle: "wide" });
-    drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide" });
+    drafting.line(ctx, { view: detail, from: a, to: b, lineStyle: "wide", colour: "#1d4ed8" });
+    drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide", colour: "#1d4ed8" });
     drafting.note(ctx, { view: detail, at: point(0, dy + 700),
       text: rise ? "DASHED DIRECT LEG REFUSED. SOLID PLAN OFFSET WITH A 45 DEGREE ELBOW."
         : "DASHED DIRECT LEG REFUSED. SOLID TANGENTS TO A 45 DEGREE PEX FIELD BEND, 9 IN RADIUS." });

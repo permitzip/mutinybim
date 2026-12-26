@@ -9,6 +9,7 @@ import type { BodyRecord } from "../../index-state";
 import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, partApproximation, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
 import { FIT_SLACK_MM, fitInStudSpace, studOverrunWords, withinWallHeights, type StudOverrun } from "../../stud-space";
 import { clip, feet } from "../format";
+import { emitNotChecked } from "../not-checked";
 import type { RuleContext, RuleDef } from "../registry";
 import { finish, type Steps } from "../../turns";
 import { linkedDrawingRules } from "./linked-drawings";
@@ -125,10 +126,15 @@ function isSurfaceKind(b: BodyRecord, ctx: RuleContext): boolean {
   return false;
 }
 
+/** A linked floor or deck, including the slabs a linked roof is made of. An IfcRoof's own body is not one. */
+function isLinkedDeck(b: BodyRecord): boolean {
+  return b.linkedKind === "slab" || (b.linkedKind === "roof" && /^IFCSLAB/i.test(b.linked?.ifcClass ?? ""));
+}
+
 /** Supports and finishes can meet a body by design. Review overlap beyond
  * tolerance without inventing a separation at a bearing or mounting face. */
 function linkedContact(el: BimElement, other: BodyRecord): boolean {
-  return other.linkedKind === "covering" || ((el.kind === "component" || el.kind === "slab") && other.linkedKind === "slab") ||
+  return other.linkedKind === "covering" || ((el.kind === "component" || el.kind === "slab") && isLinkedDeck(other)) ||
     (el.kind === "part" && (other.linkedKind === "roof" || other.linkedKind === "slab"));
 }
 
@@ -247,8 +253,7 @@ function matchOpening(model: ModelState, el: BimElement, wall: Extract<BimElemen
     if (v.profile.length < 3) continue;
     if (v.role !== "open") {
       if (accessoryStationMm === undefined) continue;
-      const { x0, x1 } = voidBox(v);
-      if (accessoryStationMm < x0 - OPENING_FIT_MM || accessoryStationMm > x1 + OPENING_FIT_MM) continue;
+      if (!mountedAtVoid(v, accessoryStationMm)) continue;
     }
     const cut = model.elements[v.elementId];
     if (!cut || !phaseCoversOverlap(organizationOf(model), cut, el, wall)) continue;
@@ -285,6 +290,30 @@ function matchOpening(model: ModelState, el: BimElement, wall: Extract<BimElemen
 function wallMountStation(el: BimElement, wall: BimElement): number | undefined {
   return wall.kind === "wall" && el.kind === "part" && el.host?.kind === "wall_face" && el.host.elementId === wall.id
     ? el.host.stationMm : undefined;
+}
+
+/** Where along `wall` a declared opening accessory (`isOpeningAccessory`) seated on its face is mounted; undefined for anything else. */
+function openingAccessoryStation(model: ModelState, part: BimElement, wall: BimElement): number | undefined {
+  const station = wallMountStation(part, wall);
+  if (part.kind !== "part" || station === undefined) return undefined;
+  const type = model.elements[part.typeId];
+  return type?.kind === "part_type" && isOpeningAccessory(type.definition) && hostState(model, part).status === "seated" ? station : undefined;
+}
+
+function mountedAtVoid(v: Pick<OpenVoid, "profile">, stationMm: number): boolean {
+  const { x0, x1 } = voidBox(v);
+  return stationMm >= x0 - OPENING_FIT_MM && stationMm <= x1 + OPENING_FIT_MM;
+}
+
+/**
+ * Whether the model states that this part belongs to this door or window: its type is declared an opening accessory
+ * and it is seated on a face of the opening's wall, at the opening. The hard clash check and the door clearance check
+ * both take the answer from here. It says whose the part is, never that it fits: each check still tests the solid.
+ */
+export function isAccessoryOfOpening(model: ModelState, part: BimElement, opening: Extract<BimElement, { kind: "opening" }>): boolean {
+  const wall = model.elements[opening.hostId];
+  const station = wall && openingAccessoryStation(model, part, wall);
+  return station !== undefined && hostVoidsOf(model.elements, opening.hostId).some((v) => v.elementId === opening.id && v.profile.length >= 3 && mountedAtVoid(v, station));
 }
 
 /** Copies for loads round the axis and thickness separately to whole mm.
@@ -433,14 +462,7 @@ export function solidInWallOpening(model: ModelState, pieces: readonly Convex[],
   // Wall mounting alone does not authorize a penetration through glass
   // or a door leaf. Only the opening's own accessories can share the cut.
   if (voids.length === 0) return null;
-  let accessoryStationMm: number | undefined;
-  const station = wallMountStation(part, wall);
-  if (part.kind === "part" && station !== undefined) {
-    const type = model.elements[part.typeId];
-    if (type?.kind === "part_type" && isOpeningAccessory(type.definition) && hostState(model, part).status === "seated") {
-      accessoryStationMm = station;
-    }
-  }
+  const accessoryStationMm = openingAccessoryStation(model, part, wall);
   if (accessoryStationMm === undefined && !voids.some((v) => v.role === "open")) return null;
   // Clip skewed pieces as well as ignoring flush flanges. A free end
   // outside the wall can extend beyond the jamb without touching it.
@@ -568,7 +590,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
   const far = Math.max(soft, structure, 1);
   const isPart = el.kind === "part";
   for (const other of ctx.obstaclesNear(checkDeck ? body.box : growAabb(body.box, far))) {
-    if (checkDeck && other.linkedKind !== "slab") continue;
+    if (checkDeck && !isLinkedDeck(other)) continue;
     if (other.key === body.key) continue;
     // Two elements whose heights are both assumed from different level names can't be compared in height.
     if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
@@ -680,6 +702,13 @@ function usesNominalDiameter(el: BimElement | undefined): boolean {
   return el?.kind === "run_fitting" && el.ports.some(({ size }) => size.shape === "pipe" && !pipeRow(size));
 }
 
+// Legacy findings use (0, 0) as an absent point. Disambiguate measured
+// contacts there without increasing every other finding's payload.
+function contactAt(level: string, point: P3) {
+  const x_ft = feet(point.x), y_ft = feet(point.y);
+  return { level, x_ft, y_ft, z_ft: feet(point.z), ...(x_ft === 0 && y_ft === 0 ? { hasPoint: true } : {}) };
+}
+
 function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning" | "info", el: BimElement, p: PairResult, message: string, fixHint: string, fixTool: string, contact?: P3): void {
   const body = ctx.body(el.id);
   if (!body) return;
@@ -696,7 +725,7 @@ function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning" 
     severity,
     elementIds: p.other.elementId ? [el.id, p.other.elementId] : [el.id],
     ...(p.other.linked ? { linked: [p.other.linked] } : {}),
-    at: { level: ctx.levelNameOf(el), x_ft: feet(c.x), y_ft: feet(c.y), z_ft: feet(c.z) },
+    at: contactAt(ctx.levelNameOf(el), c),
     message: clip(basis ? `Approximate (${basis}): ${message}` : message),
     fix: { tool: fixTool, hint: clip(fixHint, 120) },
   });
@@ -867,7 +896,7 @@ function duplicateFootprints(ctx: RuleContext, el: BimElement): void {
       rule: "duplicate-footprint",
       severity: "warning",
       elementIds: [first.id, second.id],
-      at: { level: ctx.levelNameOf(first), x_ft: feet(c.x), y_ft: feet(c.y), z_ft: feet(c.z) },
+      at: contactAt(ctx.levelNameOf(first), c),
       message: clip(`${ctx.name(first.id)} ${first.id} and ${ctx.name(second.id)} ${second.id} share ${Math.min(100, Math.floor(share * 100))}% of the smaller footprint. Check for double counting.`),
       fix: { tool: "bim_move_elements", hint: "Review both elements and their hosts before adjusting the layout" },
     });
@@ -983,6 +1012,11 @@ function plannedCount(model: ModelState): number {
   return n;
 }
 
+// The edit receipt matches failed checks by rule. An unread solid prevents both
+// overlap and clearance checks, even when the user enabled only one of them.
+const unreadClash = (rule: "clash-hard" | "clash-soft"): NonNullable<RuleDef["onUnreadBody"]> =>
+  (ctx, el, err) => emitNotChecked(ctx, rule, el.id, `${clip(ctx.name(el.id), 60)} not checked for clashes`, err);
+
 export const coordinationRules: readonly RuleDef[] = [
   {
     // Planned parts have no location, so the clash rules never see them; this says so instead of staying silent.
@@ -1018,6 +1052,7 @@ export const coordinationRules: readonly RuleDef[] = [
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment", "slab", "component", "beam"],
     pairObstacles: { kinds: ["slab", "component", "beam"] },
     prepare: pairSteps,
+    onUnreadBody: unreadClash("clash-hard"),
     run: (ctx, el) => {
       hardOrSelf(ctx, el, false);
       framingThroughShell(ctx, el, solidInWallOpening);
@@ -1077,6 +1112,7 @@ export const coordinationRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment"],
     prepare: pairSteps,
+    onUnreadBody: unreadClash("clash-soft"),
     run: (ctx, el) => {
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       const units = unitSystemOf(ctx.model);
