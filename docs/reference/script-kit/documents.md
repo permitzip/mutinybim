@@ -77,7 +77,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.tagStyle`](#documentstagstyle): Creates a project tag style either from a starter `preset` (e.g. `{ preset: "mechanical.terminal_pill_mark_cfm" }` or `{ preset: "general.space_occupancy", defaultFor: ["space"] }` from `documents.tagStylePresets(ctx)`, with optional overrides) or custom `name` + `lines` (or side-by-side `columns: ["{mark}", "{cfm}"]` with a full-height vertical divider), `box` (`"box" | "none" | "rounded" | "pill" | "circle" | "hexagon" | "diamond"`), orientation, `appliesTo`, `defaultFor`, and `arrow`; returns its id.
 - [`documents.setTagStyle`](#documentssettagstyle): Changes a tag style's look: lines, box, orientation, applies-to, mask, textStyleId or its arrow (`arrow: "none"` removes it).
 - [`documents.deleteTagStyle`](#documentsdeletetagstyle): Deletes an unused project tag style by id.
-- [`documents.textStyle`](#documentstextstyle): Creates a model-wide Text Type (font family, paper cap height, bold/italic/uppercase, opaque or transparent background mask, default drawing roles) so part marks, circuit labels, tags, dimensions and room labels stay unified and readable over crossing lines.
+- [`documents.textStyle`](#documentstextstyle): Creates a model-wide Text Type (font family, paper cap height, bold/italic/uppercase, opaque or transparent background mask, default drawing roles) so part marks, circuit labels, tags, dimensions, room labels and view titles on sheets stay unified and readable over crossing lines.
 - [`documents.setTextStyle`](#documentssettextstyle): Updates an existing model-wide Text Type (size, font family, bold/italic/uppercase, opaque background mask, color, or default drawing roles).
 - [`documents.deleteTextStyle`](#documentsdeletetextstyle): Deletes a model-wide Text Type by id.
 - [`documents.flipWireArc`](#documentsflipwirearc): Flips (or explicitly sets) which side an automatic circuit or switch-leg arc bows toward on a plan view.
@@ -107,6 +107,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by live ID, then number, then unique title, in that order).
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
+- [`documents.layoutPoints`](#documentslayoutpoints): Named layout points on one level for a total station or robotic layout tool: every grid intersection (`A-3`, lettered grid first), both ends of named walls at their base (`<wall>-S`, `<wall>-E`, code wall) and the centre of every wall sleeve (a plain wall opening, named by its mark).
 - [`documents.underlays`](#documentsunderlays): Read kinds: ["drawing_underlay"] for saved CAD, PDF and image links. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.
 - [`documents.linkCad`](#documentslinkcad): Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane.
 - [`documents.reloadCad`](#documentsreloadcad): Reload a linked CAD drawing from model files in place.
@@ -2651,7 +2652,7 @@ export default defineScript({
 
 ## documents.textStyle
 
-Creates a model-wide Text Type (font family, paper cap height, bold/italic/uppercase, opaque or transparent background mask, default drawing roles) so part marks, circuit labels, tags, dimensions and room labels stay unified and readable over crossing lines.
+Creates a model-wide Text Type (font family, paper cap height, bold/italic/uppercase, opaque or transparent background mask, default drawing roles) so part marks, circuit labels, tags, dimensions, room labels and view titles on sheets stay unified and readable over crossing lines.
 
 ```ts
 textStyle(ctx: ScriptContext, spec: { name: string; textSizeMm?: number; fontFamily?: string; bold?: boolean; italic?: boolean; uppercase?: boolean; background?: "opaque" | "transparent"; color?: string; defaultFor?: readonly TextStyleRole[]; id?: string }): string
@@ -3480,6 +3481,39 @@ export default defineScript({
     const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });
     documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
+  },
+});
+```
+
+</details>
+
+## documents.layoutPoints
+
+Named layout points on one level for a total station or robotic layout tool: every grid intersection (`A-3`, lettered grid first), both ends of named walls at their base (`<wall>-S`, `<wall>-E`, code wall) and the centre of every wall sleeve (a plain wall opening, named by its mark). Each row has `local` model millimetres and `site` northing, easting and elevation in the saved projected CRS and its unit (m, ft or ftUS), from the project base point, true north and the saved grid scale factor applied to distances from the base point. Without a saved survey basis `site` is null and `basisProblem` says what to set. Write the file with documents.exportModel(ctx, { format: "layout-points-csv", points }): a plain CSV of name, northing, easting, elevation, code (`columns: "easting_northing"` swaps the two), refused without a survey basis; its metadata records the basis, model revision and SHA-256. Another reader can pass its own `{ name, code, local }` rows. See layout-points.
+
+```ts
+layoutPoints(ctx: ScriptContext, spec: { level: string; include: readonly ("grid_intersections" | "sleeves" | { walls: readonly string[]; at?: "corners" })[] }): LayoutPointSet
+```
+
+Topics: layout points, point file, total station, robotic total station, layout tool, stakeout, staking, set out, field layout, survey points, northing easting, site coordinates, state plane, grid intersections, wall corners, sleeves, csv points, layout-points-csv, survey basis, drill points
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "grid", "wall", "opening"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    building.grid(ctx, { level, label: "1", from: { x: units.ft(0), y: units.ft(-4) }, to: { x: units.ft(0), y: units.ft(34) } });
+    building.grid(ctx, { level, label: "2", from: { x: units.ft(24), y: units.ft(-4) }, to: { x: units.ft(24), y: units.ft(34) } });
+    building.grid(ctx, { level, label: "A", from: { x: units.ft(-4), y: units.ft(0) }, to: { x: units.ft(28), y: units.ft(0) } });
+    building.setSiteCrs(ctx, { crsCode: "EPSG:2283", crsLabel: "NAD83 / Virginia North (ftUS)", verticalDatum: "NAVD88", linearUnit: "ftUS", projectBaseElevation: units.ft(102) });
+    const pts = documents.layoutPoints(ctx, { level: "Level 1", include: ["grid_intersections", "sleeves"] });
+    ctx.report("Layout points", pts.points.map((p) => ({ name: p.name, code: p.code, ...p.site })));
+    documents.exportModel(ctx, { format: "layout-points-csv", points: pts, fileName: "L1-layout.csv" });
   },
 });
 ```

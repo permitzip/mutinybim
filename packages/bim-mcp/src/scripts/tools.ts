@@ -1424,6 +1424,7 @@ type RunClashesInput =
   | boolean
   | {
       readonly enabled?: boolean;
+      readonly compare?: boolean;
       readonly scope?: (typeof CLASH_SCOPES)[number];
       readonly ruleset?: "default" | "coordination" | "documents" | "issue";
       readonly types?: readonly (typeof CLASH_TYPES)[number][];
@@ -1458,6 +1459,7 @@ function resolveRunClashOptions(raw: RunClashesInput | undefined, defaultLevel?:
   return {
     // Named elements are looked for in the whole model, whether or not this script touched them.
     scope: raw.scope ?? (raw.ids || raw.id_prefix !== undefined ? "all" : "touched"),
+    ...(raw.compare ? { compare: true } : {}),
     // Named rules are looked for in every rule set unless the caller names one (as checks.clashes does).
     ruleset: raw.ruleset ?? (raw.only_rules ? "issue" : "coordination"),
     ...(raw.types ? { types: raw.types } : {}),
@@ -1866,8 +1868,8 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
 function mergePreviewHash(outputHash: string, merge: Extract<AgentBranchResult, { status: "merge_into" }>["result"]): string {
   return hashApprovalPreview({
     outputHash,
-    source: merge.source.modelId, sourceHead: merge.sourceHead,
-    target: merge.target.modelId, targetHead: merge.targetHead,
+    source: merge.source.modelId, sourceHead: merge.sourceHead, sourceStart: branchStartOf(merge.source, [merge.source]),
+    target: merge.target.modelId, targetHead: merge.targetHead, targetStart: branchStartOf(merge.target, [merge.target]),
   });
 }
 
@@ -3440,6 +3442,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   const clashesObjectSchema = z
     .object({
       enabled: z.boolean().optional(),
+      compare: z.boolean().optional(),
       scope: z.enum(CLASH_SCOPES).optional(),
       ruleset: z.enum(["default", "coordination", "documents", "issue"]).optional(),
       types: z.array(z.enum(CLASH_TYPES)).max(CLASH_TYPES.length).optional(),
@@ -3463,7 +3466,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   const clashesArg = z
     .union([z.boolean(), z.record(z.string(), z.unknown())])
     .optional()
-    .describe("For a report, pass true or set options such as scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info; \"hard\" is a type, not a severity), detail, level, ids, involving, id_prefix, only_rules, include_linked, tolerance_in and max_findings (up to 100). If a report has next_offset, pass it as offset to read on.");
+    .describe("For a report, pass true or set options such as scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info; \"hard\" is a type, not a severity), detail, level, ids, involving, id_prefix, only_rules, include_linked, tolerance_in and max_findings (up to 100). If a report has next_offset, pass it as offset to read on. Set compare: true to see introduced, retained and resolved clashes. Use changes.next_offset to page through changes.");
 
   server.registerTool(
     "bim_run_script",
@@ -4339,7 +4342,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   target: approvedMerge?.target.branchId ?? branchAction.target,
                   source: approvedMerge?.source.branchId ?? branchAction.source,
                   preview: false,
-                  ...(approvedMerge ? { expect: { sourceHead: approvedMerge.sourceHead, targetHead: approvedMerge.targetHead } } : {}),
+                  ...(approvedMerge ? { expect: { sourceHead: approvedMerge.sourceHead, targetHead: approvedMerge.targetHead, sourceStart: approvedMerge.sourceStart, targetStart: approvedMerge.targetStart } } : {}),
                   ...(branchAction.summary ? { summary: branchAction.summary } : {}),
                   ...(branchAction.resolutions && branchAction.resolutions.length > 0 ? { resolutions: branchAction.resolutions } : {}),
                   ...(branchAction.closeSource ? { closeSource: true } : {}),

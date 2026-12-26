@@ -1341,6 +1341,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "reactions", "foundation reactions", "equilibrium", "bearing wall", "header", "girder", "post", "concentrated load", "missing support", "multi-story", "review", "stale", "residential"],
   },
   {
+    name: "residential-lateral-system",
+    title: "Residential lateral system: shear walls and diaphragms of a two-story wood house",
+    builds: "Builds a 30 ft x 24 ft two-story wood house on strip footings (a door and a window in the lower walls, the upper south wall stopping short of the corner so a chord lands mid-wall) and lays out its lateral system with structural.lateralSystem: a flexible roof and floor diaphragm with story forces in x and y for wind and seismic stated with their sources, four lines a storey, one shear wall type with its stated allowables. Reads back the segments between openings, line forces by case, collectors, diaphragm chords, unit shears, hold-down tensions stacked down through the floor, the footing reactions, equilibrium by case, the capacity checks and the findings (a chord through a wall below); then makes the roof rigid with 5% accidental eccentricity and reads the torsion. Forces and capacities are synthetic.",
+    topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "diaphragm", "torsion", "collector", "chord", "overturning", "hold-down", "wind", "seismic", "discontinuity", "multi-story", "residential"],
+  },
+  {
     name: "wood-header-check",
     title: "Wood header size check (NDS 2018)",
     builds: "Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade.",
@@ -1584,6 +1590,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["DWG sheet", "DXF sheet", "export DWG", "export DXF", "export sheet to CAD", "CAD ZIP", "CAD sheet", "layout", "paper space", "viewport", "editable dimensions", "live dimensions", "MTEXT", "hatch", "CAD layers", "PDF attachments", "images", "consultant background", "P-501", "G-075"],
   },
   {
+    name: "layout-points",
+    title: "Layout points for a total station",
+    fixture: "showcase",
+    builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
+    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
+  },
+  {
     name: "export-ifc",
     title: "Export the model as IFC 4.3",
     builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
@@ -1660,6 +1673,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Furniture and casework heights",
     builds: "Places a table, a base cabinet and an upper cabinet 1,400 mm up with their own heights, a desk at the usual height, then raises the table to counter height.",
     topics: ["furniture", "casework", "height", "base offset", "upper cabinet", "table", "component", "ifc import"],
+  },
+  {
+    name: "wall-type-thickness",
+    title: "Wall thickness against its type",
+    builds: "Draws two walls of one 6 in. partition type, one at the type's thickness and one 4 1/2 in. thick, and runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.",
+    topics: ["wall type", "wall thickness", "type thickness", "thickness differs from type", "wall-thickness-differs-from-type", "wall drawn at its own size", "ifc export", "type mismatch", "coordination", "onlyRules", "lint", "building.setType"],
   },
   {
     name: "ceiling-thickness",

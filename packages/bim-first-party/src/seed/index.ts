@@ -3,7 +3,7 @@ export * from "./fullbim";
 export { createShowcaseDemoModel, showcaseInUnits } from "./showcase";
 export { RECORDED_UNITS } from "./showcase-unit-energy";
 export { RECORDED_CO2_DAY, RECORDED_CO2_UNITS, SHOWCASE_CO2_RUN } from "./showcase-co2-control";
-export { adoptShowcaseTemplate, buildShowcaseTemplate, copyOfShowcase, prepareShowcaseCopies, type ShowcaseTemplate } from "./showcase-copy";
+export { adoptShowcaseTemplate, buildShowcaseTemplate, copyOfShowcase, prepareShowcaseCopies, showcaseMeshFile, type ShowcaseTemplate } from "./showcase-copy";
 export { SHOWCASE_MOVES, SHOWCASE_MOVES_DRIVE } from "./showcase-moves";
 export { SHOWCASE_YARD } from "./showcase-yard";
 export { SHOWCASE_CARRY } from "./showcase-carry";
@@ -20,6 +20,6 @@ export { SHOWCASE_ASKED_BRANCH, SHOWCASE_ASKING_BRANCH, SHOWCASE_BRANCH_QUESTION
 export { SHOWCASE_STORED_BRANCH, SHOWCASE_STORED_MATERIAL, SHOWCASE_STORED_TYPE, SHOWCASE_STORED_TYPE_DEFINITION } from "./branch-rebase-stored-showcase";
 export { FIXTURE_TAGS_PLAN, FIXTURE_TAGS_SCHEDULE, FIXTURE_TAGS_SHEET, FIXTURE_TAGS_TABLE, showcaseFixtureScheduleRows, showcaseFixtureTagRows } from "./showcase-fixture-tags";
 export { LINKED_ROOMS_SHOWCASE_PLACEMENT, LINKED_ROOMS_SHOWCASE_SHEET, LINKED_ROOMS_SHOWCASE_SOURCE } from "./showcase-linked-rooms";
-export { LOCAL_LINKED_OBJECTS_SHEET, showcaseLocalLinkedObjectRows } from "./showcase-local-linked-objects";
+export { LINKED_ROOFS_SHOWCASE_SOURCE, LOCAL_LINKED_OBJECTS_SHEET, showcaseLocalLinkedObjectRows } from "./showcase-local-linked-objects";
 export { IMPORTED_STAIR, LINKED_STAIRS_SHOWCASE, linkedStairSource, showcaseLinkedStairRows } from "./showcase-linked-stairs";
 export { HIDDEN_LINKED_SHOWCASE_GLOBAL_ID, HIDDEN_LINKED_SHOWCASE_LINK, HIDDEN_LINKED_SHOWCASE_NEIGHBOUR, HIDDEN_LINKED_SHOWCASE_SHEET, HIDDEN_LINKED_SHOWCASE_VIEWS } from "./showcase-hidden-linked-elements";

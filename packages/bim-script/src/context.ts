@@ -1,6 +1,7 @@
 import type { CalcDomain, RunRequest, RunResult } from "@permitzip/bim-calc";
 import {
   GRAPH_DETERMINATIONS_FEATURE,
+  isReadonlyArray,
   MAX_STORYBOOK_LIMIT,
   STORYBOOK_CHANGE_NOTE_KEY,
   acceptGhostsCommand,
@@ -59,6 +60,7 @@ import {
   MAX_SCRIPT_ANALYSES,
   MAX_SCRIPT_EXPORTS,
   cadZipIssue,
+  MAX_SCRIPT_LAYOUT_POINTS,
   pdfExportIssue,
   MAX_SCRIPT_RENDERS,
   MAX_SCRIPT_REPORT_BYTES,
@@ -899,6 +901,18 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (issue) throw new ScriptRunError(issue);
       const zipIssue = cadZipIssue({ ...request, target });
       if (zipIssue) throw new ScriptRunError(zipIssue.message);
+      if (request.points !== undefined) {
+        const pts = request.points;
+        if (!isReadonlyArray(pts) || pts.length === 0 || pts.length > MAX_SCRIPT_LAYOUT_POINTS) {
+          throw new ScriptRunError(`ctx.export points is a list of 1 to ${MAX_SCRIPT_LAYOUT_POINTS} layout points { name, code, x, y, z } (documents.layoutPoints).`);
+        }
+        if (pts.some((p) => !p || typeof p.name !== "string" || typeof p.code !== "string" || ![p.x, p.y, p.z].every((v) => typeof v === "number" && Number.isFinite(v)))) {
+          throw new ScriptRunError("ctx.export points: each point needs a name, a code and a finite x, y and z in model millimetres.");
+        }
+      }
+      if (request.columns !== undefined && request.columns !== "northing_easting" && request.columns !== "easting_northing") {
+        throw new ScriptRunError('ctx.export columns is "northing_easting" or "easting_northing".');
+      }
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
       exportsList.push({
         target,
@@ -913,6 +927,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
         ...(request.zip === true ? { zip: true } : {}),
         ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
+        ...(request.points !== undefined ? { points: request.points.map(({ name, code, x, y, z }) => ({ name, code, x, y, z })) } : {}),
+        ...(request.columns !== undefined ? { columns: request.columns } : {}),
         ...(render ? { render } : {}),
       });
     },
