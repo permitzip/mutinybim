@@ -437,8 +437,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.woodPanels",
-    summary: "State how panels are laid on wood framing: the panel, its strength axis, stagger, start, gap, saw cut and fasteners, for the outside or inside of walls, both sides, or the top of floors and roofs. Panels, cuts, joints and nails are worked out on every read from the framing's own members and openings. Nothing about the panel or its nailing is assumed.",
-    topics: ["structural", "wood", "sheathing", "panel", "plywood", "OSB", "gypsum", "subfloor", "roof deck", "panel layout", "nailing", "nails", "screws", "fasteners", "cutting plan", "offcut", "waste", "takeoff", "residential"],
+    summary: "State how panels are laid on wood framing: the panel, its strength axis, stagger, start, gap, saw cut and fasteners, for the outside or inside of walls, both sides, or the top of floors and roofs. Panels, cuts, joints and nails are worked out on every read from the framing's own members and openings. Nothing about the panel or its nailing is assumed. A plan or an elevation at medium detail draws the joints, and at fine detail each nail too. The calculation block struct.wood_panel_schedule prints the cutting plan, or with { show: \"fasteners\" } the nails on each panel.",
+    topics: ["structural", "wood", "sheathing", "panel", "plywood", "OSB", "gypsum", "subfloor", "roof deck", "panel layout", "nailing", "nailing pattern", "nail drawing", "nails", "screws", "fasteners", "cutting plan", "offcut", "waste", "takeoff", "residential"],
     signature: "woodPanels(ctx: ScriptContext, spec: WoodPanelsSpec): string",
     example: kitExampleSource("wood-panels-and-purchase"),
   },

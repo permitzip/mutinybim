@@ -110,7 +110,8 @@ npm run example -- wood-engineering-checks
 8. Order it: `structural.lumberOrder` for the sticks and
    `structural.woodPanels` for the sheathing, subfloor and roof deck. Then
    `structural.woodPurchase` puts them in one list with the nails, connectors
-   and anchors. Add prices with `structural.woodPrices`, or send the list out
+   and anchors. A plan or elevation at fine detail draws each panel nail
+   (S-655). Add prices with `structural.woodPrices`, or send the list out
    as CSV and read it back. `structural.woodTakeoff` is the same count with no
    prices.
 9. Keep the checks that belong to one member or joint with
