@@ -332,7 +332,7 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
 
       if (tied.has(b.key)) {
         if (rest.length !== 2) return open("It leans on the rafter across from it, and also runs over a wall in between. Work it out as a frame, or carry it on a ridge.", reactions);
-        const [heel, apex] = [0, 1].map((i): Five => [r0[i] ?? 0, r1[i]?.most ?? 0, 0, 0, r4[i] ?? 0].map((v) => v * 1000) as unknown as Five);
+        const [heel, apex] = [0, 1].map((i): Five => [(r0[i] ?? 0) * 1000, (r1[i]?.most ?? 0) * 1000, 0, 0, (r4[i] ?? 0) * 1000]);
         if (heel && apex) leaning.set(b.key, { heel, apex, k: b.k, wall: rest[0]?.id ?? "", least: [((r0[0] ?? 0) + (r1[0]?.least ?? 0)) * 1000 * b.k], push: null });
       }
       const loaded = reactions.some((r) => r.mostLb > 0.5 || r.upliftLb > 0.5);
