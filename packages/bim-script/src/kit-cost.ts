@@ -20,6 +20,9 @@ import {
   type PinnedProcurementPlan,
   type ProcurementLedger,
   takeoffTotals,
+  repeatingAssemblyTakeoff,
+  type AssemblyPattern,
+  type AssemblyTakeoff,
   type AuditPricingIntegrityOptions,
   type BidLevelingComparison,
   type CompareCostSourcesOptions,
@@ -30,15 +33,20 @@ import {
   type PricingBaseline,
   type PricingIntegrityAudit,
   type QuantityDelta,
+  roomWallFinishes,
   type ReaderParty,
+  type RoomWallFinishTakeoff,
   type TakeoffTotal,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 export type {
+  AssemblyPattern,
+  AssemblyTakeoff,
   AuditPricingIntegrityOptions,
   BidLevelingComparison,
   BidLevelingLine,
@@ -81,6 +89,17 @@ export type {
   PricingIntegrityAudit,
   PricingIntegrityFinding,
   QuantityDelta,
+  FaceMaterialSource,
+  RoomFaceHeightSource,
+  RoomFaceMaterial,
+  RoomFaceMaterialProblem,
+  RoomFaceNotMeasured,
+  RoomFaceOpening,
+  RoomFinishTotal,
+  RoomNotRead,
+  RoomWallFace,
+  RoomWallFinishes,
+  RoomWallFinishTakeoff,
   TakeoffTotal,
 } from "@permitzip/bim-kernel";
 export type { MoneyAmount } from "@permitzip/bim-units";
@@ -102,6 +121,13 @@ export type {
   ProFormaWarning,
 } from "@permitzip/bim-pack-development";
 
+/** Which rooms `cost.roomWallFinishes` measures. */
+export interface RoomWallFinishesSpec {
+  /** Space ids. Default: every room in the model. */
+  readonly spaceIds?: readonly string[];
+}
+const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ spaceIds: true });
+
 /**
  * Unified 5D cost, bid-leveling & pricing-integrity kit for scripts and agents.
  * Every model-reading helper accepts `ctx` directly (via `onWorking`), so scripts
@@ -110,6 +136,20 @@ export type {
  * ever storing money in the shared BIM model.
  */
 export const cost = {
+  /** Apply a declared repeating pattern to one face, separately from model totals. */
+  repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff {
+    return onWorking(ctx, "cost.repeatingAssembly", (model) => repeatingAssemblyTakeoff(model.elements, faceId, pattern));
+  },
+  /**
+   * The finish each wall shows to a room, with its area before and after openings, in m². The side comes from where the
+   * room is, the material from the wall's own assignments, and the height from the wall, cut at a ceiling only where the
+   * model states one. Whatever can't be told is named, never assumed. Reads only. Needs the complete model.
+   */
+  roomWallFinishes(ctx: ScriptContext, spec: RoomWallFinishesSpec = {}): RoomWallFinishTakeoff {
+    assertKnownOptions(spec, ROOM_WALL_FINISHES_OPTIONS, "cost.roomWallFinishes");
+    if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomWallFinishes: spaceIds must be a list of space ids.");
+    return onCompleteWorking(ctx, "cost.roomWallFinishes", (model) => roomWallFinishes(model, spec));
+  },
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
     return onWorking(ctx, "cost.takeoff", (model) => takeoffTotals(model.elements, options));

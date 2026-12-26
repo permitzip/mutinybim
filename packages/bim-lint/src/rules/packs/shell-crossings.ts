@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
+  organizationOf, phaseCoversOverlap, phaseStatusAt,
   areaConvexPieces, asCeiling, ceilingHeightAtPoint, clipPolygonToConvex, elementMarkText, isAnalyticalStandIn, isOpenToStructure,
   lengthText, slabCutKinds, storedCeilingThicknessMm, surfaceFaceKinds, surfaceFaceRow, unitSystemOf,
   type BimElement, type Vec2, type Wall,
@@ -165,7 +166,9 @@ function ceilingThroughRoof(ctx: RuleContext, el: BimElement): void {
     }
     if (!hit) continue;
     // Wholly above this roof: a storey standing on it, or a room with its own roof over it, is where it belongs.
-    if (clearAbove && (headroom < ROOFED_STOREY_MM || covered(ctx, ceiling.id, hit.at, underAt(hit.at)))) continue;
+    if (clearAbove && headroom < ROOFED_STOREY_MM) continue;
+    const exposure = clearAbove ? missingCover(ctx, el, roof, hit.at, underAt(hit.at)) : null;
+    if (clearAbove && exposure === null) continue;
     const units = unitSystemOf(ctx.model);
     const len = (mm: number) => lengthText(mm, units);
     const name = capital(called("Ceiling", ceiling));
@@ -173,8 +176,8 @@ function ceilingThroughRoof(ctx: RuleContext, el: BimElement): void {
     const by = lengthText(hit.pastUndersideMm, units, { round: "up" });
     ctx.emit({
       rule: CEILING_THROUGH_ROOF, severity: "error", elementIds: [ceiling.id, roofId],
-      message: clip(clearAbove
-        ? `${name} is above ${over}, ${len(hit.pastTopMm - own)} over its top, with no roof or floor over it`
+      message: clip(exposure !== null
+        ? `${name} is above ${over}, ${len(hit.pastTopMm - own)} over its top, ${exposure}`
         : hit.pastTopMm > fit
           ? `${name} comes out through ${over}: it reaches ${len(hit.pastTopMm)} above the roof's top`
           : `${name} runs ${len(hit.pastUndersideMm)} into the underside of ${over}`),
@@ -184,10 +187,27 @@ function ceilingThroughRoof(ctx: RuleContext, el: BimElement): void {
   }
 }
 
-/** Another roof, or a floor, stands over the ceiling here. */
-function covered(ctx: RuleContext, ceilingId: string, at: Vec2, z: number): boolean {
-  return ctx.surfacesAt(at.x, at.y).some((s) => (s.kind === "roof" || s.kind === "slab") && s.bottom >= z - CEILING_FIT_MM
-    && (s.elementId === null || ctx.coexists(ceilingId, s.elementId)));
+/** Why the ceiling is exposed, or null if another roof or floor covers it throughout the overlap. */
+function missingCover(ctx: RuleContext, ceiling: BimElement, roof: BimElement, at: Vec2, z: number): string | null {
+  const org = organizationOf(ctx.model);
+  const partial: BimElement[] = [];
+  for (const s of ctx.surfacesAt(at.x, at.y)) {
+    if ((s.kind !== "roof" && s.kind !== "slab") || s.bottom < z - CEILING_FIT_MM) continue;
+    if (s.elementId === null) return null; // Linked surfaces have no local phases.
+    const cover = ctx.model.elements[s.elementId];
+    if (!cover || isAnalyticalStandIn(cover)) continue;
+    if (phaseCoversOverlap(org, cover, ceiling, roof)) return null;
+    partial.push(cover);
+  }
+  const reason = "with no roof or floor over it";
+  if (!partial.length) return reason;
+  // An old roof can give way to a new one without leaving an uncovered phase.
+  const stands = (el: BimElement, index: number) => {
+    const status = phaseStatusAt(org, el, index);
+    return status === "existing" || status === "new" || status === "temporary";
+  };
+  const gap = org.phases.find((_, i) => stands(ceiling, i) && stands(roof, i) && !partial.some((cover) => stands(cover, i)));
+  return gap ? `${reason} in phase ${gap.entry.name}` : null;
 }
 
 /** A ceiling has no clash body, so a change to its roof, its level or a floor over it reaches the rule through these kinds. */
@@ -203,7 +223,7 @@ function ceilingReads(): readonly LintElementKind[] {
 export const ceilingThroughRoofRule: RuleDef = {
   id: CEILING_THROUGH_ROOF,
   title: "A ceiling comes out through a roof, or lies above it",
-  version: 1,
+  version: 2,
   pack: "coordination",
   hardClash: true,
   severity: "error",
