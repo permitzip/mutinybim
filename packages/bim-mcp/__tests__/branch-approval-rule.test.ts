@@ -38,6 +38,7 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
   /** Every proposal the gate saw, and how many times the person was actually asked. */
   const proposals: ApprovalProposal[] = [];
   let asked = 0;
+  let says: "approved" | "declined" = "approved";
   let copyRole: "proposal" | "private" | "unsupported" = "proposal";
   let withdrawAtGate = false;
   let withdrawn = false;
@@ -56,7 +57,7 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
       async decide(extra, proposal) {
         proposals.push(proposal);
         if (withdrawAtGate && proposal.branchRule) withdrawn = true;
-        return inner.decide(extra, proposal, { confirm: async () => { asked += 1; return "approved"; } });
+        return inner.decide(extra, proposal, { confirm: async () => { asked += 1; return says; } });
       },
     };
     // The local server has no per-copy identities. Supply a synthetic rights-aware
@@ -162,6 +163,34 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     } finally {
       copyRole = "proposal";
     }
+  }, 240_000);
+
+  it("asks for a change it said to send at once, though the owner allows unattended work before it is sent", async () => {
+    const allow = async (approvals: "each_step" | "none") =>
+      expect(await apply(await preview(script(`branches.setApprovals(ctx, { approvals: "${approvals}" });`), { branch: "main" }))).toMatchObject({ status: "saved" });
+    await allow("each_step");
+    const promised = await preview(levels("promised", 1, 71000), { branch: "Architect A", request: "r" });
+    expect(promised).toMatchObject({ next: expect.stringContaining(SEND_NOW), apply_with: { args: { ask_first: true } } });
+    const plain = await preview(levels("plain", 1, 72000), { branch: "Architect A" });
+    expect((plain.apply_with as { args: Body }).args).not.toHaveProperty("ask_first");
+    await allow("none");
+
+    // Without the promise the rule of the moment counts, as before. This also moves the branch on, so the other one is checked again on the new head.
+    expect(await applyCounting(plain)).toMatchObject({ asked: false, result: { status: "saved", approved_by: "branch_rule" } });
+    says = "declined";
+    try {
+      expect(await applyCounting(promised)).toMatchObject({ asked: true, result: { status: "not_approved" } });
+    } finally {
+      says = "approved";
+    }
+    expect((await models.head(onA))!.elements["promised-0"]).toBeUndefined();
+    // The same call again asks again.
+    const again = await applyCounting(promised);
+    expect(again).toMatchObject({ asked: true, result: { status: "saved" } });
+    expect(again.result).not.toHaveProperty("approved_by");
+    expect(proposals.at(-1)).toMatchObject({ rebasedOnto: expect.any(Number) });
+    expect(proposals.at(-1)).not.toHaveProperty("branchRule");
+    expect((await models.head(onA))!.elements["promised-0"]).toBeDefined();
   }, 240_000);
 
   it("lands field-block sheet edits without a card; real lock and sign-off steps still ask", async () => {

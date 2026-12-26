@@ -4067,11 +4067,12 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const script = byId && reviewRecord ? { script: { id: reviewRecord.id } } : { script: scriptEcho(resolved.script), values, ...(effectiveSelection ? { selection: effectiveSelection } : {}) };
           const told = args.request && previewModelId ? await tellMeeting(helpers, extra, { project_id: args.project_id, model_id: previewModelId, ...(previewBranch ? { branch: previewBranch } : {}) }, args.request, got.output.label, boundHash, landingCommand(got.output)) : null;
           // Sending it is safe before they have looked only where that is sure to ask them. `undefined`: the branch's rule couldn't be read.
+          // They may be told to send it now, so the call carries that promise: a rule changed since then can't make it save unasked.
           const asksFirst = told?.open === true && one && !plannedExports && body.approval_asks === "every_time" && previewRule === null;
           return withImages({
             ...body,
             ...(told ? { request: told.words } : {}),
-            apply_with: { tool: SCRIPT_APPLY_TOOL, args: { project_id: args.project_id, model_id: previewModelId, ...(previewBranch ? { branch: previewBranch } : {}), ...(args.level ? { level: args.level } : {}), ...(args.zone ? { zone: args.zone } : {}), base_revision: run.slice.revision, ...script, ...(pin ? { selection_context: pin } : {}), ...lineArgs, output_hash: boundHash, label: got.output.label, steps: got.output.steps, changes: body.changes, approval, ...(receipt ? { action_receipt_id: receipt.id } : {}) } },
+            apply_with: { tool: SCRIPT_APPLY_TOOL, args: { project_id: args.project_id, model_id: previewModelId, ...(previewBranch ? { branch: previewBranch } : {}), ...(args.level ? { level: args.level } : {}), ...(args.zone ? { zone: args.zone } : {}), base_revision: run.slice.revision, ...script, ...(pin ? { selection_context: pin } : {}), ...lineArgs, output_hash: boundHash, label: got.output.label, steps: got.output.steps, changes: body.changes, approval, ...(receipt ? { action_receipt_id: receipt.id } : {}), ...(asksFirst ? { ask_first: true } : {}) } },
             next: asksFirst
               ? "Show the person what it does, and call bim_apply_output with apply_with.args unchanged now. That only asks them: nothing is saved until they say yes, in the meeting or where they approve your other changes. One Undo removes it."
               : plannedExports
@@ -4134,6 +4135,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         selection_context: selectionContextArg,
         output_hash: hashArg,
         action_receipt_id: hashArg.optional(),
+        ask_first: z.literal(true).optional().describe("Ask the person, even where the branch lets work land without asking."),
         branch_creation_id: z.string().uuid().optional(),
         linked_revisions: z.array(z.string().max(160)).max(MAX_SLICE_LINKED_SOURCES).optional(),
         branch_start: z.string().max(100).optional(),
@@ -4287,7 +4289,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(approvedProposal ? { proposal: approvedProposal } : {}),
           });
           // #1402: a merge between branches, or a rebase of a branch, is branch work the model's branch rule may let land without asking.
-          const branchRule = eligibleBranchAction(branchAction) ? await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge) : undefined;
+          const branchRule = !args.ask_first && eligibleBranchAction(branchAction) ? await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge) : undefined;
           const ruleApproved: { by?: string } = {};
           const declined = await gate(helpers, server, extra, {
             tool: SCRIPT_APPLY_TOOL,
@@ -4647,7 +4649,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         });
         const planReview = "after" in got.change ? helpers.reviewScriptPlan?.(run.head, got.change.after, got.change.changedIds) : undefined;
         const touched = exact ? null : touches;
-        const branchRule = branchRuleEligible(got.change, { exports: exports.length, analyses: analyses.length, receipt: Boolean(receipt) })
+        const branchRule = !args.ask_first && branchRuleEligible(got.change, { exports: exports.length, analyses: analyses.length, receipt: Boolean(receipt) })
           ? await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId)
           : undefined;
         const baseProposal = {

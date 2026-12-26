@@ -127,6 +127,16 @@ test("a decline recorded as the call stops waiting applies nothing", async () =>
   expect(landed).toEqual([]);
 });
 
+test("the first of two answers counts, and the second is told which one that was", async () => {
+  const book = open();
+  for (const [first, state] of [[true, "approved"], [false, "declined"]] as const) {
+    const { id } = await book.create(script);
+    expect(await book.answer(person, id, first)).toMatchObject({ state });
+    expect(await book.answer(person, id, !first)).toMatchObject({ state });
+    expect(await book.get(person, id)).toMatchObject({ state });
+  }
+});
+
 test("a change the model refuses is shown as not applied", async () => {
   const book = open(async () => { throw new Error("the level is locked"); });
   const item = await book.create(edit);

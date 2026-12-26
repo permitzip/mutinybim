@@ -68,7 +68,11 @@ export async function answerApproval(id: string, answer: ApprovalAnswer): Promis
   }
   const state = isRecord(body) && typeof body.state === "string" ? body.state : "";
   const outcome = isRecord(body) && typeof body.outcome === "string" ? body.outcome : "";
-  return { ok: state !== "failed" && state !== "expired", words: outcome || (answer === "approve" ? "Approved." : "Declined. Nothing changed.") };
+  const approved = state === "approved" || state === "landed";
+  if (answer === "approve" ? approved : state === "declined") return { ok: true, words: outcome || (approved ? "Approved." : "Declined. Nothing changed.") };
+  // The first answer counts. They may have given another one in a second tab.
+  const already = answer === "approve" ? state === "declined" : approved || state === "failed";
+  return { ok: false, words: `${already ? "You already answered this. " : ""}${outcome || "Open Approvals to see how it ended."}` };
 }
 
 export interface ApprovalDesk {
