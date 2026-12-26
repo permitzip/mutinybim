@@ -2313,13 +2313,13 @@ export default defineScript({
 
 ## documents.tag
 
-For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: "drawing_item"`, `shape: "tag"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional segment attachment fraction (`anchorT`) / `anchorPoint` avoiding inline codes, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`"center"`, `"top"`, `"bottom"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.
+For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: "drawing_item"`, `shape: "tag"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional `anchorT` (fraction along a straight segment) or `anchorPoint`, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. In plan the leader follows the displayed run when `offsetStackedRuns` separates stacked runs. Omit `anchorT` for automatic placement clear of inline codes. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`"center"`, `"top"`, `"bottom"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.
 
 ```ts
 tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: "auto" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; anchor3d?: ModelPoint3 | BodySpot; id?: string }): string
 ```
 
-Topics: tag, tags, label, mark, annotate, see detail, leader anchor, tag in 3d view, isometric tag, locked 3d view, anchor3d
+Topics: tag, tags, label, mark, annotate, see detail, leader anchor, plan tag, stacked run tags, tag leader, pipe size tag, anchorT, tag in 3d view, isometric tag, locked 3d view, anchor3d
 
 <details><summary>Example script</summary>
 
