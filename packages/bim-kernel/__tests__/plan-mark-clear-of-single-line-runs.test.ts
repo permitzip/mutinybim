@@ -10,6 +10,7 @@
  */
 import {
   DEFAULT_SETTINGS,
+  withUpgradePolicy,
   buildViewScene,
   executeCommand,
   modelToPaper,
@@ -23,6 +24,8 @@ import {
   type RunSize,
   type Vec2,
 } from "../src";
+
+import { PartLabelIndex } from "../src/drawing/runs";
 
 const IN = 25.4;
 /** 1/8" = 1'-0": model mm per paper mm. */
@@ -48,7 +51,7 @@ const MANHOLE: PartTypeDefinition = {
 function apply(model: ModelState, commands: readonly Command[]): ModelState {
   let m = model;
   for (const command of commands) {
-    const res = executeCommand(m, command);
+    const res = withUpgradePolicy(() => true, () => executeCommand(m, command));
     if (!res.ok) throw new Error(`${command.type}: ${res.error.message}`);
     m = { ...res.model, revision: (m.revision + 1) as ModelState["revision"] };
   }
@@ -135,4 +138,45 @@ describe("an automatic part mark and the single-line runs on its plan", () => {
     expect(after.at.x).toBeCloseTo(before.at.x);
     expect(after.at.y).toBeCloseTo(before.at.y);
   });
+});
+
+it("places the printed mark and its pick target clear of the displayed stack, even with run labels hidden", () => {
+  let model = apply(plan(), [{ type: "set_view_properties", viewId: "plan", props: {
+    stackedRunSpacingMm: 3, offsetStackedRuns: true, showLineCodes: false, hiddenCategories: ["run_labels"],
+  } }]);
+  for (const elevationMm of [300, 500, 700]) {
+    model = apply(model, [{ type: "route_run", idPrefix: "p" + elevationMm, levelId: "L1", domain: "pipe", size: PIPE,
+      elevationMm, system: CW, points: [{ x: -4500, y: 1070 }, { x: 4500, y: 1070 }] }]);
+  }
+  const { frame, scene } = buildViewScene(model, "plan");
+  const mark = markOf(model);
+  const lines = scene.primitives.filter((p): p is Extract<Primitive, { kind: "line" }> =>
+    p.kind === "line" && Math.abs(p.b.x - p.a.x) > 12 && Math.abs(p.b.y - p.a.y) < 0.001);
+  expect(new Set(lines.map(l => l.a.y)).size).toBeGreaterThanOrEqual(3);
+  expect(lines.some(l => segmentMeetsBox(l.a, l.b, textBox(mark)))).toBe(false);
+  const view = model.elements.plan;
+  if (view?.kind !== "view") throw new Error("missing view");
+  const hit = planAutoPartMarks(model, view, frame).find(h => h.partId === "mh");
+  expect(hit?.at.x).toBeCloseTo(mark.at.x);
+  expect(hit?.at.y).toBeCloseTo(mark.at.y - mark.size * 0.35);
+});
+
+it("does not build line obstacles for an empty crop or divide an off-sheet pipe into boxes", () => {
+  const add = jest.spyOn(PartLabelIndex.prototype, "addSegment");
+  try {
+    const base = apply(plan(), [{ type: "route_run", idPrefix: "remote", levelId: "L1", domain: "pipe", size: PIPE,
+      elevationMm: 300, system: CW, points: [{ x: -4500, y: 90000 }, { x: 4500, y: 90000 }] }]);
+    markOf(base);
+    expect(add).not.toHaveBeenCalled();
+    const empty = apply(base, [{ type: "create_view", viewId: "pipes", name: "Pipes", viewType: "floor_plan",
+      crop: { min: { x: -5000, y: 85000 }, max: { x: 5000, y: 95000 } }, props: { level: "Level 1", scale: SCALE } }]);
+    buildViewScene(empty, "pipes");
+    expect(add).not.toHaveBeenCalled();
+    const local = apply(base, [{ type: "route_run", idPrefix: "local", levelId: "L1", domain: "pipe", size: PIPE,
+      elevationMm: 300, system: CW, points: [{ x: -4500, y: 1070 }, { x: 4500, y: 1070 }] }]);
+    markOf(local);
+    expect(add).toHaveBeenCalledTimes(1);
+  } finally {
+    add.mockRestore();
+  }
 });
