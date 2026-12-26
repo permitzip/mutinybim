@@ -86,7 +86,10 @@ export interface ServicesInResult {
   readonly margin: Measure;
   /** Nearest to the face first, then by id. */
   readonly items: readonly ServiceInZone[];
-  /** Service elements near the zone whose body could not be built, so they could not be checked. */
+  /**
+   * Services that could be in the zone but weren't checked: their shape or body couldn't be read. One whose
+   * stored points put it well clear of the zone (more than 3 m past the margin) is left out.
+   */
   readonly notChecked: readonly { readonly id: string; readonly element: string; readonly reason: string }[];
   readonly note: string;
 }
@@ -121,6 +124,14 @@ interface Zone {
   readonly box: Aabb;
   /** Distance behind the face, for a point (wall zones only). */
   readonly depth: ((p: P3) => number) | null;
+  /** The zone in the wall's own terms (along, across, up), for clipping a body to it. Wall zones only. */
+  readonly frame: WallFrame | null;
+}
+
+interface WallFrame {
+  coords(p: P3): readonly [number, number, number];
+  readonly lo: readonly [number, number, number];
+  readonly hi: readonly [number, number, number];
 }
 
 function saved(elements: Elements, id: unknown): BimElement | undefined {
@@ -145,12 +156,27 @@ function aabbOf(points: readonly P3[]): Aabb {
   return { min, max };
 }
 
+/** True when a closed outline turns the same way at every corner (no dents), so it lofts to one convex body. */
+function isConvex(ring: readonly Vec2[]): boolean {
+  if (ring.length < 3) return false;
+  let sign = 0;
+  for (const [i, a] of ring.entries()) {
+    const b = ring[(i + 1) % ring.length] ?? a, c = ring[(i + 2) % ring.length] ?? a;
+    const z = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(z) < 1e-9) continue;
+    if (sign === 0) sign = Math.sign(z);
+    else if (Math.sign(z) !== sign) return false;
+  }
+  return sign !== 0;
+}
+
 /**
  * A box through a wall: `along` from its start, `up` above its base, and across from the chosen face
  * (left of the start-to-end line is +). `behind` reaches past the far face.
  */
 function wallZone(elements: Elements, levels: (name: string) => number | null, wall: Extract<BimElement, { kind: "wall" }>, face: "left" | "right",
-  along: readonly [number, number] | null, up: readonly [number, number] | null, behindMm: number, openingId: string | null): Zone {
+  along: readonly [number, number] | null, up: readonly [number, number] | null, behindMm: number, openingId: string | null,
+  profile: readonly Vec2[] | null = null): Zone {
   const dx = wall.end.x - wall.start.x;
   const dy = wall.end.y - wall.start.y;
   const length = Math.hypot(dx, dy);
@@ -163,8 +189,13 @@ function wallZone(elements: Elements, levels: (name: string) => number | null, w
   const half = wall.thickness / 2;
   const [a0, a1] = along ?? [0, length];
   if (!(a1 > a0)) fail("region.to must be past region.from.");
-  const heights = wallHeightsAt(wall, shape, (a0 + a1) / 2);
-  const [z0, z1] = up ? [heights.baseMm + up[0], heights.baseMm + up[1]] : [heights.baseMm, heights.topMm];
+  // A sloped or stepped wall's base and top change along it: take the lowest base and the highest top
+  // over the span, sampled at each profile point within it, so no part of the wall is left out of the zone.
+  const stations = [a0, a1, ...Array.from({ length: 31 }, (_, i) => a0 + ((a1 - a0) * (i + 1)) / 32), ...(wall.bodyProfile ?? []).map((q) => q.atMm).filter((at) => at > a0 && at < a1)];
+  const spans = stations.map((at) => wallHeightsAt(wall, shape, at));
+  const baseLo = Math.min(...spans.map((h) => h.baseMm)), baseHi = Math.max(...spans.map((h) => h.baseMm));
+  const topHi = Math.max(...spans.map((h) => h.topMm));
+  const [z0, z1] = up ? [baseLo + up[0], baseHi + up[1]] : [baseLo, topHi];
   if (!(z1 > z0)) fail("region.top must be above region.bottom.");
   // Across, in left-normal coordinates: the face at side·half, the far face at -side·half, plus `behind`.
   const faceAt = side * half;
@@ -174,12 +205,21 @@ function wallZone(elements: Elements, levels: (name: string) => number | null, w
     x: wall.start.x + u.x * s + left.x * c, y: wall.start.y + u.y * s + left.y * c, z,
   });
   const ring = (z: number): P3[] => [corner(a0, c0, z), corner(a1, c0, z), corner(a1, c1, z), corner(a0, c1, z)];
-  const r0 = ring(z0), r1 = ring(z1);
+  // An opening's own outline (a round bore), carried through the wall from face to face; its bounds otherwise.
+  const base = wallHeightsAt(wall, shape, (a0 + a1) / 2).baseMm;
+  const [r0, r1] = profile && isConvex(profile)
+    ? [profile.map((q) => corner(q.x, c0, base + q.y)), profile.map((q) => corner(q.x, c1, base + q.y))]
+    : [ring(z0), ring(z1)];
   const across = (p: P3) => (p.x - wall.start.x) * left.x + (p.y - wall.start.y) * left.y;
   return {
     kind: openingId ? "opening" : "wall", wallId: wall.id, openingId, face,
     convex: loftConvex(r0, r1), box: aabbOf([...r0, ...r1]),
     depth: (p) => Math.max(0, side * (faceAt - across(p))),
+    frame: {
+      coords: (p) => [(p.x - wall.start.x) * u.x + (p.y - wall.start.y) * u.y, across(p), p.z],
+      lo: [a0, c0, z0],
+      hi: [a1, c1, z1],
+    },
   };
 }
 
@@ -195,7 +235,7 @@ function zoneOf(elements: Elements, levels: (name: string) => number | null, spe
     const lo = point(spec.box?.min, "min"), hi = point(spec.box?.max, "max");
     if (!(hi.x > lo.x && hi.y > lo.y && hi.z > lo.z)) fail("box.max must be past box.min on x, y and z.");
     const box = { min: lo, max: hi };
-    return { kind: "box", wallId: null, openingId: null, face: null, convex: boxConvex(box), box, depth: null };
+    return { kind: "box", wallId: null, openingId: null, face: null, convex: boxConvex(box), box, depth: null, frame: null };
   }
   const face = spec.face ?? "left";
   if (face !== "left" && face !== "right") fail('face is "left" or "right" of the wall\'s start-to-end line.');
@@ -210,7 +250,7 @@ function zoneOf(elements: Elements, levels: (name: string) => number | null, spe
     if (!voids || voids.profile.length < 3) fail(`${opening.id} cuts nothing in wall ${wall.id}.`);
     const xs = voids.profile.map((p: Vec2) => p.x), ys = voids.profile.map((p: Vec2) => p.y);
     return wallZone(elements, levels, wall as Extract<BimElement, { kind: "wall" }>, face,
-      [Math.min(...xs), Math.max(...xs)], [Math.min(...ys), Math.max(...ys)], 0, opening.id);
+      [Math.min(...xs), Math.max(...xs)], [Math.min(...ys), Math.max(...ys)], 0, opening.id, voids.profile);
   }
   unknownKeys(spec, WALL_KEYS, "A wall zone takes wall, face, region, behind and margin.");
   const wall = saved(elements, spec.wall);
@@ -277,7 +317,102 @@ function isService(elements: Elements, el: BimElement): boolean {
   return category !== null && category !== "generic";
 }
 
+/**
+ * The least depth from the face of the part of a body inside the zone (grown by the margin): each edge of
+ * the body clipped to the zone in the wall's terms, depth taken at the clipped ends. A long run that
+ * reaches the face elsewhere along the wall doesn't read as shallow inside a small region. Falls back to
+ * the body's own corners when no edge crosses the zone (a body wrapping round it).
+ */
+function depthInZone(zone: Zone, piece: Convex, grow: number): number {
+  const depthOf = zone.depth;
+  if (!depthOf) return Infinity;
+  const pts = piece.points;
+  const corners = () => pts.reduce((m, p) => Math.min(m, depthOf(p)), Infinity);
+  const frame = zone.frame;
+  if (!frame) return corners();
+  const n = pts.length;
+  const at = (i: number): P3 => pts[i % n] ?? pts[0] ?? { x: 0, y: 0, z: 0 };
+  const edges: [P3, P3][] = [];
+  if (piece.topology === "loft" && n % 2 === 0) {
+    const k = n / 2;
+    for (let i = 0; i < k; i++) edges.push([at(i), at((i + 1) % k)], [at(k + i), at(k + ((i + 1) % k))], [at(i), at(k + i)]);
+  } else if (n <= 40) {
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) edges.push([at(i), at(j)]);
+  } else {
+    return corners();
+  }
+  const lo = frame.lo.map((v) => v - grow), hi = frame.hi.map((v) => v + grow);
+  let best = Infinity;
+  for (const [p, q] of edges) {
+    const a = frame.coords(p), b = frame.coords(q);
+    let t0 = 0, t1 = 1;
+    for (const axis of [0, 1, 2] as const) {
+      const l = lo[axis] ?? -Infinity, h = hi[axis] ?? Infinity, pa = a[axis], d = b[axis] - pa;
+      if (Math.abs(d) < 1e-9) {
+        if (pa < l || pa > h) t1 = -1;
+        continue;
+      }
+      const u0 = (l - pa) / d, u1 = (h - pa) / d;
+      t0 = Math.max(t0, Math.min(u0, u1));
+      t1 = Math.min(t1, Math.max(u0, u1));
+    }
+    if (t0 > t1) continue;
+    const point = (t: number): P3 => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t });
+    best = Math.min(best, depthOf(point(t0)), depthOf(point(t1)));
+  }
+  return Number.isFinite(best) ? best : corners();
+}
+
 const mmOut = (v: number): Measure => measure("length", Math.round(v * 10) / 10, "mm");
+
+/** How far past its stored points an unreadable service may still reach, mm: wide enough for any run or part body. */
+const ROUGH_REACH_MM = 3000;
+
+type ShapeRead =
+  | { readonly kind: "shape"; readonly shape: NonNullable<ReturnType<typeof elementShape>> }
+  /** Known to have nothing to cut: a part not placed yet, a run of no length. */
+  | { readonly kind: "skip" }
+  /** A service whose body, and so whose bounds, can't be read. */
+  | { readonly kind: "unread"; readonly reason: string };
+
+function readShape(elements: Elements, el: BimElement, levels: (name: string) => number | null): ShapeRead {
+  let unread: unknown = undefined;
+  let shape: ReturnType<typeof elementShape>;
+  try {
+    shape = elementShape(elements, el, levels, (err) => { unread ??= err ?? new Error("its body couldn't be read"); });
+  } catch (err) {
+    return { kind: "unread", reason: `its shape couldn't be read${err instanceof Error && err.message ? `: ${err.message}` : ""}` };
+  }
+  if (unread !== undefined) return { kind: "unread", reason: `its shape couldn't be read${unread instanceof Error && unread.message ? `: ${unread.message}` : ""}` };
+  if (shape) return { kind: "shape", shape };
+  if (el.kind === "part" && el.planned !== undefined) return { kind: "skip" };
+  if (el.kind === "run_segment" && Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y, el.end.z - el.start.z) < 1e-6) return { kind: "skip" };
+  return { kind: "unread", reason: el.kind === "part" && elements[el.typeId]?.kind !== "part_type" ? "its part type is missing, so it has no body to read" : "it has no body to read" };
+}
+
+/** Where an element's own stored points put it, without its body: null when even those can't be read. */
+function roughBox(elements: Elements, el: BimElement): Aabb | null {
+  const level = (id: string) => {
+    const l = elements[id];
+    return l?.kind === "level" && Number.isFinite(l.elevationMm) ? l.elevationMm : null;
+  };
+  const pts: P3[] = [];
+  if (el.kind === "run_segment") {
+    const z = level(el.levelId);
+    if (z === null) return null;
+    pts.push({ x: el.start.x, y: el.start.y, z: el.start.z + z }, { x: el.end.x, y: el.end.y, z: el.end.z + z });
+  } else if (el.kind === "run_fitting") {
+    const z = level(el.levelId);
+    if (z === null) return null;
+    pts.push({ x: el.position.x, y: el.position.y, z: el.position.z + z });
+  } else if (el.kind === "part") {
+    const z = level(el.levelId);
+    if (z === null) return null;
+    pts.push({ x: el.position.x, y: el.position.y, z: z + (el.offsetMm ?? 0) });
+  }
+  if (pts.length === 0 || pts.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z))) return null;
+  return aabbOf(pts);
+}
 
 /** The services in a zone of the model as it is now, the script's own edits included. */
 export function servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult {
@@ -293,19 +428,23 @@ export function servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesIn
     for (const id of Object.keys(elements).sort()) {
       const el = elements[id];
       if (!el || !isLiveElement(el) || el.id === zone.wallId || el.id === zone.openingId || !isService(elements, el)) continue;
-      let shape;
-      try {
-        shape = elementShape(elements, el, levels);
-      } catch {
-        shape = null;
+      const read = readShape(elements, el, levels);
+      if (read.kind === "skip") continue;
+      if (read.kind === "unread") {
+        // A service whose body can't be read: unless where it is stored puts it well clear of the zone,
+        // say it wasn't checked rather than drop it from both lists.
+        const rough = roughBox(elements, el);
+        if (!rough || overlaps(rough, zone.box, marginMm + ROUGH_REACH_MM)) notChecked.push({ id, element: el.kind, reason: read.reason });
+        continue;
       }
-      if (!shape || (shape.role !== "mep" && shape.role !== "equipment")) continue;
+      const shape = read.shape;
+      if (shape.role !== "mep" && shape.role !== "equipment") continue;
       if (!overlaps(shape.box, zone.box, marginMm)) continue;
       let pieces: readonly Convex[];
       try {
         pieces = shape.pieces();
       } catch (e) {
-        notChecked.push({ id, element: el.kind, reason: e instanceof Error ? e.message : "its body could not be built" });
+        notChecked.push({ id, element: el.kind, reason: `its body couldn't be built${e instanceof Error && e.message ? `: ${e.message}` : ""}` });
         continue;
       }
       let gap = Infinity;
@@ -314,7 +453,7 @@ export function servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesIn
         const d = distance(zone.convex, piece);
         if (d > marginMm) continue;
         gap = Math.min(gap, d);
-        if (zone.depth) for (const p of piece.points) depth = Math.min(depth, zone.depth(p));
+        if (zone.depth) depth = Math.min(depth, depthInZone(zone, piece, marginMm));
       }
       if (!Number.isFinite(gap)) continue;
       items.push({

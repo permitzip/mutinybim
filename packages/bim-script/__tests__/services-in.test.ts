@@ -8,7 +8,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel, HIDDEN_SERVICES_REGION, HIDDEN_SERVICES_WALL, RECORDED_HIDDEN_SERVICES, type HiddenServiceRow } from "@permitzip/bim-first-party/seed";
-import { DEFAULT_SETTINGS, executeCommand, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, equipment, routes, runScript, sliceModel, units, type ScriptContext, type ServiceInZone } from "@permitzip/bim-script";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { measureIn } from "@permitzip/bim-units";
@@ -126,6 +126,73 @@ it("refuses a zone it can't read, in words", async () => {
     expect(() => checks.servicesIn(ctx, { wall: s.wall, box: { min: { x: ft(0), y: ft(0), z: ft(0) }, max: { x: ft(1), y: ft(1), z: ft(1) } } } as never)).toThrow(/exactly one/);
     expect(() => checks.servicesIn(ctx, { wall: s.wall, region: { from: ft(5), to: ft(4), bottom: ft(1), top: ft(2) } })).toThrow(/past region.from/);
     expect(() => checks.servicesIn(ctx, { opening: s.pipe })).toThrow(/not in a wall/);
+  });
+});
+
+it("looks over a sloped wall's whole height, not its height at the middle of the span", async () => {
+  // A 4 m wall whose top rises from 1 m to 3 m. At 3.5 m along it is 2.75 m high.
+  const built = withUpgradePolicy(() => true, () => [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_element", kind: "wall", elementId: "ramp", levelId: "L1", size: { heightMm: 3000, thicknessMm: 200 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } } },
+  ].reduce((m: ModelState, c) => {
+    const r = executeCommand(m, c as never);
+    if (!r.ok) throw new Error(r.error.message);
+    return r.model;
+  }, empty()));
+  const ramp = built.elements.ramp as Extract<ModelState["elements"][string], { kind: "wall" }>;
+  const model = { ...built, elements: { ...built.elements, ramp: { ...ramp, bodyProfile: [{ atMm: 0, baseMm: 0, topMm: 1000 }, { atMm: 4000, baseMm: 0, topMm: 3000 }] } } };
+  await run(model, (ctx) => {
+    const pipe = routes.along(ctx, {
+      level: "L1", domain: "pipe", size: routes.pipe(inch(1), "copper"), height: units.mm(2500), insulation: null,
+      system: { id: "dcw", kind: "domestic_cold_water", name: "Domestic cold water" },
+      points: [{ x: units.mm(3500), y: units.mm(-1000) }, { x: units.mm(3500), y: units.mm(1000) }],
+    }).segment(1);
+    const found = checks.servicesIn(ctx, { wall: "ramp" });
+    expect(ids(found.items)).toEqual([pipe]);
+    expect(mm(found.zone.max.z)).toBe(3000);
+  });
+});
+
+it("tests a round bore by its circle, not the square round it", async () => {
+  await run(empty(), (ctx) => {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: { x: units.mm(0), y: units.mm(0) }, to: { x: units.mm(4000), y: units.mm(0) }, thickness: inch(8), height: units.mm(3000) });
+    // A 300 mm bore centred 2000 mm along and 1500 mm up.
+    const bore = building.wallOpening(ctx, { wall, along: units.mm(2000), sill: units.mm(1350), diameter: units.mm(300), mark: "C-1" });
+    // A 20 mm run through the wall near the bore's corner: inside its bounding square, about 17 mm clear of the circle.
+    const run20 = (along: number, up: number, id: string) => routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(units.mm(20), "copper"), height: units.mm(up), insulation: null,
+      system: { id, kind: "domestic_cold_water", name: "Domestic cold water" },
+      points: [{ x: units.mm(along), y: units.mm(-1000) }, { x: units.mm(along), y: units.mm(1000) }],
+    }).segment(1);
+    const corner = run20(2000 + 125, 1500 + 125, "corner");
+    const through = run20(2000 + 50, 1500, "through");
+    const hit = checks.servicesIn(ctx, { opening: bore, margin: units.mm(0) });
+    expect(ids(hit.items)).toEqual([through]);
+    expect(ids(hit.items)).not.toContain(corner);
+    // With a margin past the clearance, the corner run is listed with its gap.
+    const near = checks.servicesIn(ctx, { opening: bore, margin: units.mm(30) });
+    expect(ids(near.items).sort()).toEqual([corner, through].sort());
+    expect(mm(near.items.find((i) => i.id === corner)!.gap)).toBeGreaterThan(5);
+  });
+});
+
+it("measures a diagonal run's depth inside the region, not where it meets the face elsewhere", async () => {
+  await run(empty(), (ctx) => {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(8), height: ft(10) });
+    // Crosses the wall at 22.5° to it: in through the left (north) face near 1962 mm along, out through the right near 2453 mm.
+    const pipe = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4), insulation: null,
+      system: { id: "dcw", kind: "domestic_cold_water", name: "Domestic cold water" },
+      points: [{ x: units.mm(0), y: units.mm(914.4) }, { x: units.mm(2 * 914.4 / Math.tan(Math.PI / 8)), y: units.mm(-914.4) }],
+    }).segment(1);
+    // A small region at the far side: the run there is most of the way through the wall.
+    const found = checks.servicesIn(ctx, { wall, region: { from: units.mm(2350), to: units.mm(2450), bottom: ft(3), top: ft(5) }, margin: units.mm(0) });
+    expect(ids(found.items)).toEqual([pipe]);
+    expect(mm(found.items[0]!.depthFromFace)).toBeGreaterThan(100);
+    // Over the whole wall the run reaches the face, so it reads 0 there.
+    expect(mm(checks.servicesIn(ctx, { wall, margin: units.mm(0) }).items.find((i) => i.id === pipe)!.depthFromFace)).toBe(0);
   });
 });
 
