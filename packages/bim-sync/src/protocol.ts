@@ -21,10 +21,10 @@ const walkStateSchema = z.object({
   ...walkUse,
   /**
    * A part to drive: where it is, measured from where the model has it, the
-   * floor its driver has under it there, and its controls. Its `value` is 1 while the sender is at the wheel, else 0.
+   * floor its driver has under it there, its controls, and the steering they hold, 1 left to -1 right. Its `value` is 1 while the sender is at the wheel, else 0.
    * The hub lets one walker at a time be there (walk-leases.ts).
    */
-  drive: z.object({ pose: drivePoseSchema, floor: driveFloorSchema, controls: driveControlValuesSchema.optional() }).optional(),
+  drive: z.object({ pose: drivePoseSchema, floor: driveFloorSchema, controls: driveControlValuesSchema.optional(), steer: z.number().min(-1).max(1).optional() }).optional(),
 });
 export type WalkState = z.infer<typeof walkStateSchema>;
 export const MAX_WALK_STATES = 256;
