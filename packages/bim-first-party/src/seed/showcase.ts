@@ -232,7 +232,7 @@ import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
-import { showcaseServiceCoordination, showcaseServiceCoordinationSheet } from "./showcase-service-coordination";
+import { SERVICE_COORDINATION_AIR, showcaseServiceCoordination, showcaseServiceCoordinationSheet } from "./showcase-service-coordination";
 import { showcaseWoodProducts, showcaseWoodProductsDesign, showcaseWoodProductsSheet } from "./showcase-wood-products";
 import { showcasePortalFrames } from "./showcase-portal-frames";
 import { HOUSE_IDS, showcaseHouse, showcaseHouseChoices, showcaseHouseConnectors, showcaseHouseSheets } from "./showcase-residential-house";
@@ -422,6 +422,7 @@ const STANDALONE_AIR_SYSTEMS = [
   CEILING_CLEARANCE_SYSTEM,
   AIR_SCHEMATIC_FIT_SYSTEM,
   HOUSE_IDS.air,
+  ...SERVICE_COORDINATION_AIR,
   ...CURB_DROP_SCHEMATIC_HIDDEN,
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
