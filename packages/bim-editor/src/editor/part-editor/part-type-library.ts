@@ -1,4 +1,4 @@
-import { partTypeDefinitionSchema, partWithoutPictures, type PartTypeDefinition } from '@permitzip/bim-kernel'
+import { partWithoutPictures, readablePartTypeDefinitionSchema, type PartTypeDefinition } from '@permitzip/bim-kernel'
 import type { EditorDataAnswer, EditorDataHost, EditorPartPublishRequest } from '@permitzip/bim-editor-host'
 import { unavailableWords } from '@permitzip/bim-editor/host/unavailable'
 import { confirmedPartPublish, isPartPublishRefusal, type LibraryPartTypeEntry } from '../../contracts/bim/firm-part-versions'
@@ -29,7 +29,7 @@ export async function libraryErrorText(res: EditorDataAnswer): Promise<string> {
 }
 
 function isEntry(v: unknown): v is LibraryPartTypeEntry {
-  return isRecord(v) && typeof v.id === 'string' && typeof v.key === 'string' && typeof v.revision === 'number' && Array.isArray(v.revisions) && partTypeDefinitionSchema.safeParse(v.definition).success
+  return isRecord(v) && typeof v.id === 'string' && typeof v.key === 'string' && typeof v.revision === 'number' && Array.isArray(v.revisions) && readablePartTypeDefinitionSchema.safeParse(v.definition).success
 }
 
 /** The firm library refused or failed a read; `status` is its HTTP answer (403: this person may not read the library). */

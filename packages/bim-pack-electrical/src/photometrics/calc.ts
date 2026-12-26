@@ -4,6 +4,7 @@ import {
   findLevelByName,
   normalizeLevelName,
   outlineAreaMm2,
+  partHosting,
   planRings,
   pointInPolygon2D,
   polygonOverlapAreaMm2,
@@ -571,7 +572,7 @@ export function collectLuminaires(model: ModelState, battery90MinDerate: number)
         ? "pole"
         : /\b(bollard)\b/.test(label)
           ? "bollard"
-          : pt.definition.hosting === "wall_face" || /\b(wall|sconce|pack|exit)\b/.test(label)
+          : partHosting(part.typeId, pt.definition)?.mode === "wall_face" || /\b(wall|sconce|pack|exit)\b/.test(label)
             ? "wall"
             : /\b(pendant|suspended|linear)\b/.test(label)
               ? "pendant"

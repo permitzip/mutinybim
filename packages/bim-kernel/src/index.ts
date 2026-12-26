@@ -36,6 +36,7 @@ export * from "./routing/flex";
 export * from "./routing/levels-across";
 export * from "./routing/end-measurement";
 export * from "./library/builtin";
+export * from "./library/part-hosting";
 export * from "./library/product";
 export * from "./library/refresh";
 export * from "./library/revit-convert";
