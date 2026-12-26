@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-626, S-627, S-629 and S-630: floors and roofs framed in cold-formed steel. The
+ * Showcase S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel. The
  * members follow the floor, roof and walls, every check is worked out, wood
  * can't frame the same floor, and a guest gets the drawn steel and no more.
  */
@@ -12,7 +12,7 @@ import { cfsDeckOf, cfsDeckValues, type CfsFloorSettingsInput } from "@permitzip
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { STEEL_DECKS, STEEL_DECK_SETTINGS, STEEL_DECK_SHEETS } from "../src/seed/showcase-steel-decks";
 
-const model = createShowcaseDemoModel("showcase-s626");
+const model = createShowcaseDemoModel("showcase-s635");
 type Key = keyof typeof STEEL_DECKS;
 const KEYS = Object.keys(STEEL_DECKS) as Key[];
 const el = (m: ModelState, id: string): BimElement => { const e = m.elements[id]; if (!e) throw new Error(`${id} missing`); return e; };
@@ -28,7 +28,7 @@ const lint = (m: ModelState) => {
 };
 const without = (id: string) => run(model, { type: "delete_elements", ids: [id], policy: "disconnect" } as Command);
 
-describe("Showcase S-626, S-627, S-629 and S-630", () => {
+describe("Showcase S-635, S-636, S-637 and S-638", () => {
   it.each(KEYS)("frames the %s completely, with every member and connection checked", (key) => {
     const r = deck(model, key);
     expect(r).toMatchObject({ complete: true, engineering: "complete", unresolved: [] });

@@ -31,9 +31,9 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   // its stud wall carry no class or section. Check their size and axes separately, outside the steel count.
   const shell = level.filter((beam) => beam.groupId === "group-a203-shell" || beam.groupId === "group-a204-studs");
   expect(shell.map((beam) => beam.id).sort()).toEqual(["a203-beam-1", "a203-beam-2", "a204-header-1"]);
-  // The rolled beam S-627's steel joists hang from. It is not part of the campus steel.
-  const joistBeam = level.filter((beam) => beam.id.startsWith("s627-"));
-  expect(joistBeam.map((beam) => beam.id)).toEqual(["s627-b1"]);
+  // The rolled beam S-636's steel joists hang from. It is not part of the campus steel.
+  const joistBeam = level.filter((beam) => beam.id.startsWith("s636-"));
+  expect(joistBeam.map((beam) => beam.id)).toEqual(["s636-b1"]);
   const bay = level.filter((beam) => beam.id.startsWith("pc-"));
   expect(bay.map((beam) => beam.id).sort()).toEqual(["pc-dt-1", "pc-dt-2", "pc-it-1", "pc-it-2"]);
   const timber = level.filter((beam) => beam.id.startsWith("s508-"));
