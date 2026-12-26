@@ -1,5 +1,6 @@
 import type { ElementChange } from "../store";
 import type { BimElement, ModelState } from "../types";
+import { hostIdOf } from "./host-id";
 
 type Elements = ModelState["elements"];
 
@@ -8,7 +9,9 @@ export interface ElementReads {
   readonly ids: ReadonlySet<string>;
   /** Kinds it went through every record of. */
   readonly kinds: ReadonlySet<string>;
-  /** It listed the whole model, which counts as reading all of it, so `ids` and `kinds` are empty. */
+  /** Hosts it listed the hosted of, whatever their kind: a door added to one counts, and one only edited doesn't. */
+  readonly hosts: ReadonlySet<string>;
+  /** It listed the whole model, which counts as reading all of it, so the rest are empty. */
   readonly all: boolean;
 }
 
@@ -22,6 +25,7 @@ class Notes implements ProxyHandler<Elements> {
   /** Made when there is something to put in them: most answers read nothing. */
   ids: Set<string> | undefined;
   kinds: Set<string> | undefined;
+  hosts: Set<string> | undefined;
   all = false;
 
   constructor(readonly source: Elements) {}
@@ -49,7 +53,7 @@ class Notes implements ProxyHandler<Elements> {
 
   ownKeys(target: Elements): (string | symbol)[] {
     this.all = true;
-    this.ids = this.kinds = undefined;
+    this.ids = this.kinds = this.hosts = undefined;
     return Reflect.ownKeys(target);
   }
 }
@@ -69,6 +73,16 @@ export function readingKinds(elements: Elements, kinds: readonly string[]): Elem
   return at;
 }
 
+/** `readingKinds` for an index of what each host holds: notes that what `hostId` holds was listed. */
+export function readingHosted(elements: Elements, hostId: string): Elements {
+  let at = elements;
+  for (let notes: unknown = Reflect.get(at, NOTES); notes instanceof Notes; notes = Reflect.get(at, NOTES)) {
+    if (!notes.all) (notes.hosts ??= new Set()).add(hostId);
+    at = notes.source;
+  }
+  return at;
+}
+
 /**
  * Work something out from a model and note every record it read on the way.
  * The answer can be kept until one of those changes (`ReadIndex`). The notes
@@ -81,7 +95,7 @@ export function readingKinds(elements: Elements, kinds: readonly string[]): Elem
 export function withElementReads<T>(source: Elements, work: (elements: Elements) => T): { readonly result: T; readonly reads: ElementReads } {
   const notes = new Notes(source);
   const result = work(new Proxy(source, notes));
-  return { result, reads: { ids: notes.ids ?? NONE, kinds: notes.kinds ?? NONE, all: notes.all } };
+  return { result, reads: { ids: notes.ids ?? NONE, kinds: notes.kinds ?? NONE, hosts: notes.hosts ?? NONE, all: notes.all } };
 }
 
 /** Sets by key, each gone again once it is empty. */
@@ -115,8 +129,10 @@ type Held = string | readonly string[];
 export class ReadIndex {
   private readonly ids = new Map<string, Held>();
   private readonly kinds = new Map<string, Held>();
+  private readonly hosts = new Map<string, Held>();
   private readonly byId = new Listed();
   private readonly byKind = new Listed();
+  private readonly byHost = new Listed();
   private readonly byAll = new Set<string>();
   private turned = false;
 
@@ -124,6 +140,7 @@ export class ReadIndex {
   put(answer: string, reads: ElementReads | null): void {
     this.hold(this.ids, this.byId, answer, reads?.ids ?? NONE);
     this.hold(this.kinds, this.byKind, answer, reads?.kinds ?? NONE);
+    this.hold(this.hosts, this.byHost, answer, reads?.hosts ?? NONE);
     if (reads?.all) this.byAll.add(answer);
     else this.byAll.delete(answer);
   }
@@ -136,6 +153,7 @@ export class ReadIndex {
   add(answer: string, reads: ElementReads): void {
     this.hold(this.ids, this.byId, answer, both(this.ids.get(answer), reads.ids));
     this.hold(this.kinds, this.byKind, answer, both(this.kinds.get(answer), reads.kinds));
+    this.hold(this.hosts, this.byHost, answer, both(this.hosts.get(answer), reads.hosts));
     if (reads.all) this.byAll.add(answer);
   }
 
@@ -143,13 +161,15 @@ export class ReadIndex {
   touchedBy(changes: readonly ElementChange[]): Set<string> {
     if (!this.turned) {
       this.turned = true;
-      for (const [held, by] of [[this.ids, this.byId], [this.kinds, this.byKind]] as const) for (const [answer, keys] of held) for (const key of listOf(keys)) by.add(key, answer);
+      for (const [held, by] of [[this.ids, this.byId], [this.kinds, this.byKind], [this.hosts, this.byHost]] as const) for (const [answer, keys] of held) for (const key of listOf(keys)) by.add(key, answer);
     }
     const out = new Set(changes.length > 0 ? this.byAll : NONE);
     const kinds = new Set<BimElement["kind"]>();
     for (const { id, was, is } of changes) {
       for (const answer of this.byId.get(id)) out.add(answer);
       for (const record of [was, is]) if (record) kinds.add(record.kind);
+      const [from, to] = [hostIdOf(was), hostIdOf(is)];
+      if (from !== to) for (const host of [from, to]) if (host !== null) for (const answer of this.byHost.get(host)) out.add(answer);
     }
     for (const kind of kinds) for (const answer of this.byKind.get(kind)) out.add(answer);
     return out;

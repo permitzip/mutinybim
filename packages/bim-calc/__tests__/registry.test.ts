@@ -170,16 +170,26 @@ describe("the catalogue", () => {
       "struct.gravity_load_path",
       "struct.pad_footing_assembly",
       "struct.prestressed_member",
+      "struct.rafter_ties",
       "struct.rc_column",
       "struct.simple_beam",
       "struct.spread_footing",
       "struct.wall_footing",
+      "struct.wood_anchorage",
       "struct.wood_beam",
-      // Wood floor members, from the floor framing, NDS 2018 only.
+      // Studs, posts and packs with bending.
+      "struct.wood_beam_column",
+      // Bearing and dowel-type connections.
+      "struct.wood_bearing",
+      "struct.wood_connected_member",
+      "struct.wood_connection",
+      // Wood floor members, from the floor framing.
       "struct.wood_floor_member",
-      // Wood header selection and stud compression, NDS 2018 only, from the project's NDS Code of Record.
+      // Wood header selection and stud compression, from the project's NDS Code of Record.
       "struct.wood_header_design",
-      // Sawn wood roof members, from the roof framing, NDS 2018 only.
+      // Continuous and overhanging members.
+      "struct.wood_member",
+      // Sawn wood roof members, from the roof framing.
       "struct.wood_roof_member",
       "struct.wood_stud",
     ]);

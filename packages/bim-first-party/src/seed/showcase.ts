@@ -230,6 +230,16 @@ import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
 import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-steel-framing";
 import { showcaseSteelDecks, showcaseSteelDeckSheets } from "./showcase-steel-decks";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
+import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
+import { showcaseLumberOrder } from "./showcase-lumber-order";
+import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
+import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
+import { showcaseFloorOpenings } from "./showcase-floor-openings";
+import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
+import { SERVICE_COORDINATION_AIR, SERVICE_COORDINATION_WATER, showcaseServiceCoordination, showcaseServiceCoordinationSheet } from "./showcase-service-coordination";
+import { showcaseWoodProducts, showcaseWoodProductsDesign, showcaseWoodProductsSheet } from "./showcase-wood-products";
+import { showcasePortalFrames } from "./showcase-portal-frames";
+import { HOUSE_IDS, showcaseHouse, showcaseHouseChoices, showcaseHouseConnectors, showcaseHouseSheets } from "./showcase-residential-house";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
@@ -415,6 +425,8 @@ const STANDALONE_AIR_SYSTEMS = [
   CHANGE_HEIGHT_SYSTEM,
   CEILING_CLEARANCE_SYSTEM,
   AIR_SCHEMATIC_FIT_SYSTEM,
+  HOUSE_IDS.air,
+  ...SERVICE_COORDINATION_AIR,
   ...CURB_DROP_SCHEMATIC_HIDDEN,
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
@@ -3395,7 +3407,7 @@ function buildShowcase(modelId: string): ModelState {
   const dwvExampleSystems = [
     DWV_RULES_SYSTEM, DWV_MATERIAL_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM,
     VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM,
-    VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS,
+    VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, HOUSE_IDS.plumbing.drain,
   ];
   // Fire-alarm connectivity on Level 1: a control panel, two smoke detectors, a pull station and a horn/strobe,
   // an SLC for the initiating devices and an NAC for the notification appliance. Free-standing in the open
@@ -5388,7 +5400,7 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-water",
       name: "Domestic Water & DHWR Riser Diagram",
       viewType: "detail",
-      props: { discipline: reviewPartition(waterReturn).discipline, diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM] } } },
+      props: { discipline: reviewPartition(waterReturn).discipline, diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM, HOUSE_IDS.plumbing.water, ...SERVICE_COORDINATION_WATER] } } },
     },
     { type: "create_view", viewId: "view-sched-plumb", name: "Plumbing Fixture Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: plumbingScheduleDef } },
     { type: "create_view", viewId: "view-sched-wh", name: "Water Heater Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: waterHeaterScheduleDef } },
@@ -8601,6 +8613,35 @@ function buildShowcase(modelId: string): ModelState {
   // S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
   m = runCmds(m, showcaseSteelDecks());
   m = runCmds(m, showcaseSteelDeckSheets());
+  // S-615 to S-618: a two-story wood house from its framing to its lumber list.
+  m = runCmds(m, showcaseHouse());
+  m = runCmds(m, showcaseHouseConnectors(m));
+  m = runCmds(m, showcaseHouseChoices(m));
+  m = runCmds(m, showcaseHouseSheets(m));
+  // S-621: the lumber to buy for S-613's house, and how to cut it.
+  m = runCmds(m, showcaseLumberOrder());
+  // S-622: a garage braced by portal frames and alternate panels (IRC 2021 R602.10.6).
+  m = runCmds(m, showcasePortalFrames());
+  // S-623: a soffit, a chimney and a chase the model doesn't draw (IRC 2021 R302.11).
+  m = runCmds(m, showcaseConcealedSpaces());
+  // S-624: supplier trusses to footings, and members designed under what reaches them.
+  m = runCmds(m, showcaseLoadPath());
+  m = runCmds(m, showcaseLoadPathSheet(m));
+  // S-626: a wood product catalog, and S-613's hold-downs checked into the wood and the concrete.
+  m = runCmds(m, showcaseWoodProducts());
+  m = runCmds(m, showcaseWoodProductsDesign(m));
+  m = runCmds(m, showcaseWoodProductsSheet(m));
+  // S-625: a house with crossing gables and a tied garage, framed as the whole-house setup proposes.
+  m = runCmds(m, showcaseHouseSetup());
+  m = runCmds(m, showcaseHouseSetupFraming(m));
+  m = runCmds(m, showcaseHouseSetupSheet(m));
+  // S-628: a cantilevered floor with a stair opening and an angled edge, on walls with their details stated.
+  m = runCmds(m, showcaseFloorOpenings());
+  // S-627: pipes and ducts through joists, I-joists and a truss, and what each contact is.
+  m = runCmds(m, showcaseServiceCoordination());
+  m = runCmds(m, showcaseServiceCoordinationSheet());
+  // S-629: how far S-613's and S-615's houses have got, stage by stage, and what they are built from.
+  m = runCmds(m, showcaseWoodHouseStatus());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {
-  asElementId, DEFAULT_PARTITION, draftElements, elementsOfKind, freezeElements, ReadIndex, readingKinds, USABLE_SOURCE_POINT, UsableIndex, withElementReads,
+  asElementId, DEFAULT_PARTITION, draftElements, elementsOfKind, freezeElements, hostedIds, ReadIndex, readingKinds, USABLE_SOURCE_POINT, UsableIndex, withElementReads,
   type BimElement, type ElementReads, type ModelState, type Usable, type UsableSourceRow,
 } from "../src";
 import { lineLevelId } from "../src/joins/rows";
@@ -76,6 +76,24 @@ describe("what an answer read", () => {
     for (const { reads } of [outer, outer.result]) expect([[...reads.ids], [...reads.kinds], reads.all]).toEqual([[id], ["wall"], false]);
   });
 
+  it("notes whose hosted were listed, and gives the answer back when one comes or goes and not when one is only edited", () => {
+    const elements = model();
+    const door = (hostId: string, id = "d1") => ({ id, kind: "opening", hostId }) as BimElement;
+    const held = edited(elements, (draft) => { draft.d1 = door("w1"); });
+    const index = new ReadIndex();
+    for (const answer of ["w1", "w2"]) {
+      const { result, reads } = withElementReads(held, (read) => hostedIds(read, answer));
+      expect(result).toEqual(answer === "w1" ? ["d1"] : []);
+      expect([[...reads.hosts], reads.ids.size, reads.all]).toEqual([[answer], 0, false]);
+      index.put(answer, reads);
+    }
+    const again = (was: BimElement | undefined, is: BimElement | undefined) => [...index.touchedBy(change(was, is))].sort();
+    expect(again(undefined, door("w1", "d2"))).toEqual(["w1"]);
+    expect(again(door("w1"), undefined)).toEqual(["w1"]);
+    expect(again(door("w1"), door("w2"))).toEqual(["w1", "w2"]);
+    expect(again(door("w1"), { ...door("w1"), version: 2 })).toEqual([]);
+  });
+
   it("notes a record looked for in any way, found or not", () => {
     const elements = model();
     const { id } = level(elements);
@@ -106,26 +124,27 @@ describe("what an answer read", () => {
   it("gives back every answer that read what changed, as a plain search finds them", () => {
     let seed = 7;
     const pick = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
-    const elements = Object.values(model());
+    const door = { id: "d1", kind: "opening", hostId: "w1" } as BimElement;
+    const elements = [...Object.values(model()), door];
     const kinds = [...new Set(elements.map((el) => el.kind))];
     const index = new ReadIndex();
     const held = new Map<string, ElementReads>();
     for (let step = 0; step < 2000; step++) {
       const answer = `a${pick(40)}`;
       const some = <T>(from: readonly T[]) => new Set(Array.from({ length: pick(4) }, () => from[pick(from.length)]).flatMap((x) => x ?? []));
-      const reads = pick(6) ? { ids: some(elements.map((el): string => el.id)), kinds: pick(3) ? new Set<string>() : new Set<string>(kinds.slice(0, pick(2))), all: !pick(20) } : null;
+      const reads = pick(6) ? { ids: some(elements.map((el): string => el.id)), kinds: pick(3) ? new Set<string>() : new Set<string>(kinds.slice(0, pick(2))), hosts: pick(3) ? new Set<string>() : new Set(["w1"]), all: !pick(20) } : null;
       const before = held.get(answer);
       // Some keep what they read before, for an undo to go back to.
       const adds = reads && before && pick(3) === 0;
       if (adds) index.add(answer, reads);
       else index.put(answer, reads);
-      if (adds) held.set(answer, { ids: new Set([...before.ids, ...reads.ids]), kinds: new Set([...before.kinds, ...reads.kinds]), all: before.all || reads.all });
+      if (adds) held.set(answer, { ids: new Set([...before.ids, ...reads.ids]), kinds: new Set([...before.kinds, ...reads.kinds]), hosts: new Set([...before.hosts, ...reads.hosts]), all: before.all || reads.all });
       else if (reads) held.set(answer, reads);
       else held.delete(answer);
       const el = elements[pick(elements.length)];
       // Nothing is asked at first, as when a model is opened and nobody edits it yet.
       if (!el || step < 300) continue;
-      const plain = [...held].filter(([, r]) => r.all || r.ids.has(el.id) || r.kinds.has(el.kind)).map(([a]) => a);
+      const plain = [...held].filter(([, r]) => r.all || r.ids.has(el.id) || r.kinds.has(el.kind) || ("hostId" in el && r.hosts.has(el.hostId))).map(([a]) => a);
       expect([...index.touchedBy(change(el, undefined))].sort()).toEqual(plain.sort());
     }
     expect(index.touchedBy([]).size).toBe(0);

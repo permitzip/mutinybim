@@ -96,7 +96,7 @@ export {
 } from "./prestressed";
 export { PRESTRESSED_MEMBER_CALC, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_CITES, PRESTRESSED_REVIEW_NOTICE, runPrestressedMember } from "./prestressed-calc";
 export { PRESTRESSED_MEMBER_SHEET, PRESTRESSED_MEMBER_SHEET_ID, prestressedMemberSheetSpec } from "./prestressed-sheet";
-export { woodBeam, woodBeamInputSchema, beamStabilityFactor, effectiveLength, temperatureFactors, WOOD_BEAM_CALC_ID, WOOD_BEAM_CALC_VERSION, type WoodBeamInput, type WoodBeamResult } from "./wood-beam";
+export { glulamVolumeFactor, woodBeam, woodBeamInputSchema, beamStabilityFactor, effectiveLength, temperatureFactors, WOOD_BEAM_CALC_ID, WOOD_BEAM_CALC_VERSION, type WoodBeamInput, type WoodBeamResult } from "./wood-beam";
 export { WOOD_BEAM_CALC, WOOD_BEAM_EXAMPLE, WOOD_BEAM_NOTICE, runWoodBeam } from "./wood-beam-calc";
 export { WOOD_BEAM_SHEET, woodBeamSheetSpec } from "./wood-beam-sheet";
 export { tributaryStrips, carriesDeck, deckPointShares, type DeckSpan, type SpanSupport, type TributaryStrip, type DeckPointShare } from "./tributary";
@@ -128,6 +128,8 @@ export {
 export { STRUCTURAL_READS, LOAD_PATH_READ_ID } from "./reads";
 export { beamSectionUnresolved, BEAM_SECTION_UNRESOLVED_RULE_ID, footingUnsupported, footingUnsupportedAll, COLUMN_ON_BEAM_RULE_ID, FOOTING_UNSUPPORTED_RULE_ID, type StructFinding } from "./lint";
 export { STRUCTURAL_MATERIAL, STRUCTURAL_MATERIALS } from "./materials";
+export type { StudPack } from "./wood-framing/wall-framing-members";
+export { TRUSS_REACTION_CASES, type TrussReactionCase } from "./wood-truss";
 export { dressedLumber, WOOD_TRUSS_CLASS, WOOD_TRUSS_MAX_PLIES, woodTrussDataSchema, woodTrussSeatMm, woodTrussShape, type WoodTrussBearing, type WoodTrussChord, type WoodTrussData, type WoodTrussMember, type WoodTrussPlate, type WoodTrussResult, type WoodTrussRole, type WoodTrussShape, type WoodTrussWeb } from "./wood-truss";
 export { WOOD_TRUSS_CONFIGURATIONS, woodTrussLayout, type WoodTrussConfiguration, type WoodTrussLayout, type WoodTrussShapeInput } from "./wood-truss-shapes";
 export { planWoodTrussRun, readWoodTruss, WOOD_TRUSS_DATA_PARAM, WOOD_TRUSS_IFC_RELATIONS, woodTrussPartType, type WoodTrussRead, type WoodTrussRunInput, type WoodTrussType } from "./wood-truss-part";
@@ -144,15 +146,26 @@ export { ANCHOR_FIELD_PROVIDER, GEOMETRY_OK, ANCHOR_ASSEMBLY_MEASURE_RULE, ANCHO
 export { ANCHOR_GEOMETRY_RULE_ID, ANCHOR_REVIEW_RULE_ID } from "./anchorage-lint";
 export * from "./wood-framing";
 export * from "./wood-design";
+export * from "./wood-connection";
+export * from "./wood-anchorage";
+export { codeRecordFor } from "./code-record";
+export * from "./wood-member";
+export { NDS_EDITIONS, ndsCiter, type NdsEdition } from "./wood-design/nds-cite";
 export * from "./wood-floor";
 export * from "./wood-roof";
 export * from "./gravity-transfer";
 export * from "./lateral";
 export * from "./connectors";
+export * from "./wood-products";
 export * from "./fire-blocking";
 export * from "./cfs";
 export { otherHostMaterial, type HostMaterialConflict } from "./host-material";
 export { otherWallMaterial, type WallMaterial, type WallMaterialConflict } from "./wall-material";
+export * from "./wall-bracing";
+export * from "./framing-cuts";
+export * from "./wood-order";
+export * from "./lumber-order";
+export * from "./wood-house";
 export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";
 
 export * from "./plan-symbols";
@@ -166,3 +179,4 @@ export {
   type FootingRun, type PerimeterInput, type Plan, type PlannedWall, type StemWallInput, type StructuralWallKind, type SupportState, type SupportStatus, type WallAlignment, type WallSupportMode,
 } from "./stem-walls";
 export { FOOTING_SURFACE_FACE_ROW, STEM_WALL_SUPPORT_RULE_ID, stemWallSupportRule } from "./stem-wall-rules";
+export * from "./house-framing";

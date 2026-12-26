@@ -9,14 +9,18 @@ import { WOOD_TRUSS_DATA_PARAM } from "./wood-truss-part";
 import { PRECAST_SECTIONS } from "./sections-precast";
 import { SECTION_DEFINITION_KEY, SECTION_DEFINITION_MAX_LENGTH } from "./sections-stated";
 import { framingPartParameters, WALL_FRAMING_CLASS, wallFramingParameters } from "./wood-framing/wall-framing-settings";
+import { holeRuleParameters } from "./framing-cuts/hole-rules";
 import { FLOOR_FRAMING_CLASS, floorFramingParameters, floorPartParameters } from "./wood-floor/floor-framing-settings";
 import { ROOF_FRAMING_CLASS, roofFramingParameters, roofPartParameters } from "./wood-roof/roof-framing-settings";
 import { GRAVITY_TRANSFER_CLASS, gravityTransferParameters } from "./gravity-transfer/transfer-settings";
 import { CONNECTOR_CLASS, connectorParameters } from "./connectors/connector-settings";
+import { MEMBER_CATALOG_CLASS, memberCatalogParameters } from "./wood-products/member-catalog";
+import { WALL_BRACING_CLASS, wallBracingParameters } from "./wall-bracing/wall-bracing-settings";
 import { FIRE_BLOCKING_CLASS, fireBlockingParameters } from "./fire-blocking/fire-blocking-settings";
 import { CFS_FLOOR_CLASS, CFS_ROOF_CLASS, cfsDeckParameters } from "./cfs/cfs-deck-settings";
 import { cfsMemberClasses } from "./cfs/cfs-member-classes";
 import { CFS_WALL_CLASS, cfsWallParameters } from "./cfs/cfs-wall-settings";
+import { LUMBER_ORDER_CLASS, lumberOrderParameters } from "./lumber-order/lumber-order-settings";
 import { LATERAL_SYSTEM_CLASS, lateralSystemParameters } from "./lateral/lateral-settings";
 
 /**
@@ -59,11 +63,14 @@ export const STRUCT_CLASSES: readonly PackClass[] = [
   { id: GRAVITY_TRANSFER_CLASS, label: "Gravity load transfer", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The gravity load path of the floor and roof framing it lists, under the area loads the engineer states: each member's reactions, what each bearing wall, header and post carries down, and the foundation reactions, worked out from the model every time it is read. Missing supports, discontinuous walls and concentrated loads are reported, not fixed. Bearing is geometric until an engineer's current review verifies it; nothing is sized." },
   { id: LATERAL_SYSTEM_CLASS, label: "Lateral system", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "A house's lateral load path under the story forces the engineer states: the shear wall lines and their full-height segments, each diaphragm's distribution to them (flexible, or rigid with torsion), collector and chord forces, each segment's overturning and hold-down forces, the chords down through the storeys and the lateral reactions at the footings, worked out from the model every time it is read. Capacities are compared only where the engineer states them; nothing is looked up or sized." },
   { id: CONNECTOR_CLASS, label: "Wood connectors", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "A library of joist hangers, post bases and caps, hold-downs, straps, ties and anchors as an engineer states them, each with its source, and the framing member ends, posts and shear wall chords they are chosen for. Demands are read from the gravity load transfer and the lateral system on every read and compared with the stated capacities. No rating is built in, and no product is chosen or changed by itself." },
+  { id: MEMBER_CATALOG_CLASS, label: "Wood member catalog", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "Design values from one document as the engineer enters them or loads them from a file the project may use: lumber, LVL, PSL, LSL, glulam or I-joists, which document and revision, on what terms, when they were compared with it, the product's limitations and the maker's hole table. A design copies the record it uses, and reads as stale when the record changes. No values come with the program." },
   { id: FIRE_BLOCKING_CLASS, label: "Fire blocking", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "Fireblocking of a house's concealed stud spaces by IRC 2021 R302.11, worked out from its wall and floor framing on every read: which places the plates close, the blocks a wall running past a floor needs, and the places the engineer has to decide. Structural blocking, draftstopping and rated penetration firestops are told apart; no fire-resistance rating is stated." },
   { id: CFS_WALL_CLASS, label: "Steel wall framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of one straight wall: tracks, studs, kings, jacks, headers, sills, cripples and bridging, worked out from the wall and its openings on every read. Every section, spacing and load is stated by the engineer, and bearing is stated, never assumed. Members are checked to AISI S100-16 where the project records that edition." },
   { id: CFS_FLOOR_CLASS, label: "Steel floor framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of a floor: joists, rim track, headers, trimmers, tails, girders, posts, blocking and bridging, worked out from the floor, its openings and its supports." },
   { id: CFS_ROOF_CLASS, label: "Steel roof framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of a roof: rafters, jacks, hips, a ridge that carries them, headers, trimmers, posts, blocking and bridging, worked out from the roof, its openings and its supports." },
   ...cfsMemberClasses(FRAMING_PART_CLASS_ID),
+  { id: WALL_BRACING_CLASS, label: "Wall bracing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "A house's prescriptive wall bracing by IRC 2021 R602.10: the braced wall lines the engineer names, each with the length its table gives, checked against the panels, spacing and ends of the walls as they are drawn. An alternative to a designed lateral system, for buildings the section covers." },
+  { id: LUMBER_ORDER_CLASS, label: "Lumber order", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "What an engineer states to buy lumber for wood framing and fire blocking: the sets, the species, grade and treatment of each size, the lengths sold and the saw cut. The lengths to buy and a cutting plan for each stick are worked out from the framing on every read. It draws nothing and changes no framing." },
   { id: WOOD_TRUSS_CLASS, label: "Wood trusses", discipline: "structure", parent: FRAMING_PART_CLASS_ID, ifc: { entity: "IfcElementAssembly", predefinedType: "TRUSS", typeEntity: "IfcElementAssemblyType", exportOnly: true }, recognize: { elementKinds: ["part"], where: [{ path: `type.param.${WOOD_TRUSS_DATA_PARAM}`, op: "present" }] }, drawsUnder: "structure", drawsJoints: true, description: "A prefabricated wood truss with metal connector plates, made from its shop drawing with building.woodTruss: its chords, webs, plates and bearings, and the reactions and loads its supplier states." },
 ];
 
@@ -188,14 +195,18 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     ...framingPartParameters(FRAMING_PART_CLASS_ID),
     ...floorFramingParameters(),
     ...floorPartParameters(FRAMING_PART_CLASS_ID),
+    ...holeRuleParameters(),
     ...roofFramingParameters(),
     ...roofPartParameters(FRAMING_PART_CLASS_ID),
     ...gravityTransferParameters(),
     ...lateralSystemParameters(),
     ...connectorParameters(),
+    ...memberCatalogParameters(),
     ...fireBlockingParameters(),
     ...cfsWallParameters(),
     ...cfsDeckParameters(FRAMING_PART_CLASS_ID),
+    ...wallBracingParameters(),
+    ...lumberOrderParameters(),
     { key: "struct.footing_thickness_mm", label: "Footing thickness", classes: ["struct.footing"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "Thickness of a concrete footing below its top of footing elevation (a pad footing without one is 18 in.).", ifc: { pset: "MutinyBIM_Structural", property: "FootingThickness" } },
     ...padDesignParameters(),
     { key: FOOTING_OUTLINE_KEY, label: "Footing outline", classes: ["struct.footing"], valueType: "text", maxLength: OUTLINE_MAX_VERTICES * 40, group: "Structural", description: "A footing's own polygon footprint as compact JSON: a list of [x, y] corners in mm in the footing's frame (relative to its position, before its rotation), a simple polygon, concave allowed. Absent: the footing is its width by depth rectangle. Set by building.footing's outline and building.joinFootings. A footing drawn with an outline has the outline's bounding box as its size; a joined footing's size field keeps the survivor's original rectangle, and every reader (plan, 3D, schedule, takeoff, IFC, load path) takes the extent from the outline instead.", ifc: { pset: "MutinyBIM_Structural", property: "FootingOutline" } },

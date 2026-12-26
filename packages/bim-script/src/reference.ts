@@ -99,8 +99,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.frameWall",
-    summary: "Frame a straight wall in wood, or change its framing: one framing set per wall, created or updated in place (never a second). Stores only the engineer's stud size, spacing, top plates, bearing classification, header size, jacks and per-opening overrides (headerSize, jacksPerSide, kingsPerSide, sillPlies, skip). The studs, plates, kings, jacks, headers, sills and cripples are derived from the wall on every read and follow its edits. Nothing is sized or checked for strength. Read wall, opening, component and part.",
-    topics: ["structural", "wood", "wall framing", "stud", "studs", "top plate", "bottom plate", "header", "king stud", "jack stud", "trimmer", "sill", "cripple", "corner", "tee", "opening", "door", "window", "residential", "light frame", "2x4", "2x6", "derived", "regenerate"],
+    summary: "Frame a straight wall in wood, or change its framing: one framing set per wall, created or updated in place (never a second). Stores only the engineer's stud size, spacing, top plates, bearing classification, header size, jacks and per-opening overrides (headerSize, jacksPerSide, kingsPerSide, sillPlies, skip), and where wanted cornerDetail and teeDetail (with ladderSpacing), plateSplices with their least lap, backing behind fixtures, and beamPockets. The studs, plates, kings, jacks, headers, sills and cripples are derived from the wall on every read and follow its edits. Nothing is sized or checked for strength. Read wall, opening, component and part.",
+    topics: ["structural", "wood", "wall framing", "stud", "studs", "top plate", "bottom plate", "header", "king stud", "jack stud", "trimmer", "sill", "cripple", "corner", "tee", "california corner", "ladder blocking", "plate splice", "lap", "backing", "blocking", "grab bar", "beam pocket", "opening", "door", "window", "residential", "light frame", "2x4", "2x6", "derived", "regenerate"],
     signature: "frameWall(ctx: ScriptContext, spec: FrameWallSpec): string",
     example: kitExampleSource("wood-wall-framing"),
   },
@@ -127,8 +127,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.frameFloor",
-    summary: "Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size, never designed here), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists bear on (supports, never inferred), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the holes drawn in the floor (an opening hosted on it is not framed: draw it as a hole), per-hole plies, blocking at supports, blocking and bridging rows, and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a hole that is not a rectangle square to the joists or reaches an edge or a girder, an angled floor edge, a sloped or thickened slab. Nothing is sized. Read slab, wall, beam, component and part.",
-    topics: ["structural", "wood", "floor framing", "joist", "joists", "rim joist", "band joist", "header", "trimmer", "tail joist", "girder", "post", "blocking", "bridging", "opening", "stair opening", "floor opening", "I-joist", "engineered wood", "residential", "derived", "regenerate"],
+    summary: "Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size; structural.designFloorMember checks it against capacities you state from the maker's report), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists bear on (supports, never inferred), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the floor's holes (drawn, or cut by what it hosts), per-hole plies, blocking at supports, blocking and bridging rows, cantilevers (each support the joists run over to a free end, with their backspan), and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a cantilever nobody stated or without its backspan, a hole that reaches an edge, a girder or another hole, an edge in short facets (a curve) or nearly along the joists, a sloped or thickened slab. A hole that is not a rectangle square to the joists is framed as the smallest one around it, and says so. Along an angled edge the rim follows the edge and the joists are cut to it. Nothing is sized. Read slab, wall, beam, component and part.",
+    topics: ["structural", "wood", "floor framing", "joist", "joists", "rim joist", "band joist", "header", "trimmer", "tail joist", "girder", "post", "blocking", "bridging", "opening", "stair opening", "floor opening", "cantilever", "backspan", "overhang", "angled edge", "I-joist", "engineered wood", "residential", "derived", "regenerate"],
     signature: "frameFloor(ctx: ScriptContext, spec: FrameFloorSpec): string",
     example: kitExampleSource("wood-floor-framing"),
   },
@@ -155,14 +155,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.designFloorMember",
-    summary: "Check one sawn floor member (joist, tail joist, trimmer, header ply or girder ply) as a simply supported beam with struct.wood_floor_member (struct.wood_beam: bending with beam stability, shear, bearing and deflection; 2018 NDS ASD). The framing gives the span between bearing centres, plies, size and bearing length (leave them out); give the loads in plf with load_source, the design values with design_value_source, size_factor, repetitive_member, compression_edge and the deflection limits. A built-up member (a doubled joist, a header, trimmer or girder) is designed whole from any of its plies: state the whole member's loads. Where the framing gives an end no bearing length (hung in a hanger, or a girder end on a wall or beam), state bearing_length_in for it: the shorter of that and the framing's own seat governs, and without it the design is incomplete. A member with an end on nothing is refused. Hangers are not designed. Engineered joists are refused: their capacities come from the maker's report. The NDS edition is the project's confirmed Code of Record, 2018 only; 2024, a draft or none leaves it incomplete and says why. Changes nothing; save it with structural.saveWoodDesign.",
+    summary: "Check one floor member (joist, tail joist, trimmer, header ply or girder ply) as a simply supported beam with struct.wood_floor_member (struct.wood_beam: bending with beam stability, shear, bearing and deflection; NDS ASD). The framing gives the span between bearing centres, plies, size and bearing length (leave them out); give the loads in plf with load_source, the design values with design_value_source, size_factor, repetitive_member, compression_edge and the deflection limits. A built-up member (a doubled joist, a header, trimmer or girder) is designed whole from any of its plies: state the whole member's loads. Where the framing gives an end no bearing length (hung in a hanger, or a girder end on a wall or beam), state bearing_length_in for it: the shorter of that and the framing's own seat governs, and without it the design is incomplete. A member with an end on nothing is refused. Hangers are not designed. An engineered joist takes its material: lvl, lsl, psl and glulam their maker's design values (glulam with the volume factor, NDS 5.3.6), and an i_joist the maker's moment_resistance_ftlb, shear_resistance_lb, reaction_resistance_lb with reaction_bearing_length_in and web_stiffeners, ei_lb_in2 and shear_stiffness_lb, with optional web_holes (NDS Chapter 7). None is looked up, and without them the design is incomplete. The NDS edition is the project's confirmed Code of Record, 2018 or 2024; a draft or none leaves it incomplete and says why. Changes nothing; save it with structural.saveWoodDesign.",
     topics: ["structural", "wood", "floor framing", "joist", "header", "trimmer", "girder", "design", "check", "NDS", "bending", "shear", "bearing", "deflection", "struct.wood_floor_member"],
     signature: "designFloorMember(ctx: ScriptContext, spec: FloorMemberDesignSpec): FloorMemberDesignInfo",
     example: kitExampleSource("wood-floor-framing"),
   },  {
     name: "structural.frameRoof",
-    summary: "Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls the rafters bear on (supports, never inferred), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system \"trusses\" with the placed truss parts, which are checked for fit (bearing on a listed wall, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Refused or reported, never guessed: valleys and non-convex roofs, a plane with no eave, an angled edge, a rafter end over no support, a wall top that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, component and part.",
-    topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "jack rafter", "hip rafter", "ridge board", "ridge beam", "post", "birdsmouth", "seat cut", "heel", "skylight", "roof opening", "header", "trimmer", "tail rafter", "blocking", "trusses", "truss fit", "residential", "derived", "regenerate"],
+    summary: "Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls the rafters bear on (supports, never inferred), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system \"trusses\" with the placed truss parts, which are checked for fit (bearing on a listed wall, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, \"rafters\" (a valley rafter up each valley carries the jacks of both roofs) or \"overbuilt\" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a wall top that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, component and part.",
+    topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "jack rafter", "hip rafter", "ridge board", "ridge beam", "post", "birdsmouth", "seat cut", "heel", "skylight", "roof opening", "header", "trimmer", "tail rafter", "blocking", "valley", "valley rafter", "intersecting roofs", "cross gable", "dormer", "overbuilt", "rafter tie", "collar tie", "purlin", "trusses", "truss fit", "residential", "derived", "regenerate"],
     signature: "frameRoof(ctx: ScriptContext, spec: FrameRoofSpec): string",
     example: kitExampleSource("wood-roof-framing"),
   },
@@ -172,6 +172,27 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "wood", "roof framing", "schedule", "cut list", "pitch", "seat", "heel", "members", "trusses", "findings", "complete", "stale"],
     signature: "roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo",
     example: kitExampleSource("wood-roof-framing"),
+  },
+  {
+    name: "structural.designRafterTies",
+    summary: "Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.",
+    topics: ["structural", "wood", "roof framing", "rafter tie", "ceiling joist", "collar tie", "thrust", "ridge board", "uplift", "heel joint", "design", "check", "struct.rafter_ties"],
+    signature: "designRafterTies(ctx: ScriptContext, spec: RafterTieDesignSpec): RafterTieDesignInfo",
+    example: kitExampleSource("residential-cross-gable-roof"),
+  },
+  {
+    name: "structural.proposeHouseFraming",
+    summary: "Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on. It finds the walls and beams whose tops meet the framing, tries the arrangements with the same readers that draw and check framing, and returns an item per floor, group of crossing roofs and wall: action (frame: complete and ready; keep: framed already, left alone; manual: the closest attempt and what it lacks; leave: not wood framing), because (joist direction and the ones not chosen, interior walls taken as bearing, where posts go and which need a footing, what stands on each wall), findings and supports. only, except and levels narrow it. Nothing is sized and no span table is read: carry the loads with structural.gravityTransfer, then design the members.",
+    topics: ["structural", "wood", "house", "whole house", "setup", "automatic framing", "propose", "bearing wall", "joist direction", "girder", "ridge", "valley", "residential", "idempotent"],
+    signature: "proposeHouseFraming(ctx: ScriptContext, spec: ProposeHouseFramingSpec): readonly HouseFramingItem[]",
+    example: kitExampleSource("residential-house-setup"),
+  },
+  {
+    name: "structural.applyHouseFraming",
+    summary: "Store a house framing proposal: each \"frame\" item becomes an ordinary framing set, which frameFloor, frameRoof and frameWall then change. include also stores named \"manual\" items, to finish by hand; skip leaves items out. A floor, roof or wall framed since the proposal is left as it is, so applying twice adds nothing. Returns the new sets' ids by item key.",
+    topics: ["structural", "wood", "house", "whole house", "setup", "apply", "framing", "residential", "idempotent"],
+    signature: "applyHouseFraming(ctx: ScriptContext, items: readonly HouseFramingItem[], options?: ApplyHouseFramingOptions): Readonly<Record<string, string>>",
+    example: kitExampleSource("residential-house-setup"),
   },
   {
     name: "structural.saveRoofFraming",
@@ -189,7 +210,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.designRoofMember",
-    summary: "Check one sawn roof member (common rafter, tail rafter, trimmer, header or ridge beam piece) with struct.wood_roof_member: the member as the equivalent simply supported beam along its slope with struct.wood_beam (bending with beam stability, shear, bearing and deflection; 2018 NDS ASD). The framing gives the horizontal span between bearing centres, slope, plies, size and level seat (leave them out); give load_basis (horizontal: loads per foot on plan, times cos squared; along_slope: per foot of member, times cos), dead_plf and live_plf with load_source, the design values with design_value_source, size_factor, repetitive_member, compression_edge and the deflection limits. A built-up member (a ridge beam, header or doubled trimmer) is designed whole from any of its plies: state the whole member's loads. Where an end hangs (a rafter on a ridge beam), state bearing_seat_in, the hanger's seat: the shorter of it and the framing's own seat governs, and without it the design is incomplete. Refused: hips, jacks, rafters on a ridge board (they need ties and thrust is not checked), members carried by more than two supports, posts and trusses. Axial force is not checked. The NDS edition is the project's confirmed Code of Record, 2018 only; 2024, a draft or none leaves it incomplete and says why. Changes nothing; save it with structural.saveWoodDesign.",
+    summary: "Check one sawn roof member (common rafter, tail rafter, trimmer, header or ridge beam piece) with struct.wood_roof_member: the member as the equivalent simply supported beam along its slope with struct.wood_beam (bending with beam stability, shear, bearing and deflection; NDS ASD). The framing gives the horizontal span between bearing centres, slope, plies, size and level seat (leave them out); give load_basis (horizontal: loads per foot on plan, times cos squared; along_slope: per foot of member, times cos), dead_plf and live_plf with load_source, the design values with design_value_source, size_factor, repetitive_member, compression_edge and the deflection limits. A built-up member (a ridge beam, header or doubled trimmer) is designed whole from any of its plies: state the whole member's loads. Where an end hangs (a rafter on a ridge beam), state bearing_seat_in, the hanger's seat: the shorter of it and the framing's own seat governs, and without it the design is incomplete. Refused: hips, jacks, rafters on a ridge board (they need ties and thrust is not checked), members carried by more than two supports, posts and trusses. Axial force is not checked. The NDS edition is the project's confirmed Code of Record, 2018 or 2024; a draft or none leaves it incomplete and says why. Changes nothing; save it with structural.saveWoodDesign.",
     topics: ["structural", "wood", "roof framing", "rafter", "ridge beam", "header", "trimmer", "design", "check", "NDS", "bending", "shear", "bearing", "deflection", "slope", "struct.wood_roof_member"],
     signature: "designRoofMember(ctx: ScriptContext, spec: RoofMemberDesignSpec): RoofMemberDesignInfo",
     example: kitExampleSource("wood-roof-framing"),
@@ -197,14 +218,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.gravityTransfer",
-    summary: "Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive and .snow, as { psf, source } on the horizontal projection. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, and reactions to steel or concrete members handed off. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.",
+    summary: "Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall: a wall's own weight, a rim, a chimney. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions to steel or concrete members handed off. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.",
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "tributary area", "reactions", "bearing wall", "header", "opening", "girder", "post", "point load", "concentrated load", "foundation", "footing", "multi-story", "discontinuous wall", "missing support", "duplicate load", "residential"],
     signature: "gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string",
     example: kitExampleSource("residential-gravity-transfer"),
   },
   {
     name: "structural.gravityTransferOf",
-    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, in newtons, never combined); what each bearing wall carries, with each header's jamb reactions; post loads; foundation reactions with what reaches each; loads handed to steel or concrete members; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
+    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed to steel or concrete members; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
     topics: ["structural", "gravity", "load path", "reactions", "foundation reactions", "equilibrium", "schedule", "findings", "proposals", "verified", "geometric", "stale"],
     signature: "gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo",
     example: kitExampleSource("residential-gravity-transfer"),
@@ -226,14 +247,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.lateralSystem",
-    summary: "Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: \"asd\" | \"strength\", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as their counted length, with torsion), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level, never computed), an optional eccentricity { ratio, source } for accidental torsion (rigid only, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type }] }; and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source } and wallDead { psf, source }. options: deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.",
-    topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "braced wall panel", "diaphragm", "flexible diaphragm", "rigid diaphragm", "torsion", "accidental torsion", "collector", "drag strut", "chord", "overturning", "hold-down", "uplift", "anchor bolt", "sill anchorage", "wind", "seismic", "story force", "base shear", "discontinuity", "segment", "aspect ratio", "foundation reactions", "multi-story", "residential", "ASCE 7", "SDPWS"],
+    summary: "Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: \"asd\" | \"strength\", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as their counted length, with torsion), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level, never computed), an optional eccentricity { ratio, source } for accidental torsion (rigid only, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type, method? }] } (method takes a wall with openings whole, alone in its line, by SDPWS 2021: \"perforated\", 4.3.5.6, or \"ftao\", force transfer around windows of one head and sill height; left out, each full-height piece stands on its own); and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source }, wallDead { psf, source }, plateUplift { plf, source } (a perforated wall's bottom plate), openingStrap { lb, source } (force transfer) and toeNailed. options: deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. A wall sheathed on both faces states otherFace (wood structural panels, or gypsum wallboard) with its own vn and ga: the two are combined by 4.3.5.4, and gypsum adds only in wind. A wall type's anchorBolts have their washers checked by 4.3.6.4.3. Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.",
+    topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "braced wall panel", "diaphragm", "flexible diaphragm", "rigid diaphragm", "torsion", "accidental torsion", "collector", "drag strut", "chord", "overturning", "hold-down", "uplift", "anchor bolt", "sill anchorage", "perforated shear wall", "force transfer around openings", "FTAO", "open front", "cantilevered diaphragm", "story drift", "torsional irregularity", "soft story", "toe-nail", "wind", "seismic", "story force", "base shear", "discontinuity", "segment", "aspect ratio", "foundation reactions", "multi-story", "residential", "ASCE 7", "SDPWS"],
     signature: "lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string",
     example: kitExampleSource("residential-lateral-system"),
   },
   {
     name: "structural.lateralSystemOf",
-    summary: "Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state. Read only. structural.lateralSystems lists every system. With an sdpws assembly, sdpws says whether the SDPWS record stands, each unit shear capacity gives how (the factors from vn), and deflections lists bending, shear and slip terms. A diaphragm's deflection (Eq. 4.2-1) is given only for a flexible one that is a solid rectangle square to x and y, on one simple span with no line above; a finding says why any other has none.",
+    summary: "Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state. Read only. structural.lateralSystems lists every system. storyDrifts adds the walls' and the diaphragm's deflection for each story, and capacity then also has story_drift, cantilever_aspect and cantilever_length (open fronts over 6 ft, SDPWS 4.2.6), torsional_aspect (4.2.5.1), story_strength (4.1.8, SDC D to F), toe_nail (4.1.10), plate_uplift and opening_strap. With an sdpws assembly, sdpws says whether the SDPWS record stands, each unit shear capacity gives how (the factors from vn), and deflections lists bending, shear and slip terms. A diaphragm's deflection (Eq. 4.2-1) is given only for a flexible one that is a solid rectangle square to x and y, on one simple span with no line above; a finding says why any other has none.",
     topics: ["structural", "lateral", "shear wall schedule", "hold-down schedule", "demand", "capacity", "equilibrium", "torsion", "collector", "chord", "footing reactions", "findings", "stale"],
     signature: "lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo",
     example: kitExampleSource("residential-lateral-system"),
@@ -514,65 +535,324 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.fireBlocking",
-    summary: "Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record. State framing (wall and floor framing set ids), dwelling, material (an R302.11.1 item) and local amendments, each with its source. It cuts 2x blocks where a wall's stud spaces run past a floor or ceiling, counts plates that already close a wall, and asks for a decision wherever the model can't settle it (dropped ceilings, parallel rows of studs, stairs, two-family cornices, draftstopping over 1,000 sq ft). Answer with decisions: { at (the place's key), do: block or noted, note, source }, and floors for draftstopping. Structural blocking is counted apart, chimneys (item 5) are not covered, and no fire-resistance rating or penetration firestop is claimed. Give id to rewrite a set. Read component, wall, slab, ceiling, architecture.stair, part and determination.",
-    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "residential"],
+    summary: "Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record. State framing (wall and floor framing set ids), dwelling, material (an R302.11.1 item) and local amendments, each with its source. It cuts 2x blocks where a wall's stud spaces run past a floor or ceiling, counts plates that already close a wall, and asks for a decision wherever the model can't settle it (dropped ceilings, parallel rows of studs, stairs, two-family cornices, draftstopping over 1,000 sq ft). Answer with decisions: { at (the place's key), do: block or noted, note, source }, and floors for draftstopping: deciding block at a floor's draftstop place lays the fewest draftstops out beside its joists, in about equal areas of 1,000 sq ft at most. State what the model doesn't draw in spaces: a soffit, a stair's stringers, a chimney, a chase, the line between two dwelling units, the space under a stair. Each is measured against the framing: stud spaces behind a soffit, blocks placed between stringers at the foot and head of each run, framing inside a chimney's clearance (R1003.18, or its listing's), the space round it at each floor, which takes noncombustible material and never lumber (R1003.19), and the cornices the units' line crosses. Nothing is moved or cut. Each place says what closes it: fireblocking, draftstopping, noncombustible, or rated. Under a stair, kind under_stair says whether the space is open, sealed or accessed by a door or panel (then R302.7 asks for 1/2 in. gypsum board on the enclosed side of its walls, the stair's underside and any soffits) and lists its linings; the wall faces and their areas are read from the model, and a door added or removed shows. Fireblocking never answers for that lining, and a lining is never read as a rating. A rated shaft, or a pipe or duct through a rated wall, stays unverified until assemblies lists a tested or listed assembly for it: its design, document, standard, hours, what it permits, its limits and who compared it. Each is checked against what is drawn, and a note never settles it. Example: residential-concealed-spaces. Structural blocking is counted apart, and no fire-resistance rating or penetration firestop is claimed. Give id to rewrite a set. Read component, wall, slab, ceiling, architecture.stair, part and determination.",
+    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "R302.7", "under stairs", "closet under stairs", "gypsum board", "listed assembly", "firestop", "rated shaft", "chimney clearance", "residential"],
     signature: "fireBlocking(ctx: ScriptContext, spec: FireBlockingSpec): string",
     example: kitExampleSource("residential-wood-design"),
   },
   {
     name: "structural.fireBlockingOf",
     summary: "Read a fire blocking set as the model is now: each place with its IRC item and status (met, blocked, input, noted), the blocks with stable ids, their cut list and material area, whether saved blocks are stale, and findings.",
-    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "residential"],
+    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "R302.7", "under stairs", "closet under stairs", "gypsum board", "listed assembly", "firestop", "rated shaft", "chimney clearance", "residential"],
     signature: "fireBlockingOf(ctx: ScriptContext, id: string): FireBlockingInfo",
     example: kitExampleSource("residential-wood-design"),
   },
   {
     name: "structural.fireBlockingSets",
     summary: "Every fire blocking set in the model, read as structural.fireBlockingOf reads one.",
-    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "residential"],
+    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "R302.7", "under stairs", "closet under stairs", "gypsum board", "listed assembly", "firestop", "rated shaft", "chimney clearance", "residential"],
     signature: "fireBlockingSets(ctx: ScriptContext): FireBlockingInfo[]",
     example: kitExampleSource("residential-wood-design"),
   },
   {
     name: "structural.saveFireBlocking",
     summary: "Save a set's fire blocks as parts a person owns, each tagged with its set and block. Saving again replaces only the parts this set saved. Returns their ids. A later change to the framing reads as stale.",
-    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "residential"],
+    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "R302.7", "under stairs", "closet under stairs", "gypsum board", "listed assembly", "firestop", "rated shaft", "chimney clearance", "residential"],
     signature: "saveFireBlocking(ctx: ScriptContext, id: string): readonly string[]",
     example: kitExampleSource("residential-wood-design"),
   },
   {
     name: "structural.unsaveFireBlocking",
     summary: "Delete the parts a fire blocking set saved and work its blocks out from the framing again.",
-    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "residential"],
+    topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "R302.7", "under stairs", "closet under stairs", "gypsum board", "listed assembly", "firestop", "rated shaft", "chimney clearance", "residential"],
     signature: "unsaveFireBlocking(ctx: ScriptContext, id: string): void",
     example: kitExampleSource("residential-wood-design"),
   },
   {
     name: "structural.ndsCodeOfRecord",
-    summary: "The project's NDS Code of Record as the wood designs read it: the one confirmed code_of_record.structural.nds record, its edition and its source. designed says whether the header and stud designs run for that edition (NDS 2018 only; NDS 2024 is recorded but refused, never run with 2018 provisions), and reason says why not. A missing, draft or doubled record is ok: false with its reason. Read only.",
+    summary: "The project's NDS Code of Record as the wood designs read it: the one confirmed code_of_record.structural.nds record, its edition and its source. designed says whether the header and stud designs run for that edition (NDS 2018 and NDS 2024, each run with its own provisions, never one for the other), and reason says why not. A missing, draft or doubled record is ok: false with its reason. Read only.",
     topics: ["structural", "wood", "NDS", "code of record", "edition", "2018", "2024", "confirmed", "draft", "source"],
     signature: "ndsCodeOfRecord(ctx: ScriptContext): NdsCodeOfRecordInfo",
     example: kitExampleSource("wood-header-stud-design"),
   },
   {
+    name: "structural.lumberOrder",
+    summary: "State a lumber order for wood wall, floor and roof framing and fire blocking sets: the species, grade, treatment and lengths sold for each size, with a source, any spare percent, and the saw cut. A later material goes over an earlier one, by size, role or set. Members longer than any length are left out unless joined names their role. It assumes no wood or length, and never changes framing. Read the cutting plan with structural.lumberOrderOf.",
+    topics: ["structural", "wood", "lumber", "lumber order", "cut list", "cutting plan", "stock length", "purchasing", "offcut", "waste", "kerf", "board feet", "takeoff", "residential"],
+    signature: "lumberOrder(ctx: ScriptContext, spec: LumberOrderSpec): string",
+    example: kitExampleSource("lumber-order"),
+  },
+  {
+    name: "structural.lumberOrderOf",
+    summary: "Read a lumber order: the lengths to buy of each size and wood, how each stick is cut and which members come from it, net against bought with saw cuts and offcuts, board feet, the least any plan could buy and whether this plan reaches it, the members left out and why, and findings. Inches.",
+    topics: ["structural", "wood", "lumber", "lumber order", "cut list", "cutting plan", "stock length", "purchasing", "offcut", "waste", "kerf", "board feet", "takeoff", "residential"],
+    signature: "lumberOrderOf(ctx: ScriptContext, id: string): LumberOrderInfo",
+    example: kitExampleSource("lumber-order"),
+  },
+  {
+    name: "structural.lumberOrders",
+    summary: "Every lumber order in the model, read as structural.lumberOrderOf reads one.",
+    topics: ["structural", "wood", "lumber", "lumber order", "cut list", "cutting plan", "stock length", "purchasing", "offcut", "waste", "kerf", "board feet", "takeoff", "residential"],
+    signature: "lumberOrders(ctx: ScriptContext): LumberOrderInfo[]",
+    example: kitExampleSource("lumber-order"),
+  },
+  {
+    name: "structural.woodHouseStatus",
+    summary: "Where a wood house stands, stage by stage: framing, member design, gravity load path, wind and seismic, connections, anchors in concrete, fire blocking, services through the framing and lumber order. Each row is pass, fail, stale, incomplete, unsupported, not_started or review_required, with why; the house takes the worst. framing: its framing sets, or a lumber order, gravity load transfer or fire blocking set that lists them. Every state is read from the set or check that owns it as the model is now. A stage with no set reads not_started, and a member with no saved design is named. A pass means the checks made are within their limits, never an approval.",
+    topics: ["structural", "wood", "house", "status", "stage", "stale", "complete", "takeoff", "quantities", "schedule", "sheathing", "connectors", "anchors", "residential"],
+    signature: "woodHouseStatus(ctx: ScriptContext, options: WoodHouseOptions): WoodHouseStatusInfo",
+    example: kitExampleSource("wood-house-status"),
+  },
+  {
+    name: "structural.woodTakeoff",
+    summary: "What a wood house is built from, counted from its sets: lumber (its lumber order's own plan, or net lengths when there is none), engineered wood, trusses, wall, floor and roof faces to sheathe, connectors by model, anchors, fire blocks, draftstopping and gypsum board under stairs. missing lists what could not be counted and what would supply it: nothing is written as zero for want of knowing. No waste, prices, panel layout or nails.",
+    topics: ["structural", "wood", "house", "status", "stage", "stale", "complete", "takeoff", "quantities", "schedule", "sheathing", "connectors", "anchors", "residential"],
+    signature: "woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo",
+    example: kitExampleSource("wood-house-status"),
+  },
+  {
+    name: "structural.woodCutList",
+    summary: "One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker. Give wall, floor and roof framing sets and fire blocking sets; a fire blocking set stands for the whole house it lists. No waste allowance is added, and sheathing, connectors and fasteners aren't in it. The boards come from the same planner as structural.lumberOrder, which is the one to buy from: it keeps species, grade and treatment apart. Read only. The sheet block struct.wood_cut_list prints the same list.",
+    topics: ["structural", "wood", "lumber", "cut list", "takeoff", "quantities", "board feet", "stock length", "stud", "plate", "joist", "rafter", "fire block", "schedule", "residential"],
+    signature: "woodCutList(ctx: ScriptContext, options: WoodCutListOptions): WoodCutListInfo",
+    example: kitExampleSource("residential-wood-house"),
+  },
+  {
+    name: "structural.framingCuts",
+    summary: "What the pipes, ducts and conduits cut out of wood framing, against IRC 2021 R602.6, R602.6.1, R502.8, R802.7 and P2603.2.1. Each run, flexible run, bend, fitting or placed part through a wall, floor or roof framing set (one, or every set when framing is left out) gives the members it meets, hole, notch, severed, lengthwise or stands_in, how much of the depth and how near the edge, its verdict (ok, review, over, not_covered, insufficient for engineered wood with no maker's hole rule stated, or not_checked with no confirmed IRC 2021 Code of Record), the same cut in the words of structural.serviceContacts (class), what is missing, how a body was approximated, the clause, whether a steel shield plate is needed, and options for the trade and the structural engineer. A run that only touches a member cuts nothing. Read only. The model checks struct.framing_cut_limits and struct.framing_cut_review say the same.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "notch", "bore", "hole", "stud", "joist", "plate", "pipe", "duct", "shield plate", "IRC", "R602.6", "R502.8", "P2603"],
+    signature: "framingCuts(ctx: ScriptContext, framing?: string): FramingCutInfo[]",
+    example: kitExampleSource("wood-framing-cuts"),
+  },
+  {
+    name: "structural.serviceContacts",
+    summary: "Every meeting of a run, bend, fitting, box or other placed part with wood framing and placed wood trusses, under one class each, worst first: prohibited_cut, physical_clash, insufficient, review, clearance, permitted or intended. Sawn members go by the IRC 2021 limits structural.framingCuts reads. Engineered wood goes only by the maker's hole rows (structural.holeRules); with none, insufficient names the document that is missing. A service that touches a truss's chord, web or plate is a prohibited cut that names the supplier; one in the open web is permitted at the clearance you state, and left to review when you state none. Gives also what the trade or the structural engineer can do, and what wasn't checked. The strength of a member with a hole in it isn't worked out. Read only. The model checks and the sheet block struct.framing_cuts_schedule use the same words, so a permitted hole is no finding and nothing is listed twice.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "box", "flexible duct", "IRC", "R502.8"],
+    signature: "serviceContacts(ctx: ScriptContext, options?: ServiceContactsOptions): ServiceContactsInfo",
+    example: kitExampleSource("wood-service-coordination"),
+  },
+  {
+    name: "structural.holeRules",
+    summary: "State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "box", "flexible duct", "IRC", "R502.8", "hole chart", "LVL", "PSL", "LSL", "glulam", "flange", "manufacturer"],
+    signature: "holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void",
+    example: kitExampleSource("wood-service-coordination"),
+  },
+  {
+    name: "structural.catalogHoleRules",
+    summary: "The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.",
+    topics: ["structural", "wood", "hole", "I-joist", "LVL", "web hole", "hole table", "hole chart", "manufacturer", "catalog", "services", "penetration", "coordination"],
+    signature: "catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] }",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.suggestServiceRoutes",
+    summary: "Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from. Both ends stay on what they join. It tries permitted holes through the members' middles, the bay beside, a truss's open web and under the framing, builds each on a copy with the kernel's own route command, and reads the copy: the framing by structural.serviceContacts, the clearance you state to every other body near, the model's clash rules and its routing zones. A drain keeps falling between its two ends, at its system's least slope or more. Clear routes come back ranked by length, then bends, then holes; the nearest misses say what stops them, and none_found says why. It never moves structure or another trade's element, and changes nothing. A run with a branch, a riser or a flexible run is unsupported. Needs reads: { all: true }.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "box", "flexible duct", "IRC", "R502.8", "route", "reroute", "suggest", "alternative", "drain", "slope", "bend", "routing"],
+    signature: "suggestServiceRoutes(ctx: ScriptContext, spec: ServiceRoutesSpec): ServiceRouteSuggestions",
+    example: kitExampleSource("wood-service-coordination"),
+  },
+  {
+    name: "structural.useServiceRoute",
+    summary: "Put a route from structural.suggestServiceRoutes in place of its run, joined where the run was, as edits in this script's preview for a person to approve, then read it again. Refused, with nothing changed, when the run has changed since or something now stands in the way. Give it the suggestions and the route the person picked, and the same holeRules if you gave any.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "box", "flexible duct", "IRC", "R502.8", "route", "reroute", "apply", "alternative"],
+    signature: "useServiceRoute(ctx: ScriptContext, from: Pick<ServiceRouteSuggestions, \"run\" | \"basis\" | \"clearance\">, route: Pick<ServiceRouteCandidate, \"points\" | \"slopeInPerFt\" | \"rank\">, options?: { readonly holeRules?: readonly HoleRuleSpec[] }): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[] }",
+    example: kitExampleSource("wood-service-coordination"),
+  },
+  {
+    name: "structural.wallBracing",
+    summary: "Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath? }, each with its source; stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb? }], named by a wall's construction, say how a panel is built: each item is compared with Table R602.10.4 or the method's figure, a header and posts drawn in a wall framing set are read from it, and a portal frame or alternate panel with an item missing or short does not count. Example: residential-portal-frames. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.",
+    topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "CS-WSP", "let-in bracing", "gypsum board", "wind", "seismic design category", "IRC", "IRC 2021", "R602.10", "residential"],
+    signature: "wallBracing(ctx: ScriptContext, spec: WallBracingSpec): string",
+    example: kitExampleSource("residential-wall-bracing"),
+  },
+  {
+    name: "structural.wallBracingOf",
+    summary: "Read a wall bracing set as the walls are now: each line's length, spacing, bracing needed and what governs it, bracing provided, adjustment factors, panels with what each counts for and why one doesn't, and findings with the line and clause. Read only. structural.wallBracings lists every set.",
+    topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "CS-WSP", "let-in bracing", "gypsum board", "wind", "seismic design category", "IRC", "IRC 2021", "R602.10", "residential"],
+    signature: "wallBracingOf(ctx: ScriptContext, id: string): WallBracingInfo",
+    example: kitExampleSource("residential-wall-bracing"),
+  },
+  {
+    name: "structural.wallBracings",
+    summary: "Every wall bracing set in the model, read as structural.wallBracingOf reads one. Read only.",
+    topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "CS-WSP", "let-in bracing", "gypsum board", "wind", "seismic design category", "IRC", "IRC 2021", "R602.10", "residential"],
+    signature: "wallBracings(ctx: ScriptContext): WallBracingInfo[]",
+    example: kitExampleSource("residential-wall-bracing"),
+  },
+  {
     name: "structural.designWallHeader",
-    summary: "Design one opening's header from the wall framing (struct.wood_header_design, 2018 NDS ASD). The framing gives the clear span, bearing on the jacks, room under the top plates and wall depth; give the loads (dead_plf, live_plf, point_loads), load_duration_factor, self_weight, compression_edge bracing, deflection limits, ply counts and design value sets, each with its source (no design values are bundled). Every size the sets are made in is checked with struct.wood_beam for bending, shear, bearing and deflection, shallowest first: returns the selected size, its governing check, each rejected size and why, or none_passes, or incomplete with what is missing. The NDS edition comes from the project's confirmed NDS Code of Record (leave out nds): with none, a draft, or an edition other than 2018, the design is incomplete and says why. Changes nothing in the model.",
+    summary: "Design one opening's header from the wall framing (struct.wood_header_design, NDS ASD). The framing gives the clear span, bearing on the jacks, room under the top plates and wall depth; give the loads (dead_plf, live_plf, point_loads), load_duration_factor, self_weight, compression_edge bracing, deflection limits, ply counts and design value sets, each with its source (no design values are bundled). Every size the sets are made in is checked with struct.wood_beam for bending, shear, bearing and deflection, shallowest first: returns the selected size, its governing check, each rejected size and why, or none_passes, or incomplete with what is missing. The NDS edition comes from the project's confirmed NDS Code of Record (leave out nds): with none, a draft, or an edition other than 2018 or 2024, the design is incomplete and says why. Changes nothing in the model.",
     topics: ["structural", "wood", "header", "design", "size", "select", "member selection", "NDS", "bending", "shear", "bearing", "deflection", "LVL", "PSL", "sawn lumber", "wall framing", "struct.wood_header_design"],
     signature: "designWallHeader(ctx: ScriptContext, spec: WallHeaderDesignSpec): WallHeaderDesignInfo",
     example: kitExampleSource("wood-header-stud-design"),
   },
   {
     name: "structural.designWallStud",
-    summary: "Check the wall framing's common studs in axial compression (struct.wood_stud, 2018 NDS ASD 3.6 to 3.7 and 3.10): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: \"none\", plate_values, bearing_clear_of_plate_end and the design value set with its source. Reports compression with CP, le/d against 50 and plate bearing with Cb. Bending with axial load (NDS 3.9) and unbraced built-up studs (NDS 15.3) are refused, not ignored. The NDS edition comes from the project's confirmed NDS Code of Record, 2018 only, as for designWallHeader. Changes nothing in the model.",
+    summary: "Check the wall framing's common studs in axial compression (struct.wood_stud, NDS ASD 3.6 to 3.7 and 3.10): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: \"none\", plate_values, bearing_clear_of_plate_end and the design value set with its source. Reports compression with CP, le/d against 50 and plate bearing with Cb. Bending with axial load (NDS 3.9) and unbraced built-up studs (NDS 15.3) are refused, not ignored. The NDS edition comes from the project's confirmed NDS Code of Record, 2018 or 2024, as for designWallHeader. Changes nothing in the model.",
     topics: ["structural", "wood", "stud", "column", "compression", "column stability", "CP", "slenderness", "bearing", "plate", "NDS", "wall framing", "struct.wood_stud"],
     signature: "designWallStud(ctx: ScriptContext, spec: WallStudDesignSpec): WallStudDesignInfo",
     example: kitExampleSource("wood-header-stud-design"),
   },
   {
+    name: "structural.checkWoodConnection",
+    summary: "Check one wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nail, wood_screw, lag_screw or bolt; single or double shear; face, end_grain or toe_nail. Give fastener (diameter_in, length_in, bending_yield_psi, and root, head and thread sizes where they apply, with source), main and side (material, thickness_in, specific_gravity or dowel_bearing_psi, load_to_grain_deg, property_source), rows, per_row, layout (end, edge and row distances) for 1/4 in. fasteners and larger, lateral_lb, withdrawal_lb, load_source, load_duration_factor (at most 1.6) and service. Works out the six yield limits, the group action, geometry, end grain, toe-nail and penetration effects, withdrawal, head pull-through and the two together. A spacing, distance or penetration under the least the NDS allows is refused, not reduced past it. The wood's own net section and splitting (Appendix E) and any rated hardware are not in it. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.",
+    topics: ["structural", "wood", "connection", "nail", "screw", "lag screw", "bolt", "toe-nail", "ledger", "withdrawal", "shear", "yield limit", "group action", "edge distance", "end distance", "NDS", "struct.wood_connection"],
+    signature: "checkWoodConnection(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
+    example: kitExampleSource("wood-connections"),
+  },
+  {
+    name: "structural.checkWoodConnectedMember",
+    summary: "Check the wood member at a connection with struct.wood_connected_member (NDS 2018 or 2024 11.1.2, ASD or LRFD), beside its fasteners. State tension for a pull along the grain (ft_psi and ft_source, hole_in, rows as the fasteners in each row, spacing_in_row_in, row_spacing_in, end_distance_in, goes_through, off_center) and it works out the net section, row tear-out and group tear-out of Appendix E; or shear for a bending member held by bolts, lag screws or a concealed hanger (held_by, effective_depth_in, from_end_in). Give method, values, size, plies, across_grain, and demands with load_factor (CD or the time effect factor) and fastener_lb, what the fasteners or product carry under that load, with fastener naming its source. The member's and the fasteners' capacities are shown apart and the worse is the connection's. With either side unchecked, a load across the grain with no reinforcement, or a pull off centre not checked, it is incomplete and gives no single ratio. Fastener distances are checkWoodConnection's. Changes nothing.",
+    topics: ["structural", "wood", "connection", "net section", "row tear-out", "group tear-out", "Appendix E", "bolt", "lag screw", "hold-down", "hanger", "shear", "tension", "splitting", "edge distance", "NDS", "ASD", "LRFD", "struct.wood_connected_member", "residential"],
+    signature: "checkWoodConnectedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
+    example: kitExampleSource("wood-connections"),
+  },
+  {
+    name: "structural.checkWoodAnchorage",
+    summary: "Check the cast-in anchors under wood framing with struct.wood_anchorage (ACI 318-19 Chapter 17): sill bolts, a hold-down's rod or a post base. Give concrete (fc_psi, lambda, cracked, thickness_in, edges_in as { along: [a, b], across: [a, b] } from the outermost anchors, cover_in, aggregate_in, source), anchors (type, diameter_in, embedment_in, stress_area_in2, bearing_area_in2, fya_psi, futa_psi, ductile, torqued, along and across as { count, spacing_in }, in_shear, grout_pad, source), seismic ({ sdc, source }), concentric, load_level \"strength\" and demands (name, kind, tension_lb, along_lb, across_lb on the whole group, source). Checks steel, breakout, pullout and side-face blowout in tension; steel, breakout ahead and beside, and pryout in shear; the two together; spacing and edge distance. Needs the project's ACI 318 Code of Record, 2019. Seismic loads in SDC C to F, a hooked bolt's pullout, post-installed anchors, brittle steel and an eccentric group are named as not checked and the result is incomplete, with no single ratio. ASD loads are refused, never converted. Changes nothing.",
+    topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "side-face blowout", "embedment", "edge distance", "cracked", "ACI 318", "strength", "residential", "struct.wood_anchorage"],
+    signature: "checkWoodAnchorage(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
+    example: kitExampleSource("wood-anchors"),
+  },
+  {
+    name: "structural.connectorAnchorage",
+    summary: "State the cast-in anchors under a connection of a wood connector set, or under the sill of its lateral system's shear wall segments, and check them as structural.checkWoodAnchorage does. at is { connection } or { sill: [segment ids] }; anchorage is the anchors and concrete, without aci, load_level or demands. The loads are the set's: uplift and shear at the connection, or each segment's base shear along the sill. ACI 318 takes strength-level loads, so where the model's are ASD give demands at strength level, each with its source and none smaller than the model's own; kind names the kind of a connection's own stated loads. It is recorded with what it was checked for: a changed reaction, anchor, concrete or code edition makes it stale. While it passes and is current it stands for the connection's stated anchorage. anchorage: null takes it off. connectorsOf lists them under anchorages.",
+    topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "side-face blowout", "embedment", "edge distance", "cracked", "ACI 318", "strength", "residential", "struct.wood_anchorage"],
+    signature: "connectorAnchorage(ctx: ScriptContext, id: string, spec: ConnectorAnchorageSpec): ConnectorAnchorageInfo | null",
+    example: kitExampleSource("residential-wood-design"),
+  },
+  {
+    name: "structural.connectionMember",
+    summary: "State the wood member at one connection of a wood connector set and check it for its loads in one direction, as structural.checkWoodConnectedMember does. The loads, the NDS edition and the product's capacity under each load are read from the model, so leave out nds, method, demands and fastener. It is recorded with what it was checked for: a changed reaction, product, size or design value makes it stale, and calling again checks it anew. member: null takes it off. connectorsOf then gives each connection's memberSides and overall, the worse side: never ok unless the product and the wood were both checked for every load.",
+    topics: ["structural", "wood", "connection", "net section", "row tear-out", "group tear-out", "Appendix E", "bolt", "lag screw", "hold-down", "hanger", "shear", "tension", "splitting", "edge distance", "NDS", "ASD", "LRFD", "struct.wood_connected_member", "residential"],
+    signature: "connectionMember(ctx: ScriptContext, id: string, spec: { readonly connection: string; readonly direction: \"down\" | \"up\" | \"along\" | \"across\"; readonly member: ConnectedMemberSpec | null }): ConnectionMemberInfo | null",
+    example: kitExampleSource("residential-wood-design"),
+  },
+  {
+    name: "structural.checkWoodBearing",
+    summary: "Check one wood bearing surface with struct.wood_bearing (NDS 3.10, ASD): load_lb, net_area_in2, length_along_grain_in, load_to_grain_deg (90 across the grain, 0 on a member's end), end_distance_in, and fc_perp_psi or fc_psi with load_duration_factor and size_factor, with design_value_source. Gives the bearing area factor only where 3.10.4 allows it, Hankinson's formula at an angle, and asks for a metal insert over 75 percent of Fc on end grain. Check both members at a joint: a post's end and the plate or beam it stands on. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.",
+    topics: ["structural", "wood", "bearing", "crushing", "post", "plate", "beam seat", "Fc-perp", "Hankinson", "NDS", "struct.wood_bearing"],
+    signature: "checkWoodBearing(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
+    example: kitExampleSource("wood-connections"),
+  },
+  {
+    name: "structural.checkWoodMember",
+    summary: "Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) over any number of supports, with overhangs: line and point loads by case (D, L, Lr, S, R, W, Wu, Eh, Ev; down positive), ASCE 7-16 or 7-22 combinations, live load on alternate spans, elastic supports by stiffness_lb_in. Moment both ways with beam stability, shear, bearing at each support, deflection of spans and overhangs, notches, and net uplift that nothing holds. Give length_ft, supports with at_ft and bearing_length_in, values (sawn_lumber, lvl, psl, lsl, glulam or i_joist, each with its source), size, plies, loads with load_source, self_weight, top_edge, bottom_edge and the deflection limits. The editions are the project's confirmed Codes of Record. Something missing leaves it incomplete with no utilisation. Changes nothing.",
+    topics: ["structural", "wood", "beam", "girder", "continuous", "multi-span", "cantilever", "overhang", "pattern loading", "uplift", "moment", "shear", "deflection", "LVL", "PSL", "glulam", "I-joist", "NDS 2024", "NDS 2018", "ASD", "LRFD", "struct.wood_member"],
+    signature: "checkWoodMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo",
+    example: kitExampleSource("residential-wood-load-path"),
+  },
+  {
+    name: "structural.checkWoodColumn",
+    summary: "Design one stud, post or stud pack with struct.wood_beam_column (NDS 2018 or 2024, ASD or LRFD): axial load by case with bending from side_load and eccentricity, combined by NDS 3.9 under every ASCE 7 combination; column stability on both axes, a built-up pack's Kf from its nailing or bolting (15.3), net tension with bending, shear, bearing at each end with Cb, and bow under the side load. Give values, size, plies, length_in, ke, weak_axis, axial, load_source, eccentricity_in, bears_on and, where it bends, compression_edge. Something missing leaves it incomplete with no utilisation. Changes nothing.",
+    topics: ["structural", "wood", "stud", "post", "stud pack", "beam-column", "combined axial and bending", "wind", "built-up column", "eccentricity", "tension", "uplift", "bearing", "NDS 2024", "NDS 3.9", "struct.wood_beam_column"],
+    signature: "checkWoodColumn(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo",
+    example: kitExampleSource("residential-wood-load-path"),
+  },
+  {
+    name: "structural.pathMembers",
+    summary: "The members of a gravity transfer set that structural.designPathMember can design, by key: pack:<wall>/<pack>, jack: and king:<wall>/<opening>/start or end, stud:<wall> (its most loaded common stud), post:<id> and beam:<id>. Only members the path loads. Read only.",
+    topics: ["structural", "wood", "gravity", "load path", "members", "keys", "stud pack", "jack stud", "king stud", "post", "girder"],
+    signature: "pathMembers(ctx: ScriptContext, transfer: string): readonly string[]",
+    example: kitExampleSource("residential-wood-load-path"),
+  },
+  {
+    name: "structural.designPathMember",
+    summary: "Design one member of a gravity path under the load that really reaches it. The framing gives its size, plies, length and supports; the path gives its loads case by case; leave those out. State the rest as for structural.checkWoodColumn or checkWoodMember: method, values with their source, bracing, end conditions, limits. side_pressure (psf by case) is spread over the width the framing gives a stud, king or pack; bearing_length_in is a beam's, one number or one per support. Save it with structural.saveWoodDesign: the record goes stale, saying what changed, when the load, the framing or a Code of Record does. A sloping member is refused: use structural.designRoofMember. Changes nothing.",
+    topics: ["structural", "wood", "gravity", "load path", "design", "stud pack", "jack stud", "king stud", "stud", "post", "girder", "joist", "wind", "uplift", "stale", "NDS"],
+    signature: "designPathMember(ctx: ScriptContext, spec: PathMemberDesignSpec): PathMemberDesignInfo",
+    example: kitExampleSource("residential-wood-load-path"),
+  },
+  {
+    name: "structural.woodProductRecords",
+    summary: "Read wood member records from a CSV table's text, one row for each grade or product. record, family (sawn_lumber, lvl, psl, lsl, glulam, i_joist) and table are needed; the rest are the family's own design values in psi, or an I-joist's resistances, with lists written as size_factors 2x10 fb 1.1 fc 1; 2x8 fb 1.2, volume_factors 9.5: 1.03; 11.875: 1 and end_reactions 1.75: 1000; 3.5 with stiffeners: 1300. compared_on is the day the values were compared with the document. A column it doesn't know refuses the file. A row with anything wrong is left out and listed in refused with its number and why. Hole tables are entered in the script. Use only a table the project has the right to use.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductRecords(ctx: ScriptContext, csv: string): { readonly records: WoodProductRecords; readonly refused: readonly { readonly record: string; readonly row: number; readonly why: string }[] }",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductCatalog",
+    summary: "Keep the lumber, LVL, PSL, LSL, glulam and I-joist design values of one document in the model: source (maker, document, revision, and obtained: how the project came by the values and on what terms), and records by name, each with its values, table, verification, limitations and, for I-joists and composite lumber, the maker's hole table. No design values come with the kit. With the id of a catalog, rewrites it: no design changes by that, and each saved one that used a changed record reads as stale. A new one needs a level.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductCatalog(ctx: ScriptContext, spec: WoodProductCatalogSpec): string",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductChanges",
+    summary: "Tell what a new revision would change in a wood member catalog before writing it: records added, removed and changed, each design value that goes down, and the saved designs that used them. It writes nothing.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductChanges(ctx: ScriptContext, id: string, next: { readonly source: WoodProductSource; readonly records: WoodProductRecords }): WoodProductChangeInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductCatalogs",
+    summary: "Every wood member catalog in the model, with its document, its records and the saved designs that used them. Each says whether it used an older record (stale), or values changed after they were copied, never compared with their document, or from a superseded one.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductCatalogs(ctx: ScriptContext): WoodProductCatalogInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.findWoodProducts",
+    summary: "Search the wood member catalogs: by family, words, depth, nominal lumber size, least values (atLeast: { fb_psi: 2400 }), values compared with their document, or a hole table.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "findWoodProducts(ctx: ScriptContext, filter?: WoodProductFilter): WoodProductInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.compareWoodProducts",
+    summary: "Put wood member records side by side. With member, a structural.designPathMember spec without its values, each is tried on that member of the load path: those that pass come first. with gives what one record needs besides, such as plies. The order is no recommendation. It saves and chooses none.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "compareWoodProducts(ctx: ScriptContext, records: readonly { readonly catalog: string; readonly record: string; readonly with?: Readonly<Record<string, unknown>> }[], options?: { readonly member?: PathMemberDesignSpec }): WoodProductComparisonInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductValues",
+    summary: "A catalog record as design values, carrying where it came from. Give it as values to structural.designPathMember, checkWoodMember, checkWoodColumn or designWallStud, or in value_sets to designWallHeader. A design saved with it reads as stale when the record changes.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductValues(ctx: ScriptContext, record: { readonly catalog: string; readonly record: string }): Readonly<Record<string, unknown>> & { readonly from: { readonly catalog: string; readonly record: string; readonly digest: string } }",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodHoleRules",
+    summary: "The maker's hole table rows for a member designed with a record's values, by its depth and span: shape and largest size, distance from a support and how it is measured, spacing, zone, source and limitations. state is stated, none, stale or unsupported, with why. Rows for a shorter span are left out and notes says so. It judges no hole.",
+    topics: ["structural", "wood", "hole", "I-joist", "LVL", "web hole", "services", "manufacturer", "hole table", "spacing", "stale"],
+    signature: "woodHoleRules(ctx: ScriptContext, values: unknown, member: { readonly depthIn: number; readonly spanFt?: number }): WoodHoleRules",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.proposeStudPacks",
+    summary: "The stud packs a gravity path needs under its concentrated loads (a girder, a girder truss, a post or a jamb above) and doesn't have: where each stands along its wall, what lands on it, its load by case and the fewest plies that pass struct.wood_beam_column, with every count tried. Give the column inputs once; they apply to each. No count passing, or an input missing, gives plies: null and says why. Proposes only: structural.setStudPacks puts them in.",
+    topics: ["structural", "wood", "stud pack", "bearing post", "concentrated load", "point load", "girder", "girder truss", "proposal", "beam pocket"],
+    signature: "proposeStudPacks(ctx: ScriptContext, transfer: string, spec: StudPackDesignSpec): readonly StudPackProposal[]",
+    example: kitExampleSource("residential-wood-load-path"),
+  },
+  {
+    name: "structural.setStudPacks",
+    summary: "Put stud packs in a wall's framing, replacing those it has: each with an id, at (its centre along the wall) and plies. They are drawn, scheduled, cut and saved with the wall's other members under stable ids; common studs under one give way. One off the wall, at an opening or over another is reported. A concentrated load within 6 in. of a pack goes into it, and one off its centre by more than the pack's middle third is a finding. An empty list removes them.",
+    topics: ["structural", "wood", "stud pack", "bearing post", "wall framing", "built-up", "point load"],
+    signature: "setStudPacks(ctx: ScriptContext, framing: string, packs: readonly { readonly id: string; readonly at: Measure; readonly plies: number }[]): void",
+    example: kitExampleSource("residential-wood-load-path"),
+  },
+  {
+    name: "structural.loadCombinations",
+    summary: "The ASCE 7 basic combinations (2.3 LRFD or 2.4 ASD, 7-16 or 7-22 by the project's confirmed Code of Record) of the load cases given, each with its factors, clause and the wood load duration (CD) or time effect factor. Wind down (W) and wind up (Wu) are never in one combination. Read only.",
+    topics: ["structural", "load combinations", "ASCE 7", "ASD", "LRFD", "wind", "uplift", "seismic", "snow", "load duration", "CD", "time effect"],
+    signature: "loadCombinations(ctx: ScriptContext, spec: { readonly method: \"ASD\" | \"LRFD\"; readonly cases: readonly WoodLoadCase[] }): readonly WoodLoadCombination[]",
+    example: kitExampleSource("residential-wood-load-path"),
+  },
+  {
+    name: "structural.liveLoadReduction",
+    summary: "Reduce a floor live load by ASCE 7 4.7 (element factor kll, tributaryFt2, floors carried, and allowed: the engineer's statement that the occupancy permits it) or a roof live load by 4.8.2 (tributaryFt2 and risePerFoot). Returns the psf to state in structural.gravityTransfer or a check, and the reason. Changes nothing.",
+    topics: ["structural", "live load reduction", "ASCE 7", "KLL", "tributary area", "roof live load"],
+    signature: "liveLoadReduction(ctx: ScriptContext, spec: { readonly kind: \"floor\"; readonly psf: number; readonly kll: number; readonly tributaryFt2: number; readonly floors: number; readonly allowed: boolean } | { readonly kind: \"roof\"; readonly psf: number; readonly tributaryFt2: number; readonly risePerFoot: number }): { readonly psf: number; readonly reason: string }",
+    example: kitExampleSource("residential-wood-load-path"),
+  },
+  {
     name: "structural.saveWoodDesign",
-    summary: "Save a header, stud, floor or roof member design as a struct.wood_design_record beside the framing. The command runs the calc again on the stored input and keeps what it finds, refuses an incomplete design, one whose geometry no longer matches the framing, and one whose NDS edition or source is not the project's confirmed NDS Code of Record, keeps which record it ran under, and replaces an earlier record for the same member. It never changes the framing. Give a revision label. Returns the record id.",
+    summary: "Save a header, stud, floor, roof or load path member design as a struct.wood_design_record beside the framing. The command runs the calc again on the stored input and keeps what it finds, refuses a design that never ran, one whose geometry no longer matches the framing, and one whose NDS edition or source is not the project's confirmed NDS Code of Record, keeps which record it ran under, and replaces an earlier record for the same member. It never changes the framing. Give a revision label. Returns the record id.",
     topics: ["structural", "wood", "header", "stud", "design", "save", "record", "stale", "revision"],
-    signature: "saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string",
+    signature: "saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string",
     example: kitExampleSource("wood-header-stud-design"),
   },
   {
@@ -584,7 +864,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.woodDesigns",
-    summary: "List the saved wood designs, for one framing set (its id or its wall's) or all, each with its status, selected size, governing check, whether the framing or the NDS Code of Record changed since it was saved (stale, with reasons), the NDS edition it ran under, and, for a header, whether the framing uses the selected size. Read only.",
+    summary: "List the saved wood designs, for one framing set (its id or its wall's), one gravity transfer set or all, each with its status, selected size, governing check, whether the framing or the NDS Code of Record changed since it was saved (stale, with reasons), the NDS edition it ran under, and, for a header, whether the framing uses the selected size. Read only.",
     topics: ["structural", "wood", "header", "stud", "design", "stale", "applied", "records"],
     signature: "woodDesigns(ctx: ScriptContext, framing?: string): readonly WoodDesignRecordInfo[]",
     example: kitExampleSource("wood-header-stud-design"),
@@ -2565,13 +2845,18 @@ export interface PadFootingStaleResult {
   readonly stored: { readonly designId: string | null; readonly revision: string | null; readonly status: string | null; readonly fingerprint: string | null; readonly calcVersion: string | null; readonly geometryDigest: string | null };
   readonly currentGeometryDigest: string | null;
 }
-export type FramingRole = "bottom_plate" | "top_plate" | "stud" | "end_stud" | "corner_stud" | "tee_backing" | "king_stud" | "jack_stud" | "header" | "sill" | "cripple";
+export type FramingRole = "bottom_plate" | "top_plate" | "stud" | "end_stud" | "corner_stud" | "tee_backing" | "king_stud" | "jack_stud" | "header" | "sill" | "cripple" | "pack_stud" | "backing" | "pocket_stud";
 export interface WallFramingOpeningOverride { readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number; readonly sillPlies?: number; readonly skip?: boolean }
 export interface FrameWallSpec {
   readonly wall: string; readonly studSize?: string; readonly studSpacing?: Measure; readonly topPlates?: 1 | 2; readonly bearing?: "bearing" | "non_bearing";
   readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number; readonly sillPlies?: number; readonly layoutFrom?: "start" | "end";
-  readonly openings?: Readonly<Record<string, WallFramingOpeningOverride>> | null; readonly id?: string;
+  readonly openings?: Readonly<Record<string, WallFramingOpeningOverride>> | null;
+  readonly cornerDetail?: "doubled" | "three_stud" | "california"; readonly teeDetail?: "two_stud" | "flat_stud" | "ladder"; readonly ladderSpacing?: Measure;
+  readonly plateSplices?: WallPlateSplices | null; readonly backing?: readonly WallBackingSpec[] | null; readonly beamPockets?: readonly WallBeamPocketSpec[] | null; readonly id?: string;
 }
+export interface WallPlateSplices { readonly lap?: Measure; readonly lower?: readonly Measure[]; readonly upper?: readonly Measure[]; readonly bottom?: readonly Measure[] }
+export interface WallBackingSpec { readonly id: string; readonly from: Measure; readonly to: Measure; readonly height: Measure; readonly size: string; readonly side: "left" | "right" }
+export interface WallBeamPocketSpec { readonly id: string; readonly at: Measure; readonly beamWidth: Measure; readonly beamDepth: Measure; readonly bearing: Measure; readonly plies: number }
 export interface WallFramingMemberInfo { readonly id: string; readonly key: string; readonly role: FramingRole; readonly size: string; readonly length: Measure; readonly openingId?: string; readonly assembly?: string }
 export interface WallFramingCutRow { readonly size: string; readonly role: FramingRole; readonly length: Measure; readonly count: number }
 export interface WallFramingHeaderInfo {
@@ -2586,6 +2871,11 @@ export interface WallFramingInfo {
 }
 export type WallHeaderDesignSpec = { readonly framing: string; readonly opening: string } & Readonly<Record<string, unknown>>;
 export type WallStudDesignSpec = { readonly framing: string } & Readonly<Record<string, unknown>>;
+export interface WoodCheckInfo {
+  readonly status: "passes" | "fails" | "incomplete" | "refused"; readonly governing: string | null; readonly maxUtilisation: number | null;
+  readonly checks: readonly { readonly label: string; readonly words: string }[]; readonly problems: readonly string[];
+  readonly values: Readonly<Record<string, string | number | boolean | null>>; readonly input: Readonly<Record<string, unknown>>;
+}
 export interface WoodDesignCandidateInfo { readonly size: string; readonly outcome: string; readonly reason: string; readonly utilisation: number | null }
 export interface WallHeaderDesignInfo {
   readonly framing: string; readonly opening: string; readonly status: "selected" | "none_passes" | "incomplete";
@@ -2599,7 +2889,7 @@ export interface WallStudDesignInfo {
   readonly missing: readonly string[]; readonly spacingIn: number | null; readonly input: Readonly<Record<string, unknown>>;
 }
 export interface WoodDesignRecordInfo {
-  readonly id: string; readonly framing: string; readonly opening: string | null; readonly member: "header" | "stud" | "floor_member" | "roof_member"; readonly memberKey?: string; readonly status: string;
+  readonly id: string; readonly framing: string; readonly opening: string | null; readonly member: "header" | "stud" | "floor_member" | "roof_member" | "path_member"; readonly memberKey?: string; readonly status: string;
   readonly selected: string | null; readonly framingSize: string | null; readonly governing: string | null; readonly maxUtilisation: number | null;
   readonly stale: boolean; readonly staleReasons: readonly string[]; readonly applied: boolean | null; readonly currentSize: string | null; readonly savedAt: string; readonly revision: string; readonly codeOfRecord: string;
 }
@@ -2610,9 +2900,11 @@ export interface FrameFloorSpec {
   readonly joistProduct?: { readonly kind: "i_joist" | "lvl" | "lsl" | "psl" | "glulam"; readonly label: string; readonly manufacturer: string; readonly series?: string; readonly width: Measure; readonly depth: Measure };
   readonly rimSize?: string; readonly spacing: Measure; readonly direction: number; readonly layoutFrom?: "min" | "max"; readonly supports: readonly string[]; readonly girders?: readonly FloorGirderSpec[];
   readonly headerPlies?: number; readonly trimmerPlies?: number; readonly openings?: Readonly<Record<string, { readonly headerPlies?: number; readonly trimmerPlies?: number }>>;
-  readonly blockingAtSupports?: boolean; readonly blockingRows?: readonly Measure[]; readonly bridgingRows?: readonly Measure[]; readonly joists?: Readonly<Record<string, { readonly double?: boolean; readonly skip?: boolean }>>; readonly id?: string;
+  readonly blockingAtSupports?: boolean; readonly blockingRows?: readonly Measure[]; readonly bridgingRows?: readonly Measure[]; readonly joists?: Readonly<Record<string, { readonly double?: boolean; readonly skip?: boolean }>>;
+  readonly cantilevers?: readonly FloorCantileverSpec[]; readonly id?: string;
 }
-export interface FloorMemberInfo { readonly id: string; readonly key: string; readonly role: FloorRole; readonly size: string; readonly assembly?: string; readonly length: Measure; readonly openingId?: string; readonly girderId?: string; readonly bearsOn?: readonly [string, string]; readonly span?: Measure }
+export interface FloorCantileverSpec { readonly over: string; readonly backspan: Measure }
+export interface FloorMemberInfo { readonly id: string; readonly key: string; readonly role: FloorRole; readonly size: string; readonly assembly?: string; readonly length: Measure; readonly openingId?: string; readonly girderId?: string; readonly bearsOn?: readonly [string, string]; readonly span?: Measure; readonly overhang?: readonly [Measure, Measure]; readonly runsOver?: readonly string[] }
 export interface FloorFramingInfo {
   readonly id: string; readonly floor: string | null; readonly complete: boolean; readonly saved: boolean; readonly stale: boolean; readonly duplicateOf: string | null; readonly members: readonly FloorMemberInfo[];
   readonly schedule: readonly { readonly role: FloorRole; readonly size: string; readonly count: number; readonly totalLength: Measure }[];
@@ -2625,16 +2917,19 @@ export interface FloorMemberDesignInfo {
   readonly framing: string; readonly memberKey: string; readonly status: "passes" | "fails" | "incomplete"; readonly governing: string | null; readonly maxUtilisation: number | null;
   readonly missing: readonly string[]; readonly values: Readonly<Record<string, string | number | boolean | null>>; readonly input: Readonly<Record<string, unknown>>;
 }
-export type RoofRole = "rafter" | "jack_rafter" | "tail_rafter" | "trimmer" | "header" | "hip_rafter" | "ridge_board" | "ridge_beam" | "post" | "blocking";
+export type RoofRole = "rafter" | "jack_rafter" | "tail_rafter" | "trimmer" | "header" | "hip_rafter" | "valley_rafter" | "valley_plate" | "purlin" | "rafter_tie" | "collar_tie" | "ridge_board" | "ridge_beam" | "post" | "blocking";
 export interface FrameRoofSpec {
   readonly roof: string; readonly system?: "rafters" | "trusses"; readonly rafterSize?: string; readonly spacing?: Measure; readonly layoutFrom?: "min" | "max"; readonly supports: readonly string[];
-  readonly ridge?: { readonly kind: "board" | "beam"; readonly size: string; readonly posts?: readonly Measure[]; readonly postSize?: string; readonly postBase?: Measure };
+  readonly ridge?: { readonly kind: "board" | "beam"; readonly size: string; readonly posts?: readonly Measure[]; readonly postsByRidge?: Readonly<Record<string, readonly Measure[]>>; readonly postSize?: string; readonly postBase?: Measure };
+  readonly joined?: { readonly roofs: readonly string[]; readonly valley: "rafters" | "overbuilt"; readonly valleySize: string };
+  readonly rafterTies?: { readonly size: string; readonly abovePlate: Measure; readonly every?: number }; readonly collarTies?: { readonly size: string; readonly belowRidge: Measure; readonly every?: number };
+  readonly purlins?: readonly { readonly plane: string; readonly up: Measure; readonly size: string; readonly posts?: readonly Measure[]; readonly postSize?: string; readonly postBase?: Measure }[];
   readonly hipSize?: string; readonly headerPlies?: number; readonly trimmerPlies?: number; readonly openings?: Readonly<Record<string, { readonly headerPlies?: number; readonly trimmerPlies?: number }>>;
   readonly blockingAtSupports?: boolean; readonly rafters?: Readonly<Record<string, { readonly double?: boolean; readonly skip?: boolean }>>; readonly trusses?: readonly string[]; readonly id?: string;
 }
 export interface RoofMemberInfo {
   readonly id: string; readonly key: string; readonly role: RoofRole; readonly size: string; readonly assembly?: string; readonly length: Measure; readonly slope: number; readonly facet?: string; readonly openingId?: string;
-  readonly bearsOn?: readonly [string, string]; readonly span?: Measure; readonly seats?: readonly [Measure, Measure]; readonly heel?: Measure; readonly overhang?: Measure;
+  readonly bearsOn?: readonly [string, string]; readonly span?: Measure; readonly seats?: readonly [Measure, Measure]; readonly heel?: Measure; readonly overhang?: Measure; readonly between?: readonly { readonly on: string; readonly at: Measure }[];
 }
 export interface RoofFramingInfo {
   readonly id: string; readonly roof: string | null; readonly system: "rafters" | "trusses"; readonly complete: boolean; readonly saved: boolean; readonly stale: boolean; readonly duplicateOf: string | null;
@@ -2645,26 +2940,159 @@ export interface RoofFramingInfo {
   readonly trusses: readonly { readonly part: string; readonly mark: string; readonly span: Measure; readonly plies: number; readonly supplier: string | null; readonly bearings: readonly { readonly id: string; readonly on: string | null }[] }[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly openingId?: string }[];
 }
+/** Down is positive. "W" presses down, "Wu" lifts: a combination takes one or the other, never both. */
+export type WoodLoadCase = "D" | "L" | "Lr" | "S" | "R" | "W" | "Wu" | "Eh" | "Ev";
+export interface WoodMemberCheckInfo {
+  readonly status: "passes" | "fails" | "incomplete" | "refused"; readonly size: string | null; readonly governing: string | null;
+  /** Null unless the design ran. */
+  readonly maxUtilisation: number | null;
+  readonly checks: readonly { readonly key: string; readonly label: string; readonly utilisation: number; readonly words: string }[];
+  readonly problems: readonly string[]; readonly steps: readonly { readonly label: string; readonly words: string }[]; readonly input: Readonly<Record<string, unknown>>;
+}
+/** Who publishes the values, which document, and how the project came to hold them. */
+export interface WoodProductSource {
+  readonly maker: string; readonly document: string; readonly revision: string; readonly validUntil?: string;
+  readonly obtained: { readonly how: "typed_from_document" | "file_from_maker" | "licensed_dataset"; readonly statement: string };
+  readonly supersededBy?: string;
+}
+export type WoodProductFamily = "sawn_lumber" | "lvl" | "psl" | "lsl" | "glulam" | "i_joist";
+export interface WoodHoleRow {
+  readonly shape: "round" | "square" | "rectangular"; /** Needed where the record covers more than one depth. */ readonly depthIn?: number;
+  readonly maxHeightIn: number; /** Only for a rectangular hole. */ readonly maxWidthIn?: number; readonly minFromSupportIn: number; readonly maxSpanFt?: number; readonly zone?: string;
+}
+export interface WoodHoleTable {
+  readonly source: string; readonly measuredFrom: "support_face" | "support_center"; readonly measuredTo: "hole_edge" | "hole_center";
+  readonly minSpacing: { readonly inches?: number; readonly timesLarger?: number }; readonly minEdgeIn?: number; readonly rows: readonly WoodHoleRow[]; readonly conditions?: readonly string[];
+}
+/** By name. values is a wood design's own value set without id and source, and without manufacturer for lvl, psl, lsl and i_joist: the catalog states those. */
+export type WoodProductRecords = Readonly<Record<string, {
+  readonly values: { readonly family: WoodProductFamily } & Readonly<Record<string, unknown>>; readonly table: string;
+  readonly verification: { readonly status: "not_compared" } | { readonly status: "compared_with_document"; /** 2026-01-31 */ readonly on: string; readonly note?: string };
+  readonly limitations?: readonly string[]; readonly holes?: WoodHoleTable;
+}>>;
+export interface WoodProductCatalogSpec { readonly source: WoodProductSource; readonly records: WoodProductRecords; readonly level?: string; readonly id?: string }
+export interface WoodProductCatalogInfo {
+  readonly id: string; readonly source: WoodProductSource | null; readonly records: WoodProductRecords; readonly problems: readonly string[];
+  readonly uses: readonly { readonly design: string; readonly member: string; readonly record: string; readonly status: string; readonly stale: boolean; readonly issue: string | null }[];
+}
+export interface WoodProductChangeInfo { readonly record: string; readonly change: "added" | "removed" | "changed"; readonly fields: readonly string[]; readonly lower: readonly string[]; readonly affects: readonly string[] }
+export interface WoodProductFilter {
+  readonly catalogs?: readonly string[]; readonly family?: WoodProductFamily | readonly WoodProductFamily[]; readonly text?: string;
+  /** Not for lumber: give size. */ readonly depthIn?: number; readonly size?: string; readonly atLeast?: Readonly<Record<string, number>>; readonly compared?: boolean; readonly holes?: boolean;
+}
+export interface WoodProductInfo {
+  readonly catalog: string; readonly record: string; readonly family: WoodProductFamily; readonly maker: string; readonly document: string; readonly revision: string;
+  readonly values: WoodProductRecords[string]["values"]; readonly words: string; readonly limitations: readonly string[]; readonly comparedOn: string | null; readonly superseded: boolean; readonly holes: boolean;
+}
+export interface WoodProductComparisonInfo extends WoodProductInfo {
+  readonly design: { readonly status: string; readonly size: string | null; readonly maxUtilisation: number | null; readonly governing: string | null; readonly problems: readonly string[] } | null;
+}
+export type WoodHoleRules =
+  | { readonly state: "stated"; readonly rules: { readonly catalog: string; readonly record: string; readonly family: WoodProductFamily; readonly product: string; readonly source: string; readonly revision: string; readonly depthIn: number; readonly table: Omit<WoodHoleTable, "rows">; readonly rows: readonly WoodHoleRow[]; readonly limitations: readonly string[]; readonly compared: boolean; readonly notes: readonly string[] } }
+  | { readonly state: "none" | "stale" | "unsupported"; readonly why: string };
+/** A wood member's design values, sizes, supports, bracing and limits, as struct.wood_member or struct.wood_beam_column takes them. */
+export type PathMemberDesignSpec = PathDesignInputs & { readonly transfer: string; readonly member: string };
+export type StudPackDesignSpec = PathDesignInputs & { readonly counts?: readonly number[] };
+export type PathDesignInputs = {
+  readonly side_pressure?: readonly { readonly case: WoodLoadCase; readonly psf: number }[]; readonly bearing_length_in?: number | readonly number[];
+} & Readonly<Record<string, unknown>>;
+export interface LumberOrderSpec {
+  /** Wall, floor and roof framing sets and fire blocking sets. */
+  readonly sets: readonly string[];
+  /** One saw cut, inches. */
+  readonly kerfIn: number;
+  /** By size as the framing lists it (2x6). roles (bottom_plate) and sets narrow one; a later entry goes over an earlier one. stockIn: lengths sold, inches. */
+  readonly materials: readonly { readonly id: string; readonly sizes: readonly string[]; readonly roles?: readonly string[]; readonly sets?: readonly string[]; readonly species: string; readonly grade: string; readonly treatment?: string; readonly stockIn: readonly number[]; readonly source: string; readonly spare?: { readonly percent: number; readonly source: string } }[];
+  /** Members that may be made of shorter pieces end to end when no length reaches. */
+  readonly joined?: { readonly roles: readonly string[]; readonly minPieceIn: number; readonly source: string };
+  readonly level?: string;
+  readonly id?: string;
+}
+export interface WoodHouseOptions { readonly framing: readonly string[] }
+export type WoodHouseState = "fail" | "stale" | "incomplete" | "unsupported" | "not_started" | "review_required" | "pass";
+export type WoodHouseStage = "framing" | "member_design" | "gravity" | "lateral" | "connections" | "anchors" | "concealed_spaces" | "services" | "lumber";
+export interface WoodHouseStatusInfo {
+  /** The worst state of any row. A pass is not an approval. */
+  readonly state: WoodHouseState;
+  readonly rows: readonly { readonly stage: WoodHouseStage; readonly id: string | null; readonly state: WoodHouseState; readonly reasons: readonly string[] }[];
+}
+export interface WoodTakeoffInfo {
+  readonly lines: readonly { readonly group: string; readonly item: string; readonly quantity: Measure | number; readonly unit: "ea" | "bd ft" | "length" | "area"; readonly from: readonly string[]; readonly basis: string }[];
+  readonly missing: readonly { readonly group: string; readonly why: string }[];
+}
+export interface LumberOrderInfo {
+  readonly id: string; readonly complete: boolean; readonly groups: readonly LumberGroupInfo[];
+  readonly leftOut: readonly { readonly why: "no_material" | "too_long" | "not_sawn"; readonly set: string; readonly member: string; readonly role: string; readonly size: string; readonly lengthIn: number }[];
+  readonly count: { readonly framing: number; readonly whole: number; readonly joined: number; readonly leftOut: number };
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
+}
+export interface LumberGroupInfo {
+  readonly material: string; readonly size: string; readonly species: string; readonly grade: string; readonly treatment: string | null; readonly source: string; readonly pieces: number;
+  /** spare: sticks over the plan's count, from the stated percent of each length, rounded up. Only orderedBoardFeet counts them. */
+  readonly buy: readonly { readonly lengthIn: number; readonly count: number; readonly spare: number }[];
+  readonly netIn: number; readonly sawCutsIn: number; readonly offcutsIn: number; readonly boughtIn: number; readonly boardFeet: number; readonly orderedBoardFeet: number;
+  /** No plan from these lengths buys less than leastIn. */
+  readonly leastIn: number; readonly least: boolean;
+  readonly cuts: readonly { readonly sticks: number; readonly lengthIn: number; readonly each: readonly { readonly lengthIn: number; readonly count: number }[]; readonly offcutIn: number; readonly pieces: readonly string[] }[];
+}
+export type RafterTieDesignSpec = { readonly framing: string; readonly tie?: string } & Readonly<Record<string, unknown>>;
+export interface RafterTieDesignInfo {
+  readonly status: "passes" | "fails" | "incomplete"; readonly tieForceLb: number | null; readonly ridgePullLb: number | null; readonly rafterMomentLbFt: number | null;
+  readonly checks: readonly { readonly key: string; readonly words: string; readonly utilisation: number }[]; readonly missing: readonly string[]; readonly notes: readonly string[];
+  readonly steps: readonly { readonly label: string; readonly words: string }[]; readonly input: Readonly<Record<string, unknown>>;
+}
+export interface ProposeHouseFramingSpec {
+  readonly floors?: {
+    readonly joistSize: string; readonly spacing: Measure; readonly maxSpan: Measure; readonly rimSize?: string; readonly headerPlies?: number; readonly trimmerPlies?: number;
+    readonly girder?: { readonly size: string; readonly postSize: string; readonly maxPostSpacing: Measure; readonly postBaseBelowJoists: Measure };
+  };
+  readonly roofs?: {
+    readonly rafterSize: string; readonly spacing: Measure; readonly ridge: { readonly kind: "board" | "beam"; readonly size: string; readonly postSize?: string; readonly maxPostSpacing?: Measure; readonly postBase?: Measure };
+    readonly hipSize?: string; readonly valleySize?: string; readonly valleyPlateSize?: string; readonly headerPlies?: number; readonly trimmerPlies?: number;
+    readonly rafterTies?: { readonly size: string; readonly abovePlate: Measure; readonly every?: number }; readonly collarTies?: { readonly size: string; readonly belowRidge: Measure; readonly every?: number };
+  };
+  readonly walls?: {
+    readonly studSize: string; readonly studSpacing: Measure; readonly topPlates?: 1 | 2; readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number;
+    readonly bearing?: readonly string[]; readonly others?: "bearing" | "non_bearing";
+  };
+  readonly only?: readonly string[]; readonly except?: readonly string[]; readonly levels?: readonly string[];
+}
+export interface ApplyHouseFramingOptions { readonly include?: readonly string[]; readonly skip?: readonly string[] }
+export interface HouseFramingItem {
+  readonly key: string; readonly kind: "floor" | "roof" | "wall"; readonly elementIds: readonly string[]; readonly action: "frame" | "keep" | "manual" | "leave"; readonly framingId: string | null;
+  readonly because: readonly string[]; readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string }[];
+  readonly supports: readonly string[]; readonly members: number; readonly values: Readonly<Record<string, string | number>> | null;
+}
+export interface PathMemberDesignInfo extends WoodMemberCheckInfo { readonly framing: string; readonly memberKey: string; readonly path: true; readonly missing: readonly string[]; readonly notes: readonly string[] }
+export interface StudPackProposal {
+  readonly wall: string; readonly framing: string | null; readonly id: string; readonly at: Measure; readonly from: readonly string[]; readonly load: readonly { readonly case: WoodLoadCase; readonly lb: number }[];
+  readonly plies: number | null; readonly tried: readonly { readonly plies: number; readonly status: string; readonly utilisation: number | null }[]; readonly problems: readonly string[];
+}
+export interface WoodLoadCombination { readonly name: string; readonly clause: string; readonly factors: Readonly<Partial<Record<WoodLoadCase, number>>>; readonly cd: number; readonly lambda: number }
 export type RoofMemberDesignSpec = { readonly framing: string; readonly member: string } & Readonly<Record<string, unknown>>;
 export interface RoofMemberDesignInfo {
   readonly framing: string; readonly memberKey: string; readonly roof: true; readonly status: "passes" | "fails" | "incomplete"; readonly governing: string | null; readonly maxUtilisation: number | null;
   readonly missing: readonly string[]; readonly values: Readonly<Record<string, string | number | boolean | null>>; readonly input: Readonly<Record<string, unknown>>;
 }
 export interface StatedLoad { readonly psf: number; readonly source: string }
+export type TransferCase = "dead" | "floor_live" | "roof_live" | "snow" | "wind_down" | "wind_up";
+export interface AddedLoadSpec { readonly id: string; readonly on: string; readonly case: TransferCase; readonly plf?: number; readonly lb?: number; readonly from?: Measure; readonly to?: Measure; readonly at?: Measure; readonly source: string }
 export interface GravityTransferSpec {
   readonly framing: readonly string[];
   readonly floorLoads?: { readonly dead?: StatedLoad; readonly live?: StatedLoad };
-  readonly roofLoads?: { readonly dead?: StatedLoad; readonly roofLive?: StatedLoad; readonly snow?: StatedLoad };
+  readonly roofLoads?: { readonly dead?: StatedLoad; readonly roofLive?: StatedLoad; readonly snow?: StatedLoad; readonly windDown?: StatedLoad; readonly windUp?: StatedLoad };
+  readonly addedLoads?: readonly AddedLoadSpec[];
   readonly id?: string;
 }
-export interface TransferForces { readonly dead: Measure; readonly floorLive: Measure; readonly roofLive: Measure; readonly snow: Measure }
+export interface TransferForces { readonly dead: Measure; readonly floorLive: Measure; readonly roofLive: Measure; readonly snow: Measure; readonly windDown: Measure; readonly windUp: Measure }
 export interface GravityTransferInfo {
   readonly id: string; readonly complete: boolean;
   readonly review: { readonly state: "none" | "current" | "stale"; readonly changed: readonly string[]; readonly by: string | null; readonly date: string | null; readonly source: string | null };
   readonly loads: readonly { readonly id: string; readonly psf: number; readonly source: string }[];
   readonly framing: readonly { readonly id: string; readonly kind: "floor" | "roof"; readonly members: number; readonly carried: boolean }[];
-  readonly members: readonly { readonly id: string; readonly label: string; readonly role: string; readonly span: Measure; readonly on: readonly [string, string]; readonly reactions: readonly [TransferForces, TransferForces]; readonly pointLoads: number }[];
-  readonly walls: readonly { readonly id: string; readonly carries: TransferForces; readonly pointLoads: number; readonly headers: readonly { readonly openingId: string; readonly span: Measure; readonly jambs: readonly [TransferForces, TransferForces] }[] }[];
+  readonly members: readonly { readonly id: string; readonly label: string; readonly role: string; readonly span: Measure; readonly on: readonly [string, string]; readonly reactions: readonly [TransferForces, TransferForces]; readonly between: readonly { readonly on: string; readonly at: Measure; readonly reaction: TransferForces }[]; readonly pointLoads: number }[];
+  readonly walls: readonly { readonly id: string; readonly carries: TransferForces; readonly pointLoads: number; readonly headers: readonly { readonly openingId: string; readonly span: Measure; readonly jambs: readonly [TransferForces, TransferForces] }[]; readonly packs: readonly { readonly id: string; readonly label: string; readonly carries: TransferForces; readonly from: readonly string[]; readonly offset: Measure }[] }[];
+  readonly trusses: readonly { readonly part: string; readonly mark: string; readonly bearings: readonly { readonly id: string; readonly on: string; readonly reaction: TransferForces }[] }[];
   readonly posts: readonly { readonly id: string; readonly label: string; readonly carries: TransferForces }[];
   readonly foundations: readonly { readonly id: string; readonly reaction: TransferForces; readonly from: readonly string[] }[];
   readonly handedOff: readonly { readonly id: string; readonly load: TransferForces; readonly from: readonly string[] }[];
@@ -2695,7 +3123,10 @@ export interface LateralSystemSpec {
       readonly framingSpacingIn: number;
       /** Nominal framing width at adjoining panel edges; needed for edge nails at 2-1/2 in or less, or 10d common at 3 in. */
       readonly edgeFramingIn?: number;
-      readonly nominal: { readonly x?: { readonly plf: number; readonly ga?: number; readonly source: string }; readonly y?: { readonly plf: number; readonly ga?: number; readonly source: string } };
+      /** For 10d common at 3 in on 2 in framing (4.2.8.1.1(3) exception): the framing at continuous adjoining panel edges, 0 where there are none. */
+      readonly continuousEdgeFramingIn?: number;
+      /** faceIn: the nominal nailed face (2 or 3) of the table row vn was read for. The exception needs 2. */
+      readonly nominal: { readonly x?: { readonly plf: number; readonly ga?: number; readonly source: string; readonly faceIn?: 2 | 3 }; readonly y?: { readonly plf: number; readonly ga?: number; readonly source: string; readonly faceIn?: 2 | 3 } };
       readonly chord?: { readonly areaIn2: number; readonly ePsi: number; readonly source: string };
       readonly splices?: readonly { readonly xFt: number; readonly slipIn: number }[];
       readonly maxDeflection?: { readonly in: number; readonly source: string };
@@ -2703,19 +3134,36 @@ export interface LateralSystemSpec {
     readonly chordCapacity?: LateralStatedForce;
     readonly collectorCapacity?: LateralStatedForce;
   }[];
-  readonly lines: readonly { readonly id: string; readonly direction: "x" | "y"; readonly supports: string; readonly walls: readonly { readonly wall: string; readonly type: string }[] }[];
+  readonly lines: readonly { readonly id: string; readonly direction: "x" | "y"; readonly supports: string; /** method: take a wall with openings whole (SDPWS 2021 4.3.5.6 perforated, or 4.3.2.2 force transfer), alone in its line. */
+    readonly walls: readonly { readonly wall: string; readonly type: string; readonly method?: "perforated" | "ftao" }[] }[];
   readonly wallTypes: Readonly<Record<string, {
     readonly unitShear?: { readonly wind?: LateralStatedShear; readonly seismic?: LateralStatedShear };
     readonly maxAspect?: { readonly ratio: number; readonly source: string };
     readonly holdDown?: { readonly lb: number; readonly source: string; readonly product?: string };
     readonly sillAnchorage?: LateralStatedShear;
     readonly wallDead?: { readonly psf: number; readonly source: string };
+    /** A perforated wall's bottom plate uplift anchorage between its ends (4.3.6.4.2.1). */
+    readonly plateUplift?: LateralStatedShear;
+    /** The strap and blocking at an opening's corners in a force transfer wall. */
+    readonly openingStrap?: LateralStatedForce;
+    /** The wall takes its shear through toe-nails (4.1.10). */
+    readonly toeNailed?: boolean;
+    /** The bolts to the foundation, for the washers of 4.3.6.4.3. toEdgeIn: from a plate washer to the bottom plate's edge at the first face, and the other. */
+    readonly anchorBolts?: {
+      readonly diameterIn: number; readonly source: string;
+      readonly washer: { readonly kind: "plate"; readonly thicknessIn: number; readonly widthIn: number; readonly lengthIn: number; readonly toEdgeIn: { readonly first: number; readonly other?: number }; readonly slot?: { readonly widthIn: number; readonly lengthIn: number; readonly cutWasher: boolean } }
+        | { readonly kind: "cut"; readonly shearOnly: boolean; readonly upliftIgnoresDead: boolean };
+    };
     /** In place of unitShear: the panel assembly, SDPWS 2021. nominal: vn as the engineer reads it from Table 4.3A; for an unblocked wall, the blocked wall's vn for studs at 24 in and edge nails at 6 in (Eq. 4.3-2). */
     readonly sdpws?: SdpwsAssembly & {
       readonly studSpacingIn: number; readonly edgeFramingIn: number;
       readonly nominal: { readonly plf: number; readonly source: string };
       readonly holdDownFace?: "inside" | "outside" | "centered";
       readonly ga?: { readonly kipsPerIn: number; readonly source: string };
+      /** Sheathing on the other face, with its own vn and Ga (Table 4.3A, or 4.3C for gypsum): the two add up by 4.3.5.4. */
+      readonly otherFace?:
+        | { readonly kind: "wood_structural_panel"; readonly panel: string; readonly thicknessIn: number; readonly nail: SdpwsAssembly["nail"]; readonly blocked: boolean; readonly nominal: LateralStatedShear; readonly ga?: { readonly kipsPerIn: number; readonly source: string }; readonly jointsOffset?: boolean }
+        | { readonly kind: "gypsum_wallboard"; readonly panel: string; readonly blocked: boolean; readonly nominal: LateralStatedShear; readonly ga?: { readonly kipsPerIn: number; readonly source: string } };
       readonly chord?: { readonly areaIn2: number; readonly ePsi: number; readonly source: string };
       /** Eq. 4.3-1's anchorage term: slip, elongation and shrinkage at the lifting end plus compression deformation at the other. */
       readonly anchorSlip?: { readonly in: number; readonly source: string };
@@ -2740,7 +3188,7 @@ export interface LateralSystemInfo {
   readonly review: { readonly state: "none" | "current" | "stale"; readonly changed: readonly string[]; readonly by: string | null; readonly date: string | null; readonly source: string | null };
   readonly cases: readonly string[];
   readonly lines: readonly { readonly id: string; readonly direction: "x" | "y"; readonly supports: string; readonly standsOn: string; readonly countedLength: Measure; readonly forces: Readonly<Record<string, Measure>> }[];
-  readonly segments: readonly { readonly id: string; readonly line: string; readonly wall: string; readonly type: string; readonly length: Measure; readonly height: Measure; readonly aspect: number; readonly counted: boolean; readonly why: string | null }[];
+  readonly segments: readonly { readonly id: string; readonly line: string; readonly wall: string; readonly type: string; readonly length: Measure; readonly height: Measure; readonly aspect: number; readonly counted: boolean; readonly why: string | null; readonly effectiveLength: Measure; readonly method: "segmented" | "perforated" | "ftao" }[];
   readonly demands: readonly { readonly segment: string; readonly case: string; readonly shear: Measure; readonly unitShear: Measure; readonly tension: Measure; readonly compression: Measure; readonly dead: Measure }[];
   readonly holdDowns: readonly { readonly segment: string; readonly end: "start" | "end"; readonly tension: Measure }[];
   readonly chords: readonly { readonly from: string; readonly case: string; readonly tension: Measure; readonly compression: Measure; readonly vertical: LateralVertical; readonly to: string }[];
@@ -2752,6 +3200,8 @@ export interface LateralSystemInfo {
   readonly capacity: readonly { readonly check: string; readonly at: string; readonly kind: string; readonly demand: number; readonly capacity: number | null; readonly unit: string; readonly ratio: number | null; readonly status: string; readonly source: string | null; readonly how: string | null }[];
   readonly sdpws: { readonly ok: boolean; readonly text: string } | null;
   readonly deflections: readonly { readonly at: string; readonly kind: string; readonly bending: Measure; readonly shear: Measure; readonly slip: Measure; readonly total: Measure }[];
+  /** Walls and diaphragm together at the stated forces, not amplified, where they add to the most. torsionRatio: the greater edge over the average, rigid only. */
+  readonly storyDrifts: readonly { readonly diaphragm: string; readonly case: string; readonly at: string; readonly walls: Measure; readonly diaphragmPart: Measure; readonly total: Measure; readonly storyHeight: Measure; readonly torsionRatio: number | null }[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
 export interface ConnectorFastener { readonly into: string; readonly type: string; readonly count: number }
@@ -2792,13 +3242,74 @@ export interface ConnectorPointInfo {
   readonly noDemand: string | null;
 }
 export interface ConnectorOption { readonly productId: string; readonly model: string; readonly fits: boolean; readonly worst: number | null; readonly why: readonly string[]; readonly signature: string }
+/** The anchors and the concrete: struct.wood_anchorage's input without what the model gives. */
+export interface AnchorageSpec {
+  readonly concrete: { readonly fc_psi: number; readonly lambda: number; readonly cracked: boolean; readonly thickness_in: number; readonly edges_in: { readonly along: readonly [number, number]; readonly across: readonly [number, number] }; readonly cover_in: number; readonly aggregate_in: number; readonly source: string };
+  readonly anchors: {
+    readonly type: "cast_in_headed" | "cast_in_hooked" | "post_installed"; readonly diameter_in: number; readonly embedment_in: number;
+    /** Of one anchor. */
+    readonly stress_area_in2: number; readonly bearing_area_in2?: number; readonly fya_psi: number; readonly futa_psi: number; readonly ductile: boolean; readonly torqued: boolean;
+    readonly along?: { readonly count: number; readonly spacing_in?: number }; readonly across?: { readonly count: number; readonly spacing_in?: number };
+    /** How many take shear: fewer than all where the holes are oversized. */
+    readonly in_shear: number; readonly grout_pad?: boolean; readonly source: string;
+  };
+  readonly seismic: { readonly sdc: "A" | "B" | "C" | "D" | "E" | "F"; readonly source: string };
+  readonly concentric: boolean;
+}
+export interface ConnectorAnchorageSpec {
+  readonly id: string;
+  readonly at: { readonly connection: string } | { readonly sill: readonly string[] };
+  /** Null takes it off. */
+  readonly anchorage: AnchorageSpec | null;
+  readonly kind?: "gravity" | "wind" | "seismic";
+  /** Strength-level loads, where the model's are ASD. */
+  readonly demands?: readonly { readonly name: string; readonly kind: "gravity" | "wind" | "seismic"; readonly tension_lb?: number; readonly along_lb?: number; readonly across_lb?: number; readonly source: string }[];
+}
+export interface ConnectorAnchorageInfo {
+  readonly id: string; readonly connection: string | null; readonly segments: readonly string[];
+  readonly status: "passes" | "fails" | "incomplete"; readonly state: "unrecorded" | "current" | "stale";
+  readonly governing: string | null; readonly worst: number | null;
+  readonly checks: readonly { readonly label: string; readonly ratio: number | null; readonly words: string }[];
+  /** The modes that apply and are not checked, or what is missing. */
+  readonly open: readonly string[];
+}
+/** The wood member at a connection: struct.wood_connected_member's input without what the model gives. One of tension and shear. */
+export interface ConnectedMemberSpec {
+  /** A sawn_lumber, lvl, psl, lsl or glulam value set, stated or from woodProductValues. */
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly nominal?: string; readonly thickness_in?: number; readonly depth_in?: number; readonly plies?: number;
+  readonly tension?: {
+    readonly ft_psi: number; readonly ft_source: string; readonly cm_ft?: number; readonly hole_in: number;
+    /** Fasteners in each row along the grain. */
+    readonly rows: readonly number[]; readonly spacing_in_row_in?: number; readonly row_spacing_in?: number; readonly end_distance_in: number;
+    readonly through?: "thickness" | "depth"; readonly goes_through: boolean; readonly off_center: "none" | "not_checked" | { readonly checked_in: string };
+  };
+  readonly shear?: { readonly held_by: "fasteners" | "concealed_hanger"; readonly effective_depth_in: number; readonly from_end_in: number };
+  readonly across_grain: "none" | "unreinforced" | { readonly reinforced_by: string };
+  readonly wet_service?: boolean; readonly cm_fv?: number; readonly sustained_temperature_f?: number; readonly incised?: boolean;
+}
+export interface ConnectionMemberInfo {
+  readonly connection: string; readonly direction: string;
+  readonly status: "passes" | "fails" | "incomplete"; readonly state: "unrecorded" | "current" | "stale";
+  /** Demand over capacity of each side; null where a side is not fully checked. */
+  readonly memberRatio: number | null; readonly memberCapacityLb: number | null; readonly fastenerRatio: number | null; readonly fastenerCapacityLb: number | null;
+  readonly governs: "member" | "fastener" | null;
+  readonly checks: readonly { readonly label: string; readonly ratio: number | null; readonly words: string }[];
+  readonly open: readonly string[];
+}
 export interface ConnectorSetInfo {
   readonly id: string; readonly complete: boolean;
   readonly connections: readonly {
     readonly id: string; readonly product: string | null; readonly model: string | null; readonly places: readonly string[];
     readonly status: "ok" | "over" | "incomplete" | "not_chosen"; readonly choice: "none" | "unrecorded" | "current" | "stale"; readonly worst: number | null;
     readonly checks: readonly { readonly at: string; readonly load: string; readonly direction: string; readonly demandLb: number; readonly capacityLb: number | null; readonly ratio: number | null; readonly status: string; readonly how: string }[];
+    /** The wood member's side, for each direction of load it is stated for. */
+    readonly memberSides: readonly ConnectionMemberInfo[];
+    /** The worse of the product and the wood member. Never ok unless both were checked for every load. */
+    readonly overall: "ok" | "over" | "incomplete" | "not_chosen";
   }[];
+  /** The anchors worked out under its connections and its shear walls' sills. */
+  readonly anchorages: readonly ConnectorAnchorageInfo[];
   readonly unconnected: readonly string[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
@@ -3116,6 +3627,213 @@ export interface SteelPrescriptiveInput {
 export interface SteelPrescriptiveResult { readonly verdict: "inside the limits" | "engineered design" | "not settled"; readonly rows: readonly { readonly item: string; readonly status: "inside" | "outside" | "not_stated"; readonly why: string; readonly clause: string }[]; /** What is still to state. */ readonly missing: readonly string[]; readonly picks: readonly { readonly member: string; readonly lightest: string | null; readonly provided: string | null; readonly table: string }[] }
 export interface SteelProfile { readonly designation: string; readonly kind: string; readonly depthIn: number; readonly flangeIn: number; readonly lipIn: number; readonly thicknessIn: number; readonly radiusIn: number; readonly basis: Readonly<Record<string, string>>; readonly areaIn2: number; readonly ixIn4: number; readonly iyIn4: number; readonly weightLbPerFt: number; readonly customaryFyKsi: number }
 export interface SteelRollFormerRow { readonly id: string; readonly maker: string; readonly machine: string; readonly webMm?: readonly [number, number]; readonly websMm?: readonly number[]; readonly flangeMm?: readonly [number, number]; readonly lipMm?: number; readonly thicknessMm?: readonly [number, number]; /** What the thickness measures, where the maker says. */ readonly thicknessBasis?: "base" | "coated"; /** What one machine is set up to make out of those ranges. */ readonly tooling?: string; readonly maxFyKsi?: number; readonly url: string; /** When the row was compared with that page. */ readonly read: string; readonly doubts: readonly string[]; readonly record: SteelRollFormer | null }
+export interface WoodCutListOptions {
+  /** Wall, floor and roof framing sets and fire blocking sets. A fire blocking set stands for the whole house it lists. */
+  readonly framing: readonly string[];
+  /** Stock lengths to cut from; 8 to 24 ft when left out. */
+  readonly stock?: readonly Measure[];
+  readonly kerf?: Measure;
+}
+export interface WoodCutInfo { readonly size: string; readonly length: Measure; readonly count: number; readonly uses: readonly string[] }
+export interface WoodCutListInfo {
+  readonly pieces: number;
+  readonly cuts: readonly WoodCutInfo[];
+  readonly stock: readonly { readonly size: string; readonly length: Measure; readonly count: number; readonly boardFeet: number }[];
+  readonly boardFeet: number;
+  /** Share of the stock's length left over, 0 to 1. No waste allowance is added. */
+  readonly leftOver: number;
+  /** Sizes whose boards are a good plan, not proved the least that could be bought. */
+  readonly notLeast: readonly string[];
+  /** Sawn pieces longer than any stock, and engineered wood, which its maker cuts. */
+  readonly tooLong: readonly WoodCutInfo[];
+  readonly engineered: readonly WoodCutInfo[];
+  readonly notes: readonly string[];
+}
+export interface FramingCutInfo {
+  readonly run: string;
+  readonly system: string;
+  readonly framing: string;
+  /** The worst of its cuts. over: past a limit. review: allowed only with something the model doesn't show. not_checked: no confirmed IRC 2021 record. not_covered: the code gives no limit. */
+  readonly status: "ok" | "review" | "over" | "insufficient" | "not_covered" | "not_checked";
+  readonly cuts: readonly {
+    readonly member: string; readonly role: string; readonly size: string; readonly shape: "bore" | "notch" | "severed" | "lengthwise" | "stands_in";
+    readonly cut: Measure; readonly depth: Measure; readonly edge: Measure; readonly at: { readonly x: Measure; readonly y: Measure; readonly elevation: Measure };
+    readonly status: FramingCutInfo["status"]; readonly clause: string; readonly why: string; readonly shieldPlate: boolean;
+    /** The same cut in the words of structural.serviceContacts. */
+    readonly class: ServiceContactClass;
+    /** What has to be stated before it can be judged: a maker's hole chart, a Code of Record. */
+    readonly missing?: string;
+    /** How the service's body was read, where that isn't exact. */
+    readonly approximation?: string;
+  }[];
+  /** What can be done, and by whom: the trade moves its run, the structural engineer changes a member. */
+  readonly options: readonly { readonly owner: "trade" | "structural"; readonly text: string }[];
+}
+export type ServiceContactClass = "prohibited_cut" | "physical_clash" | "insufficient" | "review" | "clearance" | "permitted" | "intended";
+export interface HoleRuleSpec {
+  /** The member labels it covers, as the framing states them ("SAMPLE 11-7/8 I-joist"). */
+  readonly members: readonly string[];
+  readonly shape: "round" | "rectangular";
+  /** The largest diameter, or a rectangular hole's height. */
+  readonly max: Measure;
+  /** A rectangular hole's length along the member. */
+  readonly maxLength?: Measure;
+  /** From the face of the nearer support to the hole's edge. */
+  readonly fromSupport: Measure;
+  /** Clear wood to any other hole. */
+  readonly spacing: Measure;
+  /** An I-joist's flange depth. Without it no hole in an I-joist is judged. */
+  readonly flange?: Measure;
+  /** Where the whole hole must lie: shares (0 to 1) of the depth from the bottom, and of the member's length. */
+  readonly zone?: { readonly depthFrom?: number; readonly depthTo?: number; readonly spanFrom?: number; readonly spanTo?: number };
+  /** The maker's document, and its revision. */
+  readonly source: string;
+  readonly revision: string;
+}
+export interface CatalogHoleRulesSpec {
+  readonly members: readonly string[]; readonly depth: Measure; readonly span?: Measure;
+  /** An I-joist's flange depth: needed for one. */
+  readonly flange?: Measure;
+}
+export interface ServiceContactInfo {
+  readonly service: string;
+  readonly system: string;
+  /** The framing set, or the placed truss. */
+  readonly host: string;
+  readonly member: string;
+  readonly role: string;
+  readonly size: string;
+  readonly class: ServiceContactClass;
+  readonly clause: string;
+  readonly why: string;
+  readonly at: { readonly x: Measure; readonly y: Measure; readonly elevation: Measure };
+  /** To the member, when it doesn't touch. */
+  readonly gap?: Measure;
+  readonly missing?: string;
+  readonly approximation?: string;
+  readonly supplier?: string;
+}
+export interface ServiceContactsInfo {
+  /** Worst first. */
+  readonly contacts: readonly ServiceContactInfo[];
+  readonly options: readonly { readonly service: string; readonly host: string; readonly owner: "trade" | "structural"; readonly text: string }[];
+  /** What this doesn't check, and what it couldn't read. */
+  readonly notChecked: readonly string[];
+}
+export interface ServiceContactsOptions {
+  /** Framing sets and placed trusses. Default: every one in what the script reads. */
+  readonly hosts?: readonly string[];
+  /** Only these runs, fittings and parts. */
+  readonly services?: readonly string[];
+  /** Clear space to keep from a member a service doesn't cut. Unstated: none is judged, and a run through an open web is left to review. */
+  readonly clearance?: Measure;
+  /** Hole rows to use in place of the ones the sets state. */
+  readonly holeRules?: readonly HoleRuleSpec[];
+}
+export type ServiceRouteThrough = "holes" | "open_web" | "bay" | "below" | "clear";
+export interface ServiceRoutesSpec {
+  /** The straight run to take another way. */
+  readonly run: string;
+  /** Clear space from the run's outside to a member it doesn't cut, a truss's members, and anything else. No default: it is the project's to set. */
+  readonly clearance: Measure;
+  /** How far to either side, and up or down, to look. Default 4 ft. */
+  readonly reach?: Measure;
+  /** A drain: the least fall allowed. The system's own slope rule applies as well, and alone when this is left out. */
+  readonly minSlope?: Slope;
+  /** Bends to allow, 0 to 8. Default 6: down, across and back up takes four. A limit on the search, not a code limit. */
+  readonly maxBends?: number;
+  /** Clear routes to give back, 1 to 12. Default 5, and at most two of each kind of way. */
+  readonly maxRoutes?: number;
+  /** Maker's hole rows to use in place of the ones the framing states. */
+  readonly holeRules?: readonly HoleRuleSpec[];
+}
+export interface ServiceRouteCandidate {
+  /** 1 is the shortest clear route, then the fewest bends, then the fewest holes. Null when it isn't clear. */
+  readonly rank: number | null;
+  readonly through: ServiceRouteThrough;
+  /** Both ends and each corner; heights above the run's level. */
+  readonly points: readonly { readonly x: Measure; readonly y: Measure; readonly height: Measure }[];
+  readonly length: Measure;
+  readonly bends: number;
+  /** Members it passes through a permitted hole in. */
+  readonly holes: number;
+  /** A drain's fall, inches per foot. */
+  readonly slopeInPerFt?: number;
+  /** Why it isn't clear, one sentence each. */
+  readonly reasons: readonly string[];
+  readonly contacts: readonly ServiceContactInfo[];
+  /** A wall, floor or ceiling it goes through, as the run does now. */
+  readonly notes: readonly string[];
+}
+export interface ServiceRouteSuggestions {
+  readonly run: string;
+  /** not_needed: the run is clear where it is. found: at least one clear route. none_found: this search found none, which doesn't show that none exists. unsupported: this run can't be searched. */
+  readonly status: "not_needed" | "found" | "none_found" | "unsupported";
+  readonly message: string;
+  readonly suggestions: readonly ServiceRouteCandidate[];
+  /** The nearest misses, with what stops each. */
+  readonly rejected: readonly ServiceRouteCandidate[];
+  readonly notChecked: readonly string[];
+  /** What the run was when this was worked out. A route is refused once it has changed. */
+  readonly basis: string;
+  readonly clearance: Measure;
+}
+export interface WallBracingSpec {
+  readonly basis: {
+    readonly dwelling: { readonly kind: "detached" | "townhouse"; readonly source: string };
+    readonly wind: { readonly mph: number; readonly exposure: "B" | "C" | "D"; readonly source: string };
+    readonly seismic: { readonly sdc: "A" | "B" | "C" | "D0" | "D1" | "D2" | "E"; readonly source: string };
+    readonly veneer: { readonly kind: "none" | "first_story" | "above"; readonly source: string };
+    readonly dead?: { readonly wallPsf: number; readonly roofPsf: number; readonly source: string };
+    readonly upliftPath?: { readonly text: string; readonly source: string };
+  };
+  readonly stories: readonly { readonly level: string; readonly supports: "roof" | "roof_1_floor" | "roof_2_floors"; readonly heightFt: number; readonly eaveToRidgeFt: number; readonly source: string }[];
+  readonly lines: readonly {
+    readonly id: string; readonly direction: "x" | "y";
+    /** panels: the braced stretches, feet from the wall's start; left out, every full-height piece between openings. sides: gypsum board on one or both. */
+    readonly walls: readonly { readonly wall: string; readonly method: string; readonly sides?: 1 | 2; readonly panels?: readonly { readonly from: number; readonly to: number }[];
+      /** Methods ABW, PFH, PFG, CS-G and CS-PF (R602.10.6). List a wall once per method, with its panels. */
+      readonly alternate?: {
+        /** The portal header's top, from the wall's base. Needed for PFH, PFG and CS-PF. */
+        readonly headerFt?: number;
+        /** The opening is a garage door: PFG and CS-G are for no other. */
+        readonly garageDoor?: boolean;
+        /** CS-G in Seismic Design Categories D0 to D2. */
+        readonly roofCoveringPsf?: number;
+        /** ABW: Table R602.10.6.1. PFH: Figure R602.10.6.2. The force it asks for at a wall height, and the device's allowable load. */
+        readonly holdDown?: { readonly needLb: number; readonly wallFt: number; readonly haveLb: number; readonly source: string };
+        /** PFH, PFG and CS-PF: Table R602.10.6.4, for an opening, a wall and a pony wall, and the strap's allowable load. */
+        readonly strap?: { readonly needLb: number; readonly openingFt: number; readonly wallFt: number; readonly ponyFt: number; readonly haveLb: number; readonly source: string };
+        /** That it is built to its figure, which is not checked. */
+        readonly figure?: { readonly text: string; readonly source: string };
+      };
+    }[];
+    /** Table R602.10.3(1) before adjustment, and the line spacing it was read for. */
+    readonly wind?: { readonly ft: number; readonly spacingFt: number; readonly source: string };
+    /** Table R602.10.3(3), and the line length it was read for. */
+    readonly seismic?: { readonly ft: number; readonly lineLengthFt: number; readonly source: string };
+    /** CS-WSP: Table R602.10.5's least length for the opening beside the panel. */
+    readonly minPanelIn?: { readonly in: number; readonly source: string };
+    readonly gypsumInside: boolean; readonly blocked: boolean; readonly holdDown800?: boolean; readonly gypsumAt4In?: boolean;
+    readonly ends?: { readonly as: "panel_each_side" | "hold_down"; readonly holdDownLb?: number; readonly source: string };
+  }[];
+  readonly id?: string;
+}
+export interface WallBracingLineInfo {
+  readonly id: string; readonly level: string; readonly direction: "x" | "y"; readonly length: Measure; readonly spacing: Measure | null;
+  readonly status: "ok" | "short" | "not_worked_out"; readonly required: Measure | null; readonly governs: "wind" | "seismic" | "minimum" | null; readonly provided: Measure;
+  readonly wind: Measure | null; readonly seismic: Measure | null;
+  /** The adjustment factors used, as "what: factor". */
+  readonly factors: { readonly wind: readonly string[]; readonly seismic: readonly string[] };
+  readonly panels: readonly { readonly wall: string; readonly method: string; readonly length: Measure; readonly countsFor: Measure; readonly counted: boolean; readonly why: string | null; /** Methods of R602.10.6: the least length by Table R602.10.5. */ readonly least: Measure | null }[];
+}
+export interface WallBracingInfo {
+  readonly id: string;
+  readonly codeOfRecord: { readonly ok: boolean; readonly text: string };
+  readonly complete: boolean;
+  readonly lines: readonly WallBracingLineInfo[];
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly line: string | null; readonly message: string; readonly ids: readonly string[] }[];
+}
 export interface FireBlockingSpec {
   /** Wall and floor framing sets, by id. */
   readonly framing: readonly string[];
@@ -3126,13 +3844,33 @@ export interface FireBlockingSpec {
   readonly decisions?: readonly { readonly at: string; readonly do: "block" | "noted"; readonly note?: string; readonly source: string }[];
   /** What draftstopping (R302.12) turns on, for a floor over 1,000 sq ft. */
   readonly floors?: readonly { readonly framing: string; readonly members: "solid" | "open_web"; readonly ceiling: "direct" | "suspended"; readonly source: string }[];
+  /** Concealed spaces the model doesn't draw. Heights are above the level's floor. */
+  readonly spaces?: readonly FireBlockingSpace[];
+  /** The level a new set stands on, whose plan draws its blocks and spaces. The highest of its framing's when left out. */
+  readonly level?: string;
   readonly id?: string;
 }
+type SpacePoint = { readonly x: Measure; readonly y: Measure };
+export type FireBlockingSpace =
+  | { readonly kind: "soffit"; readonly id: string; readonly level: string; readonly what: "soffit" | "dropped_ceiling" | "cove"; readonly outline: readonly SpacePoint[]; readonly underside: Measure; readonly top?: Measure; readonly source: string }
+  /** underside: closed when board is fixed under the stringers, open when nothing is. */
+  | { readonly kind: "stringers"; readonly stair: string; readonly count: number; readonly size: "2x8" | "2x10" | "2x12"; readonly underside: "closed" | "open"; readonly source: string }
+  /** listing: a factory-built chimney's, or a masonry one's listed lining: its clearance is then used. closure: what fills the space round it at floors and ceilings (R1003.19); listed_part is a factory-built chimney's own. */
+  | { readonly kind: "chimney"; readonly id: string; readonly level: string; readonly build: "masonry" | "factory_built"; readonly stands: "interior" | "outside"; readonly outline: readonly SpacePoint[]; readonly top?: Measure;
+      readonly listing?: { readonly text: string; readonly clearanceIn: number; readonly source: string }; readonly closure?: { readonly material: string; readonly noncombustible: true; readonly fastened: true; readonly support: "self_supporting" | "metal_strips" | "listed_part"; readonly source: string }; readonly source: string }
+  | { readonly kind: "chase"; readonly id: string; readonly level: string; readonly outline: readonly SpacePoint[]; readonly top?: Measure; readonly rating?: { readonly text: string; readonly source: string }; readonly source: string }
+  /** The line between two dwelling units, from outside the roof to outside it (R302.11 item 6). */
+  | { readonly kind: "unit_separation"; readonly from: SpacePoint; readonly to: SpacePoint; readonly source: string };
 export interface FireBlockingInfo {
   readonly id: string; readonly codeOfRecord: { readonly ok: boolean; readonly text: string }; readonly complete: boolean;
-  readonly places: readonly { readonly at: string; readonly kind: string; readonly section: string; readonly status: "met" | "blocked" | "input" | "noted"; readonly text: string; readonly spaces: number }[];
+  readonly places: readonly { readonly at: string; readonly kind: string; readonly closure: "fireblocking" | "draftstopping" | "noncombustible" | "rated"; readonly section: string; readonly status: "met" | "blocked" | "input" | "noted"; readonly text: string; readonly spaces: number }[];
   readonly blocks: readonly { readonly id: string; readonly key: string; readonly place: string; readonly wall: string; readonly size: string; readonly length: Measure }[];
   readonly cutList: readonly { readonly size: string; readonly length: Measure; readonly count: number }[];
+  /** Blocks between stated stringers: in the cut list, not placed or saved. */
+  readonly stringerBlocks: readonly { readonly place: string; readonly size: string; readonly length: Measure }[];
+  readonly chimneyRings: readonly { readonly place: string; readonly area: Measure; readonly material: string }[];
+  /** Laid out beside the joists where the engineer decided "block" at a floor's draftstop place (R302.12). */
+  readonly draftstops: readonly { readonly place: string; readonly length: Measure; readonly height: Measure }[];
   readonly materialArea: Measure; readonly structuralBlocking: number; readonly saved: boolean; readonly stale: boolean;
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
@@ -3407,6 +4145,8 @@ export interface WoodTrussPlateSpec {
 export interface WoodTrussBearingSpec {
   readonly id?: string; readonly from: Measure; readonly width: Measure; readonly elevation?: Measure; readonly support?: string;
   readonly down?: Measure; readonly uplift?: Measure; readonly horizontal?: Measure;
+  /** The supplier's reactions one load case at a time: down positive, uplift negative. The gravity load path carries these. */
+  readonly cases?: readonly { readonly case: TransferCase; readonly vertical: Measure; readonly horizontal?: Measure }[];
 }
 export interface WoodTrussDesignLoads {
   readonly topLive?: Measure; readonly topSnow?: Measure; readonly topDead?: Measure; readonly bottomLive?: Measure; readonly bottomDead?: Measure;
@@ -3432,7 +4172,7 @@ export interface WoodTrussSpec {
   readonly plates?: readonly WoodTrussPlateSpec[];
   readonly bearings: readonly WoodTrussBearingSpec[];
   readonly designLoads?: WoodTrussDesignLoads;
-  readonly supplier?: { readonly name?: string; readonly job?: string; readonly drawing?: string };
+  readonly supplier?: { readonly name?: string; readonly job?: string; readonly drawing?: string; readonly revision?: string; readonly date?: string };
   readonly source?: string;
   readonly quantity?: number;
   readonly spacing?: Measure;
@@ -3447,9 +4187,9 @@ export interface WoodTrussData {
   chords: { id: string; from: string; to: string; size: string; depthMm: number; grade?: string; kind: "top" | "bottom"; startCut?: "plumb" | "square"; endCut?: "plumb" | "square" }[];
   webs: { id: string; from: string; to: string; size: string; depthMm: number; grade?: string; line?: "center" | "left" | "right" }[];
   plates: { xMm: number; zMm: number; lengthMm: number; widthMm: number; angleDeg: number; face: "both" | "front" | "back"; thicknessMm: number; at?: string; type?: string }[];
-  bearings: { id: string; fromMm: number; widthMm: number; elevationMm: number; support?: string; downN?: number; upliftN?: number; horizontalN?: number }[];
+  bearings: { id: string; fromMm: number; widthMm: number; elevationMm: number; support?: string; downN?: number; upliftN?: number; horizontalN?: number; cases?: { case: string; verticalN: number; horizontalN?: number }[] }[];
   designLoads?: { topLivePa?: number; topSnowPa?: number; topDeadPa?: number; bottomLivePa?: number; bottomDeadPa?: number; windMps?: number; notes?: string };
-  supplier?: { name?: string; job?: string; drawing?: string };
+  supplier?: { name?: string; job?: string; drawing?: string; revision?: string; date?: string };
   source?: string; quantity?: number; spacingMm?: number;
 }
 export interface WoodTrussRecord extends WoodTrussInfo { readonly data: WoodTrussData }

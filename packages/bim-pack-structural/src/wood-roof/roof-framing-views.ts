@@ -23,9 +23,9 @@ export const ROOF_FRAMING_BODY: ClassSolidsRow = {
     const read = roofFramingOf(ctx.elements, el);
     if (!read || read.saved || read.duplicateOf) return [];
     return read.members.map((m): ClassSolidPart => {
-      if (m.role === "post") return { shape: { form: "prism", category: "structure", role: "architecture", outline: m.outline, z0: m.zMin, z1: m.zMax } };
+      if (m.role === "post") return { shape: { form: "prism", category: "structure", role: "architecture", outline: m.outline, z0: m.zMin, z1: m.zMax }, resolvedSection: true };
       const tilt = { at: m.top.at, rise: m.top.rise };
-      return { shape: { form: "prisms", category: "structure", role: "architecture", blocks: [{ outline: m.outline, z0: m.top.z - m.dropMm, z1: m.top.z, tilt0: tilt, tilt1: tilt }] } };
+      return { shape: { form: "prisms", category: "structure", role: "architecture", blocks: [{ outline: m.outline, z0: m.top.z - m.dropMm, z1: m.top.z, tilt0: tilt, tilt1: tilt }] }, resolvedSection: true };
     });
   },
 };

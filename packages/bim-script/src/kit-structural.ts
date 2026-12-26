@@ -4,6 +4,7 @@ import type { ScriptContext } from "./context";
 import { padFooting } from "./kit-pad-footing";
 import { wallFraming } from "./kit-wall-framing";
 import { floorFraming } from "./kit-floor-framing";
+import { houseFraming } from "./kit-house-framing";
 import { roofFraming } from "./kit-roof-framing";
 import { gravityTransfer } from "./kit-gravity-transfer";
 import { lateralSystem } from "./kit-lateral";
@@ -11,7 +12,15 @@ import { connectors } from "./kit-connectors";
 import { fireBlocking } from "./kit-fire-blocking";
 import { steelFraming } from "./kit-steel-framing";
 import { steelDecks } from "./kit-steel-deck";
+import { wallBracing } from "./kit-wall-bracing";
+import { framingCuts } from "./kit-framing-cuts";
+import { serviceRoutes } from "./kit-service-routes";
+import { woodOrder } from "./kit-wood-order";
+import { lumberOrder } from "./kit-lumber-order";
+import { woodHouse } from "./kit-wood-house";
 import { woodDesign } from "./kit-wood-design";
+import { woodMembers } from "./kit-wood-member";
+import { woodProducts } from "./kit-wood-products";
 import { measureIn, qty, to, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { StructuralLoadCriteriaReadResult as StructuralPackLoadCriteriaReadResult, StructuralLoadCriterionKey } from "@permitzip/bim-pack-structural";
 
@@ -220,4 +229,4 @@ function equipmentMass(ctx: ScriptContext, partId: string): Measure | null {
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...steelFraming, ...steelDecks });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...woodHouse, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...steelFraming, ...steelDecks, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming });

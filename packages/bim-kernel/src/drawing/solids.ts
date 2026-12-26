@@ -578,6 +578,26 @@ export function kindHasBody(kind: string): boolean {
   return KERNEL_BODY_KINDS.has(kind) || kindRowOf(kind)?.solid !== undefined;
 }
 
+/** The space a kind row's whole body fills, plan and height above project zero. Null when it gives none. */
+export function kindBodyBox(elements: ModelState["elements"], el: BimElement, floorMm: number): { readonly min: RunPoint; readonly max: RunPoint } | null {
+  const shape = kindRowOf(el.kind)?.solid?.(el, { elements, floorMm, whole: true });
+  if (!shape) return null;
+  const min = { x: Infinity, y: Infinity, z: Infinity };
+  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+  const grow = (x: number, y: number, z: number) => {
+    min.x = Math.min(min.x, x); min.y = Math.min(min.y, y); min.z = Math.min(min.z, z);
+    max.x = Math.max(max.x, x); max.y = Math.max(max.y, y); max.z = Math.max(max.z, z);
+  };
+  for (const part of shape.form === "prisms" ? shape.blocks.map((block) => ({ ...shape, blocks: [block] })) : [shape]) {
+    const solid = solidOfShape(el.id, part);
+    if (!solid) return null;
+    for (const piece of solid.pieces) for (const q of [...piece.r0, ...piece.r1]) grow(q.x, q.y, q.z);
+    const at = solid.mesh?.positions ?? [];
+    for (let i = 0; i + 2 < at.length; i += 3) grow(at[i] as number, at[i + 1] as number, at[i + 2] as number);
+  }
+  return [min.x, min.y, min.z, max.x, max.y, max.z].every(Number.isFinite) ? { min, max } : null;
+}
+
 const KERNEL_BODY_KINDS: ReadonlySet<string> = new Set(["run_segment", "run_fitting", "part"]);
 
 /** The points an element was placed by. How far it reaches from them is `reachesPlanBox` (plan-bounds.ts). */

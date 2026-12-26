@@ -152,6 +152,8 @@ export interface SectionGraphicsContext {
   readonly look: Vec2;
   /** Far clip depth beyond the cut plane in model mm. */
   readonly depthMm: number;
+  /** The model's display units, for any lengths printed. */
+  readonly unitSystem?: UnitSystem;
 }
 
 /** Section/elevation graphics for one record in `(u, z)` coordinates, or null to fall back to projected 3D solid geometry. */

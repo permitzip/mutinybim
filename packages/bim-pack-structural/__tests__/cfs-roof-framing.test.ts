@@ -101,7 +101,7 @@ describe("loads and checks", () => {
   it("shares each plane out once, and brings the whole steady load and uplift down", async () => {
     for (const m of [await roof(), await roof({ form: "hip" })]) {
       const r = read(m, "SR");
-      const host = readRoofHost(m.elements, m.elements["RF"]!) as unknown as { facets: { id: string; outline: Vec2[] }[] };
+      const host = readRoofHost(m.elements, ["RF"]) as unknown as { facets: { id: string; outline: Vec2[] }[] };
       const plan = (ring: readonly Vec2[]) => Math.abs(ring.reduce((sum, p, i) => { const q = ring[(i + 1) % ring.length]!; return sum + p.x * q.y - q.x * p.y; }, 0) / 2) / FT ** 2;
       const whole = host.facets.reduce((sum, f) => sum + plan(f.outline), 0);
       const strips = [...cfsDeckStrips(r.members, { regions: host.facets.map((f) => ({ id: f.id, outline: f.outline, openings: [] })) }).values()].reduce((sum, b) => sum + [...b.strips, ...b.ends].reduce((a, x) => a + (x ? x.widthMm * (x.to - x.from) : 0), 0), 0) / FT ** 2;

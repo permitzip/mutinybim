@@ -12,10 +12,12 @@ export {
 } from "./lateral-from-model";
 export { lineShares, sdpwsDesign, usesSdpws, type DiaphragmDeflectionRead, type SdpwsDesign, type SegmentDeflection } from "./lateral-design";
 export {
-  aspectFactor, designFactor, diaphragmAspectLimit, diaphragmCapacity, diaphragmConditions, diaphragmDeflection, gravityFactor, SDPWS_RULE, SDPWS_RULES, unblockedFactor, wallAdjustments, wallAspectLimit, wallCapacity, wallConditions, wallDeflection,
-  type SdpwsBasis, type SdpwsDiaphragm, type SdpwsKind, type SdpwsWall,
+  anchorConditions, aspectFactor, combineFaces, designFactor, diaphragmAspectLimit, diaphragmCapacity, diaphragmConditions, diaphragmDeflection, gravityFactor, SDPWS_RULE, SDPWS_RULES, tabulatedNominal, unblockedFactor, wallAdjustments, wallAspectLimit, wallBlocked, wallCapacity, wallConditions, wallDeflection,
+  type SdpwsBasis, type SdpwsDiaphragm, type SdpwsKind, type SdpwsAnchorBolts, type SdpwsWall,
 } from "./sdpws";
 export { LATERAL_PLAY_VALUES } from "./lateral-play";
 export { LATERAL_CLASH_RULE_ID, LATERAL_PATH_RULE_ID, LATERAL_REVIEW_RULE_ID } from "./lateral-checks";
 export { holdDownsOf, LATERAL_SYSTEM_BODY, LATERAL_SYSTEM_PLAN_GRAPHICS } from "./lateral-views";
 export { LATERAL_BLOCK_DEPENDENCY, LATERAL_SHEET, LATERAL_SHEET_ID, lateralReportSections, lateralSheetSpec } from "./lateral-sheet";
+export * from "./lateral-stories";
+export * from "./shear-wall-methods";

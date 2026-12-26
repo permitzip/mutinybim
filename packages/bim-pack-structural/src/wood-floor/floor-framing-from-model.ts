@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-import { beamTopZ, catalogueSectionOf, derivedId, levelOf, memberSectionOutline, sectionOutlineBox, slabIsSloped, slabTop, lengthText, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, beamTopZ, catalogueSectionOf, derivedId, hostVoidsOf, levelOf, memberSectionOutline, planHostHoles, sectionOutlineBox, slabIsSloped, slabTop, lengthText, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { otherHostMaterial } from "../host-material";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
-import { frameFloor, type FloorFramingInput, type FloorGirderInput, type FloorMember, type FloorOpeningInput, type FloorSupportInput } from "./floor-framing-members";
+import { frameFloor, memberCorners, type FloorFramingInput, type FloorGirderInput, type FloorMember, type FloorOpeningInput, type FloorSupportInput } from "./floor-framing-members";
 import { floorSetsByFloor, isFloorFraming, missingFloorSettings, readFloorSettings, sawnStock, type ReadFloorSettings } from "./floor-framing-settings";
 
 /**
  * A floor framing set read against its model: the floor (a slab) and its
- * holes, the walls and beams it is said to bear on, and the members
+ * holes (drawn, or cut by what it hosts), the walls and beams it is said to bear on, and the members
  * `frameFloor` works out from them, each with a stable id and its corners in
  * plan. Every reader (3D, plan, schedule, cut list, checks, save, design)
  * goes through `floorFramingOf`, so they all see the same members.
@@ -35,7 +35,7 @@ export interface FloorFramingRead {
   readonly stale: boolean;
   /** The floor, the listed supports and the other sets on the floor: a change to one can change the members. */
   readonly dependsOn: readonly string[];
-  /** The hole numbers framed as openings, in the slab's order. */
+  /** The hole numbers framed as openings: the slab's drawn holes in order, then the voids of what it hosts. */
   readonly openings: readonly { readonly id: string; readonly headerPlies: number; readonly trimmerPlies: number }[];
   /** World mm of the top of the joists (the floor's underside). */
   readonly joistTopMm: number | null;
@@ -133,7 +133,7 @@ export function floorHoleBox(ring: readonly Vec2[], frame: FloorFrame): { readon
 
 /** Why a floor can't be framed as a flat deck on joists, or null. */
 export function floorNotFramed(slab: Extract<BimElement, { kind: "slab" }>, material: "wood" | "steel"): string | null {
-  if (slabIsSloped(slab)) return `Floor ${slab.id} slopes: a sloped ${material} floor is not framed here. Frame it by hand.`;
+  if (slabIsSloped(slab)) return `Floor ${slab.id} slopes: its joists would not be level, and every bearing here is read as level. Frame it by hand.`;
   if (slab.edgeThickenings?.length) return `Floor ${slab.id} has thickened edges, which a ${material} floor does not: not framed.`;
   return null;
 }
@@ -180,15 +180,19 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   if (inSteel) return fail("framed-in-steel", `Not framed: ${inSteel.words}.`, [slab.id, ...inSteel.setIds]);
   const cant = floorNotFramed(slab, "wood");
   if (cant) return fail("unsupported-floor", cant);
-  const holes = slab.placement?.kind === "area" ? (slab.placement.holes ?? []) : [];
+  // Every hole in the floor: drawn, or cut by something it hosts (a stair opening, a shaft), as the kernel resolves them.
+  const holes = planHostHoles(elements, slab);
+  const hosted = hostVoidsOf(elements, slab.id).map((v) => v.elementId);
   const findings: FramingFinding[] = settings.problems.map((p) => ({ code: "bad-setting", severity: "error" as const, message: `A stored floor framing setting can't be read: ${p}.`, incomplete: true }));
+  const ringsProblem = hosted.length > 0 ? areaRingsProblem(slab.outline, holes) : null;
+  if (ringsProblem) findings.push({ code: "openings-overlap", severity: "error", message: `Floor ${slab.id}'s openings can't be framed as drawn (its holes and the voids of ${hosted.join(", ")}): ${ringsProblem}.`, incomplete: true });
   const missing = missingFloorSettings(s, holes.length > 0);
   if (missing.length) findings.push({ code: "missing-settings", severity: "error", message: `State ${missing.join("; ")}. Nothing is assumed.`, incomplete: true });
   const joist = s.joist;
   const rim = s.rim;
   if (!joist || !rim || s.spacingMm === null || s.directionDeg === null || findings.length) {
     const signature = digest(JSON.stringify([slab.outline, holes, settings.problems, missing]));
-    return { ...base, members: [], findings, complete: false, duplicateOf: null, stale: settings.saved !== null && settings.saved.signature !== signature, dependsOn: [slab.id, ...s.supports], signature };
+    return { ...base, members: [], findings, complete: false, duplicateOf: null, stale: settings.saved !== null && settings.saved.signature !== signature, dependsOn: [slab.id, ...hosted, ...s.supports], signature };
   }
   const frame = floorFrameAt(s.directionDeg);
   const floorTop = levelMm(elements, slab) + slabTop(slab).topMm;
@@ -222,7 +226,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
     const id = `hole${i + 1}`;
     const ov = s.openings[id] ?? {};
     const { square, ...box } = floorHoleBox(ring, frame);
-    if (!square) { findings.push({ code: "invalid-opening", severity: "error", openingId: id, message: `Floor opening ${id} is not framed: it is not a rectangle square to the joists. Frame it by hand, or redraw the hole.`, incomplete: true }); return; }
+    if (!square) findings.push({ code: "opening-squared", severity: "info", openingId: id, message: `Floor opening ${id} is not a rectangle square to the joists: its headers and trimmers frame the smallest one around it, ${lengthText(box.u1 - box.u0, units)} along the joists by ${lengthText(box.v1 - box.v0, units)} across. Framing to the hole's own edges is by hand.` });
     const headerPlies = ov.headerPlies ?? s.headerPlies ?? 2;
     const trimmerPlies = ov.trimmerPlies ?? s.trimmerPlies ?? 2;
     openings.push({ id, ...box, headerPlies, trimmerPlies });
@@ -231,14 +235,14 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   for (const id of Object.keys(s.openings)) if (!/^hole(\d+)$/.test(id) || Number(id.slice(4)) > holes.length) findings.push({ code: "orphan-override", severity: "warning", openingId: id, message: `The override for ${id} names a hole floor ${slab.id} no longer has.` });
   const input: FloorFramingInput = {
     unitSystem: units, outline, joist, rim, spacingMm: s.spacingMm, layoutFrom: s.layoutFrom, supports, girders, openings,
-    blockingAtSupports: s.blockingAtSupports, blockingRows: s.blockingRows, bridgingRows: s.bridgingRows, overrides: s.joists,
+    blockingAtSupports: s.blockingAtSupports, blockingRows: s.blockingRows, bridgingRows: s.bridgingRows, overrides: s.joists, ...(s.cantilevers ? { cantilevers: s.cantilevers } : {}),
   };
   const result = frameFloor(input);
   const zOff = joistTop - levelMm(elements, el);
   const members: PlacedFloorMember[] = result.members.map((m) => ({
     ...m,
     id: floorMemberId(el.id, m.key),
-    outline: [fromFloorFrame(frame, m.u0, m.v0), fromFloorFrame(frame, m.u1, m.v0), fromFloorFrame(frame, m.u1, m.v1), fromFloorFrame(frame, m.u0, m.v1)],
+    outline: memberCorners(m).map((p) => fromFloorFrame(frame, p.x, p.y)),
     zBottom: zOff + m.z0,
     zTop: zOff + m.z1,
   }));
@@ -248,6 +252,6 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   if (settings.savedDamaged) all.push({ code: "saved-damaged", severity: "warning", message: "The floor framing's saved-as-parts record can't be read. Save the framing again to replace its parts." });
   else if (stale) all.push({ code: "saved-stale", severity: "warning", message: "The floor framing was saved as parts, and the floor, its openings, its supports or the settings have changed since. Save the framing again to replace the parts." });
   if (twins.length > 1) all.push({ code: "framed-twice", severity: "warning", message: `Floor ${slab.id} also has floor framing set(s) ${twins.slice(1).map((t) => t.id).join(", ")}, which frame nothing. Delete them.` });
-  const dependsOn = [...new Set([slab.id, ...s.supports, ...twins.map((t) => t.id)])].filter((id) => id !== el.id && !!elements[id]);
+  const dependsOn = [...new Set([slab.id, ...hosted, ...s.supports, ...twins.map((t) => t.id)])].filter((id) => id !== el.id && !!elements[id]);
   return { ...base, openings: framedOpenings, joistTopMm: joistTop, members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature };
 }

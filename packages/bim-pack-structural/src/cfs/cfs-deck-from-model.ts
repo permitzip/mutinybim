@@ -358,6 +358,10 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   const t = rim.thicknessIn * IN;
   const rimStock: FloorStock = { label: rim.designation, widthMm: rim.flangeIn * IN, depthMm: (rim.webIn + 2 * rim.thicknessIn) * IN, plies: 1, kind: "cfs" };
   const outline = slab.outline.map((p) => toFloorFrame(frame, p));
+  if (outline.some((p, i) => { const q = outline[(i + 1) % outline.length] ?? p; return Math.abs(p.x - q.x) > 0.5 && Math.abs(p.y - q.y) > 0.5; })) {
+    findings.push(error("angled-edge", "An edge of the floor is not square to the joists: a skewed steel edge is not framed here. Turn the joists, or frame it by hand."));
+    return nothing();
+  }
   const result = frameFloor({
     ...(units ? { unitSystem: units } : {}), outline, joist: stock(joist), rim: rimStock, header: stock(header), trimmer: stock(trimmer), spacingMm: l.spacingMm, layoutFrom: l.layoutFrom, supports: at.rows, girders, openings,
     blockingAtSupports: l.blockingAtSupports, blockingRows: l.blockingRowsMm, bridgingRows: l.bridging?.rowsMm ?? [], overrides: l.joists, steel: { rimWebMm: t, rimRiseMm: t, girderSupports, continuous: l.continuous },
@@ -440,7 +444,7 @@ const roofBeam = (m: RoofMember): string =>
 function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeckSettings, units: UnitSystem | undefined): Laid {
   const l = s.roof;
   const findings: FramingFinding[] = [];
-  const host: RoofHost | { readonly problem: string } = readRoofHost(elements, roof);
+  const host: RoofHost | { readonly problem: string } = readRoofHost(elements, [roof.id]);
   const reads = [...(l?.supports ?? []), ...("problem" in host ? [] : host.hosted)];
   const nothing = (): Laid => ({ members: [], findings, openings: [], signature: inputDigest(["problem" in host ? planHostHoles(elements, roof) : [host.footprint, host.facets, host.holes], l, findings.map((f) => f.message)]), reads, area: null });
   if (!l) return nothing();
