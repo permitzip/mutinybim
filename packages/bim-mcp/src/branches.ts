@@ -638,7 +638,8 @@ export interface MergeIntoSessionInput {
   /** true: plan only, nothing saved. */
   readonly preview: boolean;
   /** For an apply: the heads the person approved; a moved branch is refused. */
-  readonly expect?: { readonly sourceHead: number; readonly targetHead: number };
+  /** A rebase can bring the same head back with other work under it, so where the numbers start is checked too. */
+  readonly expect?: { readonly sourceHead: number; readonly targetHead: number; readonly sourceStart?: string | undefined; readonly targetStart?: string | undefined };
 }
 
 /** Resolves a merge's source and target to branch ids, refusing Main as a target in words. */

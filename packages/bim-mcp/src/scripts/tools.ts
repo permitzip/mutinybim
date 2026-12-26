@@ -1816,8 +1816,8 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
 function mergePreviewHash(outputHash: string, merge: Extract<AgentBranchResult, { status: "merge_into" }>["result"]): string {
   return hashApprovalPreview({
     outputHash,
-    source: merge.source.modelId, sourceHead: merge.sourceHead,
-    target: merge.target.modelId, targetHead: merge.targetHead,
+    source: merge.source.modelId, sourceHead: merge.sourceHead, sourceStart: branchStartOf(merge.source, [merge.source]),
+    target: merge.target.modelId, targetHead: merge.targetHead, targetStart: branchStartOf(merge.target, [merge.target]),
   });
 }
 
@@ -4274,7 +4274,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   target: approvedMerge?.target.branchId ?? branchAction.target,
                   source: approvedMerge?.source.branchId ?? branchAction.source,
                   preview: false,
-                  ...(approvedMerge ? { expect: { sourceHead: approvedMerge.sourceHead, targetHead: approvedMerge.targetHead } } : {}),
+                  ...(approvedMerge ? { expect: { sourceHead: approvedMerge.sourceHead, targetHead: approvedMerge.targetHead, sourceStart: approvedMerge.sourceStart, targetStart: approvedMerge.targetStart } } : {}),
                   ...(branchAction.summary ? { summary: branchAction.summary } : {}),
                   ...(branchAction.resolutions && branchAction.resolutions.length > 0 ? { resolutions: branchAction.resolutions } : {}),
                   ...(branchAction.closeSource ? { closeSource: true } : {}),
