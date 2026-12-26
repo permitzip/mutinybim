@@ -97,11 +97,12 @@ function floors(): Command[] {
   const Y = 480;
   const low = 40 + plumb(9.25, RAMP) - 0.25;
   return [
-    wall("s647-west", [2.75, Y], [2.75, Y + 144], 134), wall("s647-east", [189.25, Y], [189.25, Y + 144], 134),
     {
       type: "create_element", elementId: "s647-curved-floor", levelId: "L2", kind: "slab", size: { thicknessMm: 0.75 * IN }, values: { mark: "S647 CURVED" },
       placement: { kind: "area", outline: [at(0, Y), ...arc.map(([x, y]) => at(x, Y + y)), at(0, Y + 144)], holes: [[at(48, Y + 36), at(108, Y + 36), at(108, Y + 108), at(72, Y + 108)]] },
     } as Command,
+    // Up to the joists under the floor.
+    ...([["s647-west", 2.75], ["s647-east", 189.25]] as const).map(([id, x]) => wall(id, [x, Y], [x, Y + 144], 0, 5.5, { size: { thicknessMm: 5.5 * IN }, topSurface: { to: "structure", elementId: "s647-curved-floor", offsetMm: -9.25 * IN } })),
     set(ids.curved, FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, [108, Y + 72], [216, 144], present(curvedFloorValues()), 0, "L2"),
     wall("s647-low", [360, Y + 1.75], [552, Y + 1.75], 40, 3.5), wall("s647-high", [360, Y + 142.25], [552, Y + 142.25], 40 + RAMP * 140.5, 3.5),
     {
