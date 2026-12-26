@@ -8,6 +8,8 @@
  * are listed; the live schedule template prints the same rows.
  */
 import {
+  DEFAULT_SETTINGS,
+  type Revision,
   billOfMaterials,
   billOfMaterialsScheduleDefinition,
   GENERIC_NOT_SELECTED,
@@ -18,6 +20,7 @@ import {
   type BimElement,
   type PartTypeDefinition,
 } from "../src";
+import { openScheduleWithFallback } from "../src/schedules/engine";
 
 const typeOf = (familyName: string, typeName: string, typeValues: PartTypeDefinition["typeValues"] = {}): PartTypeDefinition => ({
   familyName,
@@ -121,12 +124,25 @@ describe("billOfMaterials (#2285)", () => {
     expect(billOfMaterials(model(), { families: ["switchboard"] }).rows.map((r) => r.typeId)).toEqual(["t.board"]);
   });
 
+  it("keeps distinct product IDs apart, drops planned parts and resolves undeclared product fields", () => {
+    const elements = model(typeOf("Switchboard", "800 A"));
+    elements["t.board2"] = typeEl("t.board2", typeOf("Switchboard", "800 A", { manufacturer: "Vendor", model: "A" }));
+    elements["sb-4"] = partEl("sb-4", "t.board2");
+    const state = { elements, connections: [], modelId: "bill", revision: 1 as Revision, settings: DEFAULT_SETTINGS };
+    const options = { longLeadOverWeeks: 12 };
+    const grid = openScheduleWithFallback(state, billOfMaterialsScheduleDefinition(options), { viewId: "v", revision: state.revision }).rows();
+    expect(grid.rowCount).toBe(3);
+    expect(grid.rowElementIds?.map(ids => [...ids].sort())).toEqual(billOfMaterials(elements, options).rows.map(r => r.partIds));
+    const product = grid.values.get("product");
+    expect(product?.type === "text" && [...product.values]).toEqual([GENERIC_NOT_SELECTED, GENERIC_NOT_SELECTED, "Vendor"]);
+  });
+
   it("builds a live schedule over parts, combined by family and type with a count", () => {
     const def = billOfMaterialsScheduleDefinition({ longLeadOverWeeks: 12, families: ["Switchboard"] });
     expect(def.source).toMatchObject({ kind: "classes", includeSubclasses: true });
     expect(def.itemize).toBe(false);
-    expect(def.groups.map((g) => g.path)).toEqual(["family", "type_name"]);
-    expect(def.filters).toEqual([{ path: "family", op: "in", value: ["Switchboard"] }]);
+    expect(def.groups.map((g) => g.path)).toEqual(["family", "type_name", "part_type_id"]);
+    expect(def.filters).toContainEqual({ path: "family", op: "in", value: ["Switchboard"] });
     const headings = def.columns.map((c) => c.heading);
     expect(headings).toEqual(["FAMILY", "TYPE", "PRODUCT", "MODEL", "CUT SHEET", "LEAD TIME (WK)", "LEAD TIME SOURCE", "LONG LEAD (OVER 12 WK)", "COUNT"]);
     // No threshold: no LONG LEAD column.

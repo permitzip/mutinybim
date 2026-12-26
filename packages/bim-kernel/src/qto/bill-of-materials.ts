@@ -6,6 +6,8 @@ import type { SubmittalElement } from "../submittals/types";
 import { elementsOfKind } from "../store";
 import type { BimElement, ParamValue, PartTypeElement } from "../types";
 import { measureElement } from "./measure";
+import { GENERIC_NOT_SELECTED, LEAD_TIME_BASIS_PARAM, LEAD_TIME_MAX_WEEKS, LEAD_TIME_SOURCE_PARAM, LEAD_TIME_WEEKS_PARAM, leadValueProblem, productValues } from "./product-values";
+export { GENERIC_NOT_SELECTED, LEAD_TIME_BASIS_PARAM, LEAD_TIME_MAX_WEEKS, LEAD_TIME_SOURCE_PARAM, LEAD_TIME_WEEKS_PARAM } from "./product-values";
 
 /**
  * A bill of materials by product type (#2285): every part type with placed
@@ -20,20 +22,6 @@ import { measureElement } from "./measure";
  * it: weeks, where the figure came from (a quote, a submittal, a call) and,
  * optionally, how far along that figure is (a value basis rung).
  */
-
-/** Weeks from order to delivery, as a person entered it. */
-export const LEAD_TIME_WEEKS_PARAM = "lead_time_weeks";
-/** Where the lead time came from, in words (a quote number, a submittal, a call with the rep). */
-export const LEAD_TIME_SOURCE_PARAM = "lead_time_source";
-/** How far along the lead time is: a value basis rung id (`selected`, `submitted`…). Optional. */
-export const LEAD_TIME_BASIS_PARAM = "lead_time_basis";
-
-/** What a type with no manufacturer reads in a bill of materials and its schedule. */
-export const GENERIC_NOT_SELECTED = "Generic, not selected";
-
-/** The longest lead time a type takes: ten years, in weeks. */
-export const LEAD_TIME_MAX_WEEKS = 520;
-const SOURCE_MAX = 200;
 
 /** A lead time to store on a part type. */
 export interface LeadTimeInput {
@@ -128,10 +116,8 @@ function rung(id: string | null): BillBasis | null {
 
 /** Check a lead time before it is stored. Returns the reason it is refused, or null. */
 export function leadTimeProblem(input: LeadTimeInput): string | null {
-  if (typeof input.weeks !== "number" || !Number.isFinite(input.weeks) || input.weeks <= 0) return "a lead time must be more than 0 weeks";
-  if (input.weeks > LEAD_TIME_MAX_WEEKS) return `a lead time must be at most ${LEAD_TIME_MAX_WEEKS} weeks`;
-  if (typeof input.source !== "string" || input.source.trim().length === 0) return "a lead time needs its source (a quote, a submittal, a call): no lead time is guessed";
-  if (input.source.trim().length > SOURCE_MAX) return `a lead time's source must be at most ${SOURCE_MAX} characters`;
+  const problem = leadValueProblem(input.weeks, input.source);
+  if (problem) return problem;
   if (input.basis !== undefined && !basisTable().row(input.basis)) {
     return `"${input.basis}" isn't a basis rung; use one of ${basisTable().rows.map((r) => r.id).join(", ")}`;
   }
@@ -171,7 +157,7 @@ function submittalCovers(s: SubmittalElement, typeId: string, partIds: ReadonlyS
 export function billOfMaterials(elements: Readonly<Record<string, BimElement>>, options: BillOfMaterialsOptions = {}): BillOfMaterials {
   const over = options.longLeadOverWeeks;
   if (over !== undefined && (!Number.isFinite(over) || over < 0)) throw new Error("longLeadOverWeeks must be a number of weeks, 0 or more");
-  const families = options.families ? new Set(options.families.map((f) => f.trim().toLowerCase())) : null;
+  const families = options.families ? new Set(options.families.map((f) => f.trim().toLowerCase()).filter(Boolean)) : null;
   const byType = new Map<string, { type: PartTypeElement; partIds: string[]; quantity: number; measure: BillOfMaterialsRow["measure"] | null }>();
   const submittals = submittalsIn(elements);
   for (const el of elementsOfKind(elements, "part")) {
@@ -201,19 +187,11 @@ export function billOfMaterials(elements: Readonly<Record<string, BimElement>>, 
     const d = type.definition;
     const v = d.typeValues;
     const typeId = String(type.id);
-    const manufacturer = text(v.manufacturer);
-    const modelNumber = text(v.model_number);
-    const plainModel = text(v.model);
-    const model = modelNumber ?? (plainModel !== null && plainModel.toLowerCase() !== "generic" ? plainModel : null);
+    const { manufacturer, model, weeks, source, problem } = productValues(v);
     const reading = readValueBasis(type, "manufacturer");
     const basis = reading.known ? (rung(reading.basis.maturity) ?? { maturity: reading.basis.maturity, label: reading.basis.maturity }) : null;
-    const weeks = v[LEAD_TIME_WEEKS_PARAM];
-    const source = text(v[LEAD_TIME_SOURCE_PARAM]);
-    let leadTime: BillLeadTime | null = null;
-    if (typeof weeks === "number" && Number.isFinite(weeks)) {
-      if (source === null) problems.push({ typeId, message: `${d.familyName} ${d.typeName}: its lead time of ${weeks} weeks has no source, so it isn't used` });
-      else leadTime = { weeks, source, basis: rung(text(v[LEAD_TIME_BASIS_PARAM])) };
-    }
+    if (problem) problems.push({ typeId, message: `${d.familyName} ${d.typeName}: ${problem}` });
+    const leadTime = weeks !== null && source !== null ? { weeks, source, basis: rung(text(v[LEAD_TIME_BASIS_PARAM])) } : null;
     const ids = new Set(partIds);
     return {
       typeId,

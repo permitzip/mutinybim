@@ -61,6 +61,20 @@ describe("bill of materials in the kit (#2285)", () => {
     ]);
   });
 
+  it("keeps empty and blank family selections empty even before any lead times exist", async () => {
+    await run((ctx) => {
+      placeTypes(ctx);
+      for (const [i, families] of [[], ["  "], [" switchboard "]].entries()) {
+        const input = { families, longLeadOver: { weeks: 12 } };
+        const view = documents.billOfMaterialsSchedule(ctx, { ...input, id: "bill-" + i, name: "Bill " + i });
+        const rows = documents.scheduleRows(ctx, view).rows;
+        expect(rows.map(r => r.display.family)).toEqual(schedule.billOfMaterials(ctx, input).rows.map(r => r.family));
+        expect(rows).toHaveLength(i === 2 ? 1 : 0);
+        if (rows.length) expect(rows[0]!.display.long_lead).toBe("");
+      }
+    });
+  });
+
   it("refuses a lead time with no source", async () => {
     await expect(run((ctx) => {
       placeTypes(ctx);

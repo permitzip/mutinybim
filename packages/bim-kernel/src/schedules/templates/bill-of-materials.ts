@@ -1,3 +1,4 @@
+import { PLACEMENT_PLACED } from "../../fields/providers/placement";
 import { GENERIC_NOT_SELECTED, LEAD_TIME_SOURCE_PARAM, LEAD_TIME_WEEKS_PARAM } from "../../qto/bill-of-materials";
 import { PART_CATEGORY_CLASSES } from "../../registry/builtin";
 import type { ScheduleColumnDef, ScheduleDefinitionV2, ScheduleFilter } from "../definition";
@@ -32,30 +33,38 @@ export function billOfMaterialsScheduleDefinition(options: BillOfMaterialsSchedu
   const over = options.longLeadOverWeeks;
   if (over !== undefined && (!Number.isFinite(over) || over < 0)) throw new Error("longLeadOverWeeks must be a number of weeks, 0 or more");
   const families = options.families?.map((f) => f.trim()).filter((f) => f.length > 0) ?? [];
-  const filters: ScheduleFilter[] = families.length > 0 ? [{ path: "family", op: "in", value: families }] : [];
-  const weeks = `{${LEAD_TIME_WEEKS_PARAM}}`;
+  const filters: ScheduleFilter[] = [
+    { path: "placement", op: "equals", value: PLACEMENT_PLACED },
+    { path: "part_type_id", op: "present" },
+  ];
+  // Omitted = all, explicit empty selection = none. Empty "in" lists are invalid.
+  if (options.families !== undefined) filters.push(families.length
+    ? { path: "family", op: "in", value: families }
+    : { path: "placement", op: "absent" });
   return {
     name: options.name ?? BILL_OF_MATERIALS_SCHEDULE_NAME,
     source: { kind: "classes", classes: [...new Set(Object.values(PART_CATEGORY_CLASSES))], includeSubclasses: true },
     columns: [
       field("family", "FAMILY", 46),
       field("type_name", "TYPE", 58),
-      { id: "product", kind: "formula", heading: "PRODUCT", expression: `coalesce({manufacturer}, "${GENERIC_NOT_SELECTED}")`, widthMm: 40 },
-      { id: "model", kind: "formula", heading: "MODEL", expression: `if({manufacturer} != "", coalesce({model_number}, {model}), "")`, widthMm: 34 },
+      { id: "product", kind: "formula", heading: "PRODUCT", expression: `coalesce({product_manufacturer}, "${GENERIC_NOT_SELECTED}")`, widthMm: 40 },
+      { id: "model", kind: "field", heading: "MODEL", path: "product_model", widthMm: 34 },
       parameter("cut_sheet", "CUT SHEET", 22),
       { ...parameter(LEAD_TIME_WEEKS_PARAM, "LEAD TIME (WK)", 24), precision: { kind: "decimals", digits: 0 } },
       parameter(LEAD_TIME_SOURCE_PARAM, "LEAD TIME SOURCE", 44),
-      ...(over === undefined ? [] : [{ id: "long_lead", kind: "formula" as const, heading: `LONG LEAD (OVER ${over} WK)`, expression: `if(${weeks} > ${over} and {${LEAD_TIME_SOURCE_PARAM}} != "", "LONG LEAD", "")`, widthMm: 34 }]),
+      ...(over === undefined ? [] : [{ id: "long_lead", kind: "formula" as const, heading: `LONG LEAD (OVER ${over} WK)`, expression: `if({sourced_lead_weeks} > ${over}, "LONG LEAD", "")`, widthMm: 34 }]),
       { id: "count", kind: "field", path: "count", heading: "COUNT", widthMm: 20 },
     ],
     filters,
     sort: [
       { path: "family", direction: "asc" },
       { path: "type_name", direction: "asc" },
+      { path: "part_type_id", direction: "asc" },
     ],
     groups: [
       { path: "family", header: false, footer: false, totals: false },
       { path: "type_name", header: false, footer: false, totals: false },
+      { path: "part_type_id", header: false, footer: false, totals: false },
     ],
     grandTotals: false,
     itemize: false,
