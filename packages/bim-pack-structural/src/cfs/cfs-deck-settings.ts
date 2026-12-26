@@ -71,7 +71,9 @@ const roofLayout = z.strictObject({
   joined: z.array(id).min(1).max(6).optional(),
   /** How they meet: valley members that carry the jacks of both, or the others built over this one on a track laid flat along each valley. */
   valley: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("rafters"), size: code, plies }), z.strictObject({ kind: z.literal("overbuilt"), size: code })]).optional(),
-  /** A ridge that carries the rafters. There is no other kind here: a ridge that carries nothing leaves the rafters pushing the walls out. */
+  /** A tie across every pair of rafters, on the walls. The ridge then carries nothing: the rafters lean on each other, and the ties hold their feet. */
+  ties: z.strictObject({ size: code, /** Left of its section across the screws at its ends. */ netAreaIn2: z.number().finite().positive().max(50).optional() }).optional(),
+  /** A ridge that carries the rafters to posts and walls, or with ties one that only closes their ends. */
   ridge: z.strictObject({ size: code, plies, postsMm: z.array(z.number().finite().nonnegative().max(100_000)).max(12).default([]), /** Posts of one ridge by its key, where joined roofs give more than one: { RB2: [...] }. */ postsBy: z.record(z.string().regex(/^RB\d{1,2}$/, "is a ridge such as RB2"), z.array(z.number().finite().nonnegative().max(100_000)).max(12)).optional(), post: code.optional(), postPlies: plies.default(1), postBaseMm: height.optional() }).optional(),
   blockingAtSupports: z.boolean().default(false), bridging: bridging.optional(),
   rafters: z.record(layoutNumber, override).default({}), coating,
@@ -84,9 +86,9 @@ const held = z.union([inches, z.literal("held")]);
 const bracing = z.strictObject({ topIn: held.optional(), bottomIn: held.optional(), /** The free end past the last support is held against moving sideways and twisting. */ freeEndHeld: z.boolean().optional(), source: words });
 /** Available strength of one connection by the stated method, from its own calculation or its maker's document. */
 const connection = z.strictObject({ availableLb: z.number().finite().positive().max(1e6), upliftLb: z.number().finite().positive().max(1e6).optional(), source: words });
-export const CFS_CONNECTIONS = ["seat", "joist_beam", "tail_header", "header_trimmer", "girder_seat", "rafter_wall", "rafter_ridge", "rafter_hip", "hip_wall", "hip_ridge", "rafter_valley", "valley_wall", "valley_ridge", "valley_plate", "ridge_ridge", "post_ends"] as const;
+export const CFS_CONNECTIONS = ["seat", "joist_beam", "tail_header", "header_trimmer", "girder_seat", "rafter_wall", "rafter_ridge", "rafter_hip", "hip_wall", "hip_ridge", "rafter_valley", "valley_wall", "valley_ridge", "valley_plate", "ridge_ridge", "tie_rafter", "post_ends"] as const;
 export type CfsConnectionKind = (typeof CFS_CONNECTIONS)[number];
-export const CFS_DECK_ITEMS = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration", "valley_plates"] as const;
+export const CFS_DECK_ITEMS = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration", "valley_plates", "ties"] as const;
 export type CfsDeckItemKind = (typeof CFS_DECK_ITEMS)[number];
 
 const design = z.strictObject({
@@ -136,8 +138,8 @@ interface Fields {
   readonly drawingOnly: string;
 }
 const LAYOUT_TEXT: Readonly<Record<CfsDeckKind, string>> = {
-  floor: "JSON: { joist, rim (a track), spacingMm, directionDeg (the way the joists run), supports: [wall and beam ids], layoutFrom?, continuous?, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { hole1: { headerPlies?, trimmerPlies? } }, girders?: [{ id, x, y, size, plies, postsMm?, post?, postPlies?, postBaseMm? }], blockingAtSupports?, blockingRowsMm?, bridging?: { widthIn, mils, rowsMm }, joists?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
-  roof: "JSON: { rafter, spacingMm, supports: [wall ids], layoutFrom?, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { opening1: { headerPlies?, trimmerPlies? } }, hip?: { size, plies }, joined?: [other roof ids], valley?: { kind: rafters, size, plies } | { kind: overbuilt, size (a track) }, ridge?: { size, plies, postsMm?, postsBy?, post?, postPlies?, postBaseMm? }, blockingAtSupports?, bridging?: { widthIn, mils, rowsMm }, rafters?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
+  floor: "JSON: { joist, rim (a track), spacingMm, directionDeg (the way the joists run), supports: [wall and beam ids], layoutFrom?, continuous?, cantilevers?: { [support id]: mm back from it }, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { hole1: { headerPlies?, trimmerPlies? } }, girders?: [{ id, x, y, size, plies, postsMm?, post?, postPlies?, postBaseMm? }], blockingAtSupports?, blockingRowsMm?, bridging?: { widthIn, mils, rowsMm }, joists?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
+  roof: "JSON: { rafter, spacingMm, supports: [wall ids], layoutFrom?, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { opening1: { headerPlies?, trimmerPlies? } }, hip?: { size, plies }, joined?: [other roof ids], valley?: { kind: rafters, size, plies } | { kind: overbuilt, size (a track) }, ties?: { size, netAreaIn2? } (across each pair of rafters at the walls: the ridge then carries nothing and has no posts), ridge?: { size, plies, postsMm?, postsBy?, post?, postPlies?, postBaseMm? }, blockingAtSupports?, bridging?: { widthIn, mils, rowsMm }, rafters?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
 };
 function fieldsOf(kind: CfsDeckKind): Fields {
   const at = `struct.cfs_${kind}`;

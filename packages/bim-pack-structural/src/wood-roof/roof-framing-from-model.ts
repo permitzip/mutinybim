@@ -196,7 +196,7 @@ function readPlanes(elements: Elements, roof: BimElement, row: NonNullable<Retur
   const facetArea = rings.reduce((sum, f) => sum + Math.abs(signedPolygonArea(f)), 0);
   const roofArea = Math.abs(signedPolygonArea(footprint));
   if (Math.abs(facetArea - roofArea) > 0.005 * roofArea || !isConvex(footprint)) {
-    return `Roof ${roof.id}'s outline is not one its planes fill (an L-shaped or other non-convex roof), so its valleys can't be read. Draw it as one roof per ridge and frame them together (struct.roof_joined), or frame it by hand.`;
+    return `Roof ${roof.id}'s outline is not one its planes fill (an L-shaped or other non-convex roof), so its valleys can't be read. Draw it as one roof per ridge and frame them together, or frame it by hand.`;
   }
   const facets: RoofFacetInput[] = [];
   for (const [i, ring] of rings.entries()) {

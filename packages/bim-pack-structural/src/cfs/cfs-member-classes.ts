@@ -12,10 +12,11 @@ export const CFS_MEMBER_CLASSES = {
   edge: { id: "struct.cfs_edge_track", label: "Steel rim and band tracks", entity: "IfcBeam", predefinedType: "EDGEBEAM" },
   rafter: { id: "struct.cfs_rafter", label: "Steel rafters", entity: "IfcMember", predefinedType: "RAFTER" },
   post: { id: "struct.cfs_post", label: "Steel framing posts", entity: "IfcMember", predefinedType: "POST" },
+  tie: { id: "struct.cfs_tie", label: "Steel rafter ties", entity: "IfcMember", predefinedType: "MEMBER" },
   brace: { id: "struct.cfs_brace", label: "Steel framing blocking and bridging", entity: "IfcMember", predefinedType: "BRACE" },
 } as const;
 const MEMBER_CLASS: Readonly<Record<CfsDeckRole, keyof typeof CFS_MEMBER_CLASSES>> = {
-  joist: "joist", tail_joist: "joist", rim_track: "edge", band_track: "edge", girder: "beam", header: "beam", trimmer: "beam", ridge_beam: "beam",
+  joist: "joist", tail_joist: "joist", rim_track: "edge", band_track: "edge", girder: "beam", header: "beam", trimmer: "beam", ridge_beam: "beam", ridge_board: "beam", rafter_tie: "tie",
   rafter: "rafter", jack_rafter: "rafter", tail_rafter: "rafter", hip_rafter: "rafter", valley_rafter: "rafter", valley_plate: "edge", post: "post", blocking: "brace", strap: "brace",
 };
 export const cfsMemberClassOf = (role: CfsDeckRole): string => CFS_MEMBER_CLASSES[MEMBER_CLASS[role]].id;

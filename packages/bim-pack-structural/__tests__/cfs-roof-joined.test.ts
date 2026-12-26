@@ -9,8 +9,8 @@ import { cfsDeckIndex, readCfsDeckSettings, savedCfsDeckPartIds } from "../src";
 import { cfsDeckStrips } from "../src/cfs/cfs-deck-design";
 import { cfsDeckPartPlan } from "../src/cfs/cfs-deck-save";
 import { readRoofHost } from "../src/wood-roof/roof-framing-from-model";
-import { structural } from "@permitzip/bim-script";
-import { crossGable, edit, errorsOf, failure, FT, IN, overbuilt, read, ROOF_DESIGN, row } from "./fixtures/steel-deck";
+import { building, structural } from "@permitzip/bim-script";
+import { crossGable, EAVE_WALL, edit, empty, ft, inch, PLUMB, wall, errorsOf, failure, FT, IN, overbuilt, read, ROOF_DESIGN, row } from "./fixtures/steel-deck";
 
 const area = (ring: readonly Vec2[]) => Math.abs(ring.reduce((s, p, i) => { const q = ring[(i + 1) % ring.length]!; return s + p.x * q.y - q.x * p.y; }, 0)) / 2;
 const roles = (r: ReturnType<typeof read>) => r.members.reduce<Record<string, number>>((n, m) => ({ ...n, [m.role]: (n[m.role] ?? 0) + 1 }), {});
@@ -67,6 +67,20 @@ describe("two gables that cross, on valley members", () => {
     const alone = await crossGable({ skipFrame: true });
     for (const joined of ["RF", "wN-1"]) expect(await failure(alone, (ctx) => { structural.steelRoof(ctx, { roof: "RF", layout: { rafter: "800S162-54", spacingMm: 400, supports: [], joined: [joined] } }); })).toMatch(/not another roof/);
   });
+});
+
+it("does not frame an L-shaped roof drawn as one, and says to draw a roof for each ridge", async () => {
+  const m = await edit(empty(), (ctx) => {
+    building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    wall(ctx, "wS", [0, 2.75], [360, 2.75], EAVE_WALL);
+    const points = [[-12, -12], [372, -12], [372, 300], [204, 300], [204, 468], [-12, 468]].map(([x, y]) => ({ x: inch(x!), y: inch(y!) }));
+    building.roof(ctx, { level: "L1", id: "RF", points, form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset: inch(EAVE_WALL + PLUMB - 6) });
+    structural.steelRoof(ctx, { roof: "RF", id: "SR", layout: { rafter: "800S162-54", spacingMm: 16 * IN, supports: ["wS-1"], valley: { kind: "rafters", size: "800S250-97", plies: 2 } } });
+  });
+  const r = read(m, "SR");
+  expect(r.complete).toBe(false);
+  expect(errorsOf(r).join(" ")).toMatch(/one roof per ridge and frame them together/);
+  expect(errorsOf(r).join(" ")).not.toMatch(/struct\./);
 });
 
 describe("a gable built over another roof", () => {

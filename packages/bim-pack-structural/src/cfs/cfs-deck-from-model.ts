@@ -224,7 +224,7 @@ const strapName = (b: { readonly widthIn: number; readonly mils: number }) => `$
 /** S100 designs with the least base steel over 0.95. */
 export const strapThicknessIn = (mils: number): number => mils / 1000 / 0.95;
 
-interface Raw { readonly key: string; readonly role: CfsDeckRole; readonly shape: CfsShape; readonly beam: string; readonly a: Vec2; readonly b: Vec2; readonly top: CfsDeckMember["top"]; readonly dropMm: number; readonly supports: readonly CfsDeckSupport[]; readonly web?: 1 | -1; readonly skew?: CfsSkew; readonly flat?: boolean; readonly openingId?: string; readonly carrierId?: string; readonly facetId?: string }
+interface Raw { readonly key: string; readonly role: CfsDeckRole; readonly shape: CfsShape; readonly beam: string; readonly a: Vec2; readonly b: Vec2; readonly top: CfsDeckMember["top"]; readonly dropMm: number; readonly supports: readonly CfsDeckSupport[]; readonly web?: 1 | -1; readonly skew?: CfsSkew; readonly flat?: boolean; readonly ties?: CfsDeckMember["ties"]; readonly openingId?: string; readonly carrierId?: string; readonly facetId?: string }
 
 /** Members from their centrelines: plies found by the member they belong to, webs turned the way the pair is made. */
 function assemble(setId: string, raw: readonly Raw[], pair: "back_to_back" | "box"): CfsDeckMember[] {
@@ -249,7 +249,7 @@ function assemble(setId: string, raw: readonly Raw[], pair: "back_to_back" | "bo
     return {
       key: r.key, id: cfsDeckMemberId(setId, r.key), role: r.role, designation: r.shape.designation, beam: r.beam, ply: place + 1, plies: group.length, ...(group.length > 1 ? { pair } : {}),
       ...(r.openingId ? { openingId: r.openingId } : {}), ...(r.carrierId ? { carrierId: r.carrierId } : {}), ...(r.facetId ? { facetId: r.facetId } : {}),
-      a: r.a, b: r.b, lengthMm: Math.round((plan + longer) * Math.hypot(1, slope) * 10) / 10, slope, ...(r.skew ? { skew: r.skew } : {}), outline, zMin: Math.min(...zs) - r.dropMm, zMax: Math.max(...zs), pieces, supports: ends,
+      a: r.a, b: r.b, lengthMm: Math.round((plan + longer) * Math.hypot(1, slope) * 10) / 10, slope, ...(r.skew ? { skew: r.skew } : {}), ...(r.ties ? { ties: r.ties } : {}), outline, zMin: Math.min(...zs) - r.dropMm, zMax: Math.max(...zs), pieces, supports: ends,
       spanMm: from && to && ends.length > 1 ? Math.round((to.atMm - from.atMm) * 10) / 10 : null, top: r.top, dropMm: r.dropMm, widthMm: 2 * w, web,
     };
   });
@@ -481,7 +481,7 @@ function strapRuns(members: readonly FloorMember[], flangeMm: number): { readonl
 
 // ------------------------------------------------------------------ roofs
 
-const ROOF_ROLES: Partial<Record<RoofMember["role"], CfsDeckRole>> = { rafter: "rafter", jack_rafter: "jack_rafter", tail_rafter: "tail_rafter", trimmer: "trimmer", header: "header", hip_rafter: "hip_rafter", valley_rafter: "valley_rafter", valley_plate: "valley_plate", ridge_beam: "ridge_beam", blocking: "blocking" };
+const ROOF_ROLES: Partial<Record<RoofMember["role"], CfsDeckRole>> = { rafter: "rafter", jack_rafter: "jack_rafter", tail_rafter: "tail_rafter", trimmer: "trimmer", header: "header", hip_rafter: "hip_rafter", valley_rafter: "valley_rafter", valley_plate: "valley_plate", ridge_beam: "ridge_beam", ridge_board: "ridge_board", rafter_tie: "rafter_tie", blocking: "blocking" };
 const roofBeam = (m: RoofMember): string =>
   m.role === "trimmer" || m.role === "header" ? m.key.replace(/\d+$/, "") : m.role === "ridge_beam" ? m.key.replace(/p\d+$/, "") : m.key.replace(/^([RJT]\d+)\.\d+-/, "$1-");
 
@@ -499,9 +499,15 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
   const header = host.holes.length ? asDeep("Headers", l.header, rafter) : rafter;
   const trimmer = host.holes.length ? asDeep("Trimmers", l.trimmer, rafter) : rafter;
   if (host.needsHips && !l.hip) findings.push(error("no-hip", "State the hip members' section: this roof has hips."));
-  if (host.needsRidge && !l.ridge) findings.push(error("no-ridge", "State the ridge: this roof's rafters meet at one, and it has to carry them. A ridge that carries nothing, with ties across the building, is not framed here."));
+  if (host.needsRidge && !l.ridge) findings.push(error("no-ridge", "State the ridge: this roof's rafters meet at one, and it has to carry them. With ties across the building it carries nothing and only closes their ends, and still has a section."));
   if (host.needsValleys && !l.valley) findings.push(error("no-valley", "State how the valleys are framed: valley members, or the smaller roof built over the other (valley)."));
   if (l.joined && l.valley?.kind === "overbuilt" && l.joined.length > 1) findings.push(error("unsupported-geometry", "One roof at a time is built over another here. Frame the rest with valley members, or by hand."));
+  if (l.ties) {
+    if (!host.needsRidge || host.needsHips || host.needsValleys || l.joined) findings.push(error("unsupported-geometry", "Ties are framed on a plain gable alone: every rafter needs one across from it to lean on. Hips, valleys, joined roofs and sheds have rafters that don't."));
+    if (host.holes.length) findings.push(error("unsupported-geometry", "Ties are not framed on a roof with an opening: the rafters cut there have none across from them, and how their push gets past the opening is not worked out."));
+    if (l.ridge?.postsMm.length) findings.push(error("bad-ridge", "State ties or ridge posts, not both: a ridge on posts carries the rafters, and ties do so only where it carries nothing."));
+  }
+  const tie = l.ties ? read("Ties", l.ties.size, "stud") : null;
   const valley = host.needsValleys && l.valley ? read(l.valley.kind === "rafters" ? "Valleys" : "Valley plates", l.valley.size, l.valley.kind === "rafters" ? "stud" : "track") : null;
   const hip = host.needsHips && l.hip ? read("Hips", l.hip.size, "stud") : null;
   const ridge = host.needsRidge && l.ridge ? read("Ridge", l.ridge.size, "stud") : null;
@@ -523,27 +529,35 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
     else if (/^(H|V|VP|RB)\d+$/.test(id)) findings.push(error("bad-support", `Wall ${id} has the name of a member of this framing. Give the wall another id.`, { subject: id }));
     else supports.push(r);
   }
+  if (l.ties && !tie) return nothing();
   if (!rafter || !header || !trimmer || findings.some((f) => f.severity === "error")) return nothing();
   const roofStock = (shape: CfsShape, plies = 1) => stock(shape, plies);
   const result = frameRoof({
     ...(units ? { unitSystem: units } : {}), facets: host.facets, rafter: roofStock(rafter), header: roofStock(header), trimmer: roofStock(trimmer), hip: hip && l.hip ? roofStock(hip, l.hip.plies) : null,
     ...(valley && l.valley ? { valley: { kind: l.valley.kind, stock: roofStock(valley, l.valley.kind === "rafters" ? l.valley.plies : 1) } } : {}),
-    ridge: ridge && l.ridge ? { kind: "beam", stock: roofStock(ridge, l.ridge.plies), postsAt: l.ridge.postsMm, ...(l.ridge.postsBy ? { postsBy: l.ridge.postsBy } : {}), post: own ? { label: own.designation, widthMm: own.flangeIn * IN * l.ridge.postPlies, depthMm: own.webIn * IN, plies: 1, kind: "cfs" } : null, postBaseZ: l.ridge.postBaseMm ?? null } : null,
+    ...(tie ? { rafterTies: { stock: roofStock(tie), atMm: 0, every: 1 } } : {}),
+    ridge: ridge && l.ridge ? { kind: l.ties ? "board" : "beam", stock: roofStock(ridge, l.ridge.plies), postsAt: l.ridge.postsMm, ...(l.ridge.postsBy ? { postsBy: l.ridge.postsBy } : {}), post: own ? { label: own.designation, widthMm: own.flangeIn * IN * l.ridge.postPlies, depthMm: own.webIn * IN, plies: 1, kind: "cfs" } : null, postBaseZ: l.ridge.postBaseMm ?? null } : null,
     spacingMm: l.spacingMm, layoutFrom: l.layoutFrom, supports, openings, blockingAtSupports: l.blockingAtSupports, overrides: l.rafters, toleranceMm: ROOF_BEARING_TOLERANCE_MM, steel: true,
   });
   for (const f of result.findings) {
+    if (f.code === "ridge-board-thrust") continue;
     if (f.code === "ridge-overhang") findings.push({ ...f, severity: "error", incomplete: true });
     else if (f.code === "ridge-shallow" || f.code === "hip-shallow") findings.push({ ...f, message: `The plumb cut of the rafters is deeper than the ${f.code === "hip-shallow" ? `hips (${hip?.designation})` : `ridge (${ridge?.designation})`} they frame into. Their connection has to suit that, or use a deeper section.` });
     else findings.push(f);
   }
   for (const n of Object.keys(l.rafters)) if (!l.rafters[n]?.skip && !result.members.some((m) => new RegExp(`^[RJT]${n}[.-]`).test(m.key))) findings.push({ code: "orphan-override", severity: "warning", subject: n, message: `The override for rafter ${n} changes nothing: this roof frames no rafter ${n}.` });
 
-  const shapeOf = (m: RoofMember): CfsShape => (m.role === "header" ? header : m.role === "trimmer" ? trimmer : m.role === "hip_rafter" ? (hip ?? rafter) : m.role === "valley_rafter" || m.role === "valley_plate" ? (valley ?? rafter) : m.role === "ridge_beam" ? (ridge ?? rafter) : rafter);
+  const shapeOf = (m: RoofMember): CfsShape => (m.role === "header" ? header : m.role === "trimmer" ? trimmer : m.role === "hip_rafter" ? (hip ?? rafter) : m.role === "valley_rafter" || m.role === "valley_plate" ? (valley ?? rafter) : m.role === "rafter_tie" ? (tie ?? rafter) : m.role === "ridge_beam" || m.role === "ridge_board" ? (ridge ?? rafter) : rafter);
   const raw: Raw[] = [];
   const members: CfsDeckMember[] = [];
   const byKey = new Map(result.members.map((m) => [m.key, m]));
   const half = ridge && l.ridge ? (ridge.flangeIn * IN * l.ridge.plies) / 2 : 0;
   const byHand: string[] = [];
+  if (l.ties) {
+    const tied = new Set(result.members.flatMap((m) => m.pair?.rafters ?? []));
+    const loose = result.members.filter((m) => m.role === "rafter" && !tied.has(m.key));
+    if (loose.length) findings.push(error("untied", `${loose.length} rafters (${loose.slice(0, 4).map((m) => m.key).join(", ")}) have no rafter and tie across from them, and would push the wall out.`, { incomplete: true }));
+  }
   for (const m of result.members) {
     const ridgeLine = m.role === "post" ? result.members.find((x) => x.role === "ridge_beam" && x.key.startsWith(`${m.key.replace(/-post-\d+$/, "")}-`)) : undefined;
     if (m.role === "post") {
@@ -553,8 +567,8 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
     const role = ROOF_ROLES[m.role];
     if (!role) continue;
     const shape = shapeOf(m);
-    const shared = { role, shape, beam: roofBeam(m), top: m.top, dropMm: m.dropMm, supports: m.role === "valley_plate" ? plateSupports(m, byKey) : roofSupports(m), ...(m.role === "valley_plate" ? { flat: true } : {}), ...(m.openingId ? { openingId: m.openingId } : {}), ...(m.facetId ? { facetId: m.facetId } : {}) };
-    const plies = role === "hip_rafter" ? (l.hip?.plies ?? 1) : role === "valley_rafter" && l.valley?.kind === "rafters" ? l.valley.plies : 1;
+    const shared = { role, shape, beam: roofBeam(m), top: m.top, dropMm: m.dropMm, supports: m.role === "valley_plate" ? plateSupports(m, byKey) : roofSupports(m), ...(m.role === "valley_plate" ? { flat: true } : {}), ...(m.pair ? tieOf(m.pair, byKey, findings) : {}), ...(m.openingId ? { openingId: m.openingId } : {}), ...(m.facetId ? { facetId: m.facetId } : {}) };
+    const plies = role === "ridge_board" ? (l.ridge?.plies ?? 1) : role === "hip_rafter" ? (l.hip?.plies ?? 1) : role === "valley_rafter" && l.valley?.kind === "rafters" ? l.valley.plies : 1;
     if (role === "ridge_beam" && m.bearsOn) {
       // A ridge that ends on another ridge stops at its face. One that ends on the plates runs into the roof under it.
       const u = unit(m.a, m.b);
@@ -579,7 +593,7 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
   }
   members.unshift(...assemble(setId, raw, l.pairs));
   if (l.bridging) members.push(...roofStraps(setId, l.bridging, host, members, openings, l.spacingMm));
-  const drawn = [rafter, header, trimmer, hip, ridge, own, valley].map((x) => x && [x.designation, x.webIn, x.flangeIn, x.lipIn, x.thicknessIn]);
+  const drawn = [rafter, header, trimmer, hip, ridge, own, valley, tie].map((x) => x && [x.designation, x.webIn, x.flangeIn, x.lipIn, x.thicknessIn]);
   const { coating: _coating, ...laidFrom } = l;
   return {
     members, findings, reads, openings: openings.map((o) => ({ id: o.id, headerPlies: o.headerPlies, trimmerPlies: o.trimmerPlies })),
@@ -587,6 +601,15 @@ function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeck
     area: { regions: host.facets.map((f) => { const covered = host.areas.find((x) => x.facetId === f.id)?.covered ?? []; return { id: f.id, outline: f.outline, openings: openings.filter((o) => !o.facetIds || o.facetIds.includes(f.id)).map((o) => o.outline), ...(covered.length ? { covered } : {}) }; }) },
     byHand,
   };
+}
+
+/** Where a tie's middle is from its rafters' at the walls, and how far they rise from there. The two walls must be level. */
+function tieOf(p: NonNullable<RoofMember["pair"]>, byKey: ReadonlyMap<string, RoofMember>, findings: FramingFinding[]): Pick<CfsDeckMember, "ties"> {
+  const feet = p.rafters.map((key, i) => { const m = byKey.get(key); const rise = m ? Math.hypot(m.top.rise.x, m.top.rise.y) * (p.runsMm[i] ?? 0) : 0; return { rise, at: p.ridgeAbovePlateMm - rise }; });
+  const [f0, f1] = feet;
+  if (!f0 || !f1) return {};
+  if (Math.abs(f0.at - f1.at) > 25 && !findings.some((f) => f.code === "uneven-plates")) findings.push(error("uneven-plates", "The rafters across from each other bear at different heights. A level tie can't join both at the wall: frame this roof on a ridge that carries it.", { incomplete: true }));
+  return { ties: { rafters: p.rafters, offMm: Math.max(...feet.map((f) => Math.abs(p.tieAbovePlateMm - f.at))), riseMm: Math.min(f0.rise, f1.rise) } };
 }
 
 function roofSupports(m: RoofMember): CfsDeckSupport[] {

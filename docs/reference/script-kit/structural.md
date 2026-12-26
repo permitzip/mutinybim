@@ -58,8 +58,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.acceptSteelFloor`](#structuralacceptsteelfloor): Record that a steel floor's sizes are accepted for its loads and geometry as they are now.
 - [`structural.saveSteelFloor`](#structuralsavesteelfloor): Save a complete steel floor as parts with stable ids: each member's web, flanges and lips.
 - [`structural.unsaveSteelFloor`](#structuralunsavesteelfloor): Delete a steel floor's saved parts and go back to framing worked out from the floor on every read.
-- [`structural.steelRoof`](#structuralsteelroof): Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number.
-- [`structural.steelRoofOf`](#structuralsteelroofof): Read a steel roof as the model is now, by its set or its roof: rafters, jacks, hips, ridge, posts, headers and trimmers with their slopes and lengths, cut list, takeoff, checks to AISI S100-16 for bending, the load along each rafter and net uplift, connection demands down and up, the load brought to each wall and post, what is unresolved, the acceptance and findings.
+- [`structural.steelRoof`](#structuralsteelroof): Frame a shed, gable or hip roof in cold-formed steel from its planes, alone or with the roofs that meet it in valleys. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), ties (size, netAreaIn2: a tie on the walls across every pair of rafters of a plain gable, whose ridge then carries nothing and has no posts), hip (size, plies: needed by hip roofs), joined (ids of other roofs that meet this one, such as a cross gable or a dormer's roof) and valley (needed wherever two planes meet in a valley: { kind: rafters, size, plies } for members that carry the jacks of both, or { kind: overbuilt, size } to stand the other roof on a track laid flat over this one), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number.
+- [`structural.steelRoofOf`](#structuralsteelroofof): Read a steel roof as the model is now, by its set or any roof it frames: rafters, jacks, hips, valleys or the plates along them, ridges, posts, headers and trimmers with their slopes and lengths, cut list, takeoff, checks to AISI S100-16 for bending, the load along each rafter and net uplift, connection demands down and up, the load brought to each wall and post, what is unresolved, the acceptance and findings.
 - [`structural.steelRoofs`](#structuralsteelroofs): Every steel roof framing set in the model, read as structural.steelRoofOf reads one.
 - [`structural.acceptSteelRoof`](#structuralacceptsteelroof): Record that a steel roof's sizes are accepted for its loads and geometry as they are now.
 - [`structural.saveSteelRoof`](#structuralsavesteelroof): Save a complete steel roof as parts with stable ids, sloped as they were drawn.
@@ -6412,7 +6412,7 @@ export default defineScript({
 
 ## structural.steelFloor
 
-Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). Outlines need edges square or parallel to the joists: rectangles, L-shapes and turned plans. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; placed puts loads on part of the floor (an area in psf, even or falling along a line; a line in plf; a point in lb) and cases repeats the checks under other loads, keeping the worst. separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination.
+Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). An outline may be a rectangle, an L, turned on plan, or have angled edges: joists are cut and the track mitred to an edge at an angle, and a hole that is not square to the joists is framed as the smallest rectangle around it, with the deck between them left open. cantilevers runs joists past a support to a free end: { wallId: how far back they run, mm }. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; placed puts loads on part of the floor (an area in psf, even or falling along a line; a line in plf; a point in lb) and cases repeats the checks under other loads, keeping the worst. separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination.
 
 ```ts
 steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string
@@ -6425,7 +6425,7 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * Three floors framed in cold-formed steel from their outlines, holes, walls and
  * beams, checked from stated loads, then changed.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
@@ -6439,7 +6439,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
  *    (structural.acceptSteelFloor) that a heavier load makes stale.
  * 5. A wood set on the same floor is refused, and a listed wall that carries
  *    nothing leaves the framing incomplete.
- * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ * 6. A floor with an edge at an angle, and joists run past a
+ *    wall to a free end (cantilevers).
+ * 7. The first floor saved as parts (structural.saveSteelFloor), and read back.
  *
  * Every load, strength and product is a SAMPLE number.
  *
@@ -6541,10 +6543,18 @@ export default defineScript({
     structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
     ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
 
-    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    // 6. An edge that leans 4 in 12, on a wall that follows it, and joists 24 in past the west wall.
+    const lean = (xIn: number, yIn: number) => at(1000 + xIn, yIn);
+    const half = 2.75 * Math.hypot(1, 4 / 12);
+    const [aw, ae] = [wall([26.75, 0], [26.75, 144], lean), wall([204 - half, 0], [156 - half, 144], lean)];
+    const angled = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [lean(0, 0), lean(204, 0), lean(156, 144), lean(0, 144)] });
+    const third = structural.steelFloor(ctx, { floor: angled, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [aw, ae], cantilevers: { [aw]: 48 * IN } }, design: { ...design(40, settled), bracing: { topIn: "held", bottomIn: 84, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, rim track across the free ends" } } });
+    ctx.report("6. An angled edge and a cantilever", story(structural.steelFloorOf(ctx, third)));
+
+    // 7. Saved as parts: each web, flange and lip where the framing was drawn.
     const parts = structural.saveSteelFloor(ctx, set).parts.length;
     const read = structural.steelFloorOf(ctx, set);
-    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.report("7. Saved", { parts, saved: read.saved, stale: read.stale });
     ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
   },
 });
@@ -6567,7 +6577,7 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * Three floors framed in cold-formed steel from their outlines, holes, walls and
  * beams, checked from stated loads, then changed.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
@@ -6581,7 +6591,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
  *    (structural.acceptSteelFloor) that a heavier load makes stale.
  * 5. A wood set on the same floor is refused, and a listed wall that carries
  *    nothing leaves the framing incomplete.
- * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ * 6. A floor with an edge at an angle, and joists run past a
+ *    wall to a free end (cantilevers).
+ * 7. The first floor saved as parts (structural.saveSteelFloor), and read back.
  *
  * Every load, strength and product is a SAMPLE number.
  *
@@ -6683,10 +6695,18 @@ export default defineScript({
     structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
     ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
 
-    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    // 6. An edge that leans 4 in 12, on a wall that follows it, and joists 24 in past the west wall.
+    const lean = (xIn: number, yIn: number) => at(1000 + xIn, yIn);
+    const half = 2.75 * Math.hypot(1, 4 / 12);
+    const [aw, ae] = [wall([26.75, 0], [26.75, 144], lean), wall([204 - half, 0], [156 - half, 144], lean)];
+    const angled = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [lean(0, 0), lean(204, 0), lean(156, 144), lean(0, 144)] });
+    const third = structural.steelFloor(ctx, { floor: angled, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [aw, ae], cantilevers: { [aw]: 48 * IN } }, design: { ...design(40, settled), bracing: { topIn: "held", bottomIn: 84, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, rim track across the free ends" } } });
+    ctx.report("6. An angled edge and a cantilever", story(structural.steelFloorOf(ctx, third)));
+
+    // 7. Saved as parts: each web, flange and lip where the framing was drawn.
     const parts = structural.saveSteelFloor(ctx, set).parts.length;
     const read = structural.steelFloorOf(ctx, set);
-    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.report("7. Saved", { parts, saved: read.saved, stale: read.stale });
     ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
   },
 });
@@ -6709,7 +6729,7 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * Three floors framed in cold-formed steel from their outlines, holes, walls and
  * beams, checked from stated loads, then changed.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
@@ -6723,7 +6743,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
  *    (structural.acceptSteelFloor) that a heavier load makes stale.
  * 5. A wood set on the same floor is refused, and a listed wall that carries
  *    nothing leaves the framing incomplete.
- * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ * 6. A floor with an edge at an angle, and joists run past a
+ *    wall to a free end (cantilevers).
+ * 7. The first floor saved as parts (structural.saveSteelFloor), and read back.
  *
  * Every load, strength and product is a SAMPLE number.
  *
@@ -6825,10 +6847,18 @@ export default defineScript({
     structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
     ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
 
-    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    // 6. An edge that leans 4 in 12, on a wall that follows it, and joists 24 in past the west wall.
+    const lean = (xIn: number, yIn: number) => at(1000 + xIn, yIn);
+    const half = 2.75 * Math.hypot(1, 4 / 12);
+    const [aw, ae] = [wall([26.75, 0], [26.75, 144], lean), wall([204 - half, 0], [156 - half, 144], lean)];
+    const angled = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [lean(0, 0), lean(204, 0), lean(156, 144), lean(0, 144)] });
+    const third = structural.steelFloor(ctx, { floor: angled, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [aw, ae], cantilevers: { [aw]: 48 * IN } }, design: { ...design(40, settled), bracing: { topIn: "held", bottomIn: 84, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, rim track across the free ends" } } });
+    ctx.report("6. An angled edge and a cantilever", story(structural.steelFloorOf(ctx, third)));
+
+    // 7. Saved as parts: each web, flange and lip where the framing was drawn.
     const parts = structural.saveSteelFloor(ctx, set).parts.length;
     const read = structural.steelFloorOf(ctx, set);
-    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.report("7. Saved", { parts, saved: read.saved, stale: read.stale });
     ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
   },
 });
@@ -6851,7 +6881,7 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * Three floors framed in cold-formed steel from their outlines, holes, walls and
  * beams, checked from stated loads, then changed.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
@@ -6865,7 +6895,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
  *    (structural.acceptSteelFloor) that a heavier load makes stale.
  * 5. A wood set on the same floor is refused, and a listed wall that carries
  *    nothing leaves the framing incomplete.
- * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ * 6. A floor with an edge at an angle, and joists run past a
+ *    wall to a free end (cantilevers).
+ * 7. The first floor saved as parts (structural.saveSteelFloor), and read back.
  *
  * Every load, strength and product is a SAMPLE number.
  *
@@ -6967,10 +6999,18 @@ export default defineScript({
     structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
     ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
 
-    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    // 6. An edge that leans 4 in 12, on a wall that follows it, and joists 24 in past the west wall.
+    const lean = (xIn: number, yIn: number) => at(1000 + xIn, yIn);
+    const half = 2.75 * Math.hypot(1, 4 / 12);
+    const [aw, ae] = [wall([26.75, 0], [26.75, 144], lean), wall([204 - half, 0], [156 - half, 144], lean)];
+    const angled = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [lean(0, 0), lean(204, 0), lean(156, 144), lean(0, 144)] });
+    const third = structural.steelFloor(ctx, { floor: angled, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [aw, ae], cantilevers: { [aw]: 48 * IN } }, design: { ...design(40, settled), bracing: { topIn: "held", bottomIn: 84, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, rim track across the free ends" } } });
+    ctx.report("6. An angled edge and a cantilever", story(structural.steelFloorOf(ctx, third)));
+
+    // 7. Saved as parts: each web, flange and lip where the framing was drawn.
     const parts = structural.saveSteelFloor(ctx, set).parts.length;
     const read = structural.steelFloorOf(ctx, set);
-    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.report("7. Saved", { parts, saved: read.saved, stale: read.stale });
     ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
   },
 });
@@ -6993,7 +7033,7 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * Three floors framed in cold-formed steel from their outlines, holes, walls and
  * beams, checked from stated loads, then changed.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
@@ -7007,7 +7047,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
  *    (structural.acceptSteelFloor) that a heavier load makes stale.
  * 5. A wood set on the same floor is refused, and a listed wall that carries
  *    nothing leaves the framing incomplete.
- * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ * 6. A floor with an edge at an angle, and joists run past a
+ *    wall to a free end (cantilevers).
+ * 7. The first floor saved as parts (structural.saveSteelFloor), and read back.
  *
  * Every load, strength and product is a SAMPLE number.
  *
@@ -7109,10 +7151,18 @@ export default defineScript({
     structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
     ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
 
-    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    // 6. An edge that leans 4 in 12, on a wall that follows it, and joists 24 in past the west wall.
+    const lean = (xIn: number, yIn: number) => at(1000 + xIn, yIn);
+    const half = 2.75 * Math.hypot(1, 4 / 12);
+    const [aw, ae] = [wall([26.75, 0], [26.75, 144], lean), wall([204 - half, 0], [156 - half, 144], lean)];
+    const angled = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [lean(0, 0), lean(204, 0), lean(156, 144), lean(0, 144)] });
+    const third = structural.steelFloor(ctx, { floor: angled, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [aw, ae], cantilevers: { [aw]: 48 * IN } }, design: { ...design(40, settled), bracing: { topIn: "held", bottomIn: 84, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, rim track across the free ends" } } });
+    ctx.report("6. An angled edge and a cantilever", story(structural.steelFloorOf(ctx, third)));
+
+    // 7. Saved as parts: each web, flange and lip where the framing was drawn.
     const parts = structural.saveSteelFloor(ctx, set).parts.length;
     const read = structural.steelFloorOf(ctx, set);
-    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.report("7. Saved", { parts, saved: read.saved, stale: read.stale });
     ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
   },
 });
@@ -7135,7 +7185,7 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * Three floors framed in cold-formed steel from their outlines, holes, walls and
  * beams, checked from stated loads, then changed.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
@@ -7149,7 +7199,9 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist,
  *    (structural.acceptSteelFloor) that a heavier load makes stale.
  * 5. A wood set on the same floor is refused, and a listed wall that carries
  *    nothing leaves the framing incomplete.
- * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ * 6. A floor with an edge at an angle, and joists run past a
+ *    wall to a free end (cantilevers).
+ * 7. The first floor saved as parts (structural.saveSteelFloor), and read back.
  *
  * Every load, strength and product is a SAMPLE number.
  *
@@ -7251,10 +7303,18 @@ export default defineScript({
     structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
     ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
 
-    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    // 6. An edge that leans 4 in 12, on a wall that follows it, and joists 24 in past the west wall.
+    const lean = (xIn: number, yIn: number) => at(1000 + xIn, yIn);
+    const half = 2.75 * Math.hypot(1, 4 / 12);
+    const [aw, ae] = [wall([26.75, 0], [26.75, 144], lean), wall([204 - half, 0], [156 - half, 144], lean)];
+    const angled = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [lean(0, 0), lean(204, 0), lean(156, 144), lean(0, 144)] });
+    const third = structural.steelFloor(ctx, { floor: angled, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [aw, ae], cantilevers: { [aw]: 48 * IN } }, design: { ...design(40, settled), bracing: { topIn: "held", bottomIn: 84, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, rim track across the free ends" } } });
+    ctx.report("6. An angled edge and a cantilever", story(structural.steelFloorOf(ctx, third)));
+
+    // 7. Saved as parts: each web, flange and lip where the framing was drawn.
     const parts = structural.saveSteelFloor(ctx, set).parts.length;
     const read = structural.steelFloorOf(ctx, set);
-    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.report("7. Saved", { parts, saved: read.saved, stale: read.stale });
     ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
   },
 });
@@ -7264,21 +7324,21 @@ export default defineScript({
 
 ## structural.steelRoof
 
-Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. Valleys, non-convex roofs, trusses and rafter ties are reported as not framed. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.
+Frame a shed, gable or hip roof in cold-formed steel from its planes, alone or with the roofs that meet it in valleys. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), ties (size, netAreaIn2: a tie on the walls across every pair of rafters of a plain gable, whose ridge then carries nothing and has no posts), hip (size, plies: needed by hip roofs), joined (ids of other roofs that meet this one, such as a cross gable or a dormer's roof) and valley (needed wherever two planes meet in a valley: { kind: rafters, size, plies } for members that carry the jacks of both, or { kind: overbuilt, size } to stand the other roof on a track laid flat over this one), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. A roof built over another carries its own snow and wind, and leaves only dead load on the deck under it. A pyramid, an angled roof edge, a rafter bearing on a dormer's cheek wall, and ties on anything but a plain gable without openings are reported as not framed. A truss is its supplier's: it is never framed as rafters. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.
 
 ```ts
 steelRoof(ctx: ScriptContext, spec: SteelRoofSpec): string
 ```
 
-Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, valley, cross gable, dormer, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Three roofs framed in cold-formed steel from their planes, and one that
- * can't be.
+ * Roofs framed in cold-formed steel from their planes, alone and where they
+ * meet in valleys.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
  *    Without them the roofs are framed and nothing is checked.
@@ -7293,8 +7353,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  *    makes that stale.
  * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
  *    check keeps its worst case, and a load off the roof is reported.
- * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
- *    be saved.
+ * 7. Two gables that cross: a valley member up each valley carries the jacks of
+ *    both roofs, and the wing's ridge hangs on the main one (joined, valley).
+ *    Left out, valley is asked for and the roof can't be saved.
+ * 8. A small gable built over a larger roof on track laid flat along the
+ *    valleys: its load reaches the rafters under them.
+ * 9. A gable whose ridge carries nothing: the rafters lean on each other, and
+ *    ties on the walls (ties) hold their feet, down and under uplift.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
  * stiffened seat carries it, which the engineer states.
@@ -7318,7 +7383,7 @@ const PLUMB = 8 * Math.sqrt(1.25);
 type Design = NonNullable<SteelRoofSpec["design"]>;
 const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
 const connections: Design["connections"] = {
-  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), rafter_valley: strength(900, 450), valley_wall: strength(4000, 1500), valley_ridge: strength(4000, 1500), valley_plate: strength(900, 450), ridge_ridge: strength(6000, 2000), tie_rafter: strength(1500, 700), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 4000),
   tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
 };
 const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
@@ -7354,7 +7419,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
   parameters: {},
-  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and frame roofs that meet in valleys." },
   run(ctx) {
     records(ctx);
     const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
@@ -7417,18 +7482,40 @@ export default defineScript({
     ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
 
-    // 7. A roof with a valley.
-    const v = at(1260);
-    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
-    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
-    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
-    const valley = structural.steelRoofOf(ctx, ellSet);
-    let saved = "";
-    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
-    // It frames nothing that could be built, so it is not left in the model.
-    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
-    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+    // 7. Two gables that cross. The wing's roof is drawn up to the main ridge, and frames with the main one.
+    const c = at(1260);
+    const crossWalls = walls(c, [[0, 285.25, 480, 285.25, WALL], [0, 2.75, 125.5, 2.75, WALL], [402.5, 2.75, 480, 2.75, WALL], [122.75, -120, 122.75, 0, WALL], [405.25, -120, 405.25, 0, WALL]]);
+    const over = { level: l1, form: "gable" as const, slopeRise: 0.5, thickness: inch(1), baseOffset };
+    const main = building.roof(ctx, { ...over, points: [c(0, -12), c(480, -12), c(480, 300), c(0, 300)], slopeDirectionDeg: 90 });
+    const wing = building.roof(ctx, { ...over, points: [c(108, -120), c(420, -120), c(420, 144), c(108, 144)], slopeDirectionDeg: 0 });
+    const ridge = { size: "1200S250-118", plies: 2 as const, post: "600S250-97", postPlies: 2 as const, postBaseMm: 0 };
+    const crossLayout: SteelRoofSpec["layout"] = { rafter: "800S162-54", spacingMm: 16 * IN, supports: crossWalls, joined: [wing], ridge: { ...ridge, postsMm: [2.75, 132, 264, 370, 477.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } };
+    const crossSet = structural.steelRoof(ctx, { roof: main, layout: crossLayout });
+    let refused = "";
+    try { structural.saveSteelRoof(ctx, crossSet); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelRoof(ctx, { roof: main, layout: { ...crossLayout, valley: { kind: "rafters", size: "800S250-97", plies: 2 } }, design: design(12, settled) });
+    ctx.report("7. Two gables that cross", { withoutValley: refused, ...story(structural.steelRoofOf(ctx, crossSet)) });
+
+    // 8. A gable over a door, built over the main roof.
+    const o = at(1860);
+    const doorWalls = walls(o, [[0, 2.75, 288, 2.75, WALL], [0, 285.25, 288, 285.25, WALL]]);
+    const under = building.roof(ctx, { ...over, points: [o(0, -12), o(288, -12), o(288, 300), o(0, 300)], slopeDirectionDeg: 90 });
+    const small = building.roof(ctx, { ...over, points: [o(84, -12), o(204, -12), o(204, 60), o(84, 60)], slopeDirectionDeg: 0 });
+    const overbuilt = structural.steelRoof(ctx, {
+      roof: under, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 16 * IN, supports: doorWalls, joined: [small], valley: { kind: "overbuilt", size: "600T125-54" }, ridge: { ...ridge, postsMm: [2.75, 144, 285.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } },
+    });
+    ctx.report("8. A gable built over another roof", story(structural.steelRoofOf(ctx, overbuilt)));
+    // 9. A gable on ties. Nothing stands under its ridge.
+    const t = at(2400);
+    const garageWalls = walls(t, [[0, 2.75, 240, 2.75, WALL], [0, 237.25, 240, 237.25, WALL]]);
+    const garage = building.roof(ctx, { ...over, points: [t(0, -12), t(240, -12), t(240, 252), t(0, 252)], slopeDirectionDeg: 90 });
+    const tied = structural.steelRoof(ctx, {
+      roof: garage, design: design(12, { ...settled, separately: { ...settled.separately, ties: "SAMPLE: calculation ties" } }),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: garageWalls, ties: { size: "800S162-54", netAreaIn2: 0.5 }, ridge: { size: "1000S162-54", plies: 1 } },
+    });
+    ctx.report("9. A gable on rafter ties", story(structural.steelRoofOf(ctx, tied)));
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in six sets. SAMPLE values, not for construction.`);
   },
 });
 ```
@@ -7437,21 +7524,21 @@ export default defineScript({
 
 ## structural.steelRoofOf
 
-Read a steel roof as the model is now, by its set or its roof: rafters, jacks, hips, ridge, posts, headers and trimmers with their slopes and lengths, cut list, takeoff, checks to AISI S100-16 for bending, the load along each rafter and net uplift, connection demands down and up, the load brought to each wall and post, what is unresolved, the acceptance and findings. The same record as structural.steelFloorOf.
+Read a steel roof as the model is now, by its set or any roof it frames: rafters, jacks, hips, valleys or the plates along them, ridges, posts, headers and trimmers with their slopes and lengths, cut list, takeoff, checks to AISI S100-16 for bending, the load along each rafter and net uplift, connection demands down and up, the load brought to each wall and post, what is unresolved, the acceptance and findings. The same record as structural.steelFloorOf.
 
 ```ts
 steelRoofOf(ctx: ScriptContext, idOrRoof: string): SteelDeckInfo
 ```
 
-Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, valley, cross gable, dormer, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Three roofs framed in cold-formed steel from their planes, and one that
- * can't be.
+ * Roofs framed in cold-formed steel from their planes, alone and where they
+ * meet in valleys.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
  *    Without them the roofs are framed and nothing is checked.
@@ -7466,8 +7553,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  *    makes that stale.
  * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
  *    check keeps its worst case, and a load off the roof is reported.
- * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
- *    be saved.
+ * 7. Two gables that cross: a valley member up each valley carries the jacks of
+ *    both roofs, and the wing's ridge hangs on the main one (joined, valley).
+ *    Left out, valley is asked for and the roof can't be saved.
+ * 8. A small gable built over a larger roof on track laid flat along the
+ *    valleys: its load reaches the rafters under them.
+ * 9. A gable whose ridge carries nothing: the rafters lean on each other, and
+ *    ties on the walls (ties) hold their feet, down and under uplift.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
  * stiffened seat carries it, which the engineer states.
@@ -7491,7 +7583,7 @@ const PLUMB = 8 * Math.sqrt(1.25);
 type Design = NonNullable<SteelRoofSpec["design"]>;
 const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
 const connections: Design["connections"] = {
-  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), rafter_valley: strength(900, 450), valley_wall: strength(4000, 1500), valley_ridge: strength(4000, 1500), valley_plate: strength(900, 450), ridge_ridge: strength(6000, 2000), tie_rafter: strength(1500, 700), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 4000),
   tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
 };
 const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
@@ -7527,7 +7619,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
   parameters: {},
-  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and frame roofs that meet in valleys." },
   run(ctx) {
     records(ctx);
     const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
@@ -7590,18 +7682,40 @@ export default defineScript({
     ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
 
-    // 7. A roof with a valley.
-    const v = at(1260);
-    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
-    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
-    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
-    const valley = structural.steelRoofOf(ctx, ellSet);
-    let saved = "";
-    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
-    // It frames nothing that could be built, so it is not left in the model.
-    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
-    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+    // 7. Two gables that cross. The wing's roof is drawn up to the main ridge, and frames with the main one.
+    const c = at(1260);
+    const crossWalls = walls(c, [[0, 285.25, 480, 285.25, WALL], [0, 2.75, 125.5, 2.75, WALL], [402.5, 2.75, 480, 2.75, WALL], [122.75, -120, 122.75, 0, WALL], [405.25, -120, 405.25, 0, WALL]]);
+    const over = { level: l1, form: "gable" as const, slopeRise: 0.5, thickness: inch(1), baseOffset };
+    const main = building.roof(ctx, { ...over, points: [c(0, -12), c(480, -12), c(480, 300), c(0, 300)], slopeDirectionDeg: 90 });
+    const wing = building.roof(ctx, { ...over, points: [c(108, -120), c(420, -120), c(420, 144), c(108, 144)], slopeDirectionDeg: 0 });
+    const ridge = { size: "1200S250-118", plies: 2 as const, post: "600S250-97", postPlies: 2 as const, postBaseMm: 0 };
+    const crossLayout: SteelRoofSpec["layout"] = { rafter: "800S162-54", spacingMm: 16 * IN, supports: crossWalls, joined: [wing], ridge: { ...ridge, postsMm: [2.75, 132, 264, 370, 477.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } };
+    const crossSet = structural.steelRoof(ctx, { roof: main, layout: crossLayout });
+    let refused = "";
+    try { structural.saveSteelRoof(ctx, crossSet); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelRoof(ctx, { roof: main, layout: { ...crossLayout, valley: { kind: "rafters", size: "800S250-97", plies: 2 } }, design: design(12, settled) });
+    ctx.report("7. Two gables that cross", { withoutValley: refused, ...story(structural.steelRoofOf(ctx, crossSet)) });
+
+    // 8. A gable over a door, built over the main roof.
+    const o = at(1860);
+    const doorWalls = walls(o, [[0, 2.75, 288, 2.75, WALL], [0, 285.25, 288, 285.25, WALL]]);
+    const under = building.roof(ctx, { ...over, points: [o(0, -12), o(288, -12), o(288, 300), o(0, 300)], slopeDirectionDeg: 90 });
+    const small = building.roof(ctx, { ...over, points: [o(84, -12), o(204, -12), o(204, 60), o(84, 60)], slopeDirectionDeg: 0 });
+    const overbuilt = structural.steelRoof(ctx, {
+      roof: under, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 16 * IN, supports: doorWalls, joined: [small], valley: { kind: "overbuilt", size: "600T125-54" }, ridge: { ...ridge, postsMm: [2.75, 144, 285.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } },
+    });
+    ctx.report("8. A gable built over another roof", story(structural.steelRoofOf(ctx, overbuilt)));
+    // 9. A gable on ties. Nothing stands under its ridge.
+    const t = at(2400);
+    const garageWalls = walls(t, [[0, 2.75, 240, 2.75, WALL], [0, 237.25, 240, 237.25, WALL]]);
+    const garage = building.roof(ctx, { ...over, points: [t(0, -12), t(240, -12), t(240, 252), t(0, 252)], slopeDirectionDeg: 90 });
+    const tied = structural.steelRoof(ctx, {
+      roof: garage, design: design(12, { ...settled, separately: { ...settled.separately, ties: "SAMPLE: calculation ties" } }),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: garageWalls, ties: { size: "800S162-54", netAreaIn2: 0.5 }, ridge: { size: "1000S162-54", plies: 1 } },
+    });
+    ctx.report("9. A gable on rafter ties", story(structural.steelRoofOf(ctx, tied)));
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in six sets. SAMPLE values, not for construction.`);
   },
 });
 ```
@@ -7616,15 +7730,15 @@ Every steel roof framing set in the model, read as structural.steelRoofOf reads 
 steelRoofs(ctx: ScriptContext): SteelDeckInfo[]
 ```
 
-Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, valley, cross gable, dormer, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Three roofs framed in cold-formed steel from their planes, and one that
- * can't be.
+ * Roofs framed in cold-formed steel from their planes, alone and where they
+ * meet in valleys.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
  *    Without them the roofs are framed and nothing is checked.
@@ -7639,8 +7753,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  *    makes that stale.
  * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
  *    check keeps its worst case, and a load off the roof is reported.
- * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
- *    be saved.
+ * 7. Two gables that cross: a valley member up each valley carries the jacks of
+ *    both roofs, and the wing's ridge hangs on the main one (joined, valley).
+ *    Left out, valley is asked for and the roof can't be saved.
+ * 8. A small gable built over a larger roof on track laid flat along the
+ *    valleys: its load reaches the rafters under them.
+ * 9. A gable whose ridge carries nothing: the rafters lean on each other, and
+ *    ties on the walls (ties) hold their feet, down and under uplift.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
  * stiffened seat carries it, which the engineer states.
@@ -7664,7 +7783,7 @@ const PLUMB = 8 * Math.sqrt(1.25);
 type Design = NonNullable<SteelRoofSpec["design"]>;
 const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
 const connections: Design["connections"] = {
-  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), rafter_valley: strength(900, 450), valley_wall: strength(4000, 1500), valley_ridge: strength(4000, 1500), valley_plate: strength(900, 450), ridge_ridge: strength(6000, 2000), tie_rafter: strength(1500, 700), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 4000),
   tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
 };
 const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
@@ -7700,7 +7819,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
   parameters: {},
-  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and frame roofs that meet in valleys." },
   run(ctx) {
     records(ctx);
     const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
@@ -7763,18 +7882,40 @@ export default defineScript({
     ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
 
-    // 7. A roof with a valley.
-    const v = at(1260);
-    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
-    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
-    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
-    const valley = structural.steelRoofOf(ctx, ellSet);
-    let saved = "";
-    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
-    // It frames nothing that could be built, so it is not left in the model.
-    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
-    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+    // 7. Two gables that cross. The wing's roof is drawn up to the main ridge, and frames with the main one.
+    const c = at(1260);
+    const crossWalls = walls(c, [[0, 285.25, 480, 285.25, WALL], [0, 2.75, 125.5, 2.75, WALL], [402.5, 2.75, 480, 2.75, WALL], [122.75, -120, 122.75, 0, WALL], [405.25, -120, 405.25, 0, WALL]]);
+    const over = { level: l1, form: "gable" as const, slopeRise: 0.5, thickness: inch(1), baseOffset };
+    const main = building.roof(ctx, { ...over, points: [c(0, -12), c(480, -12), c(480, 300), c(0, 300)], slopeDirectionDeg: 90 });
+    const wing = building.roof(ctx, { ...over, points: [c(108, -120), c(420, -120), c(420, 144), c(108, 144)], slopeDirectionDeg: 0 });
+    const ridge = { size: "1200S250-118", plies: 2 as const, post: "600S250-97", postPlies: 2 as const, postBaseMm: 0 };
+    const crossLayout: SteelRoofSpec["layout"] = { rafter: "800S162-54", spacingMm: 16 * IN, supports: crossWalls, joined: [wing], ridge: { ...ridge, postsMm: [2.75, 132, 264, 370, 477.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } };
+    const crossSet = structural.steelRoof(ctx, { roof: main, layout: crossLayout });
+    let refused = "";
+    try { structural.saveSteelRoof(ctx, crossSet); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelRoof(ctx, { roof: main, layout: { ...crossLayout, valley: { kind: "rafters", size: "800S250-97", plies: 2 } }, design: design(12, settled) });
+    ctx.report("7. Two gables that cross", { withoutValley: refused, ...story(structural.steelRoofOf(ctx, crossSet)) });
+
+    // 8. A gable over a door, built over the main roof.
+    const o = at(1860);
+    const doorWalls = walls(o, [[0, 2.75, 288, 2.75, WALL], [0, 285.25, 288, 285.25, WALL]]);
+    const under = building.roof(ctx, { ...over, points: [o(0, -12), o(288, -12), o(288, 300), o(0, 300)], slopeDirectionDeg: 90 });
+    const small = building.roof(ctx, { ...over, points: [o(84, -12), o(204, -12), o(204, 60), o(84, 60)], slopeDirectionDeg: 0 });
+    const overbuilt = structural.steelRoof(ctx, {
+      roof: under, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 16 * IN, supports: doorWalls, joined: [small], valley: { kind: "overbuilt", size: "600T125-54" }, ridge: { ...ridge, postsMm: [2.75, 144, 285.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } },
+    });
+    ctx.report("8. A gable built over another roof", story(structural.steelRoofOf(ctx, overbuilt)));
+    // 9. A gable on ties. Nothing stands under its ridge.
+    const t = at(2400);
+    const garageWalls = walls(t, [[0, 2.75, 240, 2.75, WALL], [0, 237.25, 240, 237.25, WALL]]);
+    const garage = building.roof(ctx, { ...over, points: [t(0, -12), t(240, -12), t(240, 252), t(0, 252)], slopeDirectionDeg: 90 });
+    const tied = structural.steelRoof(ctx, {
+      roof: garage, design: design(12, { ...settled, separately: { ...settled.separately, ties: "SAMPLE: calculation ties" } }),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: garageWalls, ties: { size: "800S162-54", netAreaIn2: 0.5 }, ridge: { size: "1000S162-54", plies: 1 } },
+    });
+    ctx.report("9. A gable on rafter ties", story(structural.steelRoofOf(ctx, tied)));
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in six sets. SAMPLE values, not for construction.`);
   },
 });
 ```
@@ -7789,15 +7930,15 @@ Record that a steel roof's sizes are accepted for its loads and geometry as they
 acceptSteelRoof(ctx: ScriptContext, idOrRoof: string, options?: { despite?: string }): void
 ```
 
-Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, valley, cross gable, dormer, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Three roofs framed in cold-formed steel from their planes, and one that
- * can't be.
+ * Roofs framed in cold-formed steel from their planes, alone and where they
+ * meet in valleys.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
  *    Without them the roofs are framed and nothing is checked.
@@ -7812,8 +7953,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  *    makes that stale.
  * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
  *    check keeps its worst case, and a load off the roof is reported.
- * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
- *    be saved.
+ * 7. Two gables that cross: a valley member up each valley carries the jacks of
+ *    both roofs, and the wing's ridge hangs on the main one (joined, valley).
+ *    Left out, valley is asked for and the roof can't be saved.
+ * 8. A small gable built over a larger roof on track laid flat along the
+ *    valleys: its load reaches the rafters under them.
+ * 9. A gable whose ridge carries nothing: the rafters lean on each other, and
+ *    ties on the walls (ties) hold their feet, down and under uplift.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
  * stiffened seat carries it, which the engineer states.
@@ -7837,7 +7983,7 @@ const PLUMB = 8 * Math.sqrt(1.25);
 type Design = NonNullable<SteelRoofSpec["design"]>;
 const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
 const connections: Design["connections"] = {
-  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), rafter_valley: strength(900, 450), valley_wall: strength(4000, 1500), valley_ridge: strength(4000, 1500), valley_plate: strength(900, 450), ridge_ridge: strength(6000, 2000), tie_rafter: strength(1500, 700), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 4000),
   tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
 };
 const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
@@ -7873,7 +8019,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
   parameters: {},
-  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and frame roofs that meet in valleys." },
   run(ctx) {
     records(ctx);
     const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
@@ -7936,18 +8082,40 @@ export default defineScript({
     ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
 
-    // 7. A roof with a valley.
-    const v = at(1260);
-    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
-    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
-    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
-    const valley = structural.steelRoofOf(ctx, ellSet);
-    let saved = "";
-    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
-    // It frames nothing that could be built, so it is not left in the model.
-    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
-    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+    // 7. Two gables that cross. The wing's roof is drawn up to the main ridge, and frames with the main one.
+    const c = at(1260);
+    const crossWalls = walls(c, [[0, 285.25, 480, 285.25, WALL], [0, 2.75, 125.5, 2.75, WALL], [402.5, 2.75, 480, 2.75, WALL], [122.75, -120, 122.75, 0, WALL], [405.25, -120, 405.25, 0, WALL]]);
+    const over = { level: l1, form: "gable" as const, slopeRise: 0.5, thickness: inch(1), baseOffset };
+    const main = building.roof(ctx, { ...over, points: [c(0, -12), c(480, -12), c(480, 300), c(0, 300)], slopeDirectionDeg: 90 });
+    const wing = building.roof(ctx, { ...over, points: [c(108, -120), c(420, -120), c(420, 144), c(108, 144)], slopeDirectionDeg: 0 });
+    const ridge = { size: "1200S250-118", plies: 2 as const, post: "600S250-97", postPlies: 2 as const, postBaseMm: 0 };
+    const crossLayout: SteelRoofSpec["layout"] = { rafter: "800S162-54", spacingMm: 16 * IN, supports: crossWalls, joined: [wing], ridge: { ...ridge, postsMm: [2.75, 132, 264, 370, 477.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } };
+    const crossSet = structural.steelRoof(ctx, { roof: main, layout: crossLayout });
+    let refused = "";
+    try { structural.saveSteelRoof(ctx, crossSet); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelRoof(ctx, { roof: main, layout: { ...crossLayout, valley: { kind: "rafters", size: "800S250-97", plies: 2 } }, design: design(12, settled) });
+    ctx.report("7. Two gables that cross", { withoutValley: refused, ...story(structural.steelRoofOf(ctx, crossSet)) });
+
+    // 8. A gable over a door, built over the main roof.
+    const o = at(1860);
+    const doorWalls = walls(o, [[0, 2.75, 288, 2.75, WALL], [0, 285.25, 288, 285.25, WALL]]);
+    const under = building.roof(ctx, { ...over, points: [o(0, -12), o(288, -12), o(288, 300), o(0, 300)], slopeDirectionDeg: 90 });
+    const small = building.roof(ctx, { ...over, points: [o(84, -12), o(204, -12), o(204, 60), o(84, 60)], slopeDirectionDeg: 0 });
+    const overbuilt = structural.steelRoof(ctx, {
+      roof: under, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 16 * IN, supports: doorWalls, joined: [small], valley: { kind: "overbuilt", size: "600T125-54" }, ridge: { ...ridge, postsMm: [2.75, 144, 285.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } },
+    });
+    ctx.report("8. A gable built over another roof", story(structural.steelRoofOf(ctx, overbuilt)));
+    // 9. A gable on ties. Nothing stands under its ridge.
+    const t = at(2400);
+    const garageWalls = walls(t, [[0, 2.75, 240, 2.75, WALL], [0, 237.25, 240, 237.25, WALL]]);
+    const garage = building.roof(ctx, { ...over, points: [t(0, -12), t(240, -12), t(240, 252), t(0, 252)], slopeDirectionDeg: 90 });
+    const tied = structural.steelRoof(ctx, {
+      roof: garage, design: design(12, { ...settled, separately: { ...settled.separately, ties: "SAMPLE: calculation ties" } }),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: garageWalls, ties: { size: "800S162-54", netAreaIn2: 0.5 }, ridge: { size: "1000S162-54", plies: 1 } },
+    });
+    ctx.report("9. A gable on rafter ties", story(structural.steelRoofOf(ctx, tied)));
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in six sets. SAMPLE values, not for construction.`);
   },
 });
 ```
@@ -7956,21 +8124,21 @@ export default defineScript({
 
 ## structural.saveSteelRoof
 
-Save a complete steel roof as parts with stable ids, sloped as they were drawn. Saving again replaces only this set's parts. Incomplete framing, such as a roof with a valley, is refused.
+Save a complete steel roof as parts with stable ids, sloped as they were drawn. Saving again replaces only this set's parts. A valley plate tilts both ways and is saved in level strips an inch wide. Incomplete framing is refused.
 
 ```ts
 saveSteelRoof(ctx: ScriptContext, idOrRoof: string): { parts: string[]; replaced: number }
 ```
 
-Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, valley, cross gable, dormer, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Three roofs framed in cold-formed steel from their planes, and one that
- * can't be.
+ * Roofs framed in cold-formed steel from their planes, alone and where they
+ * meet in valleys.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
  *    Without them the roofs are framed and nothing is checked.
@@ -7985,8 +8153,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  *    makes that stale.
  * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
  *    check keeps its worst case, and a load off the roof is reported.
- * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
- *    be saved.
+ * 7. Two gables that cross: a valley member up each valley carries the jacks of
+ *    both roofs, and the wing's ridge hangs on the main one (joined, valley).
+ *    Left out, valley is asked for and the roof can't be saved.
+ * 8. A small gable built over a larger roof on track laid flat along the
+ *    valleys: its load reaches the rafters under them.
+ * 9. A gable whose ridge carries nothing: the rafters lean on each other, and
+ *    ties on the walls (ties) hold their feet, down and under uplift.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
  * stiffened seat carries it, which the engineer states.
@@ -8010,7 +8183,7 @@ const PLUMB = 8 * Math.sqrt(1.25);
 type Design = NonNullable<SteelRoofSpec["design"]>;
 const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
 const connections: Design["connections"] = {
-  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), rafter_valley: strength(900, 450), valley_wall: strength(4000, 1500), valley_ridge: strength(4000, 1500), valley_plate: strength(900, 450), ridge_ridge: strength(6000, 2000), tie_rafter: strength(1500, 700), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 4000),
   tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
 };
 const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
@@ -8046,7 +8219,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
   parameters: {},
-  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and frame roofs that meet in valleys." },
   run(ctx) {
     records(ctx);
     const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
@@ -8109,18 +8282,40 @@ export default defineScript({
     ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
 
-    // 7. A roof with a valley.
-    const v = at(1260);
-    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
-    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
-    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
-    const valley = structural.steelRoofOf(ctx, ellSet);
-    let saved = "";
-    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
-    // It frames nothing that could be built, so it is not left in the model.
-    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
-    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+    // 7. Two gables that cross. The wing's roof is drawn up to the main ridge, and frames with the main one.
+    const c = at(1260);
+    const crossWalls = walls(c, [[0, 285.25, 480, 285.25, WALL], [0, 2.75, 125.5, 2.75, WALL], [402.5, 2.75, 480, 2.75, WALL], [122.75, -120, 122.75, 0, WALL], [405.25, -120, 405.25, 0, WALL]]);
+    const over = { level: l1, form: "gable" as const, slopeRise: 0.5, thickness: inch(1), baseOffset };
+    const main = building.roof(ctx, { ...over, points: [c(0, -12), c(480, -12), c(480, 300), c(0, 300)], slopeDirectionDeg: 90 });
+    const wing = building.roof(ctx, { ...over, points: [c(108, -120), c(420, -120), c(420, 144), c(108, 144)], slopeDirectionDeg: 0 });
+    const ridge = { size: "1200S250-118", plies: 2 as const, post: "600S250-97", postPlies: 2 as const, postBaseMm: 0 };
+    const crossLayout: SteelRoofSpec["layout"] = { rafter: "800S162-54", spacingMm: 16 * IN, supports: crossWalls, joined: [wing], ridge: { ...ridge, postsMm: [2.75, 132, 264, 370, 477.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } };
+    const crossSet = structural.steelRoof(ctx, { roof: main, layout: crossLayout });
+    let refused = "";
+    try { structural.saveSteelRoof(ctx, crossSet); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelRoof(ctx, { roof: main, layout: { ...crossLayout, valley: { kind: "rafters", size: "800S250-97", plies: 2 } }, design: design(12, settled) });
+    ctx.report("7. Two gables that cross", { withoutValley: refused, ...story(structural.steelRoofOf(ctx, crossSet)) });
+
+    // 8. A gable over a door, built over the main roof.
+    const o = at(1860);
+    const doorWalls = walls(o, [[0, 2.75, 288, 2.75, WALL], [0, 285.25, 288, 285.25, WALL]]);
+    const under = building.roof(ctx, { ...over, points: [o(0, -12), o(288, -12), o(288, 300), o(0, 300)], slopeDirectionDeg: 90 });
+    const small = building.roof(ctx, { ...over, points: [o(84, -12), o(204, -12), o(204, 60), o(84, 60)], slopeDirectionDeg: 0 });
+    const overbuilt = structural.steelRoof(ctx, {
+      roof: under, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 16 * IN, supports: doorWalls, joined: [small], valley: { kind: "overbuilt", size: "600T125-54" }, ridge: { ...ridge, postsMm: [2.75, 144, 285.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } },
+    });
+    ctx.report("8. A gable built over another roof", story(structural.steelRoofOf(ctx, overbuilt)));
+    // 9. A gable on ties. Nothing stands under its ridge.
+    const t = at(2400);
+    const garageWalls = walls(t, [[0, 2.75, 240, 2.75, WALL], [0, 237.25, 240, 237.25, WALL]]);
+    const garage = building.roof(ctx, { ...over, points: [t(0, -12), t(240, -12), t(240, 252), t(0, 252)], slopeDirectionDeg: 90 });
+    const tied = structural.steelRoof(ctx, {
+      roof: garage, design: design(12, { ...settled, separately: { ...settled.separately, ties: "SAMPLE: calculation ties" } }),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: garageWalls, ties: { size: "800S162-54", netAreaIn2: 0.5 }, ridge: { size: "1000S162-54", plies: 1 } },
+    });
+    ctx.report("9. A gable on rafter ties", story(structural.steelRoofOf(ctx, tied)));
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in six sets. SAMPLE values, not for construction.`);
   },
 });
 ```
@@ -8135,15 +8330,15 @@ Delete a steel roof's saved parts and go back to framing worked out from the roo
 unsaveSteelRoof(ctx: ScriptContext, idOrRoof: string): { deleted: number }
 ```
 
-Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, valley, cross gable, dormer, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Three roofs framed in cold-formed steel from their planes, and one that
- * can't be.
+ * Roofs framed in cold-formed steel from their planes, alone and where they
+ * meet in valleys.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
  *    Without them the roofs are framed and nothing is checked.
@@ -8158,8 +8353,13 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter
  *    makes that stale.
  * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
  *    check keeps its worst case, and a load off the roof is reported.
- * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
- *    be saved.
+ * 7. Two gables that cross: a valley member up each valley carries the jacks of
+ *    both roofs, and the wing's ridge hangs on the main one (joined, valley).
+ *    Left out, valley is asked for and the roof can't be saved.
+ * 8. A small gable built over a larger roof on track laid flat along the
+ *    valleys: its load reaches the rafters under them.
+ * 9. A gable whose ridge carries nothing: the rafters lean on each other, and
+ *    ties on the walls (ties) hold their feet, down and under uplift.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
  * stiffened seat carries it, which the engineer states.
@@ -8183,7 +8383,7 @@ const PLUMB = 8 * Math.sqrt(1.25);
 type Design = NonNullable<SteelRoofSpec["design"]>;
 const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
 const connections: Design["connections"] = {
-  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), rafter_valley: strength(900, 450), valley_wall: strength(4000, 1500), valley_ridge: strength(4000, 1500), valley_plate: strength(900, 450), ridge_ridge: strength(6000, 2000), tie_rafter: strength(1500, 700), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 4000),
   tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
 };
 const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
@@ -8219,7 +8419,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
   parameters: {},
-  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and frame roofs that meet in valleys." },
   run(ctx) {
     records(ctx);
     const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
@@ -8282,18 +8482,40 @@ export default defineScript({
     ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
 
-    // 7. A roof with a valley.
-    const v = at(1260);
-    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
-    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
-    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
-    const valley = structural.steelRoofOf(ctx, ellSet);
-    let saved = "";
-    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
-    // It frames nothing that could be built, so it is not left in the model.
-    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
-    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+    // 7. Two gables that cross. The wing's roof is drawn up to the main ridge, and frames with the main one.
+    const c = at(1260);
+    const crossWalls = walls(c, [[0, 285.25, 480, 285.25, WALL], [0, 2.75, 125.5, 2.75, WALL], [402.5, 2.75, 480, 2.75, WALL], [122.75, -120, 122.75, 0, WALL], [405.25, -120, 405.25, 0, WALL]]);
+    const over = { level: l1, form: "gable" as const, slopeRise: 0.5, thickness: inch(1), baseOffset };
+    const main = building.roof(ctx, { ...over, points: [c(0, -12), c(480, -12), c(480, 300), c(0, 300)], slopeDirectionDeg: 90 });
+    const wing = building.roof(ctx, { ...over, points: [c(108, -120), c(420, -120), c(420, 144), c(108, 144)], slopeDirectionDeg: 0 });
+    const ridge = { size: "1200S250-118", plies: 2 as const, post: "600S250-97", postPlies: 2 as const, postBaseMm: 0 };
+    const crossLayout: SteelRoofSpec["layout"] = { rafter: "800S162-54", spacingMm: 16 * IN, supports: crossWalls, joined: [wing], ridge: { ...ridge, postsMm: [2.75, 132, 264, 370, 477.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } };
+    const crossSet = structural.steelRoof(ctx, { roof: main, layout: crossLayout });
+    let refused = "";
+    try { structural.saveSteelRoof(ctx, crossSet); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelRoof(ctx, { roof: main, layout: { ...crossLayout, valley: { kind: "rafters", size: "800S250-97", plies: 2 } }, design: design(12, settled) });
+    ctx.report("7. Two gables that cross", { withoutValley: refused, ...story(structural.steelRoofOf(ctx, crossSet)) });
+
+    // 8. A gable over a door, built over the main roof.
+    const o = at(1860);
+    const doorWalls = walls(o, [[0, 2.75, 288, 2.75, WALL], [0, 285.25, 288, 285.25, WALL]]);
+    const under = building.roof(ctx, { ...over, points: [o(0, -12), o(288, -12), o(288, 300), o(0, 300)], slopeDirectionDeg: 90 });
+    const small = building.roof(ctx, { ...over, points: [o(84, -12), o(204, -12), o(204, 60), o(84, 60)], slopeDirectionDeg: 0 });
+    const overbuilt = structural.steelRoof(ctx, {
+      roof: under, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 16 * IN, supports: doorWalls, joined: [small], valley: { kind: "overbuilt", size: "600T125-54" }, ridge: { ...ridge, postsMm: [2.75, 144, 285.25].map((v) => v * IN), postsBy: { RB2: [2.75 * IN] } } },
+    });
+    ctx.report("8. A gable built over another roof", story(structural.steelRoofOf(ctx, overbuilt)));
+    // 9. A gable on ties. Nothing stands under its ridge.
+    const t = at(2400);
+    const garageWalls = walls(t, [[0, 2.75, 240, 2.75, WALL], [0, 237.25, 240, 237.25, WALL]]);
+    const garage = building.roof(ctx, { ...over, points: [t(0, -12), t(240, -12), t(240, 252), t(0, 252)], slopeDirectionDeg: 90 });
+    const tied = structural.steelRoof(ctx, {
+      roof: garage, design: design(12, { ...settled, separately: { ...settled.separately, ties: "SAMPLE: calculation ties" } }),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: garageWalls, ties: { size: "800S162-54", netAreaIn2: 0.5 }, ridge: { size: "1000S162-54", plies: 1 } },
+    });
+    ctx.report("9. A gable on rafter ties", story(structural.steelRoofOf(ctx, tied)));
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in six sets. SAMPLE values, not for construction.`);
   },
 });
 ```

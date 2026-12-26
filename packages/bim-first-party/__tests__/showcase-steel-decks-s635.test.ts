@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel. The
+ * Showcase S-635 to S-640: floors and roofs framed in cold-formed steel. The
  * members follow the floor, roof and walls, every check is worked out, wood
  * can't frame the same floor, and a guest gets the drawn steel and no more.
  */
@@ -28,7 +28,7 @@ const lint = (m: ModelState) => {
 };
 const without = (id: string) => run(model, { type: "delete_elements", ids: [id], policy: "disconnect" } as Command);
 
-describe("Showcase S-635, S-636, S-637 and S-638", () => {
+describe("Showcase S-635 to S-640", () => {
   it.each(KEYS)("frames the %s completely, with every member and connection checked", (key) => {
     const r = deck(model, key);
     expect(r).toMatchObject({ complete: true, engineering: "complete", unresolved: [] });
@@ -42,6 +42,9 @@ describe("Showcase S-635, S-636, S-637 and S-638", () => {
     for (const r of ["rafter", "ridge_beam", "post"]) expect([...roles("gable")]).toContain(r);
     for (const r of ["hip_rafter", "jack_rafter", "ridge_beam"]) expect([...roles("hip")]).toContain(r);
     for (const r of ["tail_rafter", "header", "trimmer"]) expect([...roles("shed")]).toContain(r);
+    for (const r of ["valley_rafter", "jack_rafter", "ridge_beam"]) expect([...roles("cross")]).toContain(r);
+    expect(deck(model, "lean").members.some((m) => m.skew)).toBe(true);
+    for (const r of ["rafter_tie", "ridge_board"]) expect([...roles("tied")]).toContain(r);
   });
 
   it("raises no error in the model check", () => {

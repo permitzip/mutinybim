@@ -3,11 +3,12 @@ import type { Command, Vec2 } from "@permitzip/bim-kernel";
 import { CFS_DECK_SHEET_ID, CFS_FLOOR_CATEGORY, CFS_FLOOR_CLASS, CFS_ROOF_CATEGORY, CFS_ROOF_CLASS, cfsDeckValues, type CfsFloorSettingsInput, type CfsRoofSettingsInput } from "@permitzip/bim-pack-structural";
 
 /**
- * S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel, each member worked out from a native floor or roof.
+ * S-635 to S-640: floors and roofs framed in cold-formed steel, each member worked out from a native floor or roof.
  *
  * S-635 a 28 ft x 16 ft floor with a stair hole, over a girder on posts. S-636 an L-shaped floor turned 30 degrees, its
  * joists hung on a flush W10x33. S-637 a 6 in 12 gable on a ridge beam. S-638 a 6 in 12 hip, and a 3 in 12 shed with a
- * skylight. Checked to AISI S100-16 under the records S-631 makes. Every load, strength and product is invented. Far from
+ * skylight. S-639 a floor with an angled edge and joists run past a wall, and two gables that cross on valley members. S-640 a
+ * gable on rafter ties. Checked to AISI S100-16 under the records S-631 makes. Every load, strength and product is invented. Far from
  * the campus, north of S-631.
  */
 
@@ -26,19 +27,29 @@ const ELL = from(620, 0, 30);
 const GABLE = from(0, 640);
 const HIP = from(480, 640);
 const SHED = from(960, 640);
+const LEAN = from(1300, 0);
+const CROSS = from(1300, 760);
+const TIED = from(1900, 640);
 
 export const STEEL_DECKS_GROUP = "group-s635-steel-decks";
-export const STEEL_DECK_SHEETS = { rect: "sheet-s635-steel-floor", ell: "sheet-s636-steel-floor-l", gable: "sheet-s637-steel-gable", hip: "sheet-s638-steel-hip" } as const;
+export const STEEL_DECK_SHEETS = { rect: "sheet-s635-steel-floor", ell: "sheet-s636-steel-floor-l", gable: "sheet-s637-steel-gable", hip: "sheet-s638-steel-hip", cross: "sheet-s639-steel-valleys", tied: "sheet-s640-steel-ties" } as const;
 export const STEEL_DECKS = {
   rect: { host: "s635-floor", set: "s635-steel-floor", supports: ["s635-w-west", "s635-w-east"] },
   ell: { host: "s636-floor", set: "s636-steel-floor", supports: ["s636-w-west", "s636-w-east", "s636-b1"] },
   gable: { host: "s637-roof", set: "s637-steel-roof", supports: ["s637-w-south", "s637-w-north"] },
   hip: { host: "s638-hip", set: "s638-steel-hip", supports: ["s638-w-south", "s638-w-north", "s638-w-west", "s638-w-east"] },
   shed: { host: "s638-shed", set: "s638-steel-shed", supports: ["s638-w-low", "s638-w-high"] },
+  lean: { host: "s639-floor", set: "s639-steel-floor", supports: ["s639-w-west", "s639-w-east"] },
+  cross: { host: "s639-roof", set: "s639-steel-roof", supports: ["s639-w-north", "s639-w-southwest", "s639-w-southeast", "s639-w-wing-west", "s639-w-wing-east"] },
+  tied: { host: "s640-roof", set: "s640-steel-roof", supports: ["s640-w-south", "s640-w-north"] },
 } as const;
+/** The wing's roof, framed with the main one. */
+export const STEEL_WING = "s639-wing-roof";
 export const STEEL_DECK_VIEWS = {
   rect: ["view-s635-plan", "view-s635-section", "view-s635-3d"], ell: ["view-s636-plan", "view-s636-section", "view-s636-3d"],
   gable: ["view-s637-plan", "view-s637-section", "view-s637-3d"], hip: ["view-s638-plan-hip", "view-s638-plan-shed", "view-s638-section", "view-s638-3d"],
+  cross: ["view-s639-plan-floor", "view-s639-plan-roof", "view-s639-3d"],
+  tied: ["view-s640-plan", "view-s640-section", "view-s640-3d"],
 } as const;
 
 /** The underside of a 10 in joist under a 3/4 in deck at Level 2, 12 ft up. */
@@ -49,6 +60,8 @@ const PLUMB_8 = 8 * Math.sqrt(1.25);
 const PLUMB_10 = 10 * Math.sqrt(1 + 0.25 ** 2);
 /** The shed roof's underside at its low edge, 12 in outside the wall. */
 const SHED_BASE = WALL + PLUMB_10 - 3;
+/** Half a 5.5 in wall, along the joists, where it follows an edge that leans 4 in 12. */
+const LEAN_HALF = 2.75 * Math.hypot(1, 4 / 12);
 
 type Design = NonNullable<CfsFloorSettingsInput["design"]>;
 const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: SYN });
@@ -92,6 +105,16 @@ export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: Cf
     ridge: { size: "1200S250-97", plies: 2, postsMm: posts([2, 70]), post: "600S250-97", postPlies: 2, postBaseMm: 0 },
   } },
   shed: { kind: "roof", hostId: STEEL_DECKS.shed.host, design: ROOF, layout: { rafter: "1000S162-54", spacingMm: 16 * IN, supports: [...STEEL_DECKS.shed.supports], headerPlies: 2, trimmerPlies: 2, bridging: { ...STRAP, rowsMm: [58 * IN, 105 * IN] }, coating: "G60" } },
+  lean: { kind: "floor", hostId: STEEL_DECKS.lean.host, design: { ...FLOOR, bracing: { topIn: "held", bottomIn: 84, freeEndHeld: true, source: SYN } }, layout: {
+    joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [...STEEL_DECKS.lean.supports], cantilevers: { [STEEL_DECKS.lean.supports[0]]: 48 * IN }, bridging: { ...STRAP, rowsMm: [96 * IN] }, coating: "G60",
+  } },
+  tied: { kind: "roof", hostId: STEEL_DECKS.tied.host, design: { ...ROOF, connections: { ...ROOF.connections, tie_rafter: strength(1500, 700) }, separately: { ...ROOF.separately, ties: SYN } }, layout: {
+    rafter: "800S162-54", spacingMm: 24 * IN, supports: [...STEEL_DECKS.tied.supports], bridging: { ...STRAP, rowsMm: [54 * IN, 96 * IN] }, ties: { size: "800S162-54", netAreaIn2: 0.5 }, ridge: { size: "1000S162-54", plies: 1 }, coating: "G60",
+  } },
+  cross: { kind: "roof", hostId: STEEL_DECKS.cross.host, design: { ...ROOF, connections: { ...ROOF.connections, rafter_valley: strength(900, 450), valley_wall: strength(4000, 1500), valley_ridge: strength(4000, 1500), ridge_ridge: strength(6000, 2000), post_ends: strength(12_000, 4000) } }, layout: {
+    rafter: "800S162-54", spacingMm: 16 * IN, supports: [...STEEL_DECKS.cross.supports], joined: [STEEL_WING], valley: { kind: "rafters", size: "800S250-97", plies: 2 }, coating: "G60",
+    ridge: { size: "1200S250-118", plies: 2, postsMm: posts([2.75, 132, 264, 370, 477.25]), postsBy: { RB2: posts([2.75]) }, post: "600S250-97", postPlies: 2, postBaseMm: 0 },
+  } },
 };
 
 /** The floors, roofs, supports and framing sets. Run after S-631, whose AISI records the checks read. */
@@ -102,9 +125,9 @@ export function showcaseSteelDecks(): readonly Command[] {
   const floor = (elementId: string, outline: Vec2[], mark: string, holes: Vec2[][] = []): Command => ({
     type: "create_element", elementId, levelId: "L2", kind: "slab", placement: { kind: "area", outline, ...(holes.length ? { holes } : {}) }, size: { thicknessMm: 0.75 * IN }, values: { mark },
   } as Command);
-  const roof = (elementId: string, outline: Vec2[], form: "gable" | "hip" | "shed", rise: number, baseIn: number, mark: string, holes: Vec2[][] = []): Command => ({
+  const roof = (elementId: string, outline: Vec2[], form: "gable" | "hip" | "shed", rise: number, baseIn: number, mark: string, holes: Vec2[][] = [], directionDeg = 90): Command => ({
     type: "create_element", elementId, kind: "architecture.roof", levelId: "L1", placement: { kind: "area", outline, ...(holes.length ? { holes } : {}) }, size: { thicknessMm: IN },
-    values: { "architecture.roof_form": form, "architecture.slope_rise": rise, ...(form === "hip" ? {} : { "architecture.slope_direction_deg": 90 }), "architecture.base_offset_mm": Math.round(baseIn * IN * 1000) / 1000, mark },
+    values: { "architecture.roof_form": form, "architecture.slope_rise": rise, ...(form === "hip" ? {} : { "architecture.slope_direction_deg": directionDeg }), "architecture.base_offset_mm": Math.round(baseIn * IN * 1000) / 1000, mark },
   } as Command);
   const set = (key: keyof typeof STEEL_DECKS, position: Vec2): Command => {
     const input = STEEL_DECK_SETTINGS[key];
@@ -122,6 +145,9 @@ export function showcaseSteelDecks(): readonly Command[] {
   const [gs, gn] = STEEL_DECKS.gable.supports;
   const [hs, hn, hw, he] = STEEL_DECKS.hip.supports;
   const [sl, sh] = STEEL_DECKS.shed.supports;
+  const [fw, fe] = STEEL_DECKS.lean.supports;
+  const [ts, tn] = STEEL_DECKS.tied.supports;
+  const [cn, csw, cse, cww, cwe] = STEEL_DECKS.cross.supports;
   return [
     wall(rw, RECT, [2.75, 0, 2.75, 192], UNDER), wall(re, RECT, [333.25, 0, 333.25, 192], UNDER),
     floor(STEEL_DECKS.rect.host, four(RECT, 0, 0, 336, 192), "S635 DECK", [four(RECT, 200, 64, 284, 104)]),
@@ -139,13 +165,24 @@ export function showcaseSteelDecks(): readonly Command[] {
     wall(sl, SHED, [0, 2.75, 192, 2.75], WALL), wall(sh, SHED, [0, 141.25, 192, 141.25], SHED_BASE + 0.25 * 150.5 - PLUMB_10),
     roof(STEEL_DECKS.shed.host, four(SHED, 0, -12, 192, 144), "shed", 0.25, SHED_BASE, "S638 SHED ROOF", [four(SHED, 64, 48, 96, 96)]),
     set("shed", SHED(96, 66)),
+    wall(fw, LEAN, [26.75, 0, 26.75, 144], UNDER), wall(fe, LEAN, [204 - LEAN_HALF, 0, 156 - LEAN_HALF, 144], UNDER),
+    floor(STEEL_DECKS.lean.host, [LEAN(0, 0), LEAN(204, 0), LEAN(156, 144), LEAN(0, 144)], "S639 DECK"),
+    set("lean", LEAN(90, 72)),
+    wall(cn, CROSS, [0, 285.25, 480, 285.25], WALL), wall(csw, CROSS, [0, 2.75, 125.5, 2.75], WALL), wall(cse, CROSS, [402.5, 2.75, 480, 2.75], WALL),
+    wall(cww, CROSS, [122.75, -120, 122.75, 0], WALL), wall(cwe, CROSS, [405.25, -120, 405.25, 0], WALL),
+    roof(STEEL_DECKS.cross.host, four(CROSS, 0, -12, 480, 300), "gable", 0.5, WALL + PLUMB_8 - 6, "S639 MAIN ROOF"),
+    roof(STEEL_WING, four(CROSS, 108, -120, 420, 144), "gable", 0.5, WALL + PLUMB_8 - 6, "S639 WING ROOF", [], 0),
+    set("cross", CROSS(240, 144)),
+    wall(ts, TIED, [0, 2.75, 240, 2.75], WALL), wall(tn, TIED, [0, 237.25, 240, 237.25], WALL),
+    roof(STEEL_DECKS.tied.host, four(TIED, 0, -12, 240, 252), "gable", 0.5, WALL + PLUMB_8 - 6, "S640 ROOF"),
+    set("tied", TIED(120, 120)),
   ];
 }
 
 /** Plans, sections, 3D views, schedules and notes. */
 export function showcaseSteelDeckSheets(): readonly Command[] {
   const show = { groupDisplay: { [STEEL_DECKS_GROUP]: "show" as const } };
-  const every = Object.values(STEEL_DECKS).flatMap((d) => [d.host, d.set, ...d.supports]);
+  const every: string[] = [STEEL_WING, ...Object.values(STEEL_DECKS).flatMap((d) => [d.host, d.set, ...d.supports])];
   const crop = (points: readonly Vec2[]) => ({ min: { x: Math.min(...points.map((p) => p.x)), y: Math.min(...points.map((p) => p.y)) }, max: { x: Math.max(...points.map((p) => p.x)), y: Math.max(...points.map((p) => p.y)) } });
   const plan = (viewId: string, name: string, level: string, points: readonly Vec2[], scale: number): Command => ({ type: "create_view", viewId, name, viewType: "floor_plan", crop: crop(points), props: { ...show, discipline: "structure", level, scale, detailLevel: "fine" } } as Command);
   // Each section starts at the top of its plan, so its mark is clear of the view title below.
@@ -169,10 +206,12 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
   const [l0, l1, l2] = STEEL_DECK_VIEWS.ell;
   const [g0, g1, g2] = STEEL_DECK_VIEWS.gable;
   const [h0, h1, h2, h3] = STEEL_DECK_VIEWS.hip;
+  const [x0, x1, x2] = STEEL_DECK_VIEWS.cross;
+  const [t0, t1, t2] = STEEL_DECK_VIEWS.tied;
   const S = STEEL_DECK_SHEETS;
   const ellBox = [ELL(-24, -24), ELL(312, -24), ELL(312, 144), ELL(174, 240), ELL(-24, 240)];
   return [
-    { type: "create_group", groupId: STEEL_DECKS_GROUP, name: "S-635, S-636, S-637 and S-638 Steel Floors and Roofs", description: "Synthetic floors and roofs framed in cold-formed steel, their walls and a beam; shown only on S-635 to S-638.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: STEEL_DECKS_GROUP, name: "S-635 to S-640 Steel Floors and Roofs", description: "Synthetic floors and roofs framed in cold-formed steel, their walls and a beam; shown only on S-635 to S-640.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: STEEL_DECKS_GROUP, ids: every },
 
     plan(r0, "Steel Floor Framing Plan", "Level 2", four(RECT, -24, -24, 360, 216), 48),
@@ -194,7 +233,7 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
     sheet(S.ell, "S-636", "STEEL FLOOR FRAMING ON A FLUSH BEAM", 367.9999975), put(S.ell, l0, 150, 130), put(S.ell, l1, 150, 340), put(S.ell, l2, 610, 300),
     schedule(S.ell, STEEL_DECKS.ell.set, "L-SHAPED STEEL FLOOR SCHEDULE AND CHECKS (SYNTHETIC)", 290, 24),
     note(S.ell, "note-s636-basis", { x: 560, y: 24 }, 200, "JOISTS HUNG ON A FLUSH BEAM", [
-      "1. THE FLOOR IS L-SHAPED AND TURNED 30 DEGREES. EVERY EDGE IS SQUARE OR PARALLEL TO THE JOISTS. AN EDGE AT ANY OTHER ANGLE IS REPORTED, NOT FRAMED.",
+      "1. THE FLOOR IS L-SHAPED AND TURNED 30 DEGREES. EVERY EDGE IS SQUARE OR PARALLEL TO THE JOISTS. S-639 SHOWS AN EDGE AT ANOTHER ANGLE.",
       "2. BEAM S636-B1'S TOP IS AT THE JOISTS' TOPS, SO THEY STOP AT ITS FLANGE AND HANG IN A CONNECTION. A BEAM WHOSE TOP IS AT THEIR UNDERSIDES CARRIES THEM ON A SEAT. AT ANY OTHER HEIGHT IT CARRIES NOTHING, AND THE JOISTS OVER IT ARE REPORTED.",
       "3. THE JOIST TO BEAM CONNECTION IS CHECKED ONLY AGAINST THE STRENGTH STATED FOR IT. THE CLIP, ITS WELD OR SCREWS AND THE COPED FLANGE ARE THE ENGINEER'S.",
       "4. THE SCHEDULE GIVES THE LOAD BROUGHT TO THE BEAM. THE BEAM IS NOT DESIGNED HERE, AND ITS COLUMNS ARE NOT SHOWN.",
@@ -208,7 +247,7 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
     note(S.gable, "note-s637-basis", { x: 560, y: 24 }, 200, "STEEL RAFTERS WORKED OUT FROM THE ROOF'S PLANES", [
       "1. EACH RAFTER FOLLOWS ITS ROOF PLANE, SQUARE TO THE SLOPE, WITH PLUMB CUTS AT THE EAVE AND RIDGE.",
       "2. A STEEL RAFTER IS NEVER NOTCHED OVER THE WALL. IT STAYS WHOLE AND A CONNECTION CARRIES IT, DOWN AND UP, AT THE STRENGTH THE ENGINEER STATES.",
-      "3. THE RIDGE CARRIES THE RAFTERS TO ITS POSTS, SO THEY DO NOT PUSH THE WALLS OUT. A GABLE WITHOUT SUCH A RIDGE IS REPORTED, NOT FRAMED.",
+      "3. THE RIDGE CARRIES THE RAFTERS TO ITS POSTS, SO THEY DO NOT PUSH THE WALLS OUT. S-640 SHOWS A GABLE ON RAFTER TIES INSTEAD.",
       "4. LOADS ARE ON PLAN. EACH RAFTER IS CHECKED BY AISI S100-16 FOR WHAT BENDS IT, FOR WHAT RUNS ALONG IT, AND FOR THE STATED NET UPLIFT WITH ITS OTHER FLANGE IN COMPRESSION.",
       "5. EACH CHECK KEEPS THE WORSE OF EVEN SNOW AND SNOW ON ONE SIDE WITH A DRIFT AT THE WEST END. THE ENGINEER STATES HOW MUCH. THE DECK AS A DIAPHRAGM IS NOT WORKED OUT HERE.",
     ]),
@@ -222,7 +261,33 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
     schedule(S.hip, STEEL_DECKS.shed.set, "SHED ROOF STEEL FRAMING SCHEDULE AND CHECKS (SYNTHETIC)", 510, 24),
     note(S.hip, "note-s638-basis", { x: 30, y: 450 }, 240, "HIPS, JACKS AND A SKYLIGHT", [
       "1. JACKS HANG ON HIPS OF TWO SECTIONS, AND THE HIPS ON THE RIDGE AND THE CORNER OF THE WALLS. THE ROOF'S SHARE ON EACH JACK TAPERS, AND IS TAKEN AT ITS WIDER END.",
-      "2. A ROOF WITH A VALLEY, OR AN OUTLINE ITS PLANES DO NOT FILL, IS REPORTED AS NOT FRAMED AND CAN'T BE SAVED AS PARTS.",
+      "2. AN OUTLINE ITS PLANES DO NOT FILL IS REPORTED AS NOT FRAMED AND CAN'T BE SAVED AS PARTS. S-639 SHOWS ROOFS THAT MEET IN VALLEYS.",
+    ]),
+
+    plan(x0, "Steel Floor Framing Plan, Angled Edge", "Level 2", four(LEAN, -24, -24, 240, 168), 48),
+    plan(x1, "Steel Roof Framing Plan, Cross Gable", "Level 1", four(CROSS, -24, -144, 504, 324), 64),
+    ...threeD(x2, "Steel Cross Gable Framing, 3D", four(CROSS, -24, -144, 504, 324), CROSS(240, 90), [22, 19, 8.5], 7.8, 96, [STEEL_DECKS.cross.host, STEEL_WING]),
+    sheet(S.cross, "S-639", "STEEL FRAMING, ANGLED EDGES AND VALLEYS", 367.999999), put(S.cross, x0, 130, 100), put(S.cross, x1, 150, 300), put(S.cross, x2, 610, 400),
+    schedule(S.cross, STEEL_DECKS.cross.set, "CROSS GABLE STEEL FRAMING SCHEDULE AND CHECKS (SYNTHETIC)", 290, 24),
+    schedule(S.cross, STEEL_DECKS.lean.set, "ANGLED STEEL FLOOR SCHEDULE AND CHECKS (SYNTHETIC)", 510, 24),
+    note(S.cross, "note-s639-basis", { x: 30, y: 450 }, 240, "AN ANGLED EDGE, A CANTILEVER, AND TWO ROOFS FRAMED AS ONE", [
+      "1. JOISTS ARE CUT TO THE ANGLED EDGE, AND THE TRACK ALONG IT IS MITRED. THE CUT LIST GIVES EACH PIECE BY ITS LONGER SIDE AND THE ANGLE OF ITS CUT. JOISTS RUN 24 IN PAST THE WEST WALL TO A FREE END.",
+      "2. THE WING'S ROOF IS ITS OWN ROOF. A VALLEY OF TWO SECTIONS CARRIES THE JACKS OF BOTH ROOFS, FROM THE CORNER OF THE WALLS TO THE MAIN RIDGE. THE WING'S RIDGE HANGS ON THE MAIN ONE.",
+      "3. LOADS PASS FROM JACKS TO VALLEYS TO RIDGE TO POSTS. EACH CONNECTION ON THE WAY IS CHECKED ONLY AGAINST THE STRENGTH STATED FOR IT.",
+      "4. SNOW THAT COLLECTS IN A VALLEY IS NOT WORKED OUT. THE ENGINEER PLACES IT AS A LOAD.",
+    ]),
+
+    plan(t0, "Steel Roof Framing Plan, Tied Gable", "Level 1", four(TIED, -24, -36, 264, 276), 48),
+    section(t1, "Steel Gable Roof on Ties, Section", t0, [TIED(108, 270), TIED(108, -30)], 15, 4, 48, [STEEL_DECKS.tied.host]),
+    ...threeD(t2, "Steel Gable Roof on Ties, 3D", four(TIED, -24, -36, 264, 276), TIED(120, 120), [11.5, 12.5, 8], 7.4, 64, [STEEL_DECKS.tied.host]),
+    sheet(S.tied, "S-640", "STEEL ROOF FRAMING, RAFTER TIES", 367.9999993), put(S.tied, t0, 150, 120), put(S.tied, t1, 150, 330), put(S.tied, t2, 610, 300),
+    schedule(S.tied, STEEL_DECKS.tied.set, "TIED GABLE STEEL FRAMING SCHEDULE AND CHECKS (SYNTHETIC)", 290, 24),
+    note(S.tied, "note-s640-basis", { x: 560, y: 24 }, 200, "RAFTERS THAT LEAN ON EACH OTHER", [
+      "1. NOTHING STANDS UNDER THIS RIDGE. EACH PAIR OF RAFTERS LEANS TOGETHER, AND A TIE ON THE WALLS HOLDS THEIR FEET. THE RIDGE ONLY CLOSES THEIR ENDS.",
+      "2. THE TIE'S PULL COMES FROM THE LOADS ON BOTH RAFTERS, WITH SNOW ON BOTH OR ON EITHER. UNDER NET UPLIFT IT IS PUSHED INSTEAD, AND IS CHECKED AS A STRUT OVER ITS WHOLE LENGTH.",
+      "3. EACH RAFTER IS CHECKED FOR THE PUSH ALONG IT TOGETHER WITH ITS LARGEST MOMENT, AND FOR THE TIE STANDING OFF ITS MIDDLE.",
+      "4. EVERY RAFTER NEEDS ONE ACROSS FROM IT. HIPS, VALLEYS AND ROOFS WITH OPENINGS ARE NOT FRAMED THIS WAY.",
+      "5. WIND ALONG THE SLOPES, AND THE RIDGE'S SAG AS THE TIES STRETCH, ARE NOT WORKED OUT HERE.",
     ]),
   ];
 }

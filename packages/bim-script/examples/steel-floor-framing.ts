@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * Three floors framed in cold-formed steel from their outlines, holes, walls and
  * beams, checked from stated loads, then changed.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
@@ -14,7 +14,9 @@
  *    (structural.acceptSteelFloor) that a heavier load makes stale.
  * 5. A wood set on the same floor is refused, and a listed wall that carries
  *    nothing leaves the framing incomplete.
- * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ * 6. A floor with an edge at an angle, and joists run past a
+ *    wall to a free end (cantilevers).
+ * 7. The first floor saved as parts (structural.saveSteelFloor), and read back.
  *
  * Every load, strength and product is a SAMPLE number.
  *
@@ -116,10 +118,18 @@ export default defineScript({
     structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
     ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
 
-    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    // 6. An edge that leans 4 in 12, on a wall that follows it, and joists 24 in past the west wall.
+    const lean = (xIn: number, yIn: number) => at(1000 + xIn, yIn);
+    const half = 2.75 * Math.hypot(1, 4 / 12);
+    const [aw, ae] = [wall([26.75, 0], [26.75, 144], lean), wall([204 - half, 0], [156 - half, 144], lean)];
+    const angled = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [lean(0, 0), lean(204, 0), lean(156, 144), lean(0, 144)] });
+    const third = structural.steelFloor(ctx, { floor: angled, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [aw, ae], cantilevers: { [aw]: 48 * IN } }, design: { ...design(40, settled), bracing: { topIn: "held", bottomIn: 84, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, rim track across the free ends" } } });
+    ctx.report("6. An angled edge and a cantilever", story(structural.steelFloorOf(ctx, third)));
+
+    // 7. Saved as parts: each web, flange and lip where the framing was drawn.
     const parts = structural.saveSteelFloor(ctx, set).parts.length;
     const read = structural.steelFloorOf(ctx, set);
-    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.report("7. Saved", { parts, saved: read.saved, stale: read.stale });
     ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
   },
 });

@@ -61,10 +61,10 @@ const TAKES: ReadonlySet<CfsDeckRole> = new Set(["joist", "tail_joist", "trimmer
 const CARRIES: ReadonlySet<CfsDeckRole> = new Set(["header", "girder", "hip_rafter", "valley_rafter", "ridge_beam"]);
 /** Where nothing else decides it: a member is worked out after everything that lands on it. */
 const ORDER: readonly CfsDeckRole[] = ["tail_joist", "tail_rafter", "header", "jack_rafter", "joist", "trimmer", "rafter", "valley_plate", "hip_rafter", "valley_rafter", "girder", "ridge_beam"];
-const NAMES: Partial<Record<CfsDeckRole, string>> = { joist: "Joists", tail_joist: "Tail joists", trimmer: "Trimmers", header: "Headers", girder: "Girder", rafter: "Rafters", jack_rafter: "Jack rafters", tail_rafter: "Tail rafters", hip_rafter: "Hips", valley_rafter: "Valleys", ridge_beam: "Ridge", post: "Posts" };
+const NAMES: Partial<Record<CfsDeckRole, string>> = { joist: "Joists", tail_joist: "Tail joists", trimmer: "Trimmers", header: "Headers", girder: "Girder", rafter: "Rafters", jack_rafter: "Jack rafters", tail_rafter: "Tail rafters", hip_rafter: "Hips", valley_rafter: "Valleys", ridge_beam: "Ridge", rafter_tie: "Rafter ties", post: "Posts" };
 const CONNECTIONS: Readonly<Record<CfsConnectionKind, string>> = {
   seat: "Joist held down at its bearing", joist_beam: "Joist hung on a beam", tail_header: "Tail to header", header_trimmer: "Header to trimmer", girder_seat: "Girder or ridge held at its bearing",
-  rafter_wall: "Rafter to wall", rafter_ridge: "Rafter to ridge", rafter_hip: "Jack to hip", hip_wall: "Hip to wall", hip_ridge: "Hip to ridge", rafter_valley: "Jack to valley or its plate", valley_wall: "Valley to wall", valley_ridge: "Valley to ridge", valley_plate: "Valley plate to a rafter under it", ridge_ridge: "Ridge to ridge", post_ends: "Post ends",
+  rafter_wall: "Rafter to wall", rafter_ridge: "Rafter to ridge", rafter_hip: "Jack to hip", hip_wall: "Hip to wall", hip_ridge: "Hip to ridge", rafter_valley: "Jack to valley or its plate", valley_wall: "Valley to wall", valley_ridge: "Valley to ridge", valley_plate: "Valley plate to a rafter under it", ridge_ridge: "Ridge to ridge", tie_rafter: "Tie to rafter", post_ends: "Post ends",
 };
 
 /** Lb at one place: always there, live, and each of those in service, down; and off the roof, up. */
@@ -185,6 +185,7 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
     return near[0]?.b ?? null;
   };
 
+  const tied = new Set(beams.flatMap((b) => b.first.ties?.rafters ?? []));
   const at_ = (b: Beam, mm: number): Vec2 => { const u = unit(b.a, b.b); return { x: b.a.x + u.x * mm, y: b.a.y + u.y * mm }; };
   // Each after everything that lands on it: a small ridge hung on a larger one, a roof built over another before the rafters under it.
   const queue = beams.filter((b) => ORDER.includes(b.role)).sort((x, y) => ORDER.indexOf(x.role) - ORDER.indexOf(y.role));
@@ -237,6 +238,8 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
       }
     };
 
+    /** Rafters that lean on each other: worked out in pairs, after both. */
+    const leaning = new Map<string, Leaning>();
     const work = (b: Beam): void => {
       const u = unit(b.a, b.b);
       const own = strips.get(b.key);
@@ -314,6 +317,7 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
         const pull = Math.max(0, lb[4], -least);
         const p = { x: b.a.x + u.x * x.atMm, y: b.a.y + u.y * x.atMm };
         const carrier = carrierOf(x.id, p);
+        if (tied.has(b.key)) return { id: x.id, mostLb: lb[0] + lb[1], leastLb: least, upliftLb: pull };
         if (carrier && carrier.role !== "post") land(carrier.key, { atMm: dot({ x: p.x - carrier.a.x, y: p.y - carrier.a.y }, unit(carrier.a, carrier.b)), lb, lift });
         else if (carrier) land(carrier.key, { atMm: 0, lb, lift });
         else { const w = below.get(x.id); below.set(x.id, { most: Math.max(w?.most ?? 0, lb[0] + lb[1]), up: Math.max(w?.up ?? 0, pull), places: (w?.places ?? 0) + 1, steady: (w?.steady ?? 0) + lb[0] }); }
@@ -326,6 +330,11 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
         return { id: x.id, mostLb: lb[0] + lb[1], leastLb: least, upliftLb: pull };
       });
 
+      if (tied.has(b.key)) {
+        if (rest.length !== 2) return open("It leans on the rafter across from it, and also runs over a wall in between. Work it out as a frame, or carry it on a ridge.", reactions);
+        const [heel, apex] = [0, 1].map((i): Five => [r0[i] ?? 0, r1[i]?.most ?? 0, 0, 0, r4[i] ?? 0].map((v) => v * 1000) as unknown as Five);
+        if (heel && apex) leaning.set(b.key, { heel, apex, k: b.k, wall: rest[0]?.id ?? "", least: [((r0[0] ?? 0) + (r1[0]?.least ?? 0)) * 1000 * b.k], push: null });
+      }
       const loaded = reactions.some((r) => r.mostLb > 0.5 || r.upliftLb > 0.5);
       if (codeReason) return open(codeReason, reactions);
       if (!loaded) return open("No member and no load lands on it. State what it carries, or that it carries nothing, in the design's own loads.", reactions, true);
@@ -346,12 +355,14 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
       const live0: CfsPointLoad[] = case_(1).points;
       const ask = { input: { ...input, points: case_(0).points }, framed: { hung, upliftElsewhere: true, patternPoints: live0, servicePatternPoints: case_(3).points, strips: strip(0), serviceStrips: strip(2) }, up: d.uplift && !given ? case_(4) : null, lifted, lowLb, k: b.k };
       const memoKey = JSON.stringify(ask, (_k, v: unknown) => (typeof v === "number" ? Math.round(v * 100) / 100 : v));
-      const known = checked.get(memoKey);
+      const known = tied.has(b.key) ? undefined : checked.get(memoKey);
       if (known) return void single.push({ ...base, spansFt, reactions, ...known });
       const r = checkCfsBeam(ask.input, ask.framed);
       if ("refused" in r) return open(r.refused, reactions);
       const checks: CfsCheck[] = [...r.checks];
-      if (b.k > 1 + 1e-6 && lowLb > 0) checks.push(...alongSlope(input, Math.max(...spansFt), top, bottom, whole, lowLb * (Math.sqrt(b.k ** 2 - 1) / b.k), Math.max(r.momentsLbFt.sagging, r.momentsLbFt.hogging)));
+      const lean = leaning.get(b.key);
+      if (lean) leaning.set(b.key, { ...lean, push: (axialLb, offMm, tieLb) => alongSlope(input, Math.max(...spansFt), top, bottom, whole, axialLb, Math.max(r.momentsLbFt.sagging, r.momentsLbFt.hogging) + (tieLb * offMm) / FT) });
+      else if (b.k > 1 + 1e-6 && lowLb > 0) checks.push(...alongSlope(input, Math.max(...spansFt), top, bottom, whole, lowLb * (Math.sqrt(b.k ** 2 - 1) / b.k), Math.max(r.momentsLbFt.sagging, r.momentsLbFt.hogging)));
       if (ask.up && d.uplift && d.uplift.netPsf > 0) {
         const { service: _service, ...bare } = input;
         const lift = checkCfsBeam({ ...bare, points: ask.up.points.map((p) => ({ ...p, loadLb: -p.loadLb })), combination: d.uplift.combination, loadSource: d.uplift.source }, { hung: rest.map(() => true), upliftElsewhere: true, strips: ask.up.strips.map((x) => ({ ...x, steadyPlf: -x.steadyPlf })) });
@@ -372,6 +383,45 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
       single.push({ ...base, spansFt, reactions, ...result });
     };
     for (const b of order) if (b.role === "valley_plate") spread(b); else work(b);
+
+    for (const b of beams) {
+      const t = b.first.ties;
+      const [x, y] = t ? t.rafters.map((key) => leaning.get(key)) : [];
+      const base = { target: b.key, designation: b.first.designation, members: b.plies.map((m) => m.key), governs: b.key, spansFt: [round(b.planMm / FT)] };
+      if (!t) continue;
+      if (!x || !y) { single.push({ ...base, checks: [], reactions: [], status: "not_checked", why: "The rafters it joins are not worked out." }); continue; }
+      // What hangs on the tie itself goes to the walls.
+      const own = d.members[b.key];
+      if (own?.points.length) { single.push({ ...base, checks: [], reactions: [], status: "not_checked", why: "Only an even load along a tie is taken here. Work out the one with loads at places apart." }); continue; }
+      const hangs = ((own?.uniformPlf ?? 0) * b.planMm) / FT / 2;
+      const h = Math.max(1, t.riseMm - t.offMm) / Math.max(1, t.riseMm);
+      const down = ([[1, 1], [1, 0], [0, 1], [0, 0]] as const).map(([p, q]) => lean(x, y, p, q));
+      const up = d.uplift && !given ? lift(x, y) : null;
+      const pull = Math.max(0, ...down.map((f) => f.tie)) / h;
+      const push = up ? Math.max(0, -up.tie) / h : 0;
+      const long = b.first.lengthMm / IN;
+      const area = s.roof?.ties?.netAreaIn2;
+      const ask = (axialLb: number, combination: string) => checkCfsMember({ ...strength(b.first.designation), count: 1, method: d.method, lengthFt: long / 12, lyIn: long, ltIn: long, bracingSource: "none counted: the whole tie", flangeBraced: false, axialLb, uniformPlf: axialLb < 0 ? (own?.uniformPlf ?? 0) : 0, momentLbFt: 0, ...(area ? { netAreaIn2: area } : {}), combination, loadSource: d.loadSource });
+      const mine = (r: ReturnType<typeof ask>, keys: readonly string[]): CfsCheck[] => ("refused" in r ? [{ key: "tie", label: "Tie", status: "unsupported", demand: null, capacity: null, unit: "1", ratio: null, clause: "-", how: r.refused }] : r.checks.filter((c) => keys.includes(c.key)));
+      const checks = codeReason ? [] : [...(pull > 0.5 ? mine(ask(-pull, d.combination), ["tie", "tension", ...(own?.uniformPlf ? ["bending", "shear", "tension_bending", "bending_shear"] : [])]) : []), ...(push > 0.5 && d.uplift ? mine(ask(push, d.uplift.combination), ["tie", "compression"]).map((c) => ({ ...c, key: `uplift_${c.key}`, label: `${c.label}, net uplift` })) : [])];
+      single.push({ ...base, checks, reactions: [], ...(codeReason ? { status: "not_checked" as const, why: codeReason } : pull <= 0.5 && push <= 0.5 ? { status: "not_checked" as const, why: "No load pulls on it.", idle: true } : verdict(checks)) });
+      [x, y].forEach((r, i) => {
+        const key = t.rafters[i] ?? "";
+        const feet = down.map((f) => f.feet[i] ?? 0);
+        const pushed = Math.max(...down.map((f) => f.along[i] ?? 0));
+        const [most, off] = [Math.max(...feet) + hangs, Math.max(0, -Math.min(...feet), up ? -(up.feet[i] ?? 0) : 0)];
+        const w = below.get(r.wall);
+        below.set(r.wall, { most: Math.max(w?.most ?? 0, most), up: Math.max(w?.up ?? 0, off), places: (w?.places ?? 0) + 1, steady: (w?.steady ?? 0) + (down[3]?.feet[i] ?? 0) + hangs });
+        const at = single.findIndex((z) => z.target === key);
+        const row = single[at];
+        if (row?.checks.length) { const all = [...row.checks, ...(r.push?.(pushed / h, t.offMm, pull) ?? [])]; single[at] = { ...row, checks: all, reactions: row.reactions.map((z, n) => (n === 0 ? { ...z, mostLb: most, upliftLb: off } : z)), ...verdict(all) }; }
+        if (off > 0.5) { const j = joints.get("rafter_wall"); joints.set("rafter_wall", { most: j?.most ?? 0, up: Math.max(j?.up ?? 0, off), keys: (j?.keys ?? new Set<string>()).add(key), at: j?.at ?? key }); }
+      });
+      for (const [kind, most, off] of [["tie_rafter", Math.max(pull, push), 0], ["rafter_ridge", Math.max(...down.map((f) => f.ridge)), up?.ridge ?? 0]] as const) {
+        const j = joints.get(kind);
+        joints.set(kind, { most: Math.max(j?.most ?? 0, most), up: Math.max(j?.up ?? 0, off), keys: t.rafters.reduce((all, key) => all.add(key), j?.keys ?? new Set<string>()), at: !j || most > j.most ? b.key : j.at });
+      }
+    }
 
     for (const b of beams.filter((x) => x.role === "post")) {
       const total = (landed.get(b.key) ?? []).reduce((sum, x) => plus(sum, x.lb), FIVE);
@@ -467,6 +517,32 @@ function verdict(checks: readonly CfsCheck[]): Pick<CfsDeckRow, "status" | "why"
   return { status: "ok", why: `worst ratio ${Math.max(...checks.map((c) => c.ratio ?? 0)).toFixed(2)}` };
 }
 
+/** One rafter of a pair that leans together: what bears square to it at its foot and at the ridge, lb, down in the first two and off the roof in the last. */
+interface Leaning { readonly heel: Five; readonly apex: Five; readonly k: number; readonly wall: string; readonly least: readonly [number]; readonly push: ((axialLb: number, offMm: number, tieLb: number) => CfsCheck[]) | null }
+/** The pull in the tie (a push below zero), the load down on each wall, the push along each rafter at its foot, and the force between them at the ridge. */
+interface Leant { readonly tie: number; readonly feet: readonly [number, number]; readonly along: readonly [number, number]; readonly ridge: number }
+
+/**
+ * Two straight rafters pinned at the ridge, their feet held by a tie. What runs along a straight rafter doesn't bend it,
+ * so each bends as a beam from wall to ridge, and what bears square to it at the ridge is what the other has to give.
+ * That is two equations for the force between them: Y c - X s = the left one's share, and -X s - Y c = the right one's.
+ */
+function pinned(x: { readonly apex: number; readonly wx: number; readonly wy: number; readonly k: number }, y: { readonly apex: number; readonly wx: number; readonly wy: number; readonly k: number }): Leant {
+  const [c1, c2] = [1 / x.k, 1 / y.k];
+  const [s1, s2] = [Math.sqrt(1 - c1 ** 2), Math.sqrt(1 - c2 ** 2)];
+  // The force the right rafter puts on the left one at the ridge: X to the right, Y up.
+  const X = -(x.apex * c2 + y.apex * c1) / (s1 * c2 + s2 * c1);
+  const Y = (x.apex + X * s1) / c1;
+  const ties = [-(X + x.wx), -X + y.wx] as const;
+  const tie = Math.abs(ties[0]) > Math.abs(ties[1]) ? ties[0] : ties[1];
+  const feet = [-(Y + x.wy), Y - y.wy] as const;
+  return { tie, feet, along: [Math.max(0, ties[0] * c1 + feet[0] * s1), Math.max(0, ties[1] * c2 + feet[1] * s2)], ridge: Math.hypot(X, Y) };
+}
+/** Loads down, with the live load on neither, either or both. */
+const lean = (x: Leaning, y: Leaning, p: 0 | 1, q: 0 | 1): Leant => { const one = (r: Leaning, on: 0 | 1) => { const [heel, apex] = [r.heel[0] + on * r.heel[1], r.apex[0] + on * r.apex[1]]; return { apex, wx: 0, wy: -(heel + apex) * r.k, k: r.k }; }; return pinned(one(x, p), one(y, q)); };
+/** Net uplift, square to each slope. */
+const lift = (x: Leaning, y: Leaning): Leant => { const one = (r: Leaning, way: 1 | -1) => { const n = r.heel[4] + r.apex[4]; return { apex: -r.apex[4], wx: -way * n * Math.sqrt(1 - 1 / r.k ** 2), wy: n / r.k, k: r.k }; }; return pinned(one(x, 1), one(y, -1)); };
+
 /**
  * A sloped member carried straight up at both ends is pushed along itself by its low reaction. All of that push is taken
  * with the largest moment, though they are at different places. The pull in its upper half is less, and its connection's.
@@ -548,6 +624,8 @@ function itemsOf(s: CfsDeckSettings, d: CfsDeckDesign | null, members: readonly 
     ...(floor ? [["vibration", "Floor vibration", "not worked out", []] as [CfsDeckItemKind, string, string, string[]]] : [["uplift", "Net uplift", "state the net uplift (uplift), or where it is worked out", []] as [CfsDeckItemKind, string, string, string[]]]),
     ["other_loads", floor ? "Walls, equipment and other loads on the floor" : "Drift, unbalanced snow, ponding and equipment", `${d?.placed?.length || d?.cases?.length ? `${d.placed?.length ?? 0} placed loads and ${d.cases?.length ?? 0} load cases are taken. Say in separately.other_loads that nothing else acts, or where it is worked out` : "only the loads stated here are taken: place others on plan (placed, cases)"}`, []],
   ];
+  const tied = keys("rafter_tie");
+  if (tied.length) list.push(["ties", "Sway of the tied rafters, and their ridge", "wind along the slopes, the ridge's sag as the ties stretch, and what holds the ties level are not worked out", keys("ridge_board")]);
   const plates = keys("valley_plate");
   if (plates.length) list.push(["valley_plates", "Plates along the valleys of the roof built over", "each spreads what stands on it to the rafters it crosses, and its own bending between them is not worked out", plates]);
   return list.map(([item, label, open, own]): CfsDeckItem => {

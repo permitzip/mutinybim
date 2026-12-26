@@ -13,7 +13,7 @@ const IN = 25.4;
 
 export type CfsDeckRole =
   | "joist" | "tail_joist" | "rim_track" | "band_track" | "girder"
-  | "rafter" | "jack_rafter" | "tail_rafter" | "hip_rafter" | "valley_rafter" | "valley_plate" | "ridge_beam"
+  | "rafter" | "jack_rafter" | "tail_rafter" | "hip_rafter" | "valley_rafter" | "valley_plate" | "ridge_beam" | "ridge_board" | "rafter_tie"
   | "trimmer" | "header" | "post" | "blocking" | "strap";
 
 /** A flat piece: a plan outline between two planes with one tilt. Heights are at `tilt.at`, or everywhere without one. */
@@ -68,6 +68,8 @@ export interface CfsDeckMember {
   readonly web: 1 | -1;
   /** Where an end is not cut square: how far along a→b the cut moves for each mm left of the middle, at a and at b. */
   readonly skew?: CfsSkew;
+  /** A tie: the two rafters it joins, how far its middle is from theirs at the wall, and their rise from there to the ridge. */
+  readonly ties?: { readonly rafters: readonly [string, string]; readonly offMm: number; readonly riseMm: number };
 }
 export type CfsSkew = readonly [number, number];
 
