@@ -156,6 +156,18 @@ describe("engineered floor members", () => {
     expect(floorMemberPasses(d)).toBe(false);
     expect(value(d.output, "utilisation_web_hole_1")).toBeCloseTo(511.43 / 500, 3);
   });
+  it.each([2, 12])("checks permanent load at a web hole %i ft from the start", (center_ft) => {
+    // D alone gives 100 lb at either hole. The reference 105 lb holds only 94.5 lb permanently.
+    const d = go({ live_plf: 0, web_holes: [{ center_ft, width_in: 6, shape: "round", shear_resistance_lb: 105 }] });
+    expect(floorMemberPasses(d)).toBe(false);
+    expect(value(d.output, "utilisation_web_hole_1")).toBeCloseTo(100 / (105 * 0.9), 3);
+  });
+  it("checks partial live load independently even when permanent load governs the joist", () => {
+    // Full-span D+L / CD = 30 / 1.6 < 20 / 0.9. At midspan D has zero shear, but half-span live gives 17.5 lb.
+    const d = go({ live_plf: 10, load_duration_factor: 1.6, web_holes: [{ center_ft: 7, width_in: 6, shape: "round", shear_resistance_lb: 12 }] });
+    expect(value(d.output, "utilisation_web_hole_1")).toBeCloseTo(17.5 / (12 * 1.6), 3);
+    expect(floorMemberPasses(d)).toBe(true);
+  });
   it.each<[string, Record<string, unknown>, RegExp]>([
     ["no shear stiffness", { shear_stiffness_lb: undefined }, /shear stiffness K/],
     ["an unbraced flange", { compression_edge: "unbraced" }, /held along its whole length/],

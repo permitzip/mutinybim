@@ -6,7 +6,7 @@
  * so the React surface stays a thin shell; created only after the surface's
  * chunk loads (three.js and That Open never reach first load).
  */
-import { isReadonlyArray, branchApprovalsOf, parseBranchModelId, type BranchApprovals, FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, collectHeightChange, elementEntries, elementsOfKind, hostName, legalRunAngles, openEndsNear, planOrthogonalLRoute, type BranchRef, type LegalRunAngles, type PartHost } from '@permitzip/bim-kernel'
+import { isReadonlyArray, branchApprovalsOf, parseBranchModelId, type BranchApprovals, FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, collectHeightChange, elementEntries, elementsOfKind, hostName, hostTopMm, legalRunAngles, openEndsNear, planOrthogonalLRoute, standsOnRow, standsOnWord, type BranchRef, type LegalRunAngles, type PartHost } from '@permitzip/bim-kernel'
 import type { Actor, BimElement, Command, CommandRequest, Connection, DisplayContext, DuctInsulation, ElementId, FittingChoice, FittingSlot, IntakeChoice, Level, ModelState, ParamDef, ParamValue, PartInstance, PartMount, PartTypeDefinition, PartTypeElement, RouteEndpoint, RouteJoin, RunFitting, RunPoint, RunSegment, RunSize, SelectionScopeKind, SystemKind, Vec2, WorkFrame, ReferenceSnapCandidates } from '@permitzip/bim-kernel'
 import type { DesignLimitSources } from '@permitzip/bim-kernel/policy'
 import type { AskChange, AskPlace } from '@permitzip/bim-sync/meetings'
@@ -30,7 +30,7 @@ import { hostForPlacement, placementOnSurface, routeStartOnSurface, type RouteSt
 import { toast } from 'sonner'
 import { isStructuralMember, leftBehindNotice, snapMemberMove } from './architecture/member-move'
 import { LOW_VIEW_DEG, connectEndToSideCommand, grabFor, grabHint, isVerticalAxis, isVerticalSegment, sideUnderEnd, type RunGrab } from './run-grab'
-import { resizeRequestFor } from './resize-scope'
+import { resizeRequestFor, type SelectionSize } from './resize-scope'
 import { faceHandleSides, isDrainService, isVerticalDirection, plusSpots, slopedSideHandles, tapOffsetFor, verticalStubElevationMm, type BranchFace } from './plus-tee'
 import type { FaceHandle } from './PlusHandles'
 import { riseHint, type RiseStyle } from './route-rise'
@@ -1470,6 +1470,19 @@ export class ModelSession {
     return this.copyCanManage === false ? MANAGER_ONLY : null
   }
 
+  /** Hosted models send private notes to the owner, even on a view-only
+   * copy. Hosts with no role distinction keep local access. During a new
+   * connection wait for the welcome before displaying a previous copy. */
+  privateNotesVisible(): boolean {
+    if (this.copyCanManage !== undefined) return this.copyCanManage === true
+    return !this.authority || (this.status !== 'connecting' && !this.capabilities?.requireWriteGrant)
+  }
+
+  /** Whether this person manages the model: null while the host hasn't said, and on a host without roles. */
+  managesModel(): boolean | null {
+    return this.copyCanManage ?? null
+  }
+
   /** Require an explicit host grant. A host that says nothing about roles cannot offer this choice. */
   canSetBranchApprovals(): boolean {
     const head = this.confirmedModel()
@@ -2394,7 +2407,7 @@ export class ModelSession {
   }
 
   /** Resize or reshape what is selected (one piece, or every routed piece of a group) in one edit, with transitions where neighbours keep their size. */
-  resizeGroup(ids: readonly string[], size: RunSize, transition?: FittingChoice): string | null {
+  resizeGroup(ids: readonly string[], size: SelectionSize, transition?: FittingChoice): string | null {
     const view = this.view
     if (!view) return "Live editing isn't connected, so nothing can be resized."
     const req = resizeRequestFor(view, ids, size, newElementId('rs'), transition)
@@ -3434,6 +3447,15 @@ export class ModelSession {
       ? { point: wallHit.position, kind: 'reference' as const, label: wallHit.label }
       : snapPoint(target.raw, this.snapTargetsFor(target.levelId, []), target.reference, this.workFrame ?? undefined, linkedCandidates, this.effectiveSnapMm())
     const placementRot = wallHit?.rotationDeg ?? spec.rotationDeg
+    const hosted = wallHit
+      ? { host: wallHit.host, curbMm: 0 }
+      : !target.planeId && onSurface && hit
+        ? hostForPlacement(hit, spec.heightMm, spec.definition.category, (id) => standsOnRow(this.view?.elements[id]) !== null, (ref) => this.referenceLabels.get(ref) ?? 'Linked model')
+        : null
+    // Snapping moves the point after the pick, and a pitched roof or a ramp is another height there.
+    const hostTop = this.view && hosted?.host.kind === 'slab' ? hostTopMm(this.view, hosted.host, snapped.point) : null
+    const levelMm = this.levelElevation(target.levelId)
+    const offsetMm = hosted && hostTop !== null && levelMm !== null ? hostTop + hosted.curbMm - levelMm : target.offsetMm
     const type: PartTypeElement = { id: kernel.asElementId(spec.typeId), kind: 'part_type', version: 0, authoredRev: {}, definition: spec.definition }
     const part: PartInstance = {
       id: kernel.asElementId('placement-preview'),
@@ -3443,19 +3465,14 @@ export class ModelSession {
       typeId: type.id,
       levelId: kernel.asElementId(target.levelId),
       position: snapped.point,
-      offsetMm: target.offsetMm,
+      offsetMm,
       rotationDeg: placementRot,
       mark: '',
       values: {},
       ...(wallHit ? { host: wallHit.host } : {}),
     }
     this.ghostFor(part, type, this.levelElevation(target.levelId) ?? elevation)
-    const hosted = wallHit
-      ? { host: wallHit.host, curbMm: 0 }
-      : !target.planeId && onSurface && hit
-        ? hostForPlacement(hit, spec.heightMm, spec.definition.category, (id) => this.view?.elements[id]?.kind === 'slab', (ref) => this.referenceLabels.get(ref) ?? 'Linked model')
-        : null
-    this.pendingPlacement = { position: snapped.point, levelId: target.levelId, offsetMm: target.offsetMm, rotationDeg: placementRot, hosted, ...(target.planeId ? { planeId: target.planeId } : {}) }
+    this.pendingPlacement = { position: snapped.point, levelId: target.levelId, offsetMm, rotationDeg: placementRot, hosted, ...(target.planeId ? { planeId: target.planeId } : {}) }
     return `${wallHit ? `${target.where}, flush on wall face` : target.where}${!wallHit && hosted ? `, standing on ${this.hostLabel(hosted.host)}` : ''} (${snapHint(snapped).toLowerCase()}). Click to place, R or Space to rotate, L to lock the work plane, Esc to stop.`
   }
 
@@ -3477,7 +3494,7 @@ export class ModelSession {
   }
 
   private hostLabel(host: PartHost): string {
-    if (host.kind === 'slab') return 'the slab'
+    if (host.kind === 'slab') return `the ${standsOnWord(this.view?.elements[host.elementId])}`
     if (host.kind === 'linked') return host.name
     if (host.kind === 'linked_wall_face') return host.globalId
     return this.view ? hostName(this.view, host) : host.elementId
