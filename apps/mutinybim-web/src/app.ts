@@ -2421,6 +2421,12 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     // What is waiting for this person's answer (the editor's notice and the header count read it every few seconds).
     if (user && method === "GET" && pathname === "/api/hosted/approvals/waiting") return json(res, 200, { waiting: await approvals.waiting(user.id) });
 
+    // Whether they have an assistant at all (a meeting offers to connect one). Never which.
+    if (user && method === "GET" && pathname === "/api/hosted/assistants") {
+      const [grants, keys] = await Promise.all([db.assistantGrantsOf(user.id), db.agentKeysOf(user.id)]);
+      return json(res, 200, { connected: keys.length > 0 || grants.some((grant) => Date.parse(grant.refresh_expires_at) > Date.now()) });
+    }
+
     const reviewRoute = pathname.match(/^\/api\/hosted\/models\/([a-z0-9-]+)\/reviews(\/detail|\/watch|\/list|\/alternative|\/publication)?$/);
     if (user && reviewRoute?.[1]) {
       if (!reviews) return json(res, 404, { error: "Reviews are not enabled." });
@@ -3014,6 +3020,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     onJoined?: () => void,
   ): ReturnType<AttachModel> {
     let entry: LiveModelConnection | null = null;
+    const seesPrivateNotes = () => entry?.access === "owner";
     let conn: HubConnection = {
       id: randomUUID(),
       send(data: string) {
@@ -3021,7 +3028,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         // Existing view and edit grants do not distinguish internal staff from
         // outside reviewers. Until a grant explicitly names an internal team,
         // only the model owner receives private note fields on this transport.
-        endpoint.send(timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, entry?.access === "owner")));
+        endpoint.send(timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, seesPrivateNotes())));
       },
       waitingBytes: () => endpoint.waitingBytes?.() ?? 0,
     };
@@ -3132,6 +3139,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             ...(canonicalActor ? { canonicalActor } : {}),
             canWrite: admitted.canWrite,
             canManage: found.access === "owner",
+            ...(seesPrivateNotes() ? {} : { privateNotesHidden: true }),
             reportWriteAccess: true,
             lineage: admitted.lineage,
             ...(verifiedNoteAccountId ? { verifiedNoteAccountId } : {}),
