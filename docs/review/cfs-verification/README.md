@@ -2,8 +2,7 @@
 
 This compares the steel engine (`packages/bim-pack-structural/src/cfs`) with
 work that shares no code with it. It is a coding agent's arithmetic and an
-automated test. It is not an engineer's approval, and no licensed engineer has
-approved these calculations.
+automated test. It is not an engineer's approval of these calculations.
 
 - `independent.py` works out section properties, a finite strip buckling
   analysis and a sheathed wall's movement. It never reads the program.
