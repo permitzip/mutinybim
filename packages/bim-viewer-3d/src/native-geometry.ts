@@ -36,8 +36,10 @@ import {
   partMaterialMeshes,
   partDrawnMeshes,
   partDrawnSkins,
+  partSkinSteps,
   partModelHasSkins,
   type PartDrawnSkin,
+  type Steps,
   partFeatureMeshes,
   partMesh,
   lyingMesh,
@@ -440,6 +442,12 @@ export function partBodySolids(part: PartInstance, rules: ElevationRules, model:
   }));
 }
 
+/** A placed part to carry about, whatever its type: body by body when it moves, else in one piece by finish. */
+export function partCarriedSolids(part: PartInstance, rules: ElevationRules, model: ModelState): PartBodySolid[] {
+  const bodies = partBodySolids(part, rules, model);
+  return bodies.length > 0 ? bodies : elementSolids(part, rules, model).map((solid) => ({ bodyId: GROUND_BODY, solid }));
+}
+
 /** Where a placed part's own axes stand: a solid with nothing in it. */
 export function partPlace(part: PartInstance, rules: ElevationRules, model: ModelState): Solid {
   const nothing = { positions: new Float32Array(), indices: new Uint32Array(), triangleCount: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0] } } as const;
@@ -514,6 +522,13 @@ export function partTypeSkins(definition: PartTypeDefinition, modelId: ModelStat
       })),
     }));
   });
+}
+
+/** What `partTypeSkins` builds, in small steps: after the last, it finds them built. */
+export function* partTypeSkinSteps(definition: PartTypeDefinition, modelId: ModelState["modelId"], values: PartInstance["values"] = {}): Steps<void> {
+  if (!partModelHasSkins(definition.model) || !partModelReady(definition)) return;
+  const steps = partSkinSteps(definition, values, SKIN_LEVELS);
+  while (!withModelPacks(modelId, () => steps.next()).done) yield;
 }
 const SKIN_LEVELS = ["fine", "medium", "coarse"] as const;
 

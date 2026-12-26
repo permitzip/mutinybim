@@ -1252,6 +1252,9 @@ own words. Every name is trade-neutral.
   handle's `name` and a supply's `without`, which a person reads when they use it. Node ids go under
   another name (`sentNode`). A handle no use of its element works is now used by its place there
   (`way:3`, `way:main`) and no longer by its node's id, so walks, games and scripts never name a record.
+- 1.37.0 (Dec 24 2026), additive: what a `kernel.walk_word` reads of the play (`now`) also says how far
+  apart two roles are and whether one can see the other.
+  `kernel.walk_word` stays v1.
 - 1.36.0 (Dec 26 2026), additive: a third look for a part of a class body, `closure`, for what moves to
   close an opening: a door's leaf, a garage door's section, a shutter's curtain. With no finish of its own it is
   drawn in a plain light gray paint, so it stands out from the frame round it. Printed lines don't change.
@@ -1303,6 +1306,7 @@ own words. Every name is trade-neutral.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
 - 1.38.0: the lamps a 3D view is lit by.
+- 1.37.0: how far apart two people in a game are, and who can see whom.
 - 1.36.0: what moves to close an opening has a look of its own.
 - 1.35.0: surfaces that follow several bodies of a part, and what an avatar does with them.
 - 1.33.0: what a guest's copy of the building holds.
