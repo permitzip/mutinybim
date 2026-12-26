@@ -7454,7 +7454,7 @@ export default defineScript({
     // 1 and 2. The table, and the catalog it makes.
     const read = structural.woodProductRecords(ctx, TABLE);
     const joist = read.records["SAMPLE J-20"];
-    const records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
     const source = {
       maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
       obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
@@ -10023,7 +10023,7 @@ export default defineScript({
     // 1 and 2. The table, and the catalog it makes.
     const read = structural.woodProductRecords(ctx, TABLE);
     const joist = read.records["SAMPLE J-20"];
-    const records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
     const source = {
       maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
       obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
@@ -10160,7 +10160,7 @@ export default defineScript({
     // 1 and 2. The table, and the catalog it makes.
     const read = structural.woodProductRecords(ctx, TABLE);
     const joist = read.records["SAMPLE J-20"];
-    const records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
     const source = {
       maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
       obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
@@ -10297,7 +10297,7 @@ export default defineScript({
     // 1 and 2. The table, and the catalog it makes.
     const read = structural.woodProductRecords(ctx, TABLE);
     const joist = read.records["SAMPLE J-20"];
-    const records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
     const source = {
       maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
       obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
@@ -10434,7 +10434,7 @@ export default defineScript({
     // 1 and 2. The table, and the catalog it makes.
     const read = structural.woodProductRecords(ctx, TABLE);
     const joist = read.records["SAMPLE J-20"];
-    const records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
     const source = {
       maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
       obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
@@ -10571,7 +10571,7 @@ export default defineScript({
     // 1 and 2. The table, and the catalog it makes.
     const read = structural.woodProductRecords(ctx, TABLE);
     const joist = read.records["SAMPLE J-20"];
-    const records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
     const source = {
       maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
       obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
@@ -10708,7 +10708,7 @@ export default defineScript({
     // 1 and 2. The table, and the catalog it makes.
     const read = structural.woodProductRecords(ctx, TABLE);
     const joist = read.records["SAMPLE J-20"];
-    const records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
     const source = {
       maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
       obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
@@ -10845,7 +10845,7 @@ export default defineScript({
     // 1 and 2. The table, and the catalog it makes.
     const read = structural.woodProductRecords(ctx, TABLE);
     const joist = read.records["SAMPLE J-20"];
-    const records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
     const source = {
       maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
       obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
@@ -10982,7 +10982,7 @@ export default defineScript({
     // 1 and 2. The table, and the catalog it makes.
     const read = structural.woodProductRecords(ctx, TABLE);
     const joist = read.records["SAMPLE J-20"];
-    const records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
     const source = {
       maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
       obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
