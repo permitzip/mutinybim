@@ -103,6 +103,15 @@ describe("frameRoof", () => {
     expect(codes(frameRoof(base({ ridge: null })))).toContain("no-ridge");
   });
 
+  it.each([0, 1, 180, 181])("does not cut a ridge at another post overlapping one already placed (%i inches)", (at) => {
+    const r = frameRoof(base({ ridge: { kind: "beam", stock: stock("3-2x12"), postsAt: [0, 180 * IN, 360 * IN, at * IN], post: stock("6x6"), postBaseZ: 0 } }));
+    expect(r.findings).toContainEqual(expect.objectContaining({ code: "post-overlap", incomplete: true }));
+    expect(r.members.filter((m) => m.role === "post")).toHaveLength(3);
+    const pieces = r.members.filter((m) => m.role === "ridge_beam");
+    expect(pieces).toHaveLength(6);
+    expect(pieces.every((m) => (m.spanMm ?? 0) > 4500)).toBe(true);
+  });
+
   it("frames a ridge beam on posts, cut at the middle post, and states an overhang", () => {
     const r = frameRoof(base({ ridge: { kind: "beam", stock: stock("3-2x12"), postsAt: [2.75 * IN, 180 * IN, 357.25 * IN], post: stock("6x6"), postBaseZ: 0 } }));
     expect(r.findings.filter((f) => f.severity === "error")).toEqual([]);
