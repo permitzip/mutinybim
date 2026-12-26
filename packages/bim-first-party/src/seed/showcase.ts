@@ -5344,7 +5344,7 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "add_drawing_item", itemId: "tag-cw-header-enl", ownerId: "view-plumb-water-enlarged",
       shape: "tag", points: [pt(5.1 * FT, 17.7 * FT)],
-      tag: { elementId: dcwL1Header(), template: "pipe_size", leader: true, mask: true, anchorT: 0.35 },
+      tag: { elementId: dcwL1Header(), template: "pipe_size", leader: true, mask: true, anchorT: 0.25 },
     },
     // Cleanly staggered explicit tags with leaders in the enlarged water core so WH-1, ET-1, RP-1 & RPZ-1 never overlap!
     { type: "add_drawing_item", itemId: "tag-wh1-enl", ownerId: "view-plumb-water-enlarged", shape: "tag", points: [pt(15.6 * FT, 18.8 * FT)], tag: { elementId: "wh-1", template: "mark", leader: true } },
