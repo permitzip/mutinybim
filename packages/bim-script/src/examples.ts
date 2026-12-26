@@ -1289,6 +1289,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "floor framing", "cantilever", "backspan", "overhang", "uplift", "stair opening", "angled edge", "bridging", "blocking", "wall framing", "corner", "tee", "california corner", "plate splice", "lap", "backing", "blocking", "grab bar", "beam pocket", "gravity", "residential"],
   },
   {
+    name: "residential-complex-framing",
+    title: "A gambrel roof, a curved floor, a sloped floor, a raked wall and a dormer's loads",
+    builds: "Frames a 40 ft x 24 ft gambrel in 2x8s on purlin beams at its breaks and a ridge beam on posts. Frames a floor whose edge is a 10 ft radius arc, refused until its rim is stated as straight pieces, with a header along an angled stair edge. Frames a floor rising 1 in 12 as rafters that carry the floor's live load. Frames a side wall raked to a shed roof, its plates sloped and its studs bevelled round a window, then carries a dormer's face wall and cheek and a chimney's point load down the rafters to the footings. Sample loads; nothing is sized.",
+    topics: ["structural", "wood", "roof framing", "gambrel", "mansard", "purlin", "roof break", "curved floor", "curved edge", "curved rim", "angled opening", "stair opening", "sloped floor", "ramp", "raked wall", "gable end wall", "sloped top plate", "dormer", "cheek wall", "chimney", "point load", "gravity", "residential"],
+  },
+  {
     name: "wood-roof-framing",
     title: "Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)",
     builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",

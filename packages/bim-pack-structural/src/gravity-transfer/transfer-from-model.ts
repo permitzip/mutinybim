@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaRingsProblem, beamTopZ, clipPolygonToConvex, elementsOfKind, lengthText, levelOf, memberSectionHoleOutline, memberSectionOutline, planHostHoles, quantityText, signedPolygonArea, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, beamTopZ, clipPolygonToConvex, elementsOfKind, lengthText, levelOf, memberSectionHoleOutline, memberSectionOutline, planHostHoles, quantityText, signedPolygonArea, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { wallCornerReach } from "../wood-framing/wall-corner";
 import { frameSupportsOf, type FrameSupports } from "../frame";
 import { foundationPad, foundationsUnder } from "../load-path";
@@ -7,6 +7,8 @@ import { beamSectionBox, floorFramingOf, type PlacedFloorMember } from "../wood-
 import { isFloorFraming, readFloorSettings } from "../wood-floor/floor-framing-settings";
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
 import { roofFramingOf, type PlacedRoofMember, type RoofLoadedArea, type RoofTrussFit } from "../wood-roof/roof-framing-from-model";
+import { framedSurfaceOf } from "../wood-roof/framed-surface";
+import { planeZ, type RoofPlane } from "../wood-roof/roof-framing-members";
 import { isRoofFraming, readRoofSettings } from "../wood-roof/roof-framing-settings";
 import {
   addForces, byCase, NO_FORCE, scaleForces, solveTransfer, TRANSFER_CASES,
@@ -45,7 +47,9 @@ import { GRAVITY_TRANSFER_CLASS, isGravityTransfer, readTransferSettings, type G
  *   over its last support: what lands past that support acts on the overhang.
  * - A truss carries the reactions its supplier states, case by case, and none
  *   of the roof's area loads.
- * - A stud pack in a wall's framing takes the concentrated load over it.
+ * - A stud pack in a wall's framing takes the concentrated load over it, and so do the studs under a beam pocket.
+ * - A wall that stands on a roof (a dormer's face or cheek) bears on the rafters under it, each at its own height there.
+ * - A sloped floor framed as rafters carries the floor's loads, stated on plan.
  * - A joist's or rafter's own load is its stated area loads over its net
  *   tributary area: a strip to half way to the next parallel member each side
  *   (to the floor's or roof's edge at the outside), over the member's length,
@@ -71,6 +75,8 @@ const LBF = 4.4482216152605;
 const PSF = LBF / (304.8 * 304.8);
 /** A strip that narrows beside an angled edge is carried as stretches no longer than this. */
 const TAPER_STEP_MM = 300;
+/** A beam further than this from its pocket's bearing does not sit on it. */
+const POCKET_FIT_MM = 13;
 /** An added line load is carried as stretches no longer than this. */
 const ADDED_LOAD_STEP_MM = 400;
 
@@ -199,6 +205,8 @@ interface Group {
   readonly ends: readonly [EndSupport, EndSupport];
   readonly between?: readonly { readonly on: string; readonly atMm: number }[];
   readonly overhang?: readonly [number, number];
+  /** A sloped member's top, as a plane. */
+  readonly top?: RoofPlane;
 }
 
 const FLOOR_AREA_ROLES = new Set(["joist", "tail_joist", "trimmer"]);
@@ -223,6 +231,7 @@ interface Ply {
   readonly assembly?: string;
   readonly between?: readonly { readonly on: string; readonly atMm: number }[];
   readonly overhang?: readonly [number, number];
+  readonly top?: RoofPlane;
   /** What its plies share, where an angled cut ends each at a different place. */
   readonly pack?: string;
 }
@@ -254,7 +263,7 @@ function groupPlies(setId: string, set: "floor" | "roof", plies: readonly Ply[])
         id: lead.id, label: run.length > 1 ? `${lead.key} (${lead.assembly ?? `${run.length} plies`})` : lead.key, setId, set, role: lead.role, keys: run.map((p) => p.key), bearsOn: lead.bearsOn,
         ...(lead.openingId ? { openingId: lead.openingId } : {}), ...(lead.girderId ? { girderId: lead.girderId } : {}), ...(lead.facetId ? { facetId: lead.facetId } : {}),
         p0: c0, p1: c1, widthMm: width, outline: run.flatMap((p) => p.outline), baseZ: Math.min(...run.map((p) => p.baseZ)), topZ: Math.max(...run.map((p) => p.topZ)), ends: lead.ends,
-        ...(lead.between ? { between: lead.between } : {}), ...(lead.overhang ? { overhang: lead.overhang } : {}),
+        ...(lead.between ? { between: lead.between } : {}), ...(lead.overhang ? { overhang: lead.overhang } : {}), ...(lead.top ? { top: lead.top } : {}),
       });
       run = [];
     };
@@ -301,7 +310,7 @@ function roofPlies(m: readonly PlacedRoofMember[]): Ply[] {
     if (!x.bearsOn || x.spanMm === undefined || x.role === "post") continue;
     out.push({
       id: x.id, key: x.key, role: x.role, bearsOn: x.bearsOn, ...(x.openingId ? { openingId: x.openingId } : {}), ...(x.facetId ? { facetId: x.facetId } : {}),
-      p0: x.a, p1: x.b, width: x.widthMm, outline: x.outline, baseZ: x.zMin, topZ: x.zMax,
+      p0: x.a, p1: x.b, width: x.widthMm, outline: x.outline, baseZ: x.zMin, topZ: x.zMax, top: x.top,
       ends: [x.bearingMm?.[0] === 0 ? "hung" : "bearing", x.bearingMm?.[1] === 0 ? "hung" : "bearing"], ...(x.assembly ? { assembly: x.assembly } : {}), ...(x.between ? { between: x.between } : {}),
     });
   }
@@ -335,6 +344,18 @@ interface WallGeom {
   readonly topZ: number;
   readonly thickness: number;
   readonly levelId: string;
+  /** Its base along it, where the base slopes or steps. */
+  readonly baseAt?: (s: number) => number;
+}
+
+/** A height along a wall from its corners, each [along, height]. */
+function profileAt(points: readonly (readonly [number, number])[], s: number): number {
+  const first = points[0] ?? [0, 0];
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1] ?? first, points[i] ?? first];
+    if (s <= b[0] + 1e-6) return b[0] - a[0] > 1e-6 ? a[1] + ((b[1] - a[1]) * Math.max(0, s - a[0])) / (b[0] - a[0]) : b[1];
+  }
+  return (points[points.length - 1] ?? first)[1];
 }
 
 const wallIndexes = new WeakMap<Elements, { readonly grid: Grid<WallGeom>; readonly byId: ReadonlyMap<string, WallGeom> }>();
@@ -350,7 +371,7 @@ function wallIndex(elements: Elements) {
     const profile = wallBodyProfile(w);
     const base = profile ? Math.min(...profile.map((p) => p.baseMm)) : 0;
     const top = profile ? Math.min(...profile.map((p) => p.topMm)) : w.height;
-    const g: WallGeom = { id: w.id, a: w.start, b: w.end, baseZ: z0 + base, topZ: z0 + top, thickness: w.thickness, levelId: level?.id ?? "" };
+    const g: WallGeom = { id: w.id, a: w.start, b: w.end, baseZ: z0 + base, topZ: z0 + top, thickness: w.thickness, levelId: level?.id ?? "", ...(profile?.some((p) => Math.abs(p.baseMm - base) > 0.5) ? { baseAt: (s: number) => z0 + profileAt(profile.map((p) => [p.atMm, p.baseMm] as const), s) } : {}) };
     byId.set(w.id, g);
     const pad = w.thickness / 2 + PLAN_SLACK_MM;
     grid.add(g, { x: Math.min(w.start.x, w.end.x) - pad, y: Math.min(w.start.y, w.end.y) - pad }, { x: Math.max(w.start.x, w.end.x) + pad, y: Math.max(w.start.y, w.end.y) + pad });
@@ -482,6 +503,9 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   };
   const loadIds = (applies: "floor" | "roof") => loads.filter((l) => l.applies === applies).map((l) => l.id);
 
+  /** Framing sets of a sloped floor, framed as rafters: they carry the floor's loads. */
+  const slopedFloors = new Set<string>();
+  const loadsOn = (setId: string, set: "floor" | "roof") => (slopedFloors.has(setId) ? "floor" : set);
   // The framing it carries, each counted once.
   const seen = new Set<string>();
   const framing: { id: string; kind: "floor" | "roof"; levelId: string | null; members: number; carried: boolean }[] = [];
@@ -548,7 +572,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
         continue;
       }
       const roof = read.roofId ? elements[read.roofId] : undefined;
-      const outline = roof ? (surfaceFaceRow(roof.kind)?.footprint(roof, elements) ?? []) : [];
+      const outline = roof ? (framedSurfaceOf(roof)?.footprint(roof, elements) ?? []) : [];
       const areas = read.areas ? new Map(read.areas.map((a) => [a.facetId, a])) : undefined;
       // The roof's net area: less its drawn holes and the voids of what it hosts (skylights), as the framing frames them.
       const holes = roof ? planHostHoles(elements, roof) : [];
@@ -560,6 +584,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       }
       if (!read.complete) findings.push({ code: "framing-incomplete", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} is incomplete: the part of the roof it could not frame carries no load here, so the path is incomplete. Fix the framing's own findings first.` });
       outlines.set(id, { outline, holes, ...(areas ? { areas } : {}) });
+      if (roof?.kind === "slab") slopedFloors.add(id);
       const plies = roofPlies(read.members);
       groups.push(...groupPlies(id, "roof", plies));
       for (const m of read.members) {
@@ -574,7 +599,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
         if (runs.length && Math.max(...runs) > 1.1 * Math.min(...runs)) findings.push({ code: "ridge-board-uneven", severity: "warning", ids: [el.id, id], message: `The rafters each side of ridge board ${board.key} have different runs, so they share their load through it and each wall's reaction is not just its own side's, as taken here. structural.designRafterTies gives the reactions of a pair.` });
       }
       if (read.members.some((m) => m.role === "ridge_board")) findings.push({ code: "ridge-board-ties", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} has a ridge board: each rafter's load is put on its low wall, which holds only if ties (ceiling joists or rafter ties) take the thrust. ${read.members.some((m) => m.role === "rafter_tie") ? "It has rafter ties: structural.designRafterTies gives their force." : "None are framed here."} The ties are not checked here.` });
-      framing.push({ id, kind: "roof", levelId: levelOf(elements, set)?.id ?? null, members: read.members.length, carried: true });
+      framing.push({ id, kind: loadsOn(id, "roof"), levelId: levelOf(elements, set)?.id ?? null, members: read.members.length, carried: true });
     } else {
       findings.push({ code: "not-framing", severity: "error", ids: [el.id, id], message: `${id} is not a floor or roof framing set in the model, so it carries nothing. Remove it from the transfer, or frame it first.` });
     }
@@ -626,6 +651,11 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       const studs = framed?.members.filter((m) => m.role === "pack_stud" && m.key.startsWith(`pack-${p.id}-`)) ?? [];
       return studs.length ? [{ id: p.id, label: `${p.id} (${studs.length}-${studs[0]?.size})`, u0: Math.min(...studs.map((m) => m.u0)), u1: Math.max(...studs.map((m) => m.u1)) }] : [];
     });
+    // The studs under a beam pocket are a pack too: what the beam brings goes down them.
+    for (const p of framed?.settings.settings.details?.pockets ?? []) {
+      const studs = framed?.members.filter((m) => m.role === "pocket_stud" && m.key.startsWith(`pocket-${p.id}-`) && /-\d+$/.test(m.key)) ?? [];
+      if (studs.length) packs.push({ id: `pocket-${p.id}`, label: `under pocket ${p.id} (${studs.length}-${studs[0]?.size})`, u0: Math.min(...studs.map((m) => m.u0)), u1: Math.max(...studs.map((m) => m.u1)) });
+    }
     const node: WallNode = { kind: "wall", ...(packs.length ? { packs } : {}), reach: [corner.start, corner.end], id, label: id, levelId: geom.levelId, a: geom.a, b: geom.b, baseZ: geom.baseZ, topZ: geom.topZ, thicknessMm: geom.thickness, openings };
     wallNodes.set(id, node);
     return node;
@@ -736,7 +766,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       }).filter((o) => o.s1 > lo0 && o.s0 < hi0);
       const cuts = [...new Set([lo0, hi0, ...[...others.flatMap((o) => [o.s0, o.s1]), ...(g.overhang ? [sa, sb, ...(g.between ?? []).map((x) => x.atMm)].map((s) => sMin + s) : [])].filter((v) => v > lo0 && v < hi0)])].sort((x, y) => x - y);
       // The plane's own part of a roof framed with others, and what of it lies under another roof: that keeps its dead load only.
-      const qa = q(g.set);
+      const qa = q(loadsOn(g.setId, g.set));
       const mine = shape.areas?.get(g.facetId ?? "");
       const cutBy = (ring: readonly Vec2[]) => shape.holes.flatMap((h) => { const c = clipPolygonToConvex(ring, signedPolygonArea(h) < 0 ? [...h].reverse() : h); return c.length > 2 ? [c] : []; });
       const parts = mine
@@ -810,7 +840,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     }
     spans.push({
       kind: "span", id: g.id, label: g.label, setId: g.setId, role: g.role, a, b, baseZ: g.baseZ, topZ: g.topZ,
-      supports: [t0.target, ridgeBoard ? t0.target : t1.target], vias: [t0.via, t1.via], ownLoad: own, ownAt, loadIds: TRANSFER_CASES.some((k) => own[k] !== 0) ? loadIds(g.set) : [],
+      supports: [t0.target, ridgeBoard ? t0.target : t1.target], vias: [t0.via, t1.via], ownLoad: own, ownAt, loadIds: TRANSFER_CASES.some((k) => own[k] !== 0) ? loadIds(loadsOn(g.setId, g.set)) : [],
       ...(ridgeBoard ? { allToA: true } : {}), ...(CONCENTRATED_ROLES.has(g.role) ? { concentrated: true } : {}),
       keys: g.keys, widthMm: g.widthMm, ...(pieces.length ? { ownPieces: pieces } : {}),
       ...(g.overhang ? { overhang: [g.overhang[0] ? sa : 0, g.overhang[1] ? s1 - sb : 0] as const } : {}),
@@ -840,10 +870,38 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     spanGrid.add(s, { x: Math.min(...xs) - DECK_SPREAD_MM, y: Math.min(...ys) - DECK_SPREAD_MM }, { x: Math.max(...xs) + DECK_SPREAD_MM, y: Math.max(...ys) + DECK_SPREAD_MM });
   }
   const groupById = new Map(groups.map((g) => [g.id, g]));
-  const floorAreaSpan = (s: SpanNode) => FLOOR_AREA_ROLES.has(s.role) && groupById.get(s.id)?.set === "floor";
+  /** A member with a deck on it, which spreads a load between it and the next one. */
+  const deckedSpan = (s: SpanNode) => (groupById.get(s.id)?.set === "floor" ? FLOOR_AREA_ROLES : ROOF_AREA_ROLES).has(s.role);
+  /** A member's top at a point: a rafter's is on its slope. */
+  const topAt = (s: SpanNode, at: Vec2): number => { const top = groupById.get(s.id)?.top; return top ? planeZ(top, at) : s.topZ; };
+  /** The member of `zone` right under a point, or the two either side, with each one's share. */
+  const membersUnder = (zone: readonly SpanNode[], at: Vec2): { readonly s: SpanNode; readonly share: number; readonly via: TransferVia }[] => {
+    for (const s of zone) {
+      const g = groupById.get(s.id) as Group;
+      const o = onSegment(g.p0, g.p1, at);
+      if (o.off <= g.widthMm / 2 + PLAN_SLACK_MM && o.s >= 0 && o.s <= o.length) return [{ s, share: 1, via: "through_floor" }];
+    }
+    let left: { s: SpanNode; d: number } | null = null;
+    let right: { s: SpanNode; d: number } | null = null;
+    for (const s of zone) {
+      if (!deckedSpan(s)) continue;
+      const g = groupById.get(s.id) as Group;
+      const d = unit(sub(g.p1, g.p0));
+      const o = onSegment(g.p0, g.p1, at);
+      if (o.s < 0 || o.s > o.length || o.off > DECK_SPREAD_MM) continue;
+      const side = (at.x - g.p0.x) * -d.y + (at.y - g.p0.y) * d.x;
+      if (side >= 0 && (!left || o.off < left.d)) left = { s, d: o.off };
+      if (side < 0 && (!right || o.off < right.d)) right = { s, d: o.off };
+    }
+    if (!left || !right) return [];
+    const total = left.d + right.d;
+    return [{ s: left.s, share: right.d / total, via: "deck_spread" }, { s: right.s, share: left.d / total, via: "deck_spread" }];
+  };
 
   const below: BelowResolver = (node, at) => {
-    const z = node.baseZ;
+    // A wall that follows a roof's slope, such as a dormer's cheek, stands at its own height at each point.
+    const own = node.kind === "wall" ? walls.byId.get(node.id) : undefined;
+    const z = own?.baseAt ? own.baseAt(onSegment(own.a, own.b, at).s) : node.baseZ;
     // A wall under it.
     let best: { w: WallGeom; gap: number } | null = null;
     for (const w of walls.grid.at(at)) {
@@ -856,31 +914,9 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     }
     if (best && wallNode(best.w.id)) return [{ target: { kind: "node", id: best.w.id }, share: 1, via: best.gap > PLAN_SLACK_MM ? "through_floor" : "bearing" }];
     // A floor member under it, or the two either side.
-    const zone = spanGrid.at(at).filter((s) => z - s.topZ >= -PLAN_SLACK_MM && z - s.topZ <= FLOOR_ZONE_MM && s.setId !== (node.kind === "post" ? node.setId : ""));
-    for (const s of zone) {
-      const g = groupById.get(s.id) as Group;
-      const o = onSegment(g.p0, g.p1, at);
-      if (o.off <= g.widthMm / 2 + PLAN_SLACK_MM && o.s >= 0 && o.s <= o.length) return [{ target: { kind: "node", id: s.id }, share: 1, via: "through_floor" }];
-    }
-    let left: { s: SpanNode; d: number } | null = null;
-    let right: { s: SpanNode; d: number } | null = null;
-    for (const s of zone) {
-      if (!floorAreaSpan(s)) continue;
-      const g = groupById.get(s.id) as Group;
-      const d = unit(sub(g.p1, g.p0));
-      const o = onSegment(g.p0, g.p1, at);
-      if (o.s < 0 || o.s > o.length || o.off > DECK_SPREAD_MM) continue;
-      const side = (at.x - g.p0.x) * -d.y + (at.y - g.p0.y) * d.x;
-      if (side >= 0 && (!left || o.off < left.d)) left = { s, d: o.off };
-      if (side < 0 && (!right || o.off < right.d)) right = { s, d: o.off };
-    }
-    if (left && right) {
-      const total = left.d + right.d;
-      return [
-        { target: { kind: "node", id: left.s.id }, share: right.d / total, via: "deck_spread" },
-        { target: { kind: "node", id: right.s.id }, share: left.d / total, via: "deck_spread" },
-      ];
-    }
+    const zone = spanGrid.at(at).filter((s) => z - topAt(s, at) >= -PLAN_SLACK_MM && z - topAt(s, at) <= FLOOR_ZONE_MM && s.setId !== (node.kind === "post" ? node.setId : ""));
+    const under = membersUnder(zone, at);
+    if (under.length) return under.map((u) => ({ target: { kind: "node", id: u.s.id } as Target, share: u.share, via: u.via }));
     // A footing under it.
     const pads = foundationsUnder(supports.footings, at, z);
     if (pads.length) {
@@ -923,6 +959,17 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   }
   const added: AddedLoad[] = [];
   for (const l of settings.added) {
+    // A point load on framing: a chimney, a tank, a unit on the roof. It is on the member under it, or shared by the two either side.
+    if (l.x_mm !== undefined && l.y_mm !== undefined) {
+      const at = { x: l.x_mm, y: l.y_mm };
+      const under = seen.has(l.on) ? membersUnder(spanGrid.at(at).filter((s) => s.setId === l.on), at) : [];
+      if (!under.length) {
+        findings.push({ code: "added-load", severity: "error", ids: [el.id, ...(elements[l.on] ? [l.on] : [])], at, message: seen.has(l.on) ? `Added load ${l.id} at (${len(at.x)}, ${len(at.y)}) is on no member of ${l.on}, nor between two: it is not carried.` : `Added load ${l.id} is on ${l.on}, which is not framing this transfer carries: it is not carried.` });
+        continue;
+      }
+      for (const u of under) added.push({ id: l.id, label: `added load ${l.id}`, at, z: topAt(u.s, at), target: { kind: "node", id: u.s.id }, load: byCase((c) => (c === l.case ? (l.lb ?? 0) * LBF * u.share * (l.case === "wind_up" ? -1 : 1) : 0)), concentrated: true });
+      continue;
+    }
     const node = elements[l.on]?.kind === "wall" ? wallNode(l.on) : null;
     if (!node) {
       findings.push({ code: "added-load", severity: "error", ids: [el.id, ...(elements[l.on] ? [l.on] : [])], message: `Added load ${l.id} is on ${l.on}, which is not a straight wall in the model: it is not carried.` });
@@ -946,6 +993,18 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       for (let k = 0; k < n; k++) put(l.id, lo + ((k + 0.5) * (hi - lo)) / n, (((l.plf ?? 0) * LBF) / 304.8) * ((hi - lo) / n), false);
     });
   }
+
+  // A girder that ends in a framed pocket: its underside against the pocket's bearing.
+  for (const s of spans) s.supports.forEach((t, end) => {
+    const wall = t.kind === "node" ? wallNodes.get(t.id) : undefined;
+    const set = wall ? wallSets.get(wall.id)?.[0] : undefined;
+    if (!wall || !set || !CONCENTRATED_ROLES.has(s.role)) return;
+    const at = onSegment(wall.a, wall.b, end ? s.b : s.a).s;
+    for (const p of wallFramingOf(elements, set, units)?.settings.settings.details?.pockets ?? []) {
+      const off = s.baseZ - (wall.baseZ + p.bearingMm);
+      if (Math.abs(at - p.atMm) <= p.widthMm / 2 + PLAN_SLACK_MM && Math.abs(off) > POCKET_FIT_MM) findings.push({ code: "pocket-height", severity: "error", ids: [el.id, wall.id, s.id], message: `${s.label} is ${len(Math.abs(off))} ${off > 0 ? "above" : "below"} the bearing of pocket ${p.id} in wall ${wall.id}: it doesn't sit on the studs under it. Set the pocket's bearing to the beam's underside.` });
+    }
+  });
 
   const nodes: TransferNode[] = [...spans, ...posts, ...trusses];
   const result = solveTransfer({ nodes, added, foundations: foundationLabels, handoffs: handoffLabels, below, wall: (id) => wallNode(id) }, { force, length: len });

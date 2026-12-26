@@ -52,6 +52,14 @@ made-up prices, then widens a window (sheets S-630 and S-631):
 npm run example -- wood-panels-and-purchase
 ```
 
+The next frames what isn't square: a gambrel roof, a floor with a curved edge
+and an angled stair, a sloped floor, and a wall raked to a shed roof. Then it
+carries a dormer and a chimney down the rafters (sheets S-635 to S-637):
+
+```bash
+npm run example -- residential-complex-framing
+```
+
 ## The order of work
 
 1. Record the codes: NDS 2018 or 2024, SDPWS 2021, IRC 2021 and ASCE 7, each with its
@@ -92,11 +100,11 @@ npm run example -- wood-panels-and-purchase
 
 | Subject | Works | Refused, or not looked at |
 | --- | --- | --- |
-| Walls | Studs, plates with stated laps and splices, corner and tee details, backing for fixtures, beam pockets, headers, jacks, sills and cripples round openings; stud and header checks by the NDS; stud packs under concentrated loads, with wind on the wall | Fire design |
-| Floors | Joists, girders, posts, rims, blocking, headers and trimmers at holes (drawn or hosted), stated cantilevers, edges at an angle | Curved edges; sloped floors; vibration |
-| Roofs | Gable, hip and shed roofs; gables that cross, on valley rafters or built over; rafter and collar ties; purlins; ridge board or beam; birdsmouth seats; openings; placed trusses checked for fit, with the supplier's reactions by load case | Dormer walls standing on rafters; truss design; the skew at a hip or valley hanger |
+| Walls | Studs, plates with stated laps and splices, corner and tee details, backing for fixtures, beam pockets, headers, jacks, sills and cripples round openings; stud and header checks by the NDS; stud packs under concentrated loads and beam pockets, with wind on the wall; tops that slope along the wall, with bevelled studs | A top or base that steps or curves; fire design |
+| Floors | Joists, girders, posts, rims, blocking, headers and trimmers at holes (drawn or hosted), stated cantilevers, edges at an angle, curved edges with a rim in straight pieces, headers along an angled opening edge; sloped floors, as a plane of rafters | A rim bent from thin plies; how curved rim pieces are spliced; edges nearly along the joists; vibration |
+| Roofs | Gable, hip, shed, flat, gambrel, mansard, Dutch hip and arched roofs (an arch in straight pieces), with beams on posts where the pitch changes; gables that cross, on valley rafters or built over; rafter and collar ties; purlins; ridge board or beam; birdsmouth seats; openings; placed trusses checked for fit, with the supplier's reactions by load case | Curved rafters; the studs in a gablet; drainage of a flat top; truss design; the skew at a hip or valley hanger |
 | Members | Sawn lumber, glulam with its volume factor, composite lumber and I-joists on stated values, by NDS 2018 or 2024. Beams over any number of supports, with overhangs, live load patterns and uplift. Studs, posts and packs with axial load and bending together. ASD, and LRFD where the values are stated for it | The strength left at a hole in an I-joist (its maker's rows say where a hole may go); tapered and curved members; `struct.wood_beam` is still NDS 2018 only |
-| Gravity | Reactions from roof to footing, one load case at a time, with equilibrium shown and posts still needed listed. Truss reactions enter as the supplier states them. The ASCE 7-16 and 7-22 basic combinations and live load reduction are applied when a member is designed | Wind, snow and seismic loads that nobody stated; the sideways half of a truss reaction goes no further than its bearing, and is reported |
+| Gravity | Reactions from roof to footing, one load case at a time, with equilibrium shown and posts still needed listed. Truss reactions enter as the supplier states them. The ASCE 7-16 and 7-22 basic combinations and live load reduction are applied when a member is designed. A dormer's walls and point loads such as a chimney go onto the rafters under them | Wind, snow and seismic loads that nobody stated; the sideways half of a truss reaction goes no further than its bearing, and is reported |
 | Shear walls | Segmented, perforated and force transfer round openings; unit shear, one or both faces sheathed, aspect, chords, hold-downs, sill, washers, collectors | Deflection with force transfer; sheathing other than wood structural panels, but for gypsum wallboard opposite them |
 | Diaphragms | Unit shear, chords, sloped chords, open fronts, deflection of a solid rectangle | Deflection with an opening or another shape; high-load diaphragms |
 | Stories | Drift of walls and diaphragm together, story-to-story strength, torsional irregularity | Forces: the engineer states them. Drift where either part above is refused |
