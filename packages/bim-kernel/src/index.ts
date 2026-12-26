@@ -141,6 +141,7 @@ export * from "./routing/fitting-commands";
 export * from "./selection-scopes";
 export * from "./routing/stretch-commands";
 export * from "./routing/route-angles";
+export * from "./routing/orthogonal-paths";
 export * from "./routing/pipe/turn-angles";
 export * from "./routing/fitting-follow";
 export * from "./routing/pipe/specs";
@@ -442,6 +443,8 @@ export * from "./spatial-occlusion";
 export * from "./sightline";
 // Paths of travel across a level: the bodies in a height band, and routes past them checked exactly.
 export * from "./circulation";
+export { reachesPlanBox, type PlanBox } from "./drawing/plan-bounds";
+export { kindBodyBox, kindHasBody } from "./drawing/solids";
 // Active model-level jurisdiction & code_of_record.<domain> determination reader.
 export { readActiveCodeAdoptions, recordedModelCode, type ActiveCodeAdoption, type ModelCodeAdoptionRecords } from "./basis/code-adoptions";
 export {
