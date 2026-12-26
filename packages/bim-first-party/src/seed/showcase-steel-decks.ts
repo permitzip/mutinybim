@@ -117,6 +117,7 @@ export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: Cf
     fasteners: { joints: { joist_beam: screws(8), tail_header: screws(8), header_trimmer: screws(12), girder_seat: screws(12), post_ends: screws(8) }, pairs: SCREW, bridging: screws(2), wastePercent: 5 },
     design: { ...FLOOR, connections: { ...FLOOR.connections, tail_header: HANGER }, vibration: { deflection: { pointLb: 225, mostIn: 0.1 }, source: SYN } }, layout: {
     joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [...STEEL_DECKS.rect.supports], headerPlies: 2, trimmerPlies: 2, blockingAtSupports: true, bridging: { ...STRAP, rowsMm: [84 * IN, 252 * IN] }, coating: "G60",
+    punchouts: { widthIn: 1.5, lengthIn: 4, spacingIn: 24, firstIn: 24, endClearIn: 10, bearingClearIn: 24 },
     girders: [{ id: "G1", ...RECT(168, 96), size: "1000S250-97", plies: 2, postsMm: posts([2, 64, 128, 190]), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
   } },
   ell: { kind: "floor", hostId: STEEL_DECKS.ell.host, design: FLOOR, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [...STEEL_DECKS.ell.supports], bridging: { ...STRAP, rowsMm: [73 * IN, 218 * IN] }, coating: "G60" } },

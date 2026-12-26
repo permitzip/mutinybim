@@ -70,7 +70,7 @@ function records(ctx: ScriptContext): void {
   }
 }
 const story = (r: SteelDeckInfo) => ({
-  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  framed: r.complete, engineering: r.engineering, members: r.members.length, punchouts: r.members.reduce((n, m) => n + m.punchoutsMm.length, 0),
   cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in`),
   takeoff: r.takeoff.map((t) => `${t.designation}: ${t.pieces} pieces, ${Math.round(t.lengthMm / 304.8)} ft, ${t.weightLb === null ? "-" : Math.round(t.weightLb)} lb`),
   screws: r.screws.map((x) => `${x.use}: ${x.places} places, ${x.net === null ? "no screw stated" : `${x.net} of ${x.screw}, order ${x.order}`}`),
@@ -110,7 +110,9 @@ export default defineScript({
     const [lw, le] = [wall([2.75, 0], [2.75, 216], turned), wall([285.25, 0], [285.25, 120], turned)];
     const beam = building.beam(ctx, { level: l2, from: turned(146, 0), to: turned(146, 216), section: "W10X33", baseOffset: inch(-0.75), mark: "B1" });
     const ell = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [turned(0, 0), turned(288, 0), turned(288, 120), turned(150, 120), turned(150, 216), turned(0, 216)] });
-    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] } }, design: design(40, settled) });
+    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] },
+      // The mill's holes, for pipes and wires. None within 24 in of a bearing: check the pattern with its maker.
+      punchouts: { widthIn: 1.5, lengthIn: 4, spacingIn: 24, firstIn: 24, endClearIn: 10, bearingClearIn: 24 } }, design: design(40, settled) });
     ctx.report("3. L-shaped floor on a flush beam", story(structural.steelFloorOf(ctx, second)));
 
     // 4. Connections and the rest stated, then accepted for these loads only.

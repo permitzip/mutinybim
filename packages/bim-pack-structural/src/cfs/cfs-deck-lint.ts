@@ -93,7 +93,7 @@ function runClash(ctx: RuleContext, el: BimElement): void {
   for (const [id, w] of worst) ctx.emit({
     rule: CFS_DECK_CLASH_RULE_ID, severity: "error", elementIds: [el.id, id], at: { level: levelIdOf(el), x_ft: w.at.x / FT, y_ft: w.at.y / FT, z_ft: w.at.z / FT },
     message: `${ctx.name(id)} runs through steel framing member ${w.key}: it clears by moving ${lengthText(w.depth, units)}`.slice(0, 160),
-    fix: { tool: "bim_run_script", hint: "Move it between members, or change the framing. No hole is cut and none is assumed" },
+    fix: { tool: "bim_run_script", hint: "Move it between members or to a clear punchout (structural.steelFloorOf lists them), or change the framing. Nothing is cut" },
   });
 }
 export const cfsDeckClashRule = (pack: string): RuleDef => ({
@@ -101,6 +101,6 @@ export const cfsDeckClashRule = (pack: string): RuleDef => ({
   coordinationGroup: "structure", hardClash: true, pairsOnly: true, pairObstacles: { kinds: CROSSING, paddingMm: 0 },
   title: "A pipe, duct, beam, column, wall, floor or other framing through a steel floor's or roof's members",
   scope: "element", kinds: ["component"], dependencyIds,
-  limits: "Unsaved framing only: saved parts are checked as parts. One finding for each thing met. Webs are taken without holes, so a service through a punched web is reported.",
+  limits: "Unsaved framing only: saved parts are checked as parts. One finding for each thing met. A joist's punchout counts as open only as the engineer states it, and insulation, grommets and separation of metals are not checked. Rafters, headers, trimmers and girders are taken without holes.",
   run: runClash,
 });

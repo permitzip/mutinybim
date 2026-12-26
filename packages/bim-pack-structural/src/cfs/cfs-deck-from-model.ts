@@ -12,9 +12,10 @@ import { canRoll, selectedProduct, twiceSelected, type CfsRolling } from "./cfs-
 import { designCfsDeck, type CfsDeckDesignRead } from "./cfs-deck-design";
 import { layTrusses } from "./cfs-deck-trusses";
 import type { RoofTrussFit } from "../truss-fit";
-import { cfsPieces, cfsPostPieces, cfsPlatePieces, deckStrip, unit, webSide, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport, type CfsPiece, type CfsSkew } from "./cfs-deck-members";
-import { cfsDeckIndex, cfsDeckKind, drawnDeckSection, readCfsDeckSettings, type CfsDeckKind, type CfsDeckSettings } from "./cfs-deck-settings";
+import { cfsPieces, cfsPostPieces, cfsPlatePieces, deckStrip, unit, webSide, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport, type CfsPiece, type CfsSkew, type CfsWebHoles } from "./cfs-deck-members";
+import { cfsDeckIndex, cfsDeckKind, drawnDeckSection, readCfsDeckSettings, type CfsDeckKind, type CfsDeckSettings, type CfsFloorLayout } from "./cfs-deck-settings";
 import { studTrackMisfit, type CfsShape } from "./cfs-section";
+import { holeLimit } from "./cfs-strength";
 import { cfsCodeRecord } from "./cfs-wall-from-model";
 
 /**
@@ -250,7 +251,7 @@ const strapName = (b: { readonly widthIn: number; readonly mils: number }) => `$
 /** S100 designs with the least base steel over 0.95. */
 export const strapThicknessIn = (mils: number): number => mils / 1000 / 0.95;
 
-interface Raw { readonly key: string; readonly role: CfsDeckRole; readonly shape: CfsShape; readonly beam: string; readonly a: Vec2; readonly b: Vec2; readonly top: CfsDeckMember["top"]; readonly dropMm: number; readonly supports: readonly CfsDeckSupport[]; readonly web?: 1 | -1; readonly skew?: CfsSkew; readonly flat?: boolean; readonly ties?: CfsDeckMember["ties"]; readonly openingId?: string; readonly carrierId?: string; readonly facetId?: string }
+interface Raw { readonly key: string; readonly role: CfsDeckRole; readonly shape: CfsShape; readonly beam: string; readonly a: Vec2; readonly b: Vec2; readonly top: CfsDeckMember["top"]; readonly dropMm: number; readonly supports: readonly CfsDeckSupport[]; readonly web?: 1 | -1; readonly skew?: CfsSkew; readonly flat?: boolean; readonly holes?: CfsWebHoles; readonly ties?: CfsDeckMember["ties"]; readonly openingId?: string; readonly carrierId?: string; readonly facetId?: string }
 
 /** Members from their centrelines: plies found by the member they belong to, webs turned the way the pair is made. */
 function assemble(setId: string, raw: readonly Raw[], pair: "back_to_back" | "box"): CfsDeckMember[] {
@@ -262,7 +263,7 @@ function assemble(setId: string, raw: readonly Raw[], pair: "back_to_back" | "bo
     const group = [...(groups.get(r.beam) ?? [r])].sort((x, y) => across(x) - across(y));
     const place = group.indexOf(r);
     const web = r.web ?? webSide(place, group.length, pair);
-    const pieces = r.flat ? cfsPlatePieces(r.shape, r.a, r.b, r.top, r.dropMm) : cfsPieces(r.shape, r.a, r.b, r.top, r.dropMm, web, r.skew);
+    const pieces = r.flat ? cfsPlatePieces(r.shape, r.a, r.b, r.top, r.dropMm) : cfsPieces(r.shape, r.a, r.b, r.top, r.dropMm, web, r.skew, r.holes);
     const plan = Math.hypot(r.b.x - r.a.x, r.b.y - r.a.y);
     const slope = r.top.rise.x * d.x + r.top.rise.y * d.y;
     const w = ((r.flat ? r.shape.webIn : r.shape.flangeIn) * IN) / 2;
@@ -275,10 +276,21 @@ function assemble(setId: string, raw: readonly Raw[], pair: "back_to_back" | "bo
     return {
       key: r.key, id: cfsDeckMemberId(setId, r.key), role: r.role, designation: r.shape.designation, beam: r.beam, ply: place + 1, plies: group.length, ...(group.length > 1 ? { pair } : {}),
       ...(r.openingId ? { openingId: r.openingId } : {}), ...(r.carrierId ? { carrierId: r.carrierId } : {}), ...(r.facetId ? { facetId: r.facetId } : {}),
-      a: r.a, b: r.b, lengthMm: Math.round((plan + longer) * Math.hypot(1, slope) * 10) / 10, slope, ...(r.skew ? { skew: r.skew } : {}), ...(r.ties ? { ties: r.ties } : {}), outline, zMin: Math.min(...zs) - r.dropMm, zMax: Math.max(...zs), pieces, supports: ends,
+      a: r.a, b: r.b, lengthMm: Math.round((plan + longer) * Math.hypot(1, slope) * 10) / 10, slope, ...(r.skew ? { skew: r.skew } : {}), ...(r.ties ? { ties: r.ties } : {}), ...(r.holes?.atMm.length ? { punchoutsMm: r.holes.atMm } : {}), outline, zMin: Math.min(...zs) - r.dropMm, zMax: Math.max(...zs), pieces, supports: ends,
       spanMm: from && to && ends.length > 1 ? Math.round((to.atMm - from.atMm) * 10) / 10 : null, top: r.top, dropMm: r.dropMm, widthMm: 2 * w, web,
     };
   });
+}
+
+/** Where a joist's punchouts fall, less those too near an end or a bearing. */
+function webHoles(p: NonNullable<CfsFloorLayout["punchouts"]>, a: Vec2, b: Vec2, supports: readonly CfsDeckSupport[], skew: CfsSkew | undefined, flangeMm: number): { readonly holes: CfsWebHoles; readonly leftOut: number } {
+  const [half, long] = [(p.lengthIn * IN) / 2, Math.hypot(b.x - a.x, b.y - a.y)];
+  // An end cut at an angle starts as late as its shorter side.
+  const [from, to] = [(Math.abs(skew?.[0] ?? 0) * flangeMm) / 2, long - (Math.abs(skew?.[1] ?? 0) * flangeMm) / 2];
+  const all: number[] = [];
+  for (let x = p.firstIn * IN; x + half < to; x += p.spacingIn * IN) all.push(Math.round(x * 100) / 100);
+  const atMm = all.filter((x) => x - half - from >= p.endClearIn * IN - 0.1 && to - x - half >= p.endClearIn * IN - 0.1 && supports.every((s) => Math.abs(x - s.atMm) - half - s.bearingMm / 2 >= p.bearingClearIn * IN - 0.1));
+  return { holes: { atMm, widthMm: p.widthIn * IN, lengthMm: p.lengthIn * IN }, leftOut: all.length - atMm.length };
 }
 
 /** A post of one or two C-sections, its web along `along`, its width across it. */
@@ -419,6 +431,11 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   const seatOf = (id: string, mm: number) => Math.min(mm, seats.get(id) ?? Infinity);
   const raw: Raw[] = [];
   const members: CfsDeckMember[] = [];
+  const asked = l.punchouts;
+  const wrong = asked ? holeLimit(joist, { depthIn: asked.widthIn, lengthIn: asked.lengthIn, spacingIn: asked.spacingIn, endClearIn: asked.endClearIn }) : null;
+  if (wrong) findings.push(error("bad-punchouts", `Punchouts: ${wrong} The standard's limit for a hole left as it is does not cover it, so none is drawn.`));
+  const punched = wrong ? undefined : asked;
+  let leftOut = 0;
   for (const m of result.members) {
     const role = FLOOR_ROLES[m.role];
     if (m.role === "post") {
@@ -434,12 +451,16 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
     const [a, b] = ends ? [at2(ends.a), at2(ends.b)] : alongU ? [fromFloorFrame(frame, m.u0, vc), fromFloorFrame(frame, m.u1, vc)] : [fromFloorFrame(frame, uc, m.v0), fromFloorFrame(frame, uc, m.v1)];
     // A track's web is on the floor's edge. Left of a joist is up v; left of a rim is down u.
     const outer = ends?.web ? ends.web : role === "rim_track" ? (insidePolygon(outline, { x: m.u0 - 1, y: vc }) ? -1 : 1) : role === "band_track" ? (insidePolygon(outline, { x: uc, y: m.v0 - 1 }) ? 1 : -1) : undefined;
+    const supports = floorSupports(m, seatOf);
+    const web = punched && (role === "joist" || role === "tail_joist") ? webHoles(punched, a, b, supports, ends?.skew, joist.flangeIn * IN) : null;
+    leftOut += web?.leftOut ?? 0;
     raw.push({
-      key: m.key, role, shape: shapeOf(m), beam: floorBeam(m), a, b, top: { at: a, z: joistTop + m.z1, rise: { x: 0, y: 0 } }, dropMm: m.z1 - m.z0, supports: floorSupports(m, seatOf), ...(outer ? { web: outer } : {}), ...(ends?.skew ? { skew: ends.skew } : {}),
+      key: m.key, role, shape: shapeOf(m), beam: floorBeam(m), a, b, top: { at: a, z: joistTop + m.z1, rise: { x: 0, y: 0 } }, dropMm: m.z1 - m.z0, supports, ...(web ? { holes: web.holes } : {}), ...(outer ? { web: outer } : {}), ...(ends?.skew ? { skew: ends.skew } : {}),
       ...(m.openingId ? { openingId: m.openingId } : {}), ...(m.girderId ? { carrierId: m.girderId } : {}),
     });
   }
   members.unshift(...assemble(setId, raw, l.pairs));
+  if (punched && leftOut) findings.push({ code: "punchouts-left-out", severity: "info", message: `${leftOut} punchouts are left out: they would be within ${punched.endClearIn} in of a joist's end or ${punched.bearingClearIn} in of a bearing. Order the joists that way.` });
   const cut = members.filter((m) => m.role !== "rim_track" && m.role !== "band_track" && m.skew);
   if (cut.length) {
     const most = Math.round((Math.atan(Math.max(...cut.flatMap((m) => (m.skew ?? []).map(Math.abs)))) * 180) / Math.PI);

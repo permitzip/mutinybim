@@ -51,6 +51,8 @@ export interface SteelDeckMember {
   readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly topMm: number; readonly bottomMm: number;
   /** What carries it, where along it, and how: on a seat of a known length, hung in a connection, or not stated. */
   readonly supports: readonly { readonly id: string; readonly atMm: number; readonly bearingMm: number; readonly end: "seat" | "hung" | "unstated" }[];
+  /** Middles of the punchouts in its web, mm from "from". */
+  readonly punchoutsMm: readonly number[];
   /** The check row or separate item that speaks for it. */
   readonly by: string;
 }
@@ -102,7 +104,7 @@ function info(ctx: ScriptContext, call: string, el: BimElement): SteelDeckInfo {
   return {
     id: r.id, hostId: r.hostId, complete: r.complete, engineering: r.engineering, openings: r.openings,
     trusses: r.trusses.map((t) => ({ part: t.partId, mark: t.mark, spanMm: t.spanMm, plies: t.plies, supplier: t.supplier, bearings: t.bearings.map((b) => ({ id: b.id, on: b.on })) })),
-    members: r.members.map((m) => ({ key: m.key, id: m.id, role: m.role, designation: m.designation, lengthMm: m.lengthMm, slope: m.slope, beam: m.beam, plies: m.plies, openingId: m.openingId ?? null, from: point(m.a), to: point(m.b), topMm: round(m.zMax), bottomMm: round(m.zMin), supports: m.supports, by: by.get(m.key) ?? "" })),
+    members: r.members.map((m) => ({ key: m.key, id: m.id, role: m.role, designation: m.designation, lengthMm: m.lengthMm, slope: m.slope, beam: m.beam, plies: m.plies, openingId: m.openingId ?? null, punchoutsMm: m.punchoutsMm ?? [], from: point(m.a), to: point(m.b), topMm: round(m.zMax), bottomMm: round(m.zMin), supports: m.supports, by: by.get(m.key) ?? "" })),
     cutList: cfsDeckCutList(r.members), takeoff: cfsDeckTakeoff(r), screws: cfsDeckFasteners(r), code: r.code.ok ? `AISI S100-${r.code.record.edition}` : r.code.reason,
     design: r.rows.map((d) => ({ target: d.target, designation: d.designation, members: d.members, governs: d.governs, spansFt: d.spansFt, status: d.status, worst: d.checks.reduce<number | null>((w, c) => (c.ratio === null ? w : Math.max(w ?? 0, c.ratio)), null), why: d.why, checks: d.checks, reactions: d.reactions })),
     separate: r.items, supportLoads: r.supportLoads, unresolved: r.unresolved, acceptance: r.choice === "none" ? null : { state: r.choice, despite: r.despite }, saved: r.saved, stale: r.stale,

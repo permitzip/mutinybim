@@ -59,6 +59,8 @@ const floorLayout = z.strictObject({
   openings: z.record(z.string(), opening).default({}),
   girders: z.array(girder).max(8).default([]),
   blockingAtSupports: z.boolean().default(false), blockingRowsMm: z.array(mm).max(12).default([]), bridging: bridging.optional(),
+  /** Holes the mill punches at mid-depth in every joist and tail joist, from its start. One closer than this to an end, or to the edge of a bearing, is left out. */
+  punchouts: z.strictObject({ widthIn: inches.max(2.5), lengthIn: inches.max(4.5), spacingIn: inches.min(24), firstIn: inches, endClearIn: inches.min(10), bearingClearIn: inches }).optional(),
   joists: z.record(layoutNumber, override).default({}), coating,
 });
 export type CfsFloorLayout = z.output<typeof floorLayout>;

@@ -4,7 +4,7 @@ import { CheckList } from "./cfs-check";
 import type { CfsDeckDesign } from "./cfs-deck-settings";
 import { cfsGross, type CfsShape } from "./cfs-section";
 import { placeLoads } from "./cfs-spans";
-import { CFS_E, serviceInertia } from "./cfs-strength";
+import { CFS_E, serviceInertia, type CfsHole } from "./cfs-strength";
 
 /** Two checks a floor or roof asks of a member besides its strength: what ties a pair together, and how a floor moves under a step. */
 
@@ -35,7 +35,7 @@ export function checkPairTies(shape: CfsShape, ties: NonNullable<CfsDeckDesign["
   return list.checks;
 }
 
-export interface StepOn { readonly spansFt: readonly number[]; readonly leftFt: number; readonly rightFt: number; readonly count: number; /** Width of floor it carries, ft. */ readonly widthFt: number; /** It stands on something that moves with it. */ readonly onBeams: boolean }
+export interface StepOn { readonly spansFt: readonly number[]; readonly leftFt: number; readonly rightFt: number; readonly count: number; /** Width of floor it carries, ft. */ readonly widthFt: number; readonly hole?: CfsHole; /** It stands on something that moves with it. */ readonly onBeams: boolean }
 
 const GRAVITY = 386.09;
 
@@ -58,7 +58,7 @@ export function checkStep(shape: CfsShape, v: NonNullable<CfsDeckDesign["vibrati
       const [r] = placeLoads(breaks, supports, { steadyPlf: 0, patternPlf: 0, points: [{ atFt, loadLb: d.pointLb * d.share }] }, 1, on.count);
       if (!r) continue;
       const moment = Math.max(...r.stations.map((p) => Math.abs(p.moment)));
-      most = Math.max(most, Math.max(...r.stations.map((p) => Math.abs(p.sag))) / (CFS_E * serviceInertia(shape, moment)));
+      most = Math.max(most, Math.max(...r.stations.map((p) => Math.abs(p.sag))) / (CFS_E * serviceInertia(shape, moment, on.hole)));
     }
     if (most > 0) list.sum("step", "Movement under a step", most, d.mostIn, "Stated limit", `${d.pointLb} lb at the worst place, ${d.share === 1 ? "all on this joist" : `${Math.round(d.share * 100)}% of it on this joist`}, its supports still. Limit from ${v.source}`, "in");
     else list.open("step", "Movement under a step", "The member can't be worked out as described.", "Stated limit", null, "in");
@@ -71,7 +71,7 @@ export function checkStep(shape: CfsShape, v: NonNullable<CfsDeckDesign["vibrati
     } else {
       const L = span * 12;
       const perIn = (f.weightPsf * on.widthFt) / 12 / 1000;
-      const inertia = on.count * serviceInertia(shape, (perIn * L ** 2) / 8 / on.count);
+      const inertia = on.count * serviceInertia(shape, (perIn * L ** 2) / 8 / on.count, on.hole);
       const hz = (Math.PI / 2) * Math.sqrt((GRAVITY * CFS_E * inertia) / (perIn * L ** 4));
       list.checks.push({ key: "frequency", label: "Natural frequency", status: hz >= f.leastHz ? "ok" : "over", demand: f.leastHz, capacity: hz, unit: "Hz", ratio: f.leastHz / hz, clause: "Stated limit", how: `one simple span with ${f.weightPsf} psf on it, no help from the deck. Limit from ${v.source}` });
     }

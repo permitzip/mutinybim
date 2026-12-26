@@ -130,6 +130,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
     ...(s.roof ? [["Rafters", `${made(s.roof.rafter)} at ${say(s.roof.spacingMm)}`], ...(s.roof.ridge ? [["Ridge", `${s.roof.ridge.plies}-${made(s.roof.ridge.size)}`]] : []), ...(s.roof.hip ? [["Hips", `${s.roof.hip.plies}-${made(s.roof.hip.size)}`]] : []), ...(s.roof.ties ? [["Rafter ties", `${made(s.roof.ties.size)}, at every pair; the ridge carries nothing`]] : []), ...(s.roof.joined ? [["Framed with", s.roof.joined.join(", ")]] : []), ...(s.roof.valley ? [["Valleys", s.roof.valley.kind === "rafters" ? `${s.roof.valley.plies}-${made(s.roof.valley.size)}` : `built over, on ${made(s.roof.valley.size)} laid flat`]] : [])] : []),
     ["Bears on", l.supports.join(", ") || "NOTHING STATED"], ["Acceptance", print(accepted)], ["Coating", l.coating ? print(l.coating) : "NOT STATED"],
     ["Bridging", l.bridging ? `${l.bridging.widthIn} in x ${l.bridging.mils} mil strap, both flanges, ${l.bridging.rowsMm.length} rows` : "none stated"],
+    ...(s.floor?.punchouts ? [["Joist punchouts", `${s.floor.punchouts.widthIn} x ${s.floor.punchouts.lengthIn} in at ${s.floor.punchouts.spacingIn} in, first at ${s.floor.punchouts.firstIn} in; none within ${s.floor.punchouts.endClearIn} in of an end or ${s.floor.punchouts.bearingClearIn} in of a bearing`]] : []),
     ["Joist and rafter bracing", braced(d?.bracing)], ["Header, girder, hip and ridge bracing", braced(d?.carrierBracing)],
   ];
   const t = s.trusses;
@@ -143,7 +144,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
     inputs: [{ key: "pieces", label: t ? "Trusses" : "Pieces", unit: "1", bind: { from: "typed", value: read.members.length + read.trusses.length }, basis: t ? "the placed trusses this set lists" : `worked out from the ${read.kind}, its openings and its supports` }],
     lookups: [], steps: [], checks: [],
     citations: t ? [{ section: "Supplier's design", note: "Loads, reactions and geometry are the supplier's, as entered from the shop drawing. No truss member, joint or deflection is worked out." }, { section: "Not covered", note: "Bracing of the trusses, the deck, bearing walls and footings, and fabrication." }] : [
-      { section: "Section sizes", note: "Dimensions follow the designation, with the trade's usual lip and bend radius unless a maker's are entered. Webs are taken without holes." },
+      { section: "Section sizes", note: "Dimensions follow the designation, with the trade's usual lip and bend radius unless a maker's are entered. Webs are taken without holes, except the joist punchouts stated here." },
       { section: "AISI S100-16 (2020) with S2-20; S240-15 B1.3.2", note: "Effective Width Method. A pair counts as the sum of its two sections." },
       { section: "Not covered", note: "Connections other than by their stated strength, twist, the deck, bearing walls and footings, and members with holes in their webs." },
     ],

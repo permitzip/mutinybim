@@ -340,11 +340,12 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
       const bracing = CARRIES.has(b.role) ? d.carrierBracing : d.bracing;
       const whole = Math.max(...breaks.slice(1).map((x, i) => x - (breaks[i] ?? 0)));
       const [top, bottom] = [bracing?.topIn ?? whole, bracing?.bottomIn ?? whole];
+      const hole = webHole(b, rest, s.floor?.punchouts);
       const input: CfsSpansParsed = {
         ...strength(b.first.designation), count: b.plies.length === 2 ? 2 : 1, method: d.method, spansFt, ...(stub0 ? { leftOverhangFt: at[0] } : {}), ...(stub1 ? { rightOverhangFt: round(ft(to) - (at[at.length - 1] ?? 0)) } : {}),
         bearingIn: rest.map((x) => Math.max(x.bearingMm, 1) / IN), steadyPlf: 0, patternPlf: 0, points: [], combination: d.combination, loadSource: d.loadSource,
         ...(d.service ? { service: { steadyPlf: 0, patternPlf: 0, points: case_(2).points, spanOver: d.service.spanOver, source: d.service.source } } : {}),
-        braces: { topIn: top, bottomIn: bottom, source: bracing?.source ?? "none counted: the whole member" }, freeEndHeld: bracing?.freeEndHeld ?? false,
+        braces: { topIn: top, bottomIn: bottom, source: bracing?.source ?? "none counted: the whole member" }, freeEndHeld: bracing?.freeEndHeld ?? false, ...(hole ? { hole } : {}),
       };
       const strip = (n: 0 | 2): CfsStripLoad[] => lines.map((x) => ({ fromFt: x.from, toFt: x.to, steadyPlf: x.plf[n], patternPlf: x.plf[n === 0 ? 1 : 3] }));
       const hung = rest.map((x) => x.end === "hung");
@@ -366,7 +367,7 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
       }
       if (s.kind === "floor" && d.vibration && (b.role === "joist" || b.role === "tail_joist")) {
         const widthFt = Math.max(0, ...(own?.strips ?? []).map((x) => x.widthMm)) / FT;
-        checks.push(...checkStep(r.shape, d.vibration, { spansFt, leftFt: input.leftOverhangFt ?? 0, rightFt: input.rightOverhangFt ?? 0, count: input.count, widthFt, onBeams: rest.some((x) => x.end === "hung" || area.beams?.includes(x.id) || carrierOf(x.id, at_(b, x.atMm)) !== null) }, d.method));
+        checks.push(...checkStep(r.shape, d.vibration, { spansFt, leftFt: input.leftOverhangFt ?? 0, rightFt: input.rightOverhangFt ?? 0, count: input.count, widthFt, ...(hole ? { hole } : {}), onBeams: rest.some((x) => x.end === "hung" || area.beams?.includes(x.id) || carrierOf(x.id, at_(b, x.atMm)) !== null) }, d.method));
       }
       const lean = leaning.get(b.key);
       if (lean) leaning.set(b.key, { ...lean, push: (axialLb, offMm, tieLb) => alongSlope(input, Math.max(...spansFt), top, bottom, whole, axialLb, Math.max(r.momentsLbFt.sagging, r.momentsLbFt.hogging) + (tieLb * offMm) / FT) });
@@ -600,6 +601,18 @@ function connectionOf(b: Beam, x: CfsDeckSupport, on: Beam | null): CfsConnectio
     case "girder": return "girder_seat";
     default: return null;
   }
+}
+
+/** The holes a member is checked with, as near its ends and its bearings as the nearest one drawn. */
+function webHole(b: Beam, supports: readonly CfsDeckSupport[], p: NonNullable<CfsDeckSettings["floor"]>["punchouts"]): CfsSpansParsed["hole"] {
+  const at = b.first.punchoutsMm;
+  if (!p || !at?.length) return undefined;
+  const half = (p.lengthIn * IN) / 2;
+  const clear = (of: (x: number) => number) => Math.max(0, Math.min(...at.map(of)) - half) / IN;
+  return {
+    depthIn: p.widthIn, lengthIn: p.lengthIn, spacingIn: p.spacingIn, endClearIn: clear((x) => Math.min(x, b.planMm - x)),
+    supportClearIn: Math.min(...supports.map((s) => clear((x) => Math.abs(x - s.atMm) - s.bearingMm / 2))),
+  };
 }
 
 /** Every joint of the framing by the connection that makes it. A valley plate's are along its length, and not listed. */

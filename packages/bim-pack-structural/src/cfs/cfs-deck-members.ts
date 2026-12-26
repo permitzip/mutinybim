@@ -68,6 +68,8 @@ export interface CfsDeckMember {
   readonly web: 1 | -1;
   /** Where an end is not cut square: how far along a→b the cut moves for each mm left of the middle, at a and at b. */
   readonly skew?: CfsSkew;
+  /** Middles of the holes in its web, mm along a→b. */
+  readonly punchoutsMm?: readonly number[];
   /** A tie: the two rafters it joins, how far its middle is from theirs at the wall, and their rise from there to the ridge. */
   readonly ties?: { readonly rafters: readonly [string, string]; readonly offMm: number; readonly riseMm: number };
 }
@@ -82,16 +84,32 @@ export const deckStrip = (a: Vec2, b: Vec2, s0: number, s1: number, skew: CfsSke
 };
 const flat = (rise: Vec2) => Math.hypot(rise.x, rise.y) < 1e-9;
 
+/** Holes at mid-depth in a level member's web, by their middles along it. */
+export interface CfsWebHoles { readonly atMm: readonly number[]; readonly widthMm: number; readonly lengthMm: number }
+
 /** A C-section or track along a→b: `drop` is plumb, and so are its thicknesses once the top slopes. */
-export function cfsPieces(shape: CfsShape, a: Vec2, b: Vec2, top: { readonly at: Vec2; readonly z: number; readonly rise: Vec2 }, dropMm: number, web: 1 | -1, skew: CfsSkew = [0, 0]): CfsPiece[] {
+export function cfsPieces(shape: CfsShape, a: Vec2, b: Vec2, top: { readonly at: Vec2; readonly z: number; readonly rise: Vec2 }, dropMm: number, web: 1 | -1, skew: CfsSkew = [0, 0], holes?: CfsWebHoles): CfsPiece[] {
   const k = Math.hypot(1, top.rise.x, top.rise.y);
   const [w, t, tz, lip] = [shape.flangeIn * IN, shape.thicknessIn * IN, shape.thicknessIn * IN * k, shape.lipIn * IN * k];
   const tilt = flat(top.rise) ? {} : { tilt: { at: top.at, rise: top.rise } };
   const [z1, z0] = [top.z, top.z - dropMm];
   const make = (s0: number, s1: number, lo: number, hi: number): CfsPiece => ({ outline: deckStrip(a, b, Math.min(s0 * web, s1 * web), Math.max(s0 * web, s1 * web), skew), z0: lo, z1: hi, ...tilt });
   const h = w / 2;
+  // Above and below the holes the web runs the whole length; between them it is cut into lengths.
+  const web_ = (): CfsPiece[] => {
+    if (!holes?.atMm.length) return [make(h - t, h, z0, z1)];
+    const [mid, long, d] = [(z0 + z1) / 2, Math.hypot(b.x - a.x, b.y - a.y), unit(a, b)];
+    const at = (mm: number): Vec2 => ({ x: a.x + d.x * mm, y: a.y + d.y * mm });
+    const [lo, hi] = [mid - holes.widthMm / 2, mid + holes.widthMm / 2];
+    const cuts = [0, ...holes.atMm.flatMap((x) => [x - holes.lengthMm / 2, x + holes.lengthMm / 2]), long];
+    const between = Array.from({ length: cuts.length / 2 }, (_, i) => {
+      const [from, to] = [cuts[2 * i] ?? 0, cuts[2 * i + 1] ?? long];
+      return { outline: deckStrip(at(from), at(to), Math.min((h - t) * web, h * web), Math.max((h - t) * web, h * web), [i === 0 ? skew[0] : 0, to === long ? skew[1] : 0]), z0: lo, z1: hi };
+    });
+    return [make(h - t, h, hi, z1), make(h - t, h, z0, lo), ...between];
+  };
   return [
-    make(h - t, h, z0, z1),
+    ...web_(),
     make(-h, h - t, z1 - tz, z1), make(-h, h - t, z0, z0 + tz),
     ...(lip > tz ? [make(-h, -h + t, z1 - lip, z1 - tz), make(-h, -h + t, z0 + tz, z0 + lip)] : []),
   ];
