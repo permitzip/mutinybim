@@ -166,7 +166,7 @@ function splitCsvLine(line: string): string[] {
 // EnergyPlus reports district heating water in energy units alongside potable
 // water volume. Its demand table repeats the same names with power units.
 function isNonEnergyWaterColumn(header: string): boolean {
-  return /\bwater\s*\[/i.test(header) && !/\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]/i.test(header);
+  return /water\s*\[/i.test(header) && !/\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]/i.test(header);
 }
 
 function unitScaleToKwh(headerOrUnit: string): number {
