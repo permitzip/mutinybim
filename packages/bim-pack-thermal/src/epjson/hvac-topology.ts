@@ -1244,6 +1244,11 @@ export function compileHvacTopologyToEpJson(
       }
     }
     if (served.length > 0) return undefined;
+    // An intake hood supplies the duct from outdoors. Its location alone
+    // cannot establish that the unit conditions the room behind the hood.
+    if (rp.kind === "air_terminal" &&
+      rp.def.connectors.some((c) => c.domain === "duct" && c.systemKind === "outside_air" && c.role === "source") &&
+      !rp.def.connectors.some((c) => c.domain === "duct" && c.systemKind === "supply_air")) return undefined;
     const located = findSpaceContainingPart(model, rp.part, allSpaces, spaceOutlinesBySpaceId, leavesOf);
     if (located && zoneBySpaceId.has(located)) return located;
     return undefined;
