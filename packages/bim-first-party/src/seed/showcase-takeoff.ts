@@ -8,6 +8,7 @@ import { EXCLUDE_AVATARS } from "./showcase-avatars";
 import { EXCLUDE_DRIVABLE_PARTS } from "./showcase-drivable-parts";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
+import { HOLLOW_METAL_GROUP, HOLLOW_METAL_HOLE_GROUP } from "./showcase-hollow-metal";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
 import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
@@ -60,6 +61,8 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_AVATARS.value,
     EXCLUDE_WALK_GAME.value,
     EXCLUDE_DRIVABLE_PARTS.value,
+    HOLLOW_METAL_GROUP,
+    HOLLOW_METAL_HOLE_GROUP,
   ],
 } as const;
 
