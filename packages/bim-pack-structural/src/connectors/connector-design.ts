@@ -109,6 +109,34 @@ const USE: Readonly<Record<ConnectorApplication, { readonly on: readonly Connect
 };
 const WORDS: Readonly<Record<ConnectionPoint["kind"], string>> = { member_end: "a member end", post_top: "a post's top", post_base: "a post's base", chord: "a shear wall chord" };
 
+// A named combination acts at once. Resolve its resultant in each direction
+// before selecting a rating, applying an interaction rule or checking the anchor.
+function simultaneousLoads(demands: readonly ConnectorDemand[]): ConnectorDemand[] {
+  const sums = new Map<string, ConnectorDemand>();
+  for (const d of demands) {
+    const key = JSON.stringify([d.combination, d.direction, d.basis]);
+    const prior = sums.get(key);
+    if (!prior) { sums.set(key, d); continue; }
+    // ASD uses the shortest load. An LRFD time effect is stated for the
+    // combination itself, so contradictory values cannot supply a rating.
+    const duration = prior.duration === null || d.duration === null ? null : Math.max(prior.duration, d.duration);
+    sums.set(key, {
+      ...d, name: d.combination, lb: prior.lb + d.lb, source: prior.source + "; " + d.source, duration,
+      ...(d.basis === "lrfd" && d.timeEffect !== prior.timeEffect ? { timeEffect: null } : {}),
+    });
+  }
+  return [...sums.values()];
+}
+
+function fastenerTotals(rows: readonly ConnectorFastener[]): Map<string, ConnectorFastener> {
+  const totals = new Map<string, ConnectorFastener>();
+  for (const f of rows) {
+    const key = JSON.stringify([f.into.toLowerCase(), f.type.toLowerCase()]);
+    totals.set(key, { ...f, count: f.count + (totals.get(key)?.count ?? 0) });
+  }
+  return totals;
+}
+
 export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection, "fasteners" | "service" | "anchorage">, pt: ConnectionPoint): { readonly checks: readonly ConnectorCheck[]; readonly issues: readonly ConnectorIssue[] } {
   const issues: ConnectorIssue[] = [];
   const add = (code: string, severity: ConnectorIssue["severity"], message: string) => issues.push({ code, severity, message });
@@ -121,11 +149,9 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
   // Fasteners: a rating holds only with the fasteners its source tests.
   if (!p.fasteners.length) add("fasteners-missing", "error", "states no fasteners: its capacity can't be relied on without them");
   if (c.fasteners) {
-    const key = (f: ConnectorFastener) => `${f.into}|${f.type}`.toLowerCase();
-    const got = new Map<string, number>();
-    for (const f of c.fasteners) got.set(key(f), (got.get(key(f)) ?? 0) + f.count);
-    for (const f of p.fasteners) {
-      const n = got.get(key(f)) ?? 0;
+    const got = fastenerTotals(c.fasteners);
+    for (const [key, f] of fastenerTotals(p.fasteners)) {
+      const n = got.get(key)?.count ?? 0;
       if (n < f.count) add("fasteners-incompatible", "error", `needs ${f.count} ${f.type} into the ${f.into}, and ${n ? `${n} are` : "none is"} specified`);
     }
   }
@@ -151,7 +177,7 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
   }
 
   // Demand against capacity, direction by direction.
-  const all = pt.demands;
+  const all = simultaneousLoads(pt.demands);
   let checks = all.map((d) => capacityFor(p, d));
   // Dead load alone rarely governs (NDS 2.3.2: only where D/0.9 is the greatest). Where it can't, its missing 0.9 value is not asked for.
   const governs = (d: ConnectorDemand) => all.every((o) => o === d || o.direction !== d.direction || o.basis !== d.basis || o.duration === null || d.lb / (d.duration ?? 1) >= o.lb / o.duration - 1e-9);

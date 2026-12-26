@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { lengthText, pointInPolygon, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { postSeats } from "../wood-framing/post-seats";
 import type { FindingSeverity, FramingFinding } from "../wood-framing/wall-framing-members";
 import type { FloorStock } from "../wood-floor/floor-framing-members";
 
@@ -759,6 +760,7 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
       sups.push({ id: s.id, s0: span[0], s1: span[1] });
     }
     const post = ridge.post;
+    const place = postSeats(L, post ? post.widthMm * post.plies : 0);
     ridge.postsAt.forEach((at, n) => {
       if (at < -1 || at > L + 1) { findings.push(finding(`post-off-${code}`, "error", `${x.name} ${id}: the post at ${say(at)} is past its ${say(L)} length.`, { incomplete: true })); return; }
       if (!post || ridge.postBaseZ === null) { findings.push(finding(`bad-${code}`, "error", `${x.name} ${id}: state the post size and where the posts stand (post_base_z_mm).`, { incomplete: true })); return; }
@@ -767,7 +769,12 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
         findings.push(finding(`bad-${code}`, "error", `${x.name} ${id}: set the base of the post at ${say(at)} below the underside of the beam.`, { incomplete: true }));
         return;
       }
-      const c = pt(add(r.a, mul(dir, Math.min(L - post.widthMm / 2, Math.max(post.widthMm / 2, at)))));
+      const centre = place(at);
+      if (centre === null) {
+        findings.push(finding("post-overlap", "error", `${x.name} ${id}: the post at ${say(at)} overlaps another post or does not fit under the beam.`, { incomplete: true }));
+        return;
+      }
+      const c = pt(add(r.a, mul(dir, centre)));
       const postId = `${id}-post-${n + 1}`;
       members.push({
         key: postId, role: "post", size: post.label, a: c, b: c, widthMm: post.widthMm * post.plies, depthMm: post.depthMm,
