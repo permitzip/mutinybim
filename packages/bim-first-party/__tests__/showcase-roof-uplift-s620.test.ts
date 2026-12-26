@@ -42,7 +42,7 @@ describe("Showcase S-620", () => {
     const p = inPack(() => upliftLoadPathOf(model.elements, model.elements[IDS.uplift]!)!);
     expect(p.complete).toBe(false);
     expect(p.unresolved.join(" ")).toMatch(/no connector is on them/);
-    expect(new Set(p.links.map((l) => l.step))).toEqual(new Set(["load", "member", "joint", "hold_down", "footing"]));
+    expect(new Set(p.links.map((l) => l.step))).toEqual(new Set(["load", "member", "seat", "joint", "wall", "hold_down", "footing"]));
   });
   it("gives a guest none of the stated loads or products", () => {
     const guest = inPack(() => playCopy(model)).model.elements;

@@ -12,7 +12,9 @@ import { GRAVITY_TRANSFER_GROUP, GRAVITY_TRANSFER_IDS } from "./showcase-gravity
  * (structural.roofUplift, structural.connectors). One case's pressure is
  * worked out from a site and a coefficient. The house's shear walls blow in
  * the same wind, so each hold-down gets overturning and uplift together, the
- * members bent up are checked, and so are the footings.
+ * members bent up are checked, and so are the panels that carry the uplift
+ * with the shear, the bottom plates and the footings. The long footings fail
+ * their own bending on purpose.
  *
  * Every pressure, coefficient, dead load, design value and product is made
  * up. It adds a lateral system, an uplift set and a connector set to S-611's
@@ -52,17 +54,19 @@ const lateral = () => ok(lateralSettingValues({
   options: { deadFactor: { factor: 0.6, source: `${SYN}: 0.6D` }, holdDownOffsetIn: { in: 3, source: SYN } },
 }));
 const wood = { fb: 900, fv: 180, ft: 575, e: 1_600_000, emin: 580_000, cd: 1.6, source: SYN };
+const panels = { panel: "osb" as const, thicknessIn: 0.4375, g: { value: 0.5, source: SYN }, nominal: { plf: 430, source: `${SYN}: not Table 4.4.1's value` }, rows: 1 as const, rowSpacingIn: 3, edgeIn: 0.75, joints: "none" as const, top: { upperPlate: true, sameSide: true }, source: `${SYN}: wall panels` };
 const uplift = () => ok(roofUpliftValues({
   gravityTransfer: house.transfer, basis: "asd",
   cases: [
-    { name: "W1", method: "directional", roofs: [{ framing: house.roofFraming, psf: 24, source: `${SYN}: whole roof` }] },
+    { name: "W1 X", method: "directional", direction: "x", roofs: [{ framing: house.roofFraming, psf: 24, source: `${SYN}: whole roof` }] },
     { name: "W2 EDGE", method: "components", roofs: [{ framing: house.roofFraming, psf: 18, source: `${SYN}: whole roof` }, { framing: house.roofFraming, psf: 48, source: `${SYN}: west edge zone`, members: ["R1-f0", "R2-f0", "R3-f0"] }] },
-    { name: "W3 SITE", method: "directional", roofs: [{ framing: house.roofFraming, coefficient: { value: -0.7, zone: "G x Cp" }, source: `${SYN}: coefficient` }] },
+    { name: "W1 Y SITE", method: "directional", direction: "y", roofs: [{ framing: house.roofFraming, coefficient: { value: -0.7, zone: "G x Cp" }, source: `${SYN}: coefficient` }] },
   ],
   resistingDead: [{ framing: house.roofFraming, psf: 8, source: `${SYN}: least roof dead load` }],
   wallWeight: [...house.upperWalls, ...house.lowerWalls].map((wall) => ({ wall, plf: 64, source: `${SYN}: 8 psf wall` })),
   site: { speedMph: 115, riskCategory: "II", exposure: "C", meanRoofHeightFt: 25, leastWidthFt: 24, enclosure: "enclosed", kzt: 1, source: `${SYN}: site` },
-  lateral: { system: ids.lateral, pairs: [{ case: "W1", direction: "x" }, { case: "W1", direction: "y" }], upliftBy: "hold_downs", source: SYN },
+  // Each case says which way it blows, so the pairs with the lateral system's wind follow.
+  lateral: { system: ids.lateral, upliftBy: "hold_downs", source: SYN },
   members: [
     { id: "RAFTERS", on: { framing: house.roofFraming, members: "all", role: "rafter" }, ...wood, cf: 1.2, cr: 1.15, bottomBraceFt: 0, deflection: 180 },
     { id: "RIDGE", on: { framing: house.roofFraming, members: ["RB1"] }, ...wood, cf: 1, bottomBraceFt: 12, deflection: 240, pliesLb: 900 },
@@ -71,8 +75,20 @@ const uplift = () => ok(roofUpliftValues({
     { id: "STUDS", on: { walls: [south, north, southBelow, northBelow], part: "studs" }, section: { thicknessIn: 1.5, depthIn: 5.5 }, ...wood, cft: 1.3, cf: 1.3, cr: 1.15, studSpacingIn: 16, facePsf: 26 },
     { id: "JAMBS", on: { walls: [south, north, southBelow, northBelow], part: "jambs" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cft: 1.3, cf: 1.3, studSpacingIn: 45, facePsf: 26 },
     { id: "TOP PLATES", on: { walls: [south, north, southBelow, northBelow], part: "top_plate" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cfu: 1.15, studSpacingIn: 16 },
+    { id: "CHORD POSTS", on: { walls: [...house.upperWalls, ...house.lowerWalls], part: "chords" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cft: 1.3, holeIn: 0.6875 },
   ],
   footings: { concretePcf: 145, soilPcf: 100, soilDepthFt: 2, allowablePsf: 1500, friction: 0.35, slidingFactor: 1, source: `${SYN}: soil report` },
+  // The long walls' panels take the rafters' uplift down while they carry shear (SDPWS 4.4): the upper ones to the rim, the lower ones to the sill's bolts.
+  sheathing: [
+    { ...panels, walls: [south, north], base: { to: "common_member", rows: 1, spacingIn: 3 } },
+    { ...panels, walls: [southBelow, northBelow], base: { to: "foundation", maxSpacingIn: 32, endMinIn: 6, endMaxIn: 9, source: `${SYN}: bolt spacing limit` } },
+  ],
+  solePlates: [
+    { walls: [southBelow, northBelow], load: "through_plate", washer: { thicknessIn: 0.25, widthIn: 3, lengthIn: 3, edgeIn: 0.5 }, bolt: { diaIn: 0.625, spacingIn: 24, upLb: 1400, basis: "asd", source: `${SYN}: anchor bolt` }, fcPerp: { psi: 425, source: SYN }, source: `${SYN}: sill detail` },
+    { walls: [westBelow, eastBelow, west, east], load: "past_plate", source: `${SYN}: straps from post to post` },
+  ],
+  bearing: [{ id: "RIDGE STRAPS", on: { framing: house.roofFraming, posts: "top" }, kind: "strap", lengthIn: 1.25, widthIn: 4.5, endIn: 0, fcPerp: 425, source: SYN }],
+  footingStrength: [{ footings: [...house.footings], hogLbFt: 1500, sagLbFt: 1500, shearLb: 1500, basis: "asd", source: `${SYN}: footing section` }],
 }));
 const product = (model: string, use: "roof_to_wall" | "strap" | "tie" | "hold_down", lb: number, count: number): ConnectorProduct => ({
   origin: "engineer", model, source: SYN, use: [use], basis: "asd", capacities: [{ direction: "up", lb, duration: 1.6 }], fasteners: [{ into: "each member", type: "8d x 1-1/2 in", count }], limits: { slopeDeg: 45 },
@@ -137,7 +153,8 @@ export function showcaseRoofUpliftSheet(): readonly Command[] {
         "1. THE ENGINEER STATES THE UPLIFT ON THE ROOF, OR THE SITE AND A COEFFICIENT IT IS WORKED OUT FROM, AND THE DEAD LOAD THEY ALLOW AGAINST IT.",
         "2. IT GOES DOWN THE SAME MEMBERS, WALLS AND POSTS THE GRAVITY LOADS USE. A HEADER TAKES IT TO ITS JAMBS.",
         "3. A CROSS MARKS EACH STUD LINE THAT IS PULLED UP. LARGE CROSSES ARE JAMBS AND POSTS.",
-        "4. THE SHEAR WALLS' OVERTURNING IN THE SAME WIND IS ADDED AT EACH HOLD-DOWN. EARTHQUAKE AND COMPONENT WIND ARE NEVER ADDED TO IT.", "5. THE LOAD PATH LISTS EVERY LINK, ROOF TO FOOTING, AND WHAT IS NOT RESOLVED. NOT CHECKED: FORCES ACROSS THE GRAIN OF A SOLE PLATE.",
+        "4. THE SHEAR WALLS' OVERTURNING IN THE SAME WIND IS ADDED AT EACH HOLD-DOWN. EARTHQUAKE AND COMPONENT WIND ARE NEVER ADDED TO IT.", "5. THE LOAD PATH LISTS EVERY LINK, ROOF TO FOOTING, AND WHAT IS NOT RESOLVED.", "6. ON THE LONG WALLS THE PANELS CARRY THE UPLIFT WHILE THEY CARRY SHEAR (SDPWS 4.4). A BOTTOM PLATE HAS NO STRENGTH ACROSS ITS GRAIN: ITS PLATE WASHERS ARE CHECKED AS A DETAIL.",
+        "7. THE LONG FOOTINGS' OWN BENDING IS OVER WHAT IS STATED FOR IT ON PURPOSE, TO SHOW A CHECK THAT FAILS.",
         "MADE-UP LOADS AND PRODUCTS. NOT FOR CONSTRUCTION.",
       ].map((text) => ({ runs: [{ text }] }))],
     } as Command,
