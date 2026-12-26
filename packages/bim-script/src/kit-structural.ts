@@ -9,6 +9,9 @@ import { gravityTransfer } from "./kit-gravity-transfer";
 import { lateralSystem } from "./kit-lateral";
 import { connectors } from "./kit-connectors";
 import { fireBlocking } from "./kit-fire-blocking";
+import { wallBracing } from "./kit-wall-bracing";
+import { framingCuts } from "./kit-framing-cuts";
+import { woodOrder } from "./kit-wood-order";
 import { foundationLayout } from "./kit-foundation-layout";
 import { masonry } from "./kit-masonry";
 import { steelFraming } from "./kit-steel-framing";
@@ -221,4 +224,4 @@ function equipmentMass(ctx: ScriptContext, partId: string): Measure | null {
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...steelFraming, ...foundationLayout, ...masonry });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...wallBracing, ...framingCuts, ...woodOrder, ...steelFraming, ...foundationLayout, ...masonry });
