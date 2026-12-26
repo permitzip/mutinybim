@@ -6,7 +6,7 @@
  * plan turned a quarter a room's number printed on top of its name, and a
  * part's mark landed on words it had been kept clear of.
  */
-import { buildViewScene, modelToPaper, paperTextWidth, type ModelState, type PartTypeDefinition, type Primitive } from "../src";
+import { buildViewScene, modelToPaper, paperTextWidth, paperToModel, type ModelState, type PartTypeDefinition, type Primitive, type Vec2 } from "../src";
 import { commit, FT, officeModel, rect } from "./c7c-fixtures";
 
 const SCALE = 48;
@@ -69,6 +69,23 @@ describe.each(TURNS)("a plan turned %i degrees", (turnDeg) => {
       return words.filter((w) => mark && / TO |IN 12$/.test(w.text) && overlap(mark, w)).map((w) => `${w.text} from ${dx},${dy}`);
     }));
     expect(hits).toEqual([]);
+  });
+
+  it.each(["east", "north"])("moves a part's mark off a small pipe running %s through it", (way) => {
+    const at = { x: -12 * FT, y: -12 * FT };
+    // The pipe's own words would push the mark aside too, so they are off.
+    const base = commit(device(plan(turnDeg), at.x, at.y), { type: "set_view_properties", viewId: "plan", props: { showLineCodes: false, hiddenCategories: ["run_labels"] } });
+    const markOf = (m: ModelState) => ink(texts(m).find((w) => w.text === "DIFF-1234")!);
+    const first = markOf(base);
+    const { frame } = buildViewScene(base, "plan");
+    const mid = paperToModel(frame, { x: (first.x0 + first.x1) / 2, y: (first.y0 + first.y1) / 2 });
+    const points = way === "east" ? [{ x: mid.x - 8 * FT, y: mid.y }, { x: mid.x + 8 * FT, y: mid.y }] : [{ x: mid.x, y: mid.y - 8 * FT }, { x: mid.x, y: mid.y + 8 * FT }];
+    const piped = commit(base, { type: "route_run", idPrefix: "p", levelId: "lvl-1", domain: "pipe", size: { shape: "pipe", nominalMm: 50.8, material: "pex" }, elevationMm: 300, system: { id: "cw", kind: "domestic_cold_water", name: "CW" }, points });
+    const mark = markOf(piped);
+    const [a, b] = points.map((q) => modelToPaper(frame, q)) as [Vec2, Vec2];
+    const struck = Array.from({ length: 2001 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / 2000, y: a.y + ((b.y - a.y) * i) / 2000 }))
+      .filter((q) => q.x > mark.x0 && q.x < mark.x1 && q.y > mark.y0 && q.y < mark.y1);
+    expect(struck).toEqual([]);
   });
 });
 
