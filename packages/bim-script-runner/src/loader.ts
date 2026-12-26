@@ -21,7 +21,8 @@ function readCache() {
 
 const cachedData = warming ? undefined : readCache();
 // On cachedDataRejected, Script has already compiled the source normally.
-const script = new Script(source.toString(), { filename: __filename, ...(cachedData && { cachedData }) });
+// The program is plain ASCII (`asciiProgram`), so latin1 reads the same text, and Node keeps text this long outside the heap the caps limit.
+const script = new Script(source.toString("latin1"), { filename: __filename, ...(cachedData && { cachedData }) });
 if (process.argv[2] === "--cache-status") process.stderr.write(!cachedData ? "miss" : script.cachedDataRejected ? "rejected" : "hit");
 // The CommonJS wrapper emitted by buildScriptRunner, before reading stdin.
 type Initialize = (exports: unknown, require: NodeRequire, module: NodeModule, filename: string, dirname: string) => void;
