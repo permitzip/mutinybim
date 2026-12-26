@@ -46,7 +46,7 @@ npm run example -- wood-house-status
 ```
 
 The next lays a house's sheathing, counts its nails and lists what to buy with
-made-up prices, then widens a window (sheets S-630 and S-631):
+made-up prices, then widens a window (sheets S-641 and S-642):
 
 ```bash
 npm run example -- wood-panels-and-purchase
