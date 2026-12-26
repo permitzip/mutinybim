@@ -264,7 +264,7 @@ const tagTargets = new WeakMap<object, Map<string, TagTargets>>();
 /** A view's own settings, whichever copy of it (its template filled in or not) is asked about. */
 function sameSettings(a: ViewElement, b: ViewElement): boolean {
   if (a === b) return true;
-  const [p, q]: Readonly<Record<string, unknown>>[] = [{ ...a.props, crop: a.crop }, { ...b.props, crop: b.crop }];
+  const [p, q]: Readonly<Record<string, unknown>>[] = [{ ...a.props, cropMin: a.cropMin, cropMax: a.cropMax }, { ...b.props, cropMin: b.cropMin, cropMax: b.cropMax }];
   return [...new Set([...Object.keys(p ?? {}), ...Object.keys(q ?? {})])].every((k) => p?.[k] === q?.[k]);
 }
 

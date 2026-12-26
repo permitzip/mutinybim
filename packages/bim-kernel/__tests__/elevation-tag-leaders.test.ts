@@ -106,6 +106,14 @@ describe("a tag's leader in an elevation", () => {
     expect(end(m, "roof", { x: 5000, y: 4500 })).toBeNull();
   });
 
+  it("follows a crop that is only being tried out, before the model is saved with it", () => {
+    const m = building();
+    const saved = viewOf(m.head);
+    const head = { x: 11_000, y: 5000 };
+    within(tagLeaderTarget(m.head, saved, spec("upper"), head), { x: 8800, y: 4900 }, { x: 9000, y: 5100 });
+    within(tagLeaderTarget(m.head, { ...saved, cropMax: { x: 7000, y: 12_000 } }, spec("upper"), head), { x: 6800, y: 4900 }, { x: 7000, y: 5100 });
+  });
+
   it("bends at a hand-placed elbow and still ends on the element", () => {
     const m = building();
     addTag(m, "upper", { x: 11_000, y: 9000 }, { elbow: { x: 10_000, y: 6000 } });
