@@ -1087,6 +1087,7 @@ function drawPlan(
   const own = levelElements(model, view);
   const cover = marksShown || automaticSpaceLabelsShown(view) ? labelCoverIn(model, view, { own, others }) : undefined;
   const coveringRuns = marksShown ? cover?.coveringRuns() : undefined;
+  const runLines = marksShown ? cover?.runLines() : undefined;
   const roomNames = runLabelsShown(view) ? cover?.names() : undefined;
   const symScale = view.props?.symbolScale ?? 1;
   const deferredParts: { resolved?: ReturnType<typeof resolvePartPlan>; readonly el: PartInstance; readonly tone: Tone; readonly planSymbol: boolean | null; readonly detail: DetailLevel; readonly projectionPen: (pen: Pen) => Pen; readonly elementDash: readonly number[] | undefined }[] = [];
@@ -1162,6 +1163,7 @@ function drawPlan(
           circle: partCircle,
           takenBoxes: takenPartBoxes,
           ...(coveringRuns ? { coveringRuns } : {}),
+          ...(runLines ? { runLines } : {}),
           skipClearances: true,
         },
       );
@@ -2198,7 +2200,12 @@ interface LabelCover {
   names(): PartLabelIndex | undefined;
   /** Every double-line run that masks what is under it, or undefined when the plan has none. */
   coveringRuns(): PartLabelIndex | undefined;
+  /** The lines of every run the plan draws single-line, or undefined when it draws none. */
+  runLines(): PartLabelIndex | undefined;
 }
+
+/** Paper mm a part mark keeps clear of either side of a single-line run's line. */
+const RUN_LINE_CLEAR_MM = 0.5;
 
 const labelCovers = new WeakMap<ModelState["elements"], WeakMap<ViewElement, LabelCover>>();
 
@@ -2217,16 +2224,20 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
   const visibility = planVisibility(model, view, listed);
   const parts: PartInstance[] = [];
   const runs: Array<{ el: LabelRun; path: readonly Vec2[]; width: number; bounds: ModelBox }> = [];
+  const lineRuns: LabelRun[] = [];
   const rooms: Array<Extract<BimElement, { kind: "room" }>> = [];
   for (const el of visibility.elements) {
     if (el.kind === "part") {
       if (el.planned === undefined) parts.push(el);
     } else if (el.kind === "room") {
       if (el.outline.length >= 3) rooms.push(el);
-    } else if (runsMask && el.kind === "run_segment" && (el.size.shape === "rect" || el.size.shape === "round" || el.size.shape === "oval")) {
-      const width = el.size.shape === "round" ? el.size.diameter : el.size.width;
-      const path = el.flex ? flexPlanPoints(el) : [el.start, el.end];
-      runs.push({ el, path, width, bounds: grown(boundsOfPoints(path), width / 2, width / 2) });
+    } else if (el.kind === "run_segment") {
+      lineRuns.push(el);
+      if (runsMask && (el.size.shape === "rect" || el.size.shape === "round" || el.size.shape === "oval")) {
+        const width = el.size.shape === "round" ? el.size.diameter : el.size.width;
+        const path = el.flex ? flexPlanPoints(el) : [el.start, el.end];
+        runs.push({ el, path, width, bounds: grown(boundsOfPoints(path), width / 2, width / 2) });
+      }
     }
   }
 
@@ -2272,6 +2283,7 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
     return boxes;
   };
   let covering: PartLabelIndex | null | undefined;
+  let lines: PartLabelIndex | null | undefined;
   let names: PartLabelIndex | null | undefined;
 
   const cover: LabelCover = {
@@ -2300,6 +2312,33 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
         for (const b of boxes) covering?.add(b);
       }
       return covering ?? undefined;
+    },
+    runLines: () => {
+      if (lines === undefined) {
+        lines = null;
+        const half = RUN_LINE_CLEAR_MM * paperScale;
+        for (const el of lineRuns) {
+          if (!shows(el)) continue;
+          const look = elementLook(model, view, el);
+          if (!isSingleLineRun(el.domain, el.size, look.detailLevel ?? display.detail, look.singleLineBelowMm)) continue;
+          // Small boxes along each leg, so a diagonal line blocks only the spots it crosses.
+          const path = el.flex ? flexPlanPoints(el) : [el.start, el.end];
+          let from: Vec2 | undefined;
+          for (const to of path) {
+            const along = from ? sub(to, from) : undefined;
+            const len = along ? length(along) : 0;
+            // A riser seen end-on draws its own symbol, not a line.
+            if (from && along && len >= 1) {
+              const pieces = Math.max(1, Math.min(400, Math.ceil(len / (2 * half))));
+              const r = Math.max(half, len / pieces / 2);
+              lines ??= new PartLabelIndex(paperScale);
+              for (let i = 0; i <= pieces; i++) lines.add(grown(boundsOfPoints([add(from, scale(along, i / pieces))]), r, r));
+            }
+            from = to;
+          }
+        }
+      }
+      return lines ?? undefined;
     },
     filled: (room, area) => {
       const boxes = partsIn(room).flatMap(fillsOf);
@@ -5086,6 +5125,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   }
   // 2. Part marks SECOND (matches `drawView`'s `flushParts()`).
   const coveringRuns = marksShown ? labelCoverIn(model, view).coveringRuns() : undefined;
+  const runLines = marksShown ? labelCoverIn(model, view).runLines() : undefined;
   for (const dp of markParts) {
     drawPartSymbol(model, dp.el, noop, noop, dp.planSymbol, dp.detail, {
       scale: frame.scale,
@@ -5094,6 +5134,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       takenBoxes: taken,
       markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
       ...(coveringRuns ? { coveringRuns } : {}),
+      ...(runLines ? { runLines } : {}),
       onMarkPlaced: (m) => {
         const at = toPaper(m.at);
         hits.push({

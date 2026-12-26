@@ -163,6 +163,8 @@ export interface DrawPartSymbolOptions {
   readonly takenBoxes?: PartLabelStore;
   /** Runs that print over a mark: a mark takes a spot clear of them when it has one. */
   readonly coveringRuns?: PartLabelIndex;
+  /** Lines of single-line runs on the plan: a mark takes a spot clear of them when it has one, as for `coveringRuns`. */
+  readonly runLines?: PartLabelIndex;
   /** Whether a candidate baseline and its printed width fit the view's annotation crop. */
   readonly markFits?: (baseline: Vec2, text: string, sizeMm: number, width: number) => boolean;
   /** Optional sink notified whenever an automatic part mark is placed (used for interactive mark picking/dragging). */
@@ -1602,7 +1604,8 @@ const MARK_LEADER_GAP_MM = 3;
  * Where a part's automatic mark goes (world mm, its centre) and whether it
  * needs a leader back to its part. The first spot beside the symbol clear of
  * every symbol, wall and printed word in `taken` (other marks, placed tags,
- * size labels, room names) and of the runs printed over marks wins. With none,
+ * size labels, room names), of the runs printed over marks and of the lines
+ * of single-line runs wins. With none,
  * the mark moves further off on a leader to the first clear spot there; only
  * then does it settle under a run, and as a last resort it takes the first
  * spot that covers no other words (a symbol or wall line at worst), never
@@ -1620,6 +1623,7 @@ function placePartMark(
   markSizeMm = MARK_SIZE_MM,
   coveringRuns?: PartLabelIndex,
   fits?: DrawPartSymbolOptions["markFits"],
+  runLines?: PartLabelIndex,
 ) {
   const textH = markSizeMm * viewScale;
   const textW = Math.max(textH * 0.75, mark.length * markSizeMm * 0.72 * viewScale);
@@ -1675,7 +1679,7 @@ function placePartMark(
       // Even ranks leave a tie-break for a leader that crosses text.
       let cost = 0;
       if (taken && overlapsLabelStore(taken, head)) cost = overlapsWordsInStore(taken, head) ? 6 : 4;
-      else if (coveringRuns?.overlaps(head)) cost = 2;
+      else if (coveringRuns?.overlaps(head) || runLines?.overlaps(head)) cost = 2;
       if (cost >= bestCost) continue;
       const tail = nearestOnBox(own, at);
       const start = nearestOnBox(head, tail);
@@ -1889,7 +1893,7 @@ export function drawPartSymbol(
     const markStyle = resolveTextStyle(model, "part_mark");
     const markText = markStyle?.uppercase ? rawMark.toUpperCase() : rawMark;
     const markSize = markStyle?.textSizeMm ?? MARK_SIZE_MM;
-    const placed = placePartMark(part, markText, symbolBox, viewScale, opts.takenBoxes, hasCenterText, markSize, opts.coveringRuns, opts.markFits);
+    const placed = placePartMark(part, markText, symbolBox, viewScale, opts.takenBoxes, hasCenterText, markSize, opts.coveringRuns, opts.markFits, opts.runLines);
     if (placed) {
       if (placed.leader) line(...placed.leader, "thin");
       text(
