@@ -17,6 +17,8 @@ export const STRUCTURAL_CODE_EDITIONS = {
   aisi_s100: ["2012", "2016", "2024"],
   /** AISI S240, cold-formed steel structural framing. */
   aisi_s240: ["2015", "2020"],
+  /** AISI S400, seismic design of cold-formed steel structural systems. */
+  aisi_s400: ["2015", "2020"],
 } as const;
 
 export type StructuralCodeFamily = keyof typeof STRUCTURAL_CODE_EDITIONS;
@@ -31,6 +33,7 @@ export const STRUCTURAL_CODE_IDENTITIES: Readonly<Record<StructuralCodeFamily, {
   irc: { instrument: "IRC", discipline: "structural.irc", label: "IRC" },
   aisi_s100: { instrument: "AISI S100", discipline: "structural.aisi_s100", label: "AISI S100" },
   aisi_s240: { instrument: "AISI S240", discipline: "structural.aisi_s240", label: "AISI S240" },
+  aisi_s400: { instrument: "AISI S400", discipline: "structural.aisi_s400", label: "AISI S400" },
 };
 
 export type StructuralEditionResolution =

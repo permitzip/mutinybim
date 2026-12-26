@@ -3,7 +3,7 @@ import { lengthText, surfaceFaceRow, unitSystemOf, type BimElement, type ClassPl
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
-import { selectedProduct } from "./cfs-catalog";
+import { evidenceOf, selectedProduct } from "./cfs-catalog";
 import { cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
 import { cfsDeckCutList, type CfsDeckMember } from "./cfs-deck-members";
 import {
@@ -122,7 +122,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
   const say = (mm: number) => lengthText(mm, units);
   const state = !read.complete ? "INCOMPLETE" : read.engineering === "over" ? "OVER STRENGTH" : read.engineering === "complete" ? "every member and item settled" : read.engineering === "none" ? "strength not checked" : "strength not fully checked";
   const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS OR GEOMETRY" : "not accepted";
-  const made = (designation: string) => { const x = selectedProduct(s.products, designation); return x ? `${print(designation)}, ${print(x.maker)}${x.productId ? ` ${print(x.productId)}` : ""} (${x.status})` : print(designation); };
+  const made = (designation: string) => { const x = selectedProduct(s.products, designation); return x ? `${print(designation)}, ${print(x.maker)}${x.productId ? ` ${print(x.productId)}` : ""} (${print(evidenceOf(x))})` : print(designation); };
   const braced = (b: NonNullable<typeof d>["bracing"]) => { const side = (v: number | "held" | undefined) => (v === undefined ? "none" : v === "held" ? "held" : `${v} in`); return b ? `top flange ${side(b.topIn)}, bottom ${side(b.bottomIn)}: ${print(b.source)}` : "none counted"; };
   const layoutRows: string[][] = s.trusses ? trussRows(read, say) : !l ? [["-", "NOT STATED"]] : [
     ...(s.floor ? [["Joists", `${made(s.floor.joist)} at ${say(s.floor.spacingMm)}${s.floor.continuous ? ", continuous over dropped supports" : ""}`], ["Rim track", made(s.floor.rim)], ...s.floor.girders.map((g) => [`Girder ${g.id}`, `${g.plies}-${made(g.size)}`])] : []),

@@ -94,6 +94,8 @@ export interface CfsSystemsInput {
   readonly uprights: readonly { readonly m: CfsWallMember; readonly tributaryMm: number; readonly axialLb: number; readonly plf: number }[];
   readonly unbracedMm: (m: CfsWallMember) => number;
   readonly codeReason: string | null;
+  /** The same for panels that resist earthquakes. */
+  readonly seismicReason: string | null;
 }
 
 const steelOf = (products: readonly CfsProduct[], d: CfsWallDesign, designation: string, track = false) => {
@@ -305,6 +307,7 @@ export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
     const at = (u: number, inward: 1 | -1) => full.filter((m) => { const x = inward === 1 ? m.u0 - u : u - m.u1; return x > -26 && x < stud.shape.flangeIn * IN * p.chord.count + 26; });
     const ends = [at(p.fromMm, 1), at(p.toMm, -1)];
     const make = (): { readonly checks: readonly CfsCheck[]; readonly elsewhere?: ReadonlySet<string>; readonly upliftLb?: number } | { readonly refused: string } => {
+      if (p.basis === "seismic" && i.seismicReason) return { refused: i.seismicReason };
       if (!(lengthMm > 0) || p.toMm > i.lengthMm + 1) return { refused: "The panel's ends are not in the wall." };
       if (l.slipGapMm > 0) return { refused: "The top track slips over the studs, so it passes no shear to this panel." };
       if (inside.length && (p.kind === "strap" || p.type === "I")) return { refused: `${inside.map(nameOf).join(", ")} is inside it. End the panel at the opening${p.kind === "sheathed" ? ", or use type II" : ""}.` };
