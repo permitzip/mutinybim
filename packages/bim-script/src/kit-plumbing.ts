@@ -44,6 +44,8 @@ import {
   type UnitSystem,
 } from "@permitzip/bim-kernel";
 import { compareDrainFall } from "@permitzip/bim-calc";
+import { gasPressurePair, type GasPressureInput, type GasPressurePair } from "@permitzip/bim-calc";
+export type { GasPressureInput, GasPressurePair } from "@permitzip/bim-calc";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart, PlanPoint } from "./kit-building";
@@ -608,7 +610,7 @@ export type IndirectWasteReview = {
 });
 
 export interface ProposeCleanoutsSpec {
-  /** Specific drainage segment ids to inspect (defaults to horizontal drain segments of `system` or the model). */
+  /** Specific drainage segment ids to inspect. Omit for horizontal drains of `system` or the model. An empty list is refused. */
   readonly segments?: readonly string[];
   /** Optional drainage system id or name (used when `segments` is omitted). */
   readonly system?: string;
@@ -1379,6 +1381,11 @@ function readFallBasis(basis: FallBasis | undefined, field: string) {
 }
 
 export const plumbing = {
+  /** Check only the pressure pair, using the same domain as plumbing.size_gas. */
+  gasPressurePair(inlet: GasPressureInput, drop: GasPressureInput): GasPressurePair {
+    return gasPressurePair(inlet, drop);
+  },
+
   /**
    * Mark one end of an indirect waste or condensate pipe as open on purpose, so `open-run-end` and
    * `checks.openEnds` stop listing it with the ends left open by accident. The mark says the end is
@@ -1920,7 +1927,13 @@ export const plumbing = {
     projectCodeSettings(ctx, "plumbing.proposeCleanouts");
     const { segmentIds, units } = onWorking(ctx, "plumbing.proposeCleanouts", (m) => {
       const units = unitSystemOf(m);
-      if (spec.segments && spec.segments.length > 0) return { segmentIds: [...spec.segments], units };
+      if (spec.segments !== undefined) {
+        const ids = spec.segments;
+        if (!Array.isArray(ids) || ids.length === 0) {
+          throw new ScriptRunError("plumbing.proposeCleanouts needs segments to be a non-empty list. Omit segments to check the named system or all eligible drains.");
+        }
+        return { segmentIds: [...spec.segments], units };
+      }
       const sysId = spec.system ? resolvePipeSystem(m, spec.system).id : null;
       const horizontalDrains = elementsOfKind(m.elements, "run_segment")
         .filter((s) => {
@@ -2853,7 +2866,7 @@ export const plumbing = {
    * Required plumbing fixtures from an occupant load, against the fixture table the person supplies, compared with
    * the fixtures modelled (idea 52). The kit ships no code table: `table` carries its rows and where they come from,
    * and the result repeats that source. A group no connection type is mapped to is unknown, never zero; a load that
-   * can't be read is unknown, never a pass. Read-only; needs `reads: { all: true }`. Needs a licensed reviewer before it is relied on.
+   * can't be read is unknown, never a pass. Read-only; needs `reads: { all: true }`.
    */
   requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult {
     return onCompleteWorking(ctx, "plumbing.requiredFixtures", (m) => {

@@ -29,6 +29,7 @@ import {
   SPACE_GAIN_PARAM,
   SPACE_THERMAL_PARAM,
   UNIT_AIR_ANALYSIS,
+  unitOperatingModel,
   UNIT_VENTILATION_CHART_ID,
   VentilationControlRefusal,
   buildApplyScenarioCommands,
@@ -72,16 +73,17 @@ import {
   type ThermalMassMode,
   type CompiledVentilation,
   type SavedVentilation,
+  type UnitOperatingModel,
   type VentilationChartShows,
   type VentilationRunOptions,
 } from "@permitzip/bim-pack-thermal";
-import { measureIn, type Measure } from "@permitzip/bim-units";
+import { measureIn, qty, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { units } from "./define";
 import { building, type PlanPoint } from "./kit-building";
 import { documents } from "./kit-documents";
 import type { ScriptAnalysisRequest, ScriptExportRequest } from "./output";
-import { onCompleteWorking, onWorking, onWorkingIfAny } from "./working";
+import { onCompleteWorking, onWorking, onWorkingIfAny, sliceOf } from "./working";
 
 export type {
   CompiledUnitVentilation,
@@ -90,6 +92,16 @@ export type {
   RoomContaminantInput,
   SavedVentilation,
   SavedVentilationDay,
+  UnitControlId,
+  UnitControlValue,
+  UnitModeCapacity,
+  UnitModeKind,
+  UnitOperatingConflict,
+  UnitOperatingGap,
+  UnitOperatingMode,
+  UnitOperatingModel,
+  UnitValue,
+  UnitValueSource,
   UnitVentilationControlInput,
   VentilationChartShows,
   VentilationControl,
@@ -706,15 +718,26 @@ export const thermal = {
         assemblyCount += 1;
       }
 
-      const allWarnings = [
+      // Validation only sees the exported objects. A missing window can leave a valid opaque wall.
+      const slice = sliceOf(ctx);
+      const coverage = slice?.areaOnly
+        ? "This epJSON covers a partial model limited to one level or zone. Open the whole model to check building totals."
+        : slice && !slice.complete
+          ? "This epJSON may cover only a partial model. Check for missing openings or equipment. Set reads: { all: true } to check the whole model."
+          : undefined;
+      const warnings = [
+        ...(coverage ? [coverage] : []),
         ...(annualResolved?.warning ? [annualResolved.warning] : []),
         ...compiled.warnings,
         ...validation.warnings.map((w) => `${w.path}: ${w.message}`),
       ];
-      const warnings =
-        allWarnings.length <= maxWarnings
-          ? allWarnings
-          : [...allWarnings.slice(0, maxWarnings - 1), `${allWarnings.length - (maxWarnings - 1)} additional warning(s) omitted.`];
+      if (warnings.length > maxWarnings) {
+        const omitted = warnings.length - maxWarnings + 1;
+        const last = coverage && maxWarnings === 1
+          ? `${coverage} ${omitted - 1} additional warning(s) omitted.`
+          : `${omitted} additional warning(s) omitted.`;
+        warnings.splice(maxWarnings - 1, omitted, last);
+      }
 
       const summary: CompileEpJsonSummary = {
         version: opts.version?.trim() || EPJSON_VERSION,
@@ -865,6 +888,28 @@ export const thermal = {
     };
     ctx.analyze(req);
     return req;
+  },
+
+  /**
+   * How a packaged unit runs: each mode with its supply airflow, outdoor
+   * airflow and capacity, and the settings that move it between them, each
+   * with where it came from (`unit`, `sequence`, `run` or `assumed`). A value
+   * nobody states is null and listed in `gaps` with how to set it. `conflicts`
+   * lists settings the unit's data and its sequence of operation disagree on;
+   * the unit's data is used. `compileEpJson` and `runEnergyPlus` read the same
+   * model, and add the heating a unit gets only through its connections, such
+   * as an outdoor unit or hot water piping. Read all elements (`reads: { all: true }`).
+   */
+  unitOperatingModel(ctx: ScriptContext, unit: string | { readonly id: string }, run: { readonly indoorRelativeHumidity?: number } = {}): UnitOperatingModel {
+    const what = "thermal.unitOperatingModel";
+    const { indoorRelativeHumidity: rh } = run;
+    if (rh !== undefined && !(Number.isFinite(rh) && rh > 0 && rh < 1)) throw new ScriptRunError(`${what}: indoorRelativeHumidity is a fraction between 0 and 1, such as 0.55.`);
+    return onCompleteWorking(ctx, what, (model): UnitOperatingModel => {
+      const id = (typeof unit === "string" ? unit : unit.id).trim();
+      const found = unitOperatingModel(model.elements, id, rh === undefined ? {} : { indoorRelativeHumidity: qty("ratio", rh, "1") });
+      if (!found) throw new ScriptRunError(`${what}: there is no placed unit ${id} in the model.`);
+      return found;
+    });
   },
 
   /**

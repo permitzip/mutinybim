@@ -1,9 +1,9 @@
-import { isMemberPort, documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { isMemberPort, documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
-import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
+import { findingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
 import { elementName, elementShape, isSweptElbow, openingVoidBox } from "./shapes";
@@ -99,6 +99,8 @@ export interface RuleAvailability {
   readonly title: string;
   readonly available: boolean;
   readonly reason: string | null;
+  /** What it runs but can't judge, because the model doesn't say enough. Absent: nothing. */
+  readonly notChecked?: RuleNotChecked;
 }
 
 const DOC_KINDS = new Set(["view", "sheet", "viewport", "drawing_item"]);
@@ -203,7 +205,7 @@ export class LintEngine {
   /** `build` in small steps. The engine keeps what it had read until the last one. */
   *buildSteps(model: ModelState, linked: readonly LinkedModelIndex[] = []): Steps<void> {
     const state = new IndexState(model.elements);
-    yield* inPacksOf(model, state.buildSteps(linked));
+    yield* timedSteps("index a model for checks", elementCount(model.elements), inPacksOf(model, state.buildSteps(linked)));
     this.current = model;
     this.state = state;
     this.linkedModels = linked;
@@ -241,7 +243,7 @@ export class LintEngine {
     });
     const levelChange = ids.some(id => before.elements[id]?.kind === "level" || after.elements[id]?.kind === "level");
     if (!this.state) return ids;
-    if (!types.length && !levelChange) return this.state.withHostedOpenings(ids, before.elements, after.elements);
+    if (!types.length && !levelChange) return this.state.withBodyDependents(ids, before.elements, after.elements);
     const out = new Set(ids);
     if (levelChange) {
       for (const el of this.state.levelDependents(before.elements, after.elements, ids)) out.add(el.id);
@@ -249,7 +251,7 @@ export class LintEngine {
     for (const typeId of types) {
       for (const instId of this.state.instancesOfType(typeId)) out.add(instId);
     }
-    return this.state.withHostedOpenings([...out], before.elements, after.elements);
+    return this.state.withBodyDependents([...out], before.elements, after.elements);
   }
 
   /**
@@ -373,6 +375,20 @@ export class LintEngine {
       if (opts.deadline !== undefined && performance.now() > opts.deadline) throw new LintDeadline();
     };
 
+    if (scope.all) {
+      for (const r of rules) r.runOnModel?.(ctx);
+      tick();
+    }
+    // An unread body has no box, so it can't be shown to be outside an edit's scope: every run reports it.
+    if (state.unread.size) {
+      const readers = rules.filter((r) => r.onUnreadBody);
+      for (const [id, err] of state.unread) {
+        const el = model.elements[id];
+        if (el) for (const r of readers) r.onUnreadBody?.(ctx, el, err);
+        tick();
+        yield;
+      }
+    }
     const elementRules = rules.filter((r) => r.scope === "element");
     const systemRules = rules.filter((r) => r.scope === "system");
     const pairsFrom = ctx.pairsFrom;
@@ -424,7 +440,7 @@ export class LintEngine {
       if (!el) continue;
       for (const r of rulesHere(id, el.kind)) {
         if (r.prepare) yield* r.prepare(ctx, el);
-        r.run(ctx, el);
+        timedWork(`rule ${r.id}`, undefined, () => r.run(ctx, el));
       }
       tick();
       yield;
@@ -565,7 +581,8 @@ export class LintEngine {
       const config = model ? effectiveLintConfig(model, given) : given;
       return rulesFor(this.rules, config).map((r) => {
         const reason = model && r.available ? r.available({ model, linked: this.linkedFor(config), hasNativeCeilings: this.state?.hasNativeCeilings() ?? false }) : null;
-        return { rule: r.id, pack: r.pack, title: r.title, available: reason === null, reason };
+        const skipped = model && reason === null ? ruleNotChecked(r, model) : null;
+        return { rule: r.id, pack: r.pack, title: r.title, available: reason === null, reason, ...(skipped ? { notChecked: skipped } : {}) };
       });
     });
   }
@@ -708,6 +725,8 @@ export class LintEngine {
           const ev = evaluateDiagram(model.elements, el, unitSystemOf(model));
           if (ev?.reads.some((r) => changed.has(r))) targets.add(el.id);
         } catch (err) {
+          // not skipped: what it reads isn't known, so its own rules check it again and say what failed
+          targets.add(el.id);
           console.error("[bim-lint] a diagram could not be evaluated for scope", { viewId: el.id, err });
         }
       }
