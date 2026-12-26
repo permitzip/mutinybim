@@ -97,6 +97,64 @@ export function straightSweep(geometry: ImportGeometry): StraightSweep | null {
   return { ...sweep(centroid3(corners)), section: { shape: "rect", width, height }, upright };
 }
 
+/** Source readers and the sweep resolver must agree on which edges match the declared run length. */
+export function matchesStatedRunLength(edgeMm: number, statedLengthMm: number | undefined): boolean {
+  return statedLengthMm !== undefined && Math.abs(edgeMm - statedLengthMm) <= 1;
+}
+
+/** Why a box-shaped run piece stays linked: its stated length is none of its edges. */
+export const BOX_LENGTH_UNREAD = "it is drawn as a box, and the length the file states is none of its edges";
+
+/**
+ * A straight run piece's line and section (`straightSweep`), or why it can't be told. A rectangle pushed along is a
+ * box with three edges, and a tool may draw a run along any of them: Revit writes a level rectangular run as its
+ * footprint pushed up by its depth, a short riser as its side pushed across, and a sloped one as its side pushed
+ * level. The length the file states for the piece says which edge is its line: the push (read as drawn), or a side of
+ * the section (`boxEdgeSweep`). A stated length that is none of them, a reason. With no stated length it is read as
+ * drawn (other tools, and this one's own export, draw a run along its push). Null: not one straight piece.
+ */
+export function runSweep(geometry: ImportGeometry, statedLengthMm: number | undefined): StraightSweep | string | null {
+  const sweep = straightSweep(geometry);
+  if (!sweep || sweep.section.shape !== "rect" || statedLengthMm === undefined) return sweep;
+  if (matchesStatedRunLength(len(sub3(sweep.end, sweep.start)), statedLengthMm)) return sweep;
+  return boxEdgeSweep(geometry, statedLengthMm) ?? BOX_LENGTH_UNREAD;
+}
+
+const sub3 = (p: ImportPoint, q: ImportPoint): ImportPoint => ({ x: p.x - q.x, y: p.y - q.y, z: p.z - q.z });
+
+/**
+ * A box (a rectangle pushed square to itself) read along the side of its section that is `lengthMm` long: its line
+ * through the box's middle, its section the other side and the push, width the one nearer level. The line starts at
+ * its west end (its south end running north-south, its bottom running up), as a box has no way of its own. Null: not
+ * a square box, or not exactly one side that long.
+ */
+function boxEdgeSweep(geometry: ImportGeometry, lengthMm: number): StraightSweep | null {
+  const [only] = geometry.extrusions;
+  if (!only) return null;
+  const corners = only.rectangle ? only.base : rectangleCorners(only.base);
+  const [a, b, c] = corners ?? [];
+  if (!corners || !a || !b || !c) return null;
+  const push = only.along;
+  const sides = [sub3(b, a), sub3(c, b)];
+  const dot = (p: ImportPoint, q: ImportPoint): number => p.x * q.x + p.y * q.y + p.z * q.z;
+  if (sides.some((side) => Math.abs(dot(side, push)) > 0.009 * len(side) * len(push))) return null;
+  const matches = sides.filter((side) => matchesStatedRunLength(len(side), lengthMm));
+  const [line] = matches;
+  if (!line || matches.length > 1) return null;
+  const other = line === sides[0] ? (sides[1] as ImportPoint) : (sides[0] as ImportPoint);
+  const middle = centroid3(corners);
+  const centre = { x: middle.x + push.x / 2, y: middle.y + push.y / 2, z: middle.z + push.z / 2 };
+  const half = { x: line.x / 2, y: line.y / 2, z: line.z / 2 };
+  const p = sub3(centre, half);
+  const q = { x: centre.x + half.x, y: centre.y + half.y, z: centre.z + half.z };
+  const first = Math.abs(line.x) > SAME_LENGTH_MM ? line.x : Math.abs(line.y) > SAME_LENGTH_MM ? line.y : line.z;
+  const [start, end] = first < 0 ? [q, p] : [p, q];
+  // Width the edge nearer level; the section stands upright when that edge is level.
+  const slope = (v: ImportPoint): number => Math.abs(v.z) / Math.max(len(v), 1e-9);
+  const [width, height] = slope(other) <= slope(push) ? [other, push] : [push, other];
+  return { start, end, section: { shape: "rect", width: len(width), height: len(height) }, upright: slope(width) < 0.009 };
+}
+
 /**
  * A beam drawn as its plan footprint pushed straight up (ArchiCAD writes a flat steel strip this way), read lying
  * down: its line runs along the footprint's long side, through its middle, and its section is the short side across
@@ -126,7 +184,7 @@ export function lyingSweep(geometry: ImportGeometry): StraightSweep | null {
  * on a straight edge dropped (within 0.5 mm), then four corners, square at the second, the fourth where the other
  * three put it (within 0.5 mm), so opposite sides are equal and the four lie in one plane.
  */
-function rectangleCorners(outline: readonly ImportPoint[]): readonly ImportPoint[] | null {
+export function rectangleCorners(outline: readonly ImportPoint[]): readonly ImportPoint[] | null {
   const pts = [...outline];
   const sub = (p: ImportPoint, q: ImportPoint): ImportPoint => ({ x: p.x - q.x, y: p.y - q.y, z: p.z - q.z });
   for (let i = 0; pts.length > 4 && i < pts.length; ) {

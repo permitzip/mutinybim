@@ -931,6 +931,13 @@ export default defineScript({
     topics: ["pipe size", "pipe", "piping", "size", "water"],
   },
   {
+    name: "routes.reviewPipeBody",
+    summary: "Compare a pipe size with its drawn outside diameter using the active catalog. Returns null for unknown sizes or invalid dimensions. Review required means a schematic body could be widened only by explicit import review. Reports radial clearance loss at the same centerline. Changes nothing.",
+    signature: 'reviewPipeBody(size: RunSize, drawnDiameter: Measure): { readonly status: "matches" | "review_required" | "incompatible"; readonly product: string; readonly nominalMm: number; readonly drawnMm: number; readonly outsideMm: number; readonly clearanceLossMm: number } | null',
+    example: route(`    ctx.report("Pipe clearance", routes.reviewPipeBody(routes.pipe(units.in(0.5), "copper"), units.mm(12.7)));`),
+    topics: ["pipe size", "pipe", "outside diameter", "nominal", "clearance", "copper clearance", "plastic clearance", "PVC clearance", "IFC"],
+  },
+  {
     name: "routes.atConnector",
     summary: "A route end at a placed part's connector (equipment, a fixture, a device).",
     signature: "atConnector(partId: string, connectorId: string): RouteEnd",
@@ -6265,6 +6272,14 @@ export default defineScript({
     signature: "handles(ctx: ScriptContext, part?: string | PlacedPart): readonly EffectHandleInfo[]",
     example: kitExampleSource("wired-room"),
     topics: ["effects", "handles", "switches", "breakers", "thermostats", "what can be turned off"],
+  },
+  {
+    name: "ifc.importChoices",
+    summary: "What the person chose at import where an imported element's IFC file was unclear: `pipe_material`, the product chosen for pipes whose file names a material this model doesn't know (\"Plastic\"; `fileMaterial` null when it named none), and `pipe_size`, a listed size reviewed for a pipe the file draws at its nominal size (`drawnMm` across in the file, `outsideMm` now). With an id, that element's (choices empty when it came in as the file says); with none, every element the script reads that came in by a choice. The choosing is the app's import step (Propose changes: Pipe material choices, Pipe size review), never a script; until a product is chosen those pipes stay linked. Read-only.",
+    signature: "importChoices(ctx: ScriptContext, elementId?: string): readonly IfcImportChoicesRead[]",
+    example: kitExampleSource("ifc-pipe-choices"),
+    searchPhrases: ["which material was chosen for the plastic pipes", "pipes the IFC file didn't give a material", "what did the person choose at import", "imported pipe size review", "why did a pipe come in as PVC"],
+    topics: ["ifc", "import", "imported", "pipe material", "unknown material", "plastic", "pipe size", "nominal size", "choice", "review", "provenance", "revit"],
   },
   {
     name: "ifc.keptSets",

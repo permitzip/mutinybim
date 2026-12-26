@@ -24,7 +24,9 @@ import {
   type ImportSource,
   type MeshFileStore,
   type ModelState,
+  type PlanImportOptions,
 } from "@permitzip/bim-kernel";
+import { z } from "zod";
 import type { Sequencer } from "../sequencer";
 
 /**
@@ -54,12 +56,13 @@ export interface ImportLandDeps {
   readonly meshFiles?: Pick<MeshFileStore, "put">;
 }
 
-export interface ImportLandInput {
+export type ReviewedPipeGroups = Pick<PlanImportOptions, "reviewedPipeSlopeGroups" | "reviewedPipeSizeGroups" | "chosenPipeMaterialGroups">;
+
+export interface ImportLandInput extends ReviewedPipeGroups {
   readonly main: ModelState;
   readonly source: ImportSource;
   readonly referenceId: string;
   readonly sourceKey: string;
-  readonly reviewedPipeSlopeGroups?: readonly string[];
   readonly branchName: string;
   readonly actor: Actor;
   readonly chunkSize?: number;
@@ -80,10 +83,62 @@ export class ImportRefusal extends Error {
   }
 }
 
+/** Parts of a linked file review that can change without a new file version.
+ * The discipline selection is a set. An omitted placement is the identity.
+ * Keep the transform exact in the reader's units (millimetres and degrees). */
+export function importReviewScope(
+  disciplines: readonly string[],
+  placement?: { readonly dx: number; readonly dy: number; readonly dz: number; readonly rotationDeg: number },
+): string {
+  return JSON.stringify([[...new Set(disciplines)].sort(), placement?.dx ?? 0, placement?.dy ?? 0, placement?.dz ?? 0, placement?.rotationDeg ?? 0]);
+}
+
+const maxReviewGroups = 32;
+/** One product for each material a report can offer. */
+const maxMaterialChoices = 100;
+const groupReview = (id: z.ZodString, max = maxReviewGroups) => z.object({
+  runId: z.string().uuid(),
+  groupIds: z.array(id).min(1).max(max),
+}).optional();
+
+export const pipeSlopeReviewSchema = groupReview(z.string().regex(/^[0-3][0-9A-Za-z_$]{21}$/));
+export const pipeSizeReviewSchema = groupReview(z.string().min(1).max(512));
+/** Products chosen for pipes of a material the model doesn't know, from a previous report's `pipeMaterialReview`. */
+export const pipeMaterialChoiceSchema = groupReview(z.string().min(1).max(2048), maxMaterialChoices);
+
+/**
+ * Each host binds the prior run to the person, model and linked file before
+ * passing it here. Only unreviewed groups visible in its report can be chosen.
+ * A failed run may have a report when nothing converted without review.
+ */
+export function reviewedImportGroups(
+  kind: "slope" | "pipe size" | "pipe material",
+  prior: { readonly status: string; readonly report: IfcImportReport | null } | null,
+  groupIds: readonly string[],
+): readonly string[] {
+  const mismatch = `The ${kind} review no longer matches this linked file or its report. Open a new report and review the source criteria again.`;
+  if (!prior?.report || (prior.status !== "done" && prior.status !== "failed")) throw new ImportRefusal(mismatch);
+  const candidates = new Set(kind === "slope"
+    ? prior.report.pipeSlopeReview?.groups.filter((group) => group.status === "not_reviewed").map((group) => group.sourceGroupId)
+    : kind === "pipe size"
+      ? prior.report.pipeSizeReview?.groups.filter((group) => group.reviewed === false).map((group) => group.id)
+      : prior.report.pipeMaterialReview?.materials.flatMap((material) => material.products.some((p) => p.chosen) ? [] : material.products.map((p) => p.id)));
+  if (!groupIds.length || groupIds.length > (kind === "pipe material" ? maxMaterialChoices : maxReviewGroups)
+    || new Set(groupIds).size !== groupIds.length || !groupIds.every((id) => candidates.has(id))) throw new ImportRefusal(mismatch);
+  if (kind === "pipe material") {
+    // One product a material, by the planner's own key for it, however the file writes its name.
+    const chosen = new Set(groupIds);
+    if (prior.report.pipeMaterialReview?.materials.some((material) => material.products.filter((p) => chosen.has(p.id)).length > 1)) throw new ImportRefusal("Choose one product for each pipe material. Nothing was started.");
+  }
+  return [...groupIds];
+}
+
 export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLandInput): Promise<ImportLandResult> {
   const options = {
     model: input.main, referenceId: input.referenceId, sourceKey: input.sourceKey,
+    ...(input.reviewedPipeSizeGroups ? { reviewedPipeSizeGroups: input.reviewedPipeSizeGroups } : {}),
     ...(input.reviewedPipeSlopeGroups ? { reviewedPipeSlopeGroups: input.reviewedPipeSlopeGroups } : {}),
+    ...(input.chosenPipeMaterialGroups ? { chosenPipeMaterialGroups: input.chosenPipeMaterialGroups } : {}),
     ...(deps.meshFiles ? { meshFiles: true } : {}),
   };
   let plan = planIfcImport(input.source, options);

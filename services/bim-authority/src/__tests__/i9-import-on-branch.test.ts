@@ -16,11 +16,14 @@ import { InMemoryBranchHost, PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { exportIfc, readIfcSource, readStep } from "@permitzip/bim-ifc";
 import { runScript, sliceModel } from "@permitzip/bim-script";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { Log, twoLevels } from "../../../../packages/bim-kernel/__tests__/a13a-fixtures";
 import { ofType, ref, refs } from "../../../../packages/bim-ifc/__tests__/a13a-ifc-support";
 import { architectureAndStructure, hostModel, IfcText } from "../../../../packages/bim-ifc/__tests__/i9-fixtures";
+import { material, segment, start } from "../../../../packages/bim-ifc/__tests__/revit-mep-fixtures";
 import commercialKitchen from "../../../../packages/bim-script/examples/commercial-kitchen-dwv-grease";
-import { ImportService, InMemoryImportRuns, landImportOnBranch, proposalOwnerCanWrite, type ImportLandDeps, type RunningConvert } from "../import";
+import { ImportService, InMemoryImportRuns, fetchAndRead, landImportOnBranch, proposalOwnerCanWrite, type ImportLandDeps, type RunningConvert } from "../import";
 
 const rao: Actor = { id: "user-rao", name: "J. Rao", kind: "human" };
 
@@ -360,17 +363,18 @@ describe("i9 import service", () => {
     const body = {
       name: "Kitchen candidate", personName: rao.name, referenceId: "ref-kitchen", versionId: "ver-kitchen-1",
       label: "Synthetic kitchen", disciplines: ["plumbing"], sourceUrl: "https://example.invalid/kitchen.ifc", sha256,
+      placement: { dx: 20, dy: -50, dz: 0, rotationDeg: 90 },
     };
     const waitForReport = async (id: string) => {
       for (let i = 0; i < 50; i++) {
-        const run = await service.progress(id, login);
+        const run = await service.progress(id, login, "site-1");
         if (run?.status === "done" || run?.status === "failed") return run;
         await settle();
       }
       throw new Error("Import did not finish in the test");
     };
     const before = await host.main.store.head();
-    const priorId = await service.start("site-1", login, body);
+    const priorId = await service.start("site-1", login, body, "test");
     const prior = await waitForReport(priorId);
     const groups = prior.report?.pipeSlopeReview?.groups;
     expect(groups?.map((row) => row.status)).toEqual(["not_reviewed", "not_reviewed"]);
@@ -382,13 +386,15 @@ describe("i9 import service", () => {
       ["site-1", login, { ...request, referenceId: "different-reference" }],
       ["site-1", login, { ...request, versionId: "later-version" }],
       ["site-1", login, { ...request, sha256: "f".repeat(64) }],
+      ["site-1", login, { ...request, disciplines: ["mechanical"] }],
+      ["site-1", login, { ...request, placement: { ...body.placement, rotationDeg: 0 } }],
       ["site-1", login, { ...request, reviewSlopeFromRun: { runId: priorId, groupIds: ["000000000000000000001A"] } }],
     ];
     for (const [model, actor, candidate] of refusedRequests) {
-      await expect(service.start(model, actor, candidate)).rejects.toThrow("slope review no longer matches");
+      await expect(service.start(model, actor, candidate, "test")).rejects.toThrow("slope review no longer matches");
     }
     expect(runs.rows.size).toBe(1);
-    const valid = await waitForReport(await service.start("site-1", login, request));
+    const valid = await waitForReport(await service.start("site-1", login, request, "test"));
     expect(valid.status).toBe("done");
     expect(valid.report?.pipeSlopeReview?.groups.map((row) => row.status)).toEqual(["planned", "planned"]);
     expect(valid.landed).toBeGreaterThan(prior.landed);
@@ -396,6 +402,228 @@ describe("i9 import service", () => {
     const elements = Object.values((await branch?.sequencer.head())?.elements ?? {});
     expect(elements.filter((row) => row.kind === "mep_system" && row.design?.pipe?.slopes?.length)).toHaveLength(2);
     expect(await host.main.store.head()).toEqual(before);
+  });
+
+  it("lands a pipe of an unknown material only as the product this person chose for it from their own report", async () => {
+    const t = start();
+    const drain = segment(t, "IFCPIPESEGMENT", "Drain", [0, 0, 3100], [3000, 0, 3000], { r: 48.26 / 2 });
+    t.pset("Mechanical", [drain.id], { "System Classification": "Sanitary", "System Name": "Sanitary 1", Material: "Plastic" });
+    // The same material spelled another way, at a size only CPVC makes of the two products chosen below.
+    const small = segment(t, "IFCPIPESEGMENT", "Small", [0, 1000, 3100], [3000, 1000, 3000], { r: 15.875 / 2 });
+    t.pset("Mechanical", [small.id], { "System Classification": "Sanitary", "System Name": "Sanitary 1", Material: "PLASTIC" });
+    const text = t.text();
+    const body = {
+      name: "Drains", personName: rao.name, referenceId: "ref-drain", versionId: "ver-drain-1",
+      label: "Synthetic drains", disciplines: ["plumbing"], sourceUrl: "https://example.invalid/drain.ifc",
+      sha256: createHash("sha256").update(text).digest("hex"),
+    };
+    const host = await InMemoryBranchHost.start(main());
+    const before = await host.main.store.head();
+    const runs = new InMemoryImportRuns();
+    const service = new ImportService({
+      runs, verify: async (token) => ({ userId: token }), canRead: async () => true,
+      servedModelId: (m) => m, mainHead: () => host.main.store.head(), landDeps: () => depsFor(host),
+      convert: (input) => ({ result: fetchAndRead(input, async () => new Response(text)), cancel: () => undefined }),
+      allowedSource: (url) => url === body.sourceUrl,
+    });
+    const server = createServer(async (req, res) => {
+      await service.handle(req, res, new URL(req.url ?? "/", "http://localhost"));
+    });
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const post = async (values: object, status: number, user = rao.id) => {
+      const response = await fetch(origin + "/models/site-1/import", {
+        method: "POST", headers: { authorization: "Bearer " + user }, body: JSON.stringify({ ...body, ...values }),
+      });
+      const result = await response.json() as { runId: string };
+      expect(response.status).toBe(status);
+      return result.runId;
+    };
+    const finish = async (id: string) => {
+      for (let i = 0; i < 50; i++) {
+        const run = await service.progress(id, { userId: rao.id }, "site-1");
+        if (run?.status === "done" || run?.status === "failed") return run;
+        await settle();
+      }
+      throw new Error("Import did not finish in the test");
+    };
+    try {
+      const prior = await finish(await post({}, 202));
+      expect(prior.report?.pipeMaterialReview?.materials.map((m) => [m.wordings, m.count])).toEqual([[["Plastic", "PLASTIC"], 2]]);
+      const offers = prior.report?.pipeMaterialReview?.materials[0]?.products ?? [];
+      const pvc = offers.find((g) => g.product === "PVC DWV, schedule 40");
+      const abs = offers.find((g) => g.product === "ABS DWV, schedule 40");
+      const cpvc = offers.find((g) => g.product === "CPVC, SDR 11");
+      if (!pvc || !abs || !cpvc) throw new Error("Missing a product offer");
+      const choose = (groupIds: string[], runId = prior.runId) => ({ choosePipeMaterialsFromRun: { runId, groupIds } });
+      await post(choose([pvc.id]), 409, "other-person");
+      await post({ ...choose([pvc.id]), sha256: "f".repeat(64) }, 409);
+      await post({ ...choose([pvc.id]), placement: { dx: 0, dy: 0, dz: 1, rotationDeg: 0 } }, 409);
+      await post({ ...choose([pvc.id]), disciplines: ["plumbing", "mechanical"] }, 409);
+      await post(choose([pvc.id, abs.id]), 409);
+      await post(choose([pvc.id, cpvc.id]), 409);
+      await post(choose([pvc.id, "unknown"]), 409);
+      for (const ids of [[], ["x".repeat(2049)]]) await post(choose(ids), 400);
+      const valid = await finish(await post({ ...choose([pvc.id]), name: "Chosen PVC" }, 202));
+      expect(valid.status).toBe("done");
+      expect(valid.report?.pipeMaterialReview?.materials[0]?.products).toContainEqual({ ...pvc, chosen: true, planned: 1 });
+      const branch = await host.open(valid.branch?.modelId ?? "");
+      const elements = Object.values((await branch?.sequencer.head())?.elements ?? {});
+      expect(elements.flatMap((e) => e.kind === "run_segment" ? [[e.size, e.provenance?.importChoices]] : [])).toEqual([[
+        { shape: "pipe", nominalMm: 38.1, material: "pvc", spec: "dwv_sch40" },
+        [{ kind: "pipe_material", fileMaterial: "Plastic", productId: pvc.productId, product: "PVC DWV, schedule 40" }],
+      ]]);
+      expect(await host.main.store.head()).toEqual(before);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("lands only the selected nominal pipe sizes on a proposal for the same person and file", async () => {
+    const t = start();
+    const pipes = [12.7, 12.8, 19.05].map((diameter, i) => {
+      const pipe = segment(t, "IFCPIPESEGMENT", "Pipe", [0, i * 1000, 3000], [3000, i * 1000, 3000], { r: diameter / 2 });
+      t.pset("Dimensions", [pipe.id], { Size: i === 2 ? "20 mmø" : "15 mmø" });
+      return pipe.id;
+    });
+    material(t, "Copper", pipes);
+    t.pset("Mechanical", pipes, { "System Classification": "Domestic Cold Water", "System Name": "Domestic Cold Water 1" });
+    const text = t.text();
+    const body = {
+      name: "Water", personName: rao.name, referenceId: "ref-water", versionId: "ver-water-1",
+      label: "Synthetic water", disciplines: ["plumbing", "mechanical"], sourceUrl: "https://example.invalid/water.ifc",
+      sha256: createHash("sha256").update(text).digest("hex"),
+    };
+    const host = await InMemoryBranchHost.start(main());
+    const before = await host.main.store.head();
+    const runs = new InMemoryImportRuns();
+    let readable = true;
+    let revokeOnRead = false;
+    let revokeOnOpen = false;
+    const makeService = () => new ImportService({
+      runs, verify: async (token) => ({ userId: token }), canRead: async () => readable,
+      servedModelId: (m) => m, mainHead: () => host.main.store.head(), landDeps: () => ({
+        ...depsFor(host),
+        openBranch: async (id) => {
+          const branch = await depsFor(host).openBranch(id);
+          if (revokeOnOpen) readable = false;
+          return branch;
+        },
+      }),
+      convert: (input) => ({ result: fetchAndRead(input, async () => {
+        if (revokeOnRead) readable = false;
+        return new Response(text);
+      }), cancel: () => undefined }),
+      allowedSource: (url) => url === body.sourceUrl,
+    });
+    const service = makeService();
+    const server = createServer(async (req, res) => {
+      await service.handle(req, res, new URL(req.url ?? "/", "http://localhost"));
+    });
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const post = async (values: object, status: number, user = rao.id, model = "site-1") => {
+      const response = await fetch(origin + "/models/" + model + "/import", {
+        method: "POST", headers: { authorization: "Bearer " + user }, body: JSON.stringify({ ...body, ...values }),
+      });
+      const result = await response.json() as { runId: string };
+      expect(response.status).toBe(status);
+      return result.runId;
+    };
+    const finish = async (id: string) => {
+      for (let i = 0; i < 50; i++) {
+        const run = await service.progress(id, { userId: rao.id }, "site-1");
+        if (run?.status === "done" || run?.status === "failed") return run;
+        await settle();
+      }
+      throw new Error("Import did not finish in the test");
+    };
+    try {
+      // A first report can contain candidates even when the file yielded no records.
+      const prior = await finish(await post({}, 202));
+      const groups = prior.report?.pipeSizeReview?.groups;
+      const half = groups?.find((g) => g.nominalMm === 12.7);
+      expect(half).toMatchObject({ count: 2, outsideMm: 15.875, planned: 0, reviewed: false });
+      if (!half) throw new Error("Missing copper group");
+      const request = (groupIds: string[], runId = prior.runId) => ({ reviewPipeSizesFromRun: { runId, groupIds } });
+      const selected = request([half.id]);
+      await post(selected, 409, "other-person");
+      await post(selected, 409, rao.id, "site-2");
+      for (const changed of [{ referenceId: "other" }, { versionId: "new" }, { sha256: "f".repeat(64) }]) {
+        await post({ ...selected, ...changed }, 409);
+      }
+      const originPlacement = { dx: 0, dy: 0, dz: 0, rotationDeg: 0 };
+      for (const change of [{ dx: 1 }, { dy: -100 }, { dz: 50 }, { rotationDeg: 90 }]) {
+        await post({ ...selected, placement: { ...originPlacement, ...change } }, 409);
+      }
+      await post({ ...selected, disciplines: ["plumbing"] }, 409);
+      // A saved report from an older server can still be read. Without the
+      // original placement, it cannot support a new clearance decision.
+      const stored = (await runs.get(prior.runId))?.report;
+      if (!stored || !prior.report) throw new Error("Expected a saved pipe review");
+      expect(prior.report).not.toHaveProperty("reviewScope");
+      const restored = makeService();
+      const receipt = async () => (await restored.progress(prior.runId, { userId: rao.id }, "site-1"))?.report;
+      await runs.update(prior.runId, { report: prior.report });
+      expect(await receipt()).toEqual(prior.report);
+      await post(selected, 409);
+      await runs.update(prior.runId, { report: JSON.parse(JSON.stringify(stored)) as typeof stored });
+      expect(await receipt()).toEqual(prior.report);
+      await post(request([half.id, "unknown"]), 409);
+      await post(request([half.id, half.id]), 409);
+      for (const ids of [[], [""], ["x".repeat(513)], Array<string>(33).fill(half.id)]) await post(request(ids), 400);
+      expect(runs.rows.size).toBe(1);
+
+      const check = async (model: string, cancel = false) => {
+        const path = origin + "/models/" + model + "/import/" + prior.runId + (cancel ? "/cancel" : "");
+        const res = await fetch(path, { method: cancel ? "POST" : "GET", headers: { authorization: "Bearer " + rao.id } });
+        await res.json();
+        return res.status;
+      };
+      expect(await check("site-1")).toBe(200);
+      expect(await check("site-2")).toBe(404);
+      expect(await check("site-2", true)).toBe(404);
+      readable = false;
+      expect(await check("site-1")).toBe(403);
+      expect(await check("site-1", true)).toBe(403);
+      await post(selected, 403);
+      readable = true;
+      revokeOnRead = true;
+      const revoked = await finish(await post(selected, 202));
+      expect(revoked).toMatchObject({ status: "failed", report: null, branch: null });
+      expect(await host.registry.list("site-1")).toEqual([]);
+      revokeOnRead = false;
+      readable = true;
+      // If access ends after branch creation, a restored receipt must not offer
+      // a link to the cancelled branch after the reviewer gets access back.
+      revokeOnOpen = true;
+      const interrupted = await finish(await post(selected, 202));
+      expect(interrupted).toMatchObject({ status: "failed", report: null, branch: null });
+      expect((await host.registry.list("site-1")).map(b => b.state)).toEqual(["closed"]);
+      revokeOnOpen = false;
+      readable = true;
+      expect(await restored.progress(interrupted.runId, { userId: rao.id }, "site-1"))
+        .toMatchObject({ status: "failed", report: null, branch: null });
+      // The same set of disciplines and an explicit zero transform describe the same view.
+      const valid = await finish(await post({ ...selected, name: "Reviewed copper",
+        disciplines: ["mechanical", "plumbing"], placement: originPlacement }, 202));
+      expect(valid.status).toBe("done");
+      expect(valid.report?.pipeSizeReview?.groups).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: half.id, reviewed: true, planned: 2 }),
+        expect.objectContaining({ nominalMm: 19.05, reviewed: false, planned: 0 }),
+      ]));
+      const branch = await host.open(valid.branch?.modelId ?? "");
+      const elements = Object.values((await branch?.sequencer.head())?.elements ?? {});
+      const sizes = elements.flatMap((e) => e.kind === "run_segment" && e.size.shape === "pipe" ? [e.size.nominalMm] : []);
+      expect(sizes).toEqual([12.7, 12.7]);
+      await post(request([half.id], valid.runId), 409);
+      expect((await runs.get(prior.runId))?.report?.pipeSizeReview?.groups).toEqual(groups);
+      expect(await host.main.store.head()).toEqual(before);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it("runs a conversion to a branch, reports progress to its starter only, and Cancel during conversion makes no branch", async () => {
@@ -420,16 +648,16 @@ describe("i9 import service", () => {
       allowedSource: () => true,
     });
     const body = { name: "Proposal", personName: "J. Rao", referenceId: "ref-arch", versionId: "ver-arch-1", label: "Main St shell", disciplines: ["architecture"], sourceUrl: "https://example.invalid/storage/v1/object/sign/x", sha256: "b".repeat(64) };
-    const runId = await service.start("site-1", { userId: rao.id }, body);
-    expect((await service.progress(runId, { userId: rao.id }))?.status).toBe("converting");
-    expect(await service.progress(runId, { userId: "user-other" })).toBeNull();
+    const runId = await service.start("site-1", { userId: rao.id }, body, "test");
+    expect((await service.progress(runId, { userId: rao.id }, "site-1"))?.status).toBe("converting");
+    expect(await service.progress(runId, { userId: "user-other" }, "site-1")).toBeNull();
     const releaseNow: () => void = release ?? (() => undefined);
     releaseNow();
-    for (let i = 0; i < 20 && (await service.progress(runId, { userId: rao.id }))?.status !== "done"; i++) await settle();
-    const done = await service.progress(runId, { userId: rao.id });
+    for (let i = 0; i < 20 && (await service.progress(runId, { userId: rao.id }, "site-1"))?.status !== "done"; i++) await settle();
+    const done = await service.progress(runId, { userId: rao.id }, "site-1");
     expect(done).toMatchObject({ status: "done", landed: 10, report: { converted: 9 } });
     expect(done?.report?.objectEvidence?.rows.length).toBe(10);
-    expect(await service.progress(runId, { userId: "user-other" })).toBeNull();
+    expect(await service.progress(runId, { userId: "user-other" }, "site-1")).toBeNull();
     expect(done?.branch?.modelId).toMatch(/^site-1~/);
     expect(runs.rows.get(runId)).toMatchObject({ status: "done", branchModelId: done?.branch?.modelId });
     expect(runs.rows.get(runId)?.report?.objectEvidence).toEqual(done?.report?.objectEvidence);
@@ -437,12 +665,12 @@ describe("i9 import service", () => {
     expect(runs.rows.get(runId)?.hostJobId).toBeNull();
 
     // The host's own record of the import is kept with the run, under its current or its earlier wire name.
-    const second = await service.start("site-1", { userId: rao.id }, { ...body, name: "Second", hoursJobId: "job-earlier-name" });
+    const second = await service.start("site-1", { userId: rao.id }, { ...body, name: "Second", hoursJobId: "job-earlier-name" }, "test");
     expect(runs.rows.get(second)?.hostJobId).toBe("job-earlier-name");
-    expect(service.cancel(second, { userId: "user-other" })).toBe(false);
-    expect(service.cancel(second, { userId: rao.id })).toBe(true);
-    for (let i = 0; i < 20 && (await service.progress(second, { userId: rao.id }))?.status === "converting"; i++) await settle();
-    expect(await service.progress(second, { userId: rao.id })).toMatchObject({ status: "cancelled", branch: null, error: "Stopped. Nothing was converted and Main didn't change." });
+    expect(service.cancel(second, { userId: "user-other" }, "site-1")).toBe(false);
+    expect(service.cancel(second, { userId: rao.id }, "site-1")).toBe(true);
+    for (let i = 0; i < 20 && (await service.progress(second, { userId: rao.id }, "site-1"))?.status === "converting"; i++) await settle();
+    expect(await service.progress(second, { userId: rao.id }, "site-1")).toMatchObject({ status: "cancelled", branch: null, error: "Stopped. Nothing was converted and Main didn't change." });
     expect((await host.registry.list("site-1")).map((b) => b.name)).toEqual(["Proposal"]);
   });
 });
