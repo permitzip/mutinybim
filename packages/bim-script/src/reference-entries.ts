@@ -734,7 +734,7 @@ export default defineScript({
   },
   {
     name: "ctx.model",
-    summary: "The model as far as the script's reads go. Elements: `ctx.model.ofKind(\"part\")` lists the parts declared in reads.kinds. TypeScript preserves a literal kind on each result. Check unknown add-on fields before use. Pick a part with find or filter, for example `ctx.model.ofKind(\"part\").find((p) => p.mark === \"LP-1\")`. Note: view tags created by `documents.tag` / `documents.autoTag` are stored under `kind: \"drawing_item\"` (`shape: \"tag\"`, with `tag.elementId`), not `kind: \"tag\"`. One element by id: `get(id)` (stops the run when it isn't there) or `find(id)` (undefined). Also `levels()`, `selection()`, `partTypes(pattern)`, and linked architectural/IFC readers `linkedWalls()`, `linkedOpenings()`, `linkedSpaces()`, `linkedElements()`, and `snapToLinkedWall()`. There is no `ctx.model.elements`. Edits the script made are visible to later reads.",
+    summary: "The model as far as the script's reads go. Elements: `ctx.model.ofKind(\"part\")` lists the parts declared in reads.kinds. TypeScript preserves a literal kind on each result. Check unknown add-on fields before use. Pick a part with find or filter, for example `ctx.model.ofKind(\"part\").find((p) => p.mark === \"LP-1\")`. Note: view tags created by `documents.tag` / `documents.autoTag` are stored under `kind: \"drawing_item\"` (`shape: \"tag\"`, with `tag.elementId`), not `kind: \"tag\"`. To list view or sheet annotations, filter drawing items by exact `ownerId` as in the `view-annotations` example. One element by id: `get(id)` (stops the run when it isn't there) or `find(id)` (undefined). Also `levels()`, `selection()`, `partTypes(pattern)`, and linked architectural/IFC readers `linkedWalls()`, `linkedOpenings()`, `linkedSpaces()`, `linkedElements()`, and `snapToLinkedWall()`. There is no `ctx.model.elements`. Edits the script made are visible to later reads.",
     signature: "readonly model: SliceReader",
     example: layout(`    const parts = ctx.model.ofKind("part");\n    const panel = parts.find((p) => p.mark === "LP-1");\n    ctx.report("Parts the script read", { count: parts.length, panel: panel?.id ?? null, levels: ctx.model.levels().map((l) => l.id) });`, '{ levels: true, kinds: ["part"] }'),
     topics: ["read", "model", "model elements", "levels", "selection", "find", "ofKind", "of kind", "elements", "all elements", "elements of a kind", "query", "filter", "get", "by id", "linked", "linked walls", "snapToLinkedWall"],
@@ -3599,7 +3599,7 @@ export default defineScript({
     name: "games.list",
     summary: "The games saved in the model, with their roles, objectives, rules and any name with nothing behind it.",
     signature: "list(ctx: ScriptContext): readonly GameInfo[]",
-    example: gameLayout(`    ctx.report("Games", games.list(ctx));`).replace("{ levels: true }", '{ kinds: ["view", "part"], levels: true }').replace(/ {4}const at = .*\n/, ""),
+    example: gameLayout(`    ctx.report("Games", games.list(ctx));`).replace("{ levels: true }", '{ kinds: ["view", "part", "opening", "wall"], levels: true }').replace(/ {4}const at = .*\n/, ""),
     topics: ["game", "saved games", "3d view", "objective", "role", "missing"],
   },
   {
