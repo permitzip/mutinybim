@@ -218,6 +218,14 @@ export class Sequencer {
     await Promise.all([this.queue.then(() => this.drain()), ...this.inflight.values()]);
   }
 
+  /**
+   * Every decision queued so far is made, a running rebase included. Unlike `settled` it leaves out saves still
+   * being written, so it answers while people keep editing.
+   */
+  async decided(): Promise<void> {
+    await this.queue;
+  }
+
   /** Complete model-linked state at the current durable head, captured atomically. */
   async exportSnapshot(): Promise<ExportSnapshot> {
     await this.settled();
