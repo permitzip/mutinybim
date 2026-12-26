@@ -9,7 +9,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { asRevision, buildViewScene, builtinCategoryRegistry, DEFAULT_SETTINGS, documentIndex, executeCommand, sheetsByNumber, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, buildViewScene, builtinCategoryRegistry, DEFAULT_SETTINGS, documentIndex, executeCommand, meshFileBodies, meshFileOf, meshFilePartModel, meshFileRecord, sheetsByNumber, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { savedDrawingsHere, ViewRenderers, type ModelPictureKind } from "@permitzip/bim-mcp";
 import { modelPicture } from "../src/render/model-picture";
 import { loadSolidEngine } from "../src/render/solid-engine";
@@ -179,6 +179,27 @@ describe("a server's drawing process", () => {
     const here = await savedDrawingsHere.image(model, drawing, { categories: builtinCategoryRegistry() });
     const read = await renderers.savedImage(await save(model), drawing);
     expect(read.image.png.equals(here.image.png)).toBe(true);
+  }, 120_000);
+
+  it("draws a mesh file loaded for one model in that model's picture only", async () => {
+    const solid = meshFileOf({ positions: Float64Array.from([0, 0, 0, 900, 0, 0, 0, 900, 0, 0, 0, 900]), indices: Uint32Array.from([0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2]) });
+    const base = { version: 1, partition: { discipline: "general", level: "Level 1" }, provenance: null };
+    const definition = { typeName: "Thing", familyName: "Mesh", category: "generic_model", typeParams: [], typeValues: {}, instanceParams: [], geometry: [], symbol: [], connectors: [], tagFields: [], source: { kind: "ifc" }, model: meshFilePartModel(solid.info) };
+    const type = { ...base, id: "thing", kind: "part_type", definition, source: "project" };
+    const part = { ...base, id: "thing-1", kind: "part", typeId: "thing", mark: "P-1", values: {}, position: { x: 0, y: 0 }, rotationDeg: 0, offsetMm: 0, hostId: null };
+    const record = meshFileRecord(solid.info);
+    const plan = smallPlan();
+    const holding = (modelId: string) => ({ ...plan, modelId, elements: { ...plan.elements, thing: type, "thing-1": part, [record.id]: record } });
+    const drawing = { kind: "model", choices: ["floor_plan"], maxPx: 640 } as const;
+    const picture = async (modelId: string) => (await renderers.savedImage(await save(holding(modelId)), drawing)).image.png;
+    const without = await picture("m-owner");
+    expect(meshFileBodies.add("m-owner", solid.info.digest, solid.bytes)).toBeNull();
+    try {
+      expect((await picture("m-owner")).equals(without)).toBe(false);
+      expect((await picture("m-other")).equals(without)).toBe(true);
+    } finally {
+      meshFileBodies.clear();
+    }
   }, 120_000);
 
   it("says so when the file is missing or holds no model, and draws the next one", async () => {

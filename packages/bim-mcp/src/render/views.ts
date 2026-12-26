@@ -450,7 +450,7 @@ export class ViewRenderers implements SavedDrawings {
         if ("done" in message) return finish(null);
         if ("failed" in message) return finish(message.failed);
         if ("picture" in message) return void this.loadPicture(child, message, images);
-        if ("meshFiles" in message) return void this.sendMeshFiles(child, message.meshFiles, () => settled).catch(onPipeClosed);
+        if ("meshFiles" in message) return void this.sendMeshFiles(child, message.modelId, message.meshFiles, () => settled).catch(onPipeClosed);
         onPart(message);
       };
       // A renderer that dies closes its pipe a moment before its exit says why: let the pipes drain first.
@@ -499,14 +499,14 @@ export class ViewRenderers implements SavedDrawings {
         await breathe();
       }
     }
-    if (!stopped()) await this.sendMeshFiles(child, meshFileDigestsOf(elements), stopped);
+    if (!stopped()) await this.sendMeshFiles(child, model.modelId, meshFileDigestsOf(elements), stopped);
   }
 
-  /** The mesh files a model names, those this server has, then the word to draw. */
-  private async sendMeshFiles(child: ChildProcess, digests: readonly string[], stopped: () => boolean): Promise<void> {
+  /** The mesh files a model names, those this server has loaded for it, then the word to draw. */
+  private async sendMeshFiles(child: ChildProcess, modelId: string, digests: readonly string[], stopped: () => boolean): Promise<void> {
     for (const digest of digests) {
       if (stopped()) return;
-      const mesh = meshFileBodies.exactMesh(digest);
+      const mesh = meshFileBodies.exactMesh(modelId, digest);
       if (!mesh) continue;
       await post(child, { digest, meshFile: encodeMeshFile(mesh.positions, mesh.indices) });
       await breathe();

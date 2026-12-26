@@ -86,7 +86,7 @@ export type ViewRenderAnswer =
   /** A picture placed on a sheet, by its file id: only the server may read it, as its caller. */
   | { readonly picture: number; readonly fileId: string }
   /** The mesh files a `saved` model names: the server sends those it has loaded, then `draw`. */
-  | { readonly meshFiles: readonly string[] }
+  | { readonly modelId: string; readonly meshFiles: readonly string[] }
   /** This part was refused, or there is nothing of that id to draw (no words). */
   | { readonly index: number; readonly refused?: string }
   | { readonly done: true }
@@ -144,7 +144,7 @@ async function open({ file, inside }: SavedModelFile, task: RenderTask): Promise
   const { elements, ...model } = found;
   job = { model, keys: Object.keys(found), task, linked: [], addOns: [], loadsPictures: false };
   rows = Object.values(elements);
-  await answer({ meshFiles: meshFileDigestsOf(elements) });
+  await answer({ modelId: model.modelId, meshFiles: meshFileDigestsOf(elements) });
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null;
@@ -219,7 +219,7 @@ process.on("message", (message: ViewRenderInput) => {
     for (const el of message.linkedElements) linked[message.source]?.push(el);
   } else if ("meshFile" in message) {
     // One it can't read is drawn as any other that isn't loaded: the part says so.
-    const why = meshFileBodies.add(message.digest, message.meshFile);
+    const why = job ? meshFileBodies.add(job.model.modelId, message.digest, message.meshFile) : "no drawing was asked for";
     if (why) console.error(`[bim-mcp] the view renderer can't read mesh file ${message.digest}: ${why}`);
   } else if ("picture" in message) {
     const waiting = pictures.get(message.picture);
