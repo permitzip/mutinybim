@@ -1,5 +1,5 @@
 import { signedPolygonArea } from "../placement/area-pieces";
-import { outlineProblem, OUTLINE_MAX_VERTICES, samePlanBoundary } from "../placement/outline-union";
+import { outlineChords, outlineProblem, OUTLINE_MAX_VERTICES, samePlanBoundary } from "../placement/outline-union";
 import { boxFromEvidence, matchesPartBox, type EvidenceBox } from "./box-evidence";
 import type { ImportPoint, ImportProduct } from "./types";
 
@@ -47,7 +47,7 @@ export interface FootingOutlineBlock {
   /** The footing's own frame: where its position is, mm, and the turn about the vertical, degrees. */
   readonly origin: ImportPoint;
   readonly rotationDeg: number;
-  /** Corners in that frame, mm, in the order the file states them. */
+  /** Corners in that frame, mm, in the order the file states them, with curved edges in chords. */
   readonly outline: readonly { readonly x: number; readonly y: number }[];
   readonly bottomZ: number;
   readonly depthMm: number;
@@ -67,10 +67,11 @@ export function statedOutlineBlock(p: ImportProduct, stated: unknown, upright: (
   } catch {
     return { reason: "the outline it states is not valid JSON" };
   }
-  if (!Array.isArray(parsed) || parsed.length < 3 || parsed.length > OUTLINE_MAX_VERTICES || !parsed.every((c) => Array.isArray(c) && c.length === 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]))) {
-    return { reason: "the outline it states is not a list of 3 to 200 [x, y] corners" };
+  if (!Array.isArray(parsed) || parsed.length < 3 || parsed.length > OUTLINE_MAX_VERTICES || !parsed.every((c) => Array.isArray(c) && (c.length === 2 || c.length === 3) && c.every((n) => Number.isFinite(n)) && Math.abs(c[2] ?? 0) <= 1)) {
+    return { reason: "the outline it states is not a list of 3 to 200 [x, y] corners, each with at most a bulge" };
   }
-  const want = (parsed as [number, number][]).map(([x, y]) => ({ x, y }));
+  // A corner's third number is the bulge of the edge that leaves it. The body is drawn with that edge in chords, so it is checked in chords.
+  const want = outlineChords((parsed as [number, number, number?][]).map(([x, y, bulge]) => ({ x, y, ...(bulge ? { bulge } : {}) })));
   const problem = outlineProblem(want);
   if (problem) return { reason: `the outline it states is invalid: ${problem}` };
   if (p.features?.length) return { reason: "its separate cuts or projections cannot be kept as one plain polygon" };

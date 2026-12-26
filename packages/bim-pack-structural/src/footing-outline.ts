@@ -1,9 +1,9 @@
 import {
-  areaConvexPieces, pathPieces, planOutlineProblem as outlineProblem, unionPlanOutlines as unionPolygons, planOutlineContains as containsPoint,
-  PLAN_OUTLINE_SNAP_MM as SNAP_MM, signedPolygonArea, type Vec2,
+  areaConvexPieces, outlineChords, planOutlineProblem as outlineProblem, unionPlanOutlines as unionPolygons, planOutlineContains as containsPoint,
+  PLAN_OUTLINE_SNAP_MM as SNAP_MM, signedPolygonArea, type OutlineCorner, type Vec2,
 } from "@permitzip/bim-kernel";
 
-export { outlineProblem, unionPolygons, containsPoint, SNAP_MM };
+export { outlineChords, outlineProblem, unionPolygons, containsPoint, SNAP_MM, type OutlineCorner };
 export {
   unionPlanRegion as unionRegion, type PlanUnionResult as UnionResult, type PlanRegionResult as RegionResult,
   PLAN_OUTLINE_MIN_VERTICES as OUTLINE_MIN_VERTICES, PLAN_OUTLINE_MAX_VERTICES as OUTLINE_MAX_VERTICES,
@@ -47,19 +47,6 @@ export const boundsOf = (p: readonly Pt[]) => {
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
 };
 
-/** A corner, and the bulge of the edge from it to the next. */
-export interface OutlineCorner { readonly x: number; readonly y: number; readonly bulge?: number }
-/** Corners with their curved edges in chords, each at most 1 mm off its arc (coarser only past 80 to an edge). */
-export function outlineChords(corners: readonly OutlineCorner[]): Pt[] {
-  return corners.flatMap((c, i) => {
-    const from = { x: c.x, y: c.y }, next = corners[i + 1] ?? corners[0];
-    if (!c.bulge || !next) return [from];
-    const arc = pathPieces({ start: from, segments: [{ kind: "arc", to: { x: next.x, y: next.y }, bulge: c.bulge }] })[0];
-    if (arc?.kind !== "arc") return [from];
-    const n = Math.min(80, Math.max(2, Math.ceil(Math.abs(arc.sweep) / (2 * Math.acos(Math.max(0, 1 - 1 / arc.radiusMm))))));
-    return Array.from({ length: n }, (_, k) => { if (k === 0) return from; const a = arc.startAngle + (arc.sweep * k) / n; return { x: arc.center.x + arc.radiusMm * Math.cos(a), y: arc.center.y + arc.radiusMm * Math.sin(a) }; });
-  });
-}
 /** Corners as stored text, counter-clockwise, rounded to 0.001 mm. Throws in words for ones that make no outline. */
 export function outlineCornersText(corners: readonly OutlineCorner[]): string {
   const chords = outlineChords(corners), problem = outlineProblem(chords);
