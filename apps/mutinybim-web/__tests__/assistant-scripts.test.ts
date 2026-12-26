@@ -28,8 +28,8 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { toolFamily } from "@permitzip/bim-mcp";
-import { KIT_EXAMPLE_SOURCES, starterScriptItems } from "@permitzip/bim-script";
+import { outputHash, toolFamily } from "@permitzip/bim-mcp";
+import { KIT_EXAMPLE_SOURCES, parseScriptOutput, starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { AgentSession } from "@permitzip/bim-sync";
 import WebSocket from "ws";
@@ -1504,6 +1504,43 @@ test("a request that goes stale while it waits says so on every notice, and its 
     await client.close();
     await poller.close();
   }
+}, 120_000);
+
+test("two different outside outputs with identical provenance never close each other as saved", async () => {
+  await app?.close();
+  await start(60_000, 400);
+  const owner = await signUp("outside-owner@example.test", "Owner");
+  const modelId = await makeModel(owner, "Outside edits");
+  const head = (await app!.models.head(modelId))!;
+  const levelId = Object.values(head.elements).find((e) => e.kind === "level")!.id;
+  const client = await connect(await signInAssistant(owner));
+  const ask = async (elementId: string, y: number) => {
+    const label = "Add a wall";
+    const command = { type: "create_element", kind: "wall", elementId, levelId, placement: { kind: "line", start: { x: 0, y }, end: { x: 3000, y } }, size: { thicknessMm: 150 } };
+    const output = parseScriptOutput({ kind: "edits", label, steps: 1, batches: [{ type: "batch_edits", label, commands: [command] }] });
+    const pending = await waitForApplyApproval(client, {
+      project_id: HOSTED_PROJECT_ID, model_id: modelId, base_revision: head.revision, output, output_hash: outputHash(output),
+      provenance: { script_hash: `sha256:${"a".repeat(64)}`, kit_version: "0.1.0", client: "outside" },
+      label, steps: 1, changes: { creates: 1, edits: 0, deletes: 0 }, approval: "ask_every_time",
+    });
+    return String(pending.approval_url).split("/").at(-1)!;
+  };
+  try {
+    const older = await ask("wall-left", 0);
+    const newer = await ask("wall-right", 1500);
+    expect(newer).not.toBe(older);
+    await approveOnPage(owner, newer);
+    for (let i = 0; i < 100 && (await app!.db.assistantApproval(newer))?.state === "approved"; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await app!.db.assistantApproval(newer)).toMatchObject({ state: "landed" });
+    const after = (await app!.models.head(modelId))!;
+    expect(after.elements["wall-right"]).toBeDefined();
+    expect(after.elements["wall-left"]).toBeUndefined();
+    const pressed = await post(`/approvals/${older}`, { decision: "approve" }, owner);
+    expect(pressed.status).toBe(409);
+    expect(await pressed.text()).toContain('data-testid="approval-stale"');
+    expect(await app!.db.assistantApproval(older)).toMatchObject({ state: "waiting", outcome: null });
+    await post(`/approvals/${older}`, { decision: "decline" }, owner);
+  } finally { await client.close(); }
 }, 120_000);
 
 test("once a newer preview of the same script is saved, the older page says so with the revision and can't be approved", async () => {

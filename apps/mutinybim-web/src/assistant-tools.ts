@@ -792,7 +792,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
             ? { elicitationDetails: [CONSEQUENCES_HEADING, ...consequenceLines(proposal.consequences, { sample: false }), ...(proposal.exportDetails ?? [])] }
             : proposal.exportDetails ? { elicitationDetails: proposal.exportDetails } : {}),
           kind: "retry", key,
-          ...(proposal.planReview && proposal.outputEvidence ? { plan: { format: "script-plan/v1", baseRevision: proposal.outputEvidence.baseRevision, plan: proposal.planReview, recipientGrant: grant.grantId, work: proposal.outputEvidence.previewHash, ...(proposal.touchedIds ? { touchedIds: proposal.touchedIds } : {}) } } : {}),
+          ...(proposal.planReview && proposal.outputEvidence ? { plan: {
+            format: "script-plan/v1", baseRevision: proposal.outputEvidence.baseRevision, plan: proposal.planReview, recipientGrant: grant.grantId,
+            ...(proposal.verifiedScriptRun ? { work: proposal.outputEvidence.previewHash } : {}),
+            ...(proposal.touchedIds ? { touchedIds: proposal.touchedIds } : {}),
+          } } : {}),
           includeDetailsInPrompt: Boolean(proposal.previewBinding), browserOnly: !!cli || proposal.pullComment,
           ...(io.waiting ? { waiting: io.waiting } : {}),
           ...(io.answeredPending ? { answeredPending: io.answeredPending } : {}),
