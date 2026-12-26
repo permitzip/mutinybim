@@ -893,16 +893,16 @@ export default defineScript({
 });
 ```
 
-## Stand a water heater on a curb over a slab
+## Stand equipment on a curb over a slab or a roof
 
-Two water heaters on a floor slab: DEMO-WH-1 on the slab, DEMO-WH-2 on an 18 in. stand (equipment.place with onSlab and curb), then equipment.setHost lowers the stand to 12 in. and takes DEMO-WH-1 off the slab. States how high a unit stands; not what holds it up.
+Two water heaters on a floor slab: DEMO-WH-1 on the slab, DEMO-WH-2 on an 18 in. stand (equipment.place with onSlab and curb), then equipment.setHost lowers the stand to 12 in. and takes DEMO-WH-1 off the slab. DEMO-RTU-1 stands on a 14 in. curb over a flat roof and DEMO-RTU-2 on a pitched one, each seated at the roof's top where its origin is. States how high a unit stands; not what holds it up.
 
 Run it: `npm run example -- equipment-curb`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/equipment-curb.ts`](../../packages/bim-script/examples/equipment-curb.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Stand a water heater on a curb over a slab, and change it afterwards.
+ * Stand equipment on a curb over a slab or a roof, and change it afterwards.
  *
  * The script pours a floor slab and places two heaters on it. DEMO-WH-1 stands on the slab. DEMO-WH-2 stands on an
  * 18 in. stand: `onSlab` names the slab and `curb` the height between the slab top and the base of the unit.
@@ -912,12 +912,16 @@ Run it: `npm run example -- equipment-curb`, or paste it to an assistant connect
  *
  * This states how high a unit stands. It does not say what holds it up: the stand's strength, the anchorage,
  * any pan under the unit, and the clearances around it are the engineer's, and the 18 in. and 12 in. here are
- * figures for the example, not a requirement. For a roof unit, use the roof's id the same way.
+ * figures for the example, not a requirement.
+ *
+ * A roof takes equipment the same way: give its id to `onSlab`. DEMO-RTU-1 stands on a 14 in. curb over a flat roof.
+ * DEMO-RTU-2 stands on the same curb over a roof that rises 1 in 4: its base is the height of the slope at the unit's
+ * origin plus the curb. The curb is drawn level, so where it meets the slope is a detail to draw.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server ("run this script"), or
  * `npm run example -- equipment-curb`.
  */
-import { building, defineScript, equipment, units } from "@permitzip/bim-script";
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
 
 // Keep this example clear of the Showcase building.
 const at = (x: number, y: number) => ({ x: units.ft(1000 + x), y: units.ft(900 + y) });
@@ -927,9 +931,22 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Compare slab hosting and an adjustable water heater stand on a sample floor away from the building." });
+    ctx.note({ publicNote: "Compare slab hosting and an adjustable water heater stand on a sample floor, and rooftop units on a flat and a pitched roof, away from the building." });
     const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     const slab = building.floor(ctx, { level, points: [at(-5, -5), at(30, -5), at(30, 20), at(-5, 20)], thickness: units.in(6) });
+
+    // Two roofs 12 ft up beside the slab: one flat, one pitched.
+    const roof = (x: number, slopeRise?: number) => building.roof(ctx, {
+      level, points: [at(x, 0), at(x + 20, 0), at(x + 20, 20), at(x, 20)], thickness: units.in(10), baseOffset: units.ft(12),
+      ...(slopeRise === undefined ? { form: "flat" } : { form: "shed", slopeRise, slopeDirectionDeg: 90 }),
+    });
+    const unit = (x: number, onSlab: string, mark: string) => equipment.place(ctx, { level, type: "builtin:rtu-5-ton@1", at: at(x + 10, 10), onSlab, curb: units.in(14), mark });
+    const flat = unit(40, roof(40), "DEMO-RTU-1");
+    const pitched = unit(70, roof(70, 0.25), "DEMO-RTU-2");
+    // Flat: 12 ft + 10 in. + 14 in. = 14 ft. Pitched: 10 ft up a 1 in 4 slope is 2.5 ft more.
+    for (const [mark, placed] of [["DEMO-RTU-1", flat], ["DEMO-RTU-2", pitched]] as const) {
+      ctx.report(`${mark} base above the level, ft`, units.in_(parts.placement(ctx, placed.id).base, "ft"));
+    }
 
     const wh1 = equipment.place(ctx, { level, type: "builtin:plumbing-water-heater-electric-tank@1", at: at(5, 8), onSlab: slab, mark: "DEMO-WH-1" });
     const wh2 = equipment.place(ctx, { level, type: "builtin:plumbing-water-heater-electric-tank@1", at: at(15, 8), onSlab: slab, curb: units.in(18), mark: "DEMO-WH-2" });
@@ -937,7 +954,7 @@ export default defineScript({
     // Change the stand afterwards, and take a unit off the slab.
     equipment.setHost(ctx, { parts: wh2, onSlab: slab, curb: units.in(12) });
     equipment.setHost(ctx, { parts: wh1, onSlab: null });
-    ctx.label("DEMO-WH-2 stands on a 12 in. stand over the slab; DEMO-WH-1 is no longer hosted.");
+    ctx.label("DEMO-WH-2 stands on a 12 in. stand over the slab; DEMO-WH-1 is no longer hosted; DEMO-RTU-1 and DEMO-RTU-2 stand on curbs over their roofs.");
   },
 });
 ```
@@ -4806,6 +4823,389 @@ export default defineScript({
 });
 ```
 
+## W-shape beam strength example
+
+Creates or verifies a synthetic W-SYNTH beam, then runs struct.w_beam_strength_model through ctx.calc. The calc resolves the model's assigned struct.section against an explicit property-verified W catalogue row and uses stated LRFD demands, restraints and Cb. All section values and evidence are fabricated; this is an API example, not engineering data or for design.
+
+Run it: `npm run example -- w-beam-strength-example`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/w-beam-strength-example.ts`](../../packages/bim-script/examples/w-beam-strength-example.ts).
+
+```ts
+// A fabricated W row showing the model-linked AISC strength calculation's
+// explicit-catalogue script path. It is not AISC data or for engineering use.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const source = { publication: "Synthetic beam example", release: "example-only", consistentWith: "fabricated section data" };
+const properties = {
+  bf_2tf: 7,
+  h_tw: 44,
+  Zx: 100,
+  Sx: 90,
+  d: 24,
+  tw: 0.5,
+  bf: 14,
+  tf: 1,
+  kdes: 1,
+  ry: 2.5,
+  rts: 3,
+  J: 2,
+  ho: 23,
+} as const;
+const propertyInfo = {
+  bf_2tf: { header: "bf/2tf", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1 },
+  h_tw: { header: "h/tw", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1 },
+  Zx: { header: "Zx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3 },
+  Sx: { header: "Sx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3 },
+  d: { header: "d", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  tw: { header: "tw", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  bf: { header: "bf", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  tf: { header: "tf", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  kdes: { header: "kdes", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  ry: { header: "ry", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  rts: { header: "rts", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+  J: { header: "J", unit: "in4", kind: "second_moment_of_area", metricUnit: "mm4", metricScale: 1e3 },
+  ho: { header: "ho", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1 },
+} as const;
+const designation = "W-SYNTH";
+function metricValue(key: keyof typeof properties, value: number): string {
+  const property = propertyInfo[key];
+  const customaryToMetric: Record<string, number> = { "1": 1, in: 25.4, in3: 16387.064, in4: 416231.4256 };
+  const factor = customaryToMetric[property.unit];
+  if (factor === undefined) throw new Error(`No synthetic conversion is defined for ${key} (${property.unit}).`);
+  return Number((value * factor / property.metricScale).toPrecision(3)).toString();
+}
+const propertyColumns = Object.entries(properties).flatMap(([key]) => {
+  const property = propertyInfo[key as keyof typeof propertyInfo];
+  if (!property) throw new Error(`Unknown synthetic steel property ${key}`);
+  return [
+    { key: `customary:${key}`, label: `${property.header} (customary)`, unit: property.unit },
+    { key: `metric:${key}`, label: `${property.header} (metric)`, unit: property.metricUnit },
+    { key: `verification:${key}`, label: `${property.header} verification evidence` },
+  ];
+});
+const columns = [
+  { key: "record", label: "Record" },
+  { key: "family", label: "Shape family" },
+  { key: "manual", label: "Manual designation" },
+  { key: "edi", label: "EDI designation" },
+  { key: "metric_manual", label: "Metric designation" },
+  { key: "metric_edi", label: "Metric EDI designation" },
+  { key: "special_note", label: "Special note" },
+  { key: "source_publication", label: "Source publication" },
+  { key: "source_release", label: "Source release" },
+  { key: "source_consistent_with", label: "Consistent with" },
+  { key: "source_release_date", label: "Release date" },
+  { key: "source_notice", label: "Source notice" },
+  { key: "verification_state", label: "Verification model" },
+  { key: "verification_note", label: "Legacy verification note" },
+  ...propertyColumns,
+];
+const metadata: Record<string, string | null> = {
+  record: "catalogue",
+  source_publication: source.publication,
+  source_release: source.release,
+  source_consistent_with: source.consistentWith,
+  source_release_date: null,
+  source_notice: "Fabricated synthetic values; not AISC data.",
+  verification_state: "property-level",
+  verification_note: null,
+};
+const row = columns.map((column) => {
+  if (column.key === "record") return "shape";
+  if (["source_publication", "source_release", "source_consistent_with", "source_release_date", "source_notice", "verification_state", "verification_note"].includes(column.key)) return null;
+  if (column.key === "family") return "W";
+  if (column.key === "manual" || column.key === "edi") return designation;
+  if (column.key === "metric_manual" || column.key === "metric_edi") return `${designation}-METRIC`;
+  if (column.key === "special_note") return "F";
+  if (column.key.startsWith("customary:")) return String(properties[column.key.slice("customary:".length) as keyof typeof properties]);
+  if (column.key.startsWith("metric:")) {
+    const key = column.key.slice("metric:".length) as keyof typeof properties;
+    return metricValue(key, properties[key]);
+  }
+  if (column.key.startsWith("verification:")) {
+    const key = column.key.slice("verification:".length);
+    const property = propertyInfo[key as keyof typeof propertyInfo];
+    if (!property) throw new Error(`Unknown synthetic steel property ${key}`);
+    return JSON.stringify({
+      state: "verified",
+      designation,
+      family: "W",
+      propertyKey: key,
+      unit: property.unit,
+      kind: property.kind,
+      metricUnit: property.metricUnit,
+      metricScale: property.metricScale,
+      sourcePublication: source.publication,
+      sourceRelease: source.release,
+      sourceValue: String(properties[key as keyof typeof properties]),
+      metricValue: metricValue(key as keyof typeof properties, properties[key as keyof typeof properties]),
+      evidence: {
+        method: "independent_calculation",
+        reference: "Synthetic example fixture",
+        location: `${designation} ${key}`,
+        checkedBy: "Example fixture only",
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        note: "Invented success-path data; not engineering evidence or AISC data.",
+      },
+    });
+  }
+  return null;
+});
+const catalogue = {
+  id: "struct.steel_sections.w-beam-example",
+  slot: "struct.steel_sections",
+  name: "Synthetic W-shape strength example",
+  columns,
+  rows: [columns.map((column) => metadata[column.key] ?? null), row],
+  citation: { source: source.publication, section: source.consistentWith, edition: source.release },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam"], calc: ["struct.w_beam_strength_model"] },
+  parameters: {},
+  run(ctx) {
+    const beamId = "EXAMPLE-W-BEAM-STRENGTH";
+    const existing = ctx.model.find(beamId);
+    if (existing) {
+      if (existing.kind !== "beam" || existing.classId !== "struct.beam_steel" || existing.values?.["struct.section"] !== designation) {
+        throw new Error(`${beamId} exists but is not the expected synthetic W-SYNTH beam.`);
+      }
+    } else {
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Synthetic W strength level", elevation: units.ft(0) });
+      building.beam(ctx, {
+        id: beamId,
+        level,
+        from: { x: units.ft(0), y: units.ft(0) },
+        to: { x: units.ft(30), y: units.ft(0) },
+        classId: "struct.beam_steel",
+        values: { "struct.section": designation },
+        mark: "SYN-STRENGTH-1",
+      });
+    }
+    const answer = ctx.calc({
+      calc: "struct.w_beam_strength_model",
+      inputs: {
+        beam_id: beamId,
+        catalogue,
+        design_basis: "LRFD",
+        fy_ksi: 50,
+        e_ksi: 29000,
+        member_length_ft: 30,
+        unbraced_length_ft: 12,
+        c_b: 1,
+        mu_kip_ft: 300,
+        vu_kip: 160,
+        restraints: {
+          support_rotation: "restrained",
+          segment_ends: "both_ends_lateral_or_twist_braced",
+          load_height: "shear_center",
+          bending_axis: "major",
+          support_condition: "simple_span",
+          composite_action: "none",
+          other_actions: "none",
+          section_condition: "intact",
+          web_transverse_stiffeners: "none",
+        },
+      },
+    });
+    if (!answer.ok) throw new Error(answer.reason);
+    const get = (key: string) => answer.run.values.find((value) => value.key === key)?.value ?? null;
+    ctx.report("Synthetic W-beam strength example", {
+      warning: "Invented section properties and evidence; not AISC data, a design, or for engineering use.",
+      beam: beamId,
+      section: designation,
+      designBasis: "LRFD",
+      outcome: get("strength_outcome"),
+      flexuralAvailableKipFt: get("flexural_available"),
+      flexuralUtilization: get("flexural_utilization"),
+      shearAvailableKip: get("shear_available"),
+      shearUtilization: get("shear_utilization"),
+      governingLimitState: get("governing_limit_state"),
+      catalogueSource: source,
+      propertyVerification: "Synthetic fixture only; not licensed engineering review.",
+    });
+    ctx.label("Model-linked AISC 360-22 W-beam strength example; synthetic data only");
+  },
+});
+```
+
+## W-beam sizing proposal
+
+Creates one synthetic 20 ft beam, evaluates an explicit property-verified synthetic catalogue with struct.w_beam_design, and stages the selected section through the Structural add-on command for normal host approval. The command rechecks the selected result against the same explicit inputs. Values and evidence are fabricated and are not engineering data.
+
+Run it: `npm run example -- w-beam-design-workflow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/w-beam-design-workflow.ts`](../../packages/bim-script/examples/w-beam-design-workflow.ts).
+
+```ts
+// A runnable, synthetic beam-sizing proposal using the model-linked calc and
+// the Structural pack's approval-staged section assignment command.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const BEAM_ID = "EXAMPLE-W-BEAM-SIZING";
+const DESIGN_CALC = "struct.w_beam_design";
+const SET_SECTION_COMMAND = "struct.set_w_beam_section";
+
+// W16X26 is a drawable model designation. The calculation inputs and evidence
+// below are synthetic software fixtures. Never use them for engineering design.
+const SOURCE = { publication: "Synthetic W design example", release: "example-only" };
+const PROPERTIES = [
+  { key: "W", unit: "plf", kind: "line_load", metricUnit: "kg/m", metricScale: 1, customary: "26", metric: "38.7" },
+  { key: "Ix", unit: "in4", kind: "second_moment_of_area", metricUnit: "mm4", metricScale: 1e6, customary: "301", metric: "125" },
+  { key: "bf_2tf", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1, customary: "7", metric: "7" },
+  { key: "h_tw", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1, customary: "44", metric: "44" },
+  { key: "Zx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3, customary: "40", metric: "655" },
+  { key: "Sx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3, customary: "38.4", metric: "629" },
+  { key: "d", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "15.7", metric: "399" },
+  { key: "tw", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "0.25", metric: "6.35" },
+  { key: "ry", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "2.5", metric: "63.5" },
+] as const;
+const CATALOGUE = {
+  id: "struct.steel_sections.synthetic-design-example",
+  slot: "struct.steel_sections",
+  name: "Synthetic W design example",
+  columns: [
+    { key: "record", label: "Record" },
+    { key: "family", label: "Shape family" },
+    { key: "manual", label: "Manual designation" },
+    { key: "edi", label: "EDI designation" },
+    { key: "metric_manual", label: "Metric manual designation" },
+    { key: "metric_edi", label: "Metric EDI designation" },
+    { key: "special_note", label: "Special note" },
+    { key: "source_publication", label: "Source publication" },
+    { key: "source_release", label: "Source release" },
+    { key: "source_consistent_with", label: "Consistent with" },
+    { key: "source_release_date", label: "Source release date" },
+    { key: "source_notice", label: "Source notice" },
+    { key: "verification_state", label: "Verification model" },
+    { key: "verification_note", label: "Legacy verification note" },
+    ...PROPERTIES.flatMap((property) => [
+      { key: `customary:${property.key}`, label: `${property.key} (customary)`, unit: property.unit },
+      { key: `metric:${property.key}`, label: `${property.key} (metric)`, unit: property.metricUnit },
+      { key: `verification:${property.key}`, label: `${property.key} property verification evidence` },
+    ]),
+  ],
+  rows: [
+    ["catalogue", null, null, null, null, null, null, SOURCE.publication, SOURCE.release, "fabricated example values", null, "Not AISC data or engineering verification.", "property-level", null, ...PROPERTIES.flatMap(() => [null, null, null])],
+    ["shape", "W", "W16X26", "W16X26", "W16X26-METRIC", "W16X26-METRIC", "F", null, null, null, null, null, null, null,
+      ...PROPERTIES.flatMap((property) => [property.customary, property.metric, JSON.stringify({
+        state: "verified",
+        designation: "W16X26",
+        family: "W",
+        propertyKey: property.key,
+        unit: property.unit,
+        kind: property.kind,
+        metricUnit: property.metricUnit,
+        metricScale: property.metricScale,
+        sourcePublication: SOURCE.publication,
+        sourceRelease: SOURCE.release,
+        sourceValue: property.customary,
+        metricValue: property.metric,
+        evidence: {
+          method: "other",
+          reference: "Synthetic example fixture",
+          location: `W16X26 ${property.key}`,
+          checkedBy: "Example fixture only",
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          note: "Fabricated software fixture; not AISC data or engineering evidence.",
+        },
+      })]),
+    ],
+  ],
+  citation: { source: SOURCE.publication, section: "fabricated example values", edition: SOURCE.release },
+} as const;
+
+const DESIGN_INPUT = {
+  beam_id: BEAM_ID,
+  catalogue: CATALOGUE,
+  candidate_designations: ["W16X26"],
+  design_basis: "LRFD",
+  fy_ksi: 50,
+  e_ksi: 29000,
+  unbraced_length_ft: 8,
+  mu_excluding_self_weight_kip_ft: 80,
+  vu_excluding_self_weight_kip: 20,
+  strength_self_weight_factor: 1.2,
+  restraints: {
+    support_rotation: "restrained",
+    segment_ends: "both_ends_lateral_or_twist_braced",
+    load_height: "shear_center",
+    bending_axis: "major",
+    support_condition: "simple_span",
+    composite_action: "none",
+    other_actions: "none",
+    section_condition: "intact",
+    web_transverse_stiffeners: "none",
+  },
+  service_loads_complete: true,
+  service_dead: { uniform_plf: 100, point_loads: [] },
+  service_live: { uniform_plf: 500, point_loads: [] },
+  service_equipment: { uniform_plf: 0, point_loads: [] },
+  live_limit_denominator: 360,
+  total_limit_denominator: 240,
+} as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam"], calc: ["struct.w_beam_design"] },
+  parameters: {},
+  run(ctx) {
+    const prior = ctx.model.find(BEAM_ID);
+    if (prior) {
+      if (prior.kind !== "beam") throw new Error("The example beam id is already used by a non-beam element.");
+      const section = typeof prior.values?.["struct.section"] === "string" ? prior.values["struct.section"] : null;
+      ctx.report("Synthetic W-beam sizing example", { beam: BEAM_ID, alreadyApplied: section !== null, currentSection: section });
+      ctx.label("W-beam sizing example already exists; inspect it before re-running");
+      return;
+    }
+
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Synthetic W-beam level", elevation: units.ft(0) });
+    building.beam(ctx, {
+      id: BEAM_ID,
+      level,
+      from: { x: units.ft(0), y: units.ft(0) },
+      to: { x: units.ft(20), y: units.ft(0) },
+      classId: "struct.beam_steel",
+      mark: "SYN-B1",
+    });
+
+    const designInput = { ...DESIGN_INPUT, beam_id: BEAM_ID };
+    const preview = ctx.calc({ calc: DESIGN_CALC, inputs: designInput });
+    if (!preview.ok) throw new Error(preview.reason);
+    const result = preview.run.detail as {
+      status: string;
+      selected_designation: string | null;
+      selected_weight_plf: number | null;
+      catalogue: { publication: string; release: string };
+      diagnostics: readonly string[];
+      candidates: readonly { designation: string; status: string; diagnostics: readonly string[] }[];
+    };
+    if (result.status !== "selected" || !result.selected_designation) {
+      throw new Error("The synthetic design did not establish a passing W-section: " + result.candidates.map((candidate) => `${candidate.designation} (${candidate.status}): ${candidate.diagnostics.join(" ")}`).join(" "));
+    }
+
+    ctx.edit({
+      type: SET_SECTION_COMMAND,
+      beam_id: BEAM_ID,
+      designation: result.selected_designation,
+      mode: "initial",
+      run_key: preview.run.runKey,
+      catalogue_publication: result.catalogue.publication,
+      catalogue_release: result.catalogue.release,
+      reason: "Initial calculation-selected synthetic section; inspect the calc report and approve the edit.",
+      design_input: designInput,
+    });
+    ctx.report("Synthetic W-beam sizing proposal", {
+      warning: "The catalogue values and verification evidence are fabricated software fixtures, not AISC data or an engineering design.",
+      beam: BEAM_ID,
+      selectedSection: result.selected_designation,
+      selectedWeightPlf: result.selected_weight_plf,
+      calcRunKey: preview.run.runKey,
+      proposal: "Section assignment is staged in this script output. It changes the model only after the host's normal approval.",
+    });
+    ctx.label("Review the synthetic W-beam sizing proposal");
+  },
+});
+```
+
 ## Beam concrete volume
 
 Draws 18 x 30 in. and 14 x 24 in. cast-in-place beams, an IT42/24 inverted tee drawn as a plain beam that names its section, and a sketched beam with no size, then puts a beam concrete schedule (qto.volume on struct.beam, in cubic yards, with a total and a MEASURED FROM column) in the model and reads it back. The tee is measured by its catalogue section, not its box; the unsized beam's volume is blank, not zero.
@@ -5295,13 +5695,13 @@ Run it: `npm run example -- type-edit-touches-instances --showcase`, or paste it
  * clash check scoped to what the script touched reads every placed part of
  * an edited type, so `checks.clashes(ctx, { scope: "touched" })` finds PG-1's
  * beam in the cornice and nothing on PG-2. `bim_run_script` with
- * `clashes: { scope: "touched" }` reports the same, and applied, the save's
+ * `clashes: { scope: "touched", compare: true }` previews the changes. The save's
  * verification counts it as introduced; run it again with `lower_mm: -300`
  * and it counts it as resolved.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * with the Showcase model open ("run this script"), or
- * `npm run example -- type-edit-touches-instances`.
+ * `npm run example -- type-edit-touches-instances --showcase`.
  */
 import { checks, defineScript } from "@permitzip/bim-script";
 
@@ -5333,8 +5733,9 @@ export default defineScript({
     ctx.edit({ type: "save_part_types", label: move, types: [{ typeId: TYPE, definition: { ...type.definition, geometry } }] });
 
     // The type is all the script edited; the touched scope still reads PG-1 and PG-2.
-    const found = checks.clashes(ctx, { scope: "touched", types: ["hard"] });
-    ctx.report("G-911 | touched-scope clashes", found.map((f) => [...f.elementIds].sort()));
+    const report = checks.clashReport(ctx, { scope: "touched", types: ["hard"], compare: true });
+    ctx.report("G-911 | touched-scope clashes", report.findings?.map(f => [...f.elementIds].sort()) ?? []);
+    ctx.report("G-911 | clash changes", report.changes);
     ctx.label(move);
   },
 });
@@ -19042,7 +19443,8 @@ Run it: `npm run example -- structural-load-path`, or paste it to an assistant c
  * and 5 ft pad footings, under a 14 x 20 ft office floor deck that spans
  * between the beams. Then it reads the Structural add-on's gravity load path
  * with ctx.read("struct.load_path") and reports each beam's end reactions
- * and deflection and each footing's load, the same numbers the beam, column
+ * and deflection, lists any beam whose live load is incomplete, and reports
+ * each footing's load, the same numbers the beam, column
  * and footing fields show. A member with no counted load reports null, not a
  * zero nobody calculated. One service-level case (dead + live + equipment,
  * unfactored): check it before relying on it.
@@ -19060,7 +19462,7 @@ const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
 
 interface Loads { readonly total: number }
 interface LoadPath {
-  readonly beams: readonly { readonly id: string; readonly label: string; readonly loadCounted: boolean; readonly startReaction: Loads; readonly endReaction: Loads; readonly maxDeflection?: number }[];
+  readonly beams: readonly { readonly id: string; readonly label: string; readonly loadCounted: boolean; readonly startReaction: Loads; readonly endReaction: Loads; readonly maxDeflection?: number; readonly deflectionInputStatus: string }[];
   /** `load` is null when no column bears on the footing, or none that does carries a counted load. */
   readonly footings: readonly { readonly id: string; readonly label: string; readonly columnIds: readonly string[]; readonly load: Loads | null }[];
   readonly unsupportedBeamEnds: readonly unknown[];
@@ -19078,7 +19480,10 @@ export default defineScript({
   reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
   parameters: { showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false } },
   run(ctx, { showcase }) {
-    if (!showcase) buildBay(ctx);
+    if (!showcase) {
+      ctx.note({ publicNote: "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
+      buildBay(ctx);
+    }
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
@@ -19089,6 +19494,8 @@ export default defineScript({
       end: b.loadCounted ? kips(b.endReaction.total) : null,
       ...(b.maxDeflection === undefined ? {} : { maxDeflectionIn: Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 }),
     })));
+    // "Live incomplete": the deflection covers only the loads that are known.
+    ctx.report("Beams with incomplete live load", lp.beams.filter((b) => b.deflectionInputStatus === "Live incomplete").map((b) => ({ beam: b.label, id: b.id })));
     ctx.report("Footing loads (kips)", lp.footings.flatMap((f) => f.load === null ? [] : [{ footing: f.label, id: f.id, total: kips(f.load.total) }]));
     // One run's reports share 16 KB and those past it are left out, so list these once by id and show only the first problems.
     const unloaded = lp.footings.filter((f) => f.load === null);
@@ -26670,6 +27077,53 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "pdf", scope: { sheet: sheet.id } });
+  },
+});
+```
+
+## Layout points for a total station
+
+Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.
+
+Run it: `npm run example -- layout-points --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/layout-points.ts`](../../packages/bim-script/examples/layout-points.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Layout points for a field crew: every grid intersection and wall sleeve on
+ * Level 1, named (A-3, a sleeve's mark) and in site coordinates, written as a
+ * CSV point file (name, northing, easting, elevation, code) for a total
+ * station or robotic layout tool. On Showcase, sheet G-945 lists the same
+ * points.
+ *
+ * The coordinates use the model's saved survey basis: the project base point
+ * and its site coordinates, true north, the combined grid scale factor and
+ * the coordinate system's unit. A model with no saved basis gets the points
+ * and a sentence saying what to set, and no file: the export never guesses.
+ * The file's metadata records the basis, the model revision and its SHA-256.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- layout-points --showcase`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "grid", "wall", "opening"] },
+  parameters: {},
+  run(ctx) {
+    const pts = documents.layoutPoints(ctx, { level: "Level 1", include: ["grid_intersections", "sleeves"] });
+    ctx.report("Layout points", pts.points.map((p) => ({ name: p.name, code: p.code, ...(p.site ?? {}) })));
+    if (pts.basisProblem) {
+      ctx.report("Point file", pts.basisProblem);
+      return;
+    }
+    if (pts.points.length === 0) {
+      ctx.report("Point file", "Level 1 has no grid intersections or wall sleeves to stake.");
+      return;
+    }
+    ctx.report("Survey basis", `${pts.basis} (${pts.unit})`);
+    documents.exportModel(ctx, { format: "layout-points-csv", points: pts, fileName: "L1-layout.csv", label: "Level 1 layout points (CSV)" });
   },
 });
 ```

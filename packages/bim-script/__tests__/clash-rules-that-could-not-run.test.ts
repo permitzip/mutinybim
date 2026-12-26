@@ -12,7 +12,7 @@ import { LINT_RULE_POINT, LintEngine, linkedIndexesFromSources, readLintConfig, 
 import { PACK_CONTRACT_VERSION, PackSet, contribute, definePack, withPackSet } from "@permitzip/bim-pack";
 import { checks, defineScript, runScript, sliceModel } from "@permitzip/bim-script";
 import { Model } from "../../bim-lint/__tests__/fixtures";
-import { evaluateClashReport } from "../src/kit-checks";
+import { evaluateClashReport, type ClashType } from "../src/kit-checks";
 
 installFirstPartyAddOns();
 
@@ -69,6 +69,25 @@ describe("a rule asked for by name that can't run", () => {
     expect(evaluateClashReport(head, { ...NAMED, ids: ["sensor"], involving: true }, [], undefined, LINKED).not_checked).toBeUndefined();
   });
 
+  it("does not count losing the last ceiling as resolving a sensor or adding it as introducing a clash", () => {
+    const m = bare();
+    const before = m.head;
+    withUpgradePolicy(() => true, () => m.ok({ type: "create_ceiling", ceilings: [{ ceilingId: "board", levelId: "lvl-1", heightMm: 2600, outline: [{ x: 5000, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 4000 }, { x: 5000, y: 4000 }] }] }));
+    const options = { ...NAMED, compare: true };
+    const lost = evaluateClashReport(before, options, [], m.head);
+    expect(lost).toMatchObject({ total: 0, not_run: NOT_RUN });
+    expect(lost.changes).toBeUndefined();
+    expect(lost.warning).toContain("no-host did not run on the edited model");
+    const placement = evaluateClashReport(before, { types: ["placement"], ruleset: "issue", compare: true }, [], m.head);
+    expect(placement.warning).toContain("no-host did not run on the edited model");
+    expect(placement.changes).toBeUndefined();
+    const added = evaluateClashReport(m.head, options, [], before);
+    expect(added).toMatchObject({ total: 1, not_checked: [{ elementIds: ["light"] }] });
+    expect(added.changes).toBeUndefined();
+    expect(added.warning).toContain("no-host did not run on the input model");
+    expect(evaluateClashReport(m.head, options, [], m.head).changes).toMatchObject({ retained: 1 });
+  });
+
   it("stays out of an ordinary report, which would list every rule the model has nothing for", () => {
     const report = evaluateClashReport(bare().head);
     expect(report.not_run).toBeUndefined();
@@ -100,6 +119,14 @@ describe("a rule asked for by name that can't run", () => {
 
   it.each(["duplicates", "nearby_family"] as const)("is still listed when the types asked for are a proximity review (%s)", (type) => {
     expect(evaluateClashReport(bare().head, { ...NAMED, types: [type] }).not_run).toEqual([{ rule: "no-host", title: expect.stringContaining("made for a ceiling"), reason: `The types asked for (${type}) leave it out` }]);
+  });
+
+  it("withholds a before and after comparison of a rule the types leave out, and says why", () => {
+    const { head } = bare();
+    const compared = (types: readonly ClashType[]) => evaluateClashReport(head, { ...NAMED, types, compare: true }, [], head, LINKED);
+    expect(compared(["duplicates"]).changes).toBeUndefined();
+    expect(compared(["duplicates"]).warning).toContain("Could not compare clashes. no-host did not run on the edited model. The types asked for (duplicates) leave it out");
+    expect(compared(["placement"]).changes).toMatchObject({ introduced: 0, resolved: 0 });
   });
 
   it("lists a proximity review named without its type", () => {
