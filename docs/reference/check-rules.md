@@ -74,7 +74,7 @@ From an add-on.
 | `civil.water_velocity_pressure` | warning | 1 | `default`, `issue` | none | Water or fire pipe exceeds velocity limit or falls below minimum pressure |
 | `civil.setback_encroachment` | error | 1 | `default`, `issue` | none | Building footprint encroaches beyond drawn zoning setback envelope |
 | `civil.easement_building_conflict` | error | 1 | `default`, `issue` | none | Building footprint overlaps a drawn site easement |
-| `civil.parking_ada_compliance` | warning | 2 | `default`, `issue` | none | Site parking or 2010 ADA accessible stall count below zoning/ADA minimum |
+| `civil.parking_ada_compliance` | warning | 3 | `default`, `issue` | none | Site parking or 2010 ADA accessible stall count below zoning/ADA minimum |
 | `civil.esc_inlet_protection_missing` | error | 1 | `default`, `issue` | none | Storm inlet inside Limit of Disturbance (LOD) lacks inlet protection (IP) |
 | `civil.esc_perimeter_control_missing` | error | 1 | `default`, `issue` | none | Disturbed area (LOD) exceeds threshold with no perimeter sediment control |
 | `civil.landscape_compliance` | warning | 1 | `default`, `issue` | none | Site parking lot landscaping area or peripheral buffer tree count below ordinance minimum |
@@ -89,7 +89,7 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `clearance-intrusion` | error | 3 | `default`, `coordination`, `issue` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
 | `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
-| `duct-ceiling-clearance` | warning | 2 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step comes within the clearance of a duct's top |
+| `duct-ceiling-clearance` | warning | 3 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
 
 ## coordination
@@ -212,6 +212,9 @@ From an add-on.
 | `struct.roof_framing_inputs` | error | 1 | `default`, `issue` | limits: Geometry and stated inputs only. It does not size a rafter, ridge or header, checks no truss design, and checks no code requirement. | Wood roof framing that cannot be framed: a rafter over no support, a valley, an opening or ridge beam it cannot frame, a truss bearing on no listed wall, or a setting not stated |
 | `struct.roof_framing_review` | warning | 1 | `default`, `issue` | limits: Geometry and stated inputs only; it states nothing about strength. | Wood roof framing to review: ridge board thrust, a support that does not bear, a shallow ridge or hip, a long piece, a truss off its slope or spacing, or saved framing that no longer matches its roof |
 | `struct.roof_framing_clash` | error | 1 | `default`, `coordination`, `issue` | limits: Derived (unsaved) roof framing only; saved parts are checked as parts. One finding per element met. Services are reported by the service clash rules. Nothing is cut or moved. | Wood roof framing overlapping a beam, column, wall, floor or other framing (its own roof and listed walls excepted) |
+| `struct.gravity_transfer_path` | error | 1 | `default`, `issue` | limits: Geometric bearing and the engineer's stated loads only. It sizes nothing and checks no capacity, connection or code requirement. | Gravity load that reaches no support: a member end or bearing wall over nothing, a loop in the supports, a framing set counted twice, or no stated load |
+| `struct.gravity_transfer_review` | warning | 1 | `default`, `issue` | limits: Geometric bearing and the engineer's stated loads only; it states nothing about strength. | Gravity load path to review: a concentrated load on a wall or over an opening, a wall or post on floor framing, a reaction left to another analysis, or a stale review |
+| `struct.gravity_transfer_coordination` | error | 1 | `default`, `coordination`, `issue` | limits: Posts on the path (a storey of height above each base) and the posts and supports the path proposes (a storey below the load). Services only: framing clashes are the framing checks'. Nothing is moved. | A duct, pipe or equipment through a post on the gravity load path, or through a post the path needs |
 | `struct.footing_outline_invalid` | error | 1 | `default`, `issue` | none | Footing with an outline that can't be used |
 | `struct.footing_butt_inactive` | warning | 1 | `default`, `issue` | none | Strip footing whose link to a pad no longer applies |
 | `struct.beam_section_unresolved` | warning | 1 | `default`, `coordination`, `issue` | none | Beam section isn't in the steel catalogue |

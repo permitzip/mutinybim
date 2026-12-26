@@ -76,7 +76,7 @@ import { showcaseBudgetReview } from "./showcase-budget-review";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
-import { showcaseSiteSummary } from "./showcase-site-summary";
+import { showcaseSiteSummary, SITE_SUMMARY_PARCEL } from "./showcase-site-summary";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { EXCLUDE_FRAMING_STUDIES, EXCLUDE_SHOWCASE_STUDIES, isShowcaseStudyGroup, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
 import { AVATAR_PART_TYPE_ID, sectionalDoorCommands, DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, evaluateExitWidth, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
@@ -231,6 +231,7 @@ import { showcaseWallFraming } from "./showcase-wall-framing";
 import { showcaseWoodDesign, showcaseWoodDesignSheet } from "./showcase-wood-design";
 import { showcaseFloorFraming, showcaseFloorFramingSheet } from "./showcase-floor-framing";
 import { showcaseRoofFraming, showcaseRoofFramingSheet } from "./showcase-roof-framing";
+import { showcaseGravityTransfer, showcaseGravityTransferSheet } from "./showcase-gravity-transfer";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
@@ -347,6 +348,7 @@ import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
 import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
 import { ROOF_OPENINGS_SYSTEMS, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
+import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
@@ -358,6 +360,7 @@ import { VENT_HEADER_SLOPE_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, showcaseVentH
 import { RISER_DATUM_SYSTEM, showcaseRiserDatumRuns, showcaseRiserDatumSheet } from "./showcase-riser-datum";
 import { EXCLUDE_GENERIC_IMPORT_STUDY, showcaseGenericImportCategoryCommands } from "./showcase-generic-import-category";
 import { showcaseStructural3dDisciplineCommands } from "./showcase-structural-3d-discipline";
+import { zoningLimitNote } from "./showcase-zoning-limits";
 
 /**
  * MutinyBIM flagship default showcase model:
@@ -425,6 +428,8 @@ const STANDALONE_AIR_SYSTEMS = [
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
   ...REGISTER_DETAIL_IDS,
   ...ROOF_OPENINGS_SYSTEMS,
+  // G-940's trial duct crossings.
+  ...RISK_REPORT_SYSTEMS,
   ...UNIT_DROP_SCHEMATIC_HIDDEN,
   ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // S-604's two trial ducts across a frame bay.
@@ -6895,14 +6900,14 @@ function buildShowcase(modelId: string): ModelState {
     // Unified Two-Building Campus Parcel & Zoning Controls (300' × 140' = 42,000 ft² = 0.964 ac Parcel B-1)
     {
       type: "create_zone",
-      zoneId: "civil-parcel-1",
+      zoneId: SITE_SUMMARY_PARCEL,
       name: "Parcel B-1 Unified Campus Site (Buildings A & B)",
       purpose: SITE_LAYOUT_CLASS.parcel,
       outline: { levelId: "L1", outline: [pt(-44 * FT, -36 * FT), pt(256 * FT, -36 * FT), pt(256 * FT, 104 * FT), pt(-44 * FT, 104 * FT)] },
     },
     {
       type: "set_element_values",
-      elementIds: ["civil-parcel-1"],
+      elementIds: [SITE_SUMMARY_PARCEL],
       values: {
         [SITE_LAYOUT_PARAM.parcelNumber]: "PARCEL-B1",
         [SITE_LAYOUT_PARAM.zoningDistrict]: "C-2",
@@ -7478,11 +7483,14 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-civil-site-plan",
       name: "Site Plan — Unified Campus Zoning, Parking & Easements",
       viewType: "floor_plan",
-      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 112 * FT) },
+      // Keep the legend above the northern grid heads.
+      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 132 * FT) },
       props: {
         level: "Level 1",
         discipline: "civil",
         scale: 240,
+        // Equipment access labels belong on the interior plans, under this view's footprint mask.
+        showClearanceLabels: false,
         visualStyle: "wireframe",
         phaseId: "phase-new",
         phaseFilterId: "pf-complete",
@@ -7519,6 +7527,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sched-civil-parking", sheetId: "sheet-c100", viewId: "view-sched-civil-parking", center: { x: 650, y: 120 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-easements", sheetId: "sheet-c100", viewId: "view-sched-civil-easements", center: { x: 650, y: 245 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-site-stats", sheetId: "sheet-c100", viewId: "view-sched-civil-site-stats", center: { x: 650, y: 420 } },
+    zoningLimitNote(m),
 
     // Sheet C-103: Phased Erosion & Sediment Control (E&SC) Plan — driven by real kernel phases (Phase 1 vs Phase 2)
     {
@@ -8614,6 +8623,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-610: a gable roof framed in wood on two eave walls and a ridge beam on posts; a rafter and the ridge beam checked.
   m = runCmds(m, showcaseRoofFraming());
   m = runCmds(m, showcaseRoofFramingSheet(m));
+  // S-611: a two-story wood house's gravity load path from the roof to its footings, under stated synthetic loads.
+  m = runCmds(m, showcaseGravityTransfer());
+  m = runCmds(m, showcaseGravityTransferSheet());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
@@ -8856,6 +8868,12 @@ function buildShowcase(modelId: string): ModelState {
     const before = m.elements;
     m = runCmds(m, showcaseRoofOpenings());
     m = runCmds(m, showcaseRoofOpeningsSheet(Object.values(m.elements).filter((el) => !before[el.id] && ["architecture.roof", "part", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
+  }
+  // G-940: open clashes and open questions counted by room and shaded on a plan by density.
+  {
+    const before = m.elements;
+    m = runCmds(m, showcaseRiskReport());
+    m = runCmds(m, showcaseRiskReportSheet(Object.values(m.elements).filter((el) => !before[el.id] && ["room", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
   }
   // A-1101: window surrounds and install kits on a facade's outside face; neither is outside the building, and a kit in a window's opening meets no wall.
   m = runCmds(m, showcaseWindowTrim());
