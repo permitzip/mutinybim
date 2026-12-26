@@ -316,6 +316,8 @@ export class ModelStore {
     private readonly onSaved: (modelId: string) => void = () => {},
     private readonly writeFileSafely?: ModelFileWriter,
     private readonly db?: Db,
+    /** False turns voice off in every project's meetings. */
+    private readonly meetingVoice = true,
   ) {}
 
   private file(modelId: string): string {
@@ -430,7 +432,7 @@ export class ModelStore {
       return writing;
     }, records => { opened.records = records; }) : null;
     // An edit is durable, and its author answered, once the write that holds it has landed (#519).
-    const host = await InMemoryBranchHost.start(saved.head, {}, merges?.bind ?? null, {
+    const host = await InMemoryBranchHost.start(saved.head, { meetingVoice: this.meetingVoice }, merges?.bind ?? null, {
       pullRules: () => opened.records.protection,
     }, saved.host ?? undefined, { save: () => saver.save() });
     const stopSaving = host.onChange((what) => {
@@ -551,6 +553,12 @@ export class ModelStore {
     const branch = await opened.host.open(requested);
     if (branch) return branch.hub;
     return parseBranchModelId(requested) ? null : opened.host.main.hub;
+  }
+
+  /** The hub people may be on now. Null when this model or branch isn't open here, and nothing is opened for it. */
+  async openHub(modelId: string): Promise<SyncHub | null> {
+    const opened = await this.open.get(parseBranchModelId(modelId)?.baseModelId ?? modelId);
+    return (await opened?.host.ifOpen(modelId))?.hub ?? null;
   }
 
   /** The branch may release only an exact revision present in the hosted saved snapshot. */
