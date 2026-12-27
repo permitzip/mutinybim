@@ -84,7 +84,7 @@ function runsOf(node: JSONContent): NoteRun[] {
       else if (mark.type === 'italic') run.italic = true
       else if (mark.type === 'underline') run.underline = true
       else if (mark.type === 'textStyle') {
-        const label = mark.attrs?.[NOTE_LENGTH_ATTR]
+        const label: unknown = mark.attrs?.[NOTE_LENGTH_ATTR]
         if (label) {
           const parsed = lengthLabelSchema.safeParse(label)
           if (parsed.success) run.lengthLabel = parsed.data
