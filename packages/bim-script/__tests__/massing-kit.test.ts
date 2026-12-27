@@ -163,7 +163,8 @@ describe("massing options in the kit (#2290)", () => {
     await expect(run(stack("old"), partial, seed)).rejects.toThrow(/needs a complete working model/);
     await expect(run(stack("old"), { all: true }, seed)).rejects.toThrow(/group "old" already holds 1 element/);
     const fresh = await run(stack("new"), partial, seed);
-    expect(JSON.stringify(fresh.batches)).toContain('"groupId":"new"');
+    if (fresh.kind !== "edits") throw new Error("Expected the new option to produce edits");
+    expect(fresh.batches.flatMap(batch => batch.commands)).toContainEqual(expect.objectContaining({ type: "assign_elements_to_group", groupId: "new" }));
     await expect(run(stack("old"), { all: true }, seed.slice(0, 2))).resolves.toHaveProperty("batches");
   });
 
