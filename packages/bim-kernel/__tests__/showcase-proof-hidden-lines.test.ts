@@ -6,10 +6,10 @@
  * proofed from that shorter drawing and from the full one: the findings are the
  * same, and so is everything on the paper but lines.
  */
-import { buildSheetSceneFor, elementsOfKind, sheetProof, type SheetScene } from "@permitzip/bim-kernel";
-import { withoutHiddenLines } from "../../bim-kernel/src/drawing/proof-viewports";
-import * as views from "../../bim-kernel/src/drawing/views";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { buildSheetSceneFor, elementsOfKind, sheetProof, type SheetScene } from "../src";
+import { withoutHiddenLines } from "../src/drawing/proof-viewports";
+import * as views from "../src/drawing/views";
+import { createShowcaseDemoModel } from "../../bim-first-party/src/seed/showcase";
 
 const PROJECT = { projectName: "MutinyBIM Showcase" };
 
