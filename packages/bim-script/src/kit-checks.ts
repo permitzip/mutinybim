@@ -12,6 +12,7 @@ import {
 import { withDefaultModelStatePacks, withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
+import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
 import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
@@ -80,6 +81,8 @@ import { floorFinishCoverage } from "./floor-finish-coverage";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
+import { readFallHazards, type FallHazardsSpec } from "./kit-fall-hazards";
+import type { FallHazardReport } from "@permitzip/bim-pack-architecture";
 import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
 import { RISK_BUCKETS, RISK_SOURCES, evaluateRiskReport, openQuestionsOf, type RiskFindingInput, type RiskReport, type RiskReportOptions, type RiskSource } from "./risk-report";
 export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
@@ -95,7 +98,10 @@ export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResul
  * Coordination panel and bim_lint_check run. Read only: a script decides
  * what to move and sends it with `ctx.edit`. When linked reference models
  * are attached to the run, clashes and clearances against linked obstacles
- * are checked by default (`includeLinked: false` disables them).
+ * are checked by default (`includeLinked: false` disables them). A part
+ * seated on a linked wall's face (`host.kind === "linked_wall_face"`) is no
+ * clash with that wall while its body stays inside it; one that comes out of
+ * the wall, and any other linked element it meets, still is.
  */
 
 export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure", "door_clearance", "drawings", "duplicates", "nearby_family"] as const;
@@ -191,9 +197,10 @@ export function clashOptionsIssue(spec: { readonly scope?: unknown; readonly min
 // These checks require a named top/base surface or end join. Geometric checks can run independently.
 const WALL_ATTACHMENT_RULES = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-end-junction"];
 
-// These proximity reviews run only when requested by clash type or by the
-// rule ID returned in a finding. Keep them out of ordinary coordination runs.
-const PROXIMITY_REVIEWS = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE];
+// These reviews run only when requested by clash type or by the rule ID
+// returned in a finding. Keep them out of ordinary coordination runs.
+const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, layerThicknessRule];
+const reviewsNamed = (only: readonly string[] | null | undefined) => REVIEWS_ON_REQUEST.filter((rule) => only?.includes(rule.id));
 
 const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   duplicates: ["duplicate-footprint", DUPLICATE_PIPE_RULE.id],
@@ -278,7 +285,7 @@ export interface ClashCheckSpec {
 
 /** `checks.doorClearance`: which doors' clear floor to check, and how deep the landing is. */
 export interface DoorClearanceSpec {
-  /** Where the landing depth comes from: "IRC R311.3" (36 in., exterior doors; the default) or "IBC 1010.1.5" (44 in. under the 2021 code); "IBC 1010.1.5 Exception" (36 in.) for Groups R-3 and U and within individual R-2 units. Legacy "IBC 1010.1.6" also uses 44 in. */
+  /** Where the landing depth comes from: "IRC R311.3" (36 in., exterior doors) or "IBC 1010.1.5" (44 in. under the 2021 code); "IBC 1010.1.5 Exception" (36 in.) for Groups R-3 and U and within individual R-2 units. "IBC 1010.1.6" (44 in.) is the earlier section number. Default: the stored rule setting, else the building code and whole-building occupancy the model records, else IBC 1010.1.5, which each finding calls assumed. */
   readonly codeBasis?: DoorLandingBasis;
   /** A landing depth of the project's own, from the wall face in the direction of travel (over the code basis's). */
   readonly landingDepth?: Measure;
@@ -485,7 +492,10 @@ export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckR
   const sources = ruleSettingSources(model, session);
   const only = spec.ids && spec.ids.length > 0 ? new Set(spec.ids) : null;
   const out: CheckRuleInfo[] = [];
-  for (const e of inspectLintRules(activeLintRules(), effectiveLintConfig(model, session), builtin, sources)) {
+  // Include every id accepted by onlyRules, without making a named-only
+  // review look enabled in a normal rule set.
+  const available = [...activeLintRules(), ...REVIEWS_ON_REQUEST];
+  for (const e of inspectLintRules(available, effectiveLintConfig(model, session), builtin, sources)) {
     const rulesets = sets.get(e.id) ?? [];
     if (spec.ruleset && !rulesets.includes(spec.ruleset)) continue;
     if (only && !only.has(e.id)) continue;
@@ -503,8 +513,8 @@ export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckR
       source: e.source,
       scope: e.scope,
       rulesets,
-      inRuleset: e.inRuleset,
-      enabled: e.enabled,
+      inRuleset: sets.has(e.id) && e.inRuleset,
+      enabled: sets.has(e.id) && e.enabled,
       setBy: e.setBy ?? [],
       parameters: e.parameters,
       ...(e.limits ? { limits: e.limits } : {}),
@@ -537,7 +547,7 @@ function sessionRuleParams(params: RawClashReportOptions["ruleParams"]): Record<
 function namedRules(model: ModelState, only: readonly string[] | undefined, ruleset: Ruleset, disabled: readonly string[]): readonly string[] | null {
   if (only === undefined) return null;
   if (only.length === 0) throw new ScriptBuildError("onlyRules is empty: name at least one rule (checks.rules(ctx) lists them), or leave onlyRules out to run the whole rule set.");
-  const all = [...activeLintRules(), ...PROXIMITY_REVIEWS];
+  const all = [...activeLintRules(), ...REVIEWS_ON_REQUEST];
   const known = new Set(all.map((r) => r.id));
   const unknown = only.filter((id) => !known.has(id));
   if (unknown.length > 0) {
@@ -608,7 +618,7 @@ export function clashChecksRead(model: ModelState, options: RawClashReportOption
   const types = allowedRules(options.types);
   const only = options.onlyRules ? new Set(options.onlyRules) : null;
   const config = readLintConfig({ ruleset: options.ruleset ?? (only ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
-  return rulesFor([...activeLintRules(), ...PROXIMITY_REVIEWS], effectiveLintConfig(model, config))
+  return rulesFor([...activeLintRules(), ...REVIEWS_ON_REQUEST], effectiveLintConfig(model, config))
     .filter((rule) => (!types || types.has(rule.id)) && (!only || only.has(rule.id)))
     .some((rule) => !rule.kinds || [...rule.kinds, ...(rule.reads ?? [])].some((kind) => asked.includes(kind)));
 }
@@ -717,7 +727,7 @@ function* scopedClashSteps(
   const partial = slice && !slice.complete && !slice.reads.all
     ? { holdsAll: (kind: string) => sliceHoldsAll(slice, kind) } : null;
   if (partial || (selected && !involving)) {
-    for (const rule of rulesFor(activeLintRules(), effectiveLintConfig(model, config))) {
+    for (const rule of rulesFor([...activeLintRules(), ...reviewsNamed(only)], effectiveLintConfig(model, config))) {
       if ((rules && !rules.has(rule.id)) || (only && !only.includes(rule.id))) continue;
       if (partial && only) {
         const issue = rule.partialModelReadIssue?.(model, partial);
@@ -747,7 +757,7 @@ function* scopedClashSteps(
       }
     }
   }
-  const reviews = PROXIMITY_REVIEWS.filter((rule) => rules ? rules.has(rule.id) : only?.includes(rule.id));
+  const reviews = REVIEWS_ON_REQUEST.filter((rule) => rules ? rules.has(rule.id) : only?.includes(rule.id));
   const fixed = reviews.length ? [...activeLintRules().filter((rule) => !rules || rules.has(rule.id)), ...reviews] : null;
   const engine = new LintEngine(fixed);
   // Findings of other types are dropped below, so their rules don't run: one of them draws every sheet.
@@ -875,7 +885,7 @@ function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touc
   const allowed = allowedRules(options.types);
   const asked = askedElements(model, options, touchedIds);
   const config = readLintConfig({ ruleset: options.ruleset ?? (options.onlyRules ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
-  return rulesFor(activeLintRules(), effectiveLintConfig(model, config)).flatMap((rule) => {
+  return rulesFor([...activeLintRules(), ...reviewsNamed(options.onlyRules)], effectiveLintConfig(model, config)).flatMap((rule) => {
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
     if (unavailable.some((r) => r.rule === rule.id)) return [];
     const skipped = ruleNotChecked(rule, model, asked);
@@ -1501,6 +1511,15 @@ export const checks = {
    */
   buildingCode(ctx: ScriptContext, spec: BuildingCodeSpec = {}): BuildingCodeReport {
     return onCompleteWorking(ctx, "checks.buildingCode", (model) => evaluateBuildingCode(model, spec, (ids) => listCheckRules(model, { ids }), sliceOf(ctx)?.linkedSources));
+  },
+  /**
+   * A fall-hazard design review: unguarded slab and roof edges and openings where the drop is more
+   * than `minDrop` and nothing modelled reaches `guardHeight`, with parts near each run. Both are
+   * the person's to supply. Uses the guard rule's edge scan. Needs `reads: { all: true }`. Not a
+   * code compliance check or a safety certification.
+   */
+  fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport {
+    return onCompleteWorking(ctx, "checks.fallHazards", (model) => readFallHazards(model, spec));
   },
   /**
    * The check rules this model runs: each rule's id, what it flags (with its code clause), pack, version
