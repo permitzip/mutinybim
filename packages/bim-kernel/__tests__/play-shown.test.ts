@@ -13,8 +13,8 @@ const area = (x0: number, y0: number, x1: number, y1: number) => ({ kind: "area"
 const wall = (elementId: string, placement: object, levelId = "L1") => ({ type: "create_element", elementId, kind: "wall", levelId, size: { thicknessMm: 200, heightMm: 3000 }, placement });
 const show = (props: object): RawCommand => ({ type: "set_view_properties", viewId: VIEW, props });
 
-/** Two rooms on two levels, and a guest who came in before any of what follows. */
-function building() {
+/** Two rooms on two levels, and a guest who came in before any of what follows. `wanted`: the view their link asks for. */
+function building(wanted: string | null = VIEW) {
   const log = twoLevels("play-shown");
   log.ok({ type: "create_element", elementId: "floor", kind: "slab", levelId: "L1", size: { thicknessMm: 150 }, placement: area(0, 0, 8000, 5000) });
   log.ok(wall("front", line(0, 0, 8000, 0)));
@@ -23,7 +23,7 @@ function building() {
   log.ok(wall("upstairs", line(0, 0, 8000, 0), "L2"));
   log.ok({ type: "create_hosted", elementId: "door", kind: "opening", openingType: "door", hostId: "front", s: 2000, side: 1, size: { widthMm: 900, heightMm: 2100 } });
   log.ok({ type: "create_view", viewId: VIEW, name: "Walk", viewType: "three_d", props: { cropView: false } });
-  let copy = playCopy(log.head, VIEW);
+  let copy = playCopy(log.head, wanted);
   const heard: string[] = [];
   return {
     log,
@@ -35,7 +35,7 @@ function building() {
       const { elements, removedIds = [] } = log.ok(command, ALL);
       const ids = [...elements.map((el) => el.id), ...removedIds];
       const after = updatePlayCopy(copy, log.head, ids);
-      const fresh = playCopy(log.head, VIEW);
+      const fresh = playCopy(log.head, wanted);
       if (after) {
         heard.push(JSON.stringify(after.change));
         expect(records(after.copy)).toEqual(records(fresh));
@@ -134,6 +134,36 @@ test("work that isn't built yet in the view's phase stays behind", () => {
 const GAME = { version: 1, title: "Find the lamp", bindings: { places: { door: { x: 1000, y: 1000, z: 0 } } }, roles: [{ id: "seeker", name: "Seeker", start: "door" }] };
 const made = (viewId: string, props: object): RawCommand => ({ type: "create_view", viewId, name: viewId, viewType: "three_d", props: { cropView: false, ...props } });
 const set = (viewId: string, props: object): RawCommand => ({ type: "set_view_properties", viewId, props });
+
+describe("where guests start", () => {
+  test("moves to the arrival view when one is saved, which leaves out what it hides, and back when it goes", () => {
+    const b = building(null);
+    expect(b.copy().startViewId).toBeNull();
+    expect(b.edit(made("guest-start", { hiddenElementIds: ["secret"] }))).toBe("another copy");
+    expect(b.copy().startViewId).toBe("guest-start");
+    expect(JSON.stringify(b.copy().model)).not.toContain("secret");
+    expect(b.edit({ type: "delete_view", viewId: "guest-start" })).toBe("another copy");
+    expect(b.has()).toContain("secret");
+  });
+
+  test.each([null, "guest-start"])("moves to the view their link asks for when that comes back (meanwhile: %s)", (meanwhile) => {
+    const b = building("asked");
+    if (meanwhile) b.edit(made(meanwhile, {}));
+    expect(b.copy().startViewId).toBe(meanwhile);
+    expect(b.edit(made("asked", { hiddenElementIds: ["secret"] }))).toBe("another copy");
+    expect(b.copy().startViewId).toBe("asked");
+    expect(JSON.stringify(b.copy().model)).not.toContain("secret");
+    expect(b.edit({ type: "delete_view", viewId: "asked" })).toBe("another copy");
+    expect(b.copy().startViewId).toBe(meanwhile);
+  });
+
+  test("stays when a view that isn't theirs is saved", () => {
+    const b = building();
+    expect(b.edit(made("guest-start", { hiddenElementIds: ["back"] }))).toBe("told");
+    expect(b.heard.join()).not.toContain("guest-start");
+    expect(b.has()).toContain("back");
+  });
+});
 
 describe("a game saved on another view", () => {
   /** Guests start where neither the secret wall nor the upstairs one is shown. Game B shows the first, and game C neither. */

@@ -48,6 +48,8 @@ export interface PlayCopy {
 }
 
 interface Following {
+  /** The view guests were to start in. It may not be there now, and may come back (`playStartView`). */
+  readonly wanted: string | null;
   /** The saved views in the copy, the one guests start in first (`playViews`). */
   views: readonly PlayView[];
   readonly kept: KeptInCrop;
@@ -288,7 +290,7 @@ export function* makePlayCopy(model: ModelState, wantedView?: string | null): Ge
   const packs = modelStatePackSet(model);
   const answers = withPackSet(packs, () => new PlayAnswers());
   const following: Following = {
-    views: playViews(model.elements, startViewId), kept: new Map(), hidden: new Set(), answers, said: new Said(model.modelId), readers: new ReadIndex(), omitted: new Map(),
+    wanted: wantedView ?? null, views: playViews(model.elements, startViewId), kept: new Map(), hidden: new Set(), answers, said: new Said(model.modelId), readers: new ReadIndex(), omitted: new Map(),
     placed: new Map(), left: new Map(), levels: levelNames(model.elements), byLevelName: new Set(), files: new Files(),
   };
   const { make } = maker(model, startViewId, following);
@@ -354,7 +356,8 @@ const SHOWN_BY: readonly string[] = ["group", "phase", "phase_filter", "settings
  */
 function reachOf({ startViewId, model: own, following }: PlayCopy, model: ModelState, ids: ReadonlySet<string>): "all" | "shown" | readonly string[] {
   if (JSON.stringify(playSettings(model.settings)) !== JSON.stringify(own.settings)) return "all";
-  const { views, levels } = following;
+  const { views, levels, wanted } = following;
+  if (playStartView(model, wanted) !== startViewId) return "all";
   const others = new Set<string>();
   let shown = false;
   const next: PlayView[] = [];
@@ -366,7 +369,7 @@ function reachOf({ startViewId, model: own, following }: PlayCopy, model: ModelS
       continue;
     }
     const now = readPlayView(model.elements, id);
-    if (now.key !== had.key || (id === startViewId ? playStartView(model, id) !== id : !hasGame(model.elements[id]))) return "all";
+    if (now.key !== had.key || (id !== startViewId && !hasGame(model.elements[id]))) return "all";
     next.push(now);
     if (now.settings !== had.settings) shown = true;
     for (const one of had.hidden) if (!now.hidden.has(one)) others.add(one);
