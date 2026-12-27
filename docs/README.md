@@ -12,6 +12,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 
 - [Run MutinyBIM on your computer](RUNNING-LOCALLY.md): the demo, Docker, sign-in and the other commands
 - [Connect an AI assistant](CONNECT-AN-AGENT.md): the tool server and its options
+- [Why the local CLI or a model file won't open](LOCAL-CLI.md): `mutiny doctor`, read only
 
 ## Building on it
 
