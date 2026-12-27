@@ -595,7 +595,7 @@ function upSpanOf(ctx: Ctx, n: SpanNode, got: SpanResult, cos: number): { readon
   const points = got.pointLoads.map((p) => ({ atIn: along(p.station), lb: (ctx.net(p.load) * cos) / LB_N }));
   if (n.continuous) {
     const stops = [0, ...n.continuous.between.map((b) => b.station), plan];
-    // Between two supports the longest is what its deflection and bracing are measured by.
+    // Between two supports the longest is what its bracing is measured by. Its deflection is checked bay by bay.
     return { lengthIn: along(Math.max(...stops.slice(1).map((x, i) => x - (stops[i] ?? 0)))), actions: upContinuous({ supportsIn: stops.map(along), lines: n.continuous.pieces.map((p) => ({ fromIn: along(p.from), toIn: along(p.to), pli: square(p.load, p.to - p.from) })), points }) };
   }
   const from = Math.min(0, ...(n.ownPieces ?? []).map((p) => p.from)), to = Math.max(from, ...(n.ownPieces ?? []).map((p) => p.to)), loaded = Math.max(plan, to - from);
