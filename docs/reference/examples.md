@@ -26409,6 +26409,208 @@ export default defineScript({
 });
 ```
 
+## Massing option: a bar in the zoning envelope (C-121)
+
+Stacks one retail and three residential storeys on a 160 x 60 ft bar on Lot M-1 as slabs tagged with their use in a group of their own, and checks the option against the lot's setbacks, height, coverage and FAR and a 40,000 sf target: inside the envelope, 1,600 sf short of the target.
+
+Run it: `npm run example -- massing-bar --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/massing-bar.ts`](../../packages/bim-script/examples/massing-bar.ts).
+
+```ts
+/**
+ * Massing bar: one massing option on Showcase Lot M-1, a 160 x 60 ft bar of
+ * one retail storey and three residential storeys, written as ordinary slabs
+ * tagged with their use in a group of its own, and checked against the lot's
+ * zoning envelope (setbacks, height, coverage, FAR) and a 40,000 sf target.
+ * It fits the envelope but falls 1,600 sf short of the target, and says so.
+ * The zoning figures are made up. Run each option on its own branch to
+ * compare them.
+ *
+ * Run: npm run example -- massing-bar --showcase
+ */
+import { building, defineScript, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack a bar massing option on Lot M-1 and check it against the lot's zoning envelope." },
+  run(ctx) {
+    ctx.label("Massing option: a bar on Lot M-1");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(20, 30), lot(180, 30), lot(180, 90), lot(20, 90)],
+      level: "Level 1",
+      group: "massing-example-bar",
+      groupName: "Example: bar",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(16) },
+        { storeys: 3, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    ctx.report("Bar option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
+## Massing option: an L, with its live fit on a sheet (C-121)
+
+Stacks an L-shaped option on Lot M-1, reads its fit with civil.massingFit and places it on a new sheet as a live massing fit block that checks the option again each time the sheet draws or prints.
+
+Run it: `npm run example -- massing-l --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/massing-l.ts`](../../packages/bim-script/examples/massing-l.ts).
+
+```ts
+/**
+ * Massing L: an L-shaped option on Showcase Lot M-1, one retail storey and
+ * four residential storeys, checked against the lot's zoning envelope, then
+ * placed on a new sheet as a live massing fit block that checks the option
+ * again every time the sheet draws or prints. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-l --showcase
+ */
+import { building, civil, defineScript, documents, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack an L massing option on Lot M-1, check it against the zoning envelope and place its live fit on a sheet." },
+  run(ctx) {
+    ctx.label("Massing option: an L on Lot M-1, with its live fit on a sheet");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 20), lot(175, 20), lot(175, 95), lot(115, 95), lot(115, 60), lot(15, 60)],
+      level: "Level 1",
+      group: "massing-example-l",
+      groupName: "Example: L",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(15) },
+        { storeys: 4, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    // The same check, read on its own and placed on a sheet as a live block.
+    const fit = civil.massingFit(ctx, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") });
+    const sheet = documents.sheet(ctx, { number: "C-122", name: "MASSING OPTION B (LIVE)", discipline: "civil" });
+    civil.placeMassingFit(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") }, { title: "OPTION B: L" });
+    if (fit.envelope !== option.envelope) throw new Error("The fit read twice should agree.");
+    ctx.report("L option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
+## Massing option: podium and tower over the height cap (C-121)
+
+Stacks a two-storey retail podium and a five-storey residential tower inset 25 ft from the outline on Lot M-1. The tower tops out 12 ft over the 75 ft height cap: drawn as asked, not trimmed, and the breach names the slab and the overrun.
+
+Run it: `npm run example -- massing-podium-tower --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/massing-podium-tower.ts`](../../packages/bim-script/examples/massing-podium-tower.ts).
+
+```ts
+/**
+ * Massing podium and tower: two retail storeys over the whole buildable
+ * outline and a five-storey residential tower inset 25 ft from it, on
+ * Showcase Lot M-1. The tower tops out at 87 ft, 12 ft over the 75 ft cap:
+ * the option is drawn as asked, not trimmed, and the breach says by how much
+ * and which slab. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-podium-tower --showcase
+ */
+import { building, defineScript, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack a podium and tower massing option on Lot M-1 and report where it breaks the zoning envelope." },
+  run(ctx) {
+    ctx.label("Massing option: a podium and tower on Lot M-1");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 18), lot(185, 18), lot(185, 98), lot(15, 98)],
+      level: "Level 1",
+      group: "massing-example-tower",
+      groupName: "Example: podium and tower",
+      visibility: "hide",
+      bands: [
+        { storeys: 2, use: "retail", floorToFloor: ft(16) },
+        // Measured in from the outline, not from the podium's edge.
+        { storeys: 5, use: "residential", floorToFloor: ft(11), inset: ft(25) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    ctx.report("Podium and tower option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
 ## See which zoning limits are set and which are built-in
 
 Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.

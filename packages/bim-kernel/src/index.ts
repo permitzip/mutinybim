@@ -517,6 +517,7 @@ export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, forEachR
 export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
 export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
+export { insetPlanOutline, type InsetResult as PlanInsetResult } from "./placement/outline-inset";
 export { fillPoints, type FillPoint, type FillPointsResult, type FillPointsSpec } from "./placement/fill-points";
 export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
 export { convexPlanUnionRings, sweptPlanRings } from "./placement/convex-plan-union";

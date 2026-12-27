@@ -12046,6 +12046,50 @@ export interface CivilYieldStudy {
   readonly controls: readonly { readonly control: "height" | "far" | "coverage"; readonly label: string; readonly value: string; readonly source: string; readonly verified: boolean }[];
   readonly steps: readonly { readonly label: string; readonly value: string; readonly source: string }[];
 }
+/** One band of storeys for building.stackFloors. inset is measured from the outline, not the band below. */
+export interface MassingBandSpec { readonly storeys: number; readonly use: string; readonly floorToFloor: Measure; readonly inset?: Measure }
+/** The zoning envelope to check an option against: a parcel and the controls, as civil.yieldStudy states them. */
+export interface MassingEnvelopeSpec { readonly parcel: string; readonly controls?: CivilYieldStudySpec["controls"]; readonly buildableZone?: string; readonly display?: "imperial" | "metric" }
+export interface StackFloorsSpec {
+  readonly outline: readonly PlanPoint[]; readonly level: string; readonly bands: readonly MassingBandSpec[];
+  /** The group id: made if missing, refused if it already holds anything. */
+  readonly group: string; readonly groupName?: string; readonly visibility?: "show" | "halftone" | "hide";
+  /** Default 300 mm. */
+  readonly thickness?: Measure;
+  /** A roof slab on top (use struct.roof_ordinary, not floor area). Default true. */
+  readonly roof?: boolean;
+  readonly baseOffset?: Measure; readonly target?: Measure; readonly envelope?: MassingEnvelopeSpec;
+}
+export interface MassingFitBreachRead {
+  readonly control: "setbacks" | "height" | "coverage" | "far"; readonly message: string;
+  /** A length for height, an area for the others. */
+  readonly over: Measure | null; readonly elementIds: readonly string[];
+  readonly regions: readonly { readonly elementId: string; readonly storey: number; readonly outline: readonly { readonly x: Measure; readonly y: Measure }[]; readonly area: Measure }[];
+}
+export interface MassingFitSpec { readonly group: string; readonly controls?: CivilYieldStudySpec["controls"]; readonly buildableZone?: string; readonly display?: "imperial" | "metric"; readonly target?: Measure }
+export interface MassingFit {
+  readonly schema: "civil-massing-fit/1";
+  readonly groupId: string; readonly groupName: string | null; readonly parcelId: string; readonly parcelName: string | null; readonly buildableZoneId: string | null;
+  /** inside: every control stated and none broken. outside: a control broken. unknown: nothing broken but a check is open. */
+  readonly envelope: "inside" | "outside" | "unknown";
+  readonly state: "checked" | "not_checked" | "blocked";
+  readonly reasons: readonly string[]; readonly missing: readonly string[]; readonly unverified: readonly string[];
+  readonly display: "imperial" | "metric";
+  readonly floorIds: readonly string[]; readonly roofIds: readonly string[];
+  readonly unreadable: readonly { readonly id: string; readonly reason: string }[]; readonly otherMembers: number;
+  readonly storeys: number | null; readonly height: Measure | null; readonly grossArea: Measure | null; readonly footprint: Measure | null; readonly parcelArea: Measure | null;
+  readonly byUse: readonly { readonly use: string; readonly area: Measure; readonly floors: number }[];
+  readonly target: { readonly area: Measure; readonly difference: Measure | null; readonly met: boolean | null } | null;
+  readonly checks: readonly { readonly control: "setbacks" | "height" | "coverage" | "far"; readonly label: string; readonly value: string; readonly limit: string; readonly result: "inside" | "outside" | "unknown" | "none"; readonly source: string; readonly verified: boolean }[];
+  readonly breaches: readonly MassingFitBreachRead[];
+}
+export interface StackedOption {
+  readonly group: string; readonly slabIds: readonly string[]; readonly roofId: string | null; readonly storeys: number;
+  readonly height: Measure; readonly grossArea: Measure;
+  readonly bands: readonly { readonly use: string; readonly storeys: number; readonly floorToFloor: Measure; readonly inset: Measure; readonly floorArea: Measure; readonly slabIds: readonly string[] }[];
+  readonly target: { readonly area: Measure; readonly difference: Measure; readonly met: boolean } | null;
+  readonly envelope: "inside" | "outside" | "unknown"; readonly breaches: readonly MassingFitBreachRead[]; readonly fit: MassingFit | null;
+}
 export interface CivilSiteZoneSpec {
   readonly id?: string; readonly name: string; readonly purpose: CivilSiteZonePurpose;
   readonly level?: string; readonly outline: readonly { readonly x: Measure | number; readonly y: Measure | number }[];

@@ -1597,6 +1597,27 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.placeYieldStudy", "civil.yieldStudy", "site yield", "live yield sheet", "calculation block", "sheet", "C-118"],
   },
   {
+    name: "massing-bar",
+    title: "Massing option: a bar in the zoning envelope (C-121)",
+    fixture: "showcase",
+    builds: "Stacks one retail and three residential storeys on a 160 x 60 ft bar on Lot M-1 as slabs tagged with their use in a group of their own, and checks the option against the lot's setbacks, height, coverage and FAR and a 40,000 sf target: inside the envelope, 1,600 sf short of the target.",
+    topics: ["building.stackFloors", "massing", "massing option", "stack floors", "bar", "zoning envelope", "target area", "C-121"],
+  },
+  {
+    name: "massing-l",
+    title: "Massing option: an L, with its live fit on a sheet (C-121)",
+    fixture: "showcase",
+    builds: "Stacks an L-shaped option on Lot M-1, reads its fit with civil.massingFit and places it on a new sheet as a live massing fit block that checks the option again each time the sheet draws or prints.",
+    topics: ["building.stackFloors", "civil.massingFit", "civil.placeMassingFit", "massing", "L shape", "live massing table", "zoning envelope", "C-121"],
+  },
+  {
+    name: "massing-podium-tower",
+    title: "Massing option: podium and tower over the height cap (C-121)",
+    fixture: "showcase",
+    builds: "Stacks a two-storey retail podium and a five-storey residential tower inset 25 ft from the outline on Lot M-1. The tower tops out 12 ft over the 75 ft height cap: drawn as asked, not trimmed, and the breach names the slab and the overrun.",
+    topics: ["building.stackFloors", "massing", "podium", "tower", "inset", "height cap", "breach", "zoning envelope", "C-121"],
+  },
+  {
     name: "zoning-limit-sources",
     title: "See which zoning limits are set and which are built-in",
     builds: "Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.",
