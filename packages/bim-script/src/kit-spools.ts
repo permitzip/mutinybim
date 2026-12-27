@@ -89,9 +89,14 @@ function cutRuleOf(helper: string, rule: unknown): SpoolCutRule | undefined {
   return rule as SpoolCutRule;
 }
 
+function isIdList(ids: readonly unknown[]): ids is readonly string[] {
+  for (const id of ids) if (typeof id !== "string") return false;
+  return true;
+}
+
 function idList(helper: string, name: string, ids: unknown): readonly string[] {
-  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new ScriptRunError(`${helper}: ${name} is a list of ids.`);
-  return ids as readonly string[];
+  if (!Array.isArray(ids) || !isIdList(ids)) throw new ScriptRunError(`${helper}: ${name} is a list of ids.`);
+  return ids;
 }
 
 /** `routes.proposeSpools`: divide pipe segments into spools for review. Writes nothing. */
@@ -127,8 +132,10 @@ export function proposeSpools(ctx: ScriptContext, segmentIds: readonly string[],
 export function makeSpools(ctx: ScriptContext, spools: readonly { readonly number: string; readonly segmentIds: readonly string[] }[]): readonly string[] {
   const helper = "routes.makeSpools";
   requireRuns(ctx, helper);
+  const rows = spools;
   if (!Array.isArray(spools)) throw new ScriptRunError(`${helper}: pass a list of { number, segmentIds }, such as routes.proposeSpools(...).spools.`);
-  const clean = spools.map((s) => {
+  const clean = Array.from(rows, (s) => {
+    if (!s || typeof s !== "object") throw new ScriptRunError(`${helper}: each spool needs a number and segmentIds.`);
     assertKnownOptions(s, knownOptionKeys<{ number: string; segmentIds: readonly string[]; fittingIds?: readonly string[]; centrelineMm?: number }>({ number: true, segmentIds: true, fittingIds: true, centrelineMm: true }), helper);
     if (typeof s.number !== "string") throw new ScriptRunError(`${helper}: each spool needs a number.`);
     return { number: s.number, segmentIds: [...new Set(idList(helper, "segmentIds", s.segmentIds))] };

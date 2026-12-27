@@ -78,6 +78,18 @@ describe("prefab spools in the kit (#2293)", () => {
     expect(resolveField(model!.elements, SYSTEM.id, "spool_sheet.SP_102").text).toContain("SPOOL SP-102 · CHWS · 3 pieces");
   });
 
+  it("refuses sparse proposals and sparse segment lists before writing numbers", async () => {
+    await run((ctx) => {
+      const ids = route(ctx);
+      const rows = [{ number: "SP-1", segmentIds: ids }];
+      rows.length = 2;
+      expect(() => routes.makeSpools(ctx, rows)).toThrow(/each spool needs/);
+      ids.length += 1;
+      expect(() => routes.makeSpools(ctx, [{ number: "SP-1", segmentIds: ids }])).toThrow(/list of ids/);
+      expect(routes.spoolNumbers(ctx)).toEqual([]);
+    });
+  });
+
   it("refuses to move a segment out of another spool, and writes nothing", async () => {
     await expect(run((ctx) => {
       const ids = route(ctx);
