@@ -215,10 +215,21 @@ export function retypeParts(reader: TrackedReader, working: Record<string, BimEl
       const link = working[linkId];
       if (link?.kind !== "service_link" || link.source.elementId !== part.id) continue;
       const previous = linkPortRules(reader.model.elements, link);
-      if (previous) {
-        const currentPort = linkPortRules(working, link);
-        if (currentPort?.service !== previous.service || currentPort.refusal) {
-          refuse("has_dependents", `${type.definition.typeName} cannot supply ${previous.service} at ${link.source.port}. Disconnect it first.`, [part.id, link.id]);
+      const currentPort = linkPortRules(working, link);
+      if (previous && previous.service !== currentPort?.service) {
+        refuse("has_dependents", `${type.definition.typeName} cannot supply ${previous.service} at ${link.source.port}. Disconnect it first.`, [part.id, link.id]);
+      }
+      if (currentPort) {
+        if (currentPort.refusal) refuse("has_dependents", currentPort.refusal, [part.id, link.id]);
+        // A formerly logical link can become a typed service. Its old
+        // member names are usable only if the selected outlet accepts them.
+        for (const end of link.members) {
+          const original = reader.get(end.elementId);
+          if (original.kind === "part") reader.get(original.typeId);
+          const member = working[end.elementId];
+          if (member?.kind !== "part" || !currentPort.connectors(member).includes(end.connector)) {
+            refuse("has_dependents", `${end.elementId} cannot receive ${currentPort.service} at ${end.connector}. Disconnect it first.`, [part.id, link.id, end.elementId]);
+          }
         }
         continue;
       }

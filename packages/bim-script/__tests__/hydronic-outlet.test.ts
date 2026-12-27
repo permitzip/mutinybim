@@ -96,3 +96,26 @@ it("keeps control signals logical while a duct outlet still needs an air member"
   if (out.kind !== "edits") throw new Error("Expected a signal");
   expect(out.batches.reduce(edit, model).elements.test).toMatchObject({ adapter: "controls" });
 });
+
+it("checks existing logical ends when moving or retyping to a named water outlet", () => {
+  // Before the unit type is known, a mechanical link may use logical names.
+  const planned = edit(model, { type: "plan_part", partId: "planned", typeId: "example.coil" });
+  const serve = (connector: string) => edit(planned, {
+    ...link, sourceId: "planned", members: [{ elementId: "second", connector }],
+  });
+  const retype = { type: "set_part_type" as const, typeId: "example.heater", partIds: ["planned"] };
+  const move = { type: "edit_service_link" as const, linkId: "branch", sourceId: "heater" };
+  for (const cmd of [move, retype]) {
+    expect(apply(serve("not-an-inlet"), cmd).ok).toBe(false);
+    const connected = edit(serve("inlet"), cmd);
+    expect(connected.elements.branch).toMatchObject({ source: { port: "water" }, members: [{ elementId: "second", connector: "inlet" }] });
+    expect(validateModel(connected)).toEqual([]);
+  }
+});
+
+it("retains an explicit service outlet across equivalent source replacements", () => {
+  const replacement = edit(model, { type: "plan_part", partId: "replacement", typeId: "example.heater" });
+  const moved = edit(replacement, { type: "edit_service_link", linkId: "water-link", sourceId: "replacement" });
+  expect(moved.elements["water-link"]).toMatchObject({ source: { elementId: "replacement", port: "water" } });
+  expect(validateModel(moved)).toEqual([]);
+});

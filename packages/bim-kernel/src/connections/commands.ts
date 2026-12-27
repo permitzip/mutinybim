@@ -481,7 +481,8 @@ function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type
   const reader = new TrackedReader(model);
   const current = requireLink(reader, command.linkId);
   const link = command.realizedBy === undefined ? current : assignRuns(reader, current, command.realizedBy);
-  const moving = command.sourceId !== undefined && command.sourceId !== link.source.elementId;
+  const destinationId = asElementId(command.sourceId ?? link.source.elementId);
+  const moving = destinationId !== link.source.elementId;
   if (
     command.sourceId === undefined &&
     command.positions === undefined &&
@@ -496,14 +497,20 @@ function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type
     working[link.id] = link;
     return finish(reader, working, [link.id], [{ elementId: link.id, field: "service", value: serviceFingerprint(link) }], linkIntent(link));
   }
+  // A planned link can acquire a typed outlet when its source changes. Resolve
+  // it against the destination before allowing the logical-port shortcut.
+  const selected = command.sourcePort ?? link.source.port;
+  const destinationRules = moving && linkPortRules(model.elements, {
+    ...link, source: { ...link.source, elementId: destinationId, port: selected },
+  });
   if (link.adapter !== undefined) {
     const existingSource = requirePart(reader, link.source.elementId, "What a link is fed from");
     const found = sourceTradeOf(reader.model.elements, existingSource);
-    if (usesLogicalPorts(link.adapter, found)) {
+    if (!destinationRules && usesLogicalPorts(link.adapter, found)) {
       if (!peerReads(LINKS_DESIGN_FEATURE)) {
         refuse("invalid_value", "Logical service links can't be updated yet: the model server this model is open on is an older version. Try again once the server is updated", []);
       }
-      const nextSource = requirePart(reader, command.sourceId ?? link.source.elementId, "What a link is fed from");
+      const nextSource = requirePart(reader, destinationId, "What a link is fed from");
       const next: ServiceLink = {
         ...editLinkDesign(link, command),
         source: {
@@ -529,7 +536,8 @@ function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type
     }
   }
   const edited = editLinkDesign(link, command);
-  const ctx = sourceContext(reader, command.sourceId ?? link.source.elementId, command.sourcePort ?? (moving ? undefined : link.source.port), edited.design);
+  const sourcePort = moving && !destinationRules ? command.sourcePort : selected;
+  const ctx = sourceContext(reader, destinationId, sourcePort, edited.design);
   if (ctx.adapter.trade !== link.trade) refuse("invalid_value", `${ctx.info.name} is ${ctx.adapter.trade}; this link is ${link.trade}`, [ctx.part.id]);
   const changedPort = moving || command.sourcePort !== undefined;
   const recheck = changedPort && (ctx.port || linkPortRules(model.elements, link));
@@ -544,7 +552,7 @@ function editLink(model: ModelState, command: Extract<ServiceLinkCommand, { type
   if (repositions || recheck) checkMembers(reader, ctx, positions, members, link.role);
   const next: ServiceLink = {
     ...edited,
-    source: { elementId: ctx.part.id, port: command.sourcePort ?? (moving ? ctx.info.port : link.source.port), positions },
+    source: { elementId: ctx.part.id, port: sourcePort ?? ctx.info.port, positions },
     ...(command.description !== undefined ? { description: command.description } : {}),
   };
   const working = draftElements(model.elements);
