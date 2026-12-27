@@ -67,6 +67,18 @@ describe("records written out as a table", () => {
     expect(out.leftOut).toEqual([]);
     expect(back(out.csv)).toEqual(r.records);
   });
+  it("keeps installation targets containing the word into with their fasteners", () => {
+    const { records } = read(`A1,joist_hanger,asd,down,640,1,,,,,${NAILS},,`);
+    const fasteners = [
+      { count: 8, type: "10d common", into: "blocking into header" },
+      { count: 4, type: "structural screw", into: "joist" },
+    ];
+    const before = { A1: { ...records.A1!, fasteners } };
+    const out = connectorRecordsToCsv(before);
+    expect(out.leftOut).toEqual([]);
+    expect(back(out.csv)).toEqual(before);
+    expect(connectorRecordsFromCsv(out.csv.replace("json-fasteners:", "json-fasteners:!"))).toMatchObject({ records: {}, refused: [{ model: "A1" }] });
+  });
   it("keeps a single service containing a semicolon distinct from two allowed services", () => {
     const { records } = read(`A1,joist_hanger,asd,down,640,1,,,,,${NAILS},,`);
     const single = { ...records.A1!, limits: { service: ["dry; interior only"] }, restrictions: ["dry; interior only"] };

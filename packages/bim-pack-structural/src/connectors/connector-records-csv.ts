@@ -22,8 +22,24 @@ const PER_ROW: readonly Column[] = ["direction", "capacity_lb", "duration", "tim
 
 export interface RefusedRecord { readonly model: string; readonly row: number; readonly why: string }
 
+// The plain format splits at the last " into ". If the target contains that
+// delimiter, keep the whole typed list together rather than changing the fastener.
+const FASTENER_PREFIX = "json-fasteners:";
+function fastenerCell(rows: ConnectorRecord["fasteners"]): string | undefined {
+  if (rows.some((f) => ` ${f.into}`.includes(" into "))) return FASTENER_PREFIX + JSON.stringify(rows);
+  return csvList(rows.map((f) => `${f.count} x ${f.type} into ${f.into}`));
+}
+
 /** "14 x 16d common into header; 6 x 16d common into joist", or null. */
 function fastenersOf(text: string): ConnectorRecord["fasteners"] | null {
+  if (text.startsWith(FASTENER_PREFIX)) {
+    try {
+      const rows = connectorProductSchema.shape.fasteners.safeParse(JSON.parse(text.slice(FASTENER_PREFIX.length)));
+      return rows.success ? rows.data : null;
+    } catch {
+      return null;
+    }
+  }
   const items = csvListItems(text);
   if (!items) return null;
   const out = items.map((t) => {
@@ -121,7 +137,7 @@ export function connectorRecordsToCsv(records: ConnectorRecords): { readonly csv
     if (r.capacities.some((c) => c.source)) leftOut.push({ model, what: "a capacity's own source" });
     if (r.verification?.status === "compared_with_document" && r.verification.note) leftOut.push({ model, what: "the note on its comparison" });
     const whole = {
-      model, use: csvList(r.use), basis: r.basis, fasteners: csvList(r.fasteners.map((f) => `${f.count} x ${f.type} into ${f.into}`)), service: csvList(r.limits?.service),
+      model, use: csvList(r.use), basis: r.basis, fasteners: fastenerCell(r.fasteners), service: csvList(r.limits?.service),
       restrictions: csvList(r.restrictions), interaction: r.interaction?.source, page: r.page, compared_on: comparedOn(r.verification) ?? undefined,
       ...Object.fromEntries((["width", "depth", "onto"] as const).flatMap((k) => [[`${k}_min_in`, num(r.fits?.[k]?.[0])], [`${k}_max_in`, num(r.fits?.[k]?.[1])]])),
       skew_max_deg: num(r.limits?.skewDeg), slope_max_deg: num(r.limits?.slopeDeg),
