@@ -51,7 +51,7 @@ function report(model: ModelState, options: SheetOptions): GroupedLintReport {
     const group = options.rule !== undefined && options.level !== undefined ? { rule: options.rule, level: options.level } : whole.groups[0] && { rule: whole.groups[0].rule, level: whole.groups[0].level };
     const value = group ? evaluateGroupedLint(model, { ruleset: options.ruleset, page: { group, limit: options.limit } }, true) : whole;
     let byKey = memo.get(model);
-    if (!byKey) memo.set(model, byKey = new Map());
+    if (!byKey) memo.set(model, byKey = new Map<string, { readonly packs: PackSet; readonly report: GroupedLintReport }>());
     const oldest = byKey.keys().next();
     if (byKey.size >= 4 && !oldest.done) byKey.delete(oldest.value);
     byKey.set(key, { packs, report: value });
