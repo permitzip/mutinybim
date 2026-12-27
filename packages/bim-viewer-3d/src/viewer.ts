@@ -50,7 +50,7 @@ import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-hea
 import { SceneLightingController, SCENE_LIGHTING_PRESETS, type SceneLightEmitter, type SceneLightingPreset } from "./scene-lighting";
 import { picturesSettled, wearsPictures } from "./material-pictures";
 import { patternsPainted } from "./pattern-painter";
-import { buildPbrMaterial } from "./pbr-textures";
+import { buildPbrMaterial, cutFromBoards } from "./pbr-textures";
 import { POINT_REACH_M, gameWalkConfig, GameWalkController, resolveGroundHeight } from "./game-walk";
 import { renderBackendFactory, type RenderBackend, type RenderBackendFrame, type RenderBackendProgress } from "./render-backend";
 import type { RenderStyleDef } from "./render-style-point";
@@ -73,7 +73,7 @@ import { MeshLines } from "./mesh-lines";
 import { boundsOf, sampleOf, StandIn, trianglesOf, WaitingDraws } from "./waiting-draws";
 import { KeptDraws, settled, type Draw } from "./kept-draws";
 import { batchOwnerAt, groupMeshSolids, joinMeshSolids, type MeshBatch } from "./mesh-batches";
-import { bySquare, drawnAlike, outlineNearest, placeOfHit, SolidBatch, type Outlined, type Piece } from "./solid-batch";
+import { bySquare, COPIES, drawnAlike, outlineNearest, placeOfHit, SolidBatch, type Outlined, type Piece } from "./solid-batch";
 import { frameShare, within } from "./frame-time";
 import { handShapeWithin } from "./walk-hand-shape";
 import { buildShaders, ShadersAhead, shadersOf } from "./shaders-ahead";
@@ -82,7 +82,7 @@ import { paintedGeometry } from "./paint-geometry";
 import { PaintTextures, type PictureReader } from "./paint-textures";
 import { cleanEdgesGeometry } from "./feature-edges";
 import { hideStretches, ownedStretches, readWhole, showStretches } from "./hide-triangles";
-import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, layPrimitiveAtRealSize, proceduralPatternsOverLimit } from "./procedural-textures";
+import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, layBoards, layPrimitiveAtRealSize, proceduralPatternsOverLimit } from "./procedural-textures";
 import { isProjectAssetRef, materialFingerprint, materialIn, surfaceGroupLook, surfaceLook, type MaterialDef, type MaterialTextureMaps, type PictureRef } from "@permitzip/bim-kernel";
 import { readAuthoringTool, readReferenceItem, type ReferenceItemProperties } from "./item-properties";
 import { nearestTurn, type Orientation, type PlanRectMm } from "./orientation";
@@ -270,6 +270,9 @@ const PROBE = windowFace({ at: new THREE.Vector3(), axis: new THREE.Vector3(0, 0
 const PROBE_LINE = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(6), 3));
 /** Above this many solids, authored elements are instanced (no outlines) to keep frame time flat. */
 const INSTANCE_THRESHOLD = 4000;
+/** How many ways boards of one shape are cut from the wood. Neighbors in an element always differ. */
+const CUTS = 4;
+const boardCuts = new WeakMap<Solid, number>();
 /** Marker size as a fraction of the view's height (sizeAttenuation off). */
 const MARKER_SCREEN_SIZE = 0.028;
 const MARKER_PICK_SLACK_M = 0.5;
@@ -2643,11 +2646,40 @@ export class ModelViewer3D {
   }
 
   /** A solid's shape, with any painting on its material laid on it. A Realistic view has every finish at its real size. */
-  private surface(s: Solid): THREE.BufferGeometry {
+  private surface(s: Solid, alike = false): THREE.BufferGeometry {
     const textures = this.finishOf(s)?.textures;
     const geometry = paintedSolid(s, textures);
     if (this.visualStyle === "realistic" && s.shape !== "mesh" && !textures?.paint) layPrimitiveAtRealSize(geometry);
+    const cut = this.boardCut(s, alike);
+    if (cut !== null && !s.mesh?.uvs) layBoards(geometry, cut);
     return geometry;
+  }
+
+  /**
+   * Which cut of the wood a solid is, or null when it isn't made of boards.
+   * There are few, so alike shapes still share most of their buffers. `alike`:
+   * one cut for them all, where copies of a shape are drawn in one go. Walls and
+   * floors have their finish laid over them, in one piece across their joints.
+   */
+  private boardCut(s: Solid, alike = false): number | null {
+    if (this.visualStyle !== "realistic" || s.group === "wall" || s.group === "slab" || !cutFromBoards(this.finishOf(s))) return null;
+    if (alike) return 0;
+    let cut = boardCuts.get(s);
+    if (cut === undefined) {
+      let first = 0;
+      for (let i = 0; i < s.elementId.length; i++) first += s.elementId.charCodeAt(i);
+      this.solidsById.get(s.elementId)?.forEach((solid, i) => boardCuts.set(solid, (first + i) % CUTS));
+      // One made for a moment, like a door leaf on the move, isn't in the list.
+      cut = boardCuts.get(s) ?? first % CUTS;
+      boardCuts.set(s, cut);
+    }
+    return cut;
+  }
+
+  /** How a solid's finish lies on its shape, as text: solids laid alike share buffers. */
+  private layingOf(s: Solid, alike = false): string {
+    const cut = this.boardCut(s, alike);
+    return `${layingKey(this.finishOf(s)?.textures)}${cut === null ? "" : `cut${cut}`}`;
   }
 
   /**
@@ -3479,7 +3511,7 @@ export class ModelViewer3D {
     const uv = el && view ? resolveElementMaterialUvTransform(view, el) : null;
     // A mirror and a detailed model keep something of their own beside the solid, so these are always drawn again.
     const once = modeled || hasPlanarReflectionFlag(material) || (el && view && resolveElementPlanarReflection(view, el).enabled);
-    const look = [outline, dashed, layingKey(this.finishOf(s)?.textures), uv && !isIdentityMaterialUvTransform(uv) ? JSON.stringify(uv) : "", el?.kind === "ceiling" ? JSON.stringify(el.grid ?? "") : "", once ? this.authoredDraw : ""].join("|");
+    const look = [outline, dashed, this.layingOf(s), uv && !isIdentityMaterialUvTransform(uv) ? JSON.stringify(uv) : "", el?.kind === "ceiling" ? JSON.stringify(el.grid ?? "") : "", once ? this.authoredDraw : ""].join("|");
     return { solids: [s], material, look, make: () => this.drawSolid(s, material, outline, dashed, meshes) };
   }
 
@@ -3488,7 +3520,7 @@ export class ModelViewer3D {
     const uv = modelEl && this.lastAuthored ? resolveElementMaterialUvTransform(this.lastAuthored.view, modelEl) : undefined;
     // Grid UVs depend on placement and transformed textures are edited in place.
     const shared = s.shape === "mesh" && s.mesh && modelEl?.kind !== "ceiling" && (!uv || isIdentityMaterialUvTransform(uv))
-      ? meshes.body(s.mesh, () => this.surface(s), layingKey(this.finishOf(s)?.textures))
+      ? meshes.body(s.mesh, () => this.surface(s), this.layingOf(s))
       : undefined;
     const geometry = shared ?? this.surface(s);
     if (modelEl?.kind === "ceiling") {
@@ -3592,6 +3624,9 @@ export class ModelViewer3D {
     joined.setIndex(new THREE.BufferAttribute(b.indices, 1));
     joined.computeVertexNormals();
     const geometry = paintedGeometry(joined, this.finishOf(b)?.textures);
+    const [solid] = b.solids;
+    const cut = solid ? this.boardCut(solid) : null;
+    if (cut !== null) layBoards(geometry, cut);
     ensureBoxUVs(geometry);
     const mesh = new THREE.Mesh(geometry, material);
     // Keep both triangle picks and child outlines in the same world frame.
@@ -3637,26 +3672,26 @@ export class ModelViewer3D {
   private groupedDraws(drawn: readonly { readonly s: Solid; readonly material: THREE.Material }[], meshes: DrawMeshes): Draw<NativeEntry>[] {
     const units = new Map<string, THREE.BufferGeometry>();
     /** Boxes and pipes are one shape, stretched. A painting or a Realistic finish keeps its real size, so those share a shape only at one size. */
-    const unitOf = (s: Solid, sized: boolean): THREE.BufferGeometry => {
-      const key = sized ? `${s.shape}:${s.materialId ?? ""}:${s.size.join()}` : s.shape;
+    const unitOf = (s: Solid, sized: boolean, alike: boolean): THREE.BufferGeometry => {
+      const key = sized ? `${s.shape}:${s.materialId ?? ""}:${s.size.join()}:${this.layingOf(s, alike)}` : s.shape;
       let unit = units.get(key);
-      if (!unit) units.set(key, (unit = sized ? this.surface(s) : s.shape === "box" ? new THREE.BoxGeometry(1, 1, 1) : new THREE.CylinderGeometry(0.5, 0.5, 1, 12)));
+      if (!unit) units.set(key, (unit = sized ? this.surface(s, alike) : s.shape === "box" ? new THREE.BoxGeometry(1, 1, 1) : new THREE.CylinderGeometry(0.5, 0.5, 1, 12)));
       return unit;
     };
     const dummy = new THREE.Object3D();
-    const pieceOf = (s: Solid, material: THREE.Material): Piece => {
+    const pieceOf = (s: Solid, material: THREE.Material, alike = false): Piece => {
       const textures = this.finishOf(s)?.textures;
       placeSolid(dummy, s);
       dummy.scale.setScalar(1);
       let shape: THREE.BufferGeometry, edges: (() => THREE.BufferGeometry) | undefined;
       const { mesh } = s;
       if (s.shape === "mesh" && mesh) {
-        const body = shape = meshes.body(mesh, () => this.surface(s), layingKey(textures));
+        const body = shape = meshes.body(mesh, () => this.surface(s, alike), this.layingOf(s, alike));
         ensureBoxUVs(shape);
         edges = () => meshes.outline(body, mesh);
       } else {
         const sized = textures?.paint !== undefined || (this.visualStyle === "realistic" && material instanceof THREE.MeshStandardMaterial && (material.map !== null || wearsPictures(material)));
-        shape = unitOf(s, sized);
+        shape = unitOf(s, sized, alike);
         const [x, y, z] = s.size;
         if (!sized) dummy.scale.set(...(s.shape === "box" ? [x, y, z] as const : [y, x, y] as const));
       }
@@ -3681,7 +3716,7 @@ export class ModelViewer3D {
     return [...looks].flatMap(([key, { material, solids }]) => (material.transparent ? [solids] : bySquare(solids)).map((square) => {
       const own = square.map(({ solid }) => solid);
       return { solids: own, material, look: key, many: "pieces", make: () => {
-        const batch = new SolidBatch(own.map((s) => pieceOf(s, material)), material, this.palette.edge);
+        const batch = new SolidBatch(own.map((s) => pieceOf(s, material, own.length >= COPIES)), material, this.palette.edge);
         // An edit has its lines at once. A building that opens gets them a little each frame, once it stands (`tick`).
         if (this.palette.edge.visible) batch.outline(() => meshes.outlined < OUTLINED_AT_ONCE);
         shadeBatch(batch, this.batchesShaded);
