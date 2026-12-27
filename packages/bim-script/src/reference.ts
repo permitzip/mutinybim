@@ -4621,6 +4621,30 @@ export interface PartSkinSpec extends Omit<BodyOptions, "cut" | "support"> {
   /** Drawn from inside too. */
   readonly bothSides?: boolean;
 }
+/** A character or other surface that bends, drawn in another program and kept in a file beside the model (\`parts.skinFiles\`). Millimetres, z up, facing +x. */
+export interface SkinFileRead {
+  readonly fileId: string;
+  readonly digest: string;
+  /** Who made it and what they allow. */
+  readonly source: { readonly title: string; readonly author: string; readonly license: string; readonly url?: string };
+  /** What its points follow: each one's name, the one it hangs from and where it turns. */
+  readonly bones: readonly { readonly name: string; readonly parent: string | null; readonly at: readonly [x: number, y: number, z: number] }[];
+  /** \`picture\`: its colors are in a picture, which comes with it. */
+  readonly materials: readonly { readonly name: string; readonly color: string; readonly roughness: number; readonly metalness: number; readonly picture: boolean }[];
+  readonly bounds: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
+  readonly vertices: number;
+  readonly triangles: number;
+}
+
+/** How a part wears a surface from a file (\`PartBuilder.skinFile\`). */
+export interface PartSkinFileSpec extends Omit<BodyOptions, "cut" | "material"> {
+  /** The body each bone goes with, by the bone's name. One left out goes with the nearest it hangs from that is named, so fingers can go with a hand. */
+  readonly bodies: Readonly<Record<string, string>>;
+  /** Another material for one of the file's, by its name there. The others come as the file has them, as materials of the part's own. */
+  readonly materials?: Readonly<Record<string, string>>;
+  /** Drawn from inside too. */
+  readonly bothSides?: boolean;
+}
 /** How a part moves when a person wears it while walking (\`PartBuilder.avatar\`). */
 export interface PartAvatarSpec {
   /** The wearer's eyes above the part's base. Absent: 1650 mm. */
@@ -5530,11 +5554,14 @@ export interface ModelPoint3 { readonly x: Measure; readonly y: Measure; readonl
 export type BodySpot = "center" | "top" | "bottom";
 /** A place in the model for a locked 3D view's note, tag or dimension: a free point, or a point on an element (at absent: the middle of its body), which follows the element. */
 export type Model3dTarget = ModelPoint3 | { readonly element: string; readonly at?: ModelPoint3 | BodySpot };
+/** How far a dimension's text is moved from where it prints by itself, on paper: along the line (right, or up for a vertical one), and off it (away, on the side the text sits; negative crosses the line). */
+export interface DimensionTextMove { readonly along?: Measure; readonly off?: Measure }
 /** A dimension on a locked, orthographic saved 3D view; it prints the true distance in the model. Give from and to, or along (one edge of an element's body). offset: paper distance of the dimension line, default 8 mm. */
 export interface Dimension3dSpec {
   view: string; from?: Model3dTarget; to?: Model3dTarget;
   along?: { element: string; edge: "length" | "width" | "height" };
   axis?: "x" | "y" | "z"; offset?: Measure; id?: string;
+  textMove?: DimensionTextMove | readonly (DimensionTextMove | null)[]; mask?: boolean;
 }
 export type LookFrom3d = "south_west" | "south_east" | "north_west" | "north_east" | "south" | "north" | "east" | "west" | "top";
 export interface Camera3dSpec {
@@ -6156,7 +6183,7 @@ export interface PartDriveSpec {
   readonly standing?: boolean;
   /** Which way is forward, degrees counterclockwise from the part's x axis. Default 90, along its y axis. */
   readonly forwardDeg?: number;
-  /** How far it goes in a second at full speed. */
+  /** How far it goes in a second at full speed. For a stationary base set topSpeed, acceleration and turnDegPerSec to zero and supply at least one joint control. */
   readonly topSpeed: Length;
   /** Speed gained each second, as a distance: 2.5 m is 2.5 m/s². */
   readonly acceleration: Length;
@@ -10510,6 +10537,40 @@ export interface GanttScheduleAnalysis {
   readonly criticalStageIds: readonly string[]; readonly unscheduledStageIds: readonly string[];
   readonly dependencyViolations: readonly GanttDependencyEdge[]; readonly cycles: readonly (readonly string[])[];
 }
+/** Where an asset register value came from: the part type, the unit itself, worked out from the model (cited in from), or missing. */
+export type AssetBasis = "type" | "instance" | "inferred" | "missing";
+/** A register value with its basis. problem: why a stored value wasn't used (basis is then missing). */
+export interface AssetValue<T> { readonly value: T | null; readonly basis: AssetBasis; readonly problem?: string }
+/** A maintenance task as stored on a type. reference null: none given. */
+export interface MaintenanceTask { readonly task: string; readonly intervalMonths: number; readonly reference: string | null }
+/** The space an asset stands in (by location). */
+export interface AssetSpace { readonly id: string; readonly kind: "space" | "room"; readonly number: string | null; readonly name: string }
+/** A system an asset is joined to through a run on one of its connectors. */
+export interface AssetSystem { readonly id: string; readonly name: string; readonly connectors: readonly string[] }
+export type AssetRegisterField = "level" | "space" | "system" | "manufacturer" | "model" | "warrantyEnd" | "expectedLifeYears" | "maintenance";
+/** One asset. assetId: the part's element id (stable). missing: the fields with no value, in register order. */
+export interface AssetRegisterRow {
+  readonly assetId: string; readonly elementId: string; readonly mark: string | null;
+  readonly type: { readonly id: string; readonly family: string; readonly typeName: string; readonly label: string; readonly category: string };
+  readonly level: AssetValue<{ readonly id: string; readonly name: string }>;
+  readonly space: AssetValue<AssetSpace> & { readonly from?: string };
+  readonly system: AssetValue<readonly AssetSystem[]> & { readonly from?: string };
+  readonly manufacturer: AssetValue<string>; readonly model: AssetValue<string>;
+  readonly warrantyStart: AssetValue<string>; readonly warrantyYears: AssetValue<number>; readonly warrantyEnd: AssetValue<string>;
+  readonly expectedLifeYears: AssetValue<number>; readonly maintenance: AssetValue<readonly MaintenanceTask[]>;
+  readonly missing: readonly AssetRegisterField[];
+}
+export interface AssetRegisterProblem { readonly elementId: string; readonly message: string }
+/** missing: rows lacking each field (all listed). summary: one sentence per field some rows lack. notPlaced: parts the filter takes that aren't placed yet. */
+export interface AssetRegister { readonly rows: readonly AssetRegisterRow[]; readonly missing: Readonly<Record<AssetRegisterField, number>>; readonly summary: readonly string[]; readonly problems: readonly AssetRegisterProblem[]; readonly notPlaced: readonly string[] }
+/** schedule.assetRegister / documents.assetRegisterSchedule filter. Each list: omitted takes all, an empty list none. spaces: space or room ids. */
+export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[] }
+/** parts.setAssetCare input. Fields left out keep what is stored; an empty maintenance list clears it. warrantyYears in whole months (1.5 = 18 months). */
+export interface AssetCareInput {
+  readonly warrantyStart?: string; readonly warrantyYears?: number; readonly expectedLifeYears?: number;
+  readonly maintenance?: readonly { readonly task: string; readonly intervalMonths: number; readonly reference?: string }[];
+  readonly warrantyStartPerUnit?: boolean;
+}
 /** A lead time to store on a part type (parts.setLeadTime). source is required: a lead time with no source is refused. basis: a value basis rung id. */
 export interface LeadTimeInput { readonly weeks: number; readonly source: string; readonly basis?: string }
 /** schedule.billOfMaterials / documents.billOfMaterialsSchedule options. Absent longLeadOver: nothing is flagged. families: case-insensitive. */
@@ -11952,8 +12013,8 @@ export interface ViewAtmosphere {
   readonly siteContext?: ViewSiteContextVisibility;
   /** How much daylight, sky and fill light is taken away, 0 to 1. Lamps and the flashlight stay. */
   readonly darkness?: number;
-  /** How far you can see, mm (500 to 1,000,000). null: clear air. */
-  readonly fog?: { readonly visibilityMm: number; readonly color?: string } | null;
+  /** How far you can see, mm (500 to 1,000,000). sky: true is haze that lies low, with the sky still above it. null: clear air. */
+  readonly fog?: { readonly visibilityMm: number; readonly color?: string; readonly sky?: boolean } | null;
   /** How far lamps dip as they flicker, 0 to 1. Never more than three flashes a second. */
   readonly flicker?: number;
   /** What a person may carry while walking (1 switches it). {} is an ordinary one, off. null: none. */
