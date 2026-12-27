@@ -199,7 +199,8 @@ export function ScenarioComparePanel({
   const activeItems = useMemo(() => {
     const presetItems: Array<{ readonly overlay: ScenarioOverlay; readonly capexUsd?: number; readonly isCustom: boolean }> =
       enabledPresets.map((pid) => {
-        const meta = SCENARIO_PRESETS.find((p) => p.id === pid)!
+        const meta = SCENARIO_PRESETS.find((p) => p.id === pid)
+        if (!meta) throw new Error(`There is no scenario preset called ${pid}.`)
         return {
           overlay: buildPresetScenarioOverlay(pid, model),
           capexUsd: meta.defaultCapexUsd,
