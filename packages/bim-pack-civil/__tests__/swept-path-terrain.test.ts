@@ -227,13 +227,13 @@ test("the same WB-50 request has a new receipt key since its dimensions changed"
     if (!r.ok) throw new Error(r.reason);
     return r.run;
   };
-  // Version 1.2.1 had the old dimensions. The key has the version in it, not the vehicle's numbers.
+  // Version 1.3.0 had the old dimensions. The key has the version in it, not the vehicle's numbers.
   const before = PackSet.create([{
     ...CIVIL_PACK,
     contributions: CIVIL_PACK.contributions.map(c => c.pointId !== CALC_POINT.id ? c
-      : contribute(CALC_POINT, [{ ...SWEPT_PATH_CALC, info: { ...SWEPT_PATH_CALC.info, version: "1.2.1" } }])),
+      : contribute(CALC_POINT, [{ ...SWEPT_PATH_CALC, info: { ...SWEPT_PATH_CALC.info, version: "1.3.0" } }])),
   }]);
-  expect(run(before).calc.version).toBe("1.2.1");
+  expect(run(before).calc.version).toBe("1.3.0");
   expect(run(set).runKey).not.toBe(run(before).runKey);
   expect(run(set).runKey).toBe(run(set).runKey);
 });
@@ -443,4 +443,24 @@ test("a short custom wheelbase subdivides a turn without losing the requested st
   expect(r.poses.map(p => p.stationMm)).toEqual([0, 300, 600]);
   expect(r.poses.every(p => Number.isFinite(p.headingRad))).toBe(true);
   expect(r.pass).toBe(false);
+});
+
+test("a coarse plan step cannot skip a trench caught at the default terrain spacing", () => {
+  // The front axle crosses the 880 mm trench between the 10 ft and 15 ft stations.
+  const drive = tin(x => x === 3530 || x === 4406 ? -470 : 0, [3528, 3530, 4406, 4408]);
+  const model: ModelState = {
+    modelId: "trench", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS, connections: [],
+    elements: { drive },
+  };
+  const run = (extra: object) => {
+    const inputs = { vehicle: "su_30", centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 20, yFt: 0 }], ...extra };
+    const r = runPackCalc(set, { calc: "civil.swept_path", model, inputs });
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.run.calc.version).toBe("1.3.1");
+    return r.run.detail;
+  };
+  const terrain = { surfaceId, maxGradePct: 6 };
+  expect(run({ stepFt: 5 })).toMatchObject({ pass: true, leftTireTrackMm: { length: 5 } });
+  expect(run({ terrain })).toMatchObject({ pass: false, terrain: { status: "CONFLICT" } });
+  expect(run({ terrain, stepFt: 5 })).toEqual(run({ terrain }));
 });
