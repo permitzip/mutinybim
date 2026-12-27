@@ -47,6 +47,7 @@ type Elements = Readonly<Record<string, BimElement>>;
 export type SpoolProblemCode =
   | "not_found"
   | "not_pipe"
+  | "continuous_bend"
   | "flexible"
   | "no_length"
   | "missing_takeout"
@@ -114,6 +115,7 @@ export interface SpoolTakeoff {
 export interface SpoolOptions {
   /** Absent: `takeout`. */
   readonly cutRule?: SpoolCutRule;
+  readonly units?: UnitSystem;
 }
 
 // ------------------------------------------------------------------ membership
@@ -148,24 +150,30 @@ export function spoolOfFitting(elements: Elements, f: RunFitting): string | null
   return fittingSpoolWith(elements, f, spoolOfSegment);
 }
 
-const indexMemo = new WeakMap<Elements, ReadonlyMap<string, readonly RunSegment[]>>();
+const indexMemo = new WeakMap<Elements, {
+  readonly groups: ReadonlyMap<string, readonly RunSegment[]>;
+  readonly systems: ReadonlySet<string>;
+}>();
 
 /** Every spool number in the model and its segments, by id. */
-function spoolIndex(elements: Elements): ReadonlyMap<string, readonly RunSegment[]> {
+function spoolIndex(elements: Elements) {
   const memo = indexMemo.get(elements);
   if (memo) return memo;
   const out = new Map<string, RunSegment[]>();
+  const systems = new Set<string>();
   for (const seg of elementsOfKind(elements, "run_segment")) {
     if (!isLiveElement(seg)) continue;
     const n = spoolOfSegment(seg);
     if (!n) continue;
+    systems.add(seg.systemId);
     const list = out.get(n) ?? [];
     list.push(seg);
     out.set(n, list);
   }
   for (const list of out.values()) list.sort((a, b) => a.id.localeCompare(b.id));
-  indexMemo.set(elements, out);
-  return out;
+  const index = { groups: out, systems };
+  indexMemo.set(elements, index);
+  return index;
 }
 
 /** Natural order: SP-2 before SP-10. */
@@ -176,7 +184,7 @@ export function compareSpoolNumbers(a: string, b: string): number {
 /** The spool numbers in the model, in natural order. `systemId`: only spools with a segment on that system. */
 export function spoolNumbers(elements: Elements, options: { readonly systemId?: string } = {}): readonly string[] {
   const out: string[] = [];
-  for (const [n, segs] of spoolIndex(elements)) {
+  for (const [n, segs] of spoolIndex(elements).groups) {
     if (options.systemId === undefined || segs.some((s) => s.systemId === options.systemId)) out.push(n);
   }
   return out.sort(compareSpoolNumbers);
@@ -199,7 +207,7 @@ function fittingsAround(elements: Elements, segments: readonly RunSegment[]): Ru
 
 /** A spool's segments and the fittings that go with it, by id. */
 export function spoolMembers(elements: Elements, number: string): { readonly segments: readonly RunSegment[]; readonly fittings: readonly RunFitting[] } {
-  const segments = spoolIndex(elements).get(number) ?? [];
+  const segments = spoolIndex(elements).groups.get(number) ?? [];
   const fittings = fittingsAround(elements, segments).filter((f) => spoolOfFitting(elements, f) === number);
   return { segments, fittings };
 }
@@ -209,10 +217,16 @@ export function spoolMembers(elements: Elements, number: string): { readonly seg
  * them, their systems, and every segment that carries a spool number (one
  * that joins or leaves the spool changes it). For a block's invalidation.
  */
+export function spoolCouldRead(elements: Elements, systemId: string, el: BimElement): boolean {
+  if (el.kind === "run_segment") return el.systemId === systemId || spoolOfSegment(el) !== null;
+  if (el.kind === "run_fitting") return el.systemId === systemId || spoolIndex(elements).systems.has(el.systemId);
+  return el.kind === "mep_system" && (el.id === systemId || spoolIndex(elements).systems.has(el.id));
+}
+
 export function spoolReads(elements: Elements, systemId: string): readonly string[] {
-  const out = new Set<string>([systemId]);
+  const out = new Set<string>([systemId, ...spoolIndex(elements).systems]);
   for (const el of elementsOfKind(elements, "run_segment", "run_fitting")) {
-    if (el.systemId === systemId || (el.kind === "run_segment" && spoolOfSegment(el) !== null)) out.add(el.id);
+    if (spoolCouldRead(elements, systemId, el)) out.add(el.id);
   }
   return [...out].sort();
 }
@@ -226,6 +240,22 @@ function systemOf(elements: Elements, id: string): MepSystem | null {
 
 function resolved(elements: Elements, f: RunFitting): ResolvedFitting | null {
   return resolveFitting(systemOf(elements, f.systemId), f);
+}
+
+/** A field bend is part of the tube. Neither tangent is a shop cut or a joint. */
+function continuousBend(elements: Elements, f: RunFitting): boolean {
+  return resolved(elements, f)?.family.pipe?.continuousBend === true;
+}
+
+function straightCutRefusal(elements: Elements, seg: RunSegment): SpoolProblem | null {
+  if (seg.flex) return { code: "flexible", elementIds: [seg.id], message: `${seg.id} is flexible, so it has no straight cut length and cannot be spooled.` };
+  for (const link of [seg.links.start, seg.links.end]) {
+    const bend = link && elements[link.elementId];
+    if (bend?.kind === "run_fitting" && isLiveElement(bend) && continuousBend(elements, bend)) {
+      return { code: "continuous_bend", elementIds: [seg.id, bend.id], message: `${seg.id} continues through ${bend.id}. Use the developed tube length including the bend. No straight cut or joint is listed there.` };
+    }
+  }
+  return null;
 }
 
 /** Whether a hosted fitting cuts its host pipe in two (a tee, a wye, an inline valve or union). Taps and saddles don't. */
@@ -248,7 +278,8 @@ function fittingSize(elements: Elements, f: RunFitting, units: UnitSystem | unde
 /** The take-off of one spool, read from the model now. A number no segment carries gives an empty take-off with a `not_found` problem. */
 export function spoolTakeoff(elements: Elements, number: string, options: SpoolOptions = {}): SpoolTakeoff {
   const cutRule = options.cutRule ?? "takeout";
-  const { segments, fittings } = spoolMembers(elements, number);
+  const { segments, fittings: members } = spoolMembers(elements, number);
+  const fittings = members.filter((f) => !continuousBend(elements, f));
   const problems: SpoolProblem[] = [];
   const inSpool = new Set<string>([...segments.map((s) => s.id), ...fittings.map((f) => f.id)]);
   if (segments.length === 0) {
@@ -278,12 +309,13 @@ export function spoolTakeoff(elements: Elements, number: string, options: SpoolO
     const other = link ? elements[link.elementId] : undefined;
     if (!link || other?.kind !== "run_fitting" || !isLiveElement(other)) return 0;
     checkFamily(other);
-    if (!resolved(elements, other)) {
+    const fitting = resolved(elements, other);
+    if (!fitting) {
       reportMissing(other, "no fitting type resolves for it");
       return 0;
     }
     const t = fittingBody(elements, other).takeoffs[link.port];
-    if (t === undefined || !Number.isFinite(t) || t < 0 || (t === 0 && other.fittingType === "elbow")) {
+    if (t === undefined || !Number.isFinite(t) || t < 0 || (t === 0 && fitting.family.pipe?.form === "bend")) {
       reportMissing(other, "its type gives none at this end");
       return 0;
     }
@@ -297,10 +329,8 @@ export function spoolTakeoff(elements: Elements, number: string, options: SpoolO
       problems.push({ code: "not_pipe", elementIds: [seg.id], message: `${seg.id} is ${seg.domain}, not pipe: spools here are pipe only, so it is left out of the cut list.` });
       continue;
     }
-    if (seg.flex) {
-      problems.push({ code: "flexible", elementIds: [seg.id], message: `${seg.id} is flexible, so it has no straight cut length; it is left out of the cut list.` });
-      continue;
-    }
+    const refusal = straightCutRefusal(elements, seg);
+    if (refusal) { problems.push(refusal); continue; }
     const total = segmentAxisLengthMm(seg);
     if (!Number.isFinite(total) || total <= 0) {
       problems.push({ code: "no_length", elementIds: [seg.id], message: `${seg.id} has no length to read (its ends are at the same point or aren't numbers); it is left out of the cut list.` });
@@ -336,7 +366,7 @@ export function spoolTakeoff(elements: Elements, number: string, options: SpoolO
     bounds.forEach((b, i) => {
       const length = b.to - b.from;
       if (length <= 0) {
-        problems.push({ code: "too_short", elementIds: [seg.id], message: `${seg.id} piece ${i + 1} is too short for its fittings (${Math.round(length)} mm after take-outs).` });
+        problems.push({ code: "too_short", elementIds: [seg.id], message: `${seg.id} piece ${i + 1} is too short for its fittings (${displayLength(length, options.units ?? "imperial")} after take-outs).` });
       }
       pieces.push({
         mark: 0, segmentId: seg.id, piece: i + 1, size: sizeLabel(seg.size), nominalMm: seg.size.shape === "pipe" ? seg.size.nominalMm : 0,
@@ -414,6 +444,7 @@ export function spoolTakeoff(elements: Elements, number: string, options: SpoolO
 // ------------------------------------------------------------------ proposal
 
 export interface ProposeSpoolsOptions {
+  readonly units?: UnitSystem;
   /** The pipe segments to divide into spools. Fittings between them go with them. Empty: no spools. */
   readonly segmentIds: readonly string[];
   /** Start a new spool before its segments' centreline length would pass this. Absent: no limit. */
@@ -452,8 +483,13 @@ export function spoolNumberSequence(start: string): (i: number) => string {
   if (!m || m[2] === undefined) throw new RangeError(`The first spool number must end in digits to count up from (SP-101); "${start}" doesn't.`);
   const prefix = m[1] ?? "";
   const width = m[2].length;
-  const first = Number(m[2]);
-  return (i) => `${prefix}${String(first + i).padStart(width, "0")}`;
+  const first = BigInt(m[2]);
+  return (i) => {
+    const number = `${prefix}${String(first + BigInt(i)).padStart(width, "0")}`;
+    const problem = spoolNumberProblem(number);
+    if (problem) throw new RangeError(problem);
+    return number;
+  };
 }
 
 interface Step {
@@ -505,7 +541,8 @@ export function proposeSpools(elements: Elements, options: ProposeSpoolsOptions)
     if (!el || !isLiveElement(el)) { problems.push({ code: "not_found", elementIds: [id], message: `${id} isn't in the model.` }); continue; }
     if (el.kind !== "run_segment") { problems.push({ code: "not_pipe", elementIds: [id], message: `${id} is a ${el.kind.replace(/_/g, " ")}, not a pipe segment.` }); continue; }
     if (el.domain !== "pipe") { problems.push({ code: "not_pipe", elementIds: [id], message: `${id} is ${el.domain}, not pipe: spools here are pipe only.` }); continue; }
-    if (el.flex) { problems.push({ code: "flexible", elementIds: [id], message: `${id} is flexible, so it isn't spooled.` }); continue; }
+    const refusal = straightCutRefusal(elements, el);
+    if (refusal) { problems.push(refusal); continue; }
     const len = segmentAxisLengthMm(el);
     if (!Number.isFinite(len) || len <= 0) { problems.push({ code: "no_length", elementIds: [id], message: `${id} has no length to read, so it isn't spooled.` }); continue; }
     pool.set(id, el);
@@ -534,7 +571,7 @@ export function proposeSpools(elements: Elements, options: ProposeSpoolsOptions)
     const group = [seg];
     const len = lengthOf(seg);
     if (max !== undefined && len > max + 1e-6) {
-      problems.push({ code: "longer_than_max", elementIds: [seg.id], message: `${seg.id} is ${Math.round(len)} mm on its own, more than the ${Math.round(max)} mm maximum; it is a spool by itself. Split it first (routes.split) or raise the maximum.` });
+      problems.push({ code: "longer_than_max", elementIds: [seg.id], message: `${seg.id} is ${displayLength(len, options.units ?? "imperial")} on its own, more than the ${displayLength(max, options.units ?? "imperial")} maximum; it is a spool by itself. Split it first (routes.split) or raise the maximum.` });
     }
     groups.push(group);
     grow(group, { total: len }, seg);
@@ -550,7 +587,7 @@ export function proposeSpools(elements: Elements, options: ProposeSpoolsOptions)
     }
   }
 
-  const taken = spoolIndex(elements);
+  const taken = spoolIndex(elements).groups;
   const skippedNumbers: string[] = [];
   let i = 0;
   const numbered = groups.map((group) => {
@@ -590,6 +627,8 @@ export function spoolAssignmentRefusal(elements: Elements, spools: readonly { re
       const seg = liveSegment(elements, id);
       if (!seg) return { code: "not_found", elementIds: [id], message: `${id} isn't a pipe segment in the model.` };
       if (seg.domain !== "pipe") return { code: "not_pipe", elementIds: [id], message: `${id} is ${seg.domain}, not pipe: spools here are pipe only.` };
+      const refusal = straightCutRefusal(elements, seg);
+      if (refusal) return refusal;
       const twice = listed.get(id);
       if (twice !== undefined && twice !== spool.number) return { code: "number_in_use", elementIds: [id], message: `${id} is listed in spool ${twice} and spool ${spool.number}.` };
       listed.set(id, spool.number);
@@ -599,7 +638,7 @@ export function spoolAssignmentRefusal(elements: Elements, spools: readonly { re
       }
     }
   }
-  const index = spoolIndex(elements);
+  const index = spoolIndex(elements).groups;
   for (const spool of spools) {
     const others = (index.get(spool.number) ?? []).filter((s) => listed.get(s.id) !== spool.number);
     if (others.length > 0) {
@@ -611,7 +650,7 @@ export function spoolAssignmentRefusal(elements: Elements, spools: readonly { re
 
 // ------------------------------------------------------------------ text
 
-function len(mm: number, units: UnitSystem): string {
+function displayLength(mm: number, units: UnitSystem): string {
   return units === "metric" ? lengthText(mm, units) : `${lengthText(mm, units)}${roundedMark(mm)}`;
 }
 
@@ -624,10 +663,10 @@ const RULE_WORDS: Record<SpoolCutRule, string> = {
 export function spoolSheetLines(t: SpoolTakeoff, units: UnitSystem = "imperial"): string[] {
   if (t.segmentIds.length === 0) return [`SPOOL ${t.number}: no pipe segment carries this number.`];
   const lines: string[] = [];
-  lines.push(`SPOOL ${t.number} · ${t.systems.map((s) => s.name).join(", ")} · ${t.pieces.length} ${t.pieces.length === 1 ? "piece" : "pieces"}, ${len(t.totalCutLengthMm, units)} of pipe`);
+  lines.push(`SPOOL ${t.number} · ${t.systems.map((s) => s.name).join(", ")} · ${t.pieces.length} ${t.pieces.length === 1 ? "piece" : "pieces"}, ${displayLength(t.totalCutLengthMm, units)} of pipe`);
   lines.push(`CUT LIST (${RULE_WORDS[t.cutRule]}):`);
   const split = new Set(t.pieces.filter((p) => p.piece > 1).map((p) => p.segmentId));
-  for (const p of t.pieces) lines.push(`  ${p.mark}. ${p.size} · cut ${len(p.cutLengthMm, units)} · ${p.segmentId}${split.has(p.segmentId) ? ` piece ${p.piece}` : ""}`);
+  for (const p of t.pieces) lines.push(`  ${p.mark}. ${p.size} · cut ${displayLength(p.cutLengthMm, units)} · ${p.segmentId}${split.has(p.segmentId) ? ` piece ${p.piece}` : ""}`);
   lines.push(`FITTINGS (${t.fittings.length}):`);
   if (t.fittings.length === 0) lines.push("  none");
   for (const f of t.fittings) lines.push(`  ${f.label} · ${f.size} · ${f.id}${f.hostId ? ` on ${f.hostId}` : ""}`);
@@ -641,7 +680,7 @@ export function spoolSheetLines(t: SpoolTakeoff, units: UnitSystem = "imperial")
 }
 
 /** The spool schedule's lines: one per spool on the system. */
-export function spoolScheduleLines(elements: Elements, systemId: string, options: SpoolOptions & { readonly units?: UnitSystem } = {}): string[] {
+export function spoolScheduleLines(elements: Elements, systemId: string, options: SpoolOptions = {}): string[] {
   const units = options.units ?? "imperial";
   const numbers = spoolNumbers(elements, { systemId });
   if (numbers.length === 0) return ["No spools on this system."];
@@ -650,8 +689,8 @@ export function spoolScheduleLines(elements: Elements, systemId: string, options
     const t = spoolTakeoff(elements, n, options);
     total += t.totalCutLengthMm;
     const check = t.problems.length === 0 ? "OK" : `${t.problems.length} to check`;
-    return `${n} · ${t.pieces.length} ${t.pieces.length === 1 ? "piece" : "pieces"}, ${len(t.totalCutLengthMm, units)} · ${t.fittings.length} ${t.fittings.length === 1 ? "fitting" : "fittings"} · joints ${t.joints.shop} shop, ${t.joints.field} field, ${t.joints.open} open · ${check}`;
+    return `${n} · ${t.pieces.length} ${t.pieces.length === 1 ? "piece" : "pieces"}, ${displayLength(t.totalCutLengthMm, units)} · ${t.fittings.length} ${t.fittings.length === 1 ? "fitting" : "fittings"} · joints ${t.joints.shop} shop, ${t.joints.field} field, ${t.joints.open} open · ${check}`;
   });
-  lines.push(`${numbers.length} ${numbers.length === 1 ? "spool" : "spools"}, ${len(total, units)} of pipe.`);
+  lines.push(`${numbers.length} ${numbers.length === 1 ? "spool" : "spools"}, ${displayLength(total, units)} of pipe.`);
   return lines;
 }

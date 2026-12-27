@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase sheets M-600 to M-602 (#2293): the data hall's 4 in. liquid
+ * Showcase sheets M-620 to M-622 (#2293): the data hall's 4 in. liquid
  * cooling return header in prefab spools of 48 ft at most. SP-101 is the
  * first two legs and both elbows; SP-102 the last leg, joined in the field.
  * Each sheet prints its spool's cut list from the model each time: moving the
@@ -38,15 +38,15 @@ const commit = (head: ModelState, command: Command, history: readonly Changeset[
 /** A short-radius 4 in. steel elbow's take-out: R = 1.0 x 114.3 mm OD, R tan 45°. */
 const ELBOW = 114.3;
 
-describe("Showcase M-600 to M-602: prefab spool sheets", () => {
+describe("Showcase M-620 to M-622: prefab spool sheets", () => {
   it("stores two spools on the header and draws a sheet for each, plus the schedule", () => {
     expect(spoolNumbers(model.elements)).toEqual(["SP-101", "SP-102"]);
     const [s1, s2, s3] = SPOOL_SEGMENTS.map((id) => model.elements[id]);
     expect([s1, s2, s3].map((s) => s?.kind === "run_segment" ? s.values?.[SPOOL_VALUE_KEY] : null)).toEqual(["SP-101", "SP-101", "SP-102"]);
-    expect(model.elements[SPOOL_SCHEDULE_SHEET]).toMatchObject({ kind: "sheet", number: "M-600" });
-    expect(model.elements[spoolSheetId("SP-101")]).toMatchObject({ kind: "sheet", number: "M-601" });
-    expect(model.elements[spoolSheetId("SP-102")]).toMatchObject({ kind: "sheet", number: "M-602" });
-    for (const n of ["M-600", "M-601", "M-602"]) {
+    expect(model.elements[SPOOL_SCHEDULE_SHEET]).toMatchObject({ kind: "sheet", number: "M-620" });
+    expect(model.elements[spoolSheetId("SP-101")]).toMatchObject({ kind: "sheet", number: "M-621" });
+    expect(model.elements[spoolSheetId("SP-102")]).toMatchObject({ kind: "sheet", number: "M-622" });
+    for (const n of ["M-620", "M-621", "M-622"]) {
       expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && !("deleted" in e && e.deleted) && Reflect.get(e, "number") === n)).toHaveLength(1);
     }
   });

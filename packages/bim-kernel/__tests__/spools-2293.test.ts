@@ -9,7 +9,7 @@
  * reported, not read as zero.
  */
 import {
-  DEFAULT_SETTINGS, SPOOL_VALUE_KEY, executeCommand, fittingBody, proposeSpools, resolveField, spoolAssignmentRefusal, spoolNumberSequence,
+  DEFAULT_SETTINGS, SPOOL_VALUE_KEY, spoolReads, SPOOL_BLOCK_READS, executeCommand, fittingBody, proposeSpools, resolveField, spoolAssignmentRefusal, spoolNumberSequence,
   spoolNumbers, spoolOfFitting, spoolSheetFieldPath, spoolTakeoff, withUpgradePolicy,
   type BimElement, type Command, type ModelState, type RunFitting, type RunSegment, type RunSize,
 } from "../src";
@@ -222,4 +222,42 @@ describe("spoolTakeoff", () => {
     ]);
     expect(resolveField(m.elements, "h-s1", path).text).toBe("");
   });
+});
+
+it("keeps a continuous tube out of straight cut lists and tangent joints", () => {
+  const model = commit(base, {
+    type: "route_run", idPrefix: "pex", levelId: "lvl-1", domain: "pipe", elevationMm: 1000,
+    size: { shape: "pipe", nominalMm: IN / 2, material: "pex" },
+    fittings: { pipe_elbow_90: { family: "pipe.water.pex_bend_90", params: { r_over_d: 8 } } },
+    system: { id: "cold", kind: "domestic_cold_water", name: "Cold water" },
+    points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 1000 }],
+  });
+  const segmentIds = ["pex-s1", "pex-s2"];
+  const assignments = [{ number: "P1", segmentIds }];
+  expect(proposeSpools(model.elements, { segmentIds }).spools).toEqual([]);
+  expect(spoolAssignmentRefusal(model.elements, assignments)?.code).toBe("continuous_bend");
+  const existing = assign(model, assignments);
+  for (const cutRule of ["takeout", "centre"] as const) {
+    const result = spoolTakeoff(existing.elements, "P1", { cutRule });
+    expect(result.problems.map((p) => p.code)).toEqual(["continuous_bend", "continuous_bend"]);
+    expect(result).toMatchObject({ pieces: [], fittings: [], joints: { shop: 0, field: 0 } });
+  }
+});
+
+it("reads the systems and fittings of all members of a mixed spool", () => {
+  const second = commit(base, {
+    type: "route_run", idPrefix: "ret", levelId: "lvl-1", domain: "pipe", elevationMm: 1000,
+    size: STEEL(4), system: { id: "ret", kind: "chilled_water_return", name: "Return" },
+    points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 1000 }],
+  });
+  const { elements } = assign(second, [{ number: "AB", segmentIds: ["h-s1", "ret-s1", "ret-s2"] }]);
+  const subject = elements[SYS.id]!;
+  expect(spoolReads(elements, subject.id)).toEqual(expect.arrayContaining(["ret", "ret-f1"]));
+  expect(SPOOL_BLOCK_READS.couldRead?.(elements, subject.id, elements["ret-f1"]!)).toBe(true);
+});
+
+it("preserves all significant digits and refuses a number past the limit", () => {
+  const next = spoolNumberSequence("SP-9007199254740992");
+  expect(next(1)).toBe("SP-9007199254740993");
+  expect(() => spoolNumberSequence("9".repeat(32))(1)).toThrow(RangeError);
 });

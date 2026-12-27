@@ -15,7 +15,7 @@ export const spoolSheetId = (number: string) => `sheet-m6-spool-${number.toLower
 export const spoolBlockId = (number: string) => `block-m6-spool-${number.toLowerCase()}`;
 
 /**
- * M-600 to M-602: prefab spool sheets for the data hall's liquid cooling
+ * M-620 to M-622: prefab spool sheets for the data hall's liquid cooling
  * return header. The header is divided with the same read as
  * `routes.proposeSpools` (48 ft at most, split at branches): SP-101 is the
  * first two legs welded to the elbow between them, SP-102 the last leg, joined
@@ -26,15 +26,15 @@ export const spoolBlockId = (number: string) => `block-m6-spool-${number.toLower
  */
 export function showcaseSpoolSheets(model: ModelState): readonly Command[] {
   for (const id of [SPOOL_SYSTEM, ...SPOOL_SEGMENTS]) {
-    if (!model.elements[id]) throw new Error(`showcase: M-600 needs ${id}`);
+    if (!model.elements[id]) throw new Error(`showcase: M-620 needs ${id}`);
   }
   const proposal = proposeSpools(model.elements, { segmentIds: SPOOL_SEGMENTS, maxLengthMm: SPOOL_MAX_LENGTH_MM });
   if (proposal.problems.length > 0 || proposal.spools.length === 0) {
-    throw new Error(`showcase: M-600 spools: ${proposal.problems.map((p) => p.message).join(" ") || "none proposed"}`);
+    throw new Error(`showcase: M-620 spools: ${proposal.problems.map((p) => p.message).join(" ") || "none proposed"}`);
   }
   const cmds: Command[] = proposal.spools.map((s) => ({ type: "set_element_values", elementIds: [...s.segmentIds], values: { [SPOOL_VALUE_KEY]: s.number } }));
   cmds.push(
-    { type: "create_sheet", sheetId: SPOOL_SCHEDULE_SHEET, number: "M-600", name: "SPOOL SCHEDULE", discipline: "mechanical", group: "Spool sheets", sortOrder: 600, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SPOOL_SCHEDULE_SHEET, number: "M-620", name: "SPOOL SCHEDULE", discipline: "mechanical", group: "Spool sheets", sortOrder: 620, titleBlock: "ansi_b_mutinybim" },
     {
       type: "add_field_block", itemId: "block-m600-spool-schedule", sheetId: SPOOL_SCHEDULE_SHEET, at: { x: 19, y: 21 }, textSize: 2.8,
       block: {
@@ -51,7 +51,7 @@ export function showcaseSpoolSheets(model: ModelState): readonly Command[] {
   proposal.spools.forEach((s, i) => {
     const sheetId = spoolSheetId(s.number);
     cmds.push(
-      { type: "create_sheet", sheetId, number: `M-${601 + i}`, name: `SPOOL ${s.number}, CHW RETURN`, discipline: "mechanical", group: "Spool sheets", sortOrder: 601 + i, titleBlock: "ansi_b_mutinybim" },
+      { type: "create_sheet", sheetId, number: `M-${621 + i}`, name: `SPOOL ${s.number}, CHW RETURN`, discipline: "mechanical", group: "Spool sheets", sortOrder: 621 + i, titleBlock: "ansi_b_mutinybim" },
       {
         type: "add_field_block", itemId: spoolBlockId(s.number), sheetId, at: { x: 19, y: 21 }, textSize: 2.8,
         block: {

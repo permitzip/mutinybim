@@ -1583,9 +1583,9 @@ describe("createShowcaseDemoModel", () => {
       "M-408",
       "M-409",
       "M-501",
-      "M-600",
-      "M-601",
-      "M-602",
+      "M-620",
+      "M-621",
+      "M-622",
       "M-701",
       "P-001",
       "P-101",
@@ -2384,7 +2384,7 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: room 101's asset register (showcase-asset-register.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g970-asset-register")).toBe(true);
-      } else if (sh.number === "M-600" || sh.number === "M-601" || sh.number === "M-602") {
+      } else if (sh.number === "M-620" || sh.number === "M-621" || sh.number === "M-622") {
         // One live block each: the return header's spool schedule, or one spool's cut list (showcase-spool-sheets.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(10);
         expect(scene.textBlocks?.some((block) => block.itemId?.startsWith("block-m6"))).toBe(true);

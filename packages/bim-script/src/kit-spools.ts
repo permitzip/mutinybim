@@ -8,7 +8,8 @@ import {
   spoolNumbers as kernelSpoolNumbers,
   spoolSheetFieldPath,
   spoolTakeoff as kernelSpoolTakeoff,
-  SPOOL_SCHEDULE_FIELD,
+  spoolScheduleFieldPath,
+  unitSystemOf,
   type SpoolCutRule,
   type SpoolProposal,
   type SpoolTakeoff,
@@ -105,6 +106,7 @@ export function proposeSpools(ctx: ScriptContext, segmentIds: readonly string[],
   return onWorking(ctx, helper, (model) => {
     try {
       return kernelProposeSpools(model.elements, {
+        units: unitSystemOf(model),
         segmentIds: ids,
         ...(maxLengthMm !== undefined ? { maxLengthMm } : {}),
         ...(options.splitAtBranches !== undefined ? { splitAtBranches: options.splitAtBranches } : {}),
@@ -168,7 +170,7 @@ export function spoolTakeoff(ctx: ScriptContext, number: string, options: SpoolT
   requireRuns(ctx, helper);
   if (typeof number !== "string") throw new ScriptRunError(`${helper}: pass a spool number, such as "SP-101".`);
   const cutRule = cutRuleOf(helper, options.cutRule);
-  return onWorking(ctx, helper, (model) => kernelSpoolTakeoff(model.elements, number, cutRule ? { cutRule } : {}));
+  return onWorking(ctx, helper, (model) => kernelSpoolTakeoff(model.elements, number, { units: unitSystemOf(model), ...(cutRule ? { cutRule } : {}) }));
 }
 
 function sheetSequence(helper: string, first: string): (i: number) => string {
@@ -227,7 +229,7 @@ export function spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolShe
     ctx.edit({
       type: "add_field_block", itemId: ctx.id("spool-schedule-block"), sheetId: scheduleSheetId, at: { x: 30, y: 30 },
       ...(textSize !== undefined ? { textSize } : {}),
-      block: { template: `{${SPOOL_SCHEDULE_FIELD}}`, title: "SPOOL SCHEDULE", subjectId: system },
+      block: { template: `{${spoolScheduleFieldPath(cutRule)}}`, title: "SPOOL SCHEDULE", subjectId: system },
     });
   }
   return { sheets, scheduleSheetId };

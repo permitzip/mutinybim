@@ -3,7 +3,7 @@ import type { BlockDependencyDef } from "../blocks/dependency-point";
 import type { FieldResolverDef } from "../fields/resolver";
 import { asElementId, type BimElement } from "../types";
 import {
-  SPOOL_CUT_RULES, SPOOL_NUMBER_PATTERN, spoolOfSegment, spoolReads, spoolScheduleLines, spoolSheetLines, spoolTakeoff,
+  SPOOL_CUT_RULES, SPOOL_NUMBER_PATTERN, spoolCouldRead, spoolReads, spoolScheduleLines, spoolSheetLines, spoolTakeoff,
   type SpoolCutRule,
 } from "./spools";
 
@@ -32,6 +32,14 @@ export function spoolSheetFieldPath(number: string, cutRule: SpoolCutRule = "tak
   return `${SPOOL_SHEET_FIELD}.${number.replace(/-/g, "_")}${cutRule === "takeout" ? "" : `.${cutRule}`}`;
 }
 
+export function spoolScheduleFieldPath(cutRule: SpoolCutRule = "takeout"): string {
+  return cutRule === "takeout" ? SPOOL_SCHEDULE_FIELD : `${SPOOL_SCHEDULE_FIELD}.${cutRule}`;
+}
+
+function scheduleRule(path: string): SpoolCutRule | undefined {
+  return SPOOL_CUT_RULES.find((rule) => spoolScheduleFieldPath(rule) === path);
+}
+
 function parseSheetPath(path: string): { number: string; cutRule: SpoolCutRule } | null {
   const m = /^spool_sheet\.([A-Za-z0-9][A-Za-z0-9_]{0,31})(?:\.([a-z]+))?$/.exec(path);
   if (!m?.[1]) return null;
@@ -50,19 +58,20 @@ export const SPOOL_FIELD_RESOLVER: FieldResolverDef = {
   listRank: 81,
   // A block's multi-line list, not a one-value field for tags or columns.
   paths: [],
-  resolvable: (path) => path === SPOOL_SCHEDULE_FIELD || parseSheetPath(path) !== null,
+  resolvable: (path) => scheduleRule(path) !== undefined || parseSheetPath(path) !== null,
   computedBare: new Set([SPOOL_SCHEDULE_FIELD]),
   resolve(elements, elementId, path, opts) {
     const units = opts.unitSystem;
-    if (path === SPOOL_SCHEDULE_FIELD) {
+    const cutRule = scheduleRule(path);
+    if (cutRule) {
       if (!isSystem(elements, elementId)) return { value: null, text: "" };
-      const text = spoolScheduleLines(elements, elementId, units ? { units } : {}).join("\n");
+      const text = spoolScheduleLines(elements, elementId, { cutRule, ...(units ? { units } : {}) }).join("\n");
       return { value: text, text };
     }
     const sheet = parseSheetPath(path);
     if (!sheet) return null;
     if (!isSystem(elements, elementId)) return { value: null, text: "" };
-    const text = spoolSheetLines(spoolTakeoff(elements, sheet.number, { cutRule: sheet.cutRule }), units).join("\n");
+    const text = spoolSheetLines(spoolTakeoff(elements, sheet.number, { cutRule: sheet.cutRule, ...(units ? { units } : {}) }), units).join("\n");
     return { value: text, text };
   },
   reads: (elements, elementId) => (isSystem(elements, elementId) ? spoolReads(elements, elementId).map(asElementId) : []),
@@ -80,8 +89,5 @@ export const SPOOL_BLOCK_READS: BlockDependencyDef = {
     for (const read of spoolReads(elements, id)) out.add(asElementId(read));
     return false;
   },
-  couldRead: (elements, id, candidate) =>
-    isSystem(elements, id) &&
-    ((candidate.kind === "run_segment" && (candidate.systemId === id || spoolOfSegment(candidate) !== null)) ||
-      (candidate.kind === "run_fitting" && candidate.systemId === id)),
+  couldRead: (elements, id, candidate) => isSystem(elements, id) && spoolCouldRead(elements, id, candidate),
 };

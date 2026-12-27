@@ -127,3 +127,16 @@ describe("prefab spools in the kit (#2293)", () => {
     expect(hits).toEqual(expect.arrayContaining(["documents.spoolSheets", "routes.spoolTakeoff"]));
   });
 });
+
+it("prints the same centreline lengths on the schedule and its shop sheets", async () => {
+  const out = await run((ctx) => {
+    const ids = route(ctx);
+    routes.makeSpools(ctx, [{ number: "A", segmentIds: ids }]);
+    documents.spoolSheets(ctx, { spools: ["A"], firstSheet: "M-621", scheduleSheet: "M-620", cutRule: "centre" });
+  });
+  const { elements } = applyOutput(baseModel(), out);
+  expect(JSON.stringify(elements)).toContain("{spool_schedule.centre}");
+  const text = resolveField(elements, SYSTEM.id, "spool_schedule.centre").text;
+  expect(text).toContain("35'");
+  expect(text).not.toEqual(resolveField(elements, SYSTEM.id, "spool_schedule").text);
+});
