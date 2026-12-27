@@ -155,4 +155,3 @@ export function withStoryForces(settings: LateralSettings, forces: readonly Stor
   return { ...settings, diaphragms };
 }
 const toStated = (f: StoryForce | undefined) => (f ? { lb: Math.round(f.lb), source: f.how } : undefined);
-
