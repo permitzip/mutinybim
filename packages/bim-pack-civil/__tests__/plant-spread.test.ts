@@ -50,6 +50,18 @@ describe("plant spread", () => {
     expect(r.overlaps.map((p) => [p.a, p.b, Math.round(p.overlapMm / FT)])).toEqual([["big", "small", 11]]);
   });
 
+  it("finds a north-south row across millimetre rounding and checks each selected plant only once", () => {
+    const model = site([
+      { id: "oak", at: [0, 0], spread: 30 }, { id: "small", at: [0, 4], spread: 4 },
+      { id: "next", at: [0, 20 + 2 / FT], spread: 10 }, { id: "far", at: [0, 90], spread: 30 },
+    ]);
+    const ids = ["oak", "next", "small", "far", "next"];
+    const r = review(model, { plantIds: ids });
+    expect(r.plants).toBe(4);
+    expect(r.overlaps.map((p) => [p.a, p.b])).toEqual([["oak", "small"]]);
+    expect(r.touching.map((p) => [p.a, p.b, p.overlapMm])).toEqual([["next", "oak", -2]]);
+  });
+
   it("lists what it can't assess with the reason, and compares it with nothing", () => {
     const model = site([
       { id: "ok", at: [0, 0], spread: 20 }, { id: "none", at: [1, 0] }, { id: "zero", at: [2, 0], spread: 0 },

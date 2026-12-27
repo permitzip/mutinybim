@@ -86,23 +86,30 @@ function spreadOf(part: PartInstance): number | PlantSpreadGap {
   if (typeof quantity === "number" && quantity > 1) return "several_plants";
   const feet = part.values?.[SITE_LAYOUT_PARAM.plantSpreadFt];
   if (feet === undefined || feet === null) return "no_spread";
-  return typeof feet === "number" && Number.isFinite(feet) && feet > 0 ? feet * FT_MM : "bad_spread";
+  const spread = typeof feet === "number" ? feet * FT_MM : NaN;
+  return Number.isFinite(spread) && spread > 0 ? spread : "bad_spread";
 }
 
 const mm = (v: number): number => Math.round(v * 10) / 10;
 
 /** Refuses when an id names no plant or no parcel with an outline. */
 export function reviewPlantSpread(model: Pick<ModelState, "elements">, options: PlantSpreadOptions = {}): PlantSpreadReview | { readonly refused: string } {
-  const plants = [...elementsOfKind(model.elements, "part")].filter(isSitePlant);
   const wanted = options.plantIds ? new Set(options.plantIds) : null;
-  for (const id of wanted ?? []) if (!plants.some((p) => p.id === id)) return { refused: `"${id}" isn't a plant in this model.` };
+  for (const id of wanted ?? []) {
+    const part = model.elements[id];
+    if (part?.kind !== "part" || !isSitePlant(part)) return { refused: `"${id}" isn't a plant in this model.` };
+  }
+  const parcelIds = options.parcelIds ? new Set(options.parcelIds) : null;
+  for (const id of parcelIds ?? []) {
+    const zone = model.elements[id];
+    if (zone?.kind !== "zone" || !isZoneOfCivilClass(zone, SITE_LAYOUT_CLASS.parcel) || !zoneOutlineOf(zone)) return { refused: `"${id}" isn't a parcel with an outline in this model.` };
+  }
   const parcels = [...elementsOfKind(model.elements, "zone")].flatMap((zone) => {
     const outline = isZoneOfCivilClass(zone, SITE_LAYOUT_CLASS.parcel) ? zoneOutlineOf(zone) : null;
-    return outline && (!options.parcelIds || options.parcelIds.includes(zone.id)) ? [{ id: zone.id, outline }] : [];
+    return outline && (!parcelIds || parcelIds.has(zone.id)) ? [{ id: zone.id, outline }] : [];
   });
-  for (const id of options.parcelIds ?? []) if (!parcels.some((p) => p.id === id)) return { refused: `"${id}" isn't a parcel with an outline in this model.` };
 
-  const looked = plants.filter((p) => !wanted || wanted.has(p.id));
+  const looked = [...elementsOfKind(model.elements, "part")].filter((p) => (!wanted || wanted.has(p.id)) && isSitePlant(p));
   const assessed: { readonly part: PartInstance; readonly r: number }[] = [];
   const unassessed: PlantSpreadReview["unassessed"][number][] = [];
   for (const part of looked) {
@@ -111,22 +118,42 @@ export function reviewPlantSpread(model: Pick<ModelState, "elements">, options: 
     else unassessed.push({ plantId: part.id, mark: part.mark || null, reason: spread });
   }
 
-  // West to east by each circle's west side, so a plant is compared only with those that can reach it.
-  const sorted = [...assessed].sort((p, q) => p.part.position.x - p.r - (q.part.position.x - q.r));
+  // Sweep along the longer direction of each level. A row down a north-south
+  // street must not degenerate into an all-pairs comparison on its shared x.
+  const levels = new Map<string, typeof assessed>();
+  for (const plant of assessed) {
+    const row = levels.get(plant.part.levelId);
+    if (row) row.push(plant);
+    else levels.set(plant.part.levelId, [plant]);
+  }
   const overlaps: PlantSpreadPair[] = [];
   const touching: PlantSpreadPair[] = [];
-  sorted.forEach((p, i) => {
-    for (let j = i + 1; j < sorted.length; j++) {
-      const q = sorted[j];
-      if (!q || q.part.position.x - q.r > p.part.position.x + p.r + SPREAD_TOUCH_MM) break;
-      if (q.part.levelId !== p.part.levelId) continue;
-      const centres = distance(p.part.position, q.part.position);
-      const overlap = p.r + q.r - centres;
-      if (overlap < -SPREAD_TOUCH_MM) continue;
-      const [a, b] = p.part.id < q.part.id ? [p.part.id, q.part.id] : [q.part.id, p.part.id];
-      (overlap > SPREAD_TOUCH_MM ? overlaps : touching).push({ a, b, centresMm: mm(centres), radiiMm: mm(p.r + q.r), overlapMm: mm(overlap) });
+  for (const row of levels.values()) {
+    if (row.length < 2) continue;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const { part: { position: { x, y } } } of row) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
     }
-  });
+    const axis = maxX - minX >= maxY - minY ? "x" : "y";
+    const other = axis === "x" ? "y" : "x";
+    row.sort((p, q) => p.part.position[axis] - p.r - (q.part.position[axis] - q.r));
+    row.forEach((p, i) => {
+      const end = p.part.position[axis] + p.r + SPREAD_TOUCH_MM;
+      for (let j = i + 1; j < row.length; j++) {
+        const q = row[j];
+        if (!q || q.part.position[axis] - q.r > end) break;
+        if (Math.abs(q.part.position[other] - p.part.position[other]) > p.r + q.r + SPREAD_TOUCH_MM) continue;
+        const centres = distance(p.part.position, q.part.position);
+        const overlap = p.r + q.r - centres;
+        if (overlap < -SPREAD_TOUCH_MM) continue;
+        const [a, b] = p.part.id < q.part.id ? [p.part.id, q.part.id] : [q.part.id, p.part.id];
+        (overlap > SPREAD_TOUCH_MM ? overlaps : touching).push({ a, b, centresMm: mm(centres), radiiMm: mm(p.r + q.r), overlapMm: mm(overlap) });
+      }
+    });
+  }
   const order = (p: PlantSpreadPair, q: PlantSpreadPair): number => q.overlapMm - p.overlapMm || p.a.localeCompare(q.a) || p.b.localeCompare(q.b);
 
   const crossings = assessed.flatMap(({ part, r }) => parcels.flatMap((parcel): PlantBoundaryCrossing[] => {
