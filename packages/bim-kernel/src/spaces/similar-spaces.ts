@@ -104,7 +104,7 @@ export interface SimilarAssemblyPart {
   readonly part: SpaceAssemblyPart;
   readonly query: readonly SpaceAssembly[] | null;
   readonly match: readonly SpaceAssembly[] | null;
-  /** 0 to 1, three decimals: each assembly beside the closest on the other side, by its share, both ways round. Null when either side is missing. */
+  /** 0 to 1, three decimals: share matched with share, the most alike pair of layer sets first. Null when either side is missing. */
   readonly close: number | null;
   readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
 }

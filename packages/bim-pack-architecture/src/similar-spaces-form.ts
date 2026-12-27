@@ -121,7 +121,7 @@ export const SIMILAR_SPACES_FORM: FormScheduleDef = {
     return {
       ...form,
       title: `${form.title} — ${[query.number, query.name].filter(Boolean).join(" ")}`,
-      footer: `Weights: ${weights}. Each cell: the room's value (closeness, 1 = the same). ASSEMBLIES: walls, floor and the slab or roof above, each by layers, thickness and materials. MATCH is the weighted mean; a missing property or part counts 0. ${read.compared} rooms compared, ${read.results.length} shown.${left}`,
+      footer: `Weights: ${weights}. Each cell: the room's value (closeness, 1 = the same). MATCH is the weighted mean; a missing property or part counts 0. ${read.compared} rooms compared, ${read.results.length} shown.${left}`,
     };
   },
 };
