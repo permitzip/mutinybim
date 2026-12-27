@@ -444,7 +444,11 @@ export function parseEnergyPlusSummaryOutput(
   }
 
   const spaces = [...resultsBySpace.values()].sort((a, b) => (a.spaceId < b.spaceId ? -1 : a.spaceId > b.spaceId ? 1 : 0));
-  const missingZones = [...compiled.zoneNameToSpaceId].filter(([, id]) => !resultsBySpace.has(id));
+  const exhaustOnly = new Set(compiled.hvacTopology?.zoneEquipments.flatMap((z) => (z.equipmentKind === "exhaust_only" ? [z.zoneName] : [])));
+  const withoutResults = [...compiled.zoneNameToSpaceId].filter(([, id]) => !resultsBySpace.has(id));
+  const unsized = withoutResults.filter(([name]) => exhaustOnly.has(name));
+  if (unsized.length) warnings.push(`No design load for ${unsized.map(([name]) => name).join(", ")}: exhausted, with no supply air in the simulation. Totals cover only the reported spaces.`);
+  const missingZones = withoutResults.filter(([name]) => !exhaustOnly.has(name));
   if (missingZones.length) warnings.push(`No sizing results for ${missingZones.map(([name]) => name).join(", ")}. Totals cover only the reported spaces.`);
   const zoneOnly = spaces.filter((s) => s.loadBasis !== "coil_with_ventilation");
   if (zoneOnly.length > 0) {

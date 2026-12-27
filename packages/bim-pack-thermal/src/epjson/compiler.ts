@@ -1668,6 +1668,12 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       })
     : undefined;
   if (hvacCompiled) {
+    // Nothing conditions a room that is only exhausted. EnergyPlus stops on a thermostat there, and can't size it.
+    for (const { zoneName, equipmentKind } of hvacCompiled.summary.zoneEquipments) {
+      if (equipmentKind !== "exhaust_only") continue;
+      delete thermostatObj[`Thermostat_${zoneName}`];
+      delete sizingZoneObj[`SizingZone_${zoneName}`];
+    }
     // IdealLoads reads the zone's own DSOA even when other rooms have real equipment.
     // Put this ahead of per-surface notices so a capped script report retains the warning.
     if (hvacCompiled.summary.mode === "hybrid") {
@@ -1687,8 +1693,9 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         );
       }
     }
-    warnings.push(...hvacCompiled.warnings.filter((w) => !hvacCompiled.estimateWarnings.includes(w)));
-    warnings.unshift(...hvacCompiled.estimateWarnings);
+    const first = [...hvacCompiled.estimateWarnings, ...hvacCompiled.exhaustOnlyWarnings];
+    warnings.push(...hvacCompiled.warnings.filter((w) => !first.includes(w)));
+    warnings.unshift(...first);
     for (const unit of hvacCompiled.summary.airLoops) {
       if (unit.scheduleName === "AlwaysOn") continue;
       const full = unit.servedZoneNames.filter((z) => { const id = zoneNameToSpaceId.get(z); return id !== undefined && [roomGains.people, roomGains.lighting, roomGains.equipment].some((g) => !g.bySpace.has(id) && !g.stated.has(id)); });

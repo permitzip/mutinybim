@@ -2,7 +2,8 @@
  * @jest-environment node
  *
  * A packaged unit run in whole stages in EnergyPlus 26.1, by running it. The
- * staged-unit-run example's unit serves a meeting room and an office on four
+ * staged-unit-run example's unit serves a meeting room and an office, with an
+ * exhausted restroom beside them that gets no supply air, on four
  * design days (humid, summer, cool and dry, winter):
  *
  * - every mode runs, at its stage's airflow and the stated outdoor airflow;

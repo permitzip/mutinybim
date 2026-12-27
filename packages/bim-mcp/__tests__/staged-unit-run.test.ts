@@ -129,6 +129,27 @@ describe("A unit run in whole stages", () => {
     expect(refusal(both)[0]).toMatch(/More than one unit is marked RTU-S1/);
   });
 
+  it("gives an exhausted restroom on its zone no share of a stage, and says what to do about one with no grille either", () => {
+    const restroom = (e: { readonly zoneNames?: readonly string[] } | undefined) => (e?.zoneNames ?? []).filter((z) => /S103/.test(z));
+    for (const options of [{}, { stagedUnits: undefined as unknown as readonly string[] }]) {
+      const out = compile(model, options);
+      const unit = out.hvacTopology?.equipment.find((e) => e.equipmentMark === STAGED_UNIT);
+      expect(unit?.zoneNames).toHaveLength(2);
+      expect(restroom(unit)).toEqual([]);
+      expect(unit?.exhaustOnlyZoneNames).toEqual([expect.stringMatching(/^Zone_S103/)]);
+      expect(unit?.controlZone).toMatch(/^Zone_S102/);
+      expect(out.warnings.filter((w) => /^S103 Restroom has an exhaust grille and no supply diffuser from RTU-S1/.test(w))).toHaveLength(1);
+      const doc = out.epJson as unknown as Doc;
+      expect(JSON.stringify([doc["AirTerminal:SingleDuct:ConstantVolume:NoReheat"], doc["AirLoopHVAC:ZoneSplitter"], doc["AirLoopHVAC:ZoneMixer"], doc["EnergyManagementSystem:Program"], doc["ZoneControl:Thermostat"]])).not.toContain("S103");
+      expect(Object.keys(doc.Zone ?? {}).filter((z) => /S103/.test(z))).toHaveLength(1);
+    }
+    expect(compile().stagedUnits?.units[0]?.limits.join(" ")).not.toMatch(/Restroom/);
+    // Without the grille the restroom may only be unfinished. Its unit has no airflow left for it.
+    const bare = change(model, (e) => (e.kind === "part" && e.mark === "SE-1" ? null : e));
+    expect(refusal(bare)).toEqual([expect.stringMatching(/^RTU-S1: the airflow to S103 Restroom isn't stated.*reaches no supply diffuser there.*If the room is only exhausted, place its exhaust grille/)]);
+    expect(refusal(bare).join(" ")).not.toMatch(/Give its supply diffusers/);
+  });
+
   it("refuses a mode that would bring in more outdoor air than it moves", () => {
     // Stage 1 and the fan alone move 1,300 cfm, and stage 2 and heating 1,900.
     const bringing = (cfm: number) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, outdoor_cfm: cfm } }));

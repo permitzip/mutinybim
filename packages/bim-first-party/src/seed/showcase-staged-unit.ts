@@ -78,6 +78,7 @@ export function showcaseStagedUnitSheet(): readonly Command[] {
         { runs: [{ text: "Free cooling comes first. A cooling call in a humid room runs subcooling. With no cooling call, hot gas reheat dries the room." }] },
         { runs: [{ text: "A room is counted above its cooling setpoint from 0.4 °F past it. Stage 2 waits for 2 °F, so many of these hours are the sequence's own." }] },
         { runs: [{ text: "Not in the run: start-up loss, water drying off the coil into the room, and a supply air low limit in free cooling. The unit states no heating output, so EnergyPlus sized its heating coil." }] },
+        { runs: [{ text: "Break room 219B is on the unit's zone with only an exhaust grille, so it gets no supply air and no share of a stage's airflow. Its exhaust and the transfer air into it are not in the run." }] },
         { runs: [{ text: "A script runs one with thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", stagedUnits: [\"RTU-81\"], writeback: true }). The charts follow the last saved run. The tables are from the recorded one. A screening check: compare it with the unit's trend data." }] },
       ],
     },
