@@ -262,9 +262,9 @@ function checkLeaderRefs(reader: TrackedReader, owner: BimElement, leaders: read
  * 3D `anchor`, and only when every peer reads them. Leaving the setting off is the way back to a hand-placed leader, so
  * an edit that names the leaders without it is not refused; its reference, if any, is kept by `checkLeaderRefs`.
  */
-function checkLeaderRouting(owner: BimElement, leaders: readonly NoteLeader[], itemId: string): readonly NoteLeader[] {
+export function checkLeaderRouting(owner: BimElement, leaders: readonly NoteLeader[], itemId: string): readonly NoteLeader[] {
   if (!leaders.some((l) => l.route !== undefined)) return leaders;
-  if (owner.kind !== "view" || owner.viewType === "three_d") fail("Only a note in a plan, a section, an elevation or a detail view can route its leader automatically.", [itemId]);
+  if (owner.kind !== "view" || owner.viewType === "three_d") fail("Only a note in a plan, a section, an elevation or a detail view can route its leader automatically. Place the leader by hand first.", [itemId]);
   if (leaders.some((l) => l.route && l.anchor)) fail("A leader tied to a point in a 3D view is drawn as placed; it can't be routed automatically.", [itemId]);
   if (!peerReads(LEADER_ROUTING_FEATURE)) fail("A leader routed automatically can't be saved yet: the model server this model is open on is an older version. Place the leader by hand, or try again once it is updated.", [itemId]);
   return leaders;

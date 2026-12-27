@@ -73,6 +73,16 @@ describe("drafting.follow", () => {
     expect(item(model, "nt")?.note?.leader?.to).toEqual({ x: 254, y: 0 });
   });
 
+  it("detachReferences refuses an item of another view, and one that isn't there, and detaches none of them", async () => {
+    const { model: two } = await build((ctx, view) => {
+      drafting.line(ctx, { view, from: p(0, 0), to: p(10, 0), id: "ln" });
+      drafting.note(ctx, { view, at: p(14, 4), text: "EDGE", id: "nt", leaders: [{ to: drafting.follow(ctx, "ln", "end") }] });
+      const other = drafting.view(ctx, { name: "Another detail", scale: 24, discipline: "structure", id: "d-2" });
+      for (const items of [["nt"], ["gone"]]) expect(() => drafting.detachReferences(ctx, { view: other, items })).toThrow(new RegExp(`${items[0]} is not a drawing item in`));
+    });
+    expect(item(two, "nt")?.note?.leader?.ref).toEqual({ elementId: "ln", anchor: "end" });
+  });
+
   it("modify copy refuses a note that would still follow the original, and copies fixed with detachReferences", async () => {
     const setup = (ctx: ScriptContext, view: string) => {
       drafting.line(ctx, { view, from: p(0, 0), to: p(10, 0), id: "ln" });

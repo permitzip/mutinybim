@@ -149,23 +149,50 @@ function offsetSegs(segs: readonly Seg[], delta: number, what: string): Seg[] {
   });
 }
 
-/** A path drawn at a width: both edges, and for an open path a cap across each end. */
+const startOf = (s: Seg): V2 => (s.kind === "line" ? s.a : s.start);
+const endOf = (s: Seg): V2 => (s.kind === "line" ? s.b : s.end);
+/** A corner that turns more than this is cut square on its outside: a mitre there would run out past twice the width. */
+const MITRE_MAX_TURN = (150 * Math.PI) / 180;
+
+/**
+ * One edge of a path at a width, its pieces joined at the sharp corners of the centreline `segs`. The inside of a corner
+ * is trimmed back to where the two edges cross, and the outside carried on to it. A rounded bend already meets its legs.
+ */
+function joinCorners(edge: readonly Seg[], segs: readonly Seg[], delta: number, closed: boolean, what: string): Seg[] {
+  const out = [...edge];
+  const cuts = new Map<number, Seg>();
+  for (let i = closed ? 0 : 1; i < segs.length; i++) {
+    const j = (i - 1 + segs.length) % segs.length;
+    const [before, after] = [out[j] as Seg, out[i] as Seg];
+    if (len(sub(startOf(after), endOf(before))) < 1e-6) continue;
+    if (before.kind !== "line" || after.kind !== "line") throw new PathGeometryError(`${what}: a sharp corner is right against a rounded bend, so a path drawn at its width can't be joined there. Lengthen the leg between them, or round the corner.`);
+    const [c1, c2] = [segs[j] as Extract<Seg, { kind: "line" }>, segs[i] as Extract<Seg, { kind: "line" }>];
+    const [d1, d2] = [unit(sub(c1.b, c1.a), what), unit(sub(c2.b, c2.a), what)];
+    const turn = Math.atan2(cross(d1, d2), dot(d1, d2));
+    if (Math.abs(turn) > Math.PI - 1e-7) throw new PathGeometryError(`${what}: the path doubles back on itself, so it has no corner to draw at its width; draw an end turn instead of a 180° vertex.`);
+    // The left edge (delta over 0) is inside a left turn.
+    if (delta * turn < 0 && Math.abs(turn) > MITRE_MAX_TURN) { cuts.set(i, { kind: "line", a: before.b, b: after.a }); continue; }
+    const at = add(c2.a, add(scale(leftOf(d1), delta), scale(d1, -delta * Math.tan(turn / 2))));
+    out[j] = { ...before, b: at };
+    out[i] = { ...after, a: at };
+  }
+  out.forEach((s, i) => {
+    const c = segs[i] as Seg;
+    if (s.kind === "line" && c.kind === "line" && dot(sub(s.b, s.a), sub(c.b, c.a)) <= 0) throw new PathGeometryError(`${what}: a leg is too short for the width at its sharp corner, so its inside edge has no length. Lengthen the leg or draw a narrower path.`);
+  });
+  return out.flatMap((s, i) => { const cut = cuts.get(i); return cut ? [cut, s] : [s]; });
+}
+
+/** A path drawn at a width: both edges, met at each sharp corner, and for an open path a cap across each end. */
 export function atWidth(segs: readonly Seg[], diameter: number, closed: boolean, what = "path"): Seg[] {
   if (!(diameter > 0)) throw new PathGeometryError(`${what}: drawing at a width needs the width.`);
-  const leftEdge = offsetSegs(segs, diameter / 2, what);
-  const rightEdge = offsetSegs(segs, -diameter / 2, what);
+  const [leftEdge, rightEdge] = [diameter / 2, -diameter / 2].map((d) => joinCorners(offsetSegs(segs, d, what), segs, d, closed, what)) as [Seg[], Seg[]];
   const out = [...leftEdge, ...rightEdge];
   if (!closed && segs.length > 0) {
-    const first = segs[0] as Seg;
-    const last = segs[segs.length - 1] as Seg;
     const firstL = leftEdge[0] as Seg;
     const firstR = rightEdge[0] as Seg;
     const lastL = leftEdge[leftEdge.length - 1] as Seg;
     const lastR = rightEdge[rightEdge.length - 1] as Seg;
-    void first;
-    void last;
-    const startOf = (s: Seg): V2 => (s.kind === "line" ? s.a : s.start);
-    const endOf = (s: Seg): V2 => (s.kind === "line" ? s.b : s.end);
     out.push({ kind: "line", a: startOf(firstL), b: startOf(firstR) }, { kind: "line", a: endOf(lastL), b: endOf(lastR) });
   }
   return out;

@@ -1177,7 +1177,7 @@ export default defineScript({
 
 ## drafting.detachReferences
 
-Lets dimensions and notes go of what they follow, on purpose. Each keeps where it points now, or where it last pointed when its target is gone, so nothing moves. This is how a dimension or note leader that `drafting.check` reports (and that blocks printing or issuing the sheet) is repaired without a target. To copy something that must not follow the original, use `drafting.modify` with a copy op and `detachReferences: true` instead.
+Lets dimensions and notes go of what they follow, on purpose. Each keeps where it points now, or where it last pointed when its target is gone, so nothing moves. Every item has to be a drawing item in the view named; if one isn't, none are let go. This is how a dimension or note leader that `drafting.check` reports (and that blocks printing or issuing the sheet) is repaired without a target. To copy something that must not follow the original, use `drafting.modify` with a copy op and `detachReferences: true` instead.
 
 ```ts
 detachReferences(ctx: ScriptContext, spec: { view: string; items: string[] }): void

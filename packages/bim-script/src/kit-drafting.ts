@@ -1802,7 +1802,13 @@ export const drafting = {
    */
   detachReferences(ctx: ScriptContext, spec: { readonly view: string; readonly items: readonly string[] }): void {
     assertKnownOptions(spec, knownOptionKeys<typeof spec>({ view: true, items: true }), "drafting.detachReferences");
-    ownerOf(ctx, spec.view, "drafting.detachReferences");
+    onWorking(ctx, "drafting.detachReferences", (m) => {
+      const owner = resolveOwner(ctx, m, spec.view, "drafting.detachReferences");
+      for (const id of spec.items) {
+        const el = m.elements[id];
+        if (el?.kind !== "drawing_item" || el.deleted || el.ownerId !== owner.id) throw new ScriptRunError(`drafting.detachReferences: ${id} is not a drawing item in ${spec.view}. Nothing was detached.`);
+      }
+    });
     ctx.edit({ type: "detach_drawing_item_references", itemIds: [...spec.items] });
   },
 

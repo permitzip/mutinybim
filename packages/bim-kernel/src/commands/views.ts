@@ -112,7 +112,7 @@ import { viewRotationDeg } from "../drawing/north";
 import { normalizeWorkingAngleDeg } from "../work-frame";
 import { noteLabel, richTextNoteSchema, type NoteLeader } from "../annotation/rich-text";
 import { detachNoteReferences, leadersOf, noteHasRefs, resolveReference } from "../annotation/anchor-resolution";
-import { NOTE_FIELDS, executeTextNoteCommand, isTextNoteCommand, noteFieldValue, textNoteCommandSchemas } from "../annotation/text-note-commands";
+import { NOTE_FIELDS, checkLeaderRouting, executeTextNoteCommand, isTextNoteCommand, noteFieldValue, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
 import { ANCHORS, canFollowAnchor, BOX_EDGE_ANCHORS, dimensionPoints, dimensionPointRange, dimSpecNeedsTextPeers, dimSpecSchema, dimTextMovesProblem, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type AnchorRef, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
@@ -1926,15 +1926,28 @@ function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "com
   if (fields.component && shape !== "component" && shape !== "repeat") fail("Only a detail component or repeating detail takes a component.", [itemId]);
 }
 
+/** `it` with each reference to an item in `copies` pointed at that item's copy. What it follows in the model, or anywhere else, it still follows. */
+function followingCopies(it: DrawingItem, copies: ReadonlyMap<string, string>): DrawingItem {
+  const moved = <R extends { readonly elementId: string }>(ref: R): R => ({ ...ref, elementId: copies.get(ref.elementId) ?? ref.elementId });
+  const leader = (l: NoteLeader): NoteLeader => (l.ref ? { ...l, ref: moved(l.ref) } : l);
+  return {
+    ...it,
+    ...(it.dim?.refs ? { dim: { ...it.dim, refs: it.dim.refs.map((r) => r && moved(r)) } } : {}),
+    ...(it.note && noteHasRefs(it.note) ? { note: { ...it.note, ...(it.note.leader ? { leader: leader(it.note.leader) } : {}), ...(it.note.leaders ? { leaders: it.note.leaders.map(leader) } : {}) } } : {}),
+  };
+}
+
 /**
  * A copy of `it` ready to be shifted into `copies`: references to items copied with it follow the copies; any other
  * reference would keep following the original (and ignore the offset), so it is refused, or, when the author said so
- * (`detach`), let go of: the copy keeps where the reference points now as a fixed position.
+ * (`detach`), let go of: the copy keeps where the reference points now as a fixed position. The same goes for a note's
+ * leader where the copy is going to (`into`) can't hold its reference: a sheet, or a view that can't place the target.
  */
 function copyFollowing(
   reader: TrackedReader,
   it: DrawingItem,
   from: ViewElement | null,
+  into: Sheet | ViewElement,
   copied: ReadonlySet<string>,
   newId: (old: string) => string,
   offset: Vec2,
@@ -1970,9 +1983,17 @@ function copyFollowing(
     const map = (l: NoteLeader): NoteLeader => {
       const ref = l.ref;
       if (!ref) return l;
-      if (copied.has(ref.elementId)) return { ...l, ref: { ...ref, elementId: newId(ref.elementId) } };
-      if (!unsafe(ref.elementId)) return l;
-      if (!detach) return refuse(ref.elementId);
+      if (into.kind === "sheet") {
+        if (!detach) fail(`This note's leader follows ${ref.elementId}, and a note on a sheet can't follow anything. Copy with detachReferences to keep where it points now as a fixed position.`, [it.id, ref.elementId]);
+      } else if (copied.has(ref.elementId)) {
+        return { ...l, ref: { ...ref, elementId: newId(ref.elementId) } };
+      } else if (!unsafe(ref.elementId)) {
+        const there = resolveReference(reader.model, into, ref);
+        // Copied within its own view, one that is already broken stays as it is and is reported there.
+        if (into.id === from?.id) return l;
+        if (there.state === "ok") return { ...l, to: roundVec(there.at) };
+        if (!detach) fail(`The copy of this note can't follow ${ref.elementId} (${ref.anchor}) in "${into.name}": ${there.state === "orphaned" ? "it no longer exists." : there.reason} Copy with detachReferences to keep where it points now as a fixed position.`, [it.id, ref.elementId]);
+      } else if (!detach) return refuse(ref.elementId);
       const { ref: _ref, ...rest } = l;
       const r = resolveReference(reader.model, from, ref);
       return r.state === "ok" ? { ...rest, to: r.at } : rest;
@@ -2462,11 +2483,13 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkStyledCopy(view.props?.graphicStyleSetId !== undefined || (docs().itemsByOwner.get(view.id) ?? []).some((it) => it.styleRef !== undefined), command.newViewId);
         const copy: ViewElement = { ...view, ...NEW_META, id: asElementId(command.newViewId), name: newName, props: withoutWorking(view.props) };
         write(copy);
-        for (const item of docs().itemsByOwner.get(view.id) ?? []) {
-          const itemId = derivedId(`${command.newViewId}~${item.id}`);
+        const items = docs().itemsByOwner.get(view.id) ?? [];
+        const copies = new Map(items.map((item) => [item.id as string, derivedId(`${command.newViewId}~${item.id}`)]));
+        for (const item of items) {
+          const itemId = copies.get(item.id) as string;
           mustBeNew(model, itemId);
           reader.find(item.id);
-          write({ ...item, ...NEW_META, id: asElementId(itemId), ownerId: copy.id });
+          write({ ...followingCopies(item, copies), ...NEW_META, id: asElementId(itemId), ownerId: copy.id });
         }
         break;
       }
@@ -3121,8 +3144,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             if (target.kind !== "sheet") fail("A keynote list reads the views placed on its sheet. Copy it to a sheet.", [it.id], "wrong_kind");
             block = { ...block, table: { ...block.table, sheetId: target.id } };
           }
-          const base = copyFollowing(reader, it, fromView?.kind === "view" ? fromView : null, copied, newId, d, command.detachReferences === true);
+          const base = copyFollowing(reader, it, fromView?.kind === "view" ? fromView : null, target, copied, newId, d, command.detachReferences === true);
           const note = base.note ? { ...base.note, ...(base.note.leader ? { leader: { ...base.note.leader, to: shift(base.note.leader.to), ...(base.note.leader.elbow ? { elbow: shift(base.note.leader.elbow) } : {}) } } : {}), ...(base.note.leaders ? { leaders: base.note.leaders.map((l) => ({ ...l, to: shift(l.to), ...(l.elbow ? { elbow: shift(l.elbow) } : {}) })) } : {}) } : undefined;
+          if (note) checkLeaderRouting(target, leadersOf(note), it.id);
           const tag = it.tag?.elbow && it.tag.elbow !== "auto" ? { ...it.tag, elbow: shift(it.tag.elbow) } : it.tag;
           const { detailGroup, ...rest } = base;
           write({

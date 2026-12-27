@@ -3845,7 +3845,14 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
     }
     return shapes.get(id) || null;
   };
-  const obstacles = obstaclesFromScene(p.prims, p.blocks, ownerShape, (i) => skip.has(i));
+  // A note can have leaders of both kinds. The ones placed by hand stay where they are drawn, so they are in the way like any other.
+  const placed = routes.flatMap((r) => {
+    const byHand = leadersOf(r.item.note).filter((l) => l.route !== "auto");
+    if (!r.item.note || byHand.length === 0) return [];
+    const { leader: _leader, ...note } = r.item.note;
+    return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model))?.primitives ?? [];
+  });
+  const obstacles = obstaclesFromScene([...p.prims, ...placed], p.blocks, ownerShape, (i) => skip.has(i));
   const replaced = new Map<PendingRoute, Primitive[]>();
   for (const r of [...routes].sort((a, b) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0))) {
     const paths = new Map<number, readonly Vec2[]>();

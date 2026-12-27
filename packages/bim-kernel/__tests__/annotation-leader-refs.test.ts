@@ -262,6 +262,66 @@ describe("copy", () => {
     expect(first(m.head, "N")?.ref).toBeDefined();
   });
 
+  /** The note's detail, and a plan with a wall in it that a note there follows. */
+  const withPlan = () => {
+    const m = noted();
+    m.ok({ type: "create_elements", idPrefix: "w", kind: "wall", levelId: "L1", points: [P(0), P(4000)], closed: false, size: { thicknessMm: 200, heightMm: 3000 } });
+    m.ok({ type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 50 }, crop: { min: P(-2000, -2000), max: P(6000, 2000) } });
+    m.ok(NOTE("OUT", [{ to: P(0), ref: { elementId: "w-1", anchor: "start" } }], "plan"));
+    return m;
+  };
+  it("onto a sheet, where nothing can be followed, it is refused with nothing written, or let go of", () => {
+    const m = withPlan();
+    m.ok({ type: "create_sheet", sheetId: "S", number: "S-1", name: "S" });
+    for (const itemIds of [["N"], ["A", "N"]]) expect(m.refused({ type: "copy_drawing_items", itemIds, toOwnerId: "S", idPrefix: "s", offset: P(0) })).toMatch(/sheet can't follow anything.*detachReferences/);
+    expect(m.refused({ type: "copy_drawing_items", itemIds: ["OUT"], toOwnerId: "S", idPrefix: "s", offset: P(0) })).toMatch(/sheet can't follow anything/);
+    expect(items(m.head, "S")).toEqual([]);
+    m.ok({ type: "copy_drawing_items", itemIds: ["A", "N"], toOwnerId: "S", idPrefix: "s", offset: P(0), detachReferences: true });
+    expect(first(m.head, "s-N")).toEqual({ to: P(1000) });
+  });
+
+  it("into another view, it follows the model only where that view can place the target", () => {
+    const m = withPlan();
+    const at = first(m.head, "OUT")?.to;
+    m.ok({ type: "create_view", viewId: "hides", name: "No walls", viewType: "floor_plan", props: { level: "Level 1", scale: 50, hiddenElementIds: ["w-1"] }, crop: { min: P(-2000, -2000), max: P(6000, 2000) } });
+    expect(m.refused({ type: "copy_drawing_items", itemIds: ["OUT"], toOwnerId: "hides", idPrefix: "o", offset: P(0) })).toMatch(/can't follow w-1 \(start\) in "No walls"/);
+    expect(items(m.head, "hides")).toEqual([]);
+    m.ok({ type: "copy_drawing_items", itemIds: ["OUT"], toOwnerId: "hides", idPrefix: "o", offset: P(0), detachReferences: true });
+    expect(first(m.head, "o-OUT")).toEqual({ to: at });
+    m.ok({ type: "duplicate_view", viewId: "plan", newViewId: "plan2", name: "Plan two" });
+    m.ok({ type: "copy_drawing_items", itemIds: ["OUT"], toOwnerId: "plan2", idPrefix: "p", offset: P(0) });
+    expect(first(m.head, "p-OUT")).toEqual({ to: at, ref: { elementId: "w-1", anchor: "start" } });
+  });
+
+  it("a duplicated view's notes and dimensions follow the duplicate's own items, and keep what they follow in the model", () => {
+    const m = withPlan();
+    m.ok(dim);
+    const made = m.ok({ type: "duplicate_view", viewId: "det", newViewId: "det2", name: "Detail two" });
+    // Undone, the duplicate is gone and the original is as it was; made again, it is the same.
+    const before = items(m.head), copied = items(m.head, "det2");
+    const undone = m.ok({ type: "undo", revision: made.revision });
+    expect([items(m.head, "det2"), items(m.head)]).toEqual([[], before]);
+    m.ok({ type: "undo", revision: undone.revision });
+    expect(items(m.head, "det2")).toEqual(copied);
+    // Saved and opened again, nothing it follows is lost.
+    const opened = JSON.parse(JSON.stringify(m.head)) as ModelState;
+    expect(annotationReferenceProblems(opened, view(opened, "det2"))).toEqual([]);
+    m.ok({ type: "duplicate_view", viewId: "plan", newViewId: "plan2", name: "Plan two" });
+    const [line, other, note, dimension] = [["A"], ["B"], ["N"], ["D"]].map(([id]) => items(m.head, "det2").find((i) => i.id.includes(`~${id}`) || i.id.endsWith(id!))!);
+    expect(leadersOf(note!.note)[0]?.ref).toEqual({ elementId: line!.id, anchor: "end" });
+    expect(dimension!.dim?.refs?.map((r) => r?.elementId)).toEqual([line!.id, other!.id]);
+    expect(leadersOf(items(m.head, "plan2")[0]!.note)[0]?.ref).toEqual({ elementId: "w-1", anchor: "start" });
+    // Each copy moves with its own line, and only that.
+    m.ok({ type: "update_drawing_item", itemId: line!.id, points: [P(0, 400), P(1200, 400)] });
+    expect(leadersOf(noteIn2dView(m.head, view(m.head, "det2"), item(m.head, note!.id)).note)[0]?.to).toEqual(P(1200, 400));
+    expect(leadersOf(noteIn2dView(m.head, view(m.head), item(m.head, "N")).note)[0]?.to).toEqual(P(1000));
+    expect(first(m.head, "N")?.ref?.elementId).toBe("A");
+    // Deleting the original's line breaks the original's note alone.
+    m.ok({ type: "delete_drawing_item", itemId: "A" });
+    expect(annotationReferenceProblems(m.head, view(m.head, "det2"))).toEqual([]);
+    expect(annotationReferenceProblems(m.head, view(m.head)).length).toBeGreaterThan(0);
+  });
+
   it("the modify copy operation carries the choice; rotate and mirror copies of a followed note refuse", () => {
     const m = noted();
     m.ok(dim);

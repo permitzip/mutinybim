@@ -83,6 +83,38 @@ describe("true width", () => {
     const ys = lines(edges).map((l) => (l as Extract<Seg, { kind: "line" }>).a.y).sort((a, b) => a - b);
     near(ys[0] as number, -8); near(ys[ys.length - 1] as number, 8);
   });
+  const line = (s: Seg | undefined) => s as Extract<Seg, { kind: "line" }>;
+  /** Every end meets exactly one other: a closed outline with nothing left hanging. */
+  const closes = (edges: readonly Seg[]) => {
+    const ends = edges.flatMap((s) => [startOf(s), endOf(s)]);
+    for (const p of ends) expect(ends.filter((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6)).toHaveLength(2);
+  };
+  it("meets both edges at a sharp corner, 20 wide through three points, turning either way", () => {
+    for (const side of [1, -1]) {
+      const edges = atWidth(filletPath([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: side * 100 }], [0]), 20, false);
+      expect(edges).toHaveLength(6);
+      closes(edges);
+      const corners = edges.flatMap((s) => [startOf(s), endOf(s)]);
+      for (const [x, y] of [[110, -10 * side], [90, 10 * side]] as const) expect(corners.filter((c) => Math.hypot(c.x - x, c.y - y) < 1e-6)).toHaveLength(2);
+    }
+  });
+  it("meets them on a closed path, at corners that aren't square, and beside a rounded one", () => {
+    const tie = atWidth(filletPath(rectCorners({ x: 0, y: 0 }, 300, 200), [0, 0, 0, 0], true), 20, true);
+    expect(tie).toHaveLength(8);
+    closes(tie);
+    closes(atWidth(filletPath([{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 300, y: 60 }, { x: 320, y: 300 }], [0, 30]), 20, false));
+  });
+  it("cuts a very sharp corner square instead of running out to a spike", () => {
+    const edges = atWidth(filletPath([{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 0, y: 60 }], [0]), 10, false);
+    closes(edges);
+    expect(Math.max(...edges.map((s) => Math.max(line(s).a.x, line(s).b.x)))).toBeLessThan(510);
+  });
+  it("says so when a corner can't be joined: a leg shorter than the width, or a path back on itself", () => {
+    expect(() => atWidth(filletPath([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 5 }, { x: 200, y: 5 }], [0, 0]), 20, false)).not.toThrow();
+    expect(() => atWidth(filletPath([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 5 }, { x: 0, y: 5 }], [0, 0]), 20, false)).toThrow(/too short for the width/);
+    expect(() => atWidth(filletPath([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 0 }], [0]), 20, false)).toThrow(/doubles back/);
+    expect(() => atWidth(filletPath([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 200, y: 50 }], [0, 50]), 20, false)).toThrow(/right against a rounded bend/);
+  });
   it("offsets a bend concentrically, and refuses a radius no larger than half the bar", () => {
     const segs = filletPath([{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }], [40]);
     const edges = atWidth(segs, 20, false);

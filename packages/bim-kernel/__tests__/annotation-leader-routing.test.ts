@@ -124,6 +124,36 @@ describe("routing", () => {
     expect(walled.path[walled.path.length - 1]).toEqual(walled.tip);
   });
 
+  it("goes round a leader placed by hand on another note that has routed leaders too, whichever note comes first", () => {
+    for (const mixed of ["A-mixed", "Z-mixed"]) {
+      const m = twoLevels("mixed");
+      m.ok({ type: "create_view", viewId: "det", name: "Detail", viewType: "detail", props: { scale: 20 }, crop: { min: P(-3000, -3000), max: P(6000, 3000) } });
+      m.ok(NOTE("N", P(2200, 600), [{ to: P(1000), route: "auto" }]));
+      expect(route(m.head, "N")).toMatchObject({ bends: 0, status: "valid" });
+      // One leader runs down across N's straight line; the note's other one is routed, off to the side.
+      const byHand = { to: P(1600, -200) };
+      m.ok(NOTE(mixed, P(1500, 1500), [byHand, { to: P(3500, 2400), route: "auto" }]));
+      const seen = route(m.head, "N");
+      const alone = twoLevels("alone");
+      alone.ok({ type: "create_view", viewId: "det", name: "Detail", viewType: "detail", props: { scale: 20 }, crop: { min: P(-3000, -3000), max: P(6000, 3000) } });
+      alone.ok(NOTE("N", P(2200, 600), [{ to: P(1000), route: "auto" }]));
+      alone.ok(NOTE(mixed, P(1500, 1500), [byHand]));
+      // The same way round as when that note has only the leader placed by hand.
+      expect(seen.path).toEqual(route(alone.head, "N").path);
+      expect(seen.bends + seen.issues.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("a copy onto a sheet is refused while a leader is routed, and nothing is written", () => {
+    const m = detail();
+    m.ok({ type: "create_sheet", sheetId: "S", number: "S-1", name: "S" });
+    m.ok(NOTE("N", P(2000, 1500), [{ to: P(0), route: "auto" }]));
+    for (const detachReferences of [false, true]) expect(m.refused({ type: "copy_drawing_items", itemIds: ["A", "N"], toOwnerId: "S", idPrefix: "c", offset: P(0), detachReferences })).toMatch(/plan, a section, an elevation or a detail.*by hand first/);
+    expect(Object.values(m.head.elements).filter((e) => e.kind === "drawing_item" && e.ownerId === "S")).toEqual([]);
+    m.ok({ type: "copy_drawing_items", itemIds: ["N"], toOwnerId: "det", idPrefix: "c", offset: P(0, 500) });
+    expect(leadersOf(item(m.head, "c-N").note)[0]?.route).toBe("auto");
+  });
+
   it("is deterministic: the same model, and the notes added in another order, give the same paths", () => {
     const build = (order: readonly string[]) => {
       const m = detail();
