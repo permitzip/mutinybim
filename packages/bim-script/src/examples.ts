@@ -2576,6 +2576,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
   },
   {
+    name: "ifc-profiles",
+    title: "Check imported cable tray and busway profiles on G-941",
+    builds: "Reads each section and checks that two straights meet through a native bend, with two intentional open ends. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "tray", "busway", "profiles", "import", "round trip", "G-941"],
+  },
+  {
     name: "ifc-fittings",
     title: "Read the end cap and duct branches on imported IFC fittings sheet G-937",
     builds: "Reads the imported supply duct on Showcase G-937: the end cap on its start, read from a one-opening fitting the file left the kind of unsaid, and its two takeoffs, each set off the centre of the face it leaves through, with how far along the duct and across the face. Then reads which way an upright duct beside it is turned. Makes no edits.",

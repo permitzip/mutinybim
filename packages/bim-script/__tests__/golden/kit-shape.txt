@@ -718,6 +718,7 @@ ifc.importChoices :: importChoices(ctx: ScriptContext, elementId?: string): read
 ifc.keptSets :: keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead
 ifc.keptValue :: keptValue(ctx: ScriptContext, elementId: string, set: string, name: string): IfcKeptValue | null
 ifc.mesh :: mesh(ctx: ScriptContext, elementId: string): IfcMeshRead | null
+ifc.profileRun :: profileRun(ctx: ScriptContext, runId: string): IfcProfileRunRead | null
 ifc.roomBody :: roomBody(ctx: ScriptContext, roomId: string): IfcRoomBodyRead
 markups.add :: add(ctx: ScriptContext, sheetRef: string, spec: AddSheetMarkupSpec): string
 markups.arrow :: arrow(ctx: ScriptContext, sheetRef: string, spec: ArrowMarkupSpec): string

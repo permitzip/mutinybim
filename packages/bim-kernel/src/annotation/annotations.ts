@@ -282,6 +282,8 @@ interface Point3 {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  /** The record carries no height, so `z` is `UNELEVATED_Z_MM`. A real height can be the same number. */
+  readonly assumedZ?: true;
 }
 
 /** Height assumed for records that carry no elevation of their own (columns, an add-on's older runs and units). */
@@ -331,7 +333,7 @@ function lineOf(model: Pick<ModelState, "elements">, el: BimElement): [Point3, P
     default: {
       void model;
       const run = addOnRun(el);
-      return run ? [{ ...run.start, z: UNELEVATED_Z_MM }, { ...run.end, z: UNELEVATED_Z_MM }] : null;
+      return run ? [{ ...run.start, z: UNELEVATED_Z_MM, assumedZ: true }, { ...run.end, z: UNELEVATED_Z_MM, assumedZ: true }] : null;
     }
   }
 }
@@ -528,7 +530,7 @@ function pointOf(model: Pick<ModelState, "elements">, el: BimElement): Point3 | 
     }
     default: {
       const at = addOnAnnotationPoint(el);
-      return at ? { ...at, z: UNELEVATED_Z_MM } : null;
+      return at ? { ...at, z: UNELEVATED_Z_MM, assumedZ: true } : null;
     }
   }
 }
@@ -559,7 +561,7 @@ export function modelAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef)
   if (line) {
     const [a, b] = line;
     const arc = el.kind === "grid" ? gridArcOf(el) : null;
-    const mid = arc ? { ...gridCurveMiddle(arc), z: 0 } : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+    const mid: Point3 = arc ? { ...gridCurveMiddle(arc), z: 0 } : { ...a, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
     switch (ref.anchor) {
       case "start":
         return a;
@@ -574,7 +576,7 @@ export function modelAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef)
         const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
         const side = ref.anchor === "edge_left" ? 1 : -1;
         const half = planWidthOf(el) / 2;
-        return { x: mid.x + (-(b.y - a.y) / len) * half * side, y: mid.y + ((b.x - a.x) / len) * half * side, z: mid.z };
+        return { ...mid, x: mid.x + (-(b.y - a.y) / len) * half * side, y: mid.y + ((b.x - a.x) / len) * half * side };
       }
     }
   }
@@ -1034,12 +1036,14 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
     }
     case "spot_elevation": {
       const ref = spec.refs?.[0];
-      const z = ref ? modelAnchor(model, ref)?.z : undefined;
-      // A real project elevation can equal the legacy fallback (9 ft). Keep it over terrain.
-      const host = ref && model.elements[ref.elementId];
-      if (z !== undefined && (z !== UNELEVATED_Z_MM || host?.kind === "run_segment" || host?.kind === "run_fitting" || host?.kind === "part")) return [z];
+      const tied = ref ? modelAnchor(model, ref) : null;
+      const z = tied?.z;
+      const upright = view?.viewType === "section" || view?.viewType === "elevation";
+      // Off that element (a cut moved past its room), the arrow is only where it last pointed.
+      if (tied && upright && orphaned.includes(0)) return [];
+      if (tied && !tied.assumedZ) return [tied.z];
       // Only a plan's points are places on the ground. A section's or an elevation's second number is already the height, and a detail has none.
-      if (view?.viewType === "section" || view?.viewType === "elevation") return [p0.y];
+      if (upright) return [p0.y];
       if (view?.viewType === "detail") return z !== undefined ? [z] : [];
       const surfaceId = ref?.elementId;
       const sample =

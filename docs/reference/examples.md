@@ -5227,6 +5227,9 @@ Run it: `npm run example -- plumbing-venting-check`, or paste it to an assistant
 // by the branch they drain into (IPC 912). The floor drain's 2 in. trap may be 8 ft from that branch
 // (IPC Table 909.1): set `floorDrainArm` past 8 ft and `trap-arm-length` reports it.
 //
+// The lavatory's vent ends open above a small roof. Set `ventTop` below 10 ft and `vent-roof-review`
+// reports a vent pipe that ends open below the roof modeled over it.
+//
 // `checks.rules` lists the rule ids; `onlyRules` runs those rules and no others, so the check
 // costs what the venting rules cost, on a model of any size.
 //
@@ -5240,8 +5243,11 @@ export default defineScript({
   kind: "layout",
   // The venting rules read the fixtures, their types, the pipes and fittings, roof surfaces, the systems and the project's plumbing settings.
   reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog", "architecture.roof"] },
-  parameters: { floorDrainArm: { type: "quantity", kind: "length", unit: "ft", label: "Floor drain to the wet-vented branch", default: ft(6), min: ft(2), max: ft(20) } },
-  run(ctx, { floorDrainArm }) {
+  parameters: {
+    floorDrainArm: { type: "quantity", kind: "length", unit: "ft", label: "Floor drain to the wet-vented branch", default: ft(6), min: ft(2), max: ft(20) },
+    ventTop: { type: "quantity", kind: "length", unit: "ft", label: "Top of the lavatory's vent above the floor", default: ft(12), min: ft(8), max: ft(14) },
+  },
+  run(ctx, { floorDrainArm, ventTop }) {
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     // Well clear of the Showcase building, on its own systems.
     const X = 200000;
@@ -5262,9 +5268,10 @@ export default defineScript({
     plumbing.placeAccessory(ctx, { segment: `${drains}-1-s2`, at: inch(12), kind: "cleanout_wye", mark: "VC-CO1" });
 
     // The lavatory's dry vent: straight up from its vent connector (55 mm left of and 205 mm behind the fixture's centre) to 7 ft,
-    // well over 6 in. above its rim (IPC 905.4), then across and up to an open end. No roof terminal is specified.
+    // well over 6 in. above its rim (IPC 905.4), then across and up to an open end above the roof over it. No roof terminal is specified.
+    building.roof(ctx, { id: "venting-check-roof", level, points: [at(2, -8), at(7, -8), at(7, -3), at(2, -3)], form: "flat", baseOffset: ft(10) });
     const riser = (yMm: number, height: number) => ({ x: units.mm(units.in_(at(4, -3).x, "mm") - 55), y: units.mm(units.in_(at(4, -3).y, "mm") + yMm), height: ft(height) });
-    routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, 12)] });
+    routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, units.in_(ventTop, "ft"))] });
 
     // The venting rules by name, and what each one checks.
     const rules = checks.rules(ctx, { search: "IPC 9" }).filter((rule) => rule.pack === "systems" && rule.scope === "system");
@@ -21798,7 +21805,9 @@ Run it: `npm run example -- model-pull-requests`, or paste it to an assistant co
  * or text comes as counts with a few added, removed and changed ids, never
  * three full copies. Fix each one with an ordinary edit on the branch, then
  * run the step again. Once nothing conflicts, the request's author or the
- * model owner submits the latest revisions for review.
+ * model owner submits the latest revisions for review. It also lists the
+ * records the branch deleted that merging leaves on the target, because the
+ * history doesn't show the target got them from the branch.
  */
 import { pullRequests, defineScript } from "@permitzip/bim-script";
 
@@ -21843,6 +21852,7 @@ export default defineScript({
           fields: (c.fields ?? []).map(f => f.compact ? { path: f.path, type: f.compact.type, ours: f.compact.ours, theirs: f.compact.theirs }
             : f.withheld ? { path: f.path, withheld: true } : { path: f.path, base: f.base, ours: f.ours, theirs: f.theirs }),
         })),
+        deletedHereStillOnTarget: pull.notDeleted ?? [], deletedHereStillOnTargetTotal: pull.notDeletedCount ?? pull.notDeleted?.length ?? 0,
       });
       return;
     }
@@ -35857,6 +35867,11 @@ Run it: `npm run example -- hvac-zone-map`, or paste it to an assistant connecte
  * with no stated heating is left out and reported (`unmapped: heating type
  * unknown`), never guessed.
  *
+ * AHU-1 stands in a drain pan marked "AHU-1 PAN". A part is a unit by its
+ * sections, air connectors and ratings. The pan has none, so sharing the
+ * unit's mark doesn't make it a second air handler: it is a row of kind
+ * `other`, with why.
+ *
  * AHU-1's control zone is Bedroom: a room temperature sensor there is linked to
  * the unit with `controls.link`. Living is larger and has a thermostat, but
  * that one runs a radiant panel. With nothing linked, a lone unlinked
@@ -35915,18 +35930,22 @@ export default defineScript({
     const vpak = parts.part("Vertical packaged heat pump", { type: "VPAK 1.5 ton", category: "mechanical_equipment" });
     vpak.box({ length: inch(24), width: inch(24), height: inch(60) });
     vpak.hvacRatings({ heating: "heat_pump", coolingBtuh: 18_000, heatingBtuh: 16_400, supplementalHeatKw: 5, airflowCfm: 600, eer: 11, cop47: 3.3 });
+    const pan = parts.part("Air handler drain pan", { type: "26 x 24 x 2 in.", category: "mechanical_equipment" });
+    pan.box({ length: inch(26), width: inch(24), height: inch(2) });
     ctx.edit({
       type: "save_part_types",
-      label: "Ducted split, PTAC and VPAK",
+      label: "Ducted split, its drain pan, PTAC and VPAK",
       types: [
         { typeId: "example.ducted-split-hp-2t", definition: ahu.build() },
+        { typeId: "example.ahu-drain-pan", definition: pan.build() },
         { typeId: "example.ptac-12k-elec", definition: ptac.build() },
         { typeId: "example.vpak-hp-1-5t", definition: vpak.build() },
       ],
     });
 
     // AHU-1 hangs in a closet on the bedroom side; PTAC-1 sits under the studio window; VPAK-1 stands in the office closet.
-    const ahu1 = equipment.place(ctx, { level, type: "example.ducted-split-hp-2t", at: at(24, 2), mark: "AHU-1" });
+    const ahu1 = equipment.place(ctx, { level, type: "example.ducted-split-hp-2t", at: at(24, 2), height: inch(2), mark: "AHU-1" });
+    const pan1 = equipment.place(ctx, { level, type: "example.ahu-drain-pan", at: at(24, 2), mark: "AHU-1 PAN" });
     const ptac1 = equipment.place(ctx, { level, type: "example.ptac-12k-elec", at: at(36, 1), mark: "PTAC-1" });
     const vpak1 = equipment.place(ctx, { level, type: "example.vpak-hp-1-5t", at: at(44, 3), mark: "VPAK-1" });
 
@@ -35956,7 +35975,7 @@ export default defineScript({
 
     // 4. Compile and check the object graph: this apartment's three units (a model can hold others).
     const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto" });
-    const mine = [ahu1.id, ptac1.id, vpak1.id];
+    const mine: string[] = [ahu1.id, pan1.id, ptac1.id, vpak1.id];
     const rows = (compiled.summary.hvacTopology?.equipment ?? []).filter((u) => mine.includes(u.equipmentId));
     const zoneOf = (space: string) => compiled.summary.zoneNames.find((z) => z.endsWith(`_${space}`)) ?? space;
     const byMark = new Map(rows.map((u) => [u.equipmentMark, u]));
@@ -35972,11 +35991,13 @@ export default defineScript({
     check(ahuRow?.controlZone === zoneOf(bedroom), "the bedroom's sensor runs AHU-1");
     check(byMark.get("PTAC-1")?.systemObject === "ZoneHVAC:PackagedTerminalAirConditioner" && byMark.get("PTAC-1")?.zoneNames.join() === zoneOf(studio), "PTAC-1 is a PTAC in 103");
     check(byMark.get("VPAK-1")?.systemObject === "ZoneHVAC:PackagedTerminalHeatPump" && byMark.get("VPAK-1")?.zoneNames.join() === zoneOf(office), "VPAK-1 is a PTHP in 104");
-    check(!rows.some((u) => u.unmapped), "every unit is in the simulation");
+    check(byMark.get("AHU-1 PAN")?.kind === "other" && Boolean(byMark.get("AHU-1 PAN")?.unmapped), "the drain pan is no unit, and its row says why");
+    const unitRows = rows.filter((u) => u.kind !== "other");
+    check(!unitRows.some((u) => u.unmapped), "every unit is in the simulation");
 
     ctx.report(
       "HVAC units in the energy model",
-      rows.map((u) => ({
+      unitRows.map((u) => ({
         unit: u.equipmentMark,
         object: u.systemObject,
         zones: u.zoneNames,
@@ -40716,6 +40737,42 @@ export default defineScript({
     ctx.report("Wall openings", wall.holes.map((h) => ({ kind: h.openingType, globalId: h.ifcGlobalId, from: h.from, to: h.to, bottom: h.bottom, top: h.top })));
     const slab = ifc.holes(ctx, SLAB);
     ctx.report("Slab holes", slab.holes.map((h) => ({ corners: h.corners?.length, areaM2: h.areaM2 })));
+  },
+});
+```
+
+## Check imported cable tray and busway profiles on G-941
+
+Reads each section and checks that two straights meet through a native bend, with two intentional open ends. Makes no edits.
+
+Run it: `npm run example -- ifc-profiles --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-profiles.ts`](../../packages/bim-script/examples/ifc-profiles.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- ifc-profiles --showcase. Read the two imported paths on G-941. */
+import { defineScript, ifc, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    for (const [label, first, bend, last] of [
+      ["Tray", "2pRoFiLeTrAyStRaIgHtA41", "2pRoFiLeTrAyBeNd0dQX941", "2pRoFiLeTrAyStRaIgHtB41"],
+      ["Busway", "2pRoFiLeBuSwAyStRaIgHtA", "2pRoFiLeBuSwAyBeNd0d941", "2pRoFiLeBuSwAyStRaIgHtB"],
+    ] as const) {
+      const id = (key: string) => "imp.showcase-ifc-profiles." + key;
+      const run = ctx.model.find(id(first)) && ifc.profileRun(ctx, id(first));
+      if (!run) {
+        ctx.report(label, "No native profile found. Run on Showcase with G-941.");
+        continue;
+      }
+      const review = routes.reviewSelection(ctx, {
+        system: run.systemId, members: [run.runId, id(bend), id(last)],
+        expectedOpen: [{ elementId: run.runId, port: "start" }, { elementId: id(last), port: "end" }],
+      });
+      ctx.report(label, { ...run, standing: review.standing });
+    }
   },
 });
 ```
