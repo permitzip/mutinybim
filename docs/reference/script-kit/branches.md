@@ -239,9 +239,9 @@ Requests merging one hosted branch into another. Unknown options are refused. Us
 mergeInto(ctx: ScriptContext, spec: BranchMergeIntoSpec): void
 ```
 
-Topics: into another branch, branch to branch, integrate, coordination, parent branch, grouped target ids, keep target records, exclude incoming changes, resolutions, conflicts, locked, pinned, locked_on_target
+Topics: branch merge, into another branch, branch to branch, integrate, coordination, parent branch, grouped target ids, keep target records, exclude incoming changes, resolutions, conflicts, locked, pinned, locked_on_target
 
-Search phrases: merge onlyIds, includeIds, selective merge, merge a subset, cherry pick elements, merge specific ids, merge selected records, merge only selected walls, branch merge, unknown merge option, merge selected elements, merge resolution limit, stale merge preview, branch changed before merge, into another branch, merge into another branch, merge branch into branch, combine branches, integrate trade branches, trade branch into unified branch, merge deleted level conflict, orphaned elements after merge, merge refused locked element, merge pinned element on target, locked on target, keep target copy ours, resolution ignored, auto merged ours
+Search phrases: merge onlyIds, includeIds, selective merge, merge a subset, cherry pick elements, merge specific ids, merge selected records, merge only selected walls, unknown merge option, merge selected elements, merge resolution limit, stale merge preview, branch changed before merge, into another branch, merge into another branch, merge branch into branch, combine branches, integrate trade branches, trade branch into unified branch, merge deleted level conflict, orphaned elements after merge, merge refused locked element, merge pinned element on target, locked on target, keep target copy ours, resolution ignored, auto merged ours
 
 <details><summary>Example script</summary>
 
