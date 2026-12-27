@@ -85,7 +85,7 @@ import { showcaseBucketCuts, showcaseBucketCutSheet, showcaseBucketGround } from
 import { showcaseSiteYield } from "./showcase-site-yield";
 import { showcaseSiteSummary, SITE_SUMMARY_PARCEL } from "./showcase-site-summary";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
-import { EXCLUDE_FRAMING_STUDIES, EXCLUDE_SHOWCASE_STUDIES, isShowcaseStudyGroup, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
+import { EXCLUDE_FRAMING_STUDIES, EXCLUDE_SHOWCASE_STUDIES, isShowcaseStudyGroup, SEAM_REVIEW_GROUP, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
 import { AVATAR_PART_TYPE_ID, sectionalDoorCommands, DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, evaluateExitWidth, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
 import {
   BUILD_GRADING_SURFACE,
@@ -281,6 +281,7 @@ import { showcaseCeilingCrossings } from "./showcase-ceiling-crossings";
 import { EQUIPMENT_AIR_UNITS, showcaseEquipmentAir } from "./showcase-equipment-air";
 import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
+import { showcaseGivenStair, showcaseGivenStairSheet } from "./showcase-stair-given-sizes";
 import { showcaseConstructabilitySheet } from "./showcase-constructability";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseFallHazardSheet } from "./showcase-fall-hazards";
@@ -347,7 +348,7 @@ import {
 import { FABRIC_DUCT_GROUP, FABRIC_DUCT_SYSTEM, showcaseFabricDuctRuns, showcaseFabricDuctSheet } from "./showcase-fabric-duct";
 import { LINED_RETURN_GROUP, LINED_RETURN_SYSTEMS, showcaseLinedReturnRuns, showcaseLinedReturnSheet } from "./showcase-lined-return-sound";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
-import { showcaseCrossBusLineup } from "./showcase-cross-bus";
+import { showcaseCrossBusLineup, showcaseSwitchgearVoltage } from "./showcase-cross-bus";
 import { showcaseDualRatedUnit } from "./showcase-dual-rated";
 import { TYPICAL_FLOOR_GROUP, TYPICAL_FLOOR_SYSTEM, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
 import { showcaseWallOpeningRuns, showcaseWallOpeningSheet, WALL_OPENINGS_SYSTEM_EA, WALL_OPENINGS_SYSTEM_OA } from "./showcase-wall-openings";
@@ -423,6 +424,7 @@ import { DOOR_CLEARANCE_GROUP, DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, sho
 import { ROOFTOP_FOOTPRINT_IDS, showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
 import { ROOF_OPENINGS_SYSTEMS, showcaseRoofEdgesNote, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
+import { FEEDBACK_LOG_SYSTEM, showcaseFindingTrace, showcaseFindingTraceSheet } from "./showcase-finding-trace";
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseClearVisionNote } from "./showcase-clear-vision";
@@ -526,6 +528,8 @@ const STANDALONE_AIR_SYSTEMS = [
   ...ROOF_OPENINGS_SYSTEMS,
   // G-940's trial duct crossings.
   ...RISK_REPORT_SYSTEMS,
+  // G-962's duct through a beam.
+  FEEDBACK_LOG_SYSTEM,
   ...UNIT_DROP_SCHEMATIC_HIDDEN,
   ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // S-604's two trial ducts across a frame bay.
@@ -1467,6 +1471,12 @@ function buildShowcase(modelId: string): ModelState {
     })),
     { type: "set_element_type", elementIds: ["type-swap-cmu"], typeId: "architecture.type.exterior_cmu_8" },
     { type: "set_element_phases", ids: ["type-swap-partition", "type-swap-cmu"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" },
+    // A-103, between the two type samples. The middle run has one flush seam.
+    { type: "create_group", groupId: SEAM_REVIEW_GROUP, name: "A-103 Seam review", defaultVisibility: "hide" },
+    wall("split-wall-a", "L1", -22000, 18250, -20000, 18250, 124, H1, "type-wall-interior"),
+    wall("split-wall-b", "L1", -20000, 18250, -18000, 18250, 124, H1, "type-wall-interior"),
+    { type: "set_element_phases", ids: ["split-wall-a", "split-wall-b"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" },
+    { type: "assign_elements_to_group", groupId: SEAM_REVIEW_GROUP, ids: ["split-wall-a", "split-wall-b"] },
     // Commercial toilet privacy partitions in Restroom 102
     wall("w-l1-stall-1", "L1", 5.75 * FT, Y_WET + 4 * IN, 5.75 * FT, 26.0 * FT, STALL_T, Math.round(6 * FT), "type-wall-stall"),
     wall("w-l1-stall-2", "L1", 9.25 * FT, Y_WET + 4 * IN, 9.25 * FT, 26.0 * FT, STALL_T, Math.round(6 * FT), "type-wall-stall"),
@@ -3996,7 +4006,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-plan-l1", name: "Level 1 — Floor Plan", viewType: "floor_plan", crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan" } },
     { type: "create_view", viewId: "view-overlap-picks", name: "Overlapping pick review", viewType: "floor_plan", crop: { min: pt(21000, 10000), max: pt(27000, 16000) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
     { type: "create_view", viewId: "view-bulk-group-review", name: "Group assignment review", viewType: "floor_plan", crop: { min: pt(3100, 24800), max: pt(9100, 30000) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
-    { type: "create_view", viewId: "view-type-swap", name: "Type swap: partition to 8 in CMU", viewType: "floor_plan", crop: { min: pt(-22600, 16900), max: pt(-17400, 19600) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
+    { type: "create_view", viewId: "view-type-swap", name: "Type swap: partition to 8 in CMU", viewType: "floor_plan", crop: { min: pt(-22600, 16900), max: pt(-17400, 19600) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all", groupDisplay: { [SEAM_REVIEW_GROUP]: "show" } } },
     { type: "create_view", viewId: "view-wall-gap", name: "Wall gap review", viewType: "floor_plan", crop: { min: pt(-1500, 15500), max: pt(7500, 22500) }, props: { level: "Level 1", scale: 24, viewTemplateId: "vt-arch-plan", phaseId: "phase-esc-1", phaseFilterId: "pf-all" } },
     { type: "create_view", viewId: "view-plan-l2", name: "Level 2 — Floor Plan", viewType: "floor_plan", crop: { min: pt(-4 * FT, -7 * FT), max: pt(W_ALL + 4 * FT, D_ALL + 4 * FT) }, props: { level: "Level 2", scale: 64, viewTemplateId: "vt-arch-plan" } },
     // A-101 and A-103 read the same assigned type. Keep the existing opening size.
@@ -4275,7 +4285,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "TYPE SWAP: PARTITION TO 8\" CMU", bold: true }] },
-        { runs: [{ text: "Both walls were drawn as Interior partition 4 7/8\". The upper one was then given the Exterior 8\" CMU type and is now 7 5/8\" thick. The Wall Types schedule lists both." }] },
+        { runs: [{ text: "The outer runs were drawn as Interior partition 4 7/8\". The upper one was then given the Exterior 8\" CMU type and is now 7 5/8\" thick. The Wall Types schedule lists both. The middle run has two matching walls. Run the seam-review example to check their split." }] },
       ],
     },
 
@@ -9055,6 +9065,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseServiceSpace());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
+  m = runCmds(m, showcaseGivenStair());
+  m = runCmds(m, showcaseGivenStairSheet(m));
   // A-1081: unguarded edges and openings of the Level 2 floor, terrace and east roof, against a supplied guard height and drop.
   m = runCmds(m, showcaseFallHazardSheet(m));
   m = runCmds(m, showcaseDeckLoop());
@@ -9137,6 +9149,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseCrossBusLineup());
+  m = runCmds(m, showcaseSwitchgearVoltage());
   // E-205 compares a passive wireway with the buses in the two boards it serves.
   const trough = mustBuiltin("builtin:wire-trough-480@1");
   const ctCabinet = mustBuiltin("builtin:ct-cabinet-meter-800-480@1");
@@ -9412,6 +9425,9 @@ function buildShowcase(modelId: string): ModelState {
   }
   // G-955: the constructability rule set over the whole model, drawn live by level and category.
   m = runCmds(m, showcaseConstructabilitySheet());
+  // G-962 (#2261): a duct through a beam, the RFI on both, the determination answering it and the clash accepted citing the RFI, printed as live log blocks.
+  m = runCmds(m, showcaseFindingTrace());
+  m = runCmds(m, showcaseFindingTraceSheet());
   // G-975: design options side by side, a live block that compares the model with two options each time it is drawn.
   m = runCmds(m, showcaseDesignOptionsSheet());
   m = runCmds(m, showcaseCaseworkRun());

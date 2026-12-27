@@ -16242,6 +16242,80 @@ export default defineScript({
 });
 ```
 
+## Trace a clash to its RFI and the determination answering it
+
+A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.
+
+Run it: `npm run example -- finding-trace`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/finding-trace.ts`](../../packages/bim-script/examples/finding-trace.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Why is this duct here? A supply duct runs through a steel beam between two
+ * columns. Someone asks about it (an RFI on the duct and the beam, linked to
+ * the clash), and an engineer answers with a determination: drop the duct
+ * 300 mm under the beam. `checks.findingLedger` then reads the clash with its
+ * standing (open: nobody has decided it yet), the RFI it links to and the
+ * determination that answers the RFI. `documents.decisionReach` from the
+ * RFI lists every element, finding and determination it reached.
+ *
+ * A person records the decision on the clash (accept it as known, citing the
+ * RFI, with `record_finding_disposition`); a script never does. The Showcase
+ * sheet G-962 shows the same story with that decision recorded, printed as
+ * a live feedback log.
+ *
+ * Run locally with `npm run example -- finding-trace`.
+ */
+import { building, checks, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const X0 = 1100;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  // The ledger reads every decision on file, so it needs the whole model.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Trace a clash to its RFI and the determination answering it");
+    ctx.note({ publicNote: "Read where a duct-through-beam clash stands, the RFI it links to and the determination that answers it." });
+    const level = building.level(ctx, { id: "trace-sample-level", name: "Trace sample level", elevation: ft(600) });
+    building.column(ctx, { level, at: at(0, -10), width: ft(1), depth: ft(1), height: ft(12), material: "steel", mark: "C-1" });
+    building.column(ctx, { level, at: at(0, 10), width: ft(1), depth: ft(1), height: ft(12), material: "steel", mark: "C-2" });
+    const beam = building.beam(ctx, { level, from: at(0, -10), to: at(0, 10), width: units.in(8), depth: units.in(18), baseOffset: ft(10), material: "steel", mark: "B-1" });
+    const duct = routes.along(ctx, {
+      level, domain: "duct", size: routes.rect(units.in(12), units.in(8)), height: ft(9),
+      system: { id: "trace-supply", kind: "supply_air", name: "Trace supply" }, points: [at(-10, 0), at(10, 0)],
+    }).segment(1);
+
+    // The clash before anyone has asked about it.
+    const before = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });
+    const clash = before.entries.find((e) => e.rule === "clash-hard");
+    if (!clash) throw new Error("Expected the duct to clash with the beam.");
+
+    const rfi = documents.addQuestion(ctx, { id: "trace-rfi", number: "TRACE-RFI-1", text: "The supply duct runs through beam B-1. Can it pass under the beam?", askOf: "Structural", elementIds: [duct, beam] });
+    documents.linkRecords(ctx, rfi, { target: { kind: "finding", id: clash.findingId }, relation: "about", note: "The clash this RFI asks about." });
+    ctx.edit({
+      type: "record_determination", determinationId: "trace-det", subject: { kind: "element", id: duct }, key: "routing.duct_under_beam",
+      value: "300 mm below the beam", title: "Duct drops 300 mm under beam B-1",
+      reasoning: "The beam can't take a hole that size near its support; the ceiling has room 300 mm lower.",
+      decidedBy: "R. Example", decidedAt: "2026-11-03T10:00:00.000Z", confidence: "high",
+      links: [{ target: { kind: "question", id: rfi }, relation: "decided_from" }],
+    });
+    ctx.edit({ type: "answer_question", questionId: rfi, answer: "Yes. Drop the duct 300 mm under the beam; see the determination.", at: "2026-11-03T11:00:00.000Z" });
+
+    const ledger = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });
+    ctx.report("Finding ledger", ledger.entries.map((e) => ({
+      finding: e.findingId, rule: e.rule, standing: e.standingWords, decidedBy: e.decision?.decidedBy ?? null,
+      questions: e.links.questions.map((q) => `${q.label} (${q.how})`), determinations: e.links.determinations.map((d) => `${d.label} (${d.how})`),
+    })));
+    const reach = documents.decisionReach(ctx, { questionId: "TRACE-RFI-1" });
+    ctx.report("What the RFI reached", { elements: reach.elements, findings: reach.findings.map((f) => f.findingId), determinations: reach.determinations.map((d) => d.label), sheets: reach.sheets.map((s) => s.sheetNumber) });
+  },
+});
+```
+
 ## Check rule settings
 
 Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.
@@ -16853,7 +16927,7 @@ export default defineScript({
 
 ## Draw a wireway on an electrical one-line
 
-A CT cabinet feeds a native wire trough with separate leads to two disconnects. The live E-601 one-line follows the trough name and dimensions.
+A CT cabinet feeds a native wire trough. Model the shared feeder to the trough, then create separate feeders to two disconnects. The live E-601 one-line follows the trough name and dimensions.
 
 Run it: `npm run example -- wireway`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wireway.ts`](../../packages/bim-script/examples/wireway.ts).
 
@@ -22905,6 +22979,44 @@ export default defineScript({
     ctx.report("LP-1 loads", { rules: loads.rules.label, connectedVa: Math.round(loads.connectedVa), demandVa: Math.round(loads.demand.demandVa), notes: loads.demand.notes });
     ctx.report("LP-1 under an edition asked for", { rules: asked.rules.label, note: asked.codeNote ?? "none" });
     ctx.label(`LP-1: ${Math.round(loads.connectedVa)} VA connected. ${loads.rules.label}`);
+  },
+});
+```
+
+## Medium voltage switchgear one-line
+
+Two 4160 V three-phase, three-wire sections share a service link. Read the connected load inventory and draw the live one-line. This example records the voltage without sizing a circuit.
+
+Run it: `npm run example -- switchgear-voltage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/switchgear-voltage.ts`](../../packages/bim-script/examples/switchgear-voltage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two synthetic switchgear sections. The voltage is a nameplate, with no sizing implied. */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Place two 4160 V sections and draw their live one-line." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const gear = parts.part("Switchgear", { type: "Three-wire section", category: "electrical_equipment" });
+    gear.box({ length: mm(900), width: mm(600), height: mm(2200) });
+    gear.param("voltage_system", { label: "Voltage system", value: "4160 V 3P 3W" });
+    gear.param("bus_rating", { label: "Bus rating", value: 600, unit: "a" });
+    gear.param("circuits", { label: "Positions", value: 12, unit: "count" });
+    gear.connector("top", { id: "feeder", label: "Feeder", domain: "electrical", systemKind: "power", shape: "none", voltage: 4160, poles: 3 });
+    const type = ctx.id("gear");
+    ctx.edit({ type: "save_part_types", label: "Three-wire switchgear", types: [{ typeId: type, definition: gear.build() }] });
+    const source = equipment.place(ctx, { level, type, mark: "MV-A", at: { x: mm(360000), y: mm(264000) } });
+    const target = equipment.place(ctx, { level, type, mark: "MV-B", at: { x: mm(362000), y: mm(264000) } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("feed"), sourceId: source.id, members: [{ elementId: target.id }] });
+    const view = documents.oneLine(ctx, { name: "Switchgear", live: "one_line", hints: { roots: [source.id], utility: false } });
+    const sheet = documents.sheet(ctx, { number: "E-612", name: "Switchgear one-line", discipline: "electrical" });
+    documents.place(ctx, sheet, view, { x: mm(300), y: mm(200) }, 1);
+    ctx.report("Source inventory", ctx.read("electrical.load_inventory", { panel: source.id }));
   },
 });
 ```
@@ -30310,6 +30422,8 @@ export default defineScript({
     const gasRiser = documents.diagram(ctx, {
       name: "Fuel Gas Riser Diagram",
       kind: "plumbing_riser",
+      // Omit empty floors outside the gas runs. Floors the pipes cross stay visible.
+      hints: { hidden: ctx.model.levels().filter(l => l.id !== L1).slice(0, 400).map(l => l.id) },
     });
     const applianceSchedule = documents.schedule(ctx, {
       name: "Gas Appliance Schedule",
@@ -33847,6 +33961,33 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "pdf", scope: { sheet: sheet.id } });
+  },
+});
+```
+
+## Export a sheet to DWG or DXF
+
+Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF. Turn on zip to try G-075 with its logo, title block picture and cropped PDF page. Extract the files together.
+
+Run it: `npm run example -- export-sheet-dwg`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-sheet-dwg.ts`](../../packages/bim-script/examples/export-sheet-dwg.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** One sheet as a DWG: a layout to plot, with its views at full size in model space. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { zip: { type: "boolean", label: "Include pictures and PDF pages in a ZIP", default: false } },
+  run(ctx, { zip }) {
+    const saved = ctx.model.ofKind("sheet");
+    const sheet = saved.find(s => s.number === (zip ? "G-075" : "P-501")) ?? saved[0];
+    if (!sheet) {
+      ctx.report("DWG sheet", "Save a sheet to try this example.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "dwg", scope: { sheet: sheet.id }, unit: "in", zip, fileName: sheet.number });
   },
 });
 ```
@@ -37392,6 +37533,36 @@ export default defineScript({
 });
 ```
 
+## Review continuous roof and wall surfaces
+
+Asks whether adjacent roof parts or split walls with a shared seam and the same assembly were separated intentionally. Reads the two middle wall segments on Showcase A-103 without edits.
+
+Run it: `npm run example -- seam-review --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/seam-review.ts`](../../packages/bim-script/examples/seam-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * npm run example -- seam-review --showcase
+ * The middle line in the A-103 wall detail is two matching partitions.
+ * Review the shared seam before deciding whether the split is intentional.
+ * No findings can also mean the geometry or build-up was unsupported.
+ */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Continuous roof and wall surfaces", checks.clashReport(ctx, {
+      onlyRules: ["architecture.continuous_surface_split"],
+      detail: "full",
+      includeLinked: false,
+    }));
+  },
+});
+```
+
 ## Check gutter coverage along one roof eave
 
 Measures a 287 mm gap between two saved gutter pieces on Showcase A-106. Checks again with the break excluded. Makes no edits.
@@ -40338,6 +40509,56 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the stair arrival before and after extending the opening, then restored the flush edge." });
     }
     ctx.label("Check a stair against its upper slab and repair a 500 mm gap");
+  },
+});
+```
+
+## An existing stair at its measured sizes
+
+Draws an unequal U-stair, 9 + 15 risers with 10 in. treads, 4'-0" flights and landing and 8'-4" between walls, exactly as measured. Reports the treads and landing that fall short of today's code instead of stretching them.
+
+Run it: `npm run example -- stair-given-sizes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stair-given-sizes.ts`](../../packages/bim-script/examples/stair-given-sizes.ts).
+
+```ts
+/**
+ * Draws a made-up existing stair at its measured sizes: 9 + 15 risers, 10 in.
+ * treads, 4'-0" flights, a 4'-0" landing and 8'-4" between the walls. The gap
+ * between the flights is what the walls leave: 8'-4" less two 4'-0" flights.
+ * Nothing is stretched to a code minimum; the stair checks report the treads.
+ *
+ * Run locally with `npm run example -- stair-given-sizes`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Draw a sample existing stair at the sizes measured on site, and list what the current code would ask for." });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // 24 risers of 6 in. A trial floor of its own, so the sample never moves a floor the model has.
+    const topLevel = building.level(ctx, { name: "Existing stair head", elevation: ft(12), buildingStory: false });
+
+    // Inches, as measured.
+    const betweenWalls = 100;
+    const width = 48;
+    const stairId = building.stair(ctx, {
+      id: "existing-stair", level, topLevel,
+      form: "u_shape", turn: "left",
+      flightRisers: [9, 15], tread: inch(10),
+      width: inch(width), landingDepth: ft(4), wellGap: inch(betweenWalls - 2 * width),
+      // With `tread` given, `to` only says which way the first flight climbs.
+      from: { x: ft(-80), y: ft(-80) }, to: { x: ft(-79), y: ft(-80) },
+    });
+
+    const review = checks.buildingCode(ctx, { ids: [stairId] });
+    ctx.report("Flights as drawn", review.items.filter((i) => i.values?.tread_in !== undefined).map((i) => ({ flight: i.subject, ...i.values })));
+    ctx.report("Under today's code", review.items.filter((i) => i.status === "fail").map((i) => i.message));
+    ctx.label("Existing stair at its measured sizes");
   },
 });
 ```

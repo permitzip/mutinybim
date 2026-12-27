@@ -128,6 +128,18 @@ describe("fill modes, outline and overrides", () => {
   const baseFills = () => fillsOf(base);
   const lines = (m: ModelState, id = FOOTING_SECTION) => scene(m, id).primitives.filter((p) => p.kind === "line") as Array<Extract<Primitive, { kind: "line" }>>;
 
+  it("traces each deferred section fill and its outline to the cut element", () => {
+    const model = styled(base, [FOOTING_SECTION], { fill: "solid", grey: 0.326, cutPen: "heavy" });
+    const { primitives } = buildViewScene(model, FOOTING_SECTION, [], { traceSources: true }).scene;
+    const fills = primitives.filter((p) => p.kind === "fill" && p.grey === 0.326);
+    const edges = primitives.filter((p) => p.kind === "line" && p.pen === "heavy");
+    expect(fills).toHaveLength(4);
+    const owners = new Set(fills.map((p) => p.source?.elementId));
+    expect(owners.has(undefined)).toBe(false);
+    expect(owners.size).toBeGreaterThan(1);
+    expect(new Set(edges.map((p) => p.source?.elementId))).toEqual(owners);
+  });
+
   it("opaque is white with a heavy outline, drawn after every styled fill so the outline is whole", () => {
     const m = styled(base, [FOOTING_SECTION], { fill: "opaque", cutPen: "heavy" });
     const prims = scene(m, FOOTING_SECTION).primitives;

@@ -74,6 +74,15 @@ describe("opt-in", () => {
     expect(leadersOf(item(m.head, "N").note)[0]).toMatchObject({ route: "auto", ref: { elementId: "A", anchor: "end" }, to: P(1000) });
   });
 
+  it("keeps the note source on every leader segment after automatic routing", () => {
+    const m = detail();
+    m.ok(NOTE("N", P(2000, 1500), [{ to: P(0), ref: { elementId: "A", anchor: "end" }, route: "auto" }]));
+    const { primitives } = buildViewScene(m.head, "det", [], { traceSources: true }).scene;
+    const lines = primitives.filter((p) => p.kind === "line" && p.noteId === "N");
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.every((p) => p.source?.item === "text")).toBe(true);
+  });
+
   it("is refused on a sheet, with a 3D anchor, and while a peer can't read it", () => {
     const m = detail();
     expect(m.refused(NOTE("N", P(2000, 1500), [{ to: P(0), route: "auto" }]), OLDER)).toMatch(/older version/);
