@@ -8,7 +8,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, executeCommand, visibleViewLevelElements, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FireBlockingSpec, type ScriptContext } from "@permitzip/bim-script";
-import { assemblyProblems, chimneyClearance, corniceCrossings, FIRE_BLOCKING_PLAN_GRAPHICS, fireBlockingOf, fireBlockingSheetSpec, headroomUnder, outlineGap, placeStringerBlocks, planFireBlockingSave, ratingHours, stairShapeOf, undersideArea, woodOrderOf, type ListedAssembly, type StairShape } from "../src";
+import { assemblyProblems, chimneyClearance, corniceCrossings, FIRE_BLOCKING_PLAN_GRAPHICS, fireBlockingOf, fireBlockingSheetSpec, headroomUnder, outlineGap, placeStringerBlocks, planFireBlockingSave, ratingHours, stairShapeOf, stampComparisons, undersideArea, woodOrderOf, type ListedAssembly, type StairShape } from "../src";
 
 installFirstPartyAddOns();
 const { ft, in: inch } = units;
@@ -51,16 +51,18 @@ describe("the geometry", () => {
     // The underside leaves the floor 7.335 / 7 x 11 = 11.527 in. along: (110 - 11.527) x 1.18532 x 36 = 4202 sq in.
     expect(undersideArea(shape, "2x12") / 645.16).toBeCloseTo(4202, -1);
   });
-  const listed: ListedAssembly = { id: "A1", kind: "shaft", covers: ["chase:V1"], design: "TEST 000", document: "test listing", standard: "ASTM E119", hours: 1, permits: { host: "wall_or_floor" }, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
+  const [listed] = stampComparisons([{ id: "A1", kind: "shaft", covers: ["chase:V1"], design: "TEST 000", document: "test listing", standard: "ASTM E119", hours: 1, permits: { host: "wall_or_floor", constructions: ["wood frame"] }, limits: "test limits", built: { construction: "wood frame" }, matched: { text: "compared", source: "test" }, source: "test" }]) as [ListedAssembly];
+  /** Compared again: the comparison takes the digest of the listing as it now is. */
+  const again = (a: ListedAssembly): ListedAssembly => stampComparisons([{ ...a, matched: { text: "compared again", source: "test" } }])[0]!;
   it("reads hours only as they are written, and takes a listing only where it fits", () => {
     expect(["1 HR", "2-hour", "0.5 h", "rated"].map(ratingHours)).toEqual([1, 2, 0.5, null]);
     const shaft = { kind: "shaft", host: "floor", rating: "1 hour", sizeIn: null } as const;
     expect(assemblyProblems(listed, shaft)).toEqual([]);
     expect(assemblyProblems(listed, { ...shaft, rating: "2 hour" })).toEqual([expect.stringMatching(/listed for 1 h and 2 h is asked for/)]);
-    expect(assemblyProblems({ ...listed, standard: "UL 1479" }, shaft)).toEqual([expect.stringMatching(/tests firestops/)]);
+    expect(assemblyProblems(again({ ...listed, standard: "UL 1479" }), shaft)).toEqual([expect.stringMatching(/tests firestops/)]);
     const { matched: _, ...unread } = listed;
     expect(assemblyProblems(unread, shaft)).toEqual([expect.stringMatching(/nobody is stated to have compared/)]);
-    const stop: ListedAssembly = { ...listed, kind: "penetration", standard: "ASTM E814", permits: { host: "wall", penetrant: { what: "copper pipe", maxIn: 2 }, annularIn: { min: 0, max: 0.5 } }, builtAnnularIn: 0.25 };
+    const stop = again({ ...listed, kind: "penetration", standard: "ASTM E814", permits: { host: "wall", constructions: ["wood frame"], penetrant: { what: "copper pipe", maxIn: 2, materials: ["copper"] }, annularIn: { min: 0, max: 0.5 }, insulationIn: { min: 0, max: 0 }, sleeve: "not_permitted" }, builtAnnularIn: 0.25, built: { construction: "wood frame", material: "copper", insulationIn: 0, sleeve: false } });
     const pipe = { kind: "penetration", host: "wall", rating: "1 HR", sizeIn: 1.125 } as const;
     expect(assemblyProblems(stop, pipe)).toEqual([]);
     expect(assemblyProblems(stop, { ...pipe, sizeIn: 4.5 })).toEqual([expect.stringMatching(/allows 2" \(50.8 mm\) across and 4.5" \(114.3 mm\) is drawn/)]);
@@ -265,7 +267,7 @@ describe("the space under a stair (R302.7)", () => {
     const m = await restate({ spaces: [under({ linings: [board(["walls", "underside"])] })] }, closet);
     const plan = (levelId: string) => FIRE_BLOCKING_PLAN_GRAPHICS.planGraphics(m.elements[ids.fb!]!, { elements: m.elements, levelId, detail: "medium" } as never)!;
     expect(plan(ids.l1!).filter((g) => g.form === "line" && g.pen === "wide")).toHaveLength(2);
-    expect(plan(ids.l1!).flatMap((g) => (g.form === "text" ? [g.text] : []))).toEqual(["UNDER STAIR (R302.7)", "1/2\" GYPSUM BOARD INSIDE"]);
+    expect(plan(ids.l1!).flatMap((g) => (g.form === "text" ? [g.text] : []))).toEqual(["GAP 1", "GAP 2", "UNDER STAIR (R302.7)", "1/2\" GYPSUM BOARD INSIDE"]);
     expect(plan(ids.l2!).filter((g) => g.form === "text")).toEqual([]);
     const spec = fireBlockingSheetSpec(m, { subjectId: ids.fb! } as never);
     if ("refused" in spec) throw new Error(spec.refused);
@@ -335,7 +337,7 @@ describe("a stated chase, and the line between two units", () => {
   it("takes a rated shaft only on a listing that fits it, never on a note", async () => {
     const key = `chase:V1/${ids.floor}`;
     const rated = chase({ rating: { text: "1 hour", source } });
-    const assembly = (over: object = {}): NonNullable<FireBlockingSpec["assemblies"]>[number] => ({ id: "A1", kind: "shaft", covers: [key], design: "TEST 000", document: "test listing", standard: "UL 263", hours: 1, permits: { host: "wall_or_floor" }, limits: "test limits", matched: { text: "compared with this shaft", source }, source, ...over });
+    const assembly = (over: object = {}): NonNullable<FireBlockingSpec["assemblies"]>[number] => ({ id: "A1", kind: "shaft", covers: [key], design: "TEST 000", document: "test listing", standard: "UL 263", hours: 1, permits: { host: "wall_or_floor", constructions: ["wood frame"] }, built: { construction: "wood frame" }, limits: "test limits", matched: { text: "compared with this shaft", source }, source, ...over });
     const noted = await restate({ spaces: [rated], decisions: [{ at: key, do: "noted", note: "one hour shaft", source }] });
     expect(place(noted, "chase")).toMatchObject([{ status: "input" }]);
     expect(place(await restate({ spaces: [rated], assemblies: [assembly()] }), "chase")).toMatchObject([{ status: "noted", closure: "rated", text: expect.stringMatching(/TEST 000, UL 263, listed 1 h \(test listing\)/) }]);
