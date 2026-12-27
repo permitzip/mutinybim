@@ -104,9 +104,12 @@ const lb = (v: number) => `${Math.round(v).toLocaleString("en-US")} lb`;
 /** The cut list as printed: pieces that read the same share a row, since slopes can differ by less than a pitch prints. */
 export function steelCutRows(cuts: readonly CfsDeckCutRow[], units: UnitSystem): string[][] {
   const pitch = (slope: number) => (units === "metric" ? pitchText(slope, units) : `${+(slope * 12).toFixed(2)}/12`);
+  const showSkew = cuts.some((c) => c.skewDeg !== undefined);
   const rows = new Map<string, { readonly cells: readonly string[]; count: number }>();
   for (const c of cuts) {
     const cells = [print(c.designation), pretty(c.role), lengthText(c.lengthMm, units), c.slope > 0 ? pitch(c.slope) : "-"];
+    // Equal lengths and slopes can still need different plan cuts.
+    if (showSkew) cells.push(c.skewDeg ? c.skewDeg.map((d) => d + "°").join(" / ") : "-");
     const key = cells.join("|");
     const row = rows.get(key);
     if (row) row.count += c.count;
@@ -139,6 +142,8 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
   const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS OR GEOMETRY" : "not accepted";
   const made = (designation: string) => { const x = selectedProduct(s.products, designation); return x ? `${print(designation)}, ${print(x.maker)}${x.productId ? ` ${print(x.productId)}` : ""} (${print(evidenceOf(x))})` : print(designation); };
   const braced = (b: NonNullable<typeof d>["bracing"]) => { const side = (v: number | "held" | undefined) => (v === undefined ? "none" : v === "held" ? "held" : braceSpacing(v, units)); return b ? `top flange ${side(b.topIn)}, bottom ${side(b.bottomIn)}: ${print(b.source)}` : "none counted"; };
+  const cuts = s.trusses ? [] : cfsDeckCutList(read.members);
+  const cutHeaders = ["Section", "Use", "Length", "Slope", ...(cuts.some((c) => c.skewDeg !== undefined) ? ["End skew"] : []), "Pieces"];
   const layoutRows: string[][] = s.trusses ? trussRows(read, say) : !l ? [["-", "NOT STATED"]] : [
     ...(s.floor ? [["Joists", `${made(s.floor.joist)} at ${say(s.floor.spacingMm)}${s.floor.continuous ? ", continuous over dropped supports" : ""}`], ["Rim track", made(s.floor.rim)], ...s.floor.girders.map((g) => [`Girder ${g.id}`, `${g.plies}-${made(g.size)}`])] : []),
     ...(s.roof ? [["Rafters", `${made(s.roof.rafter)} at ${say(s.roof.spacingMm)}`], ...(s.roof.ridge ? [["Ridge", `${s.roof.ridge.plies}-${made(s.roof.ridge.size)}`]] : []), ...(s.roof.hip ? [["Hips", `${s.roof.hip.plies}-${made(s.roof.hip.size)}`]] : []), ...(s.roof.ties ? [["Rafter ties", `${made(s.roof.ties.size)}, at every pair; the ridge carries nothing`]] : []), ...(s.roof.joined ? [["Framed with", s.roof.joined.join(", ")]] : []), ...(s.roof.valley ? [["Valleys", s.roof.valley.kind === "rafters" ? `${s.roof.valley.plies}-${made(s.roof.valley.size)}` : `built over, on ${made(s.roof.valley.size)} laid flat`]] : [])] : []),
@@ -171,7 +176,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
       }) : [["-", "-", "-", "-", "NO LOADS STATED"]] },
       ...(read.supportLoads.length ? [{ title: "Load brought to each support", headers: ["Support", "Most at one place, down", "Most at one place, up", "Places"], rows: read.supportLoads.slice(0, 24).map((x) => [print(x.id), lb(x.mostLb), x.upliftLb > 0.5 ? lb(x.upliftLb) : "-", String(x.places)]) }] : []),
       { title: "Items beyond the members", headers: ["Item", "Where it is settled"], rows: read.items.length ? read.items.map((i) => [print(i.label), i.status === "worked_out" ? `Worked out here: ${print(i.why)}` : i.status === "stated" ? `Stated elsewhere: ${print(i.why)}` : "NOT SETTLED"]) : [["-", "-"]] },
-      ...(t ? [] : [{ title: "Cut list", headers: ["Section", "Use", "Length", "Slope", "Pieces"], rows: read.members.length ? steelCutRows(cfsDeckCutList(read.members), units) : [["-", "-", "-", "-", "-"]] },
+      ...(t ? [] : [{ title: "Cut list", headers: cutHeaders, rows: cuts.length ? steelCutRows(cuts, units) : [["-", "-", "-", "-", "-"]] },
       { title: "Takeoff (net)", headers: ["Section", "Pieces", "Total length", "Weight"], rows: read.members.length ? cfsDeckTakeoff(read).map((r) => [print(r.designation), String(r.pieces), say(r.lengthMm), r.weightLb === null ? "-" : lb(r.weightLb)]) : [["-", "-", "-", "-"]] },
       ...(s.fasteners ? [{ title: "Screws (a count, not a connection check)", headers: ["Use", "Places", "Screw", "Net", "To order"], rows: cfsDeckFasteners(read).map((r) => [print(r.use), String(r.places), r.screw === null ? "NOT STATED" : print(r.screw), r.net === null ? "-" : String(r.net), r.order === null ? "-" : String(r.order)]) }] : [])]),
       { title: "Open items", headers: ["Severity", "Item"], rows: read.findings.length ? [...read.findings.slice(0, 24).map((f) => [f.severity, print(f.message)]), ...(read.findings.length > 24 ? [["-", `AND ${read.findings.length - 24} MORE`]] : [])] : [["-", "none"]] },
