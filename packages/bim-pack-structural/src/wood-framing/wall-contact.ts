@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement } from "@permitzip/bim-kernel";
 import { wallCornerReach } from "./wall-corner";
-import { framingSetsByWall, framingSetsOfWall, wallFramingOf } from "./wall-framing-from-model";
+import { framingSetsOfWall, wallFramingOf } from "./wall-framing-from-model";
+import { framingSetsByWall } from "../wall-material";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
