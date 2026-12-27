@@ -457,7 +457,15 @@ export async function renderScriptRequests(
         ...(linked3d.length > 0 && req.linkedModels !== false ? { linked3d } : {}),
       });
       const rendered = await rasterizeScene(scene, req, highlightBoxesForSheet(model, sheet.id, req.highlightIds), fontFiles, fontDirs);
+      // This SVG path has no PDF preview resolver. Count only frames in the
+      // final crop, including any expansion for review labels.
+      const { min, max } = rendered.region;
+      let pdfPlaceholderCount = 0;
+      for (const { pdf, at, size } of scene.images ?? []) {
+        if (pdf && at.x < max.x && at.y < max.y && at.x + size.x > min.x && at.y + size.y > min.y) pdfPlaceholderCount++;
+      }
       out.push({
+        ...(pdfPlaceholderCount ? { pdfPlaceholderCount } : {}),
         label: req.label,
         kind: "sheet",
         targetId: sheet.id,
