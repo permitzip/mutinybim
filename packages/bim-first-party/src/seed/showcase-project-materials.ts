@@ -107,11 +107,11 @@ const ci = (finish: string, finishMm: number): readonly Layer[] => [
 
 /** Exterior (or top) layer first. Add-on materials and the project's own mix freely. */
 const LAYER_SETS: readonly { id: string; name: string; layers: readonly Layer[] }[] = [
-  { id: "project.stucco_cmu_ci", name: "White stucco, 1.5 in. XPS ci, 8 in. CMU", layers: ci("project.white_stucco", 22) },
-  { id: "project.shellstone_cmu_ci", name: "Shellstone veneer, 1.5 in. XPS ci, 8 in. CMU", layers: ci("project.shellstone_veneer", 50) },
-  { id: "project.cypress_cmu_ci", name: "Cypress siding, 1.5 in. XPS ci, 8 in. CMU", layers: ci("project.cypress_siding", 19) },
+  { id: "project.stucco_cmu_ci", name: "White stucco, 38.1 mm XPS ci, 194 mm CMU", layers: ci("project.white_stucco", 22) },
+  { id: "project.shellstone_cmu_ci", name: "Shellstone veneer, 38.1 mm XPS ci, 194 mm CMU", layers: ci("project.shellstone_veneer", 50) },
+  { id: "project.cypress_cmu_ci", name: "Cypress siding, 38.1 mm XPS ci, 194 mm CMU", layers: ci("project.cypress_siding", 19) },
   {
-    id: "project.cool_roof_polyiso", name: "Cool roof, 4 in. polyiso, concrete deck",
+    id: "project.cool_roof_polyiso", name: "Cool roof, 101.6 mm polyiso, concrete deck",
     layers: [
       { materialId: "project.cool_roof_membrane", thicknessMm: 1.5, function: "membrane" },
       { materialId: "project.polyiso_roof", thicknessMm: Math.round(4 * IN * 10) / 10, function: "insulation" },

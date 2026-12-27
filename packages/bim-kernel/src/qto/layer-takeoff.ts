@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { MATERIAL_LAYER_SET_KEY, isStudSpaceLayer, layerSetOf, layerSumAgainst, layerToleranceMm } from "../elements/material-layers";
+import { MATERIAL_LAYER_SET_KEY, isStudSpaceLayer, layerSetOf, layerFitForSet } from "../elements/material-layers";
 import { elementTypeValue } from "../elements/types";
 import { materialIn } from "../materials";
 import { elementValues } from "../store";
@@ -72,13 +72,6 @@ const BASIS: readonly string[] = [
   "Where layers do not add up to an element's thickness within 10 mm or 2 %, whichever is more, its areas are given and its volumes withheld.",
 ];
 
-const isPositive = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
-
-function bodyThicknessMm(el: BimElement): number | null {
-  const t: unknown = "thickness" in el ? el.thickness : "thicknessMm" in el ? el.thicknessMm : null;
-  return isPositive(t) ? t : null;
-}
-
 /** A body whose layers lie across its thickness: a wall, a slab, or an add-on kind measured the way they are, by face or surface area and volume. */
 function isLayeredBody(elements: Elements, el: BimElement): boolean {
   if (el.kind === "wall" || el.kind === "slab") return true;
@@ -98,7 +91,7 @@ interface Body {
   /** Net face area (wall) or plan area (slab, roof), m²: what a thickness multiplies. */
   readonly volumeAreaM2: number;
   readonly edgeThickeningM3: number;
-  readonly bodyMm: number;
+  readonly fit: { readonly bodyMm: number; readonly layersMm: number; readonly toleranceMm: number; readonly fits: boolean };
 }
 
 function bodyOf(elements: Elements, el: BimElement): Body | LayerNotMeasuredReason {
@@ -108,10 +101,10 @@ function bodyOf(elements: Elements, el: BimElement): Body | LayerNotMeasuredReas
   const values = measureElement(elements, el)?.values ?? {};
   const volumeArea = values["qto.area_net"] ?? values["qto.area"];
   if (volumeArea === undefined || !Number.isFinite(volumeArea)) return "no_area";
-  const bodyMm = bodyThicknessMm(el);
-  if (bodyMm === null) return "no_thickness";
+  const { bodyMm, layersMm, toleranceMm, fits } = layerFitForSet(el, set);
+  if (bodyMm === null || toleranceMm === null || fits === null) return "no_thickness";
   const areaM2 = values["qto.area_surface"] ?? volumeArea;
-  return { el, set, areaM2, volumeAreaM2: volumeArea, edgeThickeningM3: values["qto.volume_edge_thickening"] ?? 0, bodyMm };
+  return { el, set, areaM2, volumeAreaM2: volumeArea, edgeThickeningM3: values["qto.volume_edge_thickening"] ?? 0, fit: { bodyMm, layersMm, toleranceMm, fits } };
 }
 
 /**
@@ -129,11 +122,8 @@ export function layerTakeoff(elements: Elements, options: LayerTakeoffOptions = 
 
   const add = (body: Body): void => {
     const { el, set } = body;
-    // The shared comparison sums on a micrometre grid, so layers exactly on the limit stay inside it.
-    const { layersMm, differenceMm } = layerSumAgainst(set.layers, body.bodyMm);
-    const toleranceMm = layerToleranceMm(body.bodyMm);
-    const layersFit = Math.abs(differenceMm) <= toleranceMm;
-    if (!layersFit) thicknessMismatch.push({ elementId: el.id, layerSet: set.id, layersMm, bodyMm: body.bodyMm, toleranceMm });
+    const { bodyMm, layersMm, toleranceMm, fits: layersFit } = body.fit;
+    if (!layersFit) thicknessMismatch.push({ elementId: el.id, layerSet: set.id, layersMm, bodyMm, toleranceMm });
     if (body.edgeThickeningM3 > 0) edgeThickening.push({ elementId: el.id, volumeM3: body.edgeThickeningM3 });
     for (const layer of set.layers) {
       if (functions && !functions.has(layer.function ?? "")) continue;
