@@ -308,7 +308,7 @@ export class HostedMerges {
     const ownerLabel = (owner === person.id ? person : await this.db.userById(owner))?.display_name ?? "Model owner";
     const leads = [{ ref: owner, label: ownerLabel }];
     const labelOf = (id: string) => id === owner ? ownerLabel : id === person.id ? person.display_name : "Model editor";
-    return { person, owner, leads, labelOf };
+    return { person, owner, ownerLabel, leads, labelOf };
   }
 
   /** The target comes from the stored lineage, including for nested copies: the
@@ -429,7 +429,8 @@ export class HostedMerges {
 
   private async checkRefresh(r: Review, viewerId: string, owner: string, scope: Parameters<typeof targetMoved>[1]) {
     if (r.proposedBy !== viewerId && owner !== viewerId) throw new MergeRefusal(403, "Only the author or owner can refresh this pull request.");
-    if (r.pull?.state !== "open" || statusOf(r) !== "open") throw new MergeRefusal(409, "Choose an open pull request.");
+    // Some approved parts may have merged already. What is left can still be fixed and sent for review again.
+    if (r.pull?.state !== "open" || statusOf(r) === "merged") throw new MergeRefusal(409, "Choose an open pull request.");
     // Checks that never ran can be asked for again on the same revisions, as Recheck revisions does.
     if (!(r.pull.checks && proposalChecksNeverRan(r.pull.checks)) && !targetMoved(r, scope) && await this.currentHeads(r.preview, scope.targetId)) throw new MergeRefusal(409, "This pull request already has the latest revisions.", r.pull.id);
   }
@@ -630,7 +631,7 @@ export class HostedMerges {
   }
 
   private async pulls(login: MergeLogin | AgentMergeLogin, request: PullRequestAction, turn: CheckTurn): Promise<PullRequestResult> {
-    const { person, owner, leads } = await this.access(login);
+    const { person, owner, ownerLabel, leads } = await this.access(login);
     const viewerId = person.id;
     const by: PullAuthor = {
       author: { id: viewerId, name: person.display_name },
@@ -639,7 +640,7 @@ export class HostedMerges {
     const canConfigure = !by.agent && viewerId === owner;
     const stored = this.read();
     const scopes = await this.models.mergeScopes(this.modelId);
-    const candidates = new Map<string, PullPerson>([[owner, { id: owner, name: leads[0]!.label }]]);
+    const candidates = new Map<string, PullPerson>([[owner, { id: owner, name: ownerLabel }]]);
     if (!by.agent) {
       for (const row of await this.db.modelEditors(this.modelId)) {
         candidates.set(row.id, { id: row.id, name: row.display_name });
@@ -798,7 +799,9 @@ export class HostedMerges {
         events: prior?.events ?? [], threads: prior?.threads ?? [],
       }, by, preview, draft ? "draft" : "opened",
       [title, body, reviewerIds.map(id => candidates.get(id)?.name).join(", ")].filter(Boolean).join("\n"));
-      next = { id: randomUUID(), proposedBy: viewerId, created: pull.events[0]!.createdAt, preview, pull, targetId: created.targetId,
+      const [first] = pull.events;
+      if (!first) throw new Error("A new pull request has no opening event.");
+      next = { id: randomUUID(), proposedBy: viewerId, created: first.createdAt, preview, pull, targetId: created.targetId,
         decisions: [], receipts: existing?.receipts ?? [] };
     } else {
       const r = stored.reviews.find(row => (row.pull?.id ?? row.id) === request.id);
