@@ -456,6 +456,7 @@ import { VENT_HEADER_DRAIN_SYSTEM, VENT_HEADER_GROUP, VENT_HEADER_SYSTEM, showca
 import { VENT_HEADER_SLOPE_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, showcaseVentHeaderRegrade, showcaseVentHeaderRuns, showcaseVentHeaderSheet as showcaseVentHeaderSlopeSheet } from "./showcase-vent-header-slope";
 import { RISER_DATUM_SYSTEM, showcaseRiserDatumRuns, showcaseRiserDatumSheet } from "./showcase-riser-datum";
 import { EXCLUDE_GENERIC_IMPORT_STUDY, showcaseGenericImportCategoryCommands } from "./showcase-generic-import-category";
+import { showcaseIssuedAgainCommands } from "./showcase-issued-again";
 import { showcaseStructural3dDisciplineCommands } from "./showcase-structural-3d-discipline";
 import { zoningLimitNote } from "./showcase-zoning-limits";
 
@@ -6163,6 +6164,7 @@ function buildShowcase(modelId: string): ModelState {
   // P-501 details include the projected indirect discharge gap at RPZ-1.
   m = appendShowcaseDetails(m);
   m = runCmds(m, showcaseGenericImportCategoryCommands());
+  m = runCmds(m, showcaseIssuedAgainCommands());
 
   // Structural S-504: precast connection details drawn with the Structural add-on's parametric detail components
   m = appendShowcasePrecastDetails(m);

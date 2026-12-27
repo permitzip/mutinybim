@@ -1448,6 +1448,7 @@ describe("createShowcaseDemoModel", () => {
       "G-031",
       "G-032",
       "G-033",
+      "G-034",
       "G-057",
       "G-058",
       "G-059",
@@ -1753,7 +1754,7 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
       } else if (sh.number === "M-152" || sh.number === "A-151" || sh.number === "S-151" || sh.number === "E-152" || sh.number === "G-905") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
-      } else if (sh.number === "G-023" || sh.number === "G-024" || sh.number === "G-025" || sh.number === "G-027" || sh.number === "G-700" || sh.number === "G-903" || sh.number === "G-904" || sh.number === "G-908" || sh.number === "Q-001" || sh.number === "Q-005") {
+      } else if (sh.number === "G-023" || sh.number === "G-024" || sh.number === "G-025" || sh.number === "G-027" || sh.number === "G-034" || sh.number === "G-700" || sh.number === "G-903" || sh.number === "G-904" || sh.number === "G-908" || sh.number === "Q-001" || sh.number === "Q-005") {
         // Drawing-control and review notes sheets: text, title block and selected viewports only.
         expect((scene.textBlocks?.length ?? 0) + scene.primitives.length).toBeGreaterThanOrEqual(1);
       } else if (sh.number === "G-704") {
@@ -2422,6 +2423,11 @@ describe("createShowcaseDemoModel", () => {
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "G-034") {
+        const plain = svg.replace(/\u00a0/g, " ");
+        expect(plain).toContain("ISSUED AGAIN LATER");
+        expect(plain).toContain("ISSUED FOR COORDINATION");
+      }
       if (sh.number === "G-905") {
         const plain = svg.replace(/\u00a0/g, " ");
         expect(plain).toContain("SAME-SCALE PLAN REVIEW");

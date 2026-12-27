@@ -189,6 +189,60 @@ export interface ModelFileSheet {
 export interface ModelFileDetail {
   readonly sheets: readonly ModelFileSheet[];
   readonly madeWith: string | null;
+  /** Complete sheet numbers from a manifest that matches the exact stored main-model issue. */
+  readonly issueSheetNumbers?: readonly string[];
+}
+
+/** A later issued set that issued some of an earlier set's sheets again. */
+export interface IssuedAgain {
+  readonly file: Pick<ModelFile, "id" | "name" | "created_at" | "revision">;
+  /** The earlier set's sheet numbers this set issued next, in the earlier set's order. */
+  readonly sheets: readonly string[];
+}
+
+/** What later issued sets did to one issued set's sheets. The set itself, its row and its bytes never change. */
+export interface LaterIssues {
+  /** True when every sheet of the set was issued again later. */
+  readonly every: boolean;
+  /** The next issue of each sheet, grouped by the set it was in, oldest first. */
+  readonly later: readonly IssuedAgain[];
+}
+
+/**
+ * For each issued set, the sheets a later issued set of the same model issued
+ * again, by sheet number, read only from the sets' own records. Each sheet is
+ * credited to its next issue. Only verified, complete main-model issue lists
+ * count; nothing is inferred from file names, nearby revisions or print records.
+ */
+export function laterIssues(files: readonly ModelFile[], details: ReadonlyMap<string, ModelFileDetail>): Map<string, LaterIssues> {
+  const issued = files.flatMap((file) => {
+    const time = Date.parse(file.created_at);
+    const detail = details.get(file.id);
+    const numbers = detail?.issueSheetNumbers;
+    if (file.kind !== "issued_set" || !Number.isFinite(time) || !detail || !numbers?.length) return [];
+    // The notice describes the sheets displayed on the card. Do not mix conflicting records.
+    const displayed = new Set(detail.sheets.map((sheet) => sheet.number));
+    if (displayed.size !== detail.sheets.length || displayed.size !== numbers.length || numbers.some((number) => !displayed.has(number))) return [];
+    return [{ file, time, numbers: displayed }];
+  }).sort((a, b) => a.time - b.time || a.file.id.localeCompare(b.file.id));
+  const result = new Map<string, LaterIssues>();
+  issued.forEach(({ file: set, time, numbers: own }, at) => {
+    const left = new Set(own);
+    const later: IssuedAgain[] = [];
+    for (let i = at + 1; i < issued.length && left.size > 0; i++) {
+      const candidate = issued[i];
+      if (!candidate) continue;
+      const { file: next, time: nextTime, numbers } = candidate;
+      // Same instant: neither is later than the other.
+      if (next.model_id !== set.model_id || nextTime === time) continue;
+      const sheets = [...left].filter((n) => numbers.has(n));
+      if (sheets.length === 0) continue;
+      for (const n of sheets) left.delete(n);
+      later.push({ file: { id: next.id, name: next.name, created_at: next.created_at, revision: next.revision }, sheets });
+    }
+    if (later.length > 0) result.set(set.id, { every: left.size === 0, later });
+  });
+  return result;
 }
 
 export interface ModelFileGroup {
