@@ -6702,6 +6702,22 @@ export default defineScript({
     searchPhrases: ["put the yield study on a sheet", "live yield table", "site yield sheet"],
   },
   {
+    name: "civil.featureLineExchange",
+    summary: "Which grading feature lines an IFC export writes as true 3D curves (an IfcPolyline in an Axis / Curve3D representation, placed in its storey), with each curve's points, low and high heights and 3D length, and why any line has none. It reads the same face the export writes from, so the answer and the file agree point for point. A point counts only when its height is stated: an elevation, a grade from the point before, a height between two stated ones, or a surface that reaches it. A line with a point the plan only fills in to draw it, a point set on a missing surface, or fewer than two distinct points has no curve, and the reason names the point. Omit featureLineIds for every feature line (read civil.feature_line in reads.kinds, no level or zone filter), or pass [] for none; a named id not in the model comes back without a curve, saying so. Writes nothing.",
+    signature: "featureLineExchange(ctx: ScriptContext, spec?: CivilFeatureLineExchangeSpec): CivilFeatureLineExchange",
+    example: kitExampleSource("feature-line-ifc-curves"),
+    topics: ["civil", "feature line", "grading", "ifc", "ifc export", "3d curve", "polyline", "IfcPolyline", "Curve3D", "axis representation", "breakline", "exchange", "round trip", "C-112"],
+    searchPhrases: ["export feature lines to ifc", "feature line as 3d curve", "why does a feature line have no curve in ifc", "grading lines in ifc", "check feature lines before ifc export"],
+  },
+  {
+    name: "civil.placeFeatureLineExchange",
+    summary: "Places a live table of feature lines as an IFC file states them on a sheet (calculation block civil.feature_line_exchange): each line written as a 3D curve with its points, low and high heights and 3D length, and each line without one with the reason, as civil.featureLineExchange reads them. The block stores only which lines to list, never the figures, so each time the sheet draws or prints it reads them again: an edit to a line or a surface it sits on, a deletion, or an undo shows on the sheet. Omit featureLineIds for every feature line, or pass [] for none. Returns the block's id.",
+    signature: "placeFeatureLineExchange(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, options?: { featureLineIds?: readonly string[]; id?: string; title?: string; textSize?: Measure }): string",
+    example: kitExampleSource("feature-line-ifc-curves"),
+    topics: ["civil", "feature line", "ifc", "3d curve", "live sheet", "calculation block", "sheet table", "C-112"],
+    searchPhrases: ["put feature line curves on a sheet", "live feature line ifc table"],
+  },
+  {
     name: "civil.setSitePlanGraphics",
     summary: "Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). On grading plans, showSweptPath displays terrain results on configured routes. Set pondingSurfaceId to show a proposed surface’s live ponding outline and spill markers when known, or pass null to clear it. Grading and site plans use project elevations by default. Choose `elevations: \"datum\"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Turn zone `showFills`, `showOutlines`, `showHatching` and `showZoneLabels` off per view. Colour and line weight per civil class (`civil.parcel`, `civil.setback`, `civil.easement`, `civil.pavement_area`, …, and `civil.grading_surface` for contours) come from the view's category overrides (`documents.setView` `categoryOverrides`, which replaces the view's whole map: pass the entries you want to keep too); `zoneStyles` overrides one zone. See the civil-site-graphics example. Merges current view settings and returns the view id.",
     signature: "setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string",

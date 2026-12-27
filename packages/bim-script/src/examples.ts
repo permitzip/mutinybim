@@ -1609,6 +1609,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.placeYieldStudy", "civil.yieldStudy", "site yield", "live yield sheet", "calculation block", "sheet", "C-118"],
   },
   {
+    name: "feature-line-ifc-curves",
+    title: "Grading feature lines as IFC 3D curves (C-112)",
+    fixture: "showcase",
+    builds: "Reads which Showcase feature lines an IFC file writes as 3D curves, adds a swale with a point left without a height and reads why it has no curve, places the live table on a new sheet, and queues the IFC export.",
+    topics: ["civil.featureLineExchange", "civil.placeFeatureLineExchange", "civil.featureLine", "documents.exportModel", "feature line", "ifc", "3d curve", "C-112"],
+  },
+  {
     name: "zoning-limit-sources",
     title: "See which zoning limits are set and which are built-in",
     builds: "Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.",
