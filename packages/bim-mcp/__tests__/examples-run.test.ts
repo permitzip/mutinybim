@@ -295,13 +295,6 @@ describe("examples: every showcase script runs through the core tools", () => {
     "live-charts": "New model only: it builds its own room 101, which the Showcase has.",
     "pipe-iso-in-context": "New model only: it draws its own grid line 1, which the Showcase has.",
     "register-crosswalk": "New model only: it names its view \"Door Schedule\", a Showcase view name.",
-    // Follow-ups: no ctx.note yet, so the Showcase's strict provenance stops it before any edit.
-    "resize-door": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "schematic-sheet-fit": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "demand-profile": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "structural-load-path": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "duct-through-wall-opening": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "wall-top-structure-gap": "No ctx.note yet: refused by the Showcase's strict provenance.",
   };
   /** Examples a Showcase sheet's notes name. One-word names (`phasing`, `avatars`) read as ordinary words there, so only hyphenated names count. */
   function examplesNamedOnShowcaseSheets(model: ModelState): string[] {
@@ -318,11 +311,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(Object.keys(SHOWCASE_SKIPS).filter((name) => !names.has(name))).toEqual([]);
   });
 
-  it.each(NAMED_ON_SHOWCASE.filter((name) => !(name in SHOWCASE_SKIPS)))("%s, named on a Showcase sheet, previews on the Showcase", async (name) => {
+  // Keep testing these public notes even if a sheet stops naming the example.
+  // A script named by both lists only needs one preview.
+  const publicNotes = new Set(["resize-door", "schematic-sheet-fit", "demand-profile", "structural-load-path", "duct-through-wall-opening", "wall-top-structure-gap"]);
+  const previews = new Set([...NAMED_ON_SHOWCASE.filter((name) => !(name in SHOWCASE_SKIPS)), ...publicNotes]);
+  it.each([...previews])("%s, named on a Showcase sheet, previews on the Showcase", async (name) => {
     const { checked, preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, apply: false });
     expect(checked.findings ?? []).toEqual([]);
     // A report may quote a refusal on purpose (follow-next-step, refusal-repair-hints); the run itself is not refused.
-    expect(preview?.kernel_code).not.toBe("already_exists");
+    if (publicNotes.has(name)) expect(preview?.kernel_code).toBeUndefined();
+    else expect(preview?.kernel_code).not.toBe("already_exists");
     expect(["previewed", "reported"]).toContain(preview?.status);
   }, 120_000);
 

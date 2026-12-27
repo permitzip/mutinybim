@@ -187,11 +187,6 @@
       "count": 5
     }
   },
-  "packages/bim-editor/src/contracts/bim/cost-source/cost-source.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/bim-editor/src/editor/BuildingModelSurface.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
