@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { SHOWCASE_FAN_CHECKLIST } from "@permitzip/bim-pack-mechanical";
+import { SHOWCASE_PUMP_CHECKLIST } from "@permitzip/bim-pack-plumbing";
 import { type Command, type CommissioningTemplate } from "@permitzip/bim-kernel";
 import { COMMISSIONING_CHECKLIST_SHEET_ID, commissioningChecklistSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
 
@@ -6,40 +8,7 @@ export const COMMISSIONING_SHEET = "sheet-m710-commissioning";
 export const COMMISSIONING_FAN_BLOCK = "calc-m710-fans";
 export const COMMISSIONING_PUMP_BLOCK = "calc-m710-pumps";
 
-/**
- * Illustrative functional checklists for the Showcase's fans and pumps
- * (#2287). Supplied here, as a project would supply its own: not any
- * commissioning guideline's form. Steps drop out by what each unit has, and a
- * step's target is read from the unit's type each time the sheet draws.
- */
-export const SHOWCASE_FAN_CHECKLIST: CommissioningTemplate = {
-  id: "showcase.fan-functional",
-  label: "Fan functional checklist",
-  applies: { categories: ["mechanical_equipment"], families: ["Exhaust fan, inline cabinet", "Supply fan, cabinet"] },
-  steps: [
-    { key: "installed", text: "Installed, supports and isolation in place" },
-    { key: "duct", text: "Duct connections complete", when: [{ connector: "duct" }] },
-    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical", systemKind: "power" }] },
-    { key: "voltage", text: "Supply voltage matches the motor", when: [{ connector: "electrical", systemKind: "power" }], target: { param: "voltage", unit: "V" } },
-    { key: "airflow", text: "Airflow at design", target: { param: ["airflow", "exhaust_cfm"], unit: "cfm" } },
-    { key: "static", text: "External static pressure at design", target: { param: "static_pressure", unit: "in_wc" } },
-    { key: "proof", text: "Fan proof reported to controls", when: [{ connector: "electrical", systemKind: "electrical.controls" }] },
-  ],
-};
-
-export const SHOWCASE_PUMP_CHECKLIST: CommissioningTemplate = {
-  id: "showcase.pump-functional",
-  label: "Pump functional checklist",
-  applies: { families: ["Recirculation pump", "Domestic water booster pump"] },
-  steps: [
-    { key: "installed", text: "Installed, isolation valves open, strainer clean" },
-    { key: "rotation", text: "Rotation correct on bump start", when: [{ connector: "electrical" }] },
-    { key: "flow", text: "Flow at design", target: { param: "pump_rated_gpm", unit: "gpm" } },
-    { key: "head", text: "Head at design", target: { param: "pump_rated_head_ft", unit: "ft" } },
-    { key: "shutoff", text: "Shutoff head on a closed valve", target: { param: "pump_shutoff_head_ft", unit: "ft" } },
-    { key: "drive", text: "Drive speed at design", when: [{ param: "drive" }], target: { param: "drive_speed_pct" } },
-  ],
-};
+export { SHOWCASE_FAN_CHECKLIST, SHOWCASE_PUMP_CHECKLIST };
 
 /**
  * M-710: commissioning checklists for the Showcase's fans and pumps, as two

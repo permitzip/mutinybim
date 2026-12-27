@@ -157,6 +157,30 @@ describe("commissioning checklist (#2287)", () => {
     expect(cx.rows.map((r) => `${r.template}:${r.step.key}`)).toEqual([...FAN.steps.map((s) => `t.fan:${s.key}`), "t.mech:tag"]);
   });
 
+  it("uses canonical units, including explicit ratios and every shared quantity kind, in reads and live sheets", () => {
+    const def = typeOf("Commissioned", "mechanical_equipment", [
+      { name: "kva", label: "Rating", kind: "number", unit: "kw" },
+      { name: "tilt", label: "Angle", kind: "angle" },
+      { name: "humidity", label: "Humidity", kind: "number", unit: "%" },
+      { name: "ratio", label: "Ratio", kind: "number", unit: "1" },
+      { name: "pressure", label: "Pressure", kind: "number", unit: "Pa" },
+      { name: "flow", label: "Flow", kind: "number", unit: "L/s" },
+      { name: "none", label: "Unstated", kind: "number", unit: "none" },
+    ], { kva: 75, tilt: 45, humidity: 60, ratio: 0.6, pressure: 249.0889, flow: 3.785411784, none: 3 });
+    const elements = model([typeEl("ty.check", def), partEl("check", "ty.check", "C-1")]);
+    const template: CommissioningTemplate = {
+      ...FAN, applies: { families: ["Commissioned"] }, steps: [
+        { param: "kva" }, { param: "kva", unit: "kVA" }, { param: "kva", unit: "kW" },
+        { param: "tilt" }, { param: "humidity" }, { param: "humidity", unit: "1" }, { param: "ratio", unit: "%" },
+        { param: "pressure", unit: "in_wc" }, { param: "flow", unit: "gpm" }, { param: "none", unit: "%" },
+      ].map((target, i) => ({ key: `s${i}`, text: target.param, target })),
+    };
+    const expected = ["75 kVA", "75 kVA", "WITHHELD", "45 deg", "60 %", "0.6 1", "60 %", "1 in_wc", "60 gpm", "3 (NO UNIT)"];
+    expect(commissioningChecklist(elements, { templates: [template] }).rows.map(commissioningTargetText)).toEqual(expected);
+    const sheet = commissioningChecklistSheetSpec({ elements }, { template });
+    expect(sheet.sections?.[0]?.rows.map((r) => r[2])).toEqual(expected);
+  });
+
   it("refuses unknown keys, bad conditions, duplicate keys and unknown units, in words", () => {
     expect(commissioningTemplateProblem({ ...FAN, extra: 1 })).toBe("extra isn't a template key; use id, label, applies, steps");
     expect(commissioningTemplateProblem({ ...FAN, applies: {} })).toBe("template t.fan: applies needs categories or families, so it doesn't take every part");
@@ -176,6 +200,18 @@ describe("commissioning checklist (#2287)", () => {
 });
 
 describe("commissioning checklist block (#2287)", () => {
+  it("retains additive saved metadata, refuses malformed nested conditions and lists, and keeps new input strict", () => {
+    const template = { ...FAN, revision: 2, steps: [{ key: "installed", text: "Installed", future: true }] };
+    const saved = commissioningChecklistInputFromOptions({ t0: JSON.stringify(template) });
+    expect(saved).toEqual({ template });
+    if ("refused" in saved) throw new Error(saved.refused);
+    expect(commissioningChecklistSheetSpec({ elements: model() }, saved).sections?.[0]?.rows).toHaveLength(2);
+    expect(() => commissioningChecklistSheetOptions({ template })).toThrow("future isn't a step key");
+    const invalid = { ...template, steps: [{ key: "installed", text: "Installed", when: [{ connector: 12 }] }] };
+    expect(commissioningChecklistInputFromOptions({ t0: JSON.stringify(invalid) })).toMatchObject({ refused: expect.stringContaining("steps.0.when.0.connector") });
+    expect(commissioningChecklistInputFromOptions({ t0: JSON.stringify(template), e0: "[3]" })).toMatchObject({ refused: expect.stringContaining("elements.0") });
+  });
+
   it("stores the template and elements in flat options, omitted and empty kept apart", () => {
     const long: CommissioningTemplate = { ...FAN, steps: Array.from({ length: 30 }, (_, i) => ({ key: `s${i}`, text: `Step number ${i} with some words to make the template long` })) };
     const options = commissioningChecklistSheetOptions({ template: long });

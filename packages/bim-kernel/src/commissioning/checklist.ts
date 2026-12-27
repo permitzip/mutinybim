@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { convert, isUnitCode, unitAllowed, type UnitCode } from "@permitzip/bim-units";
-import { PART_CATEGORIES, paramNamed, paramUnitBinding, paramValue, type PartCategory, type PartTypeDefinition } from "../parts";
+import { convert, isUnitCode, UnitError } from "@permitzip/bim-units";
+import { z } from "zod";
+import { isRegistryIdShape } from "../ids";
+import { PART_CATEGORIES, isKnownPartCategory, paramNamed, parameterOfParamDef, paramValue, type PartCategory, type PartTypeDefinition } from "../parts";
 import { elementsOfKind } from "../store";
 import type { BimElement, ParamValue, PartInstance } from "../types";
 
@@ -20,11 +22,11 @@ import type { BimElement, ParamValue, PartInstance } from "../types";
 
 /** A condition on what a part has. Give exactly one of connector, section or param. */
 export interface CommissioningCondition {
-  /** The part's type has a connector of this domain (`duct`, `pipe`, `electrical`). */
+  /** The part's type has a connector of this registered domain. */
   readonly connector?: string;
-  /** With `connector`: only a connector of this system kind (`electrical.controls`, `exhaust_air`). */
+  /** With `connector`: only a connector matching this registered system kind. */
   readonly systemKind?: string;
-  /** The part's type has a section of this role (`fan`, `heating_coil`, `damper`). */
+  /** The part's type has a section with this role. */
   readonly section?: string;
   /** The part (or its type) has a value for this parameter (blank text and `false` count as none). With `equals`: that value (text case-insensitive). */
   readonly param?: string;
@@ -33,9 +35,9 @@ export interface CommissioningCondition {
 
 /** The design value a step checks against: the first of `param` the part has a value for. */
 export interface CommissioningTarget {
-  /** One parameter name, or names to try in order (`["airflow", "exhaust_cfm"]`). */
+  /** One parameter name, or names to try in order (`["design_length", "length"]`). */
   readonly param: string | readonly string[];
-  /** The unit to show it in (a unit code: `cfm`, `gpm`, `V`). A value in another unit of the same quantity is converted; a different quantity is withheld. */
+  /** The unit to show it in (a unit code such as `mm` or `ft`). A value in another unit of the same quantity is converted; a different quantity is withheld. */
   readonly unit?: string;
 }
 
@@ -61,7 +63,7 @@ export interface CommissioningApplies {
 export interface CommissioningTemplate {
   /** Stable id: letters, digits, `.`, `_`, `-`. */
   readonly id: string;
-  /** What the checklist is called ("Fan functional checklist"). */
+  /** What the checklist is called ("Equipment functional checklist"). */
   readonly label: string;
   readonly applies: CommissioningApplies;
   readonly steps: readonly CommissioningStep[];
@@ -114,7 +116,7 @@ export interface CommissioningSkippedStep {
   readonly mark: string | null;
   readonly template: string;
   readonly step: string;
-  /** Why it dropped out: "no electrical connector", "gas connector present". */
+  /** The condition that excluded this step. */
   readonly because: string;
 }
 
@@ -154,107 +156,86 @@ export const COMMISSIONING_TEMPLATES_MAX = 10;
 export const COMMISSIONING_STEPS_MAX = 40;
 export const COMMISSIONING_STEP_TEXT_MAX = 200;
 export const COMMISSIONING_ELEMENTS_MAX = 2000;
-const TEMPLATE_KEYS = ["id", "label", "applies", "steps"] as const;
-const APPLIES_KEYS = ["categories", "families"] as const;
-const STEP_KEYS = ["key", "text", "when", "unless", "target"] as const;
-const CONDITION_KEYS = ["connector", "systemKind", "section", "param", "equals"] as const;
-const TARGET_KEYS = ["param", "unit"] as const;
-const OPTION_KEYS = ["templates", "elements"] as const;
-const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
-const STEP_KEY = /^[a-z][a-z0-9_]{0,39}$/;
-const NAME = /^[a-z][a-z0-9_.]{0,63}$/;
+// The saved model may contain fields written by a newer client. For new
+// requests, catch typos before they can silently broaden a checklist.
+function checklistSchemas(stored: boolean) {
+  function object<S extends z.ZodRawShape>(shape: S, unknownKey: string) {
+    return stored ? z.looseObject(shape) : z.strictObject(shape, {
+      error: (issue) => issue.code === "unrecognized_keys" ? `${issue.keys.join(", ")} isn't ${unknownKey}` : undefined,
+    });
+  }
+  const words = (max: number) => z.string().max(max).refine((s) => s.trim() !== "" && !/\p{Cc}/u.test(s), "give nonempty text without control characters");
+  const name = z.string().regex(/^[a-z][a-z0-9_.]{0,63}$/, "give a lower-case name from the part type");
+  const registryId = z.string().refine(isRegistryIdShape, "give a registered id");
+  const condition: z.ZodType<CommissioningCondition> = object({
+    connector: registryId.optional(), systemKind: registryId.optional(), section: name.optional(), param: name.optional(),
+    equals: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  }, "a condition key; use connector (with systemKind), section, or param (with equals)")
+    .refine((c) => [c.connector, c.section, c.param].filter((v) => v !== undefined).length === 1, "give exactly one of connector, section or param")
+    .refine((c) => c.systemKind === undefined || c.connector !== undefined, "systemKind goes with connector")
+    .refine((c) => c.equals === undefined || c.param !== undefined, "equals goes with param");
+  const paramHint = "target.param is a parameter name, or a list of up to 8 to try in order";
+  const target: z.ZodType<CommissioningTarget> = object({
+    param: z.union([name, z.array(name).min(1, paramHint).max(8, paramHint)], { error: paramHint }),
+    unit: z.string().refine(isUnitCode, { error: (issue) => `target.unit "${String(issue.input)}" isn't a unit code (for example mm, ft or kg)` }).optional(),
+  }, "a target key; use param or unit");
+  const conditions = (key: string) => z.array(condition).min(1, `${key} is a list of one or more conditions; leave it out for none`).optional();
+  const step: z.ZodType<CommissioningStep> = object({
+    key: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "key is lower case, digits and underscores, starting with a letter (at most 40)"),
+    text: words(COMMISSIONING_STEP_TEXT_MAX), when: conditions("when"), unless: conditions("unless"), target: target.optional(),
+  }, "a step key; use key, text, when, unless, target");
+  const category = z.custom<PartCategory>(isKnownPartCategory, {
+    error: (issue) => `"${String(issue.input)}" isn't a part category; use ${PART_CATEGORIES.join(", ")}`,
+  });
+  const applies: z.ZodType<CommissioningApplies> = object({
+    categories: z.array(category).optional(), families: z.array(words(120)).optional(),
+  }, "an applies key; use categories or families");
+  const template: z.ZodType<CommissioningTemplate> = object({
+    id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/, "a template id is letters, digits, dots, dashes or underscores (at most 80)"),
+    label: words(120), applies, steps: z.array(step).max(COMMISSIONING_STEPS_MAX),
+  }, "a template key; use id, label, applies, steps").superRefine((t, ctx) => {
+    if (t.applies.categories === undefined && t.applies.families === undefined) {
+      ctx.addIssue({ code: "custom", message: `template ${t.id}: applies needs categories or families, so it doesn't take every part` });
+    }
+    if (!t.steps.length) ctx.addIssue({ code: "custom", message: `template ${t.id}: give at least one step` });
+    const seen = new Set<string>();
+    for (const [i, s] of t.steps.entries()) {
+      if (seen.has(s.key)) ctx.addIssue({ code: "custom", message: `template ${t.id} step ${i + 1}: key ${s.key} is used twice` });
+      seen.add(s.key);
+    }
+  });
+  const options: z.ZodType<CommissioningChecklistOptions> = object({
+    templates: z.array(template).min(1, "give at least one template").max(COMMISSIONING_TEMPLATES_MAX),
+    elements: z.array(z.string()).max(COMMISSIONING_ELEMENTS_MAX).optional(),
+  }, "an option; use templates or elements").superRefine(({ templates }, ctx) => {
+    const ids = new Set<string>();
+    for (const { id } of templates) {
+      if (ids.has(id)) ctx.addIssue({ code: "custom", message: `template ${id} is given twice` });
+      ids.add(id);
+    }
+  });
+  return { template, options };
+}
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const words = (v: unknown, max: number): v is string => typeof v === "string" && v.trim() !== "" && v.length <= max && !/\p{Cc}/u.test(v);
-const unknownKeys = (o: Record<string, unknown>, known: readonly string[]) => Object.keys(o).filter((k) => !known.includes(k));
+const request = checklistSchemas(false);
+export const storedCommissioningChecklistSchema = checklistSchemas(true).options;
 
-function conditionProblem(c: unknown, where: string): string | null {
-  if (!isObject(c)) return `${where}: each condition is { connector }, { section } or { param }`;
-  const extra = unknownKeys(c, CONDITION_KEYS);
-  if (extra.length) return `${where}: ${extra.join(", ")} isn't a condition key; use connector (with systemKind), section, or param (with equals)`;
-  const kinds = (["connector", "section", "param"] as const).filter((k) => c[k] !== undefined);
-  if (kinds.length !== 1) return `${where}: give exactly one of connector, section or param`;
-  for (const k of kinds) if (typeof c[k] !== "string" || !NAME.test(c[k] as string)) return `${where}: ${k} must be a lower-case name such as ${k === "connector" ? "electrical" : k === "section" ? "fan" : "has_vfd"}`;
-  if (c.systemKind !== undefined && (c.connector === undefined || typeof c.systemKind !== "string" || !NAME.test(c.systemKind))) return `${where}: systemKind goes with connector, as a lower-case name such as electrical.controls`;
-  if (c.equals !== undefined && (c.param === undefined || !["string", "number", "boolean"].includes(typeof c.equals) || (typeof c.equals === "number" && !Number.isFinite(c.equals)))) return `${where}: equals goes with param, as a word, number or true/false`;
-  return null;
+export function commissioningProblem(error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (!issue) return "give a checklist template";
+  return issue.path.length && issue.path.join(".") !== "templates" ? `${issue.path.join(".")}: ${issue.message}` : issue.message;
 }
 
 /** Why a template can't be used, or null. */
 export function commissioningTemplateProblem(t: unknown): string | null {
-  if (!isObject(t)) return "a template is { id, label, applies, steps }";
-  const extra = unknownKeys(t, TEMPLATE_KEYS);
-  if (extra.length) return `${extra.join(", ")} isn't a template key; use ${TEMPLATE_KEYS.join(", ")}`;
-  if (typeof t.id !== "string" || !ID.test(t.id)) return "a template id is letters, digits, dots, dashes or underscores (at most 80)";
-  const name = `template ${t.id}`;
-  if (!words(t.label, 120)) return `${name}: label must be words (at most 120 characters)`;
-  if (!isObject(t.applies)) return `${name}: applies names the equipment it is for ({ categories, families })`;
-  const extraApplies = unknownKeys(t.applies, APPLIES_KEYS);
-  if (extraApplies.length) return `${name}: ${extraApplies.join(", ")} isn't an applies key; use categories or families`;
-  if (t.applies.categories === undefined && t.applies.families === undefined) return `${name}: applies needs categories or families, so it doesn't take every part`;
-  for (const k of APPLIES_KEYS) {
-    const list = t.applies[k];
-    if (list !== undefined && (!Array.isArray(list) || list.some((x) => !words(x, 120)))) return `${name}: applies.${k} must be a list of words`;
-  }
-  const unknownCats = ((t.applies.categories ?? []) as string[]).filter((c) => !(PART_CATEGORIES as readonly string[]).includes(c));
-  if (unknownCats.length) return `${name}: ${unknownCats.map((c) => `"${c}"`).join(", ")} isn't a part category; use ${PART_CATEGORIES.join(", ")}`;
-  if (!Array.isArray(t.steps) || t.steps.length === 0) return `${name}: give at least one step`;
-  if (t.steps.length > COMMISSIONING_STEPS_MAX) return `${name}: at most ${COMMISSIONING_STEPS_MAX} steps`;
-  const seen = new Set<string>();
-  for (const [i, s] of t.steps.entries()) {
-    const at = `${name} step ${i + 1}`;
-    if (!isObject(s)) return `${at}: a step is { key, text, when?, unless?, target? }`;
-    const extraStep = unknownKeys(s, STEP_KEYS);
-    if (extraStep.length) return `${at}: ${extraStep.join(", ")} isn't a step key; use ${STEP_KEYS.join(", ")}`;
-    if (typeof s.key !== "string" || !STEP_KEY.test(s.key)) return `${at}: key is lower case, digits and underscores, starting with a letter (at most 40)`;
-    if (seen.has(s.key)) return `${at}: key ${s.key} is used twice`;
-    seen.add(s.key);
-    if (!words(s.text, COMMISSIONING_STEP_TEXT_MAX)) return `${at} (${s.key}): text must be words (at most ${COMMISSIONING_STEP_TEXT_MAX} characters)`;
-    for (const list of ["when", "unless"] as const) {
-      const conds = s[list];
-      if (conds === undefined) continue;
-      if (!Array.isArray(conds) || conds.length === 0) return `${at} (${s.key}): ${list} is a list of one or more conditions; leave it out for none`;
-      for (const c of conds) {
-        const p = conditionProblem(c, `${at} (${s.key}) ${list}`);
-        if (p) return p;
-      }
-    }
-    if (s.target !== undefined) {
-      if (!isObject(s.target)) return `${at} (${s.key}): target is { param, unit? }`;
-      const extraTarget = unknownKeys(s.target, TARGET_KEYS);
-      if (extraTarget.length) return `${at} (${s.key}): ${extraTarget.join(", ")} isn't a target key; use param or unit`;
-      const params = typeof s.target.param === "string" ? [s.target.param] : s.target.param;
-      if (!Array.isArray(params) || params.length === 0 || params.length > 8 || params.some((p) => typeof p !== "string" || !NAME.test(p))) {
-        return `${at} (${s.key}): target.param is a parameter name, or a list of up to 8 to try in order`;
-      }
-      if (s.target.unit !== undefined && (typeof s.target.unit !== "string" || !isUnitCode(s.target.unit))) return `${at} (${s.key}): target.unit "${String(s.target.unit)}" isn't a unit code (cfm, gpm, V, ft, Pa, …)`;
-    }
-  }
-  return null;
+  const result = request.template.safeParse(t);
+  return result.success ? null : commissioningProblem(result.error);
 }
 
 /** Why checklist options can't be used, or null. */
 export function commissioningChecklistOptionsProblem(options: unknown): string | null {
-  if (!isObject(options)) return "give the options as { templates, elements? }";
-  const extra = unknownKeys(options, OPTION_KEYS);
-  if (extra.length) return `${extra.join(", ")} isn't an option; use templates or elements`;
-  const templates = options.templates;
-  if (!Array.isArray(templates) || templates.length === 0) return "give at least one template";
-  if (templates.length > COMMISSIONING_TEMPLATES_MAX) return `at most ${COMMISSIONING_TEMPLATES_MAX} templates`;
-  const ids = new Set<string>();
-  for (const t of templates) {
-    const p = commissioningTemplateProblem(t);
-    if (p) return p;
-    const id = (t as CommissioningTemplate).id;
-    if (ids.has(id)) return `template ${id} is given twice`;
-    ids.add(id);
-  }
-  const els = options.elements;
-  if (els !== undefined) {
-    if (!Array.isArray(els) || els.some((e) => typeof e !== "string")) return "elements must be a list of element ids";
-    if (els.length > COMMISSIONING_ELEMENTS_MAX) return `at most ${COMMISSIONING_ELEMENTS_MAX} elements`;
-  }
-  return null;
+  const result = request.options.safeParse(options);
+  return result.success ? null : commissioningProblem(result.error);
 }
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -306,7 +287,7 @@ function conditionWords(c: CommissioningCondition, lacks: boolean): string {
   return lacks ? `${c.param} is not ${String(c.equals)}` : `${c.param} is ${String(c.equals)}`;
 }
 
-/** Why a step drops out for this part ("no electrical connector"), or null when it applies. */
+/** Why a step drops out for this part, or null when it applies. */
 function dropsOut(step: CommissioningStep, def: PartTypeDefinition, part: PartInstance): string | null {
   for (const c of step.when ?? []) if (!holds(c, def, part)) return conditionWords(c, true);
   for (const c of step.unless ?? []) if (holds(c, def, part)) return conditionWords(c, false);
@@ -328,9 +309,11 @@ function targetOf(target: CommissioningTarget, def: PartTypeDefinition, part: Pa
     }
     if (got === null) continue;
     const p = paramNamed(def, name);
-    const binding = p?.kind === "length" ? { kind: "length" as const, unit: "mm" as UnitCode } : p?.kind === "number" ? paramUnitBinding(p.unit) : null;
-    const stated = binding && binding.kind !== "dimensionless" ? binding : null;
-    const want = target.unit as UnitCode | undefined;
+    // An explicit dimensionless code has a scale. Omission and the legacy
+    // "none" sentinel do not assert a unit.
+    const stated = p && (p.kind !== "number" || (p.unit !== undefined && p.unit !== "none"))
+      ? parameterOfParamDef(p, def.instanceParams.includes(p) ? "instance" : "type").storedUnit : undefined;
+    const want = target.unit !== undefined && isUnitCode(target.unit) ? target.unit : undefined;
     if (typeof got.value !== "number") {
       if (want === undefined) return { targetStatus: "read", target: { value: got.value, unit: null, param: name, basis: got.basis } };
       return { targetStatus: "withheld", target: { value: got.value, unit: null, param: name, basis: got.basis }, reason: `${name} is not a number, so it can't be read in ${want}` };
@@ -341,11 +324,16 @@ function targetOf(target: CommissioningTarget, def: PartTypeDefinition, part: Pa
         ? { targetStatus: "read", target: target0 }
         : { targetStatus: "no-unit", target: target0, reason: `${name} states no unit, so ${want} is not confirmed` };
     }
-    if (want === undefined || want === stated.unit) return { targetStatus: "read", target: { value: got.value, unit: stated.unit, param: name, basis: got.basis } };
-    if (!unitAllowed(stated.kind, want)) {
-      return { targetStatus: "withheld", target: { value: got.value, unit: stated.unit, param: name, basis: got.basis }, reason: `${name} is in ${stated.unit}, which can't be read as ${want}` };
+    const source = { value: got.value, unit: stated, param: name, basis: got.basis };
+    if (want === undefined || want === stated) return { targetStatus: "read", target: source };
+    // convert checks every shared quantity kind for the two units.
+    try {
+      const value = ROUND(convert(got.value, stated, want));
+      if (Number.isFinite(value)) return { targetStatus: "read", target: { ...source, value, unit: want } };
+    } catch (error) {
+      if (!(error instanceof UnitError)) throw error;
     }
-    return { targetStatus: "read", target: { value: ROUND(convert(got.value, stated.unit, want)), unit: want, param: name, basis: got.basis } };
+    return { targetStatus: "withheld", target: source, reason: `${name} is in ${stated}, which can't be read as ${want}` };
   }
   const tried = names.join(", ");
   return { targetStatus: "missing", target: null, reason: unreadable.length ? `no readable value: ${unreadable.join("; ")}` : `no value for ${tried}` };
@@ -360,11 +348,17 @@ const COLLATOR = new Intl.Collator("en", { numeric: true, sensitivity: "base" })
  * options are refused.
  */
 export function commissioningChecklist(elements: Elements, options: CommissioningChecklistOptions): CommissioningChecklist {
-  const refused = commissioningChecklistOptionsProblem(options);
-  if (refused) throw new Error(refused);
+  const result = request.options.safeParse(options);
+  if (!result.success) throw new Error(commissioningProblem(result.error));
+  return checklistForValidatedOptions(elements, result.data);
+}
+
+/** @internal Called after validating either a saved block or a new request. */
+export function checklistForValidatedOptions(elements: Elements, options: CommissioningChecklistOptions): CommissioningChecklist {
   const named = options.elements ? [...new Set(options.elements.map((e) => e.trim()))] : null;
   const only = named ? new Set(named) : null;
   const unknownElements = named ? named.filter((id) => !Object.hasOwn(elements, id) || elements[id] === undefined).sort() : [];
+  const missing = new Set(unknownElements);
   const covered = new Set<string>();
   const problems: CommissioningChecklistProblem[] = [];
   const notPlaced: string[] = [];
@@ -418,17 +412,17 @@ export function commissioningChecklist(elements: Elements, options: Commissionin
     problems,
     notPlaced: notPlaced.sort(),
     unknownElements,
-    notCovered: named ? named.filter((id) => !unknownElements.includes(id) && !covered.has(id)).sort() : [],
+    notCovered: named ? named.filter((id) => !missing.has(id) && !covered.has(id)).sort() : [],
   };
 }
 
-/** A target as a checklist prints it: "300 cfm", "MISSING", "WITHHELD", "—" for no target. */
+/** A target as a checklist prints it: "300 mm", "MISSING", "WITHHELD", "—" for no target. */
 export function commissioningTargetText(row: Pick<CommissioningChecklistRow, "targetStatus" | "target">): string {
   if (row.targetStatus === "none") return "-";
   if (row.targetStatus === "missing") return "MISSING";
   if (row.targetStatus === "withheld") return "WITHHELD";
   const t = row.target;
   if (!t) return "MISSING";
-  const v = typeof t.value === "number" ? String(t.value) : String(t.value);
+  const v = String(t.value);
   return row.targetStatus === "no-unit" ? `${v} (NO UNIT)` : t.unit ? `${v} ${t.unit}` : v;
 }

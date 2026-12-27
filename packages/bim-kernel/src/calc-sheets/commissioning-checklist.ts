@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+import { CALC_OPTION_LENGTH, optionPieces, readOptionPieces } from "../blocks/option-text";
 import {
-  commissioningChecklist, commissioningChecklistOptionsProblem, commissioningTargetText, commissioningTemplateProblem,
+  checklistForValidatedOptions, commissioningChecklistOptionsProblem, commissioningTargetText, commissioningProblem, storedCommissioningChecklistSchema,
   type CommissioningChecklist, type CommissioningTemplate,
 } from "../commissioning/checklist";
 import type { PackRefusal } from "../packs/points";
@@ -24,7 +25,6 @@ import type { CalcSheetSpec } from "./types";
 export const COMMISSIONING_CHECKLIST_SHEET_ID = "kernel.commissioning_checklist";
 
 /** Block options are flat words of at most 400 characters: the template and the element list are JSON cut into pieces. */
-const PIECE = 400;
 const PIECES_MAX = 60;
 
 export interface CommissioningChecklistBlockInput {
@@ -33,34 +33,16 @@ export interface CommissioningChecklistBlockInput {
   readonly elements?: readonly string[];
 }
 
-function pieces(prefix: string, json: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (let i = 0; i * PIECE < json.length; i++) out[`${prefix}${i}`] = json.slice(i * PIECE, (i + 1) * PIECE);
-  return out;
-}
-
 /** The block's flat options for `input`. Throws when the template or elements are refused, or too long for a block. */
 export function commissioningChecklistSheetOptions(input: CommissioningChecklistBlockInput): Readonly<Record<string, string>> {
   const problem = commissioningChecklistOptionsProblem({ templates: [input.template], ...(input.elements !== undefined ? { elements: input.elements } : {}) });
   if (problem) throw new Error(problem);
-  const t = pieces("t", JSON.stringify(input.template));
-  const e = input.elements !== undefined ? pieces("e", JSON.stringify(input.elements)) : {};
+  const t = optionPieces("t", JSON.stringify(input.template));
+  const e = input.elements !== undefined ? optionPieces("e", JSON.stringify(input.elements)) : {};
   if (Object.keys(t).length > PIECES_MAX || Object.keys(e).length > PIECES_MAX) {
-    throw new Error(`a checklist block holds at most ${PIECES_MAX * PIECE} characters of template and of element ids; use fewer steps or elements`);
+    throw new Error(`a checklist block holds at most ${PIECES_MAX * CALC_OPTION_LENGTH} characters of template and of element ids; use fewer steps or elements`);
   }
   return { ...t, ...e };
-}
-
-function joined(o: Readonly<Record<string, unknown>>, prefix: string): string | null | PackRefusal {
-  const keys = Object.keys(o).filter((k) => new RegExp(`^${prefix}\\d+$`).test(k));
-  if (keys.length === 0) return null;
-  const parts: string[] = [];
-  for (let i = 0; i < keys.length; i++) {
-    const v = o[`${prefix}${i}`];
-    if (typeof v !== "string") return { refused: `the checklist block's option ${prefix}${i} is missing, so its ${prefix === "t" ? "template" : "element list"} can't be read` };
-    parts.push(v);
-  }
-  return parts.join("");
 }
 
 /** The input back from a block's options, or the reason in words. */
@@ -68,10 +50,10 @@ export function commissioningChecklistInputFromOptions(options: Readonly<Record<
   const o = options ?? {};
   const unknown = Object.keys(o).filter((k) => !/^[te]\d+$/.test(k));
   if (unknown.length) return { refused: `A commissioning checklist block takes only its template and elements; ${unknown.join(", ")} is not one of them.` };
-  const t = joined(o, "t");
+  const t = readOptionPieces(o, "t");
   if (t === null) return { refused: "A commissioning checklist block needs the template it prints (documents.commissioningChecklistBlock)." };
   if (typeof t !== "string") return t;
-  const e = joined(o, "e");
+  const e = readOptionPieces(o, "e");
   if (e !== null && typeof e !== "string") return e;
   let template: unknown;
   let elements: unknown;
@@ -81,17 +63,12 @@ export function commissioningChecklistInputFromOptions(options: Readonly<Record<
   } catch {
     return { refused: "The checklist block's stored template or element list isn't readable." };
   }
-  const problem = commissioningChecklistOptionsProblem({ templates: [template], ...(elements !== undefined ? { elements } : {}) });
-  if (problem) return { refused: `The checklist block's template is refused: ${problem}.` };
-  if (!isTemplate(template)) return { refused: "The checklist block's stored template isn't readable." };
-  if (elements === undefined) return { template };
-  if (!isStringList(elements)) return { refused: "The checklist block's stored element list isn't readable." };
-  return { template, elements };
+  const parsed = storedCommissioningChecklistSchema.safeParse({ templates: [template], elements });
+  if (!parsed.success) return { refused: `The checklist block's template or elements are refused: ${commissioningProblem(parsed.error)}.` };
+  const [saved] = parsed.data.templates;
+  if (!saved) return { refused: "The checklist block's stored template is missing." };
+  return { template: saved, ...(parsed.data.elements !== undefined ? { elements: parsed.data.elements } : {}) };
 }
-
-// The validator above has already checked the whole shape; these only tell the compiler.
-const isTemplate = (value: unknown): value is CommissioningTemplate => commissioningTemplateProblem(value) === null;
-const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
 
 /** Plain characters a printed sheet's font has. */
 const printable = (text: string) => text.replace(/…/g, "...").replace(/[–—]/g, "-").replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
@@ -107,7 +84,7 @@ function fromWords(row: CommissioningChecklist["rows"][number]): string {
 
 /** The sheet the block draws for `input` on `model` (exported for tests and the Showcase). */
 export function commissioningChecklistSheetSpec(model: Pick<ModelState, "elements">, input: CommissioningChecklistBlockInput): CalcSheetSpec {
-  const cx = commissioningChecklist(model.elements, { templates: [input.template], ...(input.elements !== undefined ? { elements: input.elements } : {}) });
+  const cx = checklistForValidatedOptions(model.elements, { templates: [input.template], ...(input.elements !== undefined ? { elements: input.elements } : {}) });
   const t = input.template;
   const c = cx.counts;
   const notRead = [
