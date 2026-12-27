@@ -1,7 +1,7 @@
 import { questionByNumber, type FindingRef, type ModelState } from "@permitzip/bim-kernel";
 import { decisionReach, findingSourceIds, findingTrace, lintFindingRef, type DecisionReach, type FindingTrace } from "@permitzip/bim-kernel/findings";
 import type { ScriptContext } from "./context";
-import { runClashCheck } from "./kit-checks";
+import type { runClashCheck } from "./kit-checks";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { ScriptBuildError, onCompleteWorking, onWorking, sliceOf } from "./working";
 
@@ -64,7 +64,7 @@ function planOf(model: ModelState, spec: FindingLedgerSpec, helper: string): Pla
 }
 
 /** The clash check's findings as the ledger reads them: near the live ids among `elementIds` and naming one, or over the whole model. */
-function clashRefs(ctx: ScriptContext, model: ModelState, elementIds: readonly string[] | undefined, checked: Set<string>): FindingRef[] {
+function clashRefs(check: typeof runClashCheck, ctx: ScriptContext, model: ModelState, elementIds: readonly string[] | undefined, checked: Set<string>): FindingRef[] {
   let found;
   if (elementIds) {
     const live = elementIds.filter((id) => {
@@ -73,17 +73,17 @@ function clashRefs(ctx: ScriptContext, model: ModelState, elementIds: readonly s
     });
     // Nothing left to check near: a clash can't name an element that is gone.
     if (live.length === 0) return [];
-    found = runClashCheck(ctx, { ids: live, involving: true, scope: "all" }, checked);
-  } else found = runClashCheck(ctx, {}, checked);
+    found = check(ctx, { ids: live, involving: true, scope: "all" }, checked);
+  } else found = check(ctx, {}, checked);
   return found.map((f) => lintFindingRef(f, model, "main"));
 }
 
 /** `checks.findingLedger`: each finding about the elements, its standing, who decided, when and why, and what it links to. */
-export function readFindingLedger(ctx: ScriptContext, spec: FindingLedgerSpec, helper = "checks.findingLedger", clashes?: boolean): FindingTrace {
+export function readFindingLedger(check: typeof runClashCheck, ctx: ScriptContext, spec: FindingLedgerSpec, helper = "checks.findingLedger", clashes?: boolean): FindingTrace {
   const planned = onCompleteWorking(ctx, helper, (model) => planOf(model, spec, helper), `${helper}: ${PARTIAL_FINDINGS_WORDS}`);
   const plan = clashes === undefined ? planned : { ...planned, clashes };
   const checked = new Set<string>();
-  const findings = plan.clashes ? onWorking(ctx, helper, (model) => clashRefs(ctx, model, plan.elementIds, checked)) : [];
+  const findings = plan.clashes ? onWorking(ctx, helper, (model) => clashRefs(check, ctx, model, plan.elementIds, checked)) : [];
   return onCompleteWorking(ctx, helper, (model) => findingTrace(model, {
     ...(plan.elementIds ? { elementIds: plan.elementIds } : {}),
     ...(plan.rows ? { sources: plan.rows } : {}),
@@ -112,7 +112,7 @@ export interface CoordinationTraceOptions {
 const TRACE_OPTIONS = knownOptionKeys<CoordinationTraceOptions>({ clashes: true });
 
 /** `documents.coordinationTrace`'s findings: the model's own sources, clashes when asked, and every decision naming the elements. Empty with the reason on a partial slice. */
-export function traceFindings(ctx: ScriptContext, elementIds: readonly string[], options: CoordinationTraceOptions | undefined, helper: string): { readonly findings: FindingTrace["entries"]; readonly findingSourcesRead: readonly string[]; readonly unreadableDecisions: number; readonly findingsNotRead?: string } {
+export function traceFindings(check: typeof runClashCheck, ctx: ScriptContext, elementIds: readonly string[], options: CoordinationTraceOptions | undefined, helper: string): { readonly findings: FindingTrace["entries"]; readonly findingSourcesRead: readonly string[]; readonly unreadableDecisions: number; readonly findingsNotRead?: string } {
   if (options !== undefined) {
     if (typeof options !== "object" || options === null || Array.isArray(options)) throw new ScriptBuildError(`${helper}: options is an object ({ clashes: true }).`);
     assertKnownOptions(options, TRACE_OPTIONS, helper);
@@ -121,7 +121,7 @@ export function traceFindings(ctx: ScriptContext, elementIds: readonly string[],
   if (sliceOf(ctx)?.complete !== true) return { findings: [], findingSourcesRead: [], unreadableDecisions: 0, findingsNotRead: PARTIAL_FINDINGS_WORDS };
   const ids = elementIds.filter((id) => typeof id === "string" && id.trim() !== "");
   if (ids.length === 0) return { findings: [], findingSourcesRead: [], unreadableDecisions: 0 };
-  const ledger = readFindingLedger(ctx, { elementIds: ids }, helper, options?.clashes === true);
+  const ledger = readFindingLedger(check, ctx, { elementIds: ids }, helper, options?.clashes === true);
   return { findings: ledger.entries, findingSourcesRead: ledger.sourcesRead, unreadableDecisions: ledger.unreadableDecisions };
 }
 

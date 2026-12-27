@@ -2,6 +2,7 @@ import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
 import { componentFootprintsOf } from "@permitzip/bim-pack-architecture";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
+import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
@@ -4638,7 +4639,7 @@ export const documents = {
    */
   coordinationTrace(ctx: ScriptContext, elementIds: readonly string[], options?: CoordinationTraceOptions): ElementCoordinationTrace & ReturnType<typeof traceFindings> {
     const trace = onWorking(ctx, "documents.coordinationTrace", (model) => elementCoordinationTrace(model, elementIds));
-    return { ...trace, ...traceFindings(ctx, elementIds, options, "documents.coordinationTrace") };
+    return { ...trace, ...traceFindings(runClashCheck, ctx, elementIds, options, "documents.coordinationTrace") };
   },
   /**
    * Everything one question or determination reached (#2261): "what else did that decision touch?" The elements it and

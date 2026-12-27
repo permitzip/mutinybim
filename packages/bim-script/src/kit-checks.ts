@@ -1660,7 +1660,7 @@ export const checks = {
    * a person records a decision (`record_finding_disposition`). Needs the whole model (`reads: { all: true }`).
    */
   findingLedger(ctx: ScriptContext, spec: FindingLedgerSpec = {}): FindingTrace {
-    return readFindingLedger(ctx, spec);
+    return readFindingLedger(runClashCheck, ctx, spec);
   },
   /** Compare scheduled quantities with placed parts and check every part's required service ports. */
   partInventory(ctx: ScriptContext, spec: PartInventorySpec): PartInventoryReport {

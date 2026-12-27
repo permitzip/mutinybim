@@ -27,8 +27,8 @@ export const RECORD_FIELD_PATHS: readonly FieldPathInfo[] = [
   { path: "record.status", label: "Record: status", example: "Answered", on: "any" },
   { path: "record.date", label: "Record: date", example: "2026-11-04", on: "any" },
   { path: "record.by", label: "Record: by", example: "K. Example", on: "any" },
-  { path: "record.text", label: "Record: text", example: "Can the duct pass under the beam?", on: "any" },
-  { path: "record.answer", label: "Record: answer", example: "Drop the duct 300 mm.", on: "any" },
+  { path: "record.text", label: "Record: text", example: "Can the run pass under the beam?", on: "any" },
+  { path: "record.answer", label: "Record: answer", example: "Lower the run to clear the beam.", on: "any" },
 ];
 
 const PATHS = new Set(RECORD_FIELD_PATHS.map((p) => p.path));
