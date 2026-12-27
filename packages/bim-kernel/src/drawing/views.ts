@@ -102,8 +102,9 @@ import type { RunFitting } from "../routing/types";
 import { resolvePartPlan } from "./part-outline";
 import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type TextDrawStyle } from "./runs";
 import { partClearances } from "../spatial";
-import { clearanceLabel } from "../part-model/clearance";
+import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
 import { importedBodiesEpoch } from "../part-model/bodies";
+import { marksSupports } from "../parts";
 import { textUnderColour } from "./text-over-colour";
 import { flexPlanPoints, flexPoints } from "../routing/flex";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
@@ -125,7 +126,7 @@ import { linkedContextSolids } from "./linked-3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
 import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewTitleInk } from "../annotation/callouts";
-import { clipPolygonToPieces, clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
+import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
 import { proofViewports, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
@@ -137,6 +138,7 @@ import type { PartInstance } from "../types";
 import type { Ceiling } from "../ceilings/types";
 import { ceilingForm, ceilingGrid, ceilingHeightText, ceilingSlope, isOpenToStructure, TILE_2FT_MM, TILE_4FT_MM } from "../ceilings";
 import { openingDirection, openingSillMm } from "../hosting/rows";
+import { seenCut } from "../section-cut";
 
 /**
  * Drawing views and sheets from the model's view, sheet, viewport and drawing
@@ -1193,6 +1195,7 @@ function drawPlan(
           circle: partCircle,
           takenBoxes: takenPartBoxes,
           ...(coveringRuns ? { coveringRuns } : {}),
+          ...(runLines ? { runLines } : {}),
           skipClearances: true,
         },
       );
@@ -1246,6 +1249,7 @@ function drawPlan(
   // crossing breaks are applied uniformly on paper-space single-line primitives in `drawViewBody`).
   const runLayout = computeViewRunLayout(model, view, frame, display, shownAs, candidates, ceiling, floor, reached);
   p.runLayout = runLayout;
+  const runLines = marksShown ? planLineObstacles(model, view, p, frame, display, shownAs, candidates, runLayout) : undefined;
   const runOffsets = runLayout.offsets;
   const stackedCalloutsOn = view.props?.stackedRunCallout === true && runsLabeled && runLayout.groups.length > 0;
   const fittingOffsetOf = (f: RunFitting): Vec2 | undefined => runLayout.fittingOffsets.get(f.id);
@@ -2516,16 +2520,19 @@ function drawLinearDimension(p: Painter, a: Vec2, b: Vec2, offset: number, tone:
 
 /**
  * A section: an orthographic view square to the cut line, kept from the cut
- * plane to the far clip depth. Frame: u = distance along the cut from its
- * start, v = elevation. Elements the plane passes through draw their cut
+ * plane to the far clip depth. Frame: u = distance along the cut from the end
+ * at the viewer's left, v = elevation. Elements the plane passes through draw their cut
  * shape (computed by intersecting the solid's edges with the plane) with the
  * heavy cut pen and poche; everything beyond draws its edges with the lighter
  * projection pen, hidden where nearer surfaces cover them. Levels draw as
- * datum lines with their elevations.
+ * datum lines with their elevations. A part whose type marks its supports
+ * (`support: true`) also draws its clearance zones, so the reader sees that
+ * they start at the housing and not at the top of its wires.
  */
 function drawSection(model: ModelState, view: ViewElement, p: Painter, display: Display): void {
-  const cut = view.props?.section;
-  if (!cut) return;
+  const stored = view.props?.section;
+  if (!stored) return;
+  const cut = seenCut(stored);
   const projector = sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
   const floor = viewFloor(model, view);
   const axis = unit(sub(cut.end, cut.start));
@@ -2566,6 +2573,17 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   const customSections: Array<{ el: BimElement; items: readonly SectionGraphic[]; tone: Tone }> = [];
   /** Where the cut crosses each wall's layer joints, as distances along the cut. */
   const layerCuts = new Map<string, readonly number[]>();
+  const clearances: SectionClearance[] = [];
+  const supportTypes = new Map<string, boolean>();
+  const marksSupportsCached = (typeId: string): boolean => {
+    let marked = supportTypes.get(typeId);
+    if (marked === undefined) {
+      const type = model.elements[typeId];
+      marked = type?.kind === "part_type" && marksSupports(type.definition);
+      supportTypes.set(typeId, marked);
+    }
+    return marked;
+  };
   const shownAs = organizationDisplay(model, view);
   const standing = organizationStanding(model, view);
   for (const el of levelElements(model, view)) {
@@ -2589,6 +2607,13 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
         into.push({ poly, tone: shown.halftone ? "halftone" : toneFor(model, view, el), owner: el.id });
       }
       continue;
+    }
+    // Before the reach test: a zone can stand in the strip when its part doesn't.
+    if (el.kind === "part" && marksSupportsCached(el.typeId)) {
+      for (const zone of partClearances(model, el)) {
+        const seen = clearanceInSection(zone, projector, cutLen);
+        if (seen) clearances.push({ ...seen, tone: toneFor(model, view, el) === "screened" ? "screened" : "halftone" });
+      }
     }
     if (!reachesPlanBox(model, el, reach)) continue;
     // Pack-extensible section/elevation graphics face (`KindRow.sectionGraphics`) — e.g. stepped-flight profiles, custom structural/MEP elevation details.
@@ -2629,6 +2654,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   }
   const styledDrawn = drawProjected(p, [...ceilings, ...projected], tones, display, projector, slabCuts, dashed, true, (pa, occluderIndex) => {
     for (const cs of customSections) drawCustomSectionGraphics(pa, cs.el, cs.items, cs.tone, display, occluderIndex);
+    drawSectionClearances(pa, clearances, view.props?.showClearanceLabels !== false, occluderIndex);
   }, [], styleOf);
   // Styled fills are opaque, so a background underlay's lines go beneath them (ahead of the styled fills in the fills
   // layer). A section that drew no styled cut keeps its underlay exactly where it always drew.
@@ -2651,6 +2677,61 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   drawVectorUnderlays(model, p, "foreground", matchesSectionUnderlay, sectionPt);
   // Keep the datum lines behind solids and their masked labels legible above them.
   for (const head of levelHeads) p.prims.push(head);
+}
+
+/** A clearance zone as a section sees it: a box in section coordinates, and how near its face is to the cut plane. */
+interface SectionClearance {
+  readonly name: string;
+  readonly corners: BatchedClearanceZone["corners"];
+  readonly near: number;
+  readonly tone: Tone;
+}
+
+/** The zone's outline in a section, or null when it is in front of the cut, past the far clip or off either end. */
+function clearanceInSection(zone: PlacedClearance, projector: Projector, cutLen: number): Omit<SectionClearance, "tone"> | null {
+  const seen = zone.corners.map((c) => projector.project({ x: c.x, y: c.y, z: zone.bottomMm }));
+  // A rotated footprint may have its widest points outside the section strip.
+  const lo = projector.nearMin;
+  const hi = projector.nearMax;
+  const footprint = clipPolygonToConvex(seen.map((q) => ({ x: q.u, y: q.near })), [
+    { x: 0, y: lo }, { x: cutLen, y: lo }, { x: cutLen, y: hi }, { x: 0, y: hi },
+  ]);
+  if (footprint.length < 3) return null;
+  const u0 = Math.min(...footprint.map((q) => q.x));
+  const u1 = Math.max(...footprint.map((q) => q.x));
+  const nearest = Math.max(...footprint.map((q) => q.y));
+  if (u1 <= u0 || nearest <= Math.min(...footprint.map((q) => q.y))) return null;
+  return {
+    name: clearanceLabel(zone),
+    corners: [{ x: u0, y: zone.bottomMm }, { x: u1, y: zone.bottomMm }, { x: u1, y: zone.topMm }, { x: u0, y: zone.topMm }],
+    near: nearest,
+  };
+}
+
+/** Clearance zones in a section, dashed as in plan and hidden behind nearer solids. Zones at one depth with one name join into one outline. */
+function drawSectionClearances(p: Painter, zones: readonly SectionClearance[], labels: boolean, occluderIndex: FaceIndex | null): void {
+  const byDepth = new Map<number, BatchedClearanceZone[]>();
+  for (const { name, corners, near, tone } of zones) {
+    const visible = (a: Vec2, b: Vec2): Array<readonly [Vec2, Vec2]> =>
+      occluderIndex
+        ? splitHidden({ u: a.x, v: a.y, near }, { u: b.x, v: b.y, near }, occluderIndex).visible.map(([q0, q1]) => [{ x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }] as const)
+        : [[a, b]];
+    const zone: BatchedClearanceZone = {
+      name,
+      corners,
+      line: (a, b, pen, dash) => {
+        for (const [q0, q1] of visible(a, b)) lineIn(p, q0, q1, pen, tone, dash);
+      },
+      text: (at, text, size, anchor, style) => {
+        if (labels && visible({ x: at.x - 1, y: at.y }, { x: at.x + 1, y: at.y }).length > 0) textIn(p, at, text, size, anchor ?? "middle", tone, style);
+      },
+    };
+    const key = Math.round(near);
+    const list = byDepth.get(key);
+    if (list) list.push(zone);
+    else byDepth.set(key, [zone]);
+  }
+  for (const list of byDepth.values()) drawPartClearancesBatch(list, p.scale);
 }
 
 /** The cuts of a body's pieces, joined where they meet. All of them lie in the cut plane, so they share its nearness. */
@@ -5150,6 +5231,47 @@ export function planTagRunOffset(model: ModelState, rawView: ViewElement, id: st
   return layout.offsets.get(id) ?? layout.fittingOffsets.get(id) ?? null;
 }
 
+/** Build only at the first mark fit test. Scene and picker consume the same
+ * clipped, trimmed paths as the renderer, including stack and fitting shifts. */
+function planLineObstacles(
+  model: ModelState, view: ViewElement, p: Painter, frame: ViewFrame, display: Display,
+  shownAs: DisplayResolver, candidates: readonly BimElement[], layout: StackedRunLayout,
+): Pick<PartLabelIndex, "overlaps"> {
+  let index: PartLabelIndex | undefined;
+  const build = () => {
+    const lines = new PartLabelIndex(frame.scale);
+    const near = nearWindow(model, p);
+    const addLine = (a: Vec2, b: Vec2) => {
+      const segment = clipSegment(a, b, p.min, p.max);
+      if (!segment) return;
+      if (!p.clipPoly) lines.addSegment(...segment);
+      else for (const piece of clipSegmentToPolygon(...segment, p.clipPoly)) lines.addSegment(...piece);
+    };
+    for (const el of candidates) {
+      if (el.kind !== "run_segment" || !near(el) || leftOutOfDisciplineView(view, el) || !shownAs(el).visible) continue;
+      const look = elementLook(model, view, el);
+      const detail = look.detailLevel ?? display.detail;
+      if (!look.visible || !isSingleLineRun(el.domain, el.size, detail, look.singleLineBelowMm)) continue;
+      if (!el.flex && Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) < 0.01) continue;
+      const offset = layout.offsets.get(el.id);
+      const ends = layout.endpointOffsets.get(el.id);
+      drawRunSegment(model, el, addLine, null, frame.scale, {
+        detail, singleLineBelowMm: look.singleLineBelowMm, symbolScale: view.props?.symbolScale ?? 1,
+        ...(offset ? { displayOffset: offset } : {}),
+        ...(ends?.start ? { startDisplayOffset: ends.start } : {}),
+        ...(ends?.end ? { endDisplayOffset: ends.end } : {}),
+        fittingIsSingleLine: (f) => {
+          const style = elementLook(model, view, f);
+          return isSingleLineRun(f.domain, f.ports[0]?.size ?? el.size, style.detailLevel ?? display.detail, style.singleLineBelowMm);
+        },
+      });
+    }
+    return lines;
+  };
+  const gap = 0.5 * frame.scale;
+  return { overlaps: (box) => (index ??= build()).overlaps(grown(box, gap, gap)) };
+}
+
 /** Shared stacked-run 2D visual layout calculation so `drawView` and `planAutoPartMarks` stay byte-consistent. */
 function computeViewRunLayout(
   model: ModelState,
@@ -5328,6 +5450,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
     markParts.push({ el, planSymbol: look.planSymbol, detail: look.detailLevel ?? display.detail });
   });
   const runLayout = computeViewRunLayout(model, view, frame, display, shownAs, candidates, ceilingView, floor, reached);
+  const runLines = marksShown ? planLineObstacles(model, view, p, frame, display, shownAs, candidates, runLayout) : undefined;
   const runOffsets = runLayout.offsets;
   const stackedCalloutsOn = view.props?.stackedRunCallout === true && runsLabeled && runLayout.groups.length > 0;
   const showCodes = view.props?.showLineCodes !== false;
@@ -5405,6 +5528,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       takenBoxes: taken,
       markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
       ...(coveringRuns ? { coveringRuns } : {}),
+      ...(runLines ? { runLines } : {}),
       onMarkPlaced: (m) => {
         const at = toPaper(m.at);
         hits.push({

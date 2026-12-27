@@ -203,8 +203,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Runs the building code stair checks and reports our own stairs (pass, fail or missing evidence) apart from the stairs in each linked model, which are never passed or failed. Read only.",
     topics: ["checks.buildingCode", "linked stairs", "linked IFC", "IfcStair", "IfcStairFlight", "stair not checked", "unverified", "stair landing", "architect's IFC"] },
   { name: "linked-wall-receptacle", title: "Linked wall receptacle",
-    builds: "Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.",
-    topics: ["hostOnLinkedWall", "snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting"] },
+    builds: "Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station. Preview it with clashes: { scope: \"touched\", types: [\"hard\"] }: its box is no clash with the wall it is mounted on, and any other linked element it meets is listed.",
+    topics: ["hostOnLinkedWall", "snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting", "linked host clash"] },
   { name: "aav-trap-arm", title: "AAV trap arm",
     builds: "Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer. A third sits over a riser whose top is an elbow into its trap arm: routes.branch face top on the riser makes that elbow a sanitary tee and rises straight into the valve.",
     topics: ["air admittance valve", "AAV", "trap arm", "vent riser", "riser top", "riser top elbow", "elbow to tee", "sanitary tee", "open top", "lavatory riser", "straight up", "vertically aligned", "reducer", "VPC 918", "give the run a height", "has to be below it", "vent", "island sink", "vent takeoff", "branch off sanitary", "vent_in", "open vent connector", "open vent_in connector", "vent off sanitary pipe", "connect AAV", "NO SOURCE CONNECTED", "branch it on that system", "IPC 918", "studor"] },
@@ -238,6 +238,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "w-beam-design-workflow", title: "W-beam sizing proposal",
     builds: "Creates one synthetic 20 ft beam, evaluates an explicit property-verified synthetic catalogue with struct.w_beam_design, and stages the selected section through the Structural add-on command for normal host approval. The command rechecks the selected result against the same explicit inputs. Values and evidence are fabricated and are not engineering data.",
     topics: ["structural", "steel", "W shape", "beam sizing", "automatic sizing", "candidate selection", "serviceability", "AISC 360-22", "explicit catalogue", "property verification", "approval", "ctx.calc"] },
+  { name: "element-checks-listed", title: "List a rule's checks on single elements",
+    builds: "Draws two beams that stand in no room, adds one local rule on both by id and class, records a synthetic demand to capacity ratio on each, and lists the rule's checks with ctx.decisions.why. The beam over the limit is listed as not met, as it is in the Checklist and the findings.",
+    topics: ["local rule", "checklist", "failed check", "beam check", "element rule", "appliesAt", "requirement", "demand capacity ratio", "findings", "why"] },
   { name: "beam-concrete-volume", title: "Beam concrete volume",
     builds: "Draws 18 x 30 in. and 14 x 24 in. cast-in-place beams, an IT42/24 inverted tee drawn as a plain beam that names its section, and a sketched beam with no size, then puts a beam concrete schedule (qto.volume on struct.beam, in cubic yards, with a total and a MEASURED FROM column) in the model and reads it back. The tee is measured by its catalogue section, not its box; the unsized beam's volume is blank, not zero.",
     topics: ["beam", "concrete volume", "cubic yards", "CY", "qto.volume", "beam schedule", "struct.beam", "cast-in-place", "CIP beam", "inverted tee", "plain beam", "takeoff", "measured from", "documents.schedule", "scheduleRows", "width x depth"] },
@@ -399,7 +402,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "door-hardware-rides", title: "Take a door's hardware along when it opens", builds: "An overhead door with its hinges, struts, track angles and spring in one part. Says which of them go up with the door, and has a second part follow a door it isn't on.", topics: ["hardware", "overhead door", "hinge", "track", "spring", "ride", "walk", "opening accessory"] },
   { name: "drivable-forklift", title: "Forklift to drive while walking", builds: "A forklift with a mast that tilts and forks that lift 3 m, in a small warehouse of racks and pallets to drive around. Walk up to it in 3D, press E, and drive with W A S D.", topics: ["forklift", "drive", "vehicle", "interactive parts", "game", "racing", "walk", "play", "warehouse", "factory", "forks", "mast", "rack", "pallet", "joints"] },
   { name: "painted-trampoline", title: "A detailed part with everything on it painted", builds: "A gym trampoline as closely modelled as its shop drawing: a bent tube frame, sleeves, bolts and feet, 72 coil springs, a stitched mat with a drawn badge, a vinyl pad with welded seams and a rating plate. Its finishes are its own, drawn as data in the script. A second one gets a red pad with parts.paint. Step onto the mat in a walk to bounce.", topics: ["texture", "paint", "painting", "material", "finish", "logo", "label", "detailed part", "high detail", "photorealistic", "game", "trampoline", "spring", "walk", "interaction", "parts.paint", "PartBuilder.material"] },
-  { name: "site-vehicles", title: "Scissor lift and pickup to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
+  { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-showcase-moves", title: "Check a forklift, a door and a truck in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.", topics: ["forklift", "door swing", "tail swing", "clearance", "travel", "blocked", "what does it hit", "will it get there", "checks.move", "G-451"] },
   { name: "yard-race", title: "Race forklifts and dumpers round a yard in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-452, a forklift with its forks up drives at a low beam and a dumper at a barrier. Reports what each one meets and how far it had moved, then plays the three-lap race through on foot. Changes nothing.", topics: ["forklift", "dumper", "site dumper", "race", "racing", "laps", "gates", "game", "multiplayer", "clearance", "headroom", "low beam", "will it fit under", "checks.move", "games.simulate", "G-452"] },
@@ -419,6 +422,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["workcells", "parts", "slider", "datum", "travel", "clearance"] },
   { name: "storefront-door", title: "Storefront with a door and a window", builds: "A storefront wall with a double door and a window. Its mullions land at each jamb, bars at each head and raised sill, and the bays between are even.", topics: ["storefront", "curtain wall", "mullion", "door", "window", "glazing"] },
   { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
+  { name: "window-glass", title: "Glass materials", builds: "Three windows and a glazed door: the usual glass, clear glass from the window type, a tinted glass saved in the model, and clear glass in the door. Each frame keeps its own finish.", topics: ["window", "glass material", "glazing", "clear glass", "tinted glass", "door", "materials"] },
   { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
   { name: "technical-room-fit", title: "Technical room fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
@@ -448,6 +452,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Checks an out-of-region outline and a permitted redraw on synthetic Showcase sheet G-907. Optionally stages only the permitted redraw.",
     fixture: "showcase",
     topics: ["space redraw", "held room", "region guard", "reviewed changes"],
+  },
+  {
+    name: "spot-elevation",
+    title: "One elevation datum for runs and parts",
+    builds: "Places a duct and part 8 ft above a level at +14 ft and labels both at +22 ft.",
+    topics: ["spot elevation", "project datum", "pipe", "duct", "annotation"],
   },
   {
     name: "gas-pressure-pair",
@@ -654,6 +664,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Native and IFC interchange witness",
     builds: "One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.",
     topics: ["IFC4", "interchange", "shared coordinates", "opening geometry", "wall", "door", "window"],
+  },
+  {
+    name: "bill-of-materials",
+    title: "Bill of materials by product type",
+    builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
+    topics: ["bill of materials", "bom", "procurement", "long lead", "lead time", "cut sheet", "submittal", "product type", "schedule"],
   },
   {
     name: "procurement-only-ledger",
@@ -972,6 +988,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Rooftop unit",
     builds: "A 10 ton rooftop unit built as a part type, placed on the roof, its supply and return ducts sized from airflow and routed down into two rooms, every duct tagged, and an equipment schedule on a sheet.",
     topics: ["rooftop unit", "rtu", "ducts", "duct sizing", "hvac", "mechanical", "equipment schedule", "tags"],
+  },
+  {
+    name: "site-drain-slope",
+    title: "Site drain slope",
+    builds: "A 12 in. site storm drain in two reaches that falls at 0.5% from its first point, 6.00 ft down to 6.50 ft over 100 ft, with the slope read back from the site utilities.",
+    topics: ["civil", "site storm", "storm drain", "sanitary sewer", "slope", "percent slope", "civil.storm", "civil.sanitary", "invert"],
   },
   {
     name: "signed-drain-fall",
@@ -1392,6 +1414,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "diaphragm", "torsion", "collector", "chord", "overturning", "hold-down", "wind", "seismic", "discontinuity", "multi-story", "residential"],
   },
   {
+    name: "residential-wood-design",
+    title: "Residential wood design: SDPWS shear walls, connectors and fire blocking",
+    builds: "Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.",
+    topics: ["structural", "wood", "SDPWS", "shear wall", "diaphragm", "wood structural panel", "drift", "deflection", "connector", "joist hanger", "hold-down", "hardware", "fire blocking", "fireblocking", "draftstopping", "IRC", "R302.11", "code of record", "stale", "residential"],
+  },
+  {
     name: "wood-header-check",
     title: "Wood header size check (NDS 2018)",
     builds: "Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade.",
@@ -1757,6 +1785,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sloped ceiling", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
   },
   {
+    name: "hung-panel-clearance",
+    title: "Space above a panel that hangs on its own wires",
+    builds: "A 24 x 48 in. ceiling panel on four modeled hanger wires, each marked support: true, with 6 in. to keep clear above it for wiring. The zone starts at the housing: two purlins at the wire tops, 10 ft over it, are no finding, and a 12 x 10 in. duct 2 in. above the housing is one until it moves up. A section draws the zone at the housing.",
+    topics: ["hanger wire", "hanger rod", "support", "hung panel", "suspended equipment", "ceiling panel", "radiant panel", "clearance", "clearance-intrusion", "wiring space", "false finding", "PartBuilder.clearance"],
+  },
+  {
     name: "wall-stud-space",
     title: "Posts and pipes inside a stud wall",
     builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
@@ -1946,6 +1980,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, and the slab's holes as corners and area. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
+  },
+  {
+    name: "room-wall-finishes",
+    title: "Measure net wall area by room finish",
+    builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
+    topics: ["wall finish", "tile", "paint", "room finish", "net area", "quantity takeoff", "interior", "shared wall", "room wall finishes", "net wall area", "A-1106", "paint quantity", "finish areas", "opening deduction", "room side"],
   },
   {
     name: "room-body",
@@ -2148,6 +2188,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["building code", "ibc", "stairs", "riser", "guard", "parking garage", "clear height", "openness", "vehicle barrier", "code check"],
   },
   {
+    name: "fall-hazards",
+    title: "Fall-hazard review of slab and roof edges",
+    builds: "A small upper floor with a railing, a low parapet, an open edge, an open floor opening and a rooftop unit near the edge. Reports the unguarded runs, the opening and the unit nearby against a guard height and drop the script supplies. With the showcase option it reads the Showcase main building's floor, terrace and east roof instead and builds nothing.",
+    topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review"],
+  },
+  {
     name: "prestressed-double-tee",
     title: "Prestressed double tee check",
     builds: "A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee.",
@@ -2180,7 +2226,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "path-of-travel",
     title: "Path of travel from every seat of a full dining room",
-    builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.",
+    builds: "A 12 m by 8 m dining room with eight four-seat tables, a host stand, a wall base round the room and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.",
     topics: ["path of travel", "egress", "exit access", "travel distance", "accessible route", "wheelchair", "aisle", "occupied seating", "restaurant", "dining room", "furniture", "door clear width", "pinch point", "circulation"],
   },
   {
