@@ -396,9 +396,11 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       for (let i = 0; i < limit; i++) {
         const v1 = verts[i];
         const v2 = verts[(i + 1) % count];
-        if (!v1 || !v2) throw new Error("A polyline in this CAD file has a missing corner. Save the drawing again and retry.");
-        const p1 = { x: Number(v1.location?.x ?? 0), y: Number(v1.location?.y ?? 0) };
-        const p2 = { x: Number(v2.location?.x ?? 0), y: Number(v2.location?.y ?? 0) };
+        const p1 = v1?.location;
+        const p2 = v2?.location;
+        if (!v1 || !p1 || !p2 || !Number.isFinite(p1.x) || !Number.isFinite(p1.y) || !Number.isFinite(p2.x) || !Number.isFinite(p2.y)) {
+          throw new Error("A polyline in this CAD file has a missing corner. Save the drawing again and retry.");
+        }
         const bulge = Number(v1.bulge ?? 0);
         const pts = Math.abs(bulge) > 1e-4 ? bulgeArcPoints(p1, p2, bulge) : [p1, p2];
         let a: (typeof pts)[number] | undefined;

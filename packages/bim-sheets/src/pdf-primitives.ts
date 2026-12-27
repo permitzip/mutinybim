@@ -42,11 +42,13 @@ export function parsePdfColor(raw: string | null | undefined): RGB {
     }
     return rgb(0, 0, 0);
   }
-  const rgbMatch = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*[\d.]+\s*)?\)$/i.exec(s);
+  const rgbMatch = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(s);
   if (rgbMatch) {
     const r = Number(rgbMatch[1]), g = Number(rgbMatch[2]), b = Number(rgbMatch[3]);
     // The pattern lets "1.2.3" through, which is not a number.
-    if (!Number.isFinite(r + g + b)) return rgb(0, 0, 0);
+    // The PDF paints opacity separately, but an invalid alpha still makes the color invalid.
+    const alpha = Number(rgbMatch[4] ?? 1);
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(alpha)) return rgb(0, 0, 0);
     const clamp = (n: number) => Math.min(255, n) / 255;
     return rgb(clamp(r), clamp(g), clamp(b));
   }
