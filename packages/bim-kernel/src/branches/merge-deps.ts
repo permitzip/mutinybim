@@ -6,12 +6,13 @@
  * Dependencies are read from the kernel's generic shapes only, never a
  * trade's fields: an element's host (`hostId`, `host.segmentId`,
  * `host.elementId`), a service link's source, members and the runs that
- * realise it, a placed point's anchor, and connections through the caller's
- * topology index (`connectionsOf`). A removal is ordered by what the
+ * realise it, a placed point's anchor, the project materials it is made of,
+ * and connections through the caller's topology index (`connectionsOf`). A removal is ordered by what the
  * receiving side still stands on (`targetOf`). Cost: the changed set, what it
  * names and its connections; never a model scan.
  */
 import { serviceNeighbours } from "../connections/links";
+import { projectAssetRecordRefs } from "../materials/record-refs";
 import { networkOf } from "../network";
 import { linksOf } from "../routing/geometry";
 import { routingNeighbours } from "../routing/validate";
@@ -75,8 +76,8 @@ function hostRefs(el: BimElement): ElementId[] {
 
 /**
  * What a record stands on: its host, type, system and level, the guide its
- * saved slider travels on, and the level its placement, anchor or partition
- * names. Paper references (a markup's sheet, a tag's view) are left out: the
+ * saved slider travels on, the level its placement, anchor or partition
+ * names, and the project materials and layer sets it names. Paper references (a markup's sheet, a tag's view) are left out: the
  * kernel keeps such a record and reports it as orphaned (#1180), so a merge
  * does the same.
  */
@@ -105,6 +106,7 @@ export function mergeReferencedIds(el: BimElement): ElementId[] {
   if (anchored) out.add(anchored);
   // A partition names its level by id (or, on older records, by name: a name never matches a removed id).
   if (el.partition?.level) out.add(asElementId(el.partition.level));
+  for (const id of projectAssetRecordRefs(el)) out.add(id);
   out.delete(el.id);
   return [...out];
 }
@@ -203,7 +205,10 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     const record = liveOrNull(written);
     // Require the same physical supports that a removal would otherwise strand.
     const needs = new Set(record ? [...recordRefs(record), ...mergeReferencedIds(record), ...(ctx.extraRefsOf?.(record) ?? [])] : []);
-    for (const ref of needs) add(id, ref);
+    // An edit to a material both sides have holds nothing back: only a missing one is refused.
+    const has = (ref: ElementId) => liveOrNull(records.get(ref)) !== null && liveOrNull(ctx.targetOf?.(ref)) !== null;
+    const inPlace = new Set(record ? projectAssetRecordRefs(record).filter(has) : []);
+    for (const ref of needs) if (!inPlace.has(ref)) add(id, ref);
     for (const c of ctx.connectionsOf(id)) {
       const other = c.a.elementId === id ? c.b.elementId : c.a.elementId;
       add(id, other);
