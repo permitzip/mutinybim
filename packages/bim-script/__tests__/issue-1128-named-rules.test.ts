@@ -320,7 +320,22 @@ describe("the venting limits a script sets are the limits the rules read", () =>
     expect(report<number>(output, "count")).toBe(0);
   });
 
-  it.each(["vent-roof-terminal", "air-admittance-valve-check"])("requires roof geometry for %s even with a complete pipe network", async (rule) => {
+  it("an open pipe below the roof is found only by the roof review rule", async () => {
+    const empty: ModelState = { modelId: "open-vent", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const { model } = await exec(empty, ventingCheckExample, { floorDrainArm: 6 * 0.3048, ventTop: 9 * 0.3048 });
+    const { output } = await exec(model, defineScript({
+      kind: "check", parameters: {}, reads: { ...READS, kinds: [...READS.kinds, "architecture.roof"] },
+      run(ctx) {
+        for (const rule of ["vent-roof-terminal", "vent-roof-review"]) {
+          ctx.report(rule, checks.clashReport(ctx, { onlyRules: [rule], scope: "all" }).total);
+        }
+      },
+    }));
+    expect(report<number>(output, "vent-roof-terminal")).toBe(0);
+    expect(report<number>(output, "vent-roof-review")).toBe(1);
+  });
+
+  it.each(["vent-roof-terminal", "vent-roof-review", "air-admittance-valve-check"])("requires roof geometry for %s even with a complete pipe network", async (rule) => {
     const model = await longTrapArmModel();
     const run = (kinds: string[]) => exec(model, defineScript({
       kind: "check", parameters: {}, reads: { levels: true, kinds },

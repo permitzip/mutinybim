@@ -155,6 +155,9 @@ function resolvePatternVariant(pattern: MaterialPattern, materialId?: string): P
     case "fabric":
       if (/(leather|saddle|cognac|hide)/i.test(id)) return "leather";
       return "boucle";
+    case "insulation":
+      // Boards, foams and jackets have a smooth face. Anything else is wool.
+      return /(xps|eps|polyiso|foam|board|rigid|elastomer|asj|fsk|jacket|spray)/i.test(id) ? "foam" : "default";
     case "earth":
       if (/(turf|grass|lawn|meadow)/i.test(id)) return "turf";
       if (/(asphalt|paving|tarmac|road|bitumen)/i.test(id)) return "asphalt";
@@ -162,6 +165,11 @@ function resolvePatternVariant(pattern: MaterialPattern, materialId?: string): P
     default:
       return "default";
   }
+}
+
+/** Whether a finish is plain wood, which things are cut from board by board. Planks and siding are boards already, laid in the picture, and a painting goes where it was painted. */
+export function cutFromBoards(material: MaterialDef | null | undefined): boolean {
+  return material?.pattern === "wood" && !material.textures?.paint && resolvePatternVariant("wood", material.id) === "veneer";
 }
 
 /** Dispose and evict every cached procedural PBR texture. */
@@ -354,7 +362,7 @@ export function buildPbrMaterial(options: BuildPbrMaterialOptions): THREE.MeshSt
       : options.group === "slab"
         ? "concrete"
         : options.group === "filler"
-          ? "wood"
+          ? "metal" // A frame with no material looks like dark painted metal (`SURFACE_GROUP_LOOK`).
           : undefined;
   // Laid once, a painting's own u and v take the place of the ones a pattern repeats on.
   const paint = matDef?.textures?.paint;
