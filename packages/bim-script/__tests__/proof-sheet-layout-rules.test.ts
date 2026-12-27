@@ -7,7 +7,7 @@
  * inspectSheetLayout no outOfBounds (it measured from the border, without the drawing area's 6 mm band). And a
  * schedule whose footer notes ran down onto the schedule under it passed both. Also: a long title block value fits.
  */
-import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, DRAFTING_CAD_STANDARDS_FEATURE, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { defineScript, documents, drafting, runScript, sliceModel, units, type ProofSheetReport, type SheetLayoutInspection } from "../src";
 
 const empty = (): ModelState => ({
@@ -23,10 +23,10 @@ interface Out {
   readonly proof: ProofSheetReport;
 }
 
-async function layoutAndProof(build: Parameters<typeof defineScript>[0]["run"]): Promise<Out & { readonly bad?: ProofSheetReport }> {
+async function layoutAndProof(build: Parameters<typeof defineScript>[0]["run"], features: readonly string[] = []): Promise<Out & { readonly bad?: ProofSheetReport }> {
   const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run: build });
   const model = empty();
-  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], []), values: {}, scriptHash: "sha256:proof-layout-rules" });
+  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], features), values: {}, scriptHash: "sha256:proof-layout-rules" });
   if (out.kind !== "edits") throw new Error(`expected edits, got ${out.kind}`);
   const bad = out.report?.find((r) => r.label === "bad")?.value as ProofSheetReport | undefined;
   return { ...(out.report?.find((r) => r.label === "out")?.value as Out), ...(bad ? { bad } : {}) };
@@ -96,6 +96,26 @@ describe("proofSheet and inspectSheetLayout use the drawing area an edit is warn
       const clear = await check(222, 171);
       expect(clear.layout.overlaps).toHaveLength(1);
       expect(clear.proof.findings).toEqual([]);
+    });
+
+    it.each([false, true])("checks the white mask past a short note line against the table title (labelsOnly=%s)", async labelsOnly => {
+      const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+      const check = (mask: boolean) => layoutAndProof(ctx => {
+        const sheet = documents.sheet(ctx, { number: "M-01", name: "Notes" });
+        documents.keynoteList(ctx, sheet, at(120, 160), { title: "SUPPLY NOTES", keynotes: [{ key: "1", text: "GRILLE" }], keyScope: "all_defined" });
+        // Only the first line reaches across the table, and it prints above it.
+        drafting.note(ctx, {
+          view: sheet, at: at(85, 151), width: units.mm(120), textHeight: units.mm(3), mask,
+          text: "VERIFY DUCT CLEARANCE BEFORE INSTALLATION\nA\nB\nC",
+        });
+        ctx.report("out", { layout: documents.inspectSheetLayout(ctx, sheet), proof: documents.proofSheet(ctx, sheet, { labelsOnly }) });
+      }, [DRAFTING_CAD_STANDARDS_FEATURE]);
+
+      expect((await check(false)).proof.findings).toEqual([]);
+      const { layout, proof } = await check(true);
+      expect(proof.findings).toContainEqual(expect.objectContaining({
+        kind: "collision", ids: expect.arrayContaining(layout.items.map(item => item.id)), message: expect.stringContaining("SUPPLY NOTES"),
+      }));
     });
 
     /** An ARCH D sheet's border runs from 12.7 to 596.9 mm down the paper. */

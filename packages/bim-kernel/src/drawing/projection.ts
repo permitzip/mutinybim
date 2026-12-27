@@ -876,6 +876,10 @@ export const INSET_MM = 0.5;
 /** A face must be this much nearer than the edge to hide it. */
 const DEPTH_EPS_MM = 1;
 
+// Many edges clip against the same projected face. Measure only the sides
+// reached, once per immutable projection. A different pose gets a new polygon.
+const sideLengths = new WeakMap<Face["poly"], number[]>();
+
 /**
  * Split an edge into the stretches that show and the stretches nearer faces
  * hide. `edgeNear` overrides the edge's own depth (plans draw 2D linework at
@@ -904,12 +908,14 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
     let end = t1;
     let empty = false;
     const poly = f.poly;
+    let lengths = sideLengths.get(poly);
+    if (!lengths) sideLengths.set(poly, (lengths = []));
     for (let i = 0; i < poly.length && !empty; i++) {
       const p = poly[i] as ProjPoint;
       const q = poly[(i + 1) % poly.length] as ProjPoint;
       const eu = q.u - p.u;
       const ev = q.v - p.v;
-      const elen = Math.hypot(eu, ev);
+      const elen = lengths[i] ?? (lengths[i] = Math.hypot(eu, ev));
       if (elen < 1e-9) continue;
       // Inside (left of p→q, counter-clockwise) by INSET: g(t) = g0 + t·gd >= INSET.
       const g0 = (eu * (a.v - p.v) - ev * (a.u - p.u)) / elen - INSET_MM;
@@ -930,7 +936,19 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
       if (t1 - t0 < 1e-9) empty = true;
     }
     if (empty) return false;
-    intervals.push([start, end, t0, t1]);
+    // A bank of sloping faces can cover the same edge many times. Join
+    // consecutive hits before sorting, using the same true coverage as the
+    // final sweep below. Keep the insets at the two outer ends.
+    const last = intervals[intervals.length - 1];
+    if (last && start <= last[1] + 1e-9 && last[0] <= end + 1e-9) {
+      last[0] = Math.min(last[0], start);
+      last[1] = Math.max(last[1], end);
+      last[2] = Math.min(last[2], t0);
+      last[3] = Math.max(last[3], t1);
+      if (last[2] === 0 && last[3] === 1) return true;
+    } else {
+      intervals.push([start, end, t0, t1]);
+    }
     return t0 <= 1e-9 && t1 >= 1 - 1e-9;
   }, ignore);
   const visible: Array<[ProjPoint, ProjPoint]> = [];

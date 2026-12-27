@@ -131,7 +131,7 @@ import { drawViewGraphics } from "../layout/view-graphics-point";
 import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewTitleInk } from "../annotation/callouts";
 import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
-import { proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
+import { modelFills, proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { cutHatchLines, cutRegionsOf, type CutRegion } from "./cut-materials";
 import { GRID_LINE_DASH, gridArcMarks } from "../annotation/grid-arc-marks";
 import { gridArcLineCrossings, gridArcOf } from "../datums/grid-curve";
@@ -3887,6 +3887,7 @@ function modelClipRegionFor(p: Painter, frame: ViewFrame): SheetClipRegion {
 
 /** What drawing a view found out about it. */
 export interface DrawnView {
+  readonly [modelFills]?: readonly Primitive[];
   /** Too many of its faces cross to put them in order, so a farther surface may cover a nearer one. */
   readonly facesUnordered: boolean;
 }
@@ -4108,7 +4109,10 @@ function drawViewBody(
       : body;
   for (const f of fills) prims.push(f);
   for (const b of finalBody) prims.push(b);
-  return { facesUnordered: p.facesUnordered === true };
+  return {
+    facesUnordered: p.facesUnordered === true,
+    ...(view.viewType === "three_d" && fills.length ? { [modelFills]: fills } : {}),
+  };
 }
 
 /** A viewport's frame: the view's crop window at the viewport's scale, centred where the viewport sits. */
