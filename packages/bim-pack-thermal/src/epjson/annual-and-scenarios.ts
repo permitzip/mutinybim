@@ -622,6 +622,7 @@ export function parseAnnualEnergyResults(
         let hasEnergyCell = false;
         let rowElec: number | undefined;
         let rowFuel = 0;
+        let rowNonGasFuel = 0;
         let rowOther = 0;
         for (let c = 2; c < Math.min(cells.length, headers.length); c += 1) {
           const h = headers[c] ?? "";
@@ -631,14 +632,21 @@ export function parseAnnualEnergyResults(
           if (!Number.isFinite(kwh)) continue;
           hasEnergyCell = true;
           if (hLower.includes("electricity")) rowElec = (rowElec ?? 0) + kwh;
-          else if (/gas|fuel|propane|diesel|\bcoal\b/.test(hLower)) rowFuel += kwh;
-          else rowOther += kwh;
+          else if (/gas|fuel|propane|diesel|\bcoal\b/.test(hLower)) {
+            rowFuel += kwh;
+            if (!/^(?:natural\s*)?gas\b/.test(hLower)) rowNonGasFuel += kwh;
+          } else rowOther += kwh;
         }
         const rowTotal = (rowElec ?? 0) + rowFuel + rowOther;
 
         if (rowLabel.startsWith("total end uses")) {
           electricityTotalKwh ??= rowElec;
           if (fuelTotalKwh === 0) fuelTotalKwh = rowFuel;
+          else if (gasOnlySummary && rowNonGasFuel > 0) {
+            // The annual table supplies the other fuels. Do not add their meters again.
+            fuelTotalKwh += rowNonGasFuel;
+            gasOnlySummary = false;
+          }
           if (hasEnergyCell) noteSiteTotal(rowTotal);
           section = "none";
         } else if (rowLabel === "heating") {
