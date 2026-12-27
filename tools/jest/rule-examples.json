@@ -33,6 +33,14 @@
     "struct.roof_framing_inputs",
     "struct.roof_framing_review"
   ],
+  "packages/bim-first-party/__tests__/showcase-steel-framing-s631.test.ts": [
+    "struct.cfs_wall_inputs",
+    "struct.cfs_wall_review"
+  ],
+  "packages/bim-first-party/__tests__/showcase-masonry-s632.test.ts": [
+    "struct.masonry_wall_inputs",
+    "struct.masonry_wall_review"
+  ],
   "packages/bim-first-party/__tests__/showcase-wall-framing-s607.test.ts": [
     "struct.wall_framing_inputs",
     "struct.wall_framing_review"
@@ -56,8 +64,15 @@
     "open-run-end",
     "outside-building"
   ],
+  "packages/bim-lint/__tests__/ceiling-crossings.test.ts": [
+    "ceiling-no-opening",
+    "ceiling-riser-opening"
+  ],
   "packages/bim-lint/__tests__/ceiling-devices.test.ts": [
     "no-host"
+  ],
+  "packages/bim-lint/__tests__/client-layout.test.ts": [
+    "client-layout-drift"
   ],
   "packages/bim-lint/__tests__/duplicate-footprint.test.ts": [
     "duplicate-footprint"
@@ -99,6 +114,9 @@
   ],
   "packages/bim-lint/__tests__/part-sweep-clearance.test.ts": [
     "dedicated-space-intrusion"
+  ],
+  "packages/bim-lint/__tests__/part-solids-on-demand.test.ts": [
+    "clash-outline"
   ],
   "packages/bim-lint/__tests__/penetrations-847.test.ts": [
     "penetration"
@@ -187,6 +205,9 @@
     "civil.slope_too_steep",
     "civil.turf_slope_too_flat"
   ],
+  "packages/bim-pack-civil/__tests__/ponding-model.test.ts": [
+    "civil.water_trapped"
+  ],
   "packages/bim-pack-civil/__tests__/c5v-pack.test.ts": [
     "civil.hgl_surcharge",
     "civil.inlet_overloaded",
@@ -253,6 +274,9 @@
   "packages/bim-pack-mechanical/__tests__/energy-code.test.ts": [
     "energy-code-option-missing"
   ],
+  "packages/bim-pack-mechanical/__tests__/equipment-air-clearance-lint.test.ts": [
+    "equipment-air-clearance-missing"
+  ],
   "packages/bim-pack-mechanical/__tests__/m1-balance-rules.test.ts": [
     "building-pressure-off-target",
     "makeup-air-tempering-unknown",
@@ -276,6 +300,9 @@
     "sequence-exhaust-over-outdoor",
     "sequence-step-no-value",
     "sequence-step-reference-gone"
+  ],
+  "packages/bim-pack-mechanical/__tests__/service-space.test.ts": [
+    "equipment-service-space"
   ],
   "packages/bim-pack-mechanical/__tests__/tap-rim.test.ts": [
     "duct-tap-overhang"
@@ -345,6 +372,9 @@
   "packages/bim-pack-structural/__tests__/c5x-two-bay-frame.test.ts": [
     "struct.footing_unsupported"
   ],
+  "packages/bim-pack-structural/__tests__/cfs-wall-model.test.ts": [
+    "struct.cfs_wall_clash"
+  ],
   "packages/bim-pack-structural/__tests__/gravity-transfer-model.test.ts": [
     "struct.gravity_transfer_coordination",
     "struct.gravity_transfer_path",
@@ -402,5 +432,17 @@
   ],
   "packages/bim-script/__tests__/wall-rating-metadata.test.ts": [
     "architecture.wall_rating_metadata"
+  ],
+  "packages/bim-script/__tests__/kit-barriers.test.ts": [
+    "barrier-drawn-other-way",
+    "barrier-edge-no-end",
+    "barrier-gap",
+    "barrier-install-loop",
+    "barrier-lap-not-sealed",
+    "barrier-not-compatible",
+    "barrier-open-edge-uphill",
+    "barrier-piece-missing",
+    "barrier-reversed-lap",
+    "barrier-short-lap"
   ]
 }

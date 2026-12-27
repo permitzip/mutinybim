@@ -14,8 +14,7 @@ import { slabTop } from "./placement/slab-top";
 import type { RunPoint } from "./routing/types";
 import { materialVisibleTransmittance, rayIntersectsAabb, spatialOcclusionOf } from "./spatial-occlusion";
 import { readonlyElementValues } from "./store";
-import type { DrawingItem } from "./documents";
-import type { BimElement, ModelState, Vec2 } from "./types";
+import { asElementId, type BimElement, type ModelState, type Vec2 } from "./types";
 import { boxFromAabb, elementsAabb, type Aabb3, type Point3 } from "./view3d";
 import { derivedId } from "./derived-id";
 
@@ -305,6 +304,37 @@ function occluderOf(model: ModelState, id: string): Occluder | null {
   const built = el && !isDeleted(el) ? buildOccluder(model, el) : null;
   cache.set(id, built);
   return built;
+}
+
+/** A body as the sightlines read it: upright prisms with flat or sloped ends, and triangles for the rest. World mm. */
+export interface SightBody {
+  readonly prisms: readonly {
+    readonly outline: readonly Vec2[];
+    readonly holes: readonly (readonly Vec2[])[];
+    /** The elevation of the prism's bottom and top at a plan point, mm above project zero. */
+    readonly bottomAt: (p: Vec2) => number;
+    readonly topAt: (p: Vec2) => number;
+  }[];
+  /** Nine numbers a triangle: three corners of x, y and z. */
+  readonly triangles: Float64Array;
+  readonly min: Point3;
+  readonly max: Point3;
+}
+
+/** The body an element blocks a view with, or null when it has none this module can read. */
+export function sightBodyOf(model: ModelState, id: string): SightBody | null {
+  const occ = occluderOf(model, id);
+  if (!occ) return null;
+  // The occluder is shared between reads. Slab loops can even point into the model.
+  const copyLoop = (loop: readonly Vec2[]) => loop.map(({ x, y }) => ({ x, y }));
+  return {
+    prisms: occ.prisms.map((pr) => ({
+      outline: copyLoop(pr.outline), holes: pr.holes.map(copyLoop),
+      bottomAt: (p) => zOn(pr.bottom, p.x, p.y),
+      topAt: (p) => zOn(pr.top, p.x, p.y),
+    })),
+    triangles: occ.tris.slice(), min: { ...occ.min }, max: { ...occ.max },
+  };
 }
 
 function isDeleted(el: BimElement): boolean {
@@ -896,7 +926,7 @@ const SECTION_TEXT_MM = 2.2;
 
 /** A plain note's box on paper, mm: its width, its height, and how far its top sits above the anchor's baseline. */
 function noteBoxMm(words: string, size: number): { width: number; height: number; lift: number } {
-  const resolved = resolveNote({ id: "measure", version: 0, authoredRev: {}, kind: "drawing_item", ownerId: "measure", shape: "text", points: [{ x: 0, y: 0 }], text: words, textSize: size } as unknown as DrawingItem);
+  const resolved = resolveNote({ id: asElementId("measure"), version: 0, authoredRev: {}, kind: "drawing_item", ownerId: asElementId("measure"), shape: "text", points: [{ x: 0, y: 0 }], text: words, textSize: size });
   if (!resolved) return { width: 0, height: 0, lift: 0 };
   const layout = layoutResolved(resolved);
   return { width: resolved.note.box.width, height: layout.height, lift: resolved.liftMm };

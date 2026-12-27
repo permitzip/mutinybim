@@ -1,6 +1,6 @@
 import { categoryOverridesWritable } from "../categories/feature";
 import { BUILDING_VIEW_DISCIPLINE } from "../categories/registry";
-import { documentIndex, type ViewCommand } from "../commands/views";
+import { documentIndex, viewPlacement, type ViewCommand } from "../commands/views";
 import { disciplineListCovers } from "../disciplines/registry";
 import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, dualScaleLabel, resolveViewElement, scaleLabel, viewportHasTitle, viewportTitleShows, type CalloutSpec, type DrawingItem, type ViewProps, type Viewport, type ViewportTitle } from "../documents";
 import { cleanPolygon, isAxisAlignedRectPolygon, polygonBounds } from "../drawing/polygon-clip";
@@ -12,6 +12,7 @@ import { resolveTextStyle, type ResolvedTextLook } from "../organization/model";
 import { unitSystemOf } from "../display-units";
 import { paperTextWidth } from "./text-layout";
 import type { ModelState, Vec2, ViewElement } from "../types";
+import { GRID_MARGIN_MM } from "../view-extents";
 
 /**
  * Callouts and view references (G14): a box drawn around part of a plan,
@@ -38,7 +39,7 @@ export function calloutHead(model: Pick<ModelState, "elements" | "connections">,
   const view = model.elements[spec.viewId];
   if (view?.kind !== "view" || view.deleted) return { top: spec.label ?? "?", bottom: "—", viewName: "", sheetId: null, resolved: false };
   const index = documentIndex(model);
-  const vp = index.viewportByView.get(view.id);
+  const vp = viewPlacement(index, view.id);
   const sheet = vp ? model.elements[vp.sheetId] : undefined;
   if (!vp || sheet?.kind !== "sheet" || sheet.deleted) return { top: spec.label ?? "?", bottom: "—", viewName: view.name.toUpperCase(), sheetId: null, resolved: false };
   // Numbered as the sheet numbers its views (`sheetViewports`): live views, in the sheet's order.
@@ -148,17 +149,19 @@ function drawRoundedRect(min: Vec2, max: Vec2, radius: number, dash: readonly nu
  * between fillets. Returns the corner anchor points for the callout leader.
  */
 function drawRoundedPolygon(pts: readonly Vec2[], radius: number, dash: readonly number[], prims: Primitive[]): Vec2[] {
-  const n = pts.length;
-  if (n < 3) return [];
+  const [first] = pts;
+  let before = pts[pts.length - 1];
+  if (pts.length < 3) return [];
+  if (!first || !before) throw new Error("A callout's boundary has a corner with no position.");
   const arcSteps = 5;
-  const starts: Vec2[] = [];
-  const ends: Vec2[] = [];
+  // Where each corner's fillet starts and ends, in corner order.
+  const corners: { readonly start: Vec2; readonly end: Vec2 }[] = [];
   const anchors: Vec2[] = [];
 
-  for (let i = 0; i < n; i++) {
-    const prev = pts[(i - 1 + n) % n]!;
-    const curr = pts[i]!;
-    const next = pts[(i + 1) % n]!;
+  for (const [i, curr] of pts.entries()) {
+    const prev = before;
+    const next = pts[i + 1] ?? first;
+    before = curr;
     const vx1 = prev.x - curr.x;
     const vy1 = prev.y - curr.y;
     const vx2 = next.x - curr.x;
@@ -166,8 +169,7 @@ function drawRoundedPolygon(pts: readonly Vec2[], radius: number, dash: readonly
     const len1 = Math.hypot(vx1, vy1);
     const len2 = Math.hypot(vx2, vy2);
     if (len1 < 1e-3 || len2 < 1e-3) {
-      starts.push(curr);
-      ends.push(curr);
+      corners.push({ start: curr, end: curr });
       anchors.push(curr);
       continue;
     }
@@ -177,8 +179,7 @@ function drawRoundedPolygon(pts: readonly Vec2[], radius: number, dash: readonly
     const angle = Math.acos(dot);
     // Nearly collinear or hairpin: keep sharp corner cleanly.
     if (angle < 0.15 || angle > Math.PI - 0.15) {
-      starts.push(curr);
-      ends.push(curr);
+      corners.push({ start: curr, end: curr });
       anchors.push(curr);
       continue;
     }
@@ -188,8 +189,7 @@ function drawRoundedPolygon(pts: readonly Vec2[], radius: number, dash: readonly
     const r = trim * halfTan;
     const pIn = { x: curr.x + u1.x * trim, y: curr.y + u1.y * trim };
     const pOut = { x: curr.x + u2.x * trim, y: curr.y + u2.y * trim };
-    starts.push(pIn);
-    ends.push(pOut);
+    corners.push({ start: pIn, end: pOut });
 
     // Bisector points from vertex to fillet center at distance r / sin(angle / 2).
     const bx = u1.x + u2.x;
@@ -218,10 +218,9 @@ function drawRoundedPolygon(pts: readonly Vec2[], radius: number, dash: readonly
   }
 
   // Straight dashed edges between adjacent fillets
-  for (let i = 0; i < n; i++) {
-    const a = ends[i]!;
-    const b = starts[(i + 1) % n]!;
-    if (Math.hypot(b.x - a.x, b.y - a.y) > 0.1) {
+  for (const [i, { end: a }] of corners.entries()) {
+    const b = (corners[i + 1] ?? corners[0])?.start;
+    if (b && Math.hypot(b.x - a.x, b.y - a.y) > 0.1) {
       prims.push({ kind: "line", a, b, pen: "medium", dash });
     }
   }
@@ -300,12 +299,12 @@ export function calloutSyncCommands(
  */
 export function calloutLeaderAnchor(boundary: readonly Vec2[], head: Vec2, cornerAnchors?: readonly Vec2[]): Vec2 | null {
   if (boundary.length === 0) return null;
+  const [first] = boundary;
+  if (!first) throw new Error("A callout's boundary has a corner with no position.");
   let bestPt: Vec2 | null = null;
   let bestDist = Infinity;
-  const n = boundary.length;
-  for (let i = 0; i < n; i++) {
-    const a = boundary[i]!;
-    const b = boundary[(i + 1) % n]!;
+  for (const [i, a] of boundary.entries()) {
+    const b = boundary[i + 1] ?? first;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len2 = dx * dx + dy * dy;
@@ -329,7 +328,7 @@ export function calloutLeaderAnchor(boundary: readonly Vec2[], head: Vec2, corne
       }
     }
   }
-  return bestPt ?? boundary[0]!;
+  return bestPt ?? first;
 }
 
 /** Draw a callout: rounded dashed box or custom P-line polygon, leader from smart edge/corner anchor to the split head bubble, and optional view name. */
@@ -351,8 +350,9 @@ export function drawCallout(model: Pick<ModelState, "elements" | "connections">,
     boundaryPaper = [min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }];
     anchors = drawRoundedRect(min, max, CALLOUT_CORNER_MM, CALLOUT_DASH, prims);
   }
-  if (anchors.length === 0) return false;
-  const anchorPt = calloutLeaderAnchor(boundaryPaper, head, anchors) ?? anchors[0]!;
+  const [firstAnchor] = anchors;
+  if (!firstAnchor) return false;
+  const anchorPt = calloutLeaderAnchor(boundaryPaper, head, anchors) ?? firstAnchor;
   const d = Math.hypot(anchorPt.x - head.x, anchorPt.y - head.y);
   if (d > HEAD_RADIUS_MM) {
     const t = HEAD_RADIUS_MM / d;
@@ -664,11 +664,11 @@ export interface ReferencingSheet {
  */
 export function referencingSheet(model: Pick<ModelState, "elements" | "connections">, view: ViewElement): ReferencingSheet | null {
   const index = documentIndex(model);
-  const ownVp = index.viewportByView.get(view.id);
+  const ownVp = viewPlacement(index, view.id);
   const ownSheetId = ownVp?.sheetId ?? null;
 
   const sheetOf = (sourceViewId: string): ReferencingSheet | null => {
-    const vp = index.viewportByView.get(sourceViewId);
+    const vp = viewPlacement(index, sourceViewId);
     const sheet = vp ? model.elements[vp.sheetId] : undefined;
     if (!vp || sheet?.kind !== "sheet" || sheet.deleted) return null;
     return { sheetNumber: sheet.number, sheetId: sheet.id, sourceViewId };
@@ -763,9 +763,9 @@ const bubbleTextOffsetMm = (look: ViewTitleLook): number => HEAD_RADIUS_MM * 2 +
 /** Whether a title in this look can take more room than the standard one: larger or wider letters, or an opaque background. */
 export const viewTitleNeedsRoom = (look: ViewTitleLook): boolean => look.mask || look.nameSizeMm > STANDARD_VIEW_TITLE.nameSizeMm || usesCourier(look.fontFamily);
 
-/** How far a title's text runs from the left edge of its frame, paper mm; 0 for a look no wider than the standard one. */
+/** How far the printed text runs from the frame's left edge, in paper mm. Even standard titles can outgrow the rule. */
 function viewTitleWidthMm(look: ViewTitleLook, title: ViewportTitle | undefined, viewName: string, hasBackRef: boolean, scaleText: string): number {
-  if (!viewTitleNeedsRoom(look) || !viewportHasTitle(title)) return 0;
+  if (!viewportHasTitle(title)) return 0;
   const shown = viewportTitleShows(title);
   const bubble = hasBackRef && shown.number;
   const measured = (text: string, size: number, bold: boolean) => {
@@ -824,11 +824,11 @@ export function viewportTitleLayout(
   const defaultRuleLen = Math.min(frame.size.x, 120);
   const bubbleCenter = { x: left + HEAD_RADIUS_MM, y: ruleY };
   const textX = bubble ? left + bubbleTextOffsetMm(look) : left;
-  // The rule, the arrow and the pick area clear the text.
+  // Keep standard rule lengths stable. The arrow and pick area must clear even a heading that runs past its rule.
   const textEndX = Math.max(left, left + viewTitleWidthMm(look, viewport.title, viewName, hasBackRef, scaleText));
   const ruleStartX = bubble ? left + HEAD_RADIUS_MM * 2 : left;
   const autoRuleEnd = bubble ? Math.max(left + defaultRuleLen, textX + Math.max(shownName.length * 2.2, 48)) : Math.max(left + defaultRuleLen, left + Math.max((shownName.length + 3) * 2.2, 48));
-  const ruleEndX = viewport.titleRuleMm !== undefined ? ruleStartX + Math.max(20, viewport.titleRuleMm) : Math.max(autoRuleEnd, textEndX);
+  const ruleEndX = viewport.titleRuleMm !== undefined ? ruleStartX + Math.max(20, viewport.titleRuleMm) : viewTitleNeedsRoom(look) ? Math.max(autoRuleEnd, textEndX) : autoRuleEnd;
   const titleEndX = Math.max(ruleEndX, textEndX);
   const mask = look.mask ? textMaskReach(look.nameSizeMm) : undefined;
   const leftPad = bubble ? 1.5 : Math.max(1.5, mask?.side ?? 0);
@@ -965,7 +965,7 @@ export function gridBubbleEndpoints(
   const ux = gdx / glen;
   const uy = gdy / glen;
   const ext = 7 * scale;
-  const pad = 22 * scale;
+  const pad = GRID_MARGIN_MM * scale;
   const gA = { x: start.x - ux * ext, y: start.y - uy * ext };
   const gB = { x: end.x + ux * ext, y: end.y + uy * ext };
   const clipped = clipSegmentToRect(gA, gB, {
@@ -1026,6 +1026,8 @@ export interface EnlargedPlanCommandInput {
   readonly scale?: number;
   /** Optional head label overriding the automatic detail number. */
   readonly label?: string;
+  /** Print the enlarged view name beside the bubble (default true). */
+  readonly showLabel?: boolean;
   /** Optional callout head bubble position in model mm; defaults just outside the upper-left corner. */
   readonly head?: Vec2;
   /** Optional discipline override; defaults to the parent plan's discipline. */
@@ -1072,6 +1074,7 @@ export function enlargedPlanCommands(model: Pick<ModelState, "elements">, input:
     ...(parentProps.viewTopMm !== undefined ? { viewTopMm: parentProps.viewTopMm } : {}),
     ...(parentProps.detailLevel ? { detailLevel: parentProps.detailLevel } : {}),
     ...(parentProps.visualStyle ? { visualStyle: parentProps.visualStyle } : {}),
+    ...(parentProps.surfaceColors ? { surfaceColors: parentProps.surfaceColors } : {}),
     ...(parentProps.showLineCodes !== undefined ? { showLineCodes: parentProps.showLineCodes } : {}),
     ...(parentProps.symbolScale !== undefined ? { symbolScale: parentProps.symbolScale } : {}),
     ...(parentProps.hiddenCategories ? { hiddenCategories: [...parentProps.hiddenCategories] } : {}),
@@ -1103,6 +1106,7 @@ export function enlargedPlanCommands(model: Pick<ModelState, "elements">, input:
       callout: {
         viewId: input.viewId,
         ...(input.label?.trim() ? { label: input.label.trim() } : {}),
+        ...(input.showLabel !== undefined ? { showLabel: input.showLabel } : {}),
         ...(useCustomPoly && cleanedPoly ? { boundary: cleanedPoly } : {}),
       },
     },

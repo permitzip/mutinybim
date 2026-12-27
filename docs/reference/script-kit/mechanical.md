@@ -26,8 +26,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.setAirDistribution`](#mechanicalsetairdistribution): Stores a space's zone air distribution effectiveness Ez for cooling supply, heating supply or both, 0.5 to 1.2, each with its reason.
 - [`mechanical.indoorAirQuality`](#mechanicalindoorairquality): Engineered ventilation: tests a lower outdoor airflow by a steady contaminant balance over a unit's zones, with recirculated air, exhaust, Ez and air cleaners.
 - [`mechanical.saveIndoorAirQualityDesign`](#mechanicalsaveindoorairqualitydesign): Keeps an indoor air quality design (the `mechanical.indoorAirQuality` input, sources included) in the project under `name`, and returns the name.
+- [`mechanical.ductCutList`](#mechanicalductcutlist): Lays modeled rectangular duct flat for a sheet metal shop: straight duct split into joints of `jointLength`, each one wrap with the seam at a corner, and flat-sided transitions as four sides.
+- [`mechanical.saveDuctCutList`](#mechanicalsaveductcutlist): Keeps a duct cut list's settings in the project under `name` (up to 40 characters) and returns its `id` and the `report`.
+- [`mechanical.exportDuctBlanks`](#mechanicalexportductblanks): Queues a saved duct cut list as one ZIP: a true-size DXF for each mark, `cut-list.csv`, `settings.txt`, and `no-blank.csv` when something couldn't be laid flat.
 - [`mechanical.fabricDuct`](#mechanicalfabricduct): Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow.
 - [`mechanical.fabricDuctOutlets`](#mechanicalfabricductoutlets): The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down).
+- [`mechanical.dwellingVentilation`](#mechanicaldwellingventilation): The continuous outdoor airflow for one dwelling unit by ASHRAE 62.2-2022 Section 4.1.1, before any credit: 0.03 cfm per ft² of floor plus 7.5 cfm for each bedroom plus one, or 0.15 L/s per m² and 3.5 L/s.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
 - [`mechanical.outdoorAirDelivery`](#mechanicaloutdoorairdelivery): One modeled room on one site summer day, 08–17 solar time.
@@ -428,7 +432,7 @@ export default defineScript({
 
 ## mechanical.setTerminalAirflow
 
-Set or change design airflow on already connected air terminals without reconnecting. Give each id and nonnegative cfm once (port defaults to neck). Uses the editable airflow instance parameter or mechanical.airflow, as connectDiffusers does. Refuses fixed connector flow, non-load routed connectors, overriding connection types or attached load points, and incomplete runs before staging edits. Returns each id, cfm and upstream { segmentId, cfm } nearest the run root after all edits, or null when unrouted. Read part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog. For Mechanical terminal trees use reads.all on a complete model.
+Set or change design airflow on already connected air terminals without reconnecting. Give each id and nonnegative cfm once (port defaults to neck). Uses the editable airflow instance parameter or mechanical.airflow, as connectDiffusers does. Refuses fixed connector flow, non-load routed connectors, overriding connection types or attached load points, and incomplete runs before staging edits. Returns each id, cfm and upstream { segmentId, cfm } nearest the run root after all edits, or null when unrouted. Read part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog. For Mechanical terminal trees use reads.all on a complete model. Run it on the whole model, not one level or zone: a connected terminal is refused there, because the rest of its system may be on another level.
 
 ```ts
 setTerminalAirflow(ctx: ScriptContext, spec: SetTerminalAirflowSpec): SetTerminalAirflowResult
@@ -1647,6 +1651,262 @@ export default defineScript({
 
 </details>
 
+## mechanical.ductCutList
+
+Lays modeled rectangular duct flat for a sheet metal shop: straight duct split into joints of `jointLength`, each one wrap with the seam at a corner, and flat-sided transitions as four sides. Each row is a mark with its quantity, size, finished length, gauge, blank size, area and weight. Identical pieces share a mark. Gauge, thickness, density, joint length, seam pocket and flange, connector allowance and corner notch are the shop's own: give each one, since none has a default, and check them against the shop's standard. Round, flat oval and flexible duct, elbows, taps, and any joint with a tap's opening in it aren't laid out: each is in `notLaidOut` with the reason, so read that before calling a list complete. Measured at the modeled metal size with no bend deduction. Pass settings to try them, or `{ saved: name }`. In a script that doesn't read everything, include `run_segment`, `run_fitting`, `mep_system` and `service_catalog` in reads.kinds.
+
+```ts
+ductCutList(ctx: ScriptContext, list: DuctCutListSettings | { readonly saved: string }): DuctCutListReport
+```
+
+Topics: mechanical, hvac, fabrication, sheet metal, flat pattern, unfold, blank, cut list, duct joint, transition, Pittsburgh seam, TDC, gauge, weight, spool, shop drawing, LOD 400
+
+Search phrases: duct fabrication cut list, unfold rectangular duct into flat blanks, sheet metal shop drawing for duct, how much sheet metal is in this duct
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Duct flat patterns for a sheet metal shop: a 24x12 supply duct that drops to
+ * 16x12, split into joints and laid flat, with the cut list on a sheet and a
+ * ZIP holding a true-size DXF for each piece mark.
+ *
+ * The gauge, joint length, seam and connector sizes below are made up. Use your
+ * shop's own. Nothing is assumed when one is left out: the list is refused.
+ *
+ * The DXFs are flat shapes, with layers CUT, BEND and MARK. The shop's own
+ * machine software nests them and makes the cutting code. MAJ files (Autodesk
+ * Fabrication) are a proprietary format and aren't written.
+ *
+ * Run it: `npm run example -- duct-flat-patterns`.
+ */
+import { building, defineScript, documents, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "service_catalog", "sheet", "view", "title_block"] },
+  parameters: {
+    joint_length: { type: "quantity", kind: "length", unit: "in", label: "Finished joint length", default: units.in(56), min: units.in(12), max: units.in(120) },
+  },
+  run(ctx, { joint_length }) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic duct. The gauge, seam and connector sizes are for illustration. Use the shop's own standard." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The duct: 20 ft of 24x12, 12 ft of 16x12, and a tap near the start.
+    const run = { level, domain: "duct", system: { id: "flat-sa", kind: "supply_air", name: "Supply to be laid flat" }, insulation: null } as const;
+    const at = (x: number, y = 0) => ({ x: ft(1500 + x), y: ft(700 + y) });
+    const big = routes.along(ctx, { ...run, id: "flat-a", size: routes.rect(inch(24), inch(12)), height: ft(10), points: [at(0), at(20)] });
+    routes.along(ctx, { ...run, id: "flat-b", size: routes.rect(inch(16), inch(12)), from: routes.atRunEnd(big.segment(1), "end"), points: [at(20), at(32)] });
+    routes.branch(ctx, { ...run, id: "flat-t", trunk: big.segment(1), size: routes.rect(inch(10), inch(6)), points: [at(7), at(7, 6)] });
+
+    // 2. Everything on the system goes on the list, so anything without a blank is named.
+    const elements = [...ctx.model.ofKind("run_segment"), ...ctx.model.ofKind("run_fitting")].filter((e) => e.systemId === "flat-sa").map((e) => e.id);
+    const { id, report } = mechanical.saveDuctCutList(ctx, "Supply SA-1", {
+      elements,
+      marks: "SA1",
+      sheet: { gauge: "24 ga G90", thickness: inch(0.0276), density: units.of("density", 490, "lb/ft3") },
+      jointLength: joint_length,
+      seam: { name: "Pittsburgh", pocket: inch(1), flange: inch(0.25) },
+      connector: { name: "Shop-formed flange", allowance: inch(1.375), cornerNotch: inch(0.5) },
+    });
+    ctx.report("Cut list", report.rows.map((r) => ({
+      mark: r.mark, qty: r.qty, piece: r.piece, size: r.size, gauge: r.gauge,
+      lengthIn: Number(units.in_(r.length, "in").toFixed(3)),
+      blankIn: `${units.in_(r.blankWidth, "in").toFixed(3)} x ${units.in_(r.blankLength, "in").toFixed(3)}`,
+      areaFt2: Number(units.in_(r.area, "ft2").toFixed(2)),
+      weightLb: Number(units.in_(r.weight, "lb").toFixed(2)),
+    })));
+    ctx.report("Totals", { blanks: report.totals.blanks, sheetFt2: Number(units.in_(report.totals.area, "ft2").toFixed(1)), weightLb: Number(units.in_(report.totals.weight, "lb").toFixed(1)) });
+    ctx.report("No blank", report.notLaidOut);
+    ctx.report("How it is measured", report.basis);
+
+    // 3. The same list on a sheet. It is worked out from the duct each time it is drawn.
+    const viewId = ctx.id("view");
+    ctx.edit({ type: "create_view", viewId, name: "Supply SA-1 duct cut list", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "mechanical.duct_cut_list", hints: { roots: [id] } } } });
+    const sheet = documents.sheet(ctx, { number: "M-791", name: "DUCT CUT LIST AND FLAT PATTERNS", discipline: "mechanical" });
+    documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
+
+    // 4. The files for the shop.
+    mechanical.exportDuctBlanks(ctx, { saved: "Supply SA-1", unit: "in" });
+    ctx.label(`Supply SA-1: ${report.totals.blanks} blanks under ${report.rows.length} marks, ${report.notLaidOut.length} without a blank`);
+  },
+});
+```
+
+</details>
+
+## mechanical.saveDuctCutList
+
+Keeps a duct cut list's settings in the project under `name` (up to 40 characters) and returns its `id` and the `report`. The blanks aren't stored: the list, its sheet and its export are worked out from the duct each time, so they follow a resize. For a live sheet, make a view with `diagram: { kind: "mechanical.duct_cut_list", hints: { roots: [id] } }`; eight blanks fit a page, and `sheetIndex` picks the page. Saving the same name again replaces it. Refuses a list with nothing to cut. Only a model manager can apply it.
+
+```ts
+saveDuctCutList(ctx: ScriptContext, name: string, list: DuctCutListSettings): SavedDuctCutList
+```
+
+Topics: mechanical, fabrication, sheet metal, cut list, flat pattern, save, mechanical.duct_cut_list, live view, shop drawing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Duct flat patterns for a sheet metal shop: a 24x12 supply duct that drops to
+ * 16x12, split into joints and laid flat, with the cut list on a sheet and a
+ * ZIP holding a true-size DXF for each piece mark.
+ *
+ * The gauge, joint length, seam and connector sizes below are made up. Use your
+ * shop's own. Nothing is assumed when one is left out: the list is refused.
+ *
+ * The DXFs are flat shapes, with layers CUT, BEND and MARK. The shop's own
+ * machine software nests them and makes the cutting code. MAJ files (Autodesk
+ * Fabrication) are a proprietary format and aren't written.
+ *
+ * Run it: `npm run example -- duct-flat-patterns`.
+ */
+import { building, defineScript, documents, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "service_catalog", "sheet", "view", "title_block"] },
+  parameters: {
+    joint_length: { type: "quantity", kind: "length", unit: "in", label: "Finished joint length", default: units.in(56), min: units.in(12), max: units.in(120) },
+  },
+  run(ctx, { joint_length }) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic duct. The gauge, seam and connector sizes are for illustration. Use the shop's own standard." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The duct: 20 ft of 24x12, 12 ft of 16x12, and a tap near the start.
+    const run = { level, domain: "duct", system: { id: "flat-sa", kind: "supply_air", name: "Supply to be laid flat" }, insulation: null } as const;
+    const at = (x: number, y = 0) => ({ x: ft(1500 + x), y: ft(700 + y) });
+    const big = routes.along(ctx, { ...run, id: "flat-a", size: routes.rect(inch(24), inch(12)), height: ft(10), points: [at(0), at(20)] });
+    routes.along(ctx, { ...run, id: "flat-b", size: routes.rect(inch(16), inch(12)), from: routes.atRunEnd(big.segment(1), "end"), points: [at(20), at(32)] });
+    routes.branch(ctx, { ...run, id: "flat-t", trunk: big.segment(1), size: routes.rect(inch(10), inch(6)), points: [at(7), at(7, 6)] });
+
+    // 2. Everything on the system goes on the list, so anything without a blank is named.
+    const elements = [...ctx.model.ofKind("run_segment"), ...ctx.model.ofKind("run_fitting")].filter((e) => e.systemId === "flat-sa").map((e) => e.id);
+    const { id, report } = mechanical.saveDuctCutList(ctx, "Supply SA-1", {
+      elements,
+      marks: "SA1",
+      sheet: { gauge: "24 ga G90", thickness: inch(0.0276), density: units.of("density", 490, "lb/ft3") },
+      jointLength: joint_length,
+      seam: { name: "Pittsburgh", pocket: inch(1), flange: inch(0.25) },
+      connector: { name: "Shop-formed flange", allowance: inch(1.375), cornerNotch: inch(0.5) },
+    });
+    ctx.report("Cut list", report.rows.map((r) => ({
+      mark: r.mark, qty: r.qty, piece: r.piece, size: r.size, gauge: r.gauge,
+      lengthIn: Number(units.in_(r.length, "in").toFixed(3)),
+      blankIn: `${units.in_(r.blankWidth, "in").toFixed(3)} x ${units.in_(r.blankLength, "in").toFixed(3)}`,
+      areaFt2: Number(units.in_(r.area, "ft2").toFixed(2)),
+      weightLb: Number(units.in_(r.weight, "lb").toFixed(2)),
+    })));
+    ctx.report("Totals", { blanks: report.totals.blanks, sheetFt2: Number(units.in_(report.totals.area, "ft2").toFixed(1)), weightLb: Number(units.in_(report.totals.weight, "lb").toFixed(1)) });
+    ctx.report("No blank", report.notLaidOut);
+    ctx.report("How it is measured", report.basis);
+
+    // 3. The same list on a sheet. It is worked out from the duct each time it is drawn.
+    const viewId = ctx.id("view");
+    ctx.edit({ type: "create_view", viewId, name: "Supply SA-1 duct cut list", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "mechanical.duct_cut_list", hints: { roots: [id] } } } });
+    const sheet = documents.sheet(ctx, { number: "M-791", name: "DUCT CUT LIST AND FLAT PATTERNS", discipline: "mechanical" });
+    documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
+
+    // 4. The files for the shop.
+    mechanical.exportDuctBlanks(ctx, { saved: "Supply SA-1", unit: "in" });
+    ctx.label(`Supply SA-1: ${report.totals.blanks} blanks under ${report.rows.length} marks, ${report.notLaidOut.length} without a blank`);
+  },
+});
+```
+
+</details>
+
+## mechanical.exportDuctBlanks
+
+Queues a saved duct cut list as one ZIP: a true-size DXF for each mark, `cut-list.csv`, `settings.txt`, and `no-blank.csv` when something couldn't be laid flat. Each DXF is AutoCAD R12 with layers `CUT` (closed outline and slits), `BEND` and `MARK` (the piece mark as text), in inches or millimeters. These are flat shapes, not machine code: the shop's own machine software nests them and makes the cutting code. MAJ files (Autodesk Fabrication) are a proprietary format and aren't written.
+
+```ts
+exportDuctBlanks(ctx: ScriptContext, spec: ExportDuctBlanksSpec): ScriptExportRequest
+```
+
+Topics: mechanical, fabrication, sheet metal, export, DXF, plasma, laser, coil line, CNC, nesting, MAJ, CAMduct, Autodesk Fabrication, flat pattern, ZIP, cut list
+
+Search phrases: export duct for plasma cutter, DXF for duct fabrication machine, MAJ file for CAMduct, send ductwork to the sheet metal shop
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Duct flat patterns for a sheet metal shop: a 24x12 supply duct that drops to
+ * 16x12, split into joints and laid flat, with the cut list on a sheet and a
+ * ZIP holding a true-size DXF for each piece mark.
+ *
+ * The gauge, joint length, seam and connector sizes below are made up. Use your
+ * shop's own. Nothing is assumed when one is left out: the list is refused.
+ *
+ * The DXFs are flat shapes, with layers CUT, BEND and MARK. The shop's own
+ * machine software nests them and makes the cutting code. MAJ files (Autodesk
+ * Fabrication) are a proprietary format and aren't written.
+ *
+ * Run it: `npm run example -- duct-flat-patterns`.
+ */
+import { building, defineScript, documents, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "service_catalog", "sheet", "view", "title_block"] },
+  parameters: {
+    joint_length: { type: "quantity", kind: "length", unit: "in", label: "Finished joint length", default: units.in(56), min: units.in(12), max: units.in(120) },
+  },
+  run(ctx, { joint_length }) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic duct. The gauge, seam and connector sizes are for illustration. Use the shop's own standard." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The duct: 20 ft of 24x12, 12 ft of 16x12, and a tap near the start.
+    const run = { level, domain: "duct", system: { id: "flat-sa", kind: "supply_air", name: "Supply to be laid flat" }, insulation: null } as const;
+    const at = (x: number, y = 0) => ({ x: ft(1500 + x), y: ft(700 + y) });
+    const big = routes.along(ctx, { ...run, id: "flat-a", size: routes.rect(inch(24), inch(12)), height: ft(10), points: [at(0), at(20)] });
+    routes.along(ctx, { ...run, id: "flat-b", size: routes.rect(inch(16), inch(12)), from: routes.atRunEnd(big.segment(1), "end"), points: [at(20), at(32)] });
+    routes.branch(ctx, { ...run, id: "flat-t", trunk: big.segment(1), size: routes.rect(inch(10), inch(6)), points: [at(7), at(7, 6)] });
+
+    // 2. Everything on the system goes on the list, so anything without a blank is named.
+    const elements = [...ctx.model.ofKind("run_segment"), ...ctx.model.ofKind("run_fitting")].filter((e) => e.systemId === "flat-sa").map((e) => e.id);
+    const { id, report } = mechanical.saveDuctCutList(ctx, "Supply SA-1", {
+      elements,
+      marks: "SA1",
+      sheet: { gauge: "24 ga G90", thickness: inch(0.0276), density: units.of("density", 490, "lb/ft3") },
+      jointLength: joint_length,
+      seam: { name: "Pittsburgh", pocket: inch(1), flange: inch(0.25) },
+      connector: { name: "Shop-formed flange", allowance: inch(1.375), cornerNotch: inch(0.5) },
+    });
+    ctx.report("Cut list", report.rows.map((r) => ({
+      mark: r.mark, qty: r.qty, piece: r.piece, size: r.size, gauge: r.gauge,
+      lengthIn: Number(units.in_(r.length, "in").toFixed(3)),
+      blankIn: `${units.in_(r.blankWidth, "in").toFixed(3)} x ${units.in_(r.blankLength, "in").toFixed(3)}`,
+      areaFt2: Number(units.in_(r.area, "ft2").toFixed(2)),
+      weightLb: Number(units.in_(r.weight, "lb").toFixed(2)),
+    })));
+    ctx.report("Totals", { blanks: report.totals.blanks, sheetFt2: Number(units.in_(report.totals.area, "ft2").toFixed(1)), weightLb: Number(units.in_(report.totals.weight, "lb").toFixed(1)) });
+    ctx.report("No blank", report.notLaidOut);
+    ctx.report("How it is measured", report.basis);
+
+    // 3. The same list on a sheet. It is worked out from the duct each time it is drawn.
+    const viewId = ctx.id("view");
+    ctx.edit({ type: "create_view", viewId, name: "Supply SA-1 duct cut list", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "mechanical.duct_cut_list", hints: { roots: [id] } } } });
+    const sheet = documents.sheet(ctx, { number: "M-791", name: "DUCT CUT LIST AND FLAT PATTERNS", discipline: "mechanical" });
+    documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
+
+    // 4. The files for the shop.
+    mechanical.exportDuctBlanks(ctx, { saved: "Supply SA-1", unit: "in" });
+    ctx.label(`Supply SA-1: ${report.totals.blanks} blanks under ${report.rows.length} marks, ${report.notLaidOut.length} without a blank`);
+  },
+});
+```
+
+</details>
+
 ## mechanical.fabricDuct
 
 Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow. Works for any round duct with outlets along it. Gives the static pressure needed at the inlet, how uneven the outlets are, throw to `terminalVelocity` and the air speed at `speedAtHeight`; `conditions` adds cool and warm air for outlets pointing straight down or up, one outlet on its own. With `part`, a placed air terminal takes the airflow (so its duct run, `sizeDucts` and the unit carry it), the inlet static pressure (so the fan's external static counts it) and the results its schedule prints: `mechanical:schedule_template:fabric_duct_schedule`. No coefficient is built in: each is `{ value, source }` or `{ value, assumed: true }`, and the result and schedule name the assumed ones. Refuses in words what can't work. An estimate from ASHRAE Handbook methods: check it against the manufacturer's data. Not covered: throw from micro-perforation or cloth, angled or merged warm and cool jets, noise.
@@ -1893,6 +2153,68 @@ export default defineScript({
       placed: { duct: duct.id, firstSegment: run.segment(1) },
     });
     ctx.label(`FD-1: ${outlets.outletCount} outlets deliver ${CFM} CFM and need ${solved.inletStaticInWc.toFixed(2)} in. w.g. at the inlet`);
+  },
+});
+```
+
+</details>
+
+## mechanical.dwellingVentilation
+
+The continuous outdoor airflow for one dwelling unit by ASHRAE 62.2-2022 Section 4.1.1, before any credit: 0.03 cfm per ft² of floor plus 7.5 cfm for each bedroom plus one, or 0.15 L/s per m² and 3.5 L/s. You give the bedrooms, 0 for a studio, which counts as 1. Give the floor area, or list the spaces that make up the dwelling: only full containment by a listed ancestor on the same level counts once. Separate floors add up, and ambiguous overlaps stop the calculation. Nothing is read from room names. More occupants than bedrooms + 1 raise it. On ok, run.values has airflow, floor_area, bedrooms_counted, people, area_airflow, people_airflow and result: `Calculated`, `Not calculated: inputs missing` or `Not calculated: not supported`. Infiltration and filtration credits, intermittent operation, energy recovery adjustments, the indoor air quality procedure and the existing building path aren't supported: naming one stops it with the reason. Kitchen and bathroom exhaust are separate. Not a compliance check. The rule was cross-checked with ASHRAE's published addenda and interpretations, not read in the 2022 text. For the code's space-by-space outdoor air, run `mech.ventilation_outdoor_air`. Edits nothing. Put `mech.dwelling_ventilation` in reads.calc, and `space`, `room` and `level` in reads.kinds to inspect the geometry.
+
+```ts
+dwellingVentilation(ctx: ScriptContext, spec: DwellingVentilationSpec): RunResult
+```
+
+Topics: mechanical, hvac, ventilation, dwelling, apartment, house, studio, bedrooms, whole-house fan, outdoor air, fresh air, residential, ASHRAE 62.2, mech.dwelling_ventilation
+
+Search phrases: how much fresh air does an apartment need, whole-house ventilation rate
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- dwelling-ventilation
+ * Works out the continuous outdoor airflow ASHRAE 62.2-2022 Section 4.1.1 asks of a two-bedroom apartment and a studio.
+ * The apartment is read from its spaces. It is drawn as one space split into two rooms, and listing all three counts the
+ * floor once. This is one airflow, not a compliance check. Kitchen and bathroom exhaust are separate.
+ */
+import { building, defineScript, mechanical, units, type DwellingVentilationSpec } from "@permitzip/bim-script";
+
+const { ft } = units;
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(2200 + x), y: ft(1400 + y) });
+// The split_space command takes model millimeters: convert at the command boundary.
+const mm = (x: number, y: number) => ({ x: units.in_(ft(2200 + x), "mm"), y: units.in_(ft(1400 + y), "mm") });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Draw an apartment as one space with two rooms inside it and work out its ventilation airflow." },
+  reads: { levels: true, kinds: ["wall", "opening", "room", "space", "space_separator"], calc: ["mech.dwelling_ventilation"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    building.walls(ctx, { level, points: [at(0, 0), at(40, 0), at(40, 26), at(0, 26)], closed: true, thickness: units.in(6), height: ft(9) });
+    const home = building.spaceInWalls(ctx, { level, inside: at(10, 10), number: "2A", name: "Apartment", id: "example-dwelling" });
+    const rooms = ["example-dwelling-west", "example-dwelling-east"];
+    ctx.edit({ type: "split_space", spaceId: home, childIds: rooms, separatorId: "example-dwelling-line", line: { start: mm(22, -1), end: mm(22, 27) } });
+
+    const check = (label: string, spec: DwellingVentilationSpec) => {
+      const answer = mechanical.dwellingVentilation(ctx, spec);
+      if (!answer.ok) throw new Error(answer.reason);
+      ctx.report(label, { ...Object.fromEntries(answer.run.values.map((v) => [v.key, v.value])), issues: answer.run.issues.map((i) => i.message) });
+    };
+    const twoBedroom = { edition: "2022", unitSystem: "ip", bedrooms: 2 } as const;
+    check("Two bedrooms, from the outer space", { ...twoBedroom, spaces: [home] });
+    check("Two bedrooms, with its rooms listed too", { ...twoBedroom, spaces: [home, ...rooms] });
+    check("Studio, 450 ft²", { ...twoBedroom, bedrooms: 0, floorArea: units.of("area", 450, "ft2") });
+    check("Two bedrooms, metric equation", { ...twoBedroom, unitSystem: "si", spaces: [home] });
+    // Nobody has said how many bedrooms there are.
+    check("Bedrooms not given", { edition: "2022", unitSystem: "ip", spaces: [home] });
+    check("Infiltration credit asked for", { ...twoBedroom, spaces: [home], adjustments: ["infiltration_credit"] });
+    ctx.label("Apartment ventilation airflow");
   },
 });
 ```

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
-import { framingSetsByWall, wallFramingOf } from "../wood-framing/wall-framing-from-model";
+import { framingSetsByWall } from "../wall-material";
+import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isFloorFraming } from "../wood-floor/floor-framing-settings";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
@@ -38,9 +39,10 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 /** The path's cases as the member calcs name them. Lifting wind is its own case there, never added to the downward one. */
 export const PATH_CASE: Readonly<Record<TransferCase, LoadCase>> = { dead: "D", floor_live: "L", roof_live: "Lr", snow: "S", wind_down: "W", wind_up: "Wu" };
 
+type PathAxial = readonly { readonly case: LoadCase; readonly lb: number }[];
 export interface ColumnGeometry {
   readonly kind: "column";
-  readonly geometry: { readonly mark: string; readonly nominal?: string; readonly thickness_in?: number; readonly depth_in?: number; readonly plies: number; readonly length_in: number; readonly axial: readonly { readonly case: LoadCase; readonly lb: number }[] };
+  readonly geometry: { readonly mark: string; readonly nominal?: string; readonly thickness_in?: number; readonly depth_in?: number; readonly plies: number; readonly length_in: number; readonly axial: PathAxial; readonly axial_windows?: readonly PathAxial[] };
   /** Width of wall whose side pressure it takes, ft. Null for a post, which stands clear of the wall. */
   readonly sideWidthFt: number | null;
   readonly offsetIn: number;
@@ -62,6 +64,11 @@ type Elements = Readonly<Record<string, BimElement>>;
 const axialOf = (f: CaseForces) => TRANSFER_CASES.filter((c) => Math.abs(f[c]) > 0.5).map((c) => ({ case: PATH_CASE[c], lb: r1(f[c] / LBF) }));
 const on = (t: Target) => (t.kind === "missing" ? "nothing" : t.id);
 
+export function axialWindows(loads: readonly CaseForces[]) {
+  const [axial = [], ...windows] = loads.map(axialOf).filter((rows) => rows.length > 0);
+  return { axial, ...(windows.length ? { axial_windows: windows } : {}) };
+}
+
 function wallColumn(elements: Elements, read: GravityTransferRead, kind: "pack" | "jack" | "king" | "stud", rest: string, units?: UnitSystem): ColumnGeometry | Refused {
   const [wallId = "", second = "", end = ""] = rest.split("/");
   const wall = read.result.walls.find((w) => w.id === wallId);
@@ -72,43 +79,57 @@ function wallColumn(elements: Elements, read: GravityTransferRead, kind: "pack" 
   if (!framed || !stud) return { refused: `Wall ${wallId} is not framed with a stated stud size: frame it with structural.frameWall.` };
   const spacing = framed.settings.settings.studSpacingMm;
   if (!spacing) return { refused: `Wall ${wallId}'s framing states no stud spacing.` };
-  const column = (members: typeof framed.members, load: CaseForces, sideMm: number, offsetMm: number, notes: readonly string[]): ColumnGeometry | Refused => {
-    const axial = axialOf(load);
+  const column = (members: typeof framed.members, loads: readonly CaseForces[], sideMm: number, offsetMm: number, notes: readonly string[]): ColumnGeometry | Refused => {
+    const forces = axialWindows(loads);
     if (members.length === 0) return { refused: `The framing of wall ${wallId} has no ${kind === "pack" ? `stud pack ${second}` : kind === "stud" ? "common studs" : `${kind}s at the ${end} of opening ${second}`}.` };
-    if (axial.length === 0) return { refused: `The path puts no load on ${kind}:${rest}.` };
-    return { kind: "column", geometry: { mark: `${kind}:${rest}`.slice(0, 80), nominal: stud.label, plies: members.length, length_in: r3(Math.max(...members.map((m) => m.lengthMm)) / IN), axial }, sideWidthFt: r3(sideMm / FT), offsetIn: r3(offsetMm / IN), notes };
+    if (forces.axial.length === 0) return { refused: `The path puts no load on ${kind}:${rest}.` };
+    return { kind: "column", geometry: { mark: `${kind}:${rest}`.slice(0, 80), nominal: stud.label, plies: members.length, length_in: r3(Math.max(...members.map((m) => m.lengthMm)) / IN), ...forces }, sideWidthFt: r3(sideMm / FT), offsetIn: r3(offsetMm / IN), notes };
   };
   if (kind === "pack") {
     const pack = wall.packs.find((p) => p.packId === second);
     const members = framed.members.filter((m) => m.role === "pack_stud" && m.key.startsWith(`pack-${second}-`));
     if (!pack) return { refused: members.length ? `Stud pack ${second} in wall ${wallId} is under no concentrated load on this path.` : `Wall ${wallId}'s framing has no stud pack ${second}.` };
-    return column(members, pack.load, spacing, pack.offsetMm, [`Load from ${pack.from.join(", ")}`]);
+    return column(members, [pack.load], spacing, pack.offsetMm, [`Load from ${pack.from.join(", ")}`]);
   }
-  if (kind === "stud") return column(framed.members.filter((m) => m.role === "stud").slice(0, 1).map((m) => ({ ...m, lengthMm: Math.max(...framed.members.filter((x) => x.role === "stud").map((x) => x.lengthMm)) })), studLoad(wall, spacing), spacing, 0, [`The most load any ${r1(spacing / IN)} in. of the wall takes, away from openings and stud packs`]);
+  if (kind === "stud") return column(framed.members.filter((m) => m.role === "stud").slice(0, 1).map((m) => ({ ...m, lengthMm: Math.max(...framed.members.filter((x) => x.role === "stud").map((x) => x.lengthMm)) })), studLoads(wall, spacing), spacing, 0, [`Each distinct load any ${r1(spacing / IN)} in. of the wall takes, away from openings and stud packs`]);
   if (end !== "start" && end !== "end") return { refused: `Say which jamb: ${kind}:${wallId}/${second}/start or /end.` };
   const header = wall.headers.find((h) => h.openingId === second);
   if (!header) return { refused: `Opening ${second} carries no header load in wall ${wallId} on this path.` };
   const side = framed.members.filter((m) => m.role === (kind === "jack" ? "jack_stud" : "king_stud") && m.openingId === second && new RegExp(`-${kind}-${end === "start" ? "l" : "r"}\\d+$`).test(m.key));
-  if (kind === "jack") return column(side, header.reactions[end === "start" ? 0 : 1], 0, 0, ["The header's reaction at this jamb, shared by its jacks. The kings take the wind on the opening."]);
-  return column(side, studLoad(wall, spacing), header.spanMm / 2 + spacing / 2, 0, ["Axial load as a common stud beside the opening; side load from half the opening and half a stud space."]);
+  if (kind === "jack") return column(side, [header.reactions[end === "start" ? 0 : 1]], 0, 0, ["The header's reaction at this jamb, shared by its jacks. The kings take the wind on the opening."]);
+  return column(side, studLoads(wall, spacing), header.spanMm / 2 + spacing / 2, 0, ["Axial load as a common stud beside the opening; side load from half the opening and half a stud space."]);
 }
 
-/** The most the wall's distributed load puts on any one stud: every load within one stud space, at the worst place. */
-function studLoad(wall: WallResult, spacing: number): CaseForces {
+/** Each distinct stud-width window, with its own dead, live and wind loads kept
+ * together. Dead load that stabilizes one stud must not cancel another's uplift.
+ * Visit both edges of a sliding window, moving coincident reactions together. */
+export function studLoads(wall: Pick<WallResult, "packs" | "pointLoads">, spacing: number): readonly CaseForces[] {
+  if (!(spacing > 0) || !Number.isFinite(spacing)) return [];
   const packed = new Set(wall.packs.flatMap((p) => p.from));
   const loads = wall.pointLoads.filter((p) => !packed.has(p.from)).sort((a, b) => a.station - b.station);
-  let worst = NO_FORCE;
-  let most = -1;
-  for (const [i, first] of loads.entries()) {
-    let sum = NO_FORCE;
-    for (const p of loads.slice(i)) {
-      if (p.station - first.station > spacing - 1) break;
-      sum = addForces(sum, p.load);
+  const windows = new Map<string, CaseForces>();
+  let sum = NO_FORCE;
+  let lo = 0, hi = 0;
+  for (let first = loads[lo]; first; first = loads[lo]) {
+    const enter = loads[hi]?.station ?? Infinity;
+    const leave = first.station + spacing;
+    // A reaction on the far boundary belongs to the next stud.
+    if (leave <= enter) {
+      for (let p = loads[lo]; lo < hi && p?.station === first.station; p = loads[lo]) {
+        sum = addForces(sum, scaleForces(p.load, -1));
+        lo++;
+      }
     }
-    const size = sum.dead + sum.floor_live + Math.max(sum.roof_live, sum.snow, sum.wind_down);
-    if (size > most) { most = size; worst = sum; }
+    if (enter <= leave) {
+      for (let p = loads[hi]; p && p.station === enter; p = loads[hi]) {
+        sum = addForces(sum, p.load);
+        hi++;
+      }
+    }
+    if (hi > lo) windows.set(JSON.stringify(axialOf(sum)), sum);
   }
-  return worst;
+  const down = (f: CaseForces) => f.dead + f.floor_live + Math.max(f.roof_live, f.snow, f.wind_down);
+  return [...windows.values()].sort((a, b) => down(b) - down(a));
 }
 
 function sectionOf(elements: Elements, n: SpanNode, units?: UnitSystem): { readonly plies: number; readonly thicknessMm: number; readonly depthMm: number; readonly slope?: number } | Refused {
@@ -209,11 +230,14 @@ export function pathMemberKeys(elements: Elements, transfer: BimElement, units?:
   const studs = (w: WallResult) => {
     const set = sets.get(w.id)?.[0];
     const spacing = set ? readFramingSettings(set).settings.studSpacingMm : null;
-    return !!spacing && loaded(studLoad(w, spacing));
+    return !!spacing && studLoads(w, spacing).some(loaded);
   };
-  const walls = read.result.walls.filter((w) => sets.has(w.id) && loaded(w.received)).flatMap((w) => [
-    ...(studs(w) ? [`stud:${w.id}`] : []), ...w.packs.filter((p) => loaded(p.load)).map((p) => `pack:${w.id}/${p.packId}`),
-    ...w.headers.flatMap((h) => (["start", "end"] as const).flatMap((e, i) => (loaded(h.reactions[i] ?? NO_FORCE) ? [`jack:${w.id}/${h.openingId}/${e}`, ...(studs(w) ? [`king:${w.id}/${h.openingId}/${e}`] : [])] : []))),
-  ]);
+  const walls = read.result.walls.filter((w) => sets.has(w.id)).flatMap((w) => {
+    const common = studs(w);
+    return [
+      ...(common ? [`stud:${w.id}`] : []), ...w.packs.filter((p) => loaded(p.load)).map((p) => `pack:${w.id}/${p.packId}`),
+      ...w.headers.flatMap((h) => (["start", "end"] as const).flatMap((e, i) => (loaded(h.reactions[i] ?? NO_FORCE) ? [`jack:${w.id}/${h.openingId}/${e}`, ...(common ? [`king:${w.id}/${h.openingId}/${e}`] : [])] : []))),
+    ];
+  });
   return [...walls, ...read.result.posts.filter((p) => loaded(p.load)).map((p) => `post:${p.id}`), ...read.result.spans.filter((s) => loaded(s.applied) || s.pointLoads.length > 0).map((s) => `beam:${s.id}`)];
 }

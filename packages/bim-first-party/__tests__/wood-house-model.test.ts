@@ -5,6 +5,7 @@
  * so, what changed reads as stale, a design that fails fails the house, and
  * nothing is counted twice or written as zero.
  */
+import type { BimElement } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { buildSheetBaseScene, DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, elementsOfKind, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, GRAPH_DETERMINATIONS_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { framingSetsByWall, HOUSE_STAGES, lumberOrderOf, lumberOrders, woodDesignRecords, woodHouseStatus, woodTakeoffOf, WOOD_HOUSE_STATUS_SHEET_ID, woodHouseStatusSheet, woodTakeoffSheet } from "@permitzip/bim-pack-structural";
@@ -86,6 +87,21 @@ describe("a wood house's takeoff", () => {
     const wall = t.lines.find((l) => l.item === "Framed walls")!;
     expect(wall.quantity / 92903.04).toBeCloseTo(648 - 20 - 24, 1);
   });
+  it("counts overlapping orders once and re-cuts only the selected framing", () => {
+    const { elements } = room.model;
+    const original = lumberOrders(elements)[0]!;
+    const ids = setsIn(room.model);
+    const total = (takeoff: ReturnType<typeof woodTakeoffOf>) => takeoff.lines.filter((l) => l.group === "lumber").reduce((sum, l) => sum + l.quantity, 0);
+    const full = total(woodTakeoffOf(elements, ids));
+    const twice = woodTakeoffOf({ ...elements, second: { ...original, id: "second" } as BimElement }, ids);
+    expect(total(twice)).toBe(full);
+    expect(twice.missing.some((m) => /repeats framing/.test(m.why))).toBe(true);
+    const partial = total(woodTakeoffOf(elements, ids.slice(0, 1)));
+    expect(partial).toBeGreaterThan(0);
+    expect(partial).toBeLessThan(full);
+    expect(total(woodTakeoffOf(elements, ids))).toBe(full);
+  });
+
   it("counts net lengths and says so when no order is stated", () => {
     const id = lumberOrders(room.model.elements)[0]!.id;
     const elements = Object.fromEntries(Object.entries(room.model.elements).filter(([k]) => k !== id));

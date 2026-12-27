@@ -4,6 +4,7 @@
  * In order, the first way that works:
  * 1. The assistant's own approval box (MCP elicitation, form mode), when
  *    the assistant has one and the request has no plan review. The person answers there.
+ *    A box closed without an answer is no decision: the page (2) still asks.
  * 2. An approval page in this app (/approvals/<id>). An assistant that can
  *    open links (MCP elicitation, URL mode) is asked to show it; the tool
  *    call waits a little under a minute for the answer, sending progress.
@@ -441,7 +442,7 @@ export class ApprovalBook {
       if (item.kind === "retry" && item.key === key && item.state === "approved" && !this.applying.has(item.id) && item.outcome === SEND_AGAIN_WORDS) {
         // A pinned preview can still race another edit after it was approved.
         // Consume the approval now, but say it landed only when the model confirms it.
-        const used: PendingApproval = followLanding ? { ...item, outcome: APPLYING_WORDS } : { ...item, state: "landed", outcome: "Approved and sent again by your assistant." };
+        const used: PendingApproval = followLanding ? { ...item, outcome: APPLYING_WORDS } : { ...item, state: "failed", outcome: "Approved, but the save could not be confirmed. Check the model before asking again." };
         this.applying.add(item.id);
         let taken = false;
         try {

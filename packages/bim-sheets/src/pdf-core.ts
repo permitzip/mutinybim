@@ -43,14 +43,16 @@ import {
   lineWidthMm,
   organizationOf,
   resolveScheduleHref,
+  sheetPaintOrder,
   smoothStrokeSvgPath,
-  usesCourier,
+  sheetTextFamily,
   type DocumentUrlResolver,
   type ModelState,
   type SheetScene,
   type Tone,
 } from "@permitzip/bim-kernel";
 import { drawTextBlocks } from "./text/pdf-text";
+import { planFaces } from "./text/plan-faces";
 import { WinAnsiWriter } from "./text/win-ansi";
 import type { NoteFontSource } from "./text/fonts";
 
@@ -207,9 +209,9 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
   // Lazily embed additional standard PDF faces only when a Text Type requests Courier, Times, or italic — keeping default PDFs byte-identical.
   const extraFonts = new Map<StandardFonts, PDFFont>();
   const standardFontFor = async (fontFamily?: string, isBold?: boolean, isItalic?: boolean): Promise<PDFFont> => {
-    const fam = fontFamily?.toLowerCase() ?? "";
-    const isMono = usesCourier(fam);
-    const isSerif = !isMono && (fam.includes("times") || fam.includes("serif") || fam.includes("georgia"));
+    const family = sheetTextFamily(fontFamily, "standard");
+    const isMono = family === "mono";
+    const isSerif = family === "serif";
     if (!isMono && !isSerif && !isItalic) return isBold ? bold : regular;
     const key: StandardFonts = isMono
       ? isBold && isItalic
@@ -238,6 +240,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
     return cached;
   };
   const winAnsi = new WinAnsiWriter();
+  const planFace = planFaces(doc, regular, noteFonts, scene.primitives);
   const black = rgb(0, 0, 0);
   const toneColor = (tone: Tone | undefined, color?: string, greys: Record<Tone, number> = TONE_GREY) => (tone && tone !== "ink" ? rgb(greys[tone], greys[tone], greys[tone]) : color && !print.monochrome ? hexColor(color) : black);
   // A firm title block's faces: embedded subset with a deterministic 6-letter ISO 32000-1 §9.6.4
@@ -399,9 +402,25 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
     }
     openClipId = resolved;
   };
+  // One named state per opacity: a view can have thousands of glass faces.
+  const opacityStates = new Map<number, ReturnType<typeof page.node.newExtGState>>();
+  const seeThrough = (opacity: number | undefined) => {
+    if (opacity === undefined || opacity >= 1) return null;
+    const ca = Math.max(0, Math.round(opacity * 1000) / 1000);
+    let state = opacityStates.get(ca);
+    if (!state) opacityStates.set(ca, (state = page.node.newExtGState("GS", doc.context.obj({ Type: "ExtGState", ca }))));
+    return state;
+  };
   const overlayStrokes: Array<Extract<SheetScene["primitives"][number], { kind: "stroke" }>> = [];
-  for (let i = 0; i < scene.primitives.length; i++) {
-    const p = scene.primitives[i]!;
+  const { primitives, notesAt } = sheetPaintOrder(scene);
+  for (let i = 0; i <= primitives.length; i++) {
+    if (i === notesAt && scene.textBlocks?.length) {
+      setPdfClip(undefined);
+      if (!noteFonts) throw new Error("This sheet has notes, and their fonts weren't provided, so it can't be printed here");
+      await drawTextBlocks(doc, page, scene.textBlocks, noteFonts);
+    }
+    const p = primitives[i];
+    if (!p) break;
     if (p.kind === "stroke" && p.markupId) {
       overlayStrokes.push(p);
       continue;
@@ -412,7 +431,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
     if (p.kind === "line") {
       if (!Number.isFinite(p.a.x) || !Number.isFinite(p.a.y) || !Number.isFinite(p.b.x) || !Number.isFinite(p.b.y)) continue;
       const sameClipSkip = (cand: unknown) => (cand as { readonly clipId?: string }).clipId !== p.clipId;
-      const dot = detectSquareJunctionDot(scene.primitives, i, sameClipSkip);
+      const dot = detectSquareJunctionDot(primitives, i, sameClipSkip);
       if (dot) {
         page.drawCircle({
           x: x(dot.center.x),
@@ -424,7 +443,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
         i += dot.count - 1;
         continue;
       }
-      const chain = collectConnectedSolidLineChain(scene.primitives, i, sameClipSkip);
+      const chain = collectConnectedSolidLineChain(primitives, i, sameClipSkip);
       if (chain && chain.count >= 2 && chain.points.length >= 2) {
         const startPt = chain.points[0]!;
         page.pushOperators(
@@ -455,6 +474,8 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
       if (p.points.length < 3) continue;
       const g = fillGrey(p.grey, p.tone);
       const fillColor = p.color && !print.monochrome ? hexColor(p.color) : rgb(g, g, g);
+      const see = seeThrough(p.opacity);
+      if (see) page.pushOperators(pushGraphicsState(), setGraphicsState(see));
       const circ = detectCircularFill(p.points);
       if (circ) {
         page.drawCircle({
@@ -469,6 +490,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
         const path = p.points.map((q, idx) => `${idx === 0 ? "M" : "L"}${(q.x * MM_TO_PT).toFixed(3)} ${(q.y * MM_TO_PT).toFixed(3)}`).join(" ") + " Z";
         page.drawSvgPath(path, { x: 0, y: height, color: fillColor, borderWidth: 0 });
       }
+      if (see) page.pushOperators(popGraphicsState());
     } else if (p.kind === "rect") {
       page.drawRectangle({
         x: x(p.at.x),
@@ -494,7 +516,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
       else drawStroke(p);
     } else {
       if (!Number.isFinite(p.at.x) || !Number.isFinite(p.at.y) || !Number.isFinite(p.size) || p.size <= 0) continue;
-      const face = p.font ? sceneFonts.get(p.font) : undefined;
+      const face = (p.font ? sceneFonts.get(p.font) : undefined) ?? (await planFace(p.text, p.fontFamily, p.bold, p.italic));
       const font: PDFFont = face?.font ?? (await standardFontFor(p.fontFamily, p.bold, p.italic));
       const size = (p.size / (face?.capHeight ?? STANDARD_SHEET_CAP_RATIO)) * MM_TO_PT;
       if (!Number.isFinite(size) || size <= 0) continue;
@@ -570,11 +592,6 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
   }
   setPdfClip(undefined);
 
-  const blocks = scene.textBlocks ?? [];
-  if (blocks.length > 0) {
-    if (!noteFonts) throw new Error("This sheet has notes, and their fonts weren't provided, so it can't be printed here");
-    await drawTextBlocks(doc, page, blocks, noteFonts);
-  }
   // Review markup strokes paint after text blocks so masked rich-text notes never obscure review ink.
   for (const s of overlayStrokes) drawStroke(s);
   for (const { markupLabel: label } of overlayStrokes) {

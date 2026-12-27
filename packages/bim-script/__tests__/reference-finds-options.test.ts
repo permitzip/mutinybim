@@ -24,6 +24,11 @@ describe("reference-finds-options", () => {
     expect(names(searchReference(query, 3))).toContain("documents.reviewSourceIntake");
   });
 
+  it.each(["see yourself", "rear camera", "follow camera", "third person"])("finds the walk that starts from behind by %s", (query) => {
+    const preset = searchReference(query, 3).find((hit) => hit.name === "rendering.walkthroughPreset");
+    expect(summaryOf(preset)).toContain("walkProfile.startBehind");
+  });
+
   it.each(["E-204", "HP-1", "hospital lighting"])("finds the Showcase demand comparison from %s", (query) => {
     const read = searchReference(query, 3).find((hit) => hit.name === "ctx.read");
     expect(summaryOf(read)).toContain('ctx.read("electrical.loads", { panel: "HP-1", nec_edition: "2023" })');
@@ -45,6 +50,14 @@ describe("reference-finds-options", () => {
     expect(names(searchReference(query, 3))).toContain(target);
   });
 
+  it.each(["G-981", "Central European letters", "accented letters", "Czech room names", "Latin Extended-A", "letters on a sheet", "Czech sheet note"])('"%s" finds the letters example first', (query) => {
+    expect(names(searchReference(query, 3))[0]).toBe("central-european-letters");
+  });
+
+  it.each(["change equipment type", "swap a disconnect", "switch part type", "replace equipment", "retype a part", "values left out", "change part family"])('"%s" finds equipment.changeType first', (query) => {
+    expect(names(searchReference(query, 3))[0]).toBe("equipment.changeType");
+  });
+
   it.each(["calculate drain size", "plumbing edition", "code edition", "NEC edition", "fuel gas edition"])('"%s" finds ctx.calc in the first three results', (query) => {
     expect(names(searchReference(query, 3))).toContain("ctx.calc");
   });
@@ -58,6 +71,9 @@ describe("reference-finds-options", () => {
     ["run height", "routes.along"],
     ["vent riser", "aav-trap-arm"],
     ["pipe size", "routes.pipe"],
+    ["copper clearance", "routes.reviewPipeBody"],
+    ["plastic clearance", "routes.reviewPipeBody"],
+    ["PVC clearance", "routes.reviewPipeBody"],
   ])('"%s" finds %s in the first three results', (query, target) => {
     expect(names(searchReference(query, 3))).toContain(target);
   });
