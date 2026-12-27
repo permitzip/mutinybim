@@ -72,4 +72,8 @@ it("checks nested Civil inputs and sheet options before reading or writing the m
 it("checks casework options before reading the whole model", () => {
   const options = { elementIds: ["base"], gapUpTo: kit.units.mm(50) };
   expect(() => kit.cost.caseworkRuns(ctx as unknown as kit.ScriptContext, options)).toThrow(/"gapUpTo".*"gapsUpTo"/);
+  for (const invalid of ["", "base", null, [" "], [42]]) {
+    const elementIds = invalid as unknown as string[];
+    expect(() => kit.cost.caseworkRuns(ctx as unknown as kit.ScriptContext, { elementIds })).toThrow(/elementIds must be a list/);
+  }
 });

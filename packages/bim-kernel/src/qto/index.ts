@@ -12,6 +12,7 @@ export * from "./delta-reads";
 export * from "./delta-price";
 export * from "./takeoff";
 export * from "./handoff";
+export * from "./coating-quantities";
 export * from "./fields";
 export * from "./feature";
 export * from "../classification/registry";

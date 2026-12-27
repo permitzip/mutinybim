@@ -2,6 +2,7 @@
 import {
   auditPricingIntegrity,
   capturePricingBaseline,
+  coatingQuantities,
   compareCostSources,
   convertPinnedAmount,
   costReportDigest,
@@ -36,6 +37,8 @@ import {
   type AssemblyPattern,
   type AssemblyTakeoff,
   type AuditPricingIntegrityOptions,
+  type CoatingProduct,
+  type CoatingQuantity,
   type BidLevelingComparison,
   type CompareCostSourcesOptions,
   type PricedDelta,
@@ -87,6 +90,10 @@ export type {
   BidLevelingLine,
   BidLevelingSourceCell,
   BidLevelingSourceColumn,
+  CoatingArea,
+  CoatingProduct,
+  CoatingQuantity,
+  CoatingVolumes,
   CompareCostSourcesOptions,
   CostBasisLevel,
   CostComparisonStatus,
@@ -204,6 +211,13 @@ export interface CaseworkRunsSpec {
   readonly gapsUpTo?: Measure;
 }
 
+/** Only an omitted selection means all records. A malformed selection must never widen a takeoff. */
+function checkElementIds(ids: readonly string[] | undefined, helper: string): void {
+  if (ids !== undefined && (!Array.isArray(ids) || !Array.from(ids).every((id) => typeof id === "string" && id.trim() !== ""))) {
+    throw new ScriptRunError(`${helper}: elementIds must be a list of element ids.`);
+  }
+}
+
 export const cost = {
   /** Apply a declared repeating pattern to one face, separately from model totals. */
   repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff {
@@ -230,9 +244,7 @@ export const cost = {
    */
   layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff {
     if (options !== undefined) assertKnownOptions(options, LAYER_OPTIONS, "cost.layerTakeoff");
-    if (options?.elementIds !== undefined && (!Array.isArray(options.elementIds) || !Array.from(options.elementIds).every((id) => typeof id === "string" && id.trim() !== ""))) {
-      throw new ScriptRunError("cost.layerTakeoff: elementIds must be a list of element ids.");
-    }
+    checkElementIds(options?.elementIds, "cost.layerTakeoff");
     if (options?.functions !== undefined && (!Array.isArray(options.functions) || !Array.from(options.functions).every((f) => typeof f === "string" && isMaterialLayerFunction(f)))) {
       throw new ScriptRunError("cost.layerTakeoff: functions must be a list of material layer functions, such as insulation or an add-on's <pack>.<word>.");
     }
@@ -308,6 +320,8 @@ export const cost = {
    */
   caseworkRuns(ctx: ScriptContext, spec: CaseworkRunsSpec = {}): CaseworkRuns {
     assertKnownOptions(spec, CASEWORK_RUN_OPTIONS, "cost.caseworkRuns");
+    const { elementIds } = spec;
+    checkElementIds(elementIds, "cost.caseworkRuns");
     let gapsUpToMm: number | undefined;
     try {
       if (spec.gapsUpTo !== undefined) gapsUpToMm = measureIn(spec.gapsUpTo, "mm");
@@ -316,7 +330,7 @@ export const cost = {
     }
     return onCompleteWorking(ctx, "cost.caseworkRuns", (model) => {
       try {
-        return caseworkRuns(model.elements, { ...(spec.elementIds ? { elementIds: spec.elementIds } : {}), ...(gapsUpToMm !== undefined ? { gapsUpToMm } : {}) });
+        return caseworkRuns(model.elements, { ...(elementIds !== undefined ? { elementIds } : {}), ...(gapsUpToMm !== undefined ? { gapsUpToMm } : {}) });
       } catch (error) {
         throw new ScriptRunError(`cost.caseworkRuns: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -391,6 +405,18 @@ export const cost = {
       return onWorking(ctx, "cost.auditIntegrity", (model) => auditPricingIntegrity(model, baseline, options));
     } catch (err) {
       throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+    }
+  },
+  /**
+   * How much of each paint or coating covers a set of measured areas: area × coats ÷ coverage, plus waste, unrounded,
+   * and the whole containers that takes, rounded once for each product. Every assumption is the caller's; there are no
+   * defaults. Give areas before waste. Needs no model.
+   */
+  coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[] {
+    try {
+      return coatingQuantities(products);
+    } catch (err) {
+      throw new ScriptRunError(`cost.coatingQuantities: ${err instanceof Error ? err.message : String(err)}`);
     }
   },
   /** Preserve an approved native currency amount beside an explicitly pinned FX conversion view. */
