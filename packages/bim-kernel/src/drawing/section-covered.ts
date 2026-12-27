@@ -10,7 +10,7 @@ import { isLiveElement } from "../store";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { reachesPlanBox } from "./plan-bounds";
 import { clipSegmentToPolygon } from "./polygon-clip";
-import { cutShapeFaces, FaceIndex, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjPoint } from "./projection";
+import { cutOutlineFaces, cutShapeFaces, FaceIndex, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjPoint } from "./projection";
 import { seenCut } from "../section-cut";
 import { drawsCentreline } from "./runs";
 import { ceilingInSection } from "./section-cuts";
@@ -118,8 +118,9 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
     const asLine = props.visualStyle !== "shaded" && drawsCentreline(solid, look, detail);
     const faces = asLine ? [] : projectSolidFaces(solid, projector);
     const body = { faces, lines: [], dashed: dashed.has(solid.category) };
-    if (faces.length > 0 || hidingOnly) return body;
+    if (hidingOnly || (faces.length > 0 && !solid.mesh)) return body;
     const seen = projectSolid(solid, projector);
+    if (faces.length > 0) return { ...body, faces: [...faces, ...cutOutlineFaces(seen)] };
     if (seen.centerCuts.length > 0) return null;
     // Cut right through and seen end-on, with its far end past the view: the cut is all there is of it.
     const cutShape = asLine ? [] : cutShapeFaces(seen);
@@ -165,10 +166,15 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
     // What is in front changes only at the heights of its corners and where outlines cross: one look between each two.
     // A crop edge can cross a face or a foreground screen between their vertices.
     // Split there too so the head cannot pull the only probe outside a visible wedge.
-    const heights = [v0, v1, ...face.poly.map((q) => q.v), ...cropStops, ...cropCrossings(face)];
+    const heights = [v0, v1, ...cropStops, ...cropCrossings(face)];
     for (const f of nearer) heights.push(...f.poly.map((q) => q.v), ...crossingHeights(face.poly, f.poly), ...cropCrossings(f));
-    const stops = heights.filter((v) => v >= v0 && v <= v1).sort((a, b) => a - b);
-    let bands = stops.slice(1).map((v, i) => [stops[i] ?? v, v] as const).filter(([a, b]) => b - a > SLIVER_MM);
+    const between = (at: readonly number[]) => {
+      const stops = at.filter((v) => v >= v0 && v <= v1).sort((a, b) => a - b);
+      return stops.slice(1).map((v, i) => [stops[i] ?? v, v] as const).filter(([a, b]) => b - a > SLIVER_MM);
+    };
+    let bands = between([...heights, ...face.poly.map((q) => q.v)]);
+    // A small round face has a corner every fraction of a millimetre: its own corners hide nothing, so look between the rest.
+    if (bands.length === 0) bands = between(heights);
     if (bands.length > MAX_SCANS) bands = bands.sort((a, b) => b[1] - b[0] - (a[1] - a[0])).slice(0, MAX_SCANS);
     const local = new FaceIndex();
     for (const f of nearer) local.add(f);
