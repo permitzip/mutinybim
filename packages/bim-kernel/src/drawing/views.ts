@@ -96,7 +96,7 @@ export * from "./table-graphics";
 export * from "./keynote-block";
 import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { drawScheduleView } from "../schedules/view";
-import { defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
+import { annotationReads, defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
 import { PATTERN_DASH, categoryOf, drawDetailItem, inkDrawingLines } from "../annotation/detailing";
 import type { SheetRevision } from "../documents";
@@ -129,7 +129,7 @@ import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
 import { linkedContextSolids } from "./linked-3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
 import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
-import { drawCallout, drawElevationMark, drawSectionMark, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewTitleInk } from "../annotation/callouts";
+import { drawCallout, drawElevationMark, drawSectionMark, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, planMarkTest, planReferenceClip, planReferenceViews, referencingSheet, viewTitleInk } from "../annotation/callouts";
 import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
 import { modelFills, proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { cutHatchLines, cutRegionsOf, type CutRegion } from "./cut-materials";
@@ -4270,14 +4270,12 @@ export function sheetViewportOverlaps(model: ModelState, sheetId: string): Viewp
   return out;
 }
 
-/** The elements a tag names and a dimension's points follow. They can stand on a level the view doesn't show. */
-function followedBy(item: DrawingItem): string[] {
-  return [item.tag, ...(item.dim?.refs ?? []), ...(item.dim?.anchors3d ?? [])].flatMap((ref) => ref?.elementId ?? []);
-}
+const isPlanType = (view: ViewElement): boolean => view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
+const isCutType = (view: ViewElement): boolean => view.viewType === "section" || view.viewType === "elevation";
 
 /**
  * What a printed sheet depends on: the sheet, its viewports, its views and
- * their drawing items, what their tags and dimensions follow, and the model
+ * their drawing items, what their tags and dimensions read, and the model
  * elements on the levels its views show or can draw work from (every model
  * element when a placed view has no level, or a project-wide calculation
  * block is on it). Print and issue check
@@ -4310,14 +4308,28 @@ export function sheetDependsOn(
   const charts: ((elementId: string, el: BimElement | undefined) => boolean)[] = [];
   // Callouts read the sheet their view is on: moving that view or renumbering its sheet reprints this one.
   const referenced = new Set<string>();
+  // A plan marks the sections cut through it, and a section's title names the sheet of a plan that marks it.
+  const plans: ViewElement[] = [];
+  const cuts: ViewElement[] = [];
+  const hostViews = new Set<string>();
+  /** Kinds the tags here went through every record of. */
+  const readKinds = new Set<string>();
+  let readAll = false;
   for (const { viewport, view } of sheetViewports(model, sheet)) {
     owned.add(viewport.id);
     owned.add(view.id);
-    for (const item of index.itemsByOwner.get(view.id) ?? []) {
+    const items = index.itemsByOwner.get(view.id) ?? [];
+    for (const item of items) {
       owned.add(item.id);
-      for (const id of followedBy(item)) owned.add(id);
       if (item.callout) referenced.add(item.callout.viewId);
     }
+    const read = annotationReads(model, view, items);
+    for (const id of read.ids) owned.add(id);
+    for (const kind of read.kinds) readKinds.add(kind);
+    for (const host of read.hosts ?? []) blockReads.add(host);
+    readAll ||= read.all;
+    if (isPlanType(view)) plans.push(view);
+    if (isCutType(view)) cuts.push(view);
     for (const refView of planReferenceViews(model, view)) referenced.add(refView.id);
     const backRef = referencingSheet(model, view);
     if (backRef) referenced.add(backRef.sourceViewId);
@@ -4359,6 +4371,8 @@ export function sheetDependsOn(
     } else {
       allDisciplines = true;
       if (resolveViewElement(model.elements, view).props?.cutFill === "material") cutMaterials = true;
+      // A linked drawing hosted on another view's cut also shows in a view that lies along it.
+      for (const { placement } of elementsOfKind(model.elements, "drawing_underlay")) if (placement?.kind === "view_plane") hostViews.add(placement.viewId);
     }
     const names = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
     if (names) for (const n of names) levels.add(n);
@@ -4399,6 +4413,9 @@ export function sheetDependsOn(
   if (includeMarkups) {
     for (const m of index.markupsBySheet.get(sheet.id) ?? []) owned.add(m.id);
   }
+  const marks = planMarkTest(model);
+  /** Plans whose sheet a section's title here would name, once they are on one. */
+  const couldName = new Set<string>(cuts.flatMap((cut) => [cut.props?.section?.referencingViewId ?? [], index.views.filter((v) => isPlanType(v) && marks(v, cut)).map((v) => v.id)].flat()));
   const levelIds = new Set<string>(modelLevels(model).filter((l) => levels.has(l.name)).map((l) => l.id));
   const onShownLevel = (el: BimElement): boolean => {
     const { level } = el.partition ?? DEFAULT_PARTITION;
@@ -4412,12 +4429,16 @@ export function sheetDependsOn(
     if (!includeMarkups && el?.kind === "drawing_item" && el.shape === "markup") return false;
     if (owned.has(elementId) || charts.some((reaches) => reaches(elementId, el))) return true;
     if (!el) return false;
+    if (readAll || readKinds.has(el.kind)) return true;
     if (blockReads.has(hostIdOf(el) ?? "") || newReads.some((reads) => reads(el))) return true;
     // Something new drawn on this sheet or in one of its views, or an incoming callout pointing at one of its views.
     if (el.kind === "drawing_item") return owned.has(el.ownerId) || (el.shape === "callout" && !!el.callout?.viewId && owned.has(el.callout.viewId));
-    if (el.kind === "viewport") return owned.has(el.sheetId) || referenced.has(el.viewId);
+    if (el.kind === "viewport") return owned.has(el.sheetId) || referenced.has(el.viewId) || couldName.has(el.viewId);
     if (el.kind === "sheet") return sheetList || referenced.size > 0;
-    if (el.kind === "view") return referenced.has(elementId);
+    if (el.kind === "view") {
+      if (referenced.has(elementId) || hostViews.has(elementId)) return true;
+      return isCutType(el) ? plans.some((plan) => marks(plan, el)) : isPlanType(el) && cuts.some((cut) => marks(el, cut));
+    }
     // Circuit lines and home-run tags draw from links; typicals' copies from their group; vector underlays from CAD/PDF links.
     if (el.kind === "service_link" || el.kind === "organization" || el.kind === "drawing_underlay") return true;
     // A plan's site aerial and its turn to true north come from the site element.
