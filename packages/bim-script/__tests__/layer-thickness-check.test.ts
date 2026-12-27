@@ -5,7 +5,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { layerBandsMm, layerFitOf, type ModelState } from "@permitzip/bim-kernel";
 import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { evaluateClashes, evaluateClashReport, sliceAsModel, sliceModel } from "../src";
+import { evaluateClashes, evaluateClashReport, listCheckRules, searchReference, sliceAsModel, sliceModel } from "../src";
 import { activeLintRules, LintEngine, readLintConfig, ruleNotChecked, type Finding } from "@permitzip/bim-lint";
 
 installFirstPartyAddOns();
@@ -47,6 +47,8 @@ it.each([
 
 it.each([
   { body: 200, layers: [11.3, 128.3, 70.4], difference: 10, outside: [11.3, 128.3, 70.40001] },
+  { body: 502.65, layers: [512.703], difference: 10.053, outside: [512.70301] },
+  { body: 502.65, layers: [492.597], difference: -10.053, outside: [492.59699] },
   { body: 504, layers: [514.08], difference: 10.08, outside: [514.081] },
   { body: 504, layers: [493.92], difference: -10.08, outside: [493.919] },
 ])("keeps a signed difference of $difference mm on the limit for a $body mm wall", ({ body, layers, difference, outside }) => {
@@ -141,4 +143,14 @@ it("runs from a script that names it, and is in no rule set, so other checks don
   expect(evaluateClashes(m.head, { onlyRules: [RULE] }).map((f) => f.elementIds)).toEqual([["bad"]]);
   for (const ruleset of ["default", "coordination", "issue"] as const) expect(evaluateClashes(m.head, { ruleset }).filter((f) => f.rule === RULE)).toEqual([]);
   expect(activeLintRules().map((r) => r.id)).not.toContain(RULE);
+});
+
+it("lists a named check without advertising it as part of a normal rule set", () => {
+  const model = twoLevels().head;
+  expect(listCheckRules(model, { search: "layer thickness" })).toContainEqual(expect.objectContaining({ id: RULE, rulesets: [], inRuleset: false, enabled: false }));
+  expect(listCheckRules(model, { ids: [RULE], ruleset: "issue" })).toEqual([]);
+});
+
+it.each(["layer thickness check", "wall thickness mismatch", "slab layers", "roof layers", "layers do not add up", "layer sum"])("finds the check example for %s", (query) => {
+  expect(searchReference(query, 3).map((hit) => hit.name)).toContain("layer-thickness-check");
 });
