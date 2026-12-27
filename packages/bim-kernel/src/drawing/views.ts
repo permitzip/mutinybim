@@ -37,7 +37,7 @@ import {
   type VisualStyle,
   fillsFaces,
 } from "../documents";
-import { add, length, perp, scale, segmentSpansInOutline, sub, unit } from "../geometry";
+import { add, length, perp, rotatePlanVector, scale, segmentSpansInOutline, sub, unit } from "../geometry";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
 import { allUnderlays, spacesOnLevel } from "../spaces/space-index";
 import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
@@ -408,17 +408,18 @@ function pageBoxFits(p: Painter, box: Rect): boolean {
   return min.x >= max.x || min.y >= max.y || !clipPoly.some((q, i) => clipSegment(page.to(clipPoly.at(i - 1) ?? q), page.to(q), min, max));
 }
 
-/** The whole printed text (not just where it starts) lies where notes may sit, so nothing prints past the crop. */
-function textFits(p: Painter, at: Vec2, text: string, size: number, anchor: "start" | "middle" | "end", measuredWidth = 0): boolean {
+/** The whole printed text (not just where it starts) lies where notes may sit, so nothing prints past the crop. `rotationDeg`: turned about its anchor, counter-clockwise on the page. */
+function textFits(p: Painter, at: Vec2, text: string, size: number, anchor: "start" | "middle" | "end", measuredWidth = 0, rotationDeg = 0): boolean {
   const w = Math.max(measuredWidth, text.length * size * TEXT_WIDTH_PER_CHAR * p.scale);
   const { x, y } = p.page.to(at);
   const x0 = anchor === "start" ? x : anchor === "middle" ? x - w / 2 : x - w;
-  if (!pageBoxInWindow(p.page, { min: { x: x0, y }, max: { x: x0 + w, y: y + size * p.scale } }, p.noteMin, p.noteMax)) return false;
+  const box = { min: { x: x0, y }, max: { x: x0 + w, y: y + size * p.scale } };
+  const turned = (q: Vec2) => add({ x, y }, rotatePlanVector(sub(q, { x, y }), rotationDeg));
+  const inWindow = (b: Rect) => pageBoxInWindow(p.page, b, p.noteMin, p.noteMax);
+  if (!(rotationDeg ? boxCorners(box).map(turned).every((q) => inWindow({ min: q, max: q })) : inWindow(box))) return false;
   if (p.clipPoly) {
-    const cx = x0 + w / 2;
-    const cy = y + (size * p.scale) / 2;
     const tol = p.annotationCropReach > 0 ? p.annotationCropReach : 1e-3;
-    if (!pointInPolygon(p.page.from({ x: cx, y: cy }), p.clipPoly, tol)) return false;
+    if (!pointInPolygon(p.page.from(turned({ x: x0 + w / 2, y: y + (size * p.scale) / 2 })), p.clipPoly, tol)) return false;
   }
   return true;
 }
@@ -1883,7 +1884,7 @@ function placedTextIn(p: Painter, at: Vec2, text: string, size: number, anchor: 
     textIn(p, at, text, size, anchor, tone, bold);
     return;
   }
-  if (!textFits(p, at, text, size, anchor)) return;
+  if (!textFits(p, at, text, size, anchor, 0, rotationDeg)) return;
   const placed = p.toPaper(at);
   const paperAt = paperOffset ? { x: placed.x + paperOffset.x, y: placed.y + paperOffset.y } : placed;
   p.prims.push({ kind: "text", at: paperAt, text, size, anchor, ...(bold ? { bold } : {}), ...(tone !== "ink" ? { tone } : {}), ...(rotationDeg ? { rotate: -rotationDeg } : {}) });
@@ -4437,7 +4438,8 @@ export function sheetViewportOverlaps(model: ModelState, sheetId: string): Viewp
 /**
  * What a printed sheet depends on: the sheet, its viewports, its views and
  * their drawing items, and the model elements on the levels its views show
- * (every model element when a placed view has no level). Print and issue check
+ * (every model element when a placed view has no level, or a project-wide
+ * calculation block is on it). Print and issue check
  * only these for unsaved edits.
  */
 export function sheetDependsOn(
@@ -4523,7 +4525,8 @@ export function sheetDependsOn(
     if (item.shape === "figure" && item.figure?.kind === "chart") charts.push(() => true);
     // A block reads the distribution it summarises (its subtree only, never the model); a live legend reads the whole model.
     if (item.shape === "field_block" && item.block) {
-      if (item.block.table?.kind === "legend") {
+      // A project-wide calculation (no subject, such as a review of the whole model) can read any element and lists none.
+      if (item.block.table?.kind === "legend" || (item.block.calc && item.block.subjectId === undefined)) {
         allLevels = true;
         allDisciplines = true;
       }

@@ -340,7 +340,12 @@ export function noteContentProblem(paragraphs: readonly NoteParagraph[]): string
   if (chars > NOTE_LIMITS.maxChars) return `The note has ${chars} characters; the most is ${NOTE_LIMITS.maxChars}. Split it into two notes.`;
   if (noteText(paragraphs).trim().length === 0) return "A note needs some text.";
   const bad = unsupportedCharacters(noteText(paragraphs));
-  if (bad.length > 0) return `The drawing font can't print ${bad.slice(0, 6).map((c) => `"${c}"`).join(", ")}${bad.length > 6 ? " and more" : ""}. Use plain letters, numbers and drafting symbols (°, ±, ½, Ø, –, •).`;
+  if (bad.length > 0) {
+    const hint = bad.some((ch) => "⁰⁴⁵⁶⁷⁸⁹".includes(ch))
+      ? "Write powers with a caret, for example 10^6."
+      : "Use plain letters, numbers and drafting symbols (°, ±, ½, Ø, –, •).";
+    return `The drawing font can't print ${bad.slice(0, 6).map((c) => `"${c}"`).join(", ")}${bad.length > 6 ? " and more" : ""}. ${hint}`;
+  }
   return null;
 }
 
