@@ -1346,6 +1346,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108", "custom vehicle"],
   },
   {
+    name: "civil-swept-solids",
+    title: "Curbs on a vehicle path on C-111",
+    fixture: "showcase",
+    builds: "Checks two fire apparatus paths against everything modelled there. One crosses a curb drawn as a sweep and conflicts, the other crosses the same band set flush and passes. Reports what each was compared with, by kind and count.",
+    topics: ["civil.sweptPath", "vehicle swept path", "curb", "building.sweep", "site wall", "raised walk", "C-111"],
+  },
+  {
     name: "zoning-limit-sources",
     title: "See which zoning limits are set and which are built-in",
     builds: "Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.",
@@ -1807,6 +1814,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
   },
   {
+    name: "section-material-fills",
+    title: "Wall section filled by material",
+    builds: "One cut through a stud wall, a slab on grade and a sloped roof, printed in one grey and again with each layer filled by its own material (documents.setView with cutFill), at 1 1/2 in. and 3 in. to the foot.",
+    topics: ["cutFill", "cut fill", "section material", "layer hatch", "wall section", "detail", "poche", "wall layers", "slab layers", "roof layers", "insulation hatch", "concrete hatch"],
+  },
+  {
     name: "hide-levels",
     title: "Hide a level in one elevation",
     builds: "Two elevations of one wall. The first draws every level; the second hides the joist bearing level with documents.setView and hideElements, so its line and head are gone from that view alone.",
@@ -2142,6 +2155,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check straight runs through linked roofs and slabs",
     builds: "Reads the attached IFC and lists roof and slab findings in a hard clash report. A mesh crossing identifies a face. Check linked bounds in section where face data is unavailable or inconclusive.",
     topics: ["linked roof penetration", "linked slab crossing", "vertical duct", "mesh face", "riser", "IFC clash", "checks.clashReport"],
+  },
+  {
+    name: "equipment-air-clearance",
+    title: "Find rooftop equipment with no room kept for its air",
+    builds: "Places a rooftop unit with one service zone inside a closed screen 2 in. off its outdoor air hood. The clearance check has nothing to measure there, so `equipment-air-clearance-missing` names the faces with no zone. Adds `mechanical.airflow` zones to the type and checks again: now the screen is a `clearance-intrusion`.",
+    topics: ["equipment screen", "rooftop screen", "condenser clearance", "condensing unit", "outdoor air hood", "coil airflow", "service access", "serviceable equipment", "missing clearance", "mechanical.airflow", "clearance", "rooftop unit"],
   },
   {
     name: "clashes-near-ids",
