@@ -21,7 +21,7 @@ function reads(): readonly LintElementKind[] {
     const faced = surfaceFaceKinds(set).filter((kind) => surfaceFaceRow(kind, set)?.role !== "ceiling");
     // Faced kinds supply the slabs and roofs over a wall; beams and tees hang between; cutters change slab material.
     // An add-on's framing set is a component that draws its joists.
-    return [...new Set(["level", "organization", "beam", "component", "part", ...faced, ...slabCutKinds()])] as LintElementKind[];
+    return [...new Set(["level", "organization", "beam", "component", "part", "part_type", ...faced, ...slabCutKinds()])] as LintElementKind[];
   });
 }
 

@@ -26,7 +26,6 @@ export const FLOOR_FRAMING_BODY: ClassSolidsRow = {
     const joist = read.settings.settings.joist, block = joist?.kind === "i_joist" ? joist.label : null;
     return read.members.map((m): ClassSolidPart => ({
       shape: { form: "prism", category: "structure", role: "architecture", outline: m.outline, z0: ctx.floorMm + m.zBottom, z1: ctx.floorMm + m.zTop },
-      ...(m.size === block ? {} : { resolvedSection: true as const }),
       materialId: STRUCTURAL_MATERIAL.framingLumber,
       ...(m.size === block ? {} : { resolvedSection: true as const }),
     }));

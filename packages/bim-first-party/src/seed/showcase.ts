@@ -204,6 +204,7 @@ import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
 import { appendShowcasePrecastDetails } from "./showcase-precast-details";
 import { appendShowcaseStepSymbol } from "./showcase-step-symbol";
+import { appendShowcaseFootingStep, FOOTING_STEP_GROUP } from "./showcase-footing-step";
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
@@ -4496,6 +4497,7 @@ function buildShowcase(modelId: string): ModelState {
                 FOUNDATION_TYPES_GROUP,
                 MEMBER_MOVE_GROUP,
                 STEM_WALLS_GROUP,
+                FOOTING_STEP_GROUP,
                 ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
               ],
             },
@@ -9297,6 +9299,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePadFootingSheet(m));
   // S-531: concrete stem walls on continuous footings: perimeter, face alignment and a fixed wall; plan, section and 3D.
   m = runCmds(m, showcaseStemWalls());
+  // S-541: the typical footing step: the detail drawn from the planner and the same step in the model.
+  m = appendShowcaseFootingStep(m);
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());
