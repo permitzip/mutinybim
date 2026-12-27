@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isReadonlyArray } from "../is-readonly-array";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
+import { samePlanBoundary } from "./outline-union";
 import { areaRingsProblem } from "./area-holes";
 import { ringEdges, signedPolygonArea, xAt, type Edge } from "./area-pieces";
 import type { AreaPlacement } from "./geometric";
@@ -292,6 +293,14 @@ export function planAreaCoverage(target: Footprint, exclusions: readonly Footpri
   return { expectedArea: area(expected), coveredArea: area(covered), uncoveredArea: area(uncovered), regions };
 }
 
+// Identical floors contribute once. Match the exact perimeter and each
+// void, including reversed or shifted starting corners. No tolerance here:
+// even a narrow strip or a filled shaft can add real coverage.
+function sameFootprint(a: Footprint, b: Footprint): boolean {
+  if ((a.holes?.length ?? 0) !== (b.holes?.length ?? 0) || !samePlanBoundary(a.outline, b.outline, 0)) return false;
+  return !a.holes || a.holes.every((ring, i) => samePlanBoundary(ring, b.holes?.[i] ?? [], 0));
+}
+
 /**
  * Union of plan footprints. Count only the area each footprint adds to the
  * preceding ones. Restrict the coverage sweep to locally overlapping boxes
@@ -313,6 +322,8 @@ export function planUnionAreaMm2(shapes: readonly Footprint[]): number | string 
   for (const box of boxes) {
     active = active.filter(other => other.right > box.left);
     const nearby = active.filter(other => other.top > box.bottom && other.bottom < box.top);
+    if (nearby.some(other => other.left === box.left && other.right === box.right &&
+        other.top === box.top && other.bottom === box.bottom && sameFootprint(other.shape, box.shape))) continue;
     if (nearby.length) {
       const added = planAreaCoverage(box.shape, [], nearby.map(other => other.shape));
       if (typeof added === "string") return added;

@@ -9,6 +9,7 @@ import { luminance } from "../src/adaptive-ink";
 import { RoomLight } from "../src/room-light";
 import { MAP_WIDTH, STOREYS } from "../src/room-map";
 import { readRoomLight } from "../src/room-shader";
+import { environmentLight } from "../src/procedural-textures";
 import { SCENE_LIGHTING_PRESETS, SceneLightingController, type SceneLightEmitter, type ScenePresetConfig } from "../src/scene-lighting";
 
 const base = { version: 1, authoredRev: {} };
@@ -23,11 +24,11 @@ const lamp = (id: string, xMm: number, yMm: number): SceneLightEmitter => ({
 });
 const EVENING: ScenePresetConfig = { ...SCENE_LIGHTING_PRESETS.evening, lightsRooms: true };
 
-function lit(elements: Readonly<Record<string, BimElement>>, emitters: readonly SceneLightEmitter[] = [], cfg = EVENING) {
-  const renderer = { toneMappingExposure: 1 } as THREE.WebGLRenderer;
-  const controller = new SceneLightingController(renderer, new THREE.Scene(), new THREE.HemisphereLight(), new THREE.DirectionalLight(), new THREE.DirectionalLight(), new THREE.Group(), new THREE.Texture(), new THREE.Color(0xffffff));
-  controller.setEmitters(emitters, true, "standard");
-  controller.applyCustomConfig(cfg, { is3d: true, shadowsEnabled: true, renderQuality: "standard" });
+function lit(elements: Readonly<Record<string, BimElement>>, emitters: readonly SceneLightEmitter[] = [], cfg = EVENING, quality: "draft" | "standard" = "standard") {
+  const renderer = { toneMappingExposure: 1 } as THREE.WebGLRenderer, scene = new THREE.Scene();
+  const controller = new SceneLightingController(renderer, scene, new THREE.HemisphereLight(), new THREE.DirectionalLight(), new THREE.DirectionalLight(), new THREE.Group(), new THREE.Texture(), new THREE.Color(0xffffff));
+  controller.setEmitters(emitters, true, quality);
+  controller.applyCustomConfig(cfg, { is3d: true, shadowsEnabled: true, renderQuality: quality });
   const rooms = new RoomLight(), { map, grid } = rooms, camera = new THREE.PerspectiveCamera(75, 1.6, 0.05, 500);
   rooms.setModel(elements);
   /** Draw a picture from here, plan metres. How many texels it sends to the graphics card. */
@@ -52,7 +53,7 @@ function lit(elements: Readonly<Record<string, BimElement>>, emitters: readonly 
     };
     return slot === 0 ? null : { floor: luminance(texel(0)), ceiling: luminance(texel(1)) };
   };
-  return { controller, rooms, map, grid, look, nameAt, lightAt };
+  return { scene, controller, rooms, map, grid, look, nameAt, lightAt };
 }
 
 const HOUSE = model(level(1, 0), level(2, 3000), space("hall", "L1", box(0, 0, 8000, 6000), { ceilingHeightMm: 2700 }), space("closet", "L1", box(6000, 0, 2000, 2000), { ceilingHeightMm: 2400 }),
@@ -152,6 +153,32 @@ describe("what lights a room", () => {
     const plain = lit(HOUSE, LAMPS, SCENE_LIGHTING_PRESETS.evening);
     expect(plain.look(4, 3)).toBe(0);
     expect(plain.grid.shown).toBe(false);
+  });
+
+  it("has the same day in it from every spot, at every quality, and when the picture of the surroundings comes late", () => {
+    const NOON = { ...SCENE_LIGHTING_PRESETS.noon, lightsRooms: true };
+    /** On a floor, with what the picture of the surroundings puts there itself. */
+    const onFloor = ({ look, map, scene, controller }: ReturnType<typeof lit>, x: number) => {
+      look(x, 3);
+      const slot = map.slotAt(3, 1, -3), at = ((map.data.length / 4 / MAP_WIDTH - 15) * MAP_WIDTH + slot * 4) * 4, scale = 2 ** ((map.data[at + 3] ?? 0) - 128) / 255;
+      const light = new THREE.Color().setRGB((map.data[at] ?? 0) * scale, (map.data[at + 1] ?? 0) * scale, (map.data[at + 2] ?? 0) * scale);
+      if (scene.environment) light.add(environmentLight("day").up.clone().multiplyScalar(NOON.envIntensity * controller.leftInRooms()));
+      return light.toArray();
+    };
+    const good = lit(HOUSE, LAMPS, NOON), quick = lit(HOUSE, LAMPS, NOON, "draft");
+    const seen = [onFloor(good, 4), onFloor(quick, 4)];
+    quick.scene.environment = new THREE.Texture();
+    seen.push(onFloor(quick, 4));
+    for (const { controller } of [quick, good]) controller.setWalking(true);
+    for (const [share, x] of [[0, 4], [0.6, 1], [1, -8], [0, 4]] as const) for (const at of [good, quick]) {
+      at.controller.setOpenSky(share);
+      seen.push(onFloor(at, x));
+    }
+    const [first] = seen;
+    for (const one of seen) for (const [i, channel] of one.entries()) expect(channel).toBeCloseTo(first?.[i] ?? NaN, 1);
+    // Day that has come off walls and floors, not the blue of the sky.
+    const [red = 0, , blue = 0] = first ?? [];
+    expect(blue / red).toBeLessThan(1.15);
   });
 
   it("asks nothing of a building without rooms", () => {
