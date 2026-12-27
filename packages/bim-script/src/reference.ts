@@ -12764,6 +12764,37 @@ export interface BillOfMaterialsRow {
 export interface BillOfMaterialsProblem { readonly typeId: string; readonly message: string }
 /** notSelected: type ids with no manufacturer. problems: stored values not used (a lead time with no source). */
 export interface BillOfMaterials { readonly rows: readonly BillOfMaterialsRow[]; readonly notSelected: readonly string[]; readonly longLeadOverWeeks: number | null; readonly problems: readonly BillOfMaterialsProblem[] }
+/** An element's installed status (#2291). not_started: nothing recorded (or nothing by the day read). */
+export type InstallStatus = "not_started" | "installed" | "inspected";
+/** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. replace: change a step already recorded, or go back to not started. */
+export interface SetInstallStatusSpec { readonly status: InstallStatus; readonly on?: string; readonly by?: string; readonly replace?: boolean }
+/** One element's recorded status. problem: why its stored record can't be read (it then reads not_started). */
+export interface InstallStatusRow { readonly id: string; readonly status: InstallStatus; readonly installed: { readonly on: string; readonly by?: string } | null; readonly inspected: { readonly on: string; readonly by?: string } | null; readonly problem?: string }
+/** missing: ids asked for that aren't in the model. */
+export interface InstallStatusRead { readonly rows: readonly InstallStatusRow[]; readonly missing: readonly string[] }
+/** schedule.progress / schedule.progressBlock. on: YYYY-MM-DD (the kit never reads the clock). stages omitted: every stage; empty: none. disagreeOver: percentage points, default 10. */
+export interface ScheduleProgressOptions { readonly on: string; readonly stages?: readonly string[]; readonly disagreeOver?: number }
+/** One measure of a stage's elements, in SI (unit). installed: those installed by the day. */
+export interface InstallQuantity { readonly key: string; readonly label: string; readonly unit: string; readonly planned: number; readonly installed: number; readonly elementCount: number }
+/** A stage on the day. plannedState "complete" means due done (finish on or before the day). percentByQuantity null with several measures (see quantities). disagreement: recorded and counted percents further apart than disagreeOver. late: due done, not recorded installed by the day. recordedAfter: installed only after the day, not counted. */
+export interface StageInstallProgress {
+  readonly stageId: string; readonly name: string; readonly kind: "task" | "milestone";
+  readonly plannedStart: string | null; readonly plannedFinish: string | null;
+  readonly plannedState: "not-started" | "in-progress" | "complete" | "undated"; readonly plannedPercent: number | null;
+  readonly elementCount: number; readonly installed: number; readonly inspected: number;
+  readonly percentByCount: number | null; readonly percentByQuantity: number | null; readonly quantities: readonly InstallQuantity[]; readonly unmeasured: readonly string[];
+  readonly recordedPercent: number | null; readonly disagreement: { readonly recorded: number; readonly counted: number; readonly difference: number } | null;
+  readonly late: readonly string[]; readonly recordedAfter: readonly string[];
+}
+export interface InstallProgressProblem { readonly elementId: string; readonly message: string }
+/** totals: over the stages read. unstaged: with every stage read, elements recorded installed in no stage. problems: records that can't be read (counted not installed). */
+export interface InstallProgress {
+  readonly on: string; readonly disagreeOver: number; readonly stages: readonly StageInstallProgress[];
+  readonly totals: { readonly elements: number; readonly installed: number; readonly inspected: number; readonly late: number; readonly percentByCount: number | null };
+  readonly unstaged: readonly string[]; readonly problems: readonly InstallProgressProblem[];
+}
+/** Pass template and options to documents.placeCalcBlock. */
+export interface ProgressBlock { readonly template: string; readonly options: Readonly<Record<string, string | number>> }
 export interface CascadeShiftItem {
   readonly stageId: string; readonly name: string; readonly beforeStart: string; readonly beforeFinish: string;
   readonly afterStart: string; readonly afterFinish: string; readonly deltaDays: number; readonly reason: string;
