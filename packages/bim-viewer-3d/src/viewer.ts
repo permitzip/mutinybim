@@ -101,7 +101,7 @@ import { ShadowPace, walkPixelRatio } from "./walk-frame";
 import { WalkEffects } from "./walk-effects";
 import { metName, type DriveCheck, type DriveGuard } from "./walk-guard";
 import type { DrivePaint } from "./walk-paint";
-import { WalkPlay, type WalkPlayHost } from "./walk-play";
+import { WalkPlay, type WalkDriving, type WalkPlayHost } from "./walk-play";
 import { interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { asksToPlay, GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile, displayContextOf, resolveViewProps, viewCropBox3d, type ViewElement } from "@permitzip/bim-kernel";
@@ -4339,7 +4339,7 @@ export class ModelViewer3D {
     return () => this.useListeners.delete(listener);
   }
 
-  startWalkUse(report: (message: string, usable: boolean) => void, actorId?: string) {
+  startWalkUse(report: (message: string, usable: boolean, driving?: WalkDriving) => void, actorId?: string) {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
     const { walkPlay } = this;
