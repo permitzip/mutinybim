@@ -237,7 +237,7 @@ it("restores every real Showcase tray and busway path with its native cutback fa
     writeFileSync(path.join(process.env.IFC_PROFILE_PROOF_DIR, "showcase-landed-profiles.ifc"), reexport.text);
   }
   expect(entityCounts(readStep(reexport.text))).toMatchObject({
-    IFCCABLECARRIERSEGMENT: 10, IFCCABLECARRIERFITTING: 2, IFCCABLESEGMENT: 56, IFCCABLEFITTING: 40, IFCRELCONNECTSPORTS: linkedEnds / 2,
+    IFCCABLECARRIERSEGMENT: 12, IFCCABLECARRIERFITTING: 3, IFCCABLESEGMENT: 58, IFCCABLEFITTING: 41, IFCRELCONNECTSPORTS: linkedEnds / 2,
   });
 }, 90_000);
 

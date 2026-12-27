@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import { MODEL_SETTINGS_MERGE_ID, elementEntries, elementsOfKind, evaluateRoutingZones, isLiveElement, kindRowOf, sheetProof, validateModelSteps, type BimElement, type ModelState, type SheetProofKind } from "@permitzip/bim-kernel";
-import { activePackSet, withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { LintEngine } from "./engine";
 import { activeLintRules } from "./rules";
 import { rulesFor } from "./rules/registry";
 import { effectiveLintConfig } from "./settings";
-import { finish, inTurns, oneAtATime, type Steps } from "./turns";
+import { finish, inTurns, oneAtATime, packsOf, type Steps } from "./turns";
 import { readLintConfig, type Finding, type Severity } from "./types";
 
 /**
@@ -300,6 +299,7 @@ export class ProposalCheckReuse {
     if (changed) {
       this.work.advanced += 1;
       this.work.advancedRecords += changed.length;
+      yield* engine.readyToMoveSteps();
       engine.advance(model, changed);
     } else {
       this.work.indexed += 1;
@@ -312,10 +312,6 @@ export class ProposalCheckReuse {
   giveBack(engine: LintEngine, model: ModelState): void {
     this.held = { engine, model, packs: packsOf(model) };
   }
-}
-
-function packsOf(model: ModelState): unknown {
-  return withDefaultModelStatePacks(model, activePackSet);
 }
 
 function* clashFindings(model: ModelState, present: readonly string[], limit: number, reuse: ProposalCheckReuse): Steps<{ findings: MergeCheckFinding[]; note?: string }> {

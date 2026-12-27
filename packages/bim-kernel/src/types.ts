@@ -353,6 +353,20 @@ export interface ElementCore extends ClassifiedCore {
   readonly classification?: readonly ClassificationAssignment[];
   /** The construction stage it is built in (`construction_stage` record id). Written only to peers advertising `construction:stages`. */
   readonly constructionStageId?: string;
+  /** What site recorded about it (#2291): the day it was installed and inspected, and who said so. Not a design value. Written only to peers advertising `construction:install_status`. */
+  readonly installStatus?: InstallStatusRecord;
+}
+
+/** One step of an element's installed status: the day (YYYY-MM-DD) and, when given, who recorded it. */
+export interface InstallStepRecord {
+  readonly on: string;
+  readonly by?: string;
+}
+
+/** An element's installed status: each step keeps its own day, so recording the inspection never erases the install. No record: not started. */
+export interface InstallStatusRecord {
+  readonly installed?: InstallStepRecord;
+  readonly inspected?: InstallStepRecord;
 }
 
 /**

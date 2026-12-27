@@ -9,14 +9,15 @@ import { onCompleteWorking } from "./working";
  * room they are, on the properties and weights the script states (#2265).
  * Every match lists each property's value beside the query's and how close
  * it is (0 to 1); a property either room can't give is named as missing with
- * the reason, and counts as no match. `weighted` is the order, printed: the
+ * the reason, and counts as no match. `assemblies` compares the layer sets
+ * of the walls, the slab under and the slab or roof over each room. `weighted` is the order, printed: the
  * weighted mean of the closeness figures. A read: it saves nothing.
  */
 
 export interface SimilarSpacesSpec {
   /** The room to compare the others with: its id, or its number when only one space has it. */
   readonly to: string;
-  /** Weights by property (`use`, `area`, `aspect`, `ceilingHeight`, `exteriorWallLength`, `doors`), each 0 or above; at least one above 0. None ship as the right ones. */
+  /** Weights by property (`use`, `area`, `aspect`, `ceilingHeight`, `exteriorWallLength`, `doors`, `assemblies`), each 0 or above; at least one above 0. None ship as the right ones. */
   readonly by: SimilarSpaceWeights;
   /** How many matches to return, 1 to 50. Default 5. */
   readonly limit?: number;
