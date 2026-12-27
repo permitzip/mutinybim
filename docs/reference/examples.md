@@ -13495,6 +13495,49 @@ export default defineScript({
 });
 ```
 
+## Compare keynotes across sheets
+
+Two synthetic plan sheets print conflicting descriptions for an exact shared keynote table and key; the report identifies both sheets and native drawing blocks.
+
+Run it: `npm run example -- cross-sheet-keynotes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cross-sheet-keynotes.ts`](../../packages/bim-script/examples/cross-sheet-keynotes.ts).
+
+```ts
+/**
+ * Two synthetic plan sheets print different descriptions for the same key.
+ * Run on a scratch model: npm run example -- cross-sheet-keynotes.
+ */
+import { building, defineScript, documents, equipment, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+const paper = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Set up an intentionally conflicting keynote example on scratch sheets for drawing review." });
+    const level = building.level(ctx, { name: "Synthetic Keynote Review", elevation: units.ft(220) });
+    const part = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(8, 8), mark: "KEYNOTE-DEMO" });
+    const tableId = "synthetic-cross-sheet-keynotes";
+    const key = "KS1";
+    const sheetIds = ["G-940", "G-941"].map((number, i) => {
+      const plan = documents.planView(ctx, { level, name: number + " Keynote Review", scale: 48, discipline: "mechanical" });
+      const sheet = documents.sheet(ctx, { number, name: "Synthetic Keynote Review " + (i + 1), discipline: "mechanical" });
+      documents.keynoteTag(ctx, { view: plan, element: part.id, key, at: at(11, 10) });
+      documents.place(ctx, sheet, plan, paper(190, 130));
+      documents.keynoteList(ctx, sheet, paper(35, 205), {
+        tableId,
+        keynotes: [{ key, text: i === 0 ? "Keep the existing curb." : "Replace the existing curb." }],
+      });
+      return sheet;
+    });
+    ctx.report("Exact cross-sheet keynote disagreements", documents.checkKeynoteConsistency(ctx, { sheetIds, tableId }));
+    ctx.label("Two synthetic plans carrying competing keynote instructions");
+  },
+});
+```
+
 ## Technical room fit
 
 One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.
@@ -16710,6 +16753,83 @@ export default defineScript({
 });
 ```
 
+## Renovation priced by phase, with demolition rates
+
+Draws existing walls, a partition demolished in Phase 1 and a new wall in Phase 2, then prices them with cost.price: new work at normal rates, demolition at rates marked work: "demolition", existing work only listed. Shows one phase priced alone, and demolition named as unpriced when the book has no rate for it.
+
+Run it: `npm run example -- renovation-pricing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/renovation-pricing.ts`](../../packages/bim-script/examples/renovation-pricing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Price a renovation in phases: existing walls stay, a partition comes out in Phase 1, new walls go in in Phase 2.
+ *
+ * `cost.price` prices work, not what is already there. New work takes the book's normal rates, demolished work takes
+ * the rates marked `work: "demolition"`, and existing work that stays is listed in `existing` with no price. Demolition
+ * the book has no rate for is named as unpriced, never $0. `phaseId` prices one phase alone.
+ *
+ * Run: npm run example -- renovation-pricing
+ */
+import { building, cost, defineScript, units, type CostSourceDef } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const xy = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const ESTIMATOR = "estimator-1";
+
+// Synthetic rates, held in the script: nothing is written to the model.
+const byWallLength = { classId: "arch.wall", measure: "qto.length", per: "ft", provenance: { ownedBy: { party: ESTIMATOR }, source: "renovation-book", date: "2026-12-01" } };
+const book = (id: string, withDemolition: boolean): CostSourceDef => ({
+  id,
+  party: { kind: "gc", id: ESTIMATOR, label: "Estimator" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  visibility: { kind: "party_only" },
+  rates: () => [
+    { ...byWallLength, unitRate: { minor: 18_000, currency: "USD" } },
+    ...(withDemolition ? [{ ...byWallLength, work: "demolition" as const, unitRate: { minor: 3_500, currency: "USD" } }] : []),
+  ],
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Price a renovation: demolition in Phase 1, new walls in Phase 2");
+    ctx.note({ publicNote: "Draw two existing walls, take a partition out in Phase 1, build a new wall in Phase 2, and price the work by phase." });
+    const level = building.level(ctx, { name: "Renovation pricing L1", elevation: ft(0) });
+    const wall = (id: string, from: { x: number; y: number }, to: { x: number; y: number }) =>
+      building.wall(ctx, { id, level, from, to, thickness: units.in(6), height: ft(10) });
+    const existing = [wall("price-south", xy(0, 0), xy(40, 0)), wall("price-north", xy(0, 30), xy(40, 30))];
+    const partition = wall("price-partition", xy(0, 10), xy(20, 10));
+    const added = wall("price-new", xy(0, 20), xy(30, 20));
+
+    building.setPhases(ctx, [...existing, partition], { created: "Existing" });
+    const phase1 = building.createPhase(ctx, { name: "Phase 1", after: "Existing" });
+    const phase2 = building.createPhase(ctx, { name: "Phase 2", after: phase1 });
+    building.setPhases(ctx, [partition], { demolished: phase1 });
+    building.setPhases(ctx, [added], { created: phase2 });
+
+    const sources = [book("full-book", true), book("new-work-only", false)];
+    for (const [label, sourceId, phaseId] of [
+      ["Whole job", "full-book", undefined],
+      ["Phase 1 only", "full-book", phase1],
+      ["Whole job, no demolition rate", "new-work-only", undefined],
+    ] as const) {
+      const priced = cost.price(ctx, sourceId, ESTIMATOR, { sources, phaseId });
+      ctx.report(label, {
+        coverage: priced.coverage.status,
+        total: priced.total,
+        lines: priced.lines.map((l) => ({ work: l.work ?? "new", code: l.code, amount: l.amount })),
+        noRate: priced.noRate.map((l) => `${l.work ?? "new"}: ${l.code}`),
+        existing: (priced.existing ?? []).map((l) => `${l.elementCount} × ${l.code}`),
+      });
+    }
+  },
+});
+```
+
 ## Source intake and alias review
 
 Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.
@@ -17919,6 +18039,81 @@ export default defineScript({
       note: open.length === 0 ? "No matching proposals are visible here. Check the editor’s review list before proposing again."
         : "These are saved checks. If sourceChanged is true, the checks are stale. A null value means the source revision could not be compared.",
     });
+  },
+});
+```
+
+## Fit an electrical riser to its sheet
+
+Builds one service (a meter, a panel and twelve hardwired equipment connections with no mark) and draws its live riser with documents.diagram({ kind: "electrical_riser" }) three ways: as drawn, fitted with maxWidthMm (the columns tighten, then wrap onto rows joined by lettered marks that name the panel they come from), and fitted with only the loads on 40 A breakers and up (hints.minLoadRatingA). documents.printedSize reports each size and places it.
+
+Run it: `npm run example -- electrical-riser-fit`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/electrical-riser-fit.ts`](../../packages/bim-script/examples/electrical-riser-fit.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Fit an electrical riser to its sheet.
+ *
+ * One meter feeds one panel, and the panel feeds hardwired equipment
+ * connections on the same level. None has a mark, so each prints its type's
+ * name inside its box.
+ *
+ * Demonstrates, on `documents.diagram({ kind: "electrical_riser" })`:
+ * - `maxWidthMm`: the columns tighten, then wrap onto rows. A line that wraps
+ *   ends on a letter and starts from the same letter below, with the name of
+ *   the panel it comes from;
+ * - `hints.showLoads` with `hints.minLoadRatingA`: only the larger loads;
+ * - `documents.printedSize`: the size each prints at, which places it.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- electrical-riser-fit`.
+ */
+import { defineScript, units, building, equipment, documents } from "@permitzip/bim-script";
+
+const WIDTH_MM = 330;
+const MARGIN_MM = 40;
+const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  notes: { publicNote: "Draw one service and its hardwired loads as a riser that fits its sheet." },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    building.walls(ctx, { level, points: [at(0, 0), at(80, 0)], thickness: units.in(6), height: units.ft(10) });
+
+    // 1. The meter feeds the panel. Every other load is on a 40 A breaker, the rest on 20 A.
+    const meter = equipment.place(ctx, { id: "riser-ct", level, type: "builtin:ct-cabinet-meter-800-480@1", at: at(4, 12), values: { panel_name: "CT-R" } });
+    const panel = equipment.place(ctx, { id: "riser-dp", level, type: "builtin:panelboard-225-480@3", at: at(12, 12), values: { panel_name: "DP-R" } });
+    ctx.edit({ type: "create_service_link", linkId: "riser-feed", sourceId: meter.id, members: [{ elementId: panel.id }], electrical: { ratingA: 225, feederType: "F225" } });
+    for (let i = 0; i < 12; i++) {
+      const load = equipment.place(ctx, { id: `riser-load-${i + 1}`, level, type: "builtin:equipment-connection-2p@2", at: at(6 + i * 6, 0.5), onWall: "nearest", height: units.in(48), values: { voltage: 480 } });
+      const slot = Math.floor(i / 2) * 4 + (i % 2) + 1;
+      ctx.edit({ type: "create_service_link", linkId: `riser-ckt-${i + 1}`, sourceId: panel.id, positions: [slot, slot + 2], members: [{ elementId: load.id }], electrical: { ratingA: i % 3 === 0 ? 40 : 20 } });
+    }
+
+    // 2. The same service three ways: as drawn, fitted, and fitted with only the 40 A loads.
+    const hints = { roots: [meter.id], showLoads: true };
+    const asDrawn = documents.diagram(ctx, { name: "Electrical riser, as drawn", kind: "electrical_riser", hints });
+    const fitted = documents.diagram(ctx, { name: "Electrical riser, fitted", kind: "electrical_riser", maxWidthMm: WIDTH_MM, hints });
+    const large = documents.diagram(ctx, { name: "Electrical riser, 40 A and up", kind: "electrical_riser", maxWidthMm: WIDTH_MM, hints: { ...hints, minLoadRatingA: 40 } });
+
+    // 3. The size each prints at places it, side by side.
+    const sheet = documents.sheet(ctx, { number: "E-602", name: "ELECTRICAL RISER", discipline: "electrical" });
+    const sizes = [fitted, large].map((view) => documents.printedSize(ctx, view));
+    let left = MARGIN_MM;
+    [fitted, large].forEach((view, i) => {
+      const size = sizes[i]!;
+      documents.place(ctx, sheet, view, { x: units.mm(left + size.widthMm / 2), y: units.mm(MARGIN_MM + size.heightMm / 2) });
+      left += size.widthMm + 20;
+    });
+
+    const natural = documents.printedSize(ctx, asDrawn);
+    ctx.report("As drawn (no width asked)", natural);
+    ctx.report(`Fitted to ${WIDTH_MM} mm`, sizes[0]);
+    ctx.report("40 A and up", sizes[1]);
+    ctx.label(`Electrical riser fitted from ${Math.round(natural.widthMm)} mm to ${Math.round(sizes[0]!.widthMm)} mm wide on E-602`);
   },
 });
 ```
@@ -30457,6 +30652,48 @@ export default defineScript({
       documents.place(ctx, sheet, view, { x: mm(high ? 520 : 280), y: mm(255) }, 48);
     }
     ctx.report("Wall symbol", { id: device.id, mark: device.mark, sheet });
+  },
+});
+```
+
+## Check wall, roof and slab layers against their thickness
+
+Saves a 118 mm partition build-up and gives it to walls 118, 128 and 150 mm thick. The check flags only the 150 mm wall, because 128 mm is exactly at the 10 mm tolerance.
+
+Run it: `npm run example -- layer-thickness-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/layer-thickness-check.ts`](../../packages/bim-script/examples/layer-thickness-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- layer-thickness-check
+import { building, checks, defineScript, rendering, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["element_type"] },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    // Two 13 mm boards on a 92 mm core: 118 mm.
+    const layerSet = rendering.defineLayerSet(ctx, { id: "project.partition_118", name: "Partition, 118 mm", layers: [
+      { material: "architecture.gypsum_partition", thickness: mm(13), function: "finish" },
+      { material: "architecture.batt_insulation", thickness: mm(92), function: "insulation", studSpace: true },
+      { material: "architecture.gypsum_partition", thickness: mm(13), function: "finish" },
+    ] });
+    const wall = (y: number, thickness: number) => building.wall(ctx, {
+      level, from: { x: mm(290000), y: mm(280000 + y) }, to: { x: mm(294000), y: mm(280000 + y) },
+      thickness: mm(thickness), height: mm(3000), values: { "material.layer_set": layerSet },
+    });
+    // 128 mm is exactly 10 mm away, so it passes. 150 mm is 32 mm away.
+    const ids = [wall(0, 118), wall(2000, 128), wall(4000, 150)];
+    const found = checks.clashes(ctx, { onlyRules: ["architecture.layer_thickness"], ids, scope: "all", includeLinked: false });
+    ctx.report("Layers that miss the wall's thickness", found.map((f) => ({ walls: f.elementIds, message: f.message })));
+    ctx.report("Figures", ids.map((id) => {
+      const read = building.layers(ctx, id);
+      return { id, layersMm: read?.totalMm, wallMm: read?.thicknessMm, toleranceMm: read?.toleranceMm, fits: read?.fits };
+    }));
+    ctx.label("Check that wall layers add up to the wall's thickness");
+    ctx.note({ publicNote: "The check only reports. Correct the thickness or the layer set yourself." });
   },
 });
 ```

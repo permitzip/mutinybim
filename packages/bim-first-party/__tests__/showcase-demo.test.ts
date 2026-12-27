@@ -24,7 +24,7 @@ import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
 import { asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
+import { decodeFeatureLineRecord, discoverBuildingGeometry } from "@permitzip/bim-pack-civil";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
@@ -1280,6 +1280,7 @@ describe("createShowcaseDemoModel", () => {
       "E-203",
       "E-204",
       "E-205",
+      "E-206",
       "G-011",
       "G-023",
       "G-024",
@@ -1346,6 +1347,7 @@ describe("createShowcaseDemoModel", () => {
       "G-945",
       "M-101",
       "M-152",
+      "M-153",
       "M-201",
       "M-202",
       "M-203",
@@ -1738,6 +1740,8 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["D-RENO-A", "D-RENO-B", "D-RENO-C"]) expect(text).toContain(mark);
         expect(text).toContain("WALLS JOIN BY WHAT STANDS");
+        // New walls and the wall coming out at their own rates; the door coming out has none, and what stays is only counted.
+        for (const words of ["PRICED BY PHASE", "$8,268", "$574", "No rate", "Not work", "$11,242"]) expect(text).toContain(words);
       } else if (sh.number === "A-1096") {
         // A 3D view of a sunken basin and its sump pit beside a section through them, with the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2274,6 +2278,12 @@ describe("createShowcaseDemoModel", () => {
         expect(c101Text).toEqual(expect.arrayContaining(["ELEVATIONS: PROJECT", "PROJECT ZERO = 102.00' NAVD88", "PROPOSED BUILDING PAD — FFE 0.00'"]));
       }
       if (sh.number === "C-107") {
+        // The grade controls are site concrete, not 32 ft² of building floor.
+        const footprintIds = new Set(discoverBuildingGeometry(model).groundFootprints.map((f) => f.elementId));
+        for (const id of ["slab-c107-flush", "slab-c107-raised"]) {
+          expect(model.elements[id]).toMatchObject({ kind: "slab", typeId: "type-slab-civil-concrete" });
+          expect(footprintIds.has(id)).toBe(false);
+        }
         const plain = svg.replace(/\u00a0/g, " ");
         expect(plain).toContain("10% maximum grade");
         expect(plain).toContain("A  /  SU-30  /  TERRAIN PASS  /  6.0% peak");
