@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { GameWalkController } from "../src/game-walk";
 import { WalkTogether } from "../src/walk-together";
+import { HAND_ZONES, handShape, type HandZone } from "../src/walk-hand-shape";
 import { WalkHands } from "../src/walk-hands";
 
 const headHeight = (body: THREE.Object3D) => new THREE.Box3().setFromObject(body).max.y;
@@ -96,9 +97,10 @@ it("applies the newest interaction per connection once without echoing it", () =
   share.receive("one", peer, 1);
   share.receive("one", { ...peer, pose: { ...pose, action: { ...action, seq: 8 } } }, 2);
   expect(receive).toHaveBeenCalledTimes(1);
-  expect(receive).toHaveBeenCalledWith(action, pose);
+  expect(receive).toHaveBeenLastCalledWith(action, pose, "one");
   share.receive("two", peer, 3);
   expect(receive).toHaveBeenCalledTimes(2);
+  expect(receive).toHaveBeenLastCalledWith(action, pose, "two");
   share.receive("one", null);
   share.receive("one", peer, 4);
   expect(receive).toHaveBeenCalledTimes(3);
@@ -132,11 +134,12 @@ it.each(["door", "thermostat", "part"] as const)("shows one visible reach for a 
   share.dispose();
 });
 
-it("matches both first-person gloves to the shell and hands that other walkers see", () => {
+it("accents both first-person gloves in the colour other walkers see, over the same graphite for everyone", () => {
   const scene = new THREE.Scene();
   const share = new WalkTogether(scene, jest.fn(), jest.fn());
   const pose = { x: 1, y: 0, z: -3, yaw: 0, pitch: 0, eyeHeight: 1.65 };
   const palette = new Set<number>();
+  const graphite = new Set<string>();
   for (const id of ["walker-1", "guest-57"]) {
     share.receive("one", { id, name: "Avery", pose }, 0);
     const body = share.group.children[0]!;
@@ -151,15 +154,29 @@ it("matches both first-person gloves to the shell and hands that other walkers s
     }
     const hands = new WalkHands(scene, id);
     const mesh = hands.group.children[0];
-    if (!(mesh instanceof THREE.InstancedMesh)) throw new Error("Missing hands");
-    const tint = new THREE.Color();
-    for (const index of [1, mesh.count / 2 + 1]) {
-      mesh.getColorAt(index, tint);
-      expect(tint.getHex()).toBe(accent);
+    if (!(mesh instanceof THREE.SkinnedMesh)) throw new Error("Missing hands");
+    const tints = mesh.geometry.getAttribute("color");
+    const { zone } = handShape();
+    const want = shell.material.color;
+    for (const first of [0, zone.length]) {
+      const lightestOf = (on: HandZone) => Array.from(zone, (z, i) => (z === on ? new THREE.Color().fromBufferAttribute(tints, first + i) : null)).filter((c) => c !== null)
+        .reduce((a, b) => (b.r + b.g + b.b > a.r + a.g + a.b ? b : a));
+      for (const on of [HAND_ZONES.panel, HAND_ZONES.trim, HAND_ZONES.stripe]) {
+        // Shaded a little by the folds and the seams, and nowhere another hue.
+        const lightest = lightestOf(on);
+        const scale = (lightest.r + lightest.g + lightest.b) / (want.r + want.g + want.b);
+        expect(Math.abs(scale - 1)).toBeLessThan(.15);
+        for (const channel of ["r", "g", "b"] as const) expect(lightest[channel]).toBeCloseTo(want[channel] * scale, 5);
+      }
+      // All the rest is dark, near grey, and tells no one apart.
+      const rest = [HAND_ZONES.fabric, HAND_ZONES.ink, HAND_ZONES.silver, HAND_ZONES.sleeve].map(lightestOf);
+      for (const c of rest) expect(Math.max(c.r, c.g, c.b)).toBeLessThan(.2);
+      graphite.add(JSON.stringify(rest));
     }
     hands.dispose();
     share.receive("one", null);
   }
   expect(palette.size).toBe(2);
+  expect(graphite.size).toBe(1);
   share.dispose();
 });

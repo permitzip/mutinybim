@@ -368,14 +368,14 @@ jobs:
             "$RUNNER_TEMP/energyplus/energyplus" --version'
       - name: Install
         run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
-      # A ducted split as one air loop, a PTAC and a PTHP, the full Showcase export, and CO2 with each outdoor airflow control, simulated on design days: no severe error.
+      # A ducted split as one air loop, a PTAC and a PTHP, the full Showcase export, CO2 with each outdoor airflow control, and a unit in whole stages, simulated on design days: no severe error.
       - name: EnergyPlus smoke test
         env:
           MUTINYBIM_ENERGYPLUS: required
         run: |
           export MUTINYBIM_ENERGYPLUS_BIN="$RUNNER_TEMP/energyplus/energyplus"
           $REPORT --kind jest --name "EnergyPlus smoke test" --json "$RUNNER_TEMP/ci-artifacts/jest-results.json" -- \
-            npx jest packages/bim-mcp/__tests__/energyplus-smoke.test.ts packages/bim-mcp/__tests__/energyplus-ventilation.test.ts \
+            npx jest packages/bim-mcp/__tests__/energyplus-smoke.test.ts packages/bim-mcp/__tests__/energyplus-ventilation.test.ts packages/bim-mcp/__tests__/energyplus-staged-units.test.ts \
               --json --testLocationInResults --outputFile="$RUNNER_TEMP/ci-artifacts/jest-results.json"
       - name: Upload the full log
         if: failure() || cancelled()
@@ -401,9 +401,16 @@ jobs:
           persist-credentials: false
       # The gitleaks binary from its container image: no license key and no token needed.
       # --redact keeps every secret out of the log, the report and the summary.
+      # Pull requests and the merge queue scan only the commits they would merge, so
+      # a finding on someone else's branch can't block them. In the queue, base_sha is
+      # the entry ahead (or main), and that entry has its own scan. Pushes to main and
+      # manual runs scan every branch.
       - name: gitleaks
         env:
-          LOG_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '--all' }}
+          LOG_RANGE: >-
+            ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha)
+            || github.event_name == 'merge_group' && format('{0}..{1}', github.event.merge_group.base_sha, github.event.merge_group.head_sha)
+            || '--all' }}
         run: |
           mkdir -p "$RUNNER_TEMP/ci-artifacts/gitleaks" && chmod 777 "$RUNNER_TEMP/ci-artifacts/gitleaks"
           $REPORT --kind gitleaks --name "gitleaks" --json "$RUNNER_TEMP/ci-artifacts/gitleaks/report.json" -- \

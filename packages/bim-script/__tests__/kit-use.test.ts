@@ -4,9 +4,9 @@
  * `use`: a script lists what people can use in a walk, changes it on an
  * ordinary door or on every door of a type, and tries it out with no viewer.
  */
-import { DEFAULT_SETTINGS, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, usablesOf, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_BEHAVIORS_FEATURE, usablesOf, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { building, defineScript, runScript, sliceModel, units, use, type ScriptContext } from "../src";
+import { building, defineScript, equipment, parts, runScript, sliceModel, units, use, type ScriptContext } from "../src";
 
 beforeAll(() => { installFirstPartyAddOns(); });
 
@@ -23,7 +23,7 @@ function apply(start: ModelState, commands: readonly Command[]): ModelState {
 
 async function run(start: ModelState, work: (ctx: ScriptContext) => void) {
   const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run: work });
-  return runScript(script, { slice: sliceModel(start, script.manifest.reads, [], [ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, ELEMENT_TYPES_FEATURE]), values: {}, scriptHash: "sha256:kit-use" });
+  return runScript(script, { slice: sliceModel(start, script.manifest.reads, [], [ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, ELEMENT_TYPES_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_BEHAVIORS_FEATURE]), values: {}, scriptHash: "sha256:kit-use" });
 }
 
 /** Two doors in one wall, saved. */
@@ -91,4 +91,20 @@ it.each<[string, (ctx: ScriptContext, wall: string) => void, RegExp]>([
   if (!wall) throw new Error("no wall");
   const out = await run(model, (ctx) => work(ctx, wall.id)).then(JSON.stringify, (err: unknown) => String(err));
   expect(out).toMatch(message);
+});
+
+it("ties a placed part to a door, stops one going along, and says who goes", async () => {
+  const model = await doors((ctx) => {
+    const sign = parts.part("Sign", { type: "Sign", category: "generic" });
+    sign.box({ length: mm(200), width: mm(10), height: mm(100) }, { id: "plate" });
+    sign.rides({ body: "plate", piece: "leaf" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "acme.sign", definition: sign.build() }] });
+    for (const id of ["sign-1", "sign-2"]) equipment.place(ctx, { id, level: "L1", type: "acme.sign", at: { x: mm(1500), y: mm(3000) }, height: mm(1000), mark: id });
+    use.ride(ctx, "sign-1", { on: "door-1" });
+  });
+  let went: ReturnType<typeof use.riders> = [];
+  const read = await run(model, (ctx) => { went = use.riders(ctx, "door-1"); ctx.report("done", 1); });
+  expect(read.kind).not.toBe("stopped");
+  expect(went).toEqual([{ element: "sign-1", mark: "sign-1" }]);
+  await expect(run(model, (ctx) => use.ride(ctx, "sign-1", { on: "door-2", stays: true }))).rejects.toThrow(/goes along with something or it stays/);
 });
