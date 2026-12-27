@@ -21,6 +21,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 151 |
+| Calculation sheets | 1 |
 | Calculations | 12 |
 | Catalog record types | 5 |
 | Commands | 2 |
@@ -38,7 +39,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
-| Lint rules | 19 |
+| Lint rules | 20 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |

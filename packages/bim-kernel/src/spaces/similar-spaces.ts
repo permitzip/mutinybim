@@ -8,15 +8,18 @@ import { partToWorld } from "../parts";
 import { questionsWithStatus } from "../questions/question-index";
 import { elementsOfKind } from "../store";
 import type { BimElement, ElementId, PartInstance, Vec2 } from "../types";
-import { boundaryFactsIn } from "./boundary-facts";
+import { boundaryFactsIn, type BoundaryFact } from "./boundary-facts";
 import { ancestorsOf, childrenOf } from "./nesting";
+import { partCloseness, SPACE_ASSEMBLY_PART_LABELS, SPACE_ASSEMBLY_PARTS, spaceAssemblies, type SpaceAssemblies, type SpaceAssembly, type SpaceAssemblyPart } from "./space-assemblies";
 import { outlineAreaMm2, outlineFault, spaceAreaM2, spaceOutlines, MM2_PER_M2 } from "./space-geometry";
 import type { Space } from "./types";
 
 /**
  * "Rooms like this one" inside one model (#2265, first slice). Given one
  * space, every other space is compared with it property by property: use,
- * floor area, aspect, ceiling height, exterior wall length and doors. The
+ * floor area, aspect, ceiling height, exterior wall length, doors and the
+ * assemblies around it (`space-assemblies.ts`: the layer sets of its walls,
+ * of the slab under it and of the slab or roof over it). The
  * caller states the weights; none ship as the right ones. Each match lists
  * how close each property is, and a property either space can't give is
  * named as missing with the reason, and counts as no match. The order is the
@@ -26,7 +29,7 @@ import type { Space } from "./types";
  * A read: it saves nothing and reads only what the model holds.
  */
 
-export const SIMILAR_SPACE_PROPERTIES = ["use", "area", "aspect", "ceilingHeight", "exteriorWallLength", "doors"] as const;
+export const SIMILAR_SPACE_PROPERTIES = ["use", "area", "aspect", "ceilingHeight", "exteriorWallLength", "doors", "assemblies"] as const;
 export type SimilarSpaceProperty = (typeof SIMILAR_SPACE_PROPERTIES)[number];
 export type SimilarSpaceWeights = Readonly<Partial<Record<SimilarSpaceProperty, number>>>;
 
@@ -38,6 +41,7 @@ export const SIMILAR_SPACE_UNITS: Readonly<Record<SimilarSpaceProperty, string>>
   ceilingHeight: "mm",
   exteriorWallLength: "m",
   doors: "ea",
+  assemblies: "",
 };
 
 /** What a person calls each property (sheets and refusals). */
@@ -48,6 +52,7 @@ export const SIMILAR_SPACE_LABELS: Readonly<Record<SimilarSpaceProperty, string>
   ceilingHeight: "Ceiling height",
   exteriorWallLength: "Exterior wall length",
   doors: "Doors",
+  assemblies: "Assemblies",
 };
 
 export const SIMILAR_SPACES_DEFAULT_LIMIT = 5;
@@ -69,6 +74,8 @@ export interface SpaceTraits {
   /** The types of the parts placed in it, as "Family: Type", sorted. */
   readonly partTypes: readonly string[];
   readonly openQuestions: readonly SimilarSpaceQuestion[];
+  /** The layer sets of its walls, of the slab under it and of the slab or roof over it, or why each can't be read. */
+  readonly assemblies: SpaceAssemblies;
 }
 
 export interface SimilarSpaceQuestion {
@@ -87,6 +94,18 @@ export interface SimilarSpaceComparison {
   /** 0 to 1, three decimals: 1 the same, 0 nothing alike. Null when either side is missing. */
   readonly close: number | null;
   /** Which side can't give the property, and why. */
+  readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
+  /** On `assemblies` only: each part (walls, floor, slab or roof above) beside the query's. */
+  readonly parts?: readonly SimilarAssemblyPart[];
+}
+
+/** One part of the assemblies around a match beside the query's. A part either room can't give counts 0. */
+export interface SimilarAssemblyPart {
+  readonly part: SpaceAssemblyPart;
+  readonly query: readonly SpaceAssembly[] | null;
+  readonly match: readonly SpaceAssembly[] | null;
+  /** 0 to 1, three decimals: share matched with share, the most alike pair of layer sets first. Null when either side is missing. */
+  readonly close: number | null;
   readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
 }
 
@@ -264,7 +283,7 @@ function wallTypeLabel(elements: Elements, elementId: ElementId, typeId: Element
 }
 
 /** Exterior wall length, doors and wall types from the walls around a bounded space, or why they can't be read. */
-function boundaryTraits(elements: Elements, space: Space): { exteriorWallLength: SpaceTrait; doors: SpaceTrait; wallTypes: string[] } {
+function boundaryTraits(elements: Elements, space: Space, facts: readonly BoundaryFact[]): { exteriorWallLength: SpaceTrait; doors: SpaceTrait; wallTypes: string[] } {
   const b = space.bounds;
   if (b.kind !== "bounded" || b.open) {
     const reason = b.kind === "bounded" ? "room boundary is open" : "not bounded by walls (make it with Room from walls)";
@@ -275,7 +294,6 @@ function boundaryTraits(elements: Elements, space: Space): { exteriorWallLength:
     const reason = `${gone} of its ${b.boundary.length} edges name an element that is gone`;
     return { exteriorWallLength: missing(reason), doors: missing(reason), wallTypes: [] };
   }
-  const facts = boundaryFactsIn(elements, space);
   const unknown = facts.filter((f) => !f.virtual && f.otherSide.kind === "unknown").length;
   let exterior = 0;
   const doors = new Set<ElementId>();
@@ -336,10 +354,49 @@ function contentsBySpace(elements: Elements): { parts: Map<ElementId, Set<string
   return { parts, questions };
 }
 
+/** The assemblies as one line ("walls: A 60%, B 40%; floor: C; slab or roof above: missing (…)"), or missing when no part can be read. */
+function assembliesTrait(a: SpaceAssemblies): SpaceTrait {
+  if (SPACE_ASSEMBLY_PARTS.every((p) => a[p].assemblies === null)) return missing(SPACE_ASSEMBLY_PARTS.map((p) => `${SPACE_ASSEMBLY_PART_LABELS[p]}: ${a[p].missing}`).join("; "));
+  return has(SPACE_ASSEMBLY_PARTS.map((p) => {
+    const read = a[p];
+    if (read.assemblies === null) return `${SPACE_ASSEMBLY_PART_LABELS[p]}: missing (${read.missing})`;
+    const one = read.assemblies.length === 1;
+    return `${SPACE_ASSEMBLY_PART_LABELS[p]}: ${read.assemblies.map((x) => one ? x.name : `${x.name} ${Math.round(x.share * 100)}%`).join(", ")}`;
+  }).join("; "));
+}
+
+/** Both rooms' assemblies part by part. A part either can't give counts 0; with no part on both sides the property is missing. */
+function compareAssemblies(q: SpaceAssemblies, m: SpaceAssemblies): { close: number | null; parts: SimilarAssemblyPart[]; missing?: { side: "query" | "match" | "both"; reason: string } } {
+  let sum = 0;
+  let compared = 0;
+  const parts = SPACE_ASSEMBLY_PARTS.map((part): SimilarAssemblyPart => {
+    const a = q[part], b = m[part];
+    if (a.assemblies === null || b.assemblies === null) {
+      const side = a.assemblies === null && b.assemblies === null ? "both" : a.assemblies === null ? "query" : "match";
+      const reason = side === "both" ? `query: ${a.missing}; match: ${b.missing}` : (side === "query" ? a.missing : b.missing) ?? "";
+      return { part, query: a.assemblies, match: b.assemblies, close: null, missing: { side, reason } };
+    }
+    const close = partCloseness(a.assemblies, b.assemblies);
+    sum += close;
+    compared++;
+    return { part, query: a.assemblies, match: b.assemblies, close: round3(close) };
+  });
+  if (compared > 0) return { close: round3(sum / SPACE_ASSEMBLY_PARTS.length), parts };
+  // The side that can give no part at all; both when each lacks a different part.
+  const qNone = SPACE_ASSEMBLY_PARTS.every((p) => q[p].assemblies === null);
+  const mNone = SPACE_ASSEMBLY_PARTS.every((p) => m[p].assemblies === null);
+  const side = qNone === mNone ? "both" : qNone ? "query" : "match";
+  const reason = parts.map((p) => `${SPACE_ASSEMBLY_PART_LABELS[p.part]}: ${p.missing?.side === "both" ? p.missing.reason : `${p.missing?.side}: ${p.missing?.reason}`}`).join("; ");
+  return { close: null, parts, missing: { side, reason } };
+}
+
 /** One space's properties and contents, as the comparison reads them. */
 function traitsOf(elements: Elements, space: Space, contents: ReturnType<typeof contentsBySpace>): SpaceTraits {
   const floor = floorTraits(elements, space);
-  const edges = boundaryTraits(elements, space);
+  const b = space.bounds;
+  const facts = b.kind === "bounded" && !b.open && b.boundary.every((ref) => elements[ref.elementId]) ? boundaryFactsIn(elements, space) : [];
+  const edges = boundaryTraits(elements, space, facts);
+  const assemblies = spaceAssemblies(elements, space, facts);
   return {
     spaceId: space.id,
     number: space.number,
@@ -352,7 +409,9 @@ function traitsOf(elements: Elements, space: Space, contents: ReturnType<typeof 
       ceilingHeight: ceilingTrait(elements, space),
       exteriorWallLength: edges.exteriorWallLength,
       doors: edges.doors,
+      assemblies: assembliesTrait(assemblies),
     },
+    assemblies,
     wallTypes: edges.wallTypes,
     partTypes: [...(contents.parts.get(space.id) ?? [])].sort(COLLATOR.compare),
     openQuestions: [...(contents.questions.get(space.id) ?? [])].sort((a, b) => COLLATOR.compare(a.number, b.number) || a.id.localeCompare(b.id)),
@@ -424,6 +483,12 @@ export function similarSpaces(elements: Elements, queryId: ElementId, options: S
       const b = m.traits[name];
       const weight = weights[name] ?? 0;
       const base = { name, unit: SIMILAR_SPACE_UNITS[name], weight, query: rounded(name, a.value), match: rounded(name, b.value) };
+      if (name === "assemblies") {
+        const c = compareAssemblies(q.assemblies, m.assemblies);
+        if (c.close === null) missingNames.push(name);
+        else sum += (weight / scale) * c.close;
+        return { ...base, close: c.close, ...(c.missing ? { missing: c.missing } : {}), parts: c.parts };
+      }
       if (a.value === null || b.value === null) {
         missingNames.push(name);
         const side = a.value === null && b.value === null ? "both" : a.value === null ? "query" : "match";

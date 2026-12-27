@@ -463,18 +463,22 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   for (const l of labels) if (l.ownerKind === "note") viewNotes.set(l.owner, l);
   for (const b of scene.textBlocks ?? []) {
     const inView = viewNotes.get(b.itemId);
-    if (!inView) labels.push(noteLabel(b, null, -1, bySheetItem.get(b.itemId)));
+    if (!inView) {
+      const item = bySheetItem.get(b.itemId);
+      const label = noteLabel(b, null, -1, item);
+      labels.push(label);
+      if (sheetInk.length && item) {
+        // A white mask can hide a cell even where a short line leaves the paper blank.
+        if (b.mask) noteLines.push(label);
+        else for (const poly of item.lines ?? []) {
+          noteLines.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: null, vp: -1 });
+        }
+      }
+    }
     // Units read every text box the finished sheet prints, a view's and the sheet's own. A note the sheet turned into a table is not among them: its cells are text primitives, read above.
     if (!opts.labelsOnly) allTexts.push(...blockLines(model, b, inView?.viewId ?? null, inView?.vp ?? -1));
   }
 
-  if (sheetInk.length) {
-    for (const { item, lines } of sheetItems) {
-      for (const poly of lines ?? []) {
-        noteLines.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: item.id, ownerKind: "note", viewId: null, vp: -1 });
-      }
-    }
-  }
   const crowded = overlaps(labels, sheetInk, noteLines, tol, findings);
   if (shaded.length) {
     const hits = notesOnFaces(sheetItems, shaded, tol, findings);
@@ -753,7 +757,7 @@ function overlaps(labels: readonly PrintedText[], sheetInk: PrintedText[], noteL
       compare(a, b);
     }
   }
-  // A sheet note may use blank space. Compare its printed lines only to nearby
+  // A sheet note may use blank space. Compare its mask or printed lines only to nearby
   // cells and viewport annotations, never those objects to each other.
   if (sheetInk.length) {
     const byTop = (a: PrintedText, b: PrintedText) => a.box.minY - b.box.minY;
