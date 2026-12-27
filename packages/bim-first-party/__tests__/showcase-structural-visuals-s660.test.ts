@@ -51,6 +51,21 @@ describe("Showcase S-660: structural pieces in detail", () => {
     }
   });
 
+  it("leaves every other part of the Showcase as it was: its own file, or none", () => {
+    let files = 0, others = 0;
+    withModelStatePacks(model, () => {
+      for (const part of Object.values(model.elements)) {
+        const type = part.kind === "part" ? model.elements[part.typeId] : undefined;
+        if (part.kind !== "part" || type?.kind !== "part_type" || type.definition.typeValues.detailed_model !== undefined) continue;
+        others += 1;
+        if (type.definition.visualAsset) files += 1;
+        expect(partVisual(type.definition, part)).toBe(type.definition.visualAsset);
+      }
+    });
+    expect(others).toBeGreaterThan(100);
+    expect(files).toBeGreaterThan(0);
+  });
+
   it("prints with nothing overlapping or cut off", () => {
     const proof = sheetProof(model, STRUCTURAL_VISUALS_SHEET, { projectName: "Showcase" });
     expect(proof.counts).toMatchObject({ collision: 0, unit_leak: 0, note_overhang: 0, viewport_overlap: 0, viewport_overhang: 0 });

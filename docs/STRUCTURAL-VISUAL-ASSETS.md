@@ -9,6 +9,8 @@ sizes.
 states a capacity, a nailing schedule, an approval or an equivalence. The five
 trusses show how a truss looks and are not designed.
 
+![A framed slice of building with trusses, joists, a beam and footings, drawn in detail](images/structural-visuals-detailed-light.webp)
+
 ## Use it
 
 1. Open **Library**, then **Visual assets**.
@@ -76,7 +78,8 @@ None does today.
 - Native beams, columns, walls and footings keep their own shapes. This library
   adds parts; it doesn't dress those elements.
 - W-section and HSS sizes are illustrative.
-- A part drawn in detail costs its own draw calls. Hundreds are fine; for a
-  whole building, use a shaded view of native framing.
+- A part drawn in detail costs its own draw calls. The framed slice on S-660
+  took 10% more than its plain bodies. A whole building of such parts was not
+  measured.
 
 [Decisions and their reasons](structural-decisions/visual-assets.md).
