@@ -221,7 +221,7 @@ test("the view a guest starts in shows the same levels", () => {
   expect(own.name).toBe("Walk");
   // Nothing asked for and nothing saved for them: what everyone sees who opens the 3D model.
   expect(playCopy({ ...model, elements: { [view.id]: view } } as ModelState).startViewId).toBeNull();
-  expect(playCopy({ ...model, elements: { [view.id]: view, "guest-start": { ...view, id: "guest-start" } } } as ModelState, "nowhere").startViewId).toBe("guest-start");
+  expect(playCopy({ ...model, elements: { [view.id]: view, "guest-start": { ...view, id: "guest-start" } } } as ModelState).startViewId).toBe("guest-start");
 });
 
 test("everything people can use works the same", () => {

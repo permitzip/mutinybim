@@ -18,7 +18,7 @@ import { soundsLeft } from "./game";
 import { hasOutsideFile, playPartType } from "./part-type";
 import type { KindPlayFace, PlayContext } from "./face";
 import { playDiscipline } from "./named";
-import { hasGame, playShown, playViews, readPlayView, standsSomewhere, type KeptInCrop, type PlayView } from "./shown";
+import { GuestViewUnavailable, hasGame, sharedPlayView, playShown, playViews, readPlayView, standsSomewhere, type KeptInCrop, type PlayView } from "./shown";
 import { addClassValues, neverSeen, playValues } from "./values";
 
 /** Every guest's copy says it is this model, so the project's own id stays behind. */
@@ -115,13 +115,20 @@ function faceOf(kind: string): KindPlayFace | false | undefined {
   return row?.nature === "document" || row?.nature === "record" || row?.nature === "intent" || neverSeen(kind) ? false : undefined;
 }
 
-/** The view guests start in: the one asked for, else the arrival view a script saved for them. Null: the 3D model as everyone else opens it. */
+/** Only a link with no requested or saved arrival view can open the default model. */
 export function playStartView(model: Pick<ModelState, "elements">, wanted?: string | null): string | null {
-  const named = (id: string | null | undefined) => {
-    const view = id ? model.elements[asElementId(id)] : undefined;
-    return view?.kind === "view" && view.viewType === "three_d" && !view.deleted && !view.props?.workingFor ? view.id : null;
-  };
-  return named(wanted) ?? named("guest-start");
+  const view = resolvedStart(model, wanted);
+  if (view === undefined) throw new GuestViewUnavailable();
+  return view;
+}
+
+/** Undefined means that an expected view is unavailable. Null means the default model. */
+function resolvedStart(model: Pick<ModelState, "elements">, wanted?: string | null): string | null | undefined {
+  const id = wanted ?? "guest-start";
+  const view = model.elements[asElementId(id)];
+  if (wanted == null && !view) return null;
+  if (!sharedPlayView(view) || view.id !== id) return undefined;
+  return view.id;
 }
 
 const idsOf = (views: readonly PlayView[]): Set<string> => new Set(views.flatMap(({ view }) => (view ? [view.id as string] : [])));
@@ -357,7 +364,7 @@ const SHOWN_BY: readonly string[] = ["group", "phase", "phase_filter", "settings
 function reachOf({ startViewId, model: own, following }: PlayCopy, model: ModelState, ids: ReadonlySet<string>): "all" | "shown" | readonly string[] {
   if (JSON.stringify(playSettings(model.settings)) !== JSON.stringify(own.settings)) return "all";
   const { views, levels, wanted } = following;
-  if (playStartView(model, wanted) !== startViewId) return "all";
+  if (resolvedStart(model, wanted) !== startViewId) return "all";
   const others = new Set<string>();
   let shown = false;
   const next: PlayView[] = [];
@@ -368,8 +375,11 @@ function reachOf({ startViewId, model: own, following }: PlayCopy, model: ModelS
       next.push(had);
       continue;
     }
+    const view = model.elements[id];
+    if (!sharedPlayView(view) || (id !== startViewId && !hasGame(view))) return "all";
+    if (view.props?.viewTemplateId !== undefined && !model.elements[view.props.viewTemplateId]) return "all";
     const now = readPlayView(model.elements, id);
-    if (now.key !== had.key || (id !== startViewId && !hasGame(model.elements[id]))) return "all";
+    if (now.key !== had.key) return "all";
     next.push(now);
     if (now.settings !== had.settings) shown = true;
     for (const one of had.hidden) if (!now.hidden.has(one)) others.add(one);

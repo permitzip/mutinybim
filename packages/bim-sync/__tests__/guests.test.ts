@@ -5,7 +5,7 @@
  * file and guests/protocol.ts say otherwise.
  */
 import { gunzipSync } from "node:zlib";
-import { asElementId, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, GuestViewUnavailable, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { GUEST_MAY_DO, GUEST_MAY_SEND, GUEST_OUT, KNOWN_CLIENT_TYPES, MEETING_MAX_GUESTS, MEETINGS_FEATURE, clientMessageSchema, meetingActSchema, serverProtocol, type GuestServerMessage, type MeetingAct, type PlayCopyText, type ServerMessage, type SyncHub } from "../src";
 import { GuestClient } from "../src/guests/client";
 import { GuestsClosed, PlayCopies } from "../src/guests/play-copies";
@@ -740,6 +740,24 @@ test("a link that closes while the building is being made leaves nothing behind,
   expect(reads).toHaveLength(4);
   expect(quiet).not.toHaveBeenCalled();
   quiet.mockRestore();
+});
+
+test("losing the saved arrival view on a branch replacement cannot expose a default copy", async () => {
+  const { host } = await start(false);
+  const original = await host.main.store.head();
+  const arrival = { id: "guest-start", kind: "view", viewType: "three_d", name: "Guest", props: { cropView: false } };
+  let model = { ...original, elements: { ...original.elements, "guest-start": arrival } } as ModelState;
+  const copies = new PlayCopies({ head: () => Promise.resolve(model), changed: () => {}, replaced: () => {} });
+  await copies.open(null);
+  expect(copies.has("guest-start")).toBe(true);
+  model = original;
+  copies.restart();
+  await expect(copies.current()).rejects.toBeInstanceOf(GuestViewUnavailable);
+  await expect(copies.names("unavailable")).resolves.toBe(false);
+  copies.close();
+  await copies.open(null);
+  expect((await copies.current()).pieces.length).toBeGreaterThan(0);
+  copies.close();
 });
 
 test("closing after a cached read cannot pack the old building for a reopened link", async () => {

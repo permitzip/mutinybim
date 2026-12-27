@@ -1,4 +1,4 @@
-import { makePlayCopy, updatePlayCopy, type ModelState, type PlayCopy, type PlayLeftOut } from "@permitzip/bim-kernel";
+import { GuestViewUnavailable, makePlayCopy, updatePlayCopy, type ModelState, type PlayCopy, type PlayLeftOut } from "@permitzip/bim-kernel";
 import type { GuestServerMessage } from "./protocol";
 
 /** How long the copy may be worked on before everyone else's messages get their turn. */
@@ -146,7 +146,7 @@ export class PlayCopies {
   async names(digest: string): Promise<boolean> {
     try { return (await this.made()).meshFiles.has(digest); }
     catch (err) {
-      if (err instanceof GuestsClosed) return false;
+      if (err instanceof GuestsClosed || err instanceof GuestViewUnavailable) return false;
       throw err;
     }
   }
@@ -258,6 +258,9 @@ export class PlayCopies {
       let since = performance.now();
       for (let step = making.next(); ; step = making.next()) {
         if (step.done) {
+          // Pin the arrival view a script supplied, too. If it disappears when
+          // a branch is replaced, never reopen the link on the whole model.
+          this.view = step.value.startViewId;
           this.copy = step.value;
           this.upTo = upTo;
           return step.value;

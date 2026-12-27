@@ -2,7 +2,7 @@
  * A guest gets what the view they start in draws, and what that can't do
  * without (`play/shown.ts`). Whatever is hidden there never leaves the project.
  */
-import { canonicalJson, playCopy, updatePlayCopy, visibleViewLevelElements, type BimElement, type ModelState, type PlayCopy, type ViewElement } from "../src";
+import { canonicalJson, GuestViewUnavailable, playCopy, updatePlayCopy, visibleViewLevelElements, type BimElement, type ModelState, type PlayCopy, type ViewElement } from "../src";
 import { playShown, playViews } from "../src/play/shown";
 import { ALL, twoLevels } from "./a13a-fixtures";
 
@@ -48,6 +48,26 @@ function building(wanted: string | null = VIEW) {
 }
 const records = (copy: PlayCopy) => Object.fromEntries(Object.values(copy.model.elements).map((el) => [el.id, canonicalJson({ ...el, version: 0 })]));
 const view = (model: ModelState) => model.elements[VIEW] as ViewElement;
+
+test("a missing or private start view never opens a broader view", () => {
+  const b = building();
+  b.edit(show({ hiddenElementIds: ["secret"] }));
+  const model = b.log.head;
+  expect(playCopy(model).model.elements.secret).toBeDefined();
+  expect(playCopy(model, VIEW).model.elements.secret).toBeUndefined();
+  const arrival = { ...view(model), id: "guest-start", props: {} };
+  const fallback = { ...model, elements: { ...model.elements, "guest-start": arrival } } as ModelState;
+  expect(playCopy(fallback).startViewId).toBe("guest-start");
+  for (const id of ["gone", "front", ""]) {
+    expect(() => playCopy(model, id)).toThrow(GuestViewUnavailable);
+    expect(() => playCopy(fallback, id)).toThrow(GuestViewUnavailable);
+  }
+  for (const change of [{ deleted: true }, { viewType: "floor_plan" }, { props: { workingFor: "avery" } }, { props: { viewTemplateId: "missing" } }]) {
+    const next = { ...model, elements: { ...model.elements, [VIEW]: { ...view(model), ...change } } } as ModelState;
+    expect(updatePlayCopy(playCopy(model, VIEW), next, [VIEW])).toBeNull();
+    expect(() => playCopy(next, VIEW)).toThrow(GuestViewUnavailable);
+  }
+});
 
 const HIDES: readonly { readonly by: string; readonly hide: readonly RawCommand[]; readonly unhide: RawCommand; readonly gone: readonly string[]; /** Not drawn, and sent for the sake of something that is. */ readonly needed?: readonly string[] }[] = [
   { by: "itself", hide: [show({ hiddenElementIds: ["secret"] })], unhide: show({ hiddenElementIds: [] }), gone: ["secret"] },
@@ -136,25 +156,34 @@ const made = (viewId: string, props: object): RawCommand => ({ type: "create_vie
 const set = (viewId: string, props: object): RawCommand => ({ type: "set_view_properties", viewId, props });
 
 describe("where guests start", () => {
-  test("moves to the arrival view when one is saved, which leaves out what it hides, and back when it goes", () => {
+  test("moves to the arrival view when one is saved, which leaves out what it hides, and stops when it goes", () => {
     const b = building(null);
     expect(b.copy().startViewId).toBeNull();
     expect(b.edit(made("guest-start", { hiddenElementIds: ["secret"] }))).toBe("another copy");
     expect(b.copy().startViewId).toBe("guest-start");
     expect(JSON.stringify(b.copy().model)).not.toContain("secret");
-    expect(b.edit({ type: "delete_view", viewId: "guest-start" })).toBe("another copy");
-    expect(b.has()).toContain("secret");
+    b.log.ok({ type: "delete_view", viewId: "guest-start" }, ALL);
+    expect(updatePlayCopy(b.copy(), b.log.head, ["guest-start"])).toBeNull();
+    expect(() => playCopy(b.log.head)).toThrow(GuestViewUnavailable);
   });
 
-  test.each([null, "guest-start"])("moves to the view their link asks for when that comes back (meanwhile: %s)", (meanwhile) => {
-    const b = building("asked");
+  test.each([null, "guest-start"])("waits for the requested view without opening another one (meanwhile: %s)", (meanwhile) => {
+    const b = building(null);
     if (meanwhile) b.edit(made(meanwhile, {}));
     expect(b.copy().startViewId).toBe(meanwhile);
-    expect(b.edit(made("asked", { hiddenElementIds: ["secret"] }))).toBe("another copy");
-    expect(b.copy().startViewId).toBe("asked");
-    expect(JSON.stringify(b.copy().model)).not.toContain("secret");
-    expect(b.edit({ type: "delete_view", viewId: "asked" })).toBe("another copy");
-    expect(b.copy().startViewId).toBe(meanwhile);
+    const asked = () => playCopy(b.log.head, "asked");
+    expect(asked).toThrow(GuestViewUnavailable);
+    b.log.ok(made("asked", { hiddenElementIds: ["secret"] }), ALL);
+    const saved = b.log.head;
+    const scoped = asked();
+    expect(scoped.startViewId).toBe("asked");
+    expect(JSON.stringify(scoped.model)).not.toContain("secret");
+    b.log.ok({ type: "delete_view", viewId: "asked" }, ALL);
+    expect(updatePlayCopy(scoped, b.log.head, ["asked"])).toBeNull();
+    expect(asked).toThrow(GuestViewUnavailable);
+    const restored = playCopy(saved, "asked");
+    expect(restored.startViewId).toBe("asked");
+    expect(JSON.stringify(restored.model)).not.toContain("secret");
   });
 
   test("stays when a view that isn't theirs is saved", () => {

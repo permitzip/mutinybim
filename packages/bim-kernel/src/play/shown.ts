@@ -42,13 +42,24 @@ export interface PlayView {
 
 const EVERYTHING: PlayView = { view: null, words: new Set(), named: new Set(), hidden: new Set(), byLevel: false, key: "", settings: "", look: "", crop: "" };
 
+/** A stale link must never turn into the unfiltered building. */
+export class GuestViewUnavailable extends Error {
+  constructor() { super("The guest view is unavailable. Choose a shared 3D view and open a new link."); }
+}
+
+export function sharedPlayView(el: BimElement | undefined): el is ViewElement {
+  return el?.kind === "view" && el.viewType === "three_d" && !el.deleted && !el.props?.workingFor;
+}
+
 /** Whether a saved view has a game that anyone in a walk may play. Somebody's own working view stays theirs. */
-export const hasGame = (el: BimElement | undefined): boolean => el?.kind === "view" && el.viewType === "three_d" && !el.deleted && !el.props?.workingFor && el.props?.walkGame !== undefined;
+export const hasGame = (el: BimElement | undefined): boolean => sharedPlayView(el) && el.props?.walkGame !== undefined;
 
 export function readPlayView(elements: Elements, id: string): PlayView {
   const stored = elements[asElementId(id)];
-  if (stored?.kind !== "view") return EVERYTHING;
-  const { props } = resolveViewProps(elements, stored);
+  if (!sharedPlayView(stored)) throw new GuestViewUnavailable();
+  const { props, template } = resolveViewProps(elements, stored);
+  // The template can supply the rules hiding a whole category.
+  if (stored.props?.viewTemplateId !== undefined && !template) throw new GuestViewUnavailable();
   const { hiddenElementIds, ...others } = props;
   const { walkGame, walkCourse, walkProfile, cropBox3d, cropView, level, levelElevationMm } = others;
   // A box cuts something away only while the view crops.

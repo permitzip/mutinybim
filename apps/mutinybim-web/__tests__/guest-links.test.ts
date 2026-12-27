@@ -297,6 +297,7 @@ test("a link ends when its owner no longer has the model, holds so many people, 
     const [first, second] = await Promise.all([open(), open()]);
     // Two clicks at once wait for the same building.
     expect(second).toEqual(first);
+    expect(await links.copy({ base: "m", model: "m", owner: "host", hub: hub as never, body: { startViewId: "narrow" } })).toMatchObject({ status: 409, error: expect.stringContaining("different view") });
     expect(hub.openToGuests).toHaveBeenCalledTimes(1);
     if (!("active" in first) || !first.active?.key) throw new Error("no link");
     expect(first.active.leftOut).toEqual({ kinds: { "pack.thing": 2 }, fileParts: 1, pictures: 3, sounds: 0, lamps: 0 });
