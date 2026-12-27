@@ -1,12 +1,14 @@
 import { partBaseMm } from "../spatial";
-import { localBounds, partToWorld, resolveDim, resolveGeometry, type ResolvedPrimitive, type Vec3 } from "../parts";
+import { localBounds, partToWorld, resolveDim, resolveGeometry, type PartTypeDefinition, type ResolvedPrimitive, type Vec3 } from "../parts";
+import { mountedGeometry } from "../part-mount";
 import { placedGeometry } from "../part-placed";
-import type { ModelState, PartInstance } from "../types";
+import { asElementId, type ModelState, type PartInstance } from "../types";
 import { withModelInForce } from "../packs/scope";
 import { elementsOfKind, isLiveElement } from "../store";
 import { resolvePartModel } from "./resolve";
-import { boundsOf } from "./resolve-common";
-import { meshFileBodyOf } from "./mesh-file";
+import { apply, boxCorners } from "./resolve-2";
+import { boundsOf, type ResolvedPartModel } from "./resolve-common";
+import { meshFileBodyOf, storedFileInfoOf } from "./mesh-file";
 import type { RigidContactObstacle } from "./rigid-contact";
 
 import { enclosurePad, overlaps, travelCopies, type TravelBounds as Bounds, type TravelQuery } from "./travel-instances";
@@ -21,6 +23,28 @@ function placedBox(part: PartInstance, base: number, box: Bounds): Vec3[] {
     const xy = partToWorld(part, { x, y });
     return [xy.x, xy.y, base + z];
   });
+}
+
+/**
+ * The boxes round what a part draws from files not loaded here, in its own frame: each file's record in the model says
+ * how big it is. Null when something isn't loaded that no record tells the size and place of.
+ */
+function unloadedBoxes(elements: ModelState["elements"], def: PartTypeDefinition, { bodies = [], unloaded = [] }: ResolvedPartModel): ResolvedPrimitive[] | null {
+  const whole = meshFileBodyOf(def);
+  const boxes: ResolvedPrimitive[] = [];
+  for (const { field } of unloaded) {
+    const feature = def.model?.features.find((f) => f.id === field);
+    const surface = feature?.kind === "skin" ? feature.surface : undefined;
+    const file = surface ?? whole;
+    const info = file && storedFileInfoOf(elements[asElementId(file.fileId)]);
+    if (!info || info.digest !== file.contentHash) return null;
+    // A surface's points are each a mean of where the bodies they follow would put them, so inside the box round them all.
+    const corners = boxCorners(info.bounds);
+    const followed = surface ? bodies.filter((b) => surface.bones.includes(b.id)) : [];
+    const { min, max } = boundsOf(followed.length > 0 ? followed.flatMap((b) => corners.map((p) => apply(b.transform, p))) : corners);
+    boxes.push({ kind: "box", center: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]] });
+  }
+  return boxes;
 }
 
 export function travelObstacles(model: ModelState, mover: PartInstance, reach: Bounds): RigidContactObstacle[] {
@@ -39,15 +63,17 @@ export function collectTravelObstacles(model: ModelState, mover: PartInstance, q
       continue;
     }
     const def = type.definition;
+    let waiting: ResolvedPrimitive[] = [];
     if (def.model) {
       const resolved = resolvePartModel(def.model, d => resolveDim(def, part.values, d));
-      // A mesh file not loaded here still has its box on the type: out of reach it is no obstacle; within reach it is
-      // one this check can't resolve (`consider`, never a contact witness).
-      const unloadedMesh = !resolved.issues.length && meshFileBodyOf(def) !== null;
-      if (!unloadedMesh && (resolved.issues.length || resolved.unloaded?.length || !resolved.featureBounds.length)) {
+      // A file not loaded here has its size on its record: out of reach it is no obstacle; within reach it is one this
+      // check can't resolve (`consider`, never a contact witness).
+      const boxes = resolved.issues.length ? null : unloadedBoxes(model.elements, def, resolved);
+      if (!boxes || !(boxes.length || resolved.featureBounds.length)) {
         for (const q of queries) q.obstacles.push({ id: part.id });
         continue;
       }
+      waiting = mountedGeometry(boxes, part.mount);
     }
     const base = partBaseMm(model, part);
     const copies = travelCopies(model, part);
@@ -71,6 +97,7 @@ export function collectTravelObstacles(model: ModelState, mover: PartInstance, q
     // Such an enclosure is never a contact witness.
     const primitives = placedGeometry(type, part);
     for (const p of primitives) consider(p, !def.model && !part.mount);
+    for (const p of waiting) consider(p, false);
     if (part.curbMm) {
       // The drawing kernel builds curbs from the type's unmounted footprint.
       const b = localBounds(resolveGeometry(def, part.values));

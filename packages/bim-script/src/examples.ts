@@ -483,6 +483,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["calendar", "dates", "business days", "holidays", "pending event", "estimate", "audience", "consultant", "schedules"],
   },
   {
+    name: "reviewed-layout",
+    title: "Compare a room to the client layout",
+    builds: "A draft review for a synthetic print room, with an optional save on Showcase.",
+    topics: ["owner feedback", "client layout", "quantity", "markup", "project history"],
+  },
+  {
     name: "discipline-brief",
     title: "Source-pinned discipline brief",
     builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
@@ -651,6 +657,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
+  },
+  {
+    name: "duct-dogleg",
+    title: "VAV duct connection on a drawn path",
+    builds: "A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.",
+    topics: ["duct dogleg", "waypoints", "drawn path", "connect into", "VAV inlet", "duct connection", "equipment connection", "route points"],
   },
   {
     name: "typed-detail-lengths",
@@ -1468,6 +1480,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "timber", "lumber", "header", "joist", "beam", "built-up", "plies", "LVL", "NDS", "allowable stress design", "bending", "shear", "bearing", "deflection", "size a beam", "calculation block", "struct.wood_beam"],
   },
   {
+    name: "storm-layout",
+    title: "Storm network",
+    builds: "Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.",
+    topics: ["civil", "storm network", "pitched storm", "invert", "manhole", "catch basin"],
+  },
+  {
     name: "civil-site",
     title: "Civil site grading, CRS & storm profile",
     builds: "Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1\" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1\" = 50' H, 1\" = 5' V).",
@@ -2001,6 +2019,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
+  },
+  {
+    name: "ceiling-crossings",
+    title: "Cut the ceiling opening a roof ladder needs",
+    builds: "Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8\" x 0'-2 1/2\", and leaves a 4 in. post alone because a cover plate hides that joint. Cutting the opening with 2 in. to spare all round clears it.",
+    topics: ["ceiling opening", "through the ceiling", "ladder through ceiling", "roof ladder", "ceiling-no-opening", "ceiling hatch", "part through ceiling", "ceiling penetration", "ceiling cutout", "lay-in ceiling", "hard clash", "clash", "checks.clashReport", "edit_ceiling", "cover_up_to_in"],
   },
   {
     name: "shell-crossings",

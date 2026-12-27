@@ -2,9 +2,10 @@
 import { MeshCache, type RiggedBody } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import {
-  DEFAULT_SETTINGS, asRevision, executeCommand, meshFileBodies, meshFileDigestsOf, meshFileId, meshFileInfoOf, meshFileRecord, paintPart, partBodyMaterials, partBodyMeshes, partDrawnSkins, partFinishes, partTypeDefinitionSchema,
-  partTypeProtocolFeatures, readSkinFile, setPartMeshProvider, skinFileInfoOf, skinPicture, withModelInForce, writeSkinFile, type ModelState, type PartTypeDefinition, type SkinFile,
+  DEFAULT_SETTINGS, asElementId, asRevision, executeCommand, meshFileBodies, meshFileDigestsOf, meshFileId, meshFileInfoOf, meshFileRecord, paintPart, partBodyMaterials, partBodyMeshes, partDrawnSkins, partFinishes, partTypeDefinitionSchema,
+  partTypeProtocolFeatures, readSkinFile, setPartMeshProvider, skinFileInfoOf, skinPicture, withModelInForce, writeSkinFile, type BimElement, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type SkinFile,
 } from "../src";
+import { travelObstacles } from "../src/part-model/travel-obstacles";
 import { hasOutsideFile, playPartType } from "../src/play/part-type";
 
 /** A PNG's first bytes: enough to say it is one, 2 by 2. */
@@ -109,6 +110,24 @@ describe("a skin that takes its surface from a file", () => {
     expect(() => at(() => partDrawnSkins(type), "m-2")).toThrow(/isn't loaded here/);
     expect(meshFileBodies.file("m-1", file.info.digest)).toEqual(file.bytes);
     expect(meshFileBodies.file("m-2", file.info.digest)).toBeNull();
+  });
+
+  it("is in the way where its record says it reaches before its file is here, as it is bent", () => {
+    const file = made();
+    const type = { id: "reed-type", kind: "part_type", definition: reed(file) } as unknown as PartTypeElement;
+    const part = { id: "reed-1", kind: "part", typeId: type.id, levelId: "l", position: { x: 0, y: 0 }, rotationDeg: 0, offsetMm: 0, values: {} } as unknown as PartInstance;
+    const level = { id: "l", kind: "level", name: "L", elevationMm: 0 } as unknown as BimElement;
+    const met = (x: number, values: PartInstance["values"], kept: readonly BimElement[] = [meshFileRecord(file.info)]) => {
+      const elements = Object.fromEntries([type, { ...part, values }, level, ...kept].map((el) => [el.id, el]));
+      const model: ModelState = { modelId: "m-1", revision: asRevision(1), settings: DEFAULT_SETTINGS, elements, connections: [] };
+      return travelObstacles(model, { ...part, id: asElementId("mover") }, { min: [x, -50, 400], max: [x + 50, 50, 600] });
+    };
+    expect(met(0, {})).toEqual([{ id: "reed-1" }]);
+    expect(met(300, {})).toEqual([]);
+    expect(met(300, { bend: 90 })).toEqual([{ id: "reed-1" }]);
+    expect(met(9000, { bend: 90 })).toEqual([]);
+    // With no record to say how big it is, it could be anywhere.
+    expect(met(9000, {}, [])).toEqual([{ id: "reed-1" }]);
   });
 
   it("has fewer points from further off, with no gap where its picture's edges meet", () => {
