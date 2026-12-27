@@ -792,7 +792,8 @@ function* scopedClashSteps(
     : only;
   yield;
   yield* engine.buildSteps(model, linkedIndexes);
-  const coverage = { partial: !!options.partialModel || (!!slice && !slice.complete) };
+  // A level or zone read can be complete for that area alone. A rule that reads the whole model must not take it for the whole.
+  const coverage = { partial: !!options.partialModel || (!!slice && (!slice.complete || slice.areaOnly === true)) };
   const raw = yield* engine.checkSteps({
     config, ...coverage,
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
