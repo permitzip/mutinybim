@@ -92,7 +92,7 @@ export * from "./construction/calendar-review";
 export * from "./annotation/keynotes";
 export * from "./annotation/keynote-consistency";
 export * from "./drawing/insulation";
-export { FaceIndex, planeOf, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
+export { FaceIndex, planeOf, sectionProjector, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
 export * from "./crop";
 export * from "./view3d";
 export * from "./walk/place";
@@ -469,6 +469,7 @@ export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvex
 export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
 export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
+export { fillPoints, type FillPoint, type FillPointsResult, type FillPointsSpec } from "./placement/fill-points";
 export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
 export * from "./view-atmosphere";
@@ -479,3 +480,5 @@ export * from "./drawing/spec-sheet";
 export * from "./policy/routing-zones";
 export * from "./discard-branch-changes";
 export * from "./words";
+// Linked point clouds: a bounded LAS sample, a plan cut, wall candidates and a deviation check (#2272).
+export * from "./survey";

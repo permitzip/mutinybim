@@ -250,6 +250,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  // #2272: the host checks the linked scan against its digest and sends its sample; the script opens no file.
+  it("scan-to-walls fits six walls to the linked synthetic scan, places them and finds the bowed one beyond 10 mm", async () => {
+    const result = await run("scan-to-walls");
+    const walls = ofKind(result.model, "wall");
+    expect(walls).toHaveLength(6);
+    const linked = result.report?.find((r) => r.label === "Linked scan")?.value;
+    expect(linked).toMatchObject({ synthetic: true, units: "m", basis: { kind: "stated" }, crs: "none cited", points: 16915 });
+    const deviation = result.report?.find((r) => r.label.startsWith("Deviation"))?.value as { status: string }[];
+    expect(deviation.map((d) => d.status).sort()).toEqual(["beyond", "beyond", "within", "within", "within", "within"]);
+  }, 120_000);
+
   // #2657: a Showcase sheet note that names an example ("Example: control-points", "Fetch the
   // action-receipt-review script") sends a reader to run it there. Each one previews on a fresh Showcase,
   // preview only, with nothing refused as already there. An example on this list is left out, with its reason.
@@ -705,6 +716,33 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "fl-c111-a", value: { status: "CONFLICT", raisedSolids: 1, conflicts: [expect.stringContaining('"Curb", which stands 6" above the pavement')] } },
       { label: "fl-c111-b", value: { status: "PASS", raisedSolids: 0, conflicts: [], compared: expect.arrayContaining([expect.stringContaining("1 flush or below it")]) } },
     ]);
+  }, 120_000);
+
+  it("site-yield-study works Parcel B-1's yield from stated controls without an edit, and stops on a missing input", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-study"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "Parcel B-1 yield", value: {
+        state: "not_checked", unverified: ["FAR limit"], storeys: 5, units: 26, stalls: 26, binding: ["far"],
+        bindingMessage: "FAR limits this site to 27,300 sf, below the 126,000 sf the height and lot coverage allow.",
+      } },
+      { label: "Without a coverage limit", value: { state: "not_checked", missing: [expect.stringContaining("controls.maxCoverage")], grossArea: null } },
+    ]);
+  }, 120_000);
+
+  it("site-yield-sheet places a live yield block whose figures follow the parcel's stored FAR", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report).toMatchObject([
+      { label: "Live yield block", value: {
+        before: { units: 26, binding: ["far"] },
+        after: { units: 40, binding: ["far"], bindingMessage: "FAR limits this site to 42,000 sf, below the 126,000 sf the height and lot coverage allow." },
+      } },
+    ]);
+    const blockId = (result.report?.[0]?.value as { block: string }).block;
+    const block = result.model.elements[blockId];
+    expect(block).toMatchObject({ kind: "drawing_item", shape: "field_block", block: { subjectId: "civil-parcel-1", calc: { template: "civil.site_yield_study", options: { display: "imperial", maxFar: "parcel", maxCoveragePct: 60 } } } });
   }, 120_000);
 
   it("hosted-finish draws the approved patch and the upper slab on the G-915 section", async () => {
@@ -1424,6 +1462,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("bollard-reader moves the device with its post", async () => {
+    const { model } = await run("bollard-reader");
+    expect(model.elements["demo-reader"]).toMatchObject({
+      position: { x: -19500, y: 2095 }, offsetMm: 900,
+      host: { kind: "part", elementId: "demo-post", at: { x: 0, y: 95 }, heightMm: 900 },
+    });
+  });
+
+  it("point-component-reader moves the device with its point component", async () => {
+    const { model } = await run("point-component-reader");
+    expect(model.elements["point-reader"]).toMatchObject({
+      position: { x: -19500, y: 4095 }, offsetMm: 1000,
+      host: { kind: "point_component", elementId: "point-post", at: { x: 0, y: 95 }, heightMm: 900 },
+    });
+  });
+
   it("spot-elevation reports a duct midpoint and diffuser at +22 ft", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["spot-elevation"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1735,6 +1789,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "part").map((p) => field<string>(p, "mount"))).toEqual(["on_side"]);
   }, 120_000);
 
+  it("turned-part-clearance: the space a panel keeps clear is above, below or beside it as the panel is placed", async () => {
+    const result = await run("turned-part-clearance");
+    expect(result.report).toEqual([
+      { label: "CP-1, as drawn", value: { "pipe in the space is reported": true } },
+      { label: "CP-2, turned_over", value: { "pipe in the space is reported": true, "pipe over it as drawn is reported": false } },
+      { label: "CP-3, on_side", value: { "pipe in the space is reported": true, "pipe over it as drawn is reported": false } },
+    ]);
+  }, 120_000);
+
   it("rect-duct-transition: the preview draws one trapezoid in plan, no crease across a side", async () => {
     const result = await runScriptThroughCoreTools(starterModel("rect-duct-transition"), KIT_EXAMPLE_SOURCES["rect-duct-transition"] ?? "", { repoRoot: REPO_ROOT, apply: false });
     expect(result.preview).toMatchObject({ types: [{ type_id: "example.rect-duct-transition", name: "Rectangular transition 800x100-350x250", connectors: ["Inlet (duct, rect)", "Outlet (duct, rect)"] }] });
@@ -1994,6 +2057,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "Spot example" })).replace(/\u00a0/g, " ");
     for (const label of ["TC 100.50'", "FG 101.30'", "ME 99.90'"]) expect(svg).toContain(">" + label + "<");
     expect(svg.toLowerCase()).toContain("project zero");
+  }, 120_000);
+
+  it("civil-bucket-cut cuts four 3 cubic yard bites, totals their loads and draws the cut pad on C-112", async () => {
+    const { model, report } = await run("civil-bucket-cut");
+    const value = report?.[0]?.value as { surfaces: { id: string; haul: { bites: number; bankM3: number; loadsLow: number; loadsHigh: number }[] }[] };
+    // 12 cubic yards in place is 9.17 m³ and 16.3 t: two trucks by weight and by volume.
+    expect(value.surfaces.find((s) => s.id === "gs-bucket-demo")?.haul).toEqual([expect.objectContaining({ bites: 4, loadsLow: 2, loadsHigh: 2, bankM3: expect.closeTo(12 * 0.764554858, 6) })]);
+    const sheet = Object.values(model.elements).find((el) => el.kind === "sheet" && el.number === "C-112");
+    if (!sheet) throw new Error("Expected the bucket cut sheet C-112");
+    // The uncut pad runs from 100 to 101 ft. Contours at 97 to 99 ft are the cuts.
+    const svg = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "Bucket example" }));
+    for (const label of ["FG 97'", "FG 98'", "FG 99'"]) expect(svg).toContain(">" + label + "<");
   }, 120_000);
 
   it("terrain-wall-contact distinguishes a lateral gap from a low point in the grade", async () => {
