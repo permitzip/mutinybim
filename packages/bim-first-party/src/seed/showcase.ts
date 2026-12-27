@@ -255,6 +255,7 @@ import { showcaseFloorFraming, showcaseFloorFramingSheet } from "./showcase-floo
 import { showcaseRoofFraming, showcaseRoofFramingSheet } from "./showcase-roof-framing";
 import { showcaseGravityTransfer, showcaseGravityTransferSheet } from "./showcase-gravity-transfer";
 import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
+import { showcaseFoundationDepth, showcaseFoundationDepthSheet } from "./showcase-foundation-depth";
 import { showcaseFoundationChecks, showcaseFoundationLayout, showcaseFoundationLayoutSheet } from "./showcase-foundation-layout";
 import { showcaseMasonry, showcaseMasonrySheet } from "./showcase-masonry";
 import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-steel-framing";
@@ -9056,6 +9057,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFoundationLayout());
   m = runCmds(m, showcaseFoundationChecks(m));
   m = runCmds(m, showcaseFoundationLayoutSheet());
+  // S-630: how deep that foundation bears below sloping ground, against a stated frost depth, and its sill bolts.
+  m = runCmds(m, showcaseFoundationDepth());
+  m = runCmds(m, showcaseFoundationDepthSheet());
   // S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
   m = runCmds(m, showcaseSteelDecks());
   m = runCmds(m, showcaseSteelDeckSheets());

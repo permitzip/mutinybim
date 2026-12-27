@@ -167,6 +167,7 @@ export * from "./fire-blocking";
 export * from "./cfs";
 export { otherHostMaterial, type HostMaterialConflict } from "./host-material";
 export * from "./masonry";
+export * from "./foundation-depth";
 export * from "./foundation-layout";
 export { otherWallMaterial, type WallMaterial, type WallMaterialConflict } from "./wall-material";
 export * from "./wall-bracing";
