@@ -291,6 +291,15 @@ export class LintEngine {
   }
 
   /**
+   * The elements whose bodies an add-on draws from one of `ids`, such as the framing of a wall. `withTypedInstances` finds
+   * the ones that really moved, but needs the model before the edit.
+   */
+  *drawnFromSteps(ids: ReadonlySet<string>): Steps<ReadonlySet<string>> {
+    const { state, current } = this;
+    return state && current ? yield* inPacksOf(current, state.drawnFromSteps(ids)) : new Set<string>();
+  }
+
+  /**
    * Tell the engine `model` is the last model it read with only `changedIds`
    * changed or removed (a committed changeset's changed and removed ids).
    * A model with other add-ons in force is indexed again: they can draw any body, and the ids don't say which.
