@@ -8453,6 +8453,8 @@ export interface PartGripSpec {
   /** Toward its free side, away from the hinge. The nearer hand takes it. */
   readonly free?: readonly [number, number, number];
   readonly thickness?: Length;
+  /** For a bar that isn't round, such as a flat rail: its measure from the face \`out\` looks from to its back. \`thickness\` is then how wide that face is. */
+  readonly depth?: Length;
 }
 /** One colour, or an even change from one to another. 0 degrees runs left to right, 90 top to bottom. */
 export type PaintFill = string | { readonly from: string; readonly to: string; readonly angleDeg?: number };
@@ -9542,6 +9544,8 @@ export interface ClashReport {
   readonly revision?: number;
   readonly include_linked?: boolean;
   readonly linked_models?: number;
+  /** Linked models the host couldn't read, by name, so a 0 says nothing about them. */
+  readonly linked_unread?: readonly string[];
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
   /** With ids: "near" (default) or "involving", how many were given, and ids the model doesn't have. */
