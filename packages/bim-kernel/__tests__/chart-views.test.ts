@@ -358,6 +358,37 @@ describe("telling lines apart", () => {
     expect(new Set(inks.slice(5, 11).map((ink) => ink.symbol)).size).toBe(6);
   });
 
+  describe("whatever order the series are listed in", () => {
+    type Styled = Parameters<typeof seriesInks>[0][number];
+    const looksOf = (series: readonly Styled[]) =>
+      seriesInks(series).map((s) => JSON.stringify(s.kind === "line" ? [s.ink.dash, s.ink.symbol] : s.kind === "point" ? [s.ink.symbol, s.ink.solid] : [s.ink.grey, s.ink.hatch ?? null]));
+    const lines = (...styles: readonly Styled["style"][]): Styled[] => styles.map((style) => ({ mark: "line", ...(style ? { style } : {}) }));
+    const bothWays = (series: readonly Styled[]) => [series, [...series].reverse()].map((order) => new Set(looksOf(order)).size);
+
+    it("leaves a look for the line that set both its dash and its symbol", () => {
+      const [half, full] = [{ symbol: "circle" }, { dash: "solid", symbol: "circle" }] as const;
+      expect(bothWays(lines(half, full))).toEqual([2, 2]);
+      expect(looksOf(lines(half, full))[1]).toBe(JSON.stringify([[], "circle"]));
+      expect(looksOf(lines(full, half))[0]).toBe(JSON.stringify([[], "circle"]));
+      const list = prims(chart({ sources: [source], layers: [line("a", { style: half }), line("b", { style: full })] }));
+      expect(swatch(list, "Line a")).not.toBe(swatch(list, "Line b"));
+    });
+
+    it("moves one line's look on when that is what leaves enough for the rest", () => {
+      // Seven solid lines need the bare line and all six symbols, so the one that set only its circle takes another dash.
+      expect(bothWays(lines({ symbol: "circle" }, ...Array.from({ length: 7 }, () => ({ dash: "solid" }) as const)))).toEqual([8, 8]);
+    });
+
+    it("leaves a fill its grey when another set nothing a fill uses", () => {
+      expect(bothWays([{ mark: "bar", style: { dash: "dashed" } }, { mark: "bar", style: { grey: 0.86 } }])).toEqual([2, 2]);
+    });
+
+    it("keeps two lines alike when a person set both of them the same in full", () => {
+      const same = { dash: "dashed", symbol: "square" } as const;
+      expect(bothWays(lines(same, same))).toEqual([1, 1]);
+    });
+  });
+
   it("names a line at its end, or leaves an extension out of the legend", () => {
     const list = prims(chart({ sources: [source], layers: [line("a"), line("b", { named: "end" }), line("c", { named: "none" })] }));
     expect(texts(list).filter((t) => t.startsWith("Line"))).toEqual(expect.arrayContaining(["Line a", "Line b"]));
