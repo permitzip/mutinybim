@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { clipPolygonToConvex, fineLengthText, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { clipPolygonToConvex, fineLengthText, isConvexRing, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { computeButt } from "../footing-butt";
 import { outlineChords, type OutlineCorner } from "../footing-outline";
 import { along, arcEdge, arcHeading, arcLength, arcPoint, areaOf, band, cross, dot, endAgainst, keepSide, rect, sharedArea, sub, type WallArc } from "./strip-shapes";
@@ -17,7 +17,7 @@ export interface FoundationWall { readonly id: string; readonly label: string; r
 export interface FoundationColumn { readonly id: string; readonly label: string; readonly at: Vec2; readonly rotationDeg: number; readonly baseMm: number }
 export interface StripSize { readonly widthMm: number; readonly thicknessMm: number; readonly topMm: number; /** Past a free end of the wall's line. Left out, as far as past its sides. */ readonly endMm?: number; /** The leg of a step down from this strip: how far the thickened step runs under its end. */ readonly legMm?: number }
 export interface StemSize { readonly thicknessMm: number }
-export interface PadSize { readonly widthMm: number; readonly depthMm: number; readonly thicknessMm: number; readonly topMm: number }
+export interface PadSize { readonly widthMm: number; readonly depthMm: number; readonly thicknessMm: number; readonly topMm: number; /** Its corners about the column, turned with it, where it isn't a rectangle: `widthMm` and `depthMm` are then the size they span. */ readonly outline?: readonly Vec2[] }
 export interface PedestalSize { readonly widthMm: number; readonly depthMm: number; readonly round?: boolean }
 
 export interface FoundationPlanInputs {
@@ -29,9 +29,9 @@ export interface FoundationPlanInputs {
   readonly unitSystem?: UnitSystem;
 }
 
-export interface PlannedStrip extends StripSize { /** A curved strip's outline as corners and bulges, `outline` being its chords. */ readonly corners?: readonly OutlineCorner[]; readonly hostId: string; readonly wallThicknessMm: number; readonly start: Vec2; readonly end: Vec2; /** 0 up to 180: a strip has no front. */ readonly rotationDeg: number; readonly lengthMm: number; readonly outline: readonly Vec2[]; /** Lay it as this outline, not a rectangle: an end is cut on an angle, or it is curved. */ readonly shaped: boolean; readonly arc?: WallArc; /** Hosts of the strips and pads it butts to. */ readonly buttsTo: readonly string[]; readonly volumeMm3: number }
-export interface PlannedStem { readonly hostId: string; readonly start: Vec2; readonly end: Vec2; readonly arc?: WallArc; readonly thicknessMm: number; readonly heightMm: number; readonly baseMm: number; readonly volumeMm3: number }
-export interface PlannedPad extends PadSize { /** The column it is under; a combined pad's first. */ readonly hostId: string; /** Every column it carries. */ readonly carries: readonly string[]; readonly at: Vec2; readonly rotationDeg: number; readonly outline: readonly Vec2[]; readonly volumeMm3: number }
+export interface PlannedStrip extends StripSize { /** A curved strip's outline as corners and bulges, `outline` being its chords. */ readonly corners?: readonly OutlineCorner[]; readonly hostId: string; readonly wallThicknessMm: number; readonly start: Vec2; readonly end: Vec2; /** 0 up to 180: a strip has no front. */ readonly rotationDeg: number; readonly lengthMm: number; /** How far the wall's own start is along the strip. */ readonly wallAtMm: number; readonly outline: readonly Vec2[]; /** Lay it as this outline, not a rectangle: an end is cut on an angle, or it is curved. */ readonly shaped: boolean; readonly arc?: WallArc; /** Hosts of the strips and pads it butts to. */ readonly buttsTo: readonly string[]; readonly volumeMm3: number }
+export interface PlannedStem { readonly hostId: string; /** The wall's own length, which distances along it are measured on. */ readonly runMm: number; readonly start: Vec2; readonly end: Vec2; readonly arc?: WallArc; readonly thicknessMm: number; readonly heightMm: number; readonly baseMm: number; readonly volumeMm3: number }
+export interface PlannedPad extends Omit<PadSize, "outline"> { /** Its outline was stated, not a rectangle. */ readonly shaped: boolean; /** The column it is under; a combined pad's first. */ readonly hostId: string; /** Every column it carries. */ readonly carries: readonly string[]; readonly at: Vec2; readonly rotationDeg: number; readonly outline: readonly Vec2[]; readonly volumeMm3: number }
 export interface PlannedPedestal extends PedestalSize { readonly hostId: string; readonly at: Vec2; readonly rotationDeg: number; readonly baseMm: number; readonly heightMm: number; readonly volumeMm3: number }
 /** Concrete that makes a step: a leg under the higher strip's end, or the piece that carries it over the lower strip's edge to the wall there. */
 export interface PlannedLeg { /** The higher strip's wall. */ readonly hostId: string; readonly lowerId: string; readonly kind: "leg" | "infill"; readonly at: Vec2; readonly rotationDeg: number; readonly widthMm: number; readonly depthMm: number; readonly topMm: number; readonly thicknessMm: number; readonly outline: readonly Vec2[]; readonly volumeMm3: number }
@@ -56,9 +56,17 @@ const tidyPoint = (p: Vec2): Vec2 => ({ x: tidy(p.x), y: tidy(p.y) });
 const tidySize = <T extends object>(size: T): T => Object.fromEntries(Object.entries(size).map(([k, v]) => [k, typeof v === "number" ? tidy(v) : v])) as T;
 const SQUARE = Math.sin(Math.PI / 180);
 const AREA = 100;
-/** The plan area two outlines share. The second is convex. */
-const overlap = (a: readonly Vec2[], b: readonly Vec2[]): number => { const both = clipPolygonToConvex(a, b); return both.length < 3 ? 0 : areaOf(both); };
+/** The plan area two outlines share. */
+const overlap = (a: readonly Vec2[], b: readonly Vec2[]): number => { if (!isConvexRing(b)) return sharedArea(a, b); const both = clipPolygonToConvex(a, b); return both.length < 3 ? 0 : areaOf(both); };
 const turnOf = (d: Vec2): number => tidy(tidy((Math.atan2(d.y, d.x) * 180) / Math.PI + 360) % 180);
+/** A stated outline set at a point and turned, counter-clockwise. Null when it crosses itself. */
+const shapeAt = (own: readonly Vec2[], at: Vec2, deg: number): Vec2[] | null => {
+  const r = (deg * Math.PI) / 180, side = (a: Vec2, b: Vec2, c: Vec2) => cross(sub(b, a), sub(c, a)), n = own.length;
+  const crosses = own.some((a, i) => own.some((c, j) => { const [b, d] = [own[(i + 1) % n] ?? a, own[(j + 1) % n] ?? c]; return j > i + 1 && !(i === 0 && j === n - 1) && side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0; }));
+  if (n < 3 || crosses || areaOf(own) < AREA) return null;
+  const twice = own.reduce((s, p, i) => s + cross(p, own[(i + 1) % n] ?? p), 0), turned = own.map((p) => ({ x: at.x + p.x * Math.cos(r) - p.y * Math.sin(r), y: at.y + p.x * Math.sin(r) + p.y * Math.cos(r) }));
+  return twice < 0 ? turned.reverse() : turned;
+};
 /** The sharpest angle two strips are laid at. */
 const SHARPEST = Math.sin(Math.PI / 6);
 
@@ -278,7 +286,10 @@ export function planFoundation(input: FoundationPlanInputs): FoundationPlan {
   const pedestals: PlannedPedestal[] = [];
   const standing: { readonly columnId: string; readonly line: Line; readonly t: number }[] = [];
   const layPad = (hostId: string, label: string, carries: readonly string[], pad: PadSize, at: Vec2, rotationDeg: number) => {
-    const outline = rect(at, pad.widthMm, pad.depthMm, rotationDeg);
+    const own = pad.outline ? shapeAt(pad.outline, at, rotationDeg) : null;
+    if (pad.outline && !own) { add("error", "pad-shape", [hostId], `The outline of the pad under ${label} crosses itself or has no area.`); return; }
+    const outline = own ?? rect(at, pad.widthMm, pad.depthMm, rotationDeg);
+    if (own && overlap(own, rect(at, 2, 2, 0)) < 3.9) add("error", "off-pad", [hostId], `${label} is off its own pad.`);
     const hit = pads.find((o) => overlap(outline, o.outline) > AREA);
     if (hit) add("error", "pads-overlap", [hit.hostId, hostId], `The pads under ${name(hit.hostId)} and ${label} overlap. Give both columns one combined pad.`);
     for (const l of footed) {
@@ -295,7 +306,8 @@ export function planFoundation(input: FoundationPlanInputs): FoundationPlan {
       joints.push({ kind: "pad", between: [l.id, hostId], through: hostId, stepMm: 0 });
       edges.push({ a: l.id, b: hostId });
     }
-    pads.push({ ...tidySize(pad), hostId, carries, at: tidyPoint(at), rotationDeg, outline, volumeMm3: areaOf(outline) * pad.thicknessMm });
+    const { outline: _, ...size } = pad;
+    pads.push({ ...tidySize(size), shaped: !!own, hostId, carries, at: tidyPoint(at), rotationDeg, outline, volumeMm3: areaOf(outline) * pad.thicknessMm });
   };
   const standOn = (c: FoundationColumn, topMm: number, pedestal: PedestalSize | undefined, pad: { readonly outline: readonly Vec2[]; readonly turnDeg: number } | null) => {
     const gap = c.baseMm - topMm;
@@ -312,7 +324,7 @@ export function planFoundation(input: FoundationPlanInputs): FoundationPlan {
   for (const { column: c, pad, pedestal } of input.columns) {
     if (pad) {
       layPad(c.id, c.label, [c.id], pad, c.at, c.rotationDeg);
-      standOn(c, pad.topMm, pedestal, { outline: rect(c.at, pad.widthMm, pad.depthMm, c.rotationDeg), turnDeg: c.rotationDeg });
+      standOn(c, pad.topMm, pedestal, { outline: pads.find((p) => p.hostId === c.id)?.outline ?? rect(c.at, pad.widthMm, pad.depthMm, c.rotationDeg), turnDeg: c.rotationDeg });
       continue;
     }
     const on = footed.find((l) => overlap(outlines.get(l.id) ?? [], rect(c.at, 2, 2, 0)) > 3);
@@ -326,6 +338,7 @@ export function planFoundation(input: FoundationPlanInputs): FoundationPlan {
     const [first, ...rest] = g.columns.map((c) => c.column), last = rest[rest.length - 1];
     if (!first || !last) { add("error", "combined-one", g.columns.map((c) => c.column.id), "A combined pad carries two or more columns."); continue; }
     const v = sub(last.at, first.at), len = Math.hypot(v.x, v.y), label = [first, ...rest].map((c) => c.label).join(" and ");
+    if (g.pad.outline) { add("error", "pad-shape", [first.id], `The pad under ${label} is combined, and a combined pad is laid as a rectangle.`); continue; }
     if (len <= TOL) { add("error", "combined-line", [first.id, last.id], `${label} stand at one point.`); continue; }
     const d = { x: v.x / len, y: v.y / len }, off = rest.find((c) => Math.abs(cross(sub(c.at, first.at), d)) > TOL || dot(sub(c.at, first.at), d) > len + TOL || dot(sub(c.at, first.at), d) < -TOL);
     if (off) { add("error", "combined-line", [first.id, off.id], `${off.label} isn't in line between ${first.label} and ${last.label}. A combined pad carries columns in one line, named in order.`); continue; }
@@ -422,11 +435,11 @@ export function planFoundation(input: FoundationPlanInputs): FoundationPlan {
       pads: wanted.map((id) => { const p = padOf.get(id); const o = lines.find((x) => x.id === id); return { id, outline: p?.outline ?? outlines.get(id) ?? null, thicknessMm: p?.thicknessMm ?? o?.size.thicknessMm ?? null, topMm: p?.topMm ?? o?.size.topMm ?? null, stepped: false, exists: true }; }),
     });
     for (const x of cut.inactive) if (x.reason !== "it doesn't overlap the strip") add("error", "no-butt", [l.id, x.id], `The strip under ${l.label} can't butt to the footing under ${name(x.id)}: ${x.reason}.`);
-    return { ...tidySize(l.size), hostId: l.id, wallThicknessMm: l.wallMm, start: tidyPoint(along(l.a, l.d, l.t0)), end: tidyPoint(along(l.a, l.d, l.t1)), rotationDeg: turnOf(l.d), lengthMm: tidy(l.t1 - l.t0), outline, shaped: l.cut0 !== null || l.cut1 !== null, buttsTo: [...cut.active], volumeMm3: cut.volumeMm3 };
+    return { ...tidySize(l.size), hostId: l.id, wallThicknessMm: l.wallMm, start: tidyPoint(along(l.a, l.d, l.t0)), end: tidyPoint(along(l.a, l.d, l.t1)), rotationDeg: turnOf(l.d), lengthMm: tidy(l.t1 - l.t0), wallAtMm: tidy(-l.t0), outline, shaped: l.cut0 !== null || l.cut1 !== null, buttsTo: [...cut.active], volumeMm3: cut.volumeMm3 };
   });
   for (const c of curves) {
     const outline = outlines.get(c.id) ?? [], area = areaOf(outline);
-    strips.push({ ...tidySize(c.size), hostId: c.id, wallThicknessMm: c.wallMm, start: tidyPoint(arcPoint(c.arc, 0)), end: tidyPoint(arcPoint(c.arc, 1)), arc: c.arc, rotationDeg: 0, lengthMm: tidy(area / c.size.widthMm), outline, corners: curveCorners(c), shaped: true, buttsTo: [], volumeMm3: area * c.size.thicknessMm });
+    strips.push({ ...tidySize(c.size), hostId: c.id, wallThicknessMm: c.wallMm, start: tidyPoint(arcPoint(c.arc, 0)), end: tidyPoint(arcPoint(c.arc, 1)), arc: c.arc, rotationDeg: 0, lengthMm: tidy(area / c.size.widthMm), wallAtMm: 0, outline, corners: curveCorners(c), shaped: true, buttsTo: [], volumeMm3: area * c.size.thicknessMm });
   }
 
   // Whatever the junctions above made, no two footings may hold the same concrete.
@@ -456,7 +469,7 @@ export function planFoundation(input: FoundationPlanInputs): FoundationPlan {
       if (stem.thicknessMm > strip.widthMm + 0.5) add("error", "stem-wide", [wall.id], `The stem wall under ${wall.label} is wider than its strip.`);
       if (stem.thicknessMm < wall.thicknessMm - 0.5) add("warning", "stem-thin", [wall.id], `The stem wall under ${wall.label} is thinner than the wall it carries.`);
       const run = l ? { start: tidyPoint(along(l.a, l.d, l.stem0)), end: tidyPoint(along(l.a, l.d, l.stem1)), long: l.stem1 - l.stem0 } : { start: wall.start, end: wall.end, long: c ? arcLength(c.arc) : 0 };
-      stems.push({ hostId: wall.id, start: run.start, end: run.end, ...(c ? { arc: c.arc } : {}), thicknessMm: tidy(stem.thicknessMm), heightMm: tidy(gap), baseMm: tidy(strip.topMm), volumeMm3: run.long * stem.thicknessMm * gap });
+      stems.push({ hostId: wall.id, runMm: tidy(l?.len ?? (c ? arcLength(c.arc) : 0)), start: run.start, end: run.end, ...(c ? { arc: c.arc } : {}), thicknessMm: tidy(stem.thicknessMm), heightMm: tidy(gap), baseMm: tidy(strip.topMm), volumeMm3: run.long * stem.thicknessMm * gap });
     }
   }
   // A tee's stem runs to the other's center line, and a crossing passes through it: counted once.

@@ -17,6 +17,10 @@
  * 4. The plan laid, then laid again 4 in wider with replace: true: the same
  *    footings, ids kept.
  *
+ * 5. The shared pad on soil stiff enough that it can't be called rigid, and
+ *    with no soil stiffness stated at all.
+ * 6. The wing wall moved: which footings no longer hold, and moved back.
+ *
  * Every size, load and soil value is a SAMPLE number, not a design.
  *
  * Run it: `npm run example -- foundation-under-framing`.
@@ -56,7 +60,7 @@ export default defineScript({
     // 2. The foundation, with its loads from the framing.
     const stem = { thickness: inch(8) };
     const pedestal = { width: inch(12) };
-    const spec = (width: number): FoundationSpec => {
+    const spec = (width: number, wingDead = 90): FoundationSpec => {
       const strip = { width: inch(width), thickness: inch(10), top: inch(-30) };
       return {
         level: l1,
@@ -71,7 +75,7 @@ export default defineScript({
           combined: { bottom: { size: "#4", count: 5 }, top: { size: "#4", count: 5 }, across: { size: "#4", spacingIn: 8 } },
           loads: {
             // The walls' own weight, a foot. The transfer brings the floor, and the stem wall is added from its size.
-            [south]: { dead: 90 }, [north]: { dead: 90 }, [wing]: { dead: 90 },
+            [south]: { dead: 90 }, [north]: { dead: 90 }, [wing]: { dead: wingDead },
             [west]: { dead: 1200, roofLive: 1500, wind: -600 }, [east]: { dead: 1200, roofLive: 1500, wind: -600 },
           },
         },
@@ -95,6 +99,18 @@ export default defineScript({
     const first = structural.layFoundation(ctx, spec(20));
     const second = structural.layFoundation(ctx, { ...spec(24), replace: true });
     ctx.report("4. Laid, then wider", { sameFootings: Object.entries(first.made.strips).every(([w, id]) => second.made.strips[w] === id), soilPsf: { before: first.checks.map((c) => c.bearingPsf), after: second.checks.map((c) => c.bearingPsf) } });
+
+    // 5. When one pad under two posts is rigid.
+    const shared = (pci: number | null) => { const at20 = spec(20), { subgrade: _drop, ...rest } = at20.design ?? { allowableBearingPsf: 2000, soilSource: "SAMPLE", loadSource: "SAMPLE" }, c = structural.foundationPlan(ctx, { ...at20, design: { ...rest, ...(pci ? { subgrade: { pci, source: "SAMPLE soil report" } } : {}) } }).checks.find((x) => x.kind === "combined"); return `${pci ? `${pci} lb/in3` : "Not stated"}: ${c?.status}, ${c?.bearingPsf} psf. ${c?.items.find((i) => i.key === "rigid")?.words ?? c?.open.find((o) => o.includes("springs")) ?? ""}`; };
+    ctx.report("5. The shared pad on softer and stiffer soil", [shared(null), shared(100), shared(400)]);
+
+    // 6. A support that moves takes its footing's check with it, until it is back or the footing is laid again.
+    const outOfDate = () => structural.foundationPlan(ctx, spec(24)).outOfDate.map((o) => `${name(o.host)}: ${o.why}`);
+    const settled = outOfDate();
+    building.moveWall(ctx, wing, { x: ft(0.5), y: ft(0) }, { disjoin: true });
+    const moved = outOfDate();
+    building.moveWall(ctx, wing, { x: ft(-0.5), y: ft(0) }, { disjoin: true });
+    ctx.report("6. The wing wall moved 6 in, and back", { before: settled, moved, back: outOfDate(), otherLoads: structural.foundationPlan(ctx, spec(24, 150)).outOfDate.length });
     ctx.label(`Foundation from framing loads: ${second.strips.length} strips and ${second.pads.length} pad. SAMPLE values, not for construction.`);
   },
 });

@@ -41,9 +41,12 @@ describe("soil pressure under a rigid footing", () => {
     expect(rigidPressure(30_000, 90_000, 6, 4).stands).toBe(false);
     expect(rigidPressure(-1, 0, 6, 4).stands).toBe(false);
   });
-  it("adds both ways in full contact, and refuses a lifted corner", () => {
+  it("adds both ways in full contact, and balances a lifted corner", () => {
     expect(rigidPressureTwoWay(36_000, 9000, 9000, 6, 6)!.max).toBeCloseTo(1000 * (1 + 0.25 + 0.25), 6);
-    expect(rigidPressureTwoWay(36_000, 30_000, 30_000, 6, 6)).toBeNull();
+    // Off the kern both ways: more than the straight formula's 2,667 psf, with part of it lifted.
+    const lifted = rigidPressureTwoWay(36_000, 30_000, 30_000, 6, 6)!;
+    expect(lifted.max).toBeGreaterThan(1000 * (1 + 10 / 6));
+    expect(lifted.contact).toBeLessThan(1);
     expect(rigidPressureTwoWay(30_000, 45_000, 0, 6, 4)!.contact).toBeCloseTo(0.75, 9);
   });
 });

@@ -185,7 +185,9 @@ export function designMasonryWall({ settings: s, laid: r, openings, heightMm, co
       const inside = full.filter((b) => mid(b) > p.fromIn && mid(b) < p.toIn);
       const wide = p.toIn - p.fromIn, k = p.share;
       const load: Out = { ...w, axialPlf: w.axialPlf * k, wallPsf: w.wallPsf * k, transversePsf: w.transversePsf * k, ...(w.ductilityAxialPlf === undefined ? {} : { ductilityAxialPlf: w.ductilityAxialPlf * k }), ...(w.service ? { service: { axialPlf: w.service.axialPlf * k, wallPsf: w.service.wallPsf * k, transversePsf: w.service.transversePsf * k } } : {}) };
-      rows.push(row(p.name, both ?? (plain ? across(load, 0) : !inside.length ? "No bar runs its full height." : wide / inside.length < 8 ? "Its bars are closer than one to a cell." : across(load, Math.min(120, wide / inside.length))), { kind: "strip", over: [p.fromIn, p.toIn] }));
+      // A strip's tributary width per bar can exceed the nominal layout
+      // spacing. Clipping it to the layout limit would invent steel.
+      rows.push(row(p.name, both ?? (plain ? across(load, 0) : !inside.length ? "No bar runs its full height." : wide / inside.length < 8 ? "Its bars are closer than one to a cell." : across(load, wide / inside.length)), { kind: "strip", over: [p.fromIn, p.toIn] }));
     }
   }
   const develop = (size: number) => {

@@ -11,7 +11,7 @@ export { COLUMN_HEAD_CONTACT, CREATE_COLUMN_HEAD_CONTACT, readColumnHeadContact,
 export { STRUCTURAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 export { STRUCTURAL_LINKED_REFERENCE } from "./linked-reference";
 export { STRUCT_LIBRARY_ROWS } from "./library-rows";
-export { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_CHECK_SCHEDULE, FOOTING_SCHEDULE, PEDESTAL_SCHEDULE, PRECAST_SCHEDULE, STRUCTURAL_SCHEDULE_TEMPLATES, WOOD_TRUSS_SCHEDULE } from "./schedules";
+export { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_CHECK_SCHEDULE, STEM_WALL_CHECK_SCHEDULE, FOOTING_SCHEDULE, PEDESTAL_SCHEDULE, PRECAST_SCHEDULE, STRUCTURAL_SCHEDULE_TEMPLATES, WOOD_TRUSS_SCHEDULE } from "./schedules";
 export { FLOOR_DECK_PLAN_GRAPHICS, FOOTING_PLAN_GRAPHICS, PAD_FOOTING_PLAN_GRAPHICS, PRECAST_BEAM_PLAN_GRAPHICS, ROOF_DECK_PLAN_GRAPHICS, STEEL_BEAM_PLAN_GRAPHICS, STEEL_COLUMN_PLAN_GRAPHICS, STRUCTURAL_PLAN_GRAPHICS } from "./graphics";
 export { FOOTING_BODY, PAD_FOOTING_BODY, PEDESTAL_BODY, PILE_BODY, PILE_CAP_BODY, PRECAST_BEAM_BODY, STEEL_BEAM_BODY, STEEL_COLUMN_BODY, STRUCTURAL_BODIES, beamTopZ, convexSections, extrudeProfile, precastBlockoutsOf, precastSectionOf, sweptConvexPieces } from "./bodies";
 export { BLOCKOUTS_KEY, BLOCKOUT_SIDES, MAX_BLOCKOUTS, blockedOutPlanOutline, blockedOutSweep, blockedOutVolumeMm3, blockoutSegments, blockoutsProblem, encodeBlockouts, parseBlockouts, readBlockouts, type Blockout, type BlockoutSegment, type BlockoutSide } from "./blockouts";
@@ -52,6 +52,9 @@ export { PRECAST_FAMILIES, PRECAST_SECTIONS, doubleTeeOfWidth, doubleTeeWidthRan
 export { LIVE_LOAD_RATES, LIVE_LOAD_RATE_KEY, LIVE_LOAD_RATE_TARGET, ROOF_ORDINARY_USE, STRUCT_RATE_VALUES, STRUCT_SPACE_USES, liveLoadRate, type LiveLoadRate } from "./live-loads";
 export { simpleBeam, simpleBeamCalcInputSchema, SimpleBeamInputError, SIMPLE_BEAM_CALC_ID, SIMPLE_BEAM_CALC_VERSION, type PointLoad, type SimpleBeamInput, type SimpleBeamResult, type SimpleBeamCalcInput } from "./simple-beam";
 export { SIMPLE_BEAM_CALC, SIMPLE_BEAM_METHOD, runSimpleBeam } from "./calc";
+export { W_BEAM_STRENGTH_CALC, W_BEAM_STRENGTH_CALC_ID, W_BEAM_STRENGTH_CALC_VERSION, W_BEAM_STRENGTH_MODEL_CALC, W_BEAM_STRENGTH_MODEL_CALC_ID, W_BEAM_STRENGTH_MODEL_CALC_VERSION, runWBeamStrength, runWBeamStrengthOnModel, wBeamStrengthInputSchema, wBeamStrengthModelInputSchema, type WBeamStrengthInput, type WBeamStrengthModelInput, type WBeamStrengthResult, type WBeamStrengthStatus, type WBeamStrengthOutcome, type WBeamFlexureState } from "./w-beam-strength";
+export { W_BEAM_DESIGN_CALC, W_BEAM_DESIGN_CALC_ID, W_BEAM_DESIGN_CALC_VERSION, runWBeamDesign, wBeamDesignInputSchema, type WBeamDesignInput, type WBeamDesignResult, type WBeamCandidateResult, type WBeamCandidateStatus, type WBeamCandidateEvaluation } from "./w-beam-design";
+export { SET_W_BEAM_SECTION_COMMAND, SET_W_BEAM_SECTION_COMMAND_DEF, setWBeamSectionCommandSchema, W_BEAM_SIZING_STATE_KEY, W_BEAM_SIZING_SECTION_KEY, W_BEAM_SIZING_RUN_KEY, W_BEAM_SIZING_CATALOGUE_KEY, W_BEAM_SIZING_REASON_KEY } from "./w-beam-sizing";
 export { GRAVITY_LOAD_PATH_CALC, GRAVITY_LOAD_PATH_CALC_ID, GRAVITY_LOAD_PATH_CALC_VERSION } from "./gravity-load-path-calc";
 export { straightBarMat, type RebarMatSpec } from "./rebar";
 export { REBAR, beta1, developmentLength, oneWayShearVc, requiredFlexuralSteel, slabMinSteelRatio, factoredFromService, LICENSED_REVIEW_NOTICE, type BarSize } from "./aci-concrete";

@@ -122,7 +122,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Block tables | 7 |
 | Built-in part types | 44 |
 | Calculations | 22 |
-| Catalog record types | 2 |
+| Catalog record types | 3 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
 | Commands | 10 |
@@ -130,11 +130,12 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |
-| Diagram graphs | 10 |
-| Diagram layouts | 10 |
+| Diagram graphs | 11 |
+| Diagram layouts | 11 |
 | Disciplines | 2 |
 | Element classes | 3 |
 | Element kinds | 9 |
+| Export formats | 1 |
 | Field providers | 4 |
 | Fitting families | 20 |
 | Form schedules | 7 |
@@ -150,7 +151,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Occupant density tables | 1 |
 | Occupant diversity | 1 |
 | Outdoor-air readers | 1 |
-| Pack reads | 13 |
+| Pack reads | 14 |
 | Parameter sets | 7 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
@@ -197,6 +198,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Element classes | 15 |
 | Element kinds | 5 |
 | Field providers | 1 |
+| Form schedules | 1 |
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
@@ -221,13 +223,13 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 18 |
+| Add-on library rows | 19 |
 | Block dependencies | 15 |
 | Bodies by class | 20 |
 | Calculation sheets | 17 |
-| Calculations | 34 |
+| Calculations | 37 |
 | Catalog record types | 1 |
-| Commands | 5 |
+| Commands | 6 |
 | Derived-zone rules | 1 |
 | Element classes | 32 |
 | Element kinds | 3 |
@@ -266,7 +268,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | --- | --- |
 | Add-on library rows | 11 |
 | Built-in part types | 17 |
-| Calculations | 16 |
+| Calculations | 17 |
 | Commands | 6 |
 | Element classes | 48 |
 | Element kinds | 4 |

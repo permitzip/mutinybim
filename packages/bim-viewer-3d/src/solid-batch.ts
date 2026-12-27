@@ -29,17 +29,17 @@ const LEAST_M = 2;
  * allows: a small house is one, a packed plant room several. Pieces keep their
  * order. Grows with the pieces.
  */
-export function bySquare(pieces: readonly Piece[], most = MOST): Piece[][] {
+export function bySquare<P extends { readonly solid: Pick<Solid, "center"> }>(pieces: readonly P[], most = MOST): P[][] {
   let half = LEAST_M;
   for (const { solid: { center } } of pieces) while (half < Math.max(Math.abs(center[0]), Math.abs(center[2]))) half *= 2;
-  const out: Piece[][] = [];
-  const split = (list: Piece[], x: number, z: number, r: number): void => {
+  const out: P[][] = [];
+  const split = (list: P[], x: number, z: number, r: number): void => {
     if (list.length === 0) return;
     if (list.length <= most || r <= LEAST_M / 2) {
       out.push(list);
       return;
     }
-    const quarters: [Piece[], Piece[], Piece[], Piece[]] = [[], [], [], []];
+    const quarters: [P[], P[], P[], P[]] = [[], [], [], []];
     for (const piece of list) quarters[((piece.solid.center[0] < x ? 0 : 1) + (piece.solid.center[2] < z ? 0 : 2)) as 0 | 1 | 2 | 3].push(piece);
     quarters.forEach((quarter, i) => split(quarter, x + (i % 2 ? r : -r) / 2, z + (i > 1 ? r : -r) / 2, r / 2));
   };
@@ -52,9 +52,15 @@ const DOTS = 2;
 /** Runs of at least this many copies on average are drawn as instances even where there is multi-draw, which some graphics drivers take apart again. */
 const COPIES = 32;
 
+const REACH = new THREE.Vector3();
+
 /** How wide a solid's shadow can be, in metres: a long thin pipe throws a thin line. */
-function shadowBreadth({ shape, size: [x, y, z] }: Pick<Solid, "shape" | "size">): number {
-  const [a, b, c] = shape === "cylinder" ? [x, y, y] : [x, y, z];
+function shadowBreadth({ solid: { shape: kind, size: [x, y, z] }, shape }: Piece): number {
+  let [a, b, c] = kind === "cylinder" ? [x, y, y] : [x, y, z];
+  if (kind === "mesh") {
+    if (!shape.boundingBox) shape.computeBoundingBox();
+    [a, b, c] = shape.boundingBox?.getSize(REACH).toArray() ?? [a, b, c];
+  }
   return Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
 }
 
@@ -277,6 +283,7 @@ function middleOf(pieces: readonly Piece[]): THREE.Vector3 {
 export class SolidBatch extends PieceBatch {
   readonly solids: readonly Solid[];
   readonly edges: BatchEdges | null;
+  private readonly hidden = new Set<number>();
   /** Leave a solid out of a shadow map in which its shadow would be too thin to see. */
   leaveOutThin = false;
   private readonly breadths: Float32Array;
@@ -291,7 +298,7 @@ export class SolidBatch extends PieceBatch {
     super(list, ({ shape }) => shape, material, origin);
     this.position.copy(origin);
     this.solids = list.map(({ solid }) => solid);
-    this.breadths = Float32Array.from(this.solids, shadowBreadth);
+    this.breadths = Float32Array.from(list, shadowBreadth);
     this.thinnest = this.breadths.reduce((least, breadth) => Math.min(least, breadth), Infinity);
     this.edges = list.some((piece) => edgesOf(piece) !== NO_LINES) ? new BatchEdges(list, edgeMaterial, origin) : null;
     if (this.edges) this.add(this.edges);
@@ -305,6 +312,13 @@ export class SolidBatch extends PieceBatch {
   showPiece(piece: number, shown: boolean): void {
     this.setVisibleAt(piece, shown);
     this.edges?.setVisibleAt(piece, shown);
+    if (shown) this.hidden.delete(piece);
+    else this.hidden.add(piece);
+  }
+
+  /** Draw every piece again. Costs what was hidden. */
+  showAll(): void {
+    for (const piece of this.hidden) this.showPiece(piece, true);
   }
 
   override raycast(raycaster: THREE.Raycaster, hits: THREE.Intersection[]): void {
