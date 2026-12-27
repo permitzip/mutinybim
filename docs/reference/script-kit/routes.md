@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.round`](#routesround): A round duct size.
 - [`routes.oval`](#routesoval): A flat-oval duct size.
 - [`routes.pipe`](#routespipe): A pipe size: nominal diameter and material.
+- [`routes.reviewPipeBody`](#routesreviewpipebody): Compare a pipe size with its drawn outside diameter using the active catalog.
 - [`routes.atConnector`](#routesatconnector): A route end at a placed part's connector (equipment, a fixture, a device).
 - [`routes.atRunEnd`](#routesatrunend): A route end at an open end of a run (continue a duct or pipe).
 - [`routes.openRect`](#routesopenrect): An open rectangular section with explicit wall thickness.
@@ -146,6 +147,32 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "dcw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(15), y: units.ft(0) }] });
+  },
+});
+```
+
+</details>
+
+## routes.reviewPipeBody
+
+Compare a pipe size with its drawn outside diameter using the active catalog. Returns null for unknown sizes or invalid dimensions. Review required means a schematic body could be widened only by explicit import review. Reports radial clearance loss at the same centerline. Changes nothing.
+
+```ts
+reviewPipeBody(size: RunSize, drawnDiameter: Measure): { readonly status: "matches" | "review_required" | "incompatible"; readonly product: string; readonly nominalMm: number; readonly drawnMm: number; readonly outsideMm: number; readonly clearanceLossMm: number } | null
+```
+
+Topics: pipe size, pipe, outside diameter, nominal, clearance, copper clearance, plastic clearance, PVC clearance, IFC
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Pipe clearance", routes.reviewPipeBody(routes.pipe(units.in(0.5), "copper"), units.mm(12.7)));
   },
 });
 ```
@@ -1880,7 +1907,7 @@ export default defineScript({
 Cleanly removes a routed branch — its segments, elbows/transitions/caps, and its hosted trunk takeoff (`tap`, `tee`, or `wye`) — while leaving the trunk intact and freeing connected part connectors.
 
 ```ts
-removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: "disconnect" | "cascade" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
+removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: "disconnect" | "cascade"; openEnds?: "refuse" | "cap" | "leave" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
 ```
 
 Topics: remove branch, delete branch, teardown, reroute, orphan fitting, clean delete, takeoff
@@ -1908,7 +1935,7 @@ export default defineScript({
 Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings. `prefix` is a run's id, the part before -s1 and -f1: for cd-1a-dis-s1 and cd-1a-dis-f1 pass `{ prefix: "cd-1a-dis" }` (a trailing hyphen is fine); when nothing matches, the refusal names the runs whose pieces start that way. With `ids` (some pieces of a run), a fitting the delete leaves with one side or none joined (the elbow between a deleted piece and a kept stack piece) goes too, and the kept piece's end is open, so `routes.along({ from: routes.atRunEnd(<kept piece>, …) })` can route to it again. The apply summary's "N run ends are left open" counts ends the way `checks.openEnds` does, after the script's last step: an end a later step routes to again isn't counted.
 
 ```ts
-deleteRun(ctx: ScriptContext, spec: { prefix?: string; handle?: RouteHandle; segment?: string; ids?: readonly string[]; includeSubBranches?: boolean; policy?: "disconnect" | "cascade" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
+deleteRun(ctx: ScriptContext, spec: { prefix?: string; handle?: RouteHandle; segment?: string; ids?: readonly string[]; includeSubBranches?: boolean; policy?: "disconnect" | "cascade"; openEnds?: "refuse" | "cap" | "leave" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
 ```
 
 Topics: delete run, remove run, teardown, reroute, orphan fitting, one-sided fitting, elbow left behind, already connected, open end, left open, clean delete, prefix, run id, delete segments
