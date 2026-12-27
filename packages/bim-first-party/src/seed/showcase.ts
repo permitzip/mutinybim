@@ -1666,7 +1666,7 @@ function buildShowcase(modelId: string): ModelState {
         // One 5/8" gypsum board, thinner than the usual 20 mm; the Reception soffit keeps the usual thickness.
         // A-104 marks the exposed service room. Its overhead runs stay visible in 3D.
         { ceilingId: "clg-l1-service-open", levelId: "L1", heightMm: H1 - 4 * IN, form: "open_to_structure", outline: [pt(6 * IN, 6 * IN), pt(W_WEST - 4 * IN, 6 * IN), pt(W_WEST - 4 * IN, Y_WET - 4 * IN), pt(6 * IN, Y_WET - 4 * IN)] },
-        { ceilingId: "clg-l1-restroom", levelId: "L1", heightMm: Math.round(9.0 * FT), thicknessMm: Math.round((5 / 8) * IN * 10) / 10, form: "flat", outline: [pt(6 * IN, Y_WET + 4 * IN), pt(W_WEST - 4 * IN, Y_WET + 4 * IN), pt(W_WEST - 4 * IN, D_ALL - 6 * IN), pt(6 * IN, D_ALL - 6 * IN)] },
+        { ceilingId: "clg-l1-restroom", levelId: "L1", heightMm: 2743.2, thicknessMm: Math.round((5 / 8) * IN * 10) / 10, form: "flat", outline: [pt(6 * IN, Y_WET + 4 * IN), pt(W_WEST - 4 * IN, Y_WET + 4 * IN), pt(W_WEST - 4 * IN, D_ALL - 6 * IN), pt(6 * IN, D_ALL - 6 * IN)] },
       ],
     },
     { type: "set_element_values", elementIds: ["clg-l1-studio"], values: { "material.id": "architecture.act_ceiling" } },
@@ -5574,6 +5574,11 @@ function buildShowcase(modelId: string): ModelState {
     // heights on A-104. Put the studio height west of 104 and stack 105 above its height.
     { type: "add_drawing_item", itemId: "tag-a104-studio-cloud", ownerId: "view-rcp-l1", shape: "tag", points: [pt(12192, 3353)],
       tag: { elementId: "clg-l1-studio", template: "mark", textSizeMm: 2.5, leader: false, mask: false } },
+    // The restroom's ceiling is at exactly 9'-0", with the site's ground below it: the label reads the ceiling.
+    { type: "add_drawing_item", itemId: "spot-a104-restroom", ownerId: "view-rcp-l1", shape: "dimension", points: [pt(2769, 7442), pt(4100, 9250)],
+      dim: { kind: "spot_elevation", offsetMm: 0, refs: [{ elementId: "clg-l1-restroom", anchor: "center" }] } },
+    { type: "add_drawing_item", itemId: "tag-a104-restroom", ownerId: "view-rcp-l1", shape: "tag", points: [pt(1130, 7060)],
+      tag: { elementId: "clg-l1-restroom", template: "mark", textSizeMm: 2.5, leader: false, mask: false } },
     { type: "add_drawing_item", itemId: "tag-a104-sp-105", ownerId: "view-rcp-l1", shape: "tag", points: [pt(15700, 8300)],
       tag: { elementId: "sp-105", template: "name_number", textSizeMm: 2, leader: false, mask: false } },
     // The Print 105 finish hangs over troffer F2-9, so its height is tagged beside the fixture on every ceiling plan.
