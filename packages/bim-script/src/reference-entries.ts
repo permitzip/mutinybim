@@ -2084,6 +2084,14 @@ export default defineScript({
     topics: ["floor", "slab", "roof deck", "floor deck", "span direction", "holes", "stairwell", "material", "structure", "sloped floor", "ramp", "parking ramp", "slope", "topping"],
   },
   {
+    name: "building.stackFloors",
+    summary: "A massing option from a plan outline: floors stacked in bands of storeys (each a count, a use, a floor-to-floor height and an optional inset from the outline, for a tower on a podium), written as ordinary slabs tagged with their use (struct.occupancy, what cost.proForma reads) in a group of their own, with a roof slab on top. Reports storeys, height and gross area against an optional target and, given envelope { parcel, controls }, the fit in the parcel's zoning envelope (civil.massingFit: setbacks, height, coverage, FAR). Never trims: an option that breaks the envelope is drawn as asked and each breach says by how much and where. Refuses an outline that crosses itself, an inset too deep for the outline and a group that already holds anything. Run each option on its own branch to compare them.",
+    signature: "stackFloors(ctx: ScriptContext, spec: StackFloorsSpec): StackedOption",
+    example: kitExampleSource("massing-podium-tower"),
+    topics: ["massing", "massing option", "stack floors", "storeys", "floor-to-floor", "podium", "tower", "setback inset", "bar", "L shape", "target area", "zoning envelope", "design options", "test fit"],
+    searchPhrases: ["massing option", "stack floors from an outline", "podium and tower massing", "generate massing in the zoning envelope", "test fit massing"],
+  },
+  {
     name: "building.readCampusFootprints",
     summary: "Read two to six explicitly selected, flat rectangular native slabs at a common datum. Returns a scoped synthetic handoff and never infers building ownership from a level name.",
     signature: "readCampusFootprints(ctx: ScriptContext, input: CampusFootprintReview): CampusFootprintReviewResult",
@@ -6686,6 +6694,22 @@ export default defineScript({
     example: kitExampleSource("site-yield-sheet"),
     topics: ["civil", "site yield", "yield study", "live sheet", "calculation block", "sheet table", "zoning envelope", "far", "C-118"],
     searchPhrases: ["put the yield study on a sheet", "live yield table", "site yield sheet"],
+  },
+  {
+    name: "civil.massingFit",
+    summary: "Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap. Each breach says by how much and where (floor outside the setbacks as plan pieces, by storey). A slab with use struct.roof* is the roof: it sets the top and is not floor area. A control not stated leaves its check open (envelope unknown, unless another check fails); a slab that can't be measured is named, not dropped. Needs every slab and zone in the script's reads. Writes nothing.",
+    signature: "massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit",
+    example: kitExampleSource("massing-l"),
+    topics: ["civil", "massing fit", "massing option", "zoning envelope", "setbacks", "height cap", "lot coverage", "far", "breach", "target area", "C-121"],
+    searchPhrases: ["massing fit zoning envelope", "does my massing fit the zoning", "check massing against setbacks height far"],
+  },
+  {
+    name: "civil.placeMassingFit",
+    summary: "Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them. The block stores the group, the parcel and the stated controls, never the figures, so moving, adding or deleting a floor, editing the parcel or setback zone, or an undo, shows the next time the sheet draws or prints. Returns the block's id.",
+    signature: "placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string",
+    example: kitExampleSource("massing-l"),
+    topics: ["civil", "massing fit", "live sheet", "calculation block", "massing options sheet", "C-121"],
+    searchPhrases: ["put the massing fit on a sheet", "live massing table"],
   },
   {
     name: "civil.setSitePlanGraphics",

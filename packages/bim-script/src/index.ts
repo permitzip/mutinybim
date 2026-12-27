@@ -139,6 +139,7 @@ export * from "./kit-automation";
 export * from "./kit-thermal";
 export * from "./kit-use";
 export * from "./kit-civil";
+export type { MassingBandSpec, MassingEnvelopeSpec, MassingFit, MassingFitBreachRead, MassingFitSpec, StackFloorsSpec, StackedOption } from "./kit-massing";
 export type { CivilPlantCategory, CivilPlantingLayout, CivilPlantingLayoutSpec, CivilPlantingPlace } from "./civil-planting";
 export * from "./kit-rendering";
 export * from "./kit-sightlines";

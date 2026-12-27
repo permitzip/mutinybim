@@ -796,6 +796,34 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(block).toMatchObject({ kind: "drawing_item", shape: "field_block", block: { subjectId: "civil-parcel-1", calc: { template: "civil.site_yield_study", options: { display: "imperial", maxFar: "parcel", maxCoveragePct: 60 } } } });
   }, 120_000);
 
+  it("massing-bar stacks a bar inside Lot M-1's envelope and reports it short of the target", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["massing-bar"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report).toMatchObject([
+      { label: "Bar option", value: { storeys: 4, heightFt: 49, grossSf: 38_400, target: { met: false, differenceSf: -1_600 }, envelope: "inside", breaches: [] } },
+    ]);
+    const slabs = Object.values(result.model.elements).filter((el) => el.kind === "slab" && el.groupId === "massing-example-bar");
+    expect(slabs).toHaveLength(5);
+  }, 120_000);
+
+  it("massing-l stacks an L inside the envelope and places its live fit on a sheet", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["massing-l"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report).toMatchObject([
+      { label: "L option", value: { storeys: 5, heightFt: 59, grossSf: 42_500, target: { met: true }, envelope: "inside" } },
+    ]);
+    const block = Object.values(result.model.elements).find((el) => el.kind === "drawing_item" && el.shape === "field_block" && el.block?.subjectId === "massing-example-l");
+    expect(block).toMatchObject({ block: { calc: { template: "civil.massing_fit", options: { parcelId: "massing-lot", maxFar: "parcel", maxCoveragePct: 60 } } } });
+  }, 120_000);
+
+  it("massing-podium-tower draws the tower over the height cap and reports the overrun", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["massing-podium-tower"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report).toMatchObject([
+      { label: "Podium and tower option", value: {
+        storeys: 7, heightFt: 87, grossSf: 45_200, envelope: "outside",
+        breaches: ["The top is 87 ft above the lowest floor, 12 ft over the 75 ft height cap."],
+      } },
+    ]);
+  }, 120_000);
+
   it("hosted-finish draws the approved patch and the upper slab on the G-915 section", async () => {
     const { model } = await run("hosted-finish");
     const source = KIT_EXAMPLE_SOURCES["hosted-finish"] ?? "";
