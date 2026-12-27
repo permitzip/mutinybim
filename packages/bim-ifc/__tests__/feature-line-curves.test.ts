@@ -10,7 +10,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_SETTINGS, asElementId, asRevision, type ModelState } from "@permitzip/bim-kernel";
-import { CREATE_FEATURE_LINE, evaluateFeatureLineExchange, gradingSurfaceRecord, type FeatureLineExchangeResult } from "@permitzip/bim-pack-civil";
+import { CREATE_FEATURE_LINE, evaluateFeatureLineExchange, featureLineExchangeSheetSpec, gradingSurfaceRecord, type FeatureLineExchangeResult } from "@permitzip/bim-pack-civil";
 import { qty } from "@permitzip/bim-units";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { apply } from "../src/import/geometry";
@@ -172,6 +172,23 @@ it("reads every case the exchange read must decide: omitted, empty, unknown, wro
     { id: "L2", name: null, role: null, closed: null, curve: false, reason: "It is a level, not a feature line." },
     expect.objectContaining({ id: "line", curve: true }),
   ]);
+  // A missing height leaves a named product without geometry. Missing, deleted and wrong-kind IDs add no feature line.
+  const line = model.elements["line"];
+  if (!line) throw new Error("Missing fixture line");
+  const removed = { ...line, id: asElementId("removed"), deleted: true };
+  const mixed = exchange({ ...model, elements: { ...model.elements, [removed.id]: removed } },
+    ["line", "on-surface", "gone", "removed", "L2", "line"]);
+  expect(mixed.lines.map((l) => l.id)).toEqual(["line", "on-surface", "gone", "removed", "L2"]);
+  expect(mixed).toMatchObject({ curves: 1, withoutCurve: 1, notWritten: 3 });
+  const spec = featureLineExchangeSheetSpec(mixed, "metric");
+  expect(spec.inputs.map((input) => [input.key, input.bind])).toEqual([
+    ["curves", { from: "typed", value: 1 }],
+    ["without_curve", { from: "typed", value: 1 }],
+    ["not_written", { from: "typed", value: 3 }],
+  ]);
+  const file = reopened(model);
+  expect(file.points("line", "Line")).toHaveLength(2);
+  expect(file.entity("on-surface").args[6]).toEqual({ kind: "null" });
   const partial = { complete: false, holdsAll: () => false };
   const refused = (input: unknown) => evaluateFeatureLineExchange(model, input, partial);
   expect(refused({})).toEqual({ refused: expect.stringContaining('add "civil.feature_line" to reads.kinds') });

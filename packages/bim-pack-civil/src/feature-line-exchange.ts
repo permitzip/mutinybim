@@ -30,7 +30,10 @@ export interface FeatureLineExchangeResult {
   readonly lines: readonly FeatureLineExchangeRow[];
   /** How many lines the file carries as 3D curves, and how many without one. */
   readonly curves: number;
+  /** Live feature lines exported without curve geometry. */
   readonly withoutCurve: number;
+  /** Distinct requested IDs that do not identify a live feature line. */
+  readonly notWritten: number;
 }
 
 export interface FeatureLineExchangeInput {
@@ -116,7 +119,7 @@ export function evaluateFeatureLineExchange(model: ModelState, input: unknown, s
   const order = ids === undefined ? records.map((r) => r.id) : [...new Set((ids as string[]).map((s) => s.trim()))];
   const lines = order.flatMap((id) => named.get(id) ?? []);
   const curves = lines.filter((l) => l.curve).length;
-  return { lines, curves, withoutCurve: lines.length - curves };
+  return { lines, curves, withoutCurve: records.length - curves, notWritten: lines.length - records.length };
 }
 
 export const CIVIL_FEATURE_LINE_EXCHANGE_READ = {
@@ -142,6 +145,10 @@ export function featureLineExchangeSheetSpec(result: FeatureLineExchangeResult, 
     inputs: [
       { key: "curves", label: "Written as 3D curves", unit: "lines", bind: { from: "typed", value: result.curves }, basis: "IfcPolyline in an Axis / Curve3D representation, placed in its storey" },
       { key: "without_curve", label: "Written without a curve", unit: "lines", bind: { from: "typed", value: result.withoutCurve }, basis: "named in the file, with no placement or curve; the export warns" },
+      ...(result.notWritten > 0 ? [{
+        key: "not_written", label: "Not written as feature lines", unit: "lines",
+        bind: { from: "typed" as const, value: result.notWritten }, basis: "missing, deleted or not a feature line",
+      }] : []),
     ],
     lookups: [],
     steps: [],

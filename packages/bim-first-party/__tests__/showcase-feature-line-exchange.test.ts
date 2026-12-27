@@ -45,7 +45,7 @@ describe("Showcase C-112: feature lines in an IFC file", () => {
   it("prints each C-101 grading line's points, heights and 3D length as the read gives them", () => {
     expect(model.elements[FEATURE_LINE_EXCHANGE_SHEET]).toMatchObject({ kind: "sheet", number: "C-112" });
     const study = read(model);
-    expect(study).toMatchObject({ curves: 4, withoutCurve: 0 });
+    expect(study).toMatchObject({ curves: 4, withoutCurve: 0, notWritten: 0 });
     expect(study.lines.map((l) => l.id)).toEqual([...FEATURE_LINE_EXCHANGE_LINES]);
     const text = block(model);
     for (const line of study.lines) {
@@ -73,7 +73,7 @@ describe("Showcase C-112: feature lines in an IFC file", () => {
     const beforeSvg = page(model);
     const { model: edited, changeset } = commit(model, { type: "delete_elements", ids: ["fl-south-swale"], policy: "disconnect" } as Command);
     const after = read(edited);
-    expect(after).toMatchObject({ curves: 3, withoutCurve: 1 });
+    expect(after).toMatchObject({ curves: 3, withoutCurve: 0, notWritten: 1 });
     expect(after.lines.find((l) => l.id === "fl-south-swale")).toMatchObject({ curve: false, reason: expect.stringContaining("No element has this id") });
     const text = block(edited);
     expect(text).toContain("fl-south-swale | No element has this id. It may have been deleted.");

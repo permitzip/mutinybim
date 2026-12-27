@@ -990,7 +990,7 @@ export type CivilFeatureLineExchangeLine =
   }
   | {
     readonly id: string; readonly name: string | null; readonly role: string | null; readonly closed: boolean | null;
-    /** False: the file keeps its name with no placement and no curve, and the export warns. */
+    /** False for an omitted selection or a live feature line written without geometry. See reason. */
     readonly curve: false;
     readonly reason: string;
   };
@@ -998,7 +998,10 @@ export type CivilFeatureLineExchangeLine =
 export interface CivilFeatureLineExchange {
   readonly lines: readonly CivilFeatureLineExchangeLine[];
   readonly curves: number;
+  /** Live feature lines exported without curve geometry. */
   readonly withoutCurve: number;
+  /** Distinct requested IDs that do not identify a live feature line. */
+  readonly notWritten: number;
 }
 
 interface FeatureLineExchangeReadRow {
@@ -1546,12 +1549,13 @@ export const civil = {
   featureLineExchange(ctx: ScriptContext, spec: CivilFeatureLineExchangeSpec = {}): CivilFeatureLineExchange {
     assertKnownOptions(spec, FEATURE_LINE_EXCHANGE_OPTIONS, "civil.featureLineExchange");
     const ids = featureLineIdsIn(spec.featureLineIds, "civil.featureLineExchange");
-    const out = ctx.read<{ readonly lines: readonly FeatureLineExchangeReadRow[]; readonly curves: number; readonly withoutCurve: number }>(
+    const out = ctx.read<{ readonly lines: readonly FeatureLineExchangeReadRow[]; readonly curves: number; readonly withoutCurve: number; readonly notWritten: number }>(
       "civil.feature_line_exchange", ids === undefined ? {} : { featureLineIds: ids });
     const len = (mm: number) => measure("length", mm, "mm");
     return {
       curves: out.curves,
       withoutCurve: out.withoutCurve,
+      notWritten: out.notWritten,
       lines: out.lines.map((l): CivilFeatureLineExchangeLine => (l.curve && l.pointsMm && l.name !== null && l.role !== null && l.closed !== null
         ? {
           id: l.id, name: l.name, role: l.role, closed: l.closed, curve: true,
