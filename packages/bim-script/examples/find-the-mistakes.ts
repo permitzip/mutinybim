@@ -8,7 +8,7 @@
  * costs points.
  *
  * Give it a level of your own to play there. With none, it builds a small
- * plant room with mistakes in it. Run it again after the design has changed:
+ * plant room with mistakes in it, beside whatever is there. Run it again after the design has changed:
  * what was fixed drops out, new findings come in, and the rest keep their
  * numbers. `find-the-mistakes-questions` turns the numbers people called into
  * questions on the drawings.
@@ -26,10 +26,21 @@
 import { building, defineScript, equipment, games, parts, routes, units, type ScriptContext } from "@permitzip/bim-script";
 
 const mm = units.mm;
-const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+/** East of all that is there, so the sample never lands inside a building. */
+function clearGround(ctx: ScriptContext): number {
+  const xs = [
+    ...ctx.model.ofKind("wall").flatMap((w) => [w.start.x, w.end.x]),
+    ...ctx.model.ofKind("slab").flatMap((s) => s.outline.map((p) => p.x)),
+    ...ctx.model.ofKind("part").map((p) => p.position.x),
+  ];
+  return xs.length > 0 ? Math.ceil((xs.reduce((a, b) => Math.max(a, b)) + 10_000) / 1000) * 1000 : 0;
+}
 
 /** A plant room on a roof that nobody has coordinated yet. */
 function sampleRoom(ctx: ScriptContext): string {
+  const east = clearGround(ctx);
+  const at = (x: number, y: number) => ({ x: mm(east + x), y: mm(y) });
   const level = building.level(ctx, { id: "find-level", name: "Sample plant room", elevation: mm(6000) });
   building.floor(ctx, { level, points: [at(-150, -5000), at(12150, -5000), at(12150, 9150), at(-150, 9150)], thickness: mm(200) });
   const wall = (id: string, from: { x: number; y: number }, to: { x: number; y: number }) => building.wall(ctx, { id, level, from: at(from.x, from.y), to: at(to.x, to.y), thickness: mm(200), height: mm(3600) });

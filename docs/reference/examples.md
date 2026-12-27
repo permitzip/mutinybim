@@ -14360,7 +14360,7 @@ Run it: `npm run example -- find-the-mistakes`, or paste it to an assistant conn
  * costs points.
  *
  * Give it a level of your own to play there. With none, it builds a small
- * plant room with mistakes in it. Run it again after the design has changed:
+ * plant room with mistakes in it, beside whatever is there. Run it again after the design has changed:
  * what was fixed drops out, new findings come in, and the rest keep their
  * numbers. `find-the-mistakes-questions` turns the numbers people called into
  * questions on the drawings.
@@ -14378,10 +14378,21 @@ Run it: `npm run example -- find-the-mistakes`, or paste it to an assistant conn
 import { building, defineScript, equipment, games, parts, routes, units, type ScriptContext } from "@permitzip/bim-script";
 
 const mm = units.mm;
-const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+/** East of all that is there, so the sample never lands inside a building. */
+function clearGround(ctx: ScriptContext): number {
+  const xs = [
+    ...ctx.model.ofKind("wall").flatMap((w) => [w.start.x, w.end.x]),
+    ...ctx.model.ofKind("slab").flatMap((s) => s.outline.map((p) => p.x)),
+    ...ctx.model.ofKind("part").map((p) => p.position.x),
+  ];
+  return xs.length > 0 ? Math.ceil((xs.reduce((a, b) => Math.max(a, b)) + 10_000) / 1000) * 1000 : 0;
+}
 
 /** A plant room on a roof that nobody has coordinated yet. */
 function sampleRoom(ctx: ScriptContext): string {
+  const east = clearGround(ctx);
+  const at = (x: number, y: number) => ({ x: mm(east + x), y: mm(y) });
   const level = building.level(ctx, { id: "find-level", name: "Sample plant room", elevation: mm(6000) });
   building.floor(ctx, { level, points: [at(-150, -5000), at(12150, -5000), at(12150, 9150), at(-150, 9150)], thickness: mm(200) });
   const wall = (id: string, from: { x: number; y: number }, to: { x: number; y: number }) => building.wall(ctx, { id, level, from: at(from.x, from.y), to: at(to.x, to.y), thickness: mm(200), height: mm(3600) });
@@ -38192,6 +38203,51 @@ export default defineScript({
     })));
     ctx.report("Fall hazards: guarded length per surface", review.surfaces.map((s) => ({ surface: s.id, kind: s.kind, guarded_ft: feet(s.guardedMm), unguarded_ft: feet(s.unguardedMm), guards: s.guardIds.join(", ") })));
     if (review.skipped.length > 0) ctx.report("Fall hazards: left out", review.skipped);
+  },
+});
+```
+
+## Which disciplines the model draws
+
+Reads the disciplines a blank model draws (none yet), draws one wall (and a level if there is none) and reads again: Architecture joins the list. Counts come from each element's class; elements no class covers are counted by kind. The editor's Focused layout reads the same thing to choose its trade tabs.
+
+Run it: `npm run example -- disciplines-in-use`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/disciplines-in-use.ts`](../../packages/bim-script/examples/disciplines-in-use.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Which disciplines a model draws. checks.disciplinesInUse reads each
+ * element's class and counts the elements of every discipline; elements no
+ * class covers (type records, viewports) are counted by kind, not dropped.
+ *
+ * The editor's Focused layout reads the same thing: it shows a trade's tab
+ * only when the model draws that trade. This script reads a blank model (no
+ * trade yet), draws one wall (and a level, if there is none), and reads
+ * again: Architecture joins the list, so Focused would now show the
+ * Architecture tab. A level is a datum, counted under General.
+ *
+ * Run locally with `npm run example -- disciplines-in-use`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Read the disciplines the model draws, draw a wall, read again");
+    const before = checks.disciplinesInUse(ctx);
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(6), height: ft(10) });
+    const after = checks.disciplinesInUse(ctx);
+    const words = (r: typeof before) => r.disciplines.map((d) => `${d.label}: ${d.elements}`);
+    ctx.report("Disciplines before the wall", { disciplines: words(before), unclassified: before.unclassified });
+    ctx.report("Disciplines after the wall", { disciplines: words(after), unclassified: after.unclassified });
+    const joined = after.disciplines.filter((d) => !before.disciplines.some((b) => b.discipline === d.discipline)).map((d) => d.label);
+    ctx.report("Newly drawn disciplines", joined.length > 0 ? joined : ["none"]);
   },
 });
 ```

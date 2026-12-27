@@ -231,3 +231,18 @@ describe("what a game moves and removes", () => {
     expect([...two.game.finds.flatMap((f) => f.elementIds), ...two.game.decoys.map((d) => d.element)].filter((id) => all.has(id))).toEqual([]);
   });
 });
+
+it("builds the sample beside a building that is there, not inside it", async () => {
+  // Another level's walls and columns pass through the height the sample's level is at.
+  const there = edit(empty, [
+    { type: "create_level", levelId: "above", name: "Roof", elevationMm: 6706 },
+    { type: "create_element", elementId: "deck", levelId: "above", kind: "slab", placement: { kind: "area", outline: [{ x: -1000, y: -6000 }, { x: 20_000, y: -6000 }, { x: 20_000, y: 12_000 }, { x: -1000, y: 12_000 }] }, size: { thicknessMm: 1000 } },
+  ]);
+  const out = await run(mistakes, there);
+  const model = applied(there, out);
+  const placed = elementsOfKind(model.elements, "part").map((p) => p.position.x);
+  expect(placed.length).toBeGreaterThan(8);
+  expect(Math.min(...placed)).toBeGreaterThan(20_000);
+  // The same room as on its own, with every mistake in it.
+  expect(findsOf(out).map((f) => f.says)).toEqual(findsOf(first).map((f) => f.says));
+});
