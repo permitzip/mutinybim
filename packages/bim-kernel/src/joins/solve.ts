@@ -600,6 +600,17 @@ function solveEnd(ctx: Ctx, me: Frame, end: End): EndSolve {
     if (!other.end || !inLine(top, other.frame)) continue;
     if (!cut || !fits(me, end, cut.left, cut.right) ||
         !fits(other.frame, other.end, faceMeet(other.frame, 1, across, side), faceMeet(other.frame, -1, across, side))) {
+      // Endpoints can snap even when their stations differ. Use the winning
+      // arm's square end as the common plane, including on a slightly skew
+      // continuation. Keeping both authored ends would leave a gap or overlap.
+      const topEnd = top === me ? null : meets.find((m) => m.frame === top)?.end;
+      if (topEnd) {
+        const along = dot(me.u, top.u); // parallel or nearly parallel arms
+        const center = dot(sub(top.line[topEnd], me.line.start), top.u) / along;
+        const shift = me.half * dot(me.n, top.u) / along;
+        const left = center - shift, right = center + shift;
+        if (fits(me, end, left, right)) return { style: "cross", with: ids, left, right };
+      }
       return { style: "cross", with: ids, left: at, right: at };
     }
   }

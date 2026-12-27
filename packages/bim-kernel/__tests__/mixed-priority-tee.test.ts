@@ -3,14 +3,14 @@ import { lineJoinsOf } from "../src";
 import { hostSolidBlocks } from "../src/hosting/voids";
 import { twoLevels } from "./a13a-fixtures";
 
-function junction(left: number, right: number, stem: number, reversed = false, offset = 0, skew = 0, leftLength = 3000) {
+function junction(left: number, right: number, stem: number, reversed = false, offset = 0, skew = 0, leftLength = 3000, leftShift = 0) {
   const m = twoLevels();
   const wall = (elementId: string, x: number, y: number, u: number, v: number, thicknessMm: number) => {
     const a = { x, y }, b = { x: u, y: v };
     m.ok({ type: "create_element", kind: "wall", elementId, levelId: "L1",
       placement: { kind: "line", start: reversed ? b : a, end: reversed ? a : b }, size: { thicknessMm, heightMm: 2700 } });
   };
-  wall("left", -leftLength, 0, 0, 0, left);
+  wall("left", -leftLength, 0, leftShift, 0, left);
   wall("right", 0, 0, 3000, 0, right);
   wall("stem", offset + skew, -2000, offset, 0, stem);
   const outline = (id: string) => lineJoinsOf(m.head.elements, id)!.outline;
@@ -52,6 +52,16 @@ describe("a partition meeting two walls end to end", () => {
       expect(faces.endLeft).toBeGreaterThan(faces.startLeft);
       expect(faces.endRight).toBeGreaterThan(faces.startRight);
       expect(hostSolidBlocks(m.head.elements, wall, 2700)).toEqual([{ outline: outline(id), z0: 0, z1: 2700 }]);
+    }
+  });
+
+  it.each([false, true])("closes a short snapped arm on the same square plane across a gap or overshoot (reversed: %s)", reversed => {
+    for (const shift of [-10, 10]) {
+      const { m, bounds, outline } = junction(200, 300, 200, reversed, 0, -1500, 160, shift);
+      expect(bounds()).toEqual({ leftEnd: 0, rightStart: 0, stemEnd: -150 });
+      const left = m.head.elements.left!;
+      expect(hostSolidBlocks(m.head.elements, left, 2700)).toEqual([{ outline: outline("left"), z0: 0, z1: 2700 }]);
+      expect(outline("left").map(p => p.x).sort((a, b) => a - b)).toEqual([-160, -160, 0, 0]);
     }
   });
 
