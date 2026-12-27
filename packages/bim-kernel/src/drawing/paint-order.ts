@@ -1,7 +1,7 @@
 import type { Vec2 } from "../types";
 import { mergeHolesIntoRing } from "./cap-triangles";
 import { pointInPolygon } from "./polygon-clip";
-import { INSET_MM, selectNth, type Face } from "./projection";
+import { FaceIndex, INSET_MM, selectNth, type Face, type IndexedFace } from "./projection";
 
 /**
  * The order to fill the faces of a shaded drawing in, so that what is nearer
@@ -30,6 +30,8 @@ const SEEN_MM = 0.05;
 const COVER_CELLS = 1024;
 /** Flats a node of the unpainted tree holds without being halved. */
 const LEAF = 6;
+/** Rings a flat may have before they are looked up by place. */
+const FEW_RINGS = 8;
 /** Numbers the tree packs per flat: its box, its plane and its farthest depth. */
 const PACKED = 8;
 
@@ -38,7 +40,7 @@ export interface PaintLimits {
   readonly comparisons: readonly [fixed: number, perFace: number];
   readonly cuts: readonly [fixed: number, perFace: number];
 }
-/** About ten times what the largest real drawings use. */
+/** About four times what the largest Showcase drawing uses. */
 export const PAINT_LIMITS: PaintLimits = { comparisons: [3_000_000, 1_200], cuts: [10_000, 1] };
 
 /** One filled outline, and the face whose look it takes. */
@@ -65,12 +67,16 @@ interface Plane {
   readonly c: number;
 }
 
+type FlatRing = IndexedFace & { readonly poly: Ring };
+
 /** One flat face, or a piece of one: convex rings in one plane. */
 interface Flat extends Plane {
   readonly face: Face;
   /** Its place farthest first, the last tie-break. */
   rank: number;
   readonly rings: readonly Ring[];
+  /** The rings by where they are, made the first time a face of many is compared. */
+  index?: FaceIndex<FlatRing>;
   /** What it paints: `rings`, run slightly under the piece it was cut from so the cut leaves no seam. */
   readonly inked: readonly Ring[];
   readonly minU: number;
@@ -450,21 +456,45 @@ class Unpainted {
   }
 }
 
+type Box = Pick<Face, "minU" | "minV" | "maxU" | "maxV">;
+
+function boxOf(ring: Ring): Box {
+  const us = ring.map((q) => q.u);
+  const vs = ring.map((q) => q.v);
+  return { minU: Math.min(...us), minV: Math.min(...vs), maxU: Math.max(...us), maxV: Math.max(...vs) };
+}
+
+/** The rings of a flat whose boxes overlap `box`, or all of them when they are few. */
+function ringsOver(flat: Flat, box: Box): readonly Ring[] {
+  if (flat.rings.length <= FEW_RINGS) return flat.rings;
+  if (!flat.index) {
+    flat.index = new FaceIndex<FlatRing>();
+    for (const poly of flat.rings) flat.index.add({ ...boxOf(poly), a: flat.a, b: flat.b, c: flat.c, poly });
+  }
+  const out: Ring[] = [];
+  flat.index.over(box, -Infinity, (ring) => {
+    out.push(ring.poly);
+    return false;
+  });
+  return out;
+}
+
 /** Whether `q` has to be painted before `p`: "tie" when they share a plane and `q` goes under, "crosses" when each is in front of the other somewhere. */
 function mustGoUnder(p: Flat, q: Flat, gap: number, charge: (count: number) => boolean): "no" | "yes" | "tie" | "crosses" {
   const [da, db, dc] = [p.a - q.a, p.b - q.b, p.c - q.c];
   // Nearly every pair is settled here: one face lies wholly on one side of the other's plane.
   if (!reaches(p.rings, da, db, dc) || !reaches(q.rings, da, db, dc)) return "no";
-  // Charge all ring pairs before entering the nested loops, even pairs
-  // rejected by a separating side. Compare the accumulated area on paper.
-  if (!charge(p.rings.length * q.rings.length)) return "no";
+  // Compare the accumulated area on paper.
   const visible = 4 * gap * gap;
   const least = Math.min(visible, 0.25 * p.area, 0.25 * q.area);
   let inFront = 0;
   let behind = 0;
   let level = 0;
-  for (const x of p.rings) {
-    for (const y of q.rings) {
+  for (const x of ringsOver(p, q)) {
+    const under = q.rings.length > FEW_RINGS ? ringsOver(q, boxOf(x)) : q.rings;
+    // Charge a ring's pairs before comparing them, even those a separating side rejects.
+    if (!charge(Math.max(1, under.length))) return "no";
+    for (const y of under) {
       if (beyondASide(x, y) || beyondASide(y, x)) continue;
       const both = overlapOf(x, y);
       if (both.length < 3) continue;
