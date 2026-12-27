@@ -2,6 +2,7 @@ import {
   builtinPartType,
   withLeadTime,
   type LeadTimeInput,
+  ASSET_CARE_KEYS,
   withAssetCare,
   warrantyStartProblem,
   WARRANTY_START_PARAM,
@@ -674,6 +675,7 @@ const slug = (s: string) => {
   return /^[a-z]/.test(out) ? out : `p_${out}`.slice(0, 40);
 };
 
+const ASSET_CARE_OPTIONS = new Set<string>(ASSET_CARE_KEYS);
 const PART_BODY_OPTIONS = knownOptionKeys<BodyOptions>({
   cut: true,
   show: true,
@@ -3082,6 +3084,7 @@ export const parts = {
    * `schedule.assetRegister` and the asset register schedule read them back. One undo step.
    */
   setAssetCare(ctx: ScriptContext, partTypeRef: string, input: AssetCareInput): { readonly typeId: string } {
+    assertKnownOptions(input, ASSET_CARE_OPTIONS, "parts.setAssetCare");
     const resolved = onWorking(ctx, "parts.setAssetCare", (model) => {
       let pt;
       try {
