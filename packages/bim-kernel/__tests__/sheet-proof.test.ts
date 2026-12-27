@@ -278,6 +278,38 @@ describe("sheetProof", () => {
     );
   });
 
+  it("checks sheet note ink against a moved north arrow and the view title, in proof and lint", () => {
+    const base = sheetWithPlan();
+    const viewport = base.elements["vp-1"];
+    if (viewport?.kind !== "viewport") throw new Error("Missing test viewport");
+    const moved: ModelState = { ...base, elements: { ...base.elements, "vp-1": {
+      ...viewport, northArrowOffsetMm: { x: 35, y: 15 },
+    } } };
+    const scene = buildSheetSceneFor(moved, "s-1", { projectName: "Test" });
+    const north = scene.primitives.find(p => p.kind === "text" && p.text === "N");
+    const title = scene.primitives.find(p => p.kind === "text" && p.text.toUpperCase().includes("LEVEL 1"));
+    if (north?.kind !== "text" || title?.kind !== "text") throw new Error("Missing title or north arrow");
+    const note = (m: ModelState, x: number, y: number) => run(m, {
+      type: "create_text_note", itemId: "check", ownerId: "s-1", at: { x, y }, width: 120,
+      paragraphs: [{ runs: [{ text: "CHECK" }] }], textSize: 4,
+    });
+    const hidden: ModelState = { ...base, elements: { ...base.elements, "vp-1": { ...viewport, northArrow: false } } };
+    const normal = buildSheetSceneFor(hidden, "s-1", { projectName: "Test" });
+    expect(normal.primitives.some(p => p.kind === "text" && p.text === "N")).toBe(false);
+    for (const labelsOnly of [true, false]) {
+      const hits = (m: ModelState) => sheetProof(m, "s-1", { labelsOnly }).findings.filter(f => f.ids.includes("check") && f.ids.includes("v-plan"));
+      const crossing = note(moved, north.at.x - 5, north.at.y + 7);
+      expect(hits(crossing)).toEqual([expect.objectContaining({ kind: "collision", message: expect.stringContaining("north arrow") })]);
+      expect(hits(note(moved, title.at.x, title.at.y - 2))).toEqual([
+        expect.objectContaining({ kind: "collision", message: expect.stringContaining(title.text) }),
+        expect.objectContaining({ kind: "collision", message: expect.stringContaining("SCALE") }),
+      ]);
+      expect(hits(note(base, north.at.x - 5, north.at.y + 7))).toEqual([]);
+      // The empty width of a note may cross the arrow.
+      expect(hits(note(moved, north.at.x - 50, north.at.y + 7))).toEqual([]);
+    }
+  });
+
   it("checks sheet notes against the printed viewport title in full proof and lint", () => {
     const m = sheetWithPlan();
     const heading = buildSheetSceneFor(m, "s-1", { projectName: "Test" }).primitives.find((p) => p.kind === "text" && p.text.toUpperCase().includes("LEVEL 1"));

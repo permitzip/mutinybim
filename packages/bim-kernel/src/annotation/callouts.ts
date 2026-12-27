@@ -6,6 +6,7 @@ import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, dualScaleLabel, resolveViewElement, 
 import { cleanPolygon, isAxisAlignedRectPolygon, polygonBounds } from "../drawing/polygon-clip";
 import { NORTH_ARROW_RADIUS_MM, drawNorthArrow, viewportNorthArrow } from "../drawing/north";
 import { STANDARD_SHEET_CAP_RATIO, printedTextBox, textMaskReach, usesCourier } from "../drawing/printed-text";
+import { viewportAnnotation } from "../drawing/proof-viewports";
 import type { Primitive } from "../drawing/sheet";
 import { normalizeLevelName, viewLevelNames } from "../levels";
 import { resolveTextStyle, type ResolvedTextLook } from "../organization/model";
@@ -920,7 +921,14 @@ export function viewTitleInk(
       return [];
     });
     const box = points.length > 0 ? polygonBounds(points) : null;
-    return box ? [{ part, min: box.min, max: box.max }] : [];
+    if (!box) return [];
+    // Titles occupy individual words, while the entire compass symbol
+    // needs to be clear, even where its N does not reach the note.
+    for (let i = from; i < to; i++) {
+      const p = prims[i];
+      if (p?.kind === "text") Object.assign(p, { [viewportAnnotation]: { viewId: view.id, ...(part === "north arrow" ? { arrow: box } : {}) } });
+    }
+    return [{ part, min: box.min, max: box.max }];
   });
 }
 

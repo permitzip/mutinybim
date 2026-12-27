@@ -1,4 +1,5 @@
 import type { TextBlock } from "../annotation/text-note";
+import type { Rect } from "../crop";
 import type { Viewport } from "../documents";
 import { activePackSet } from "../packs/scope";
 import type { Primitive, TagPlacement } from "./sheet";
@@ -9,7 +10,11 @@ export const proofViewports = Symbol("proofViewports");
 
 /** Keep the owner of printed title and north arrow text through scene caching
  * and style copies, without adding anything to the serialized drawing. */
-export const viewportTextView = Symbol("viewportTextView");
+export const viewportAnnotation = Symbol("viewportAnnotation");
+
+export function viewportTextView(p: Primitive & { [viewportAnnotation]?: { viewId: string; arrow?: Rect } }) {
+  return p[viewportAnnotation];
+}
 
 /**
  * Draw the sheet without hidden-line work: its text, notes, tags and filled
