@@ -249,6 +249,19 @@ describe("a roof opening in the energy model", () => {
       expect(r).toMatchObject({ net: 96, subs: [["sk", "skylight", "fill", 4]], roofed: [] });
     });
 
+    it("assigns each patch to one fill when a skylight overlaps an insulated panel", () => {
+      const glass = part("sk", { x: 1600, y: 2000, w: 1200, d: 2000, values: GLASS });
+      // The panel overlaps 1/3 or 3/5 of its own area with glass. Both leave the same 0.8 m strip exposed.
+      for (const panel of [
+        part("rh", { x: 2400, y: 2000, w: 1200, d: 2000, values: INSULATED }),
+        part("rh", { x: 2000, y: 2000, w: 2000, d: 2000, values: INSULATED }),
+      ]) {
+        const r = read(building([HOLE], all(panel, glass)));
+        expect(r).toMatchObject({ net: 96, subs: [["rh", "door", "fill", 1.6], ["sk", "skylight", "fill", 2.4]], roofed: [] });
+        expect(r.written).toEqual([["Door", "Const_Door_R1_08"], ["Window", "Const_Window_U2_5_S0_4"]]);
+      }
+    });
+
     it("counts what a smaller skylight leaves of it as roof, and says so", () => {
       const r = read(building([HOLE], part("sk", { x: 1500, y: 2000, w: 1000, d: 2000, values: GLASS })));
       expect(r).toMatchObject({ net: 98, subs: [["sk", "skylight", "fill", 2]], roofed: [["sk", "partly", 2]] });

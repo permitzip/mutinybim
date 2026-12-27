@@ -1737,12 +1737,13 @@ function openTopFacets(
         if (areaM2 > 1e-4) p.roofed.push({ hostElementId: hole.hostId, elementId, reason, areaM2 });
       }
     };
-    const add = (region: readonly (readonly Vec2[])[], sub: Pick<AnalyticalSubSurface, "elementId" | "openingType" | "role" | "uValue" | "shgc">): void => {
+    const add = (region: readonly (readonly Vec2[])[], exact: boolean, sub: Pick<AnalyticalSubSurface, "elementId" | "openingType" | "role" | "uValue" | "shgc">): void => {
       for (const p of planes) {
         const { facet } = p;
         const [x0, y0, z0] = facet.verticesMm[0] as Vec3;
         const [nx, ny, nz] = facet.normal;
-        const quads = onFacet(region, p).flatMap((piece) => fourCornered(piece, inOrOn(p.plan))).filter(wideEnough);
+        // An equal-area rectangle can extend over a neighbour in the same opening.
+        const quads = onFacet(region, p).flatMap((piece) => fourCornered(piece, exact ? inOrOn(piece) : inOrOn(p.plan))).filter(wideEnough);
         for (const quad of quads) {
           const ring = signedArea(quad) < 0 ? [...quad].reverse() : quad;
           const verticesMm = ring.map(({ x, y }): Vec3 => [x, y, z0 - (nx * (x - x0) + ny * (y - y0)) / nz]);
@@ -1780,10 +1781,14 @@ function openTopFacets(
     }).sort((a, b) => Number(b.glass) - Number(a.glass));
     const taken: (readonly Vec2[])[] = [];
     for (const { fill, uValue, shgc, glass } of stated) {
-      // A frame and what it carries are one part of the opening: the first read has it.
-      if (areaMm2Of(sharedPieces(fill.pieces, taken)) > fill.areaMm2 / 2) continue;
-      taken.push(...fill.pieces);
-      add(fill.pieces, { elementId: fill.elementId, openingType: glass ? "skylight" : "door", role: "fill", uValue, shgc });
+      // A frame and the glass it carries can overlap. Assign each patch once, glass first,
+      // and keep any exposed opaque frame instead of rounding its area up or down.
+      const remaining = fill.pieces.flatMap((piece) => {
+        const cuts = sharedPieces([piece], taken);
+        return cuts.length ? uncoveredPolygonPieces(piece, cuts) ?? [] : [piece];
+      }).filter(wideEnough);
+      taken.push(...remaining);
+      add(remaining, stated.length > 1, { elementId: fill.elementId, openingType: glass ? "skylight" : "door", role: "fill", uValue, shgc });
     }
     const first = stated[0];
     if (!first) roofed((fills[0] as RoofHoleFill).elementId, "unstated");
