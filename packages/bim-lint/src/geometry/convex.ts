@@ -412,7 +412,8 @@ export function penetration(a: Convex, b: Convex, mode: DepthMode = "intersectio
 function axisOverlap(ap: readonly P3[], bp: readonly P3[], x: number, y: number, z: number, mode: DepthMode): number {
   let a0 = Infinity;
   let a1 = -Infinity;
-  // The innermost loops of every clash check. A plain `!p` here was measurably slower than `=== undefined`.
+  // The innermost loops of every clash check. The missing-corner checks add 15 to 20% to this test alone,
+  // and a few percent at most, within the noise, to a whole clash check. `!p` and `for...of` were no faster.
   for (let i = 0, n = ap.length; i < n; i++) {
     const p = ap[i];
     if (p === undefined) missingVertex();
