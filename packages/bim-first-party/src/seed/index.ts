@@ -12,6 +12,7 @@ export { SHOWCASE_DIGGER } from "./showcase-digger";
 export { SHOWCASE_SERVICE } from "./showcase-service";
 export { RED_OXIDE_STEEL, WINTER_LIGHT, winterBlocks, winterPines, winterSite, winterSiteOffice, type WinterSiteBounds, type WinterSiteOptions } from "./winter-site";
 export { showcaseVehicleType } from "./showcase-site-vehicles";
+export { SHOWCASE_BIG_MOVERS } from "./showcase-big-movers";
 export { SHOWCASE_PLUG_CHECK } from "./showcase-plug-check";
 export { SHOWCASE_OUTLINE } from "./showcase-outline";
 export { HIDDEN_SERVICES_REGION, HIDDEN_SERVICES_SHEET, HIDDEN_SERVICES_WALL, type HiddenServiceRow } from "./showcase-hidden-services";
