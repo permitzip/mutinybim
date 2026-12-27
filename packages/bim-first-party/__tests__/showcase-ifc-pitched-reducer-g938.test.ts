@@ -7,7 +7,7 @@
  * G-938, far east and clear of every other sheet; the sheet is drawn from the model each time.
  */
 import {
-  buildSheetSceneFor, planCommit, planIfcImport, portInfo, sceneToSvg, sectionProjector, sheetProof, validateModel, withUpgradePolicy,
+  buildSheetSceneFor, partTravelContact, planCommit, planIfcImport, portInfo, sceneToSvg, sectionProjector, sheetProof, validateModel, withUpgradePolicy,
   type Changeset, type Command, type ImportPort, type ModelState, type RunFitting, type RunSegment,
 } from "@permitzip/bim-kernel";
 import { copyOfShowcase } from "../src/seed";
@@ -94,6 +94,20 @@ it("draws from the model each time: moving the demo changes the print and undo r
   expect(print(moved)).not.toBe(before);
   const { model: restored } = commit(moved, { type: "undo", revision: changeset.revision }, [changeset]);
   expect(print(restored)).toBe(before);
+});
+
+it("rules out the distant point reducer for travel but retains uncertainty near it", () => {
+  const door = model.elements["showcase-hinge-door"];
+  const reducer = model.elements[IFC_PITCHED_REDUCER_ID];
+  if (door?.kind !== "part" || reducer?.kind !== "run_fitting") throw new Error("Missing travel fixture");
+  const type = model.elements[door.typeId];
+  const sweep = type?.kind === "part_type" && type.definition.positions?.find(p => p.id === "swing")?.sweep;
+  if (!sweep) throw new Error("Missing door swing");
+  expect(partTravelContact(model, door, sweep, 1)).toMatchObject({ kind: "contact-bracket", obstacleId: "showcase-hinge-stop" });
+  const position = { ...door.position, z: door.offsetMm + 300 };
+  const nearby = { ...reducer, position, levelId: door.levelId, ports: reducer.ports.map(port => ({ ...port, position })) };
+  const moved = { ...model, elements: { ...model.elements, [reducer.id]: nearby } };
+  expect(partTravelContact(moved, door, sweep, 1)).toMatchObject({ kind: "not-checked", reason: expect.stringContaining(reducer.id) });
 });
 
 it("keeps clear of the rest of the Showcase", () => {
