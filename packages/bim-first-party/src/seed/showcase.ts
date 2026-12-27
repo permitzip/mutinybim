@@ -9182,7 +9182,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePadFootingSheet(m));
   // S-531: concrete stem walls on continuous footings: perimeter, face alignment and a fixed wall; plan, section and 3D.
   m = runCmds(m, showcaseStemWalls());
-  // S-540: the typical footing step: the detail drawn from the planner and the same step in the model.
+  // S-541: the typical footing step: the detail drawn from the planner and the same step in the model.
   m = appendShowcaseFootingStep(m);
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.

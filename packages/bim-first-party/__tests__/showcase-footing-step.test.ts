@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * S-540: the typical footing step. The detail is drawn from the planner, the model holds the same step, and the
+ * S-541: the typical footing step. The detail is drawn from the planner, the model holds the same step, and the
  * footing-step rule finds nothing wrong with it.
  */
 import { buildSheetSceneFor, sceneToSvg, type ModelState } from "@permitzip/bim-kernel";
@@ -16,7 +16,7 @@ beforeAll(() => {
   model = createShowcaseDemoModel("footing-step-showcase");
 });
 
-describe("S-540 typical footing step", () => {
+describe("S-541 typical footing step", () => {
   it("holds a higher footing with a stepped bottom, 16 in. above a lower footing whose bottom it meets", () => {
     const high = model.elements[FOOTING_STEP_IDS.high];
     const mid = model.elements[FOOTING_STEP_IDS.mid];

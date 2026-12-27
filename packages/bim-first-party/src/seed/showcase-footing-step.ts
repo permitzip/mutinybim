@@ -4,7 +4,7 @@ import { FOOTING_STEPS_KEY, outlineText, planFootingStep, stepsText, type Footin
 import { DetailBuilder } from "./showcase-details";
 
 /**
- * S-540: the typical footing step.
+ * S-541: the typical footing step.
  *
  * The detail is drawn from `planFootingStep`, the same numbers `building.footingStep` builds with and the
  * `struct.footing_step` rule checks: a 16 in. rise, a 12 in. footing, the high footing's bottom dropping in two
@@ -25,13 +25,13 @@ const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 const fromInches = (n: number) => Math.round(n * IN * 1000) / 1000;
 const pt = (xIn: number, yIn: number): Vec2 => ({ x: fromInches(xIn), y: fromInches(yIn) });
 
-export const FOOTING_STEP_SHEET = "sheet-s540";
+export const FOOTING_STEP_SHEET = "sheet-s541";
 export const FOOTING_STEP_DETAIL_VIEW = "view-detail-typ-footing-step";
-export const FOOTING_STEP_PLAN_VIEW = "view-s540-plan";
-export const FOOTING_STEP_GROUP = "group-s540-footing-step";
-export const FOOTING_STEP_PREFIX = "dtl-s540";
+export const FOOTING_STEP_PLAN_VIEW = "view-s541-plan";
+export const FOOTING_STEP_GROUP = "group-s541-footing-step";
+export const FOOTING_STEP_PREFIX = "dtl-s541";
 export const FOOTING_STEP_DETAIL_ID = "project:detail_assembly:typical-footing-step";
-export const FOOTING_STEP_IDS = { high: "s540-fs1", mid: "s540-fs2", low: "s540-fs3" } as const;
+export const FOOTING_STEP_IDS = { high: "s541-fs1", mid: "s541-fs2", low: "s541-fs3" } as const;
 
 const RISE_IN = 16;
 const THICKNESS_IN = 12;
@@ -219,7 +219,7 @@ function modelCommands(): Command[] {
     // Between the two risers: its top is one drop lower and its bottom is already at the deepest drop.
     strip(FOOTING_STEP_IDS.mid, "FS2", 0, run, TOP_IN - drop / IN, THICKNESS_IN * IN + drop),
     strip(FOOTING_STEP_IDS.low, "FS3", run, lowLen, TOP_IN - RISE_IN, THICKNESS_IN * IN),
-    { type: "create_group", groupId: FOOTING_STEP_GROUP, name: "S-540 Footing step", description: "Synthetic footings shown only on S-540.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: FOOTING_STEP_GROUP, name: "S-541 Footing step", description: "Synthetic footings shown only on S-541.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids: [FOOTING_STEP_IDS.high, FOOTING_STEP_IDS.mid, FOOTING_STEP_IDS.low], groupId: FOOTING_STEP_GROUP },
     {
       type: "create_view",
@@ -251,11 +251,11 @@ export function footingStepDetailDefinition(model: ModelState): DetailAssemblyDe
     category: "Footings",
     description: "Typical footing step: the higher footing's bottom drops in stages to the lower footing's, with the stage, run and riser limits noted.",
   });
-  if (!captured.ok) throw new Error(`Showcase S-540: ${captured.message}`);
+  if (!captured.ok) throw new Error(`Showcase S-541: ${captured.message}`);
   return captured.definition;
 }
 
-/** The detail, the model step and sheet S-540. */
+/** The detail, the model step and sheet S-541. */
 export function appendShowcaseFootingStep(model: ModelState): ModelState {
   const b = detail();
   let m = run(model, [...b.commands, ...modelCommands()]);
@@ -265,12 +265,12 @@ export function appendShowcaseFootingStep(model: ModelState): ModelState {
   const r = (n: number) => Math.round(n * 1000) / 1000;
   m = run(m, [
     { type: "set_view_crop", viewId: b.viewId, crop: { min: { x: r(bounds.min.x - pad), y: r(bounds.min.y - pad) }, max: { x: r(bounds.max.x + pad), y: r(bounds.max.y + pad) } } },
-    { type: "create_sheet", sheetId: FOOTING_STEP_SHEET, number: "S-540", name: "TYPICAL FOOTING STEP", discipline: "structure", group: "Structural", sortOrder: 378 },
-    { type: "place_viewport", viewportId: "vp-s540-detail", sheetId: FOOTING_STEP_SHEET, viewId: b.viewId, center: { x: 250, y: 260 } },
-    { type: "place_viewport", viewportId: "vp-s540-plan", sheetId: FOOTING_STEP_SHEET, viewId: FOOTING_STEP_PLAN_VIEW, center: { x: 580, y: 260 } },
+    { type: "create_sheet", sheetId: FOOTING_STEP_SHEET, number: "S-541", name: "TYPICAL FOOTING STEP", discipline: "structure", group: "Structural", sortOrder: 541 },
+    { type: "place_viewport", viewportId: "vp-s541-detail", sheetId: FOOTING_STEP_SHEET, viewId: b.viewId, center: { x: 250, y: 260 } },
+    { type: "place_viewport", viewportId: "vp-s541-plan", sheetId: FOOTING_STEP_SHEET, viewId: FOOTING_STEP_PLAN_VIEW, center: { x: 580, y: 260 } },
     {
       type: "create_text_note",
-      itemId: "note-s540-basis",
+      itemId: "note-s541-basis",
       ownerId: FOOTING_STEP_SHEET,
       at: { x: 80, y: 440 },
       width: 600,

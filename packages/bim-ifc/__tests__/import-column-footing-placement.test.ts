@@ -202,7 +202,7 @@ describe("an imported column or footing keeps its height, turn and height above 
     ];
     expect(new Set(original).size).toBe(127);
     expect(original.filter(id => !checked.has(id))).toEqual([]);
-    for (const id of ["s505-lshape", "s505-butt-pad", "s505-butt-strip", "s505-stepped", "s540-fs1", "s540-fs2", "s540-fs3"]) expect(checked.has(id)).toBe(true);
+    for (const id of ["s505-lshape", "s505-butt-pad", "s505-butt-strip", "s505-stepped", "s541-fs1", "s541-fs2", "s541-fs3"]) expect(checked.has(id)).toBe(true);
     expect(checked).toEqual(new Set(expected));
     expect(landedIds.size).toBe(expected.length);
   }, 180_000);
