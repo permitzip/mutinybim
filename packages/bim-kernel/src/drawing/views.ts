@@ -1,3 +1,4 @@
+import { forEachRingEdge } from "../placement/area-pieces";
 import { keepDrawnFaces } from "./section-covered";
 import { placedTagFilter } from "../annotation/keynotes";
 import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "./annotation-window";
@@ -2276,19 +2277,6 @@ function crossingPairs(crossings: readonly number[]): [number, number][] {
   return pairs;
 }
 
-/** Each edge of a closed ring in order, the last one back to the start. */
-function ringEdges(ring: readonly Vec2[]): [Vec2, Vec2][] {
-  const edges: [Vec2, Vec2][] = [];
-  const first = ring[0];
-  let a: Vec2 | undefined;
-  for (const b of ring) {
-    if (a !== undefined) edges.push([a, b]);
-    a = b;
-  }
-  if (a !== undefined && first !== undefined) edges.push([a, first]);
-  return edges;
-}
-
 /** Drawing, label obstacles, picking and Print Proof must agree on the same
  * component of a multi-room space and the same point inside that component. */
 export function spaceLabelAnchor(model: ModelState, space: Space): Vec2 | null {
@@ -2577,7 +2565,8 @@ function clearSpaceLabelAnchor(model: ModelState, view: ViewElement, space: Spac
   const step = size * paperScale;
   // Four inside corners can still straddle a narrow notch. Check that no
   // outline segment enters the label box, starting from an interior anchor.
-  const edges = ringEdges(ring).map(([a, b]) => ({ a, b, bounds: boundsOfPoints([a, b]) }));
+  const edges: { a: Vec2; b: Vec2; bounds: ModelBox }[] = [];
+  forEachRingEdge(ring, (a, b) => edges.push({ a, b, bounds: boundsOfPoints([a, b]) }));
   const within = (q: Vec2) => q.x >= room.min.x && q.x <= room.max.x && q.y >= room.min.y && q.y <= room.max.y;
   const coveredArea = (box: ModelBox) => {
     let area = 0;
@@ -3267,7 +3256,7 @@ function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor:
       ring.push({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) });
     }
     heads.push({ kind: "fill", points: ring, grey: 1 });
-    for (const [a, b] of ringEdges(ring)) heads.push({ kind: "line", a, b, pen: "thin" });
+    forEachRingEdge(ring, (a, b) => heads.push({ kind: "line", a, b, pen: "thin" }));
     // Alternating black target quadrants (Revit level symbol)
     const quad = (a0: number, a1: number): Vec2[] => {
       const pts: Vec2[] = [c];
@@ -3333,7 +3322,7 @@ function drawSectionGridLines(model: ModelState, view: ViewElement, p: Painter, 
         ring.push({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang) });
       }
       p.prims.push({ kind: "fill", points: ring, grey: 1 });
-      for (const [a, b] of ringEdges(ring)) p.prims.push({ kind: "line", a, b, pen: "thin" });
+      forEachRingEdge(ring, (a, b) => p.prims.push({ kind: "line", a, b, pen: "thin" }));
       p.prims.push({ kind: "text", at: { x: c.x, y: c.y + 1.0 }, text: g.label, size: 2.6, anchor: "middle", bold: true });
     }
   }
@@ -5418,7 +5407,7 @@ function drawStackedRunCallouts(
     // Opaque white mask + crisp thin frame in paper coordinates.
     const corners = pageCornersInModel(page, chosenBox);
     p.prims.push({ kind: "fill", points: corners.map((q) => p.toPaper(q)), grey: 1 });
-    for (const [a, b] of ringEdges(corners)) lineIn(p, a, b, "thin", tone);
+    forEachRingEdge(corners, (a, b) => lineIn(p, a, b, "thin", tone));
 
     // Draw lines top-to-bottom (highest elevation first; Y increases up the page).
     for (const [i, line] of lines.entries()) {

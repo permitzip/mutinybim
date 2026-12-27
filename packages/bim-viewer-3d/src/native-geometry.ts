@@ -7,6 +7,8 @@
  * its floor), and a floor only for a model with no level records.
  */
 import {
+  forEachRingEdge,
+  signedPolygonArea,
   beamDimensions,
   beamSectionMesh,
   columnSectionHolePlan,
@@ -838,8 +840,8 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
           for (const blk of prismBlocks) {
             const extPoly = clipHalfPlane2d(blk.outline, distance);
             const intPoly = clipHalfPlane2d(blk.outline, (p) => -distance(p));
-            if (extPoly.length >= 3 && polyArea2(extPoly) > 10) extBlocks.push({ ...blk, outline: extPoly });
-            if (intPoly.length >= 3 && polyArea2(intPoly) > 10) intBlocks.push({ ...blk, outline: intPoly });
+            if (extPoly.length >= 3 && Math.abs(signedPolygonArea(extPoly)) > 10) extBlocks.push({ ...blk, outline: extPoly });
+            if (intPoly.length >= 3 && Math.abs(signedPolygonArea(intPoly)) > 10) intBlocks.push({ ...blk, outline: intPoly });
           }
           const out: Solid[] = [];
           const extSolid = extBlocks.length > 0 ? prismsSolid(el.id, el.version, "wall", extBlocks) : null;
@@ -1136,11 +1138,11 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
         const undersideZ = overheadSlabUndersideMm(model, rules, cx, cy, nextLevelZ);
         const skirtTop = Math.max(body.z1, undersideZ);
         const skirtThick = 75;
-        for (const [a, b] of ringEdges(c.outline)) {
+        forEachRingEdge(c.outline, (a, b) => {
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const len = Math.hypot(dx, dy);
-          if (len < 10) continue;
+          if (len < 10) return;
           const nx = (-dy / len) * (skirtThick / 2);
           const ny = (dx / len) * (skirtThick / 2);
           blocks.push({
@@ -1154,7 +1156,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
             z1: skirtTop,
             ...(tilt ? { tilt0: tilt } : {}),
           });
-        }
+        });
       }
       const solid = prismsSolid(el.id, el.version, "slab", blocks);
       return solid ? [solid] : [];
@@ -1207,19 +1209,6 @@ function overheadSlabUndersideMm(model: ModelState | undefined, rules: Elevation
   return underside;
 }
 
-/** Each edge of a closed ring in order, the last one back to the start. */
-function ringEdges(ring: readonly Vec2[]): [Vec2, Vec2][] {
-  const edges: [Vec2, Vec2][] = [];
-  const first = ring[0];
-  let a: Vec2 | undefined;
-  for (const b of ring) {
-    if (a !== undefined) edges.push([a, b]);
-    a = b;
-  }
-  if (a !== undefined && first !== undefined) edges.push([a, first]);
-  return edges;
-}
-
 interface IndexedSlab {
   readonly floor: number;
   readonly thickness: number;
@@ -1252,19 +1241,6 @@ function getOverheadIndex(model: ModelState, rules: ElevationRules): OverheadInd
   const index: OverheadIndex = { rules, levels: elementsOfKind(model.elements, "level"), allSlabs };
   overheadIndexCache.set(model.elements, index);
   return index;
-}
-
-function polyArea2(poly: readonly Vec2[]): number {
-  const first = poly[0];
-  if (first === undefined) return 0;
-  let s = 0;
-  let a: Vec2 | undefined;
-  for (const b of poly) {
-    if (a !== undefined) s += a.x * b.y - b.x * a.y;
-    a = b;
-  }
-  if (a !== undefined) s += a.x * first.y - first.x * a.y;
-  return Math.abs(s) / 2;
 }
 
 /** A ceiling's board, drawn up from its height. */
