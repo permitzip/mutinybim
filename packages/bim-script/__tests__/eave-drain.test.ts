@@ -150,6 +150,10 @@ it("continues an explicitly named open vertical storm run on another level", asy
 });
 
 it.each([
+  ["misspelt system", { sytemId: "storm" }, /"sytemId".*"systemId"/],
+  ["misspelt gutter depth", { gutter: { ...spec.gutter, depht: mm(200) } }, /"depht".*"depth"/],
+  ["misspelt nominal size", { pipe: { ...spec.pipe, nomial: mm(100) } }, /"nomial".*"nominal"/],
+  ["misspelt outlet port", { termination: { ...spec.termination, prot: "in" } }, /"prot".*"port"/],
   ["off the edge", { outlet: point(2000, 30) }, /off the selected eave/],
   ["past the end", { outlet: point(6010, 0) }, /off the selected eave/],
   ["wrong facet", { facetIndex: 1 }, /facetIndex/],

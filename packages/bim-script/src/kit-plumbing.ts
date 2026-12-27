@@ -1382,9 +1382,25 @@ function readFallBasis(basis: FallBasis | undefined, field: string) {
   return { ratio: basis.drop.value / basis.per.value, source: basis.source.trim() };
 }
 
+const EAVE_DRAIN_OPTIONS = knownOptionKeys<EaveDrainSpec>({
+  id: true, roof: true, facetIndex: true, edgeIndex: true, outlet: true,
+  gutter: true, pipe: true, systemId: true, termination: true,
+});
+const EAVE_GUTTER_OPTIONS = knownOptionKeys<EaveDrainSpec["gutter"]>({ width: true, depth: true, thickness: true });
+const EAVE_PIPE_OPTIONS = knownOptionKeys<EaveDrainSpec["pipe"]>({ nominal: true, material: true });
+// The planner checks whether a connection and an intentional open drop were mixed.
+const EAVE_TERMINATION_OPTIONS = new Set([
+  ...knownOptionKeys<Extract<EaveDrainSpec["termination"], { kind: "connect" }>>({ kind: true, elementId: true, port: true }),
+  ...knownOptionKeys<Extract<EaveDrainSpec["termination"], { kind: "open" }>>({ kind: true, drop: true }),
+]);
+
 export const plumbing = {
   /** Preview a rectangular gutter and a straight gravity downpipe on one selected roof eave. */
   drainEave(ctx: ScriptContext, spec: EaveDrainSpec): EaveDrainResult {
+    assertKnownOptions(spec, EAVE_DRAIN_OPTIONS, "plumbing.drainEave");
+    if (spec.gutter) assertKnownOptions(spec.gutter, EAVE_GUTTER_OPTIONS, "plumbing.drainEave gutter");
+    if (spec.pipe) assertKnownOptions(spec.pipe, EAVE_PIPE_OPTIONS, "plumbing.drainEave pipe");
+    if (spec.termination) assertKnownOptions(spec.termination, EAVE_TERMINATION_OPTIONS, "plumbing.drainEave termination");
     const slice = sliceOf(ctx);
     if (slice && !sliceHoldsAll(slice, "level")) throw new ScriptReadError("Include levels: true in reads for the downpipe's storey crossings.");
     if (slice && spec.termination?.kind === "connect" && !sliceHoldsAll(slice, "load_point")) {
