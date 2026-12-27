@@ -438,8 +438,8 @@ function elementLabel(model: ModelState, ref: string): { readonly id: string; re
   const byId = model.elements[ref as ElementId];
   const el = byId ?? Object.values(model.elements).find((e) => Reflect.get(e, "mark") === ref);
   if (!el || el.kind === "sheet" || el.kind === "drawing_item") return null;
-  const mark = Reflect.get(el, "mark");
-  const name = Reflect.get(el, "name");
+  const mark: unknown = Reflect.get(el, "mark");
+  const name: unknown = Reflect.get(el, "name");
   const label = typeof mark === "string" && mark.trim() ? mark : typeof name === "string" && name.trim() ? name : el.id;
   return { id: el.id, label };
 }
