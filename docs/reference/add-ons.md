@@ -32,7 +32,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Diagram graphs | 3 |
 | Diagram layouts | 2 |
 | Disciplines | 1 |
-| Element classes | 3 |
+| Element classes | 6 |
 | Field providers | 1 |
 | Field resolvers | 1 |
 | Fitting families | 5 |
@@ -88,7 +88,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 41 |
+| Lint rules | 42 |
 | Load sections | 3 |
 | Materials | 18 |
 | Measure rules | 1 |
