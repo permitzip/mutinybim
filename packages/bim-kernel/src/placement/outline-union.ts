@@ -24,7 +24,8 @@ export function isBentOutlineCorners(value: unknown): value is readonly (readonl
   if (!Array.isArray(value) || value.length < OUTLINE_MIN_VERTICES || value.length > OUTLINE_MAX_VERTICES) return false;
   for (const c of value) {
     if (!Array.isArray(c) || (c.length !== 2 && c.length !== 3) || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) return false;
-    if (c.length === 3 && !(Number.isFinite(c[2]) && Math.abs(c[2]) <= 1)) return false;
+    const bulge: unknown = c[2];
+    if (c.length === 3 && !(typeof bulge === "number" && Math.abs(bulge) <= 1)) return false;
   }
   return true;
 }
