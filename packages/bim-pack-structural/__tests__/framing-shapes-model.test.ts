@@ -7,7 +7,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, playCopy, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, WALLS_SURFACE_BINDING_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FrameFloorSpec, type FrameWallSpec, type GravityTransferSpec, type ScriptContext } from "@permitzip/bim-script";
-import { floorFramingOf, gravityTransferOf, roofFramingOf, STRUCTURAL_MATERIAL, WALL_FRAMING_BODY, wallFramingOf } from "../src";
+import { floorFramingOf, gravityTransferOf, roofFramingOf, savedRoofPartIds, STRUCTURAL_MATERIAL, WALL_FRAMING_BODY, wallFramingOf } from "../src";
 
 installFirstPartyAddOns();
 const FEATURES: string[] = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, WALLS_SURFACE_BINDING_FEATURE, "kinds:addon_shapes", "parts:unit_codes", "parts:long_text"];
@@ -182,7 +182,11 @@ describe("a sloped floor", () => {
     const reopened = JSON.parse(JSON.stringify(model)) as ModelState;
     expect(pathOf(reopened).result.equilibrium.applied).toEqual(path.result.equilibrium.applied);
     const guest = playCopy(model).model;
-    expect(roofFramingOf(guest.elements, guest.elements.RFF!)?.members).toEqual(framing.members);
+    // Once saved, guests see the individual parts, never a second set of live rafters.
+    const parts = savedRoofPartIds(model.elements, "RFF");
+    expect(parts).toHaveLength(framing.members.length);
+    for (const id of parts) expect(guest.elements[id]?.kind).toEqual(model.elements[id]!.kind);
+    expect(roofFramingOf(guest.elements, guest.elements.RFF!)?.members).toHaveLength(0);
   });
 
   it("is refused by the level floor framing, which says how to frame it", async () => {
