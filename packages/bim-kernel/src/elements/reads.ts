@@ -93,6 +93,18 @@ export function hostIdOf(el: ReadSource | undefined): string | null {
 }
 
 /**
+ * A view of a model that notes every record read through it, for several answers that are kept or dropped together.
+ * `reads` is what they read so far. What a helper keeps by the model it was given is shared among them.
+ */
+export function notingReads(source: Elements): { readonly elements: Elements; readonly reads: () => ElementReads } {
+  const notes = new Notes(source);
+  return {
+    elements: new Proxy(source, notes),
+    reads: () => ({ ids: notes.ids ?? NONE, kinds: notes.kinds ?? NONE, all: notes.all, ...(notes.hosts ? { hosts: notes.hosts } : {}) }),
+  };
+}
+
+/**
  * Work something out from a model and note every record it read on the way.
  * The answer can be kept until one of those changes (`ReadIndex`). The notes
  * hold ids only, never the model they came from.
@@ -102,9 +114,9 @@ export function hostIdOf(el: ReadSource | undefined): string | null {
  * answer, which would use it without having read it.
  */
 export function withElementReads<T>(source: Elements, work: (elements: Elements) => T): { readonly result: T; readonly reads: ElementReads } {
-  const notes = new Notes(source);
-  const result = work(new Proxy(source, notes));
-  return { result, reads: { ids: notes.ids ?? NONE, kinds: notes.kinds ?? NONE, all: notes.all, ...(notes.hosts ? { hosts: notes.hosts } : {}) } };
+  const { elements, reads } = notingReads(source);
+  const result = work(elements);
+  return { result, reads: reads() };
 }
 
 /** Sets by key, each gone again once it is empty. */
