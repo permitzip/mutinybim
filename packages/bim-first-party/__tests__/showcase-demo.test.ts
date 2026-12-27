@@ -1502,6 +1502,7 @@ describe("createShowcaseDemoModel", () => {
       "G-927",
       "G-928",
       "G-931",
+      "G-935",
       "G-937",
       "G-940",
       "G-945",
@@ -2294,6 +2295,13 @@ describe("createShowcaseDemoModel", () => {
         // A small cropped ceiling plan: RS-1's two holes ringed live and listed in a live block (no hand-drawn rings).
         expect(scene.primitives.filter((p) => p.kind === "text" && /^A[12]$/.test(p.text))).toHaveLength(2);
         expect(scene.textBlocks?.some((block) => block.itemId === "block-e105-anchor-points")).toBe(true);
+      } else if (sh.number === "G-935") {
+        // A note and one table: the quantity change between two issues, quantities only.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed).toContain("QUANTITY CHANGE SUMMARY");
+        expect(printed).toContain("reinforced concrete pipe");
+        expect(printed).not.toContain("pipe pipe");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "E-207") {
         // A conduit drawn round a column, and the table of routes it was picked from.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");

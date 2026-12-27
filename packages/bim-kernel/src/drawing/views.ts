@@ -105,7 +105,7 @@ import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting
 import { boxAround, boxCorners, halfInModel, pageAxes, pageBoxInWindow, pageCornersInModel, pageIsSquare, UNTURNED, type PageAxes } from "./page-axes";
 import { partClearances } from "../spatial";
 import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
-import { importedBodiesEpoch } from "../part-model/bodies";
+import { partGeometryEpoch } from "../part-model/mesh-provider";
 import { marksSupports } from "../parts";
 import { textUnderColour } from "./text-over-colour";
 import { flexPlanPoints, flexPoints } from "../routing/flex";
@@ -4309,13 +4309,15 @@ export function sheetDependsOn(
     if (item.shape === "figure" && item.figure?.kind === "chart") charts.push(() => true);
     // A block reads the distribution it summarises (its subtree only, never the model); a live legend reads the whole model.
     if (item.shape === "field_block" && item.block) {
-      // A project-wide calculation (no subject, such as a review of the whole model) can read any element and lists none.
-      if (item.block.table?.kind === "legend" || (item.block.calc && item.block.subjectId === undefined)) {
+      const calc = item.block.calc;
+      const template = calc && calcSheetTemplate(calc.template);
+      const additional = template?.additionalReads?.(model, { subjectId: item.block.subjectId, options: calc?.options });
+      if (additional) newReads.push(additional);
+      if (item.block.table?.kind === "legend" || (calc && item.block.subjectId === undefined && !additional)) {
         allLevels = true;
         allDisciplines = true;
       }
-      // A calculation that reads the whole model (it says so) can change with any element.
-      if (item.block.calc && calcSheetTemplate(item.block.calc.template)?.readsWholeModel === true) charts.push(() => true);
+      if (template?.readsWholeModel === true) charts.push(() => true);
       for (const id of renderFieldBlock(model, item.block).dependsOn) {
         owned.add(id);
         blockReads.add(id);
@@ -4725,7 +4727,7 @@ function buildSheetBaseSceneInScope(
   }
   const categories = activeCategoryRegistry();
   const packs = activePackSet();
-  const importedBodies = importedBodiesEpoch();
+  const importedBodies = partGeometryEpoch();
   const sourceKey = linked3dKey(opts.linked3d);
   let perSheet = sheetBaseCache.get(model.elements);
   const existing = perSheet?.get(sheetId);
