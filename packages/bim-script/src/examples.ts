@@ -30,6 +30,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "generic-import-category", title: "Generic imported geometry visibility",
     builds: "Places synthetic generic IFC-proxy geometry beside explicitly categorized equipment. A Structural 3D view hides Equipment while keeping the generic proxy; a second view hides it through the gen.generic_model category override. No structural member is inferred.",
     topics: ["generic models", "imported geometry", "IFC", "category visibility", "equipment", "structural 3D", "categoryOverrides"] },
+  { name: "central-european-letters", title: "Czech, Polish and Hungarian text on a sheet",
+    builds: "Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-920. The names and the note keep every letter in the printed PDF.",
+    topics: ["letters", "Central European letters", "diacritics", "accented letters", "special characters", "Latin Extended-A", "language", "Czech letters", "Polish letters", "Hungarian letters", "letters on a sheet", "text note", "sheet note", "Czech sheet note", "room name", "print", "pdf", "G-920"] },
   { name: "walk-doors", title: "Open and close doors in Walk",
     builds: "Reports both hinge pivots and rotations of the D101 pair in Showcase, or creates a sample pair on an empty model.",
     topics: ["doorTravel", "open door", "close door", "walk mode", "walkthrough", "D101"] },
@@ -722,6 +725,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Mount a reader on a site bollard",
     builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
     topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
+  },
+  {
+    name: "shared-only-draft",
+    title: "Draft from the shared view only",
+    builds: "A report-only draft for an outside reader: public-note excerpts by page, and a count of the private notes it could not see. Showcase G-925 shows it for RPZ-1.",
+    topics: ["sharedOnly", "shared view", "private notes", "outside reader", "owner", "permit reviewer", "draft", "privacy"],
   },
   {
     name: "duct-dogleg",
