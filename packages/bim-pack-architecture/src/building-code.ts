@@ -818,22 +818,35 @@ export function vehicleDeckGroups(scene: CodeScene, levelId: string, vehicleWord
     const xs = d.outline.map((q) => q.x), ys = d.outline.map((q) => q.y);
     return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
   });
+  // Sweep by the left edge, then assemble groups in the original id order.
+  // Do not allocate a copy of the remaining decks for each comparison.
+  const sorted = boxes.map((box, index) => ({ ...box, index })).sort((a, b) => a.x0 - b.x0);
   const parent = decks.map((_, i) => i);
   const find = (i: number): number => {
-    const up = parent[i];
-    if (up === undefined) throw new Error(`Vehicle deck ${i} has no group.`);
-    return up === i ? i : (parent[i] = find(up));
+    let root = i;
+    for (;;) {
+      const up = parent[root];
+      if (up === undefined) throw new Error(`Vehicle deck ${root} has no group.`);
+      if (up === root) break;
+      root = up;
+    }
+    parent[i] = root;
+    return root;
   };
-  boxes.forEach((a, i) => {
-    boxes.slice(i + 1).forEach((b, k) => {
+  sorted.forEach((a, i) => {
+    for (let j = i + 1; j < sorted.length; j++) {
+      const b = sorted[j];
+      if (!b || b.x0 - a.x1 > TIER_JOIN_MM) break;
       const gap = Math.max(a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1);
-      if (gap <= TIER_JOIN_MM) parent[find(i)] = find(i + 1 + k);
-    });
+      if (gap <= TIER_JOIN_MM) parent[find(b.index)] = find(a.index);
+    }
   });
   const groups = new Map<number, string[]>();
   decks.forEach((d, i) => {
     const root = find(i);
-    groups.set(root, [...(groups.get(root) ?? []), d.id]);
+    const group = groups.get(root);
+    if (group) group.push(d.id);
+    else groups.set(root, [d.id]);
   });
   return [...groups.values()];
 }
