@@ -39,9 +39,11 @@ import {
   collectConnectedSolidLineChain,
   detectCircularFill,
   detectSquareJunctionDot,
+  drawingCaps,
   fillGrey,
   lineWidthMm,
   organizationOf,
+  printedScene,
   resolveScheduleHref,
   sheetPaintOrder,
   smoothStrokeSvgPath,
@@ -188,7 +190,8 @@ export async function copySheetPdfPage(bytes: Uint8Array, page: number): Promise
   return uri;
 }
 
-export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, details: DetailSource | null, noteFonts: NoteFontSource | null = null, images: SheetImageSource | null = null, print: PdfPrintOptions = {}): Promise<RenderedPdf> {
+export async function renderSheetPdfWith(drawn: SheetScene, meta: PdfMetadata, details: DetailSource | null, noteFonts: NoteFontSource | null = null, images: SheetImageSource | null = null, print: PdfPrintOptions = {}): Promise<RenderedPdf> {
+  const scene = printedScene(drawn);
   const doc = await PDFDocument.create();
   doc.setTitle(meta.title);
   doc.setSubject(meta.subject ?? `Model revision ${meta.modelRevision}`);
@@ -679,7 +682,7 @@ async function drawUriPicture(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     page.pushOperators(pushGraphicsState(), setLineWidth(0.5), setDashPattern([3, 2], 0), ...tracePath(), stroke(), popGraphicsState());
-    page.drawText(`${im.name}: not printed (${reason})`.slice(0, 160), { x: x(corner.x) + 4, y: y(corner.y) - 10, size: 7, font: ctx.regular, color: rgb(0.4, 0.4, 0.4) });
+    page.drawText(drawingCaps(`${im.name}: not printed (${reason})`.slice(0, 160)), { x: x(corner.x) + 4, y: y(corner.y) - 10, size: 7, font: ctx.regular, color: rgb(0.4, 0.4, 0.4) });
     return;
   }
   const c = im.corners ?? { tl: im.at, tr: { x: im.at.x + im.size.x, y: im.at.y }, bl: { x: im.at.x, y: im.at.y + im.size.y } };

@@ -149,6 +149,8 @@ export function NoteEditor({ origin, rotation, width, height, paper, pxPerMm, si
     fontKerning: 'none',
     fontVariantLigatures: 'none',
     fontFeatureSettings: "'kern' 0, 'liga' 0",
+    // The caret sits on the capitals the note prints in. What is typed keeps its case.
+    textTransform: 'uppercase',
     letterSpacing: 0,
     wordSpacing: 0,
     textRendering: 'geometricPrecision',

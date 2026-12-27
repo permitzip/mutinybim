@@ -11,6 +11,7 @@ import {
   smoothStrokeSvgPath,
   type DrawingItem,
   type SheetScene,
+  drawingCaps,
   type Vec2,
 } from '@permitzip/bim-kernel'
 import { appliedRevision } from './redline-review'
@@ -319,7 +320,7 @@ export const SheetMarkupLayer = memo(function SheetMarkupLayer({ base, paper, ma
             >
               <rect x={label.at.x} y={label.at.y} width={label.width} height={label.height} fill="white" stroke={MARKUP_LABEL_COLOR} strokeWidth={MARKUP_LABEL_FRAME_MM} />
               {label.lines.map((line, i) => (
-                <text key={i} x={label.at.x + label.pad} y={label.at.y + label.pad + label.fontSize + i * label.step}>{line}</text>
+                <text key={i} x={label.at.x + label.pad} y={label.at.y + label.pad + label.fontSize + i * label.step}>{drawingCaps(line)}</text>
               ))}
             </g>
           )

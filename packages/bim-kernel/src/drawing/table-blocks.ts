@@ -1,3 +1,4 @@
+import { drawingCaps } from "../annotation/drawing-caps";
 import type { TextBlock } from "../annotation/text-note";
 import { addSource } from "./primitive-source";
 import type { Primitive, SheetItemBox, SheetScene } from "./sheet";
@@ -139,14 +140,16 @@ export function parseStructuredBlockTable(rawText: string, explicitTitle?: strin
  * Estimates rendered paper-mm width of a Helvetica/sans-serif string whose cap height
  * is `capHeightMm`. SVG renders `font-size = capHeightMm / 0.72` (`em ≈ 1.389 * capHeightMm`),
  * so per-character advance widths are scaled by `1 / 0.72` plus a safety margin to guarantee
- * zero right-edge text overflow in both browser SVG and vector PDF exports.
+ * zero right-edge text overflow in both browser SVG and vector PDF exports. Measures the
+ * capitals a drawing prints (`drawingCaps`), whatever case the text is stored in.
  */
 export function estimateTextWidthMm(text: string, capHeightMm: number, bold = false): number {
   const em = capHeightMm / 0.72;
   const boldFactor = bold ? 1.07 : 1.0;
+  const printed = drawingCaps(text);
   let units = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text.charAt(i);
+  for (let i = 0; i < printed.length; i++) {
+    const ch = printed.charAt(i);
     if (ch === " ") units += 0.30;
     else if ("ilI|!.,;:'`".includes(ch)) units += 0.28;
     else if ("fjrt()[]/\\-".includes(ch)) units += 0.36;

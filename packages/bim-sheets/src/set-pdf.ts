@@ -109,7 +109,7 @@ export async function mergeSheetPdfs(sheets: readonly SetPage[], meta: PdfMetada
 export const SHEET_CODE_MODULE_PT = 0.9;
 export const SHEET_CODE_QUIET_MODULES = 2;
 const MM_TO_PT = 72 / 25.4;
-const SHEET_CODE_CAPTION = "Scan to verify";
+const SHEET_CODE_CAPTION = "SCAN TO VERIFY";
 const SHEET_CODE_CAPTION_PT = 4;
 
 /** Where the code sits on a page of this size (points, PDF y up): centred in the title block's code slot, inside the border. */

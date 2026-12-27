@@ -1,3 +1,4 @@
+import { drawingCaps } from "./drawing-caps";
 import { NOTE_FONT_CODEPOINTS, NOTE_FONT_FACES } from "./font-metrics.generated";
 import { fractionFallback } from "./glyph-fallback";
 import { DEFAULT_NOTE_SIZE_MM, LINE_BREAK, sameStyle, type NoteAlign, type NoteParagraph, type NoteRun } from "./rich-text";
@@ -38,10 +39,14 @@ const EPS = 1e-6;
 
 const INDEX: ReadonlyMap<number, number> = new Map(NOTE_FONT_CODEPOINTS.map((cp, i) => [cp, i]));
 const QUESTION = INDEX.get(0x3f) ?? 0;
-/** Font tables describe fixed fractions of an em. Keep those fractions once per face. */
+/**
+ * Font tables describe fixed fractions of an em. Keep those fractions once per face. A letter is as wide as its
+ * capital, because that is what a drawing prints (`drawingCaps`). `ß` prints as two letters, so it takes both widths.
+ */
 function fractionsOf(face: NoteFace): readonly number[] {
-  const metrics = NOTE_FONT_FACES[face];
-  return Array.from(metrics.widths, (width) => width / metrics.unitsPerEm);
+  const { widths, unitsPerEm } = NOTE_FONT_FACES[face];
+  const widthOf = (ch: string) => widths[INDEX.get(ch.codePointAt(0) ?? -1) ?? QUESTION] ?? 0;
+  return NOTE_FONT_CODEPOINTS.map((cp) => [...drawingCaps(String.fromCodePoint(cp))].reduce((sum, ch) => sum + widthOf(ch), 0) / unitsPerEm);
 }
 const FRACTIONS: Readonly<Record<NoteFace, readonly number[]>> = {
   regular: fractionsOf("regular"),
@@ -95,7 +100,7 @@ export function textWidth(face: NoteFace, text: string, em: number): number {
   return w;
 }
 
-/** Contiguous text in one style at natural spacing; the writers draw each piece from `x` on `baseline`. */
+/** Contiguous text in one style at natural spacing, as typed; the writers draw each piece in capitals from `x` on `baseline`. */
 export interface GlyphPiece {
   readonly text: string;
   readonly x: number;
