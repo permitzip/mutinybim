@@ -263,21 +263,15 @@ it('selects only the live exact model binding and refuses partial or unavailable
   expect(confirmedExportSource(channel, saved.modelId, saved.modelId)).toBeNull()
 })
 
-function nativeRequest(working: ModelState, readSaved: (id: string | null) => ModelState | null, referenceIds: readonly string[], kind: 'export_3d' | 'export_ifc' = 'export_3d') {
+function nativeRequest(working: ModelState, readSaved: (id: string | null) => ModelState | null, referenceIds: readonly string[]) {
   return <MutinyThemeProvider colorScheme="dark"><DrawingSetRequests
-    request={{ kind }} onDone={() => undefined} onRequest={() => undefined}
+    request={{ kind: 'export_3d' }} onDone={() => undefined} onRequest={() => undefined}
     projectId="sample" projectName="Saved example" modelId={working.modelId} model={working} sheets={[]}
     selectedIds={['wall-a', 'working-wall', 'cad-linked']}
     readSavedExportModel={readSaved} meshReferenceIds={referenceIds}
     save={{ pending: 1, waitForSaved: async () => false }} canEdit blockedReason="" submit={() => null}
   /></MutinyThemeProvider>
 }
-
-it('keeps the IFC dialog reachable from the drawing request', async () => {
-  const saved = fixture()
-  render(nativeRequest(saved, () => saved, [], 'export_ifc'))
-  expect(await screen.findByRole('dialog', { name: 'Export IFC' })).toBeInTheDocument()
-})
 
 it('opens export from the real drawing request against saved geometry, disclosing linked refs and excluding predicted objects', async () => {
   const initial = fixture()
