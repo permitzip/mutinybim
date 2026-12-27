@@ -226,8 +226,11 @@ describe("rafters that run on over a purlin", () => {
       const roof = structural.roofFraming(ctx, framing).roof ?? "", walls = stated().wallWeight.slice(0, 2).map((w) => w.wall);
       structural.frameRoof(ctx, {
         id: framing, roof, rafterSize: "2x8", spacing: inch(16), supports: walls, ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), ft(12), inch(288 - 2.75)], postSize: "6x6", postBase: ft(0) },
-        purlins: [{ plane: "f0", up: inch(72), size: "2x8", posts: [2, 72, 144, 216, 286].map((x) => inch(x)), postSize: "2-2x4", postBase: ft(0) }],
+        purlins: [{ plane: "f0", up: inch(72), size: "2x8", posts: [2, 72, 144, 216, 286].map((x) => inch(x)), postSize: "4x4", postBase: ft(0) }],
       });
+      // The two end posts stand over the end walls; the three between them need pads of their own.
+      const level = ctx.model.ofKind("level")[0]!.id;
+      for (const x of [72, 144, 216]) building.footing(ctx, { level, at: { x: inch(1300 * 12 + x), y: inch(-520 * 12 + 60) }, width: inch(24), depth: inch(24), thickness: inch(10) });
     });
   }, 90_000);
   it("lifts all three supports as a continuous beam does, not as a simple span or as its gravity load", () => {
@@ -245,7 +248,8 @@ describe("rafters that run on over a purlin", () => {
   });
   it("loses nothing on the way, and bends each way: up between supports, the other way over them", () => {
     const r = read(m);
-    for (const b of r.balance) expect(Math.abs(lb(b.rows.find((x) => x.what === "residual")!.wind))).toBeLessThan(0.5);
+    for (const b of r.balance) for (const what of ["residual", "nothing"]) expect(Math.abs(lb(b.rows.find((x) => x.what === what)!.wind))).toBeLessThan(0.5);
+    expect(codes(m)).not.toEqual(expect.arrayContaining(["uplift-lost"]));
     const items = upliftChecksOf(m.elements, m.elements[set]!)!.members.find((x) => x.id === "rafters")!.items;
     expect(items.map((i) => i.label)).toEqual(expect.arrayContaining(["Bending up", "Bending over a support or at a tail", "Shear"]));
   });
