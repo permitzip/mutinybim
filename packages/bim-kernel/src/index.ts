@@ -59,6 +59,7 @@ export * from "./warm";
 export * from "./reference";
 export * from "./reference-display";
 export * from "./drawing/sheet";
+export { rectangleLinework, type LineworkRectangle, type LineworkSegment } from "./drawing/rectangle-linework";
 export * from "./drawing/svg";
 export * from "./documents";
 export * from "./section-cut";
