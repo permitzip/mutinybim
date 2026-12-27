@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  connectionPartName, elementsOfKind, hostVoidsOf, isLiveElement, serviceLinkName, sizeLabel, systemKindLabel,
+  connectionPartName, elementsOfKind, hostVoidsOf, isConvexRing, isLiveElement, signedPolygonArea, serviceLinkName, sizeLabel, systemKindLabel,
   type BimElement, type ModelState, type ServiceLink, type Vec2,
 } from "@permitzip/bim-kernel";
-import { boxConvex, distance, elementShape, elementName, loftConvex, wallHeightsAt, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
+import { aabbOfPoints, aabbOverlap, growAabb, visitConvexEdges, boxConvex, distance, elementShape, elementName, loftConvex, wallHeightsAt, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import type { Point3Spec } from "./kit-documents";
@@ -146,30 +146,6 @@ function levelLookup(elements: Elements): (name: string) => number | null {
   return (name) => byName.get(name) ?? null;
 }
 
-function aabbOf(points: readonly P3[]): Aabb {
-  const min = { x: Infinity, y: Infinity, z: Infinity };
-  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
-  for (const p of points) {
-    min.x = Math.min(min.x, p.x); min.y = Math.min(min.y, p.y); min.z = Math.min(min.z, p.z);
-    max.x = Math.max(max.x, p.x); max.y = Math.max(max.y, p.y); max.z = Math.max(max.z, p.z);
-  }
-  return { min, max };
-}
-
-/** True when a closed outline turns the same way at every corner (no dents), so it lofts to one convex body. */
-function isConvex(ring: readonly Vec2[]): boolean {
-  if (ring.length < 3) return false;
-  let sign = 0;
-  for (const [i, a] of ring.entries()) {
-    const b = ring[(i + 1) % ring.length] ?? a, c = ring[(i + 2) % ring.length] ?? a;
-    const z = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
-    if (Math.abs(z) < 1e-9) continue;
-    if (sign === 0) sign = Math.sign(z);
-    else if (Math.sign(z) !== sign) return false;
-  }
-  return sign !== 0;
-}
-
 /**
  * A box through a wall: `along` from its start, `up` above its base, and across from the chosen face
  * (left of the start-to-end line is +). `behind` reaches past the far face.
@@ -207,13 +183,13 @@ function wallZone(elements: Elements, levels: (name: string) => number | null, w
   const ring = (z: number): P3[] => [corner(a0, c0, z), corner(a1, c0, z), corner(a1, c1, z), corner(a0, c1, z)];
   // An opening's own outline (a round bore), carried through the wall from face to face; its bounds otherwise.
   const base = wallHeightsAt(wall, shape, (a0 + a1) / 2).baseMm;
-  const [r0, r1] = profile && isConvex(profile)
+  const [r0, r1] = profile && profile.length >= 3 && Math.abs(signedPolygonArea(profile)) > 1e-9 && isConvexRing(profile)
     ? [profile.map((q) => corner(q.x, c0, base + q.y)), profile.map((q) => corner(q.x, c1, base + q.y))]
     : [ring(z0), ring(z1)];
   const across = (p: P3) => (p.x - wall.start.x) * left.x + (p.y - wall.start.y) * left.y;
   return {
     kind: openingId ? "opening" : "wall", wallId: wall.id, openingId, face,
-    convex: loftConvex(r0, r1), box: aabbOf([...r0, ...r1]),
+    convex: loftConvex(r0, r1), box: aabbOfPoints([...r0, ...r1]),
     depth: (p) => Math.max(0, side * (faceAt - across(p))),
     frame: {
       coords: (p) => [(p.x - wall.start.x) * u.x + (p.y - wall.start.y) * u.y, across(p), p.z],
@@ -287,12 +263,6 @@ function circuitIndex(elements: Elements): ReadonlyMap<string, readonly ServiceC
   return out;
 }
 
-function overlaps(a: Aabb, b: Aabb, grow: number): boolean {
-  return a.min.x <= b.max.x + grow && a.max.x + grow >= b.min.x
-    && a.min.y <= b.max.y + grow && a.max.y + grow >= b.min.y
-    && a.min.z <= b.max.z + grow && a.max.z + grow >= b.min.z;
-}
-
 function describe(elements: Elements, el: BimElement): Pick<ServiceInZone, "kind" | "system" | "systemId" | "carries" | "size"> {
   if (el.kind === "run_segment" || el.kind === "run_fitting") {
     const system = saved(elements, el.systemId);
@@ -330,20 +300,11 @@ function depthInZone(zone: Zone, piece: Convex, grow: number): number {
   const corners = () => pts.reduce((m, p) => Math.min(m, depthOf(p)), Infinity);
   const frame = zone.frame;
   if (!frame) return corners();
-  const n = pts.length;
-  const at = (i: number): P3 => pts[i % n] ?? pts[0] ?? { x: 0, y: 0, z: 0 };
-  const edges: [P3, P3][] = [];
-  if (piece.topology === "loft" && n % 2 === 0) {
-    const k = n / 2;
-    for (let i = 0; i < k; i++) edges.push([at(i), at((i + 1) % k)], [at(k + i), at(k + ((i + 1) % k))], [at(i), at(k + i)]);
-  } else if (n <= 40) {
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) edges.push([at(i), at(j)]);
-  } else {
-    return corners();
-  }
   const lo = frame.lo.map((v) => v - grow), hi = frame.hi.map((v) => v + grow);
   let best = Infinity;
-  for (const [p, q] of edges) {
+  const complete = visitConvexEdges(piece, (i, j) => {
+    const p = pts[i], q = pts[j];
+    if (!p || !q) return;
     const a = frame.coords(p), b = frame.coords(q);
     let t0 = 0, t1 = 1;
     for (const axis of [0, 1, 2] as const) {
@@ -356,11 +317,11 @@ function depthInZone(zone: Zone, piece: Convex, grow: number): number {
       t0 = Math.max(t0, Math.min(u0, u1));
       t1 = Math.min(t1, Math.max(u0, u1));
     }
-    if (t0 > t1) continue;
+    if (t0 > t1) return;
     const point = (t: number): P3 => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t });
     best = Math.min(best, depthOf(point(t0)), depthOf(point(t1)));
-  }
-  return Number.isFinite(best) ? best : corners();
+  });
+  return complete && Number.isFinite(best) ? best : corners();
 }
 
 const mmOut = (v: number): Measure => measure("length", Math.round(v * 10) / 10, "mm");
@@ -414,7 +375,7 @@ function roughBox(elements: Elements, el: BimElement): Aabb | null {
     pts.push({ x: el.position.x, y: el.position.y, z: z + (el.offsetMm ?? 0) });
   }
   if (pts.length === 0 || pts.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z))) return null;
-  return aabbOf(pts);
+  return aabbOfPoints(pts);
 }
 
 /** The services in a zone of the model as it is now, the script's own edits included. */
@@ -425,6 +386,7 @@ export function servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesIn
     const zone = zoneOf(elements, levels, spec);
     const marginMm = spec.margin === undefined ? DEFAULT_MARGIN_MM : lengthMm(spec.margin, "margin");
     if (marginMm < 0) fail("margin can't be negative.");
+    const searchBox = growAabb(zone.box, marginMm);
     const circuits = circuitIndex(elements);
     const items: ServiceInZone[] = [];
     const notChecked: { id: string; element: string; reason: string }[] = [];
@@ -437,12 +399,12 @@ export function servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesIn
         // A service whose body can't be read: unless where it is stored puts it well clear of the zone,
         // say it wasn't checked rather than drop it from both lists.
         const rough = roughBox(elements, el);
-        if (!rough || overlaps(rough, zone.box, marginMm + (el.kind === "part" ? ROUGH_REACH_MM.part : ROUGH_REACH_MM.run))) notChecked.push({ id, element: el.kind, reason: read.reason });
+        if (!rough || aabbOverlap(rough, growAabb(searchBox, el.kind === "part" ? ROUGH_REACH_MM.part : ROUGH_REACH_MM.run))) notChecked.push({ id, element: el.kind, reason: read.reason });
         continue;
       }
       const shape = read.shape;
       if (shape.role !== "mep" && shape.role !== "equipment") continue;
-      if (!overlaps(shape.box, zone.box, marginMm)) continue;
+      if (!aabbOverlap(shape.box, searchBox)) continue;
       let pieces: readonly Convex[];
       try {
         pieces = shape.pieces();
