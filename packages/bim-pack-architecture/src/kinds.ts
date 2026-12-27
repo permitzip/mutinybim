@@ -1130,7 +1130,12 @@ function checkedStairRun(s: StairRecord, given: boolean, elements: Elements, tra
 function sizeEditProblem(next: StairRecord, elements: Elements, incoming: Readonly<Record<string, unknown>>): string | null {
   const touches = (...keys: readonly string[]): boolean => keys.some((k) => incoming[k] !== undefined);
   const landing = "architecture.landing_depth_mm";
-  if (next.treadMm !== undefined && !isSingleFlight(next) && (next.risers ?? stairGeometry(next, elements)?.risers ?? 4) < 4) return "Two flights need at least four risers, two per flight";
+  // A run drawn at its default tread has no stored depth. Check the resulting flight count
+  // on size edits only, so unrelated edits to older stairs stay possible.
+  if (touches("architecture.stair_form", landing, "architecture.risers", STAIR_TREAD_KEY) && !isSingleFlight(next)) {
+    const total = next.risers ?? stairGeometry(next, elements)?.risers;
+    if (total !== undefined && total < 4) return "Two flights need at least four risers, two per flight";
+  }
   if (next.treadMm !== undefined) return touches(STAIR_TREAD_KEY, landing, "architecture.stair_form") ? landingProblem(next) : null;
   if (!touches(STAIR_TREAD_KEY, landing) || !isShallowLanding(next)) return null;
   return `This stair has no tread depth of its own, so its landing is drawn at least as deep as the stair is wide, ${lengthWords(next.widthMm)}, not ${lengthWords(next.landingDepthMm ?? 0)}. Set ${STAIR_TREAD_KEY} with it to draw the stair at its given sizes`;

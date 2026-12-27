@@ -210,6 +210,24 @@ describe("a stair keeps the sizes it is given", () => {
     expect(layoutOf(longer).flights[0]?.treadMm).toBe(320);
   });
 
+  it("requires four resolved risers for a second flight even when the default tread was enough", async () => {
+    const straight = await script(400, (ctx) => building.stair(ctx, {
+      id: "s", level: "L1", topLevel: "L2", from: at(0, 0), to: { x: units.mm(600), y: ft(0) },
+    }));
+    const edit = (values: Record<string, number | string | null>): Command => ({ type: "set_element_values", elementIds: ["s"], values });
+    expect(asStair(straight.elements.s!)?.treadMm).toBeUndefined();
+    expect(layoutOf(straight).flights[0]).toMatchObject({ risers: 3, treadMm: 300 });
+    for (const form of ["u_shape", "l_shape"]) {
+      expect(refusal(straight, edit({ "architecture.stair_form": form }))).toMatch(/four risers/);
+    }
+    expect(refusal(straight, edit({ "architecture.landing_depth_mm": 1200 }))).toMatch(/four risers/);
+    const split = apply(straight, [edit({ "architecture.stair_form": "u_shape", "architecture.risers": 4 })]);
+    expect(layoutOf(split).flights.map((f) => f.risers)).toEqual([2, 2]);
+    for (const risers of [3, null]) {
+      expect(refusal(split, edit({ "architecture.risers": risers }))).toMatch(/four risers/);
+    }
+  });
+
   it("uses automatic risers when adding a landing and bounds display detail for outsize saved lengths", async () => {
     const m = await script(400, (ctx) => building.stair(ctx, { id: "s", level: "L1", topLevel: "L2", tread: inch(11), from: at(0, 0), to: at(2, 0) }));
     expect(refusal(m, { type: "set_element_values", elementIds: ["s"], values: { "architecture.stair_form": "u_shape" } })).toMatch(/four risers/);
@@ -240,6 +258,13 @@ describe("stairs with no size named, and stairs already saved, keep their geomet
   }) as unknown as BimElement;
   const withSaved = (el: BimElement): ModelState => { const m = apply(EMPTY, LEVELS(10 * FT)); return { ...m, elements: { ...m.elements, s: el } }; };
   const U = { "architecture.stair_form": "u_shape", "architecture.risers": 20, "architecture.landing_depth_mm": 3 * FT };
+
+  it("still reads and accepts an unrelated edit to an older three-riser U stair", () => {
+    const legacy = withSaved(saved({ "architecture.stair_form": "u_shape", "architecture.risers": 3 }, 600));
+    const changed = apply(legacy, [{ type: "set_element_values", elementIds: ["s"], values: { mark: "Stair 1" } }]);
+    expect(asStair(changed.elements.s!)).toMatchObject({ form: "u_shape", risers: 3 });
+    expect(layoutOf(changed)).toEqual(layoutOf(legacy));
+  });
 
   it("a saved U stair is still drawn with 280 mm treads and a landing as deep as it is wide, also after a move", () => {
     const m = withSaved(saved(U, 7.5 * FT));
