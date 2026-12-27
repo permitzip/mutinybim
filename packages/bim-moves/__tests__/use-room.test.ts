@@ -197,6 +197,18 @@ function hardware(rides: readonly Data[] | null, extra: Data = {}, blocks: Reado
 const withHardware = (parts: readonly BimElement[], model = scene()): ModelState => ({ ...model, elements: { ...model.elements, ...Object.fromEntries(parts.map((e) => [e.id, e])) } });
 
 describe("with something put on it", () => {
+  it("checks a projecting grip against a screen beyond the drawer itself", () => {
+    const parts = hardware([{ piece: "tray" }], {}, { grip: [[-50, 50], [-380, -280], [620, 680]] });
+    const room = scene({ SCREEN: [WIDE, [-1070, -1040], TALL] });
+    expect(ask(room, { use: "tray" }).state).toBe("clear");
+    const hit = ask(withHardware(parts, room), { use: "tray" });
+    expect(hit).toMatchObject({ state: "blocked", inTheWay: [{ obstacleId: "SCREEN", sure: true }] });
+    expect(hit.hasMm).toBeCloseTo(660, 6);
+    // At the other end of the same motion the grip already crosses the screen.
+    const back = ask(withHardware(parts, room), { use: "tray", from: "Open", to: "Shut" });
+    expect(back).toMatchObject({ state: "not-proven", notChecked: [{ id: "SCREEN", reason: "the piece starts inside it" }] });
+  });
+
   it("is stopped by the body that stays, not by the one that goes along", () => {
     const stop = ask(withHardware(hardware([{ body: "plate", stays: true }, { piece: "cover" }])));
     expect(stop).toMatchObject({ state: "blocked", inTheWay: [{ obstacleId: "HW", sure: true }] });

@@ -1,6 +1,6 @@
 import {
   applyMat4, canonicalJson, CARRY_TRIGGER, clearanceFaceElevation, DEFAULT_WALKER_BODY, elementBodyBox, GROUND_BODY, INTERACTION_REACH_MM, interactionStateIndex, isPartModel3, lengthText, levelValue, paramValue, partClearances, partFloorMm,
-  partInteractions, reachesPlanBox, resolveDim, resolvePartModel, rideOn, unitSystemOf, usablesOf,
+  partInteractions, reachesPlanBox, resolveDim, resolvePartModel, rideOn, rideSettings, unitSystemOf, usablesOf,
   type ModelState, type ParamValue, type PartInstance, type PartInteraction, type PartTypeDefinition, type RideOf, type UnitSystem,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, boxConvex, closestVector, elementName, growAabb, loftConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
@@ -233,20 +233,32 @@ function planUse(model: ModelState, part: PartInstance, def: PartTypeDefinition,
     const axis = unit(less(p3(...applyMat4(place, [at[0] + along[0], at[1] + along[1], at[2] + along[2]])), pivot));
     return { solid, exact, joint: joint.id, by: joint.kind === "revolute" ? { kind: "turn", pivot, axis, deg: by } : { kind: "slide", along: times(axis, Math.sign(by)), mm: Math.abs(by) } };
   });
-  return { id: use.id, name: use.name, needs: `to ${action}`, pieces, riding: ridingOn(model, part, def, (body) => carrierOf(body)?.id ?? null) };
+  // Hardware is drawn at the saved pose. A check may start elsewhere, e.g.
+  // closing an open drawer in a model saved with that drawer shut.
+  const placeRider = (solid: Convex, joint: string, saved: number): Convex => {
+    const by = pieces.find((p) => p.joint === joint)?.by;
+    const startValue = joints.find((j) => j.id === joint)?.value;
+    if (!by || startValue == null) throw new Error("a moving attachment has no starting position");
+    const delta = startValue - saved;
+    return by.kind === "turn" ? turned(solid, by, delta) : shifted(solid, by.along, delta * Math.sign(goes.get(joint) ?? 0));
+  };
+  return { id: use.id, name: use.name, needs: `to ${action}`, pieces, riding: ridingOn(model, part, def, (body) => carrierOf(body)?.id ?? null, placeRider) };
 }
 
 /**
  * Follows a walk's rule for what is put on a part (`ride.ts`): each of its bodies goes with the piece it names, stays
  * where it says so, and otherwise goes with the piece it is nearest.
  */
-function ridingOn(model: ModelState, part: PartInstance, def: PartTypeDefinition, jointOf: (body: string) => string | null): Plan["riding"] {
+function ridingOn(model: ModelState, part: PartInstance, def: PartTypeDefinition, jointOf: (body: string) => string | null,
+  placeRider: (solid: Convex, joint: string, saved: number) => Convex): Plan["riding"] {
+  const saved = new Map<string, number>();
   let read: readonly { readonly id: string; readonly boxes: readonly Convex[] }[] | undefined;
   // As saved, which is where what is put on it was placed.
   const bodies = () => (read ??= (() => {
     const { model: mechanism } = def, place = placeOf(model, part);
     if (!mechanism || !isPartModel3(mechanism)) return [];
     const pose = resolvePartModel(mechanism, (d) => resolveDim(def, part.values, d), { detail: "fine" });
+    for (const joint of pose.joints ?? []) if (joint.value !== null) saved.set(joint.id, joint.value);
     const boxOf = new Map(pose.featureBounds.map((b) => [b.id, moved(boxConvex({ min: p3(...b.min), max: p3(...b.max) }), place)]));
     return (pose.bodies ?? []).map(({ id, program }) => ({ id, boxes: program.steps.flatMap((step) => boxOf.get(step.id) ?? []) }));
   })());
@@ -261,6 +273,14 @@ function ridingOn(model: ModelState, part: PartInstance, def: PartTypeDefinition
     }
     return on === null ? null : jointOf(on);
   };
+  const loose = (solid: Convex, exact: boolean, ride: RideOf): Loose => {
+    const box = aabbOfPoints(solid.points), goes = goesWith(ride, box);
+    if (goes === null) return { solid, box, exact, goes };
+    const value = saved.get(goes);
+    if (value === undefined) throw new Error("a moving attachment has no saved position");
+    const posed = placeRider(solid, goes, value);
+    return { solid: posed, box: aabbOfPoints(posed.points), exact, goes };
+  };
   return ({ id, grade, solids }) => {
     const ride = rideOn(model.elements, part.id, id), thing = model.elements[id];
     if (!ride || thing?.kind !== "part") return null;
@@ -268,8 +288,7 @@ function ridingOn(model: ModelState, part: PartInstance, def: PartTypeDefinition
     const held = its?.model ? moveHeldPieces(model, thing, its) : null;
     if (held) {
       return held.map(({ solid: drawn, round, body, feature }) => {
-        const solid = round ? outerCylinder(drawn) : drawn, box = aabbOfPoints(solid.points);
-        return { solid, box, exact: !round, goes: goesWith(ride.of(body, feature), box) };
+        return loose(round ? outerCylinder(drawn) : drawn, !round, ride.of(body, feature));
       });
     }
     // Its solids can't be told apart by body, so they have to all do the same.
@@ -277,7 +296,7 @@ function ridingOn(model: ModelState, part: PartInstance, def: PartTypeDefinition
     const features = its?.model?.features.map((f) => ride.of(owner.get(f.id) ?? GROUND_BODY, f.id)) ?? [];
     const [first = null, ...others] = features.length > 0 ? features : [ride.of(GROUND_BODY)];
     if (others.some((o) => canonicalJson(o) !== canonicalJson(first)) || solids.length === 0) return "unread";
-    return solids.map(({ solid, box }) => ({ solid, box, exact: grade === "exact", goes: goesWith(first, box) }));
+    return solids.map(({ solid }) => loose(solid, grade === "exact", first));
   };
 }
 
@@ -390,7 +409,20 @@ function sentence(name: string, needs: string, units: UnitSystem, { state, inThe
 export function openUses(model: ModelState, links: readonly MoveLink[]): UseCheck {
   const units = unitSystemOf(model), basis = { modelId: model.modelId, revision: Number(model.revision) };
   let known: readonly Standing[] | null = null;
-  const scene = () => (known ??= openScene(model, links).flatMap(([id, { grade, reason, pieces }]) => (grade === "reference" ? [] : [standingOf(id, grade, reason, pieces)])));
+  // Index riders while reading the scene. A projecting grip can miss the
+  // drawer's entire travel box, yet hit a wall before the drawer does.
+  const riders = new Map<string, Standing[]>();
+  const scene = () => (known ??= openScene(model, links).flatMap(([id, { grade, reason, pieces }]) => {
+    if (grade === "reference") return [];
+    const standing = standingOf(id, grade, reason, pieces), el = model.elements[id];
+    const on = el?.kind === "part" && rideSettings(el, model.elements).on;
+    if (on) {
+      let list = riders.get(on);
+      if (!list) riders.set(on, (list = []));
+      list.push(standing);
+    }
+    return [standing];
+  }));
   const drawn = new Map<string, Standing | null>();
   /** What can't be read as solids may still be drawn: then the box round the drawing is its outline. Null when it is nowhere near. */
   const roughly = (unread: Standing, near: Aabb): Standing | null => {
@@ -446,13 +478,30 @@ export function openUses(model: ModelState, links: readonly MoveLink[]): UseChec
       }
 
       const reaches = plan.pieces.map(reachOf), inTheWay: UseObstacle[] = [], notChecked: { id: string; reason: string }[] = [];
+      const surroundings = scene(), carried = new Map<string, readonly Loose[] | "unread">();
+      try {
+        for (const other of riders.get(partId) ?? []) {
+          const bodies = plan.riding(other);
+          if (!bodies) continue;
+          if (bodies === "unread") return unread("which of its attached pieces go along couldn't be read");
+          carried.set(other.id, bodies);
+          for (const { solid, exact, goes } of bodies) {
+            if (goes === null) continue;
+            const joint = plan.pieces.find((p) => p.joint === goes);
+            if (!joint) return unread("an attachment's joint couldn't be read");
+            reaches.push(reachOf({ ...joint, solid, exact }));
+          }
+        }
+      } catch (error) {
+        return unread(error instanceof Error ? error.message : "its attachments couldn't be read");
+      }
       const all = aabbOfPoints(reaches.flatMap(({ box }) => [box.min, box.max])), near = growAabb(all, NEAR_MM);
-      for (const standing of scene()) {
+      for (const standing of surroundings) {
         const { id } = standing, body = standing.grade === "unknown" ? roughly(standing, near) : standing;
         if (id === partId || !body || (body.box && !aabbOverlap(body.box, all))) continue;
         const { grade, solids } = body;
         if (grade === "unknown") { notChecked.push({ id, reason: wordsFor(id, body.reason) }); continue; }
-        const riding = plan.riding(body);
+        const riding = carried.get(id) ?? plan.riding(body);
         if (riding === "unread") { notChecked.push({ id, reason: "which of its pieces go along couldn't be read" }); continue; }
         const loose: readonly Loose[] = riding ?? solids.map((s) => ({ ...s, exact: grade === "exact", goes: null }));
         let best: { readonly share: number; readonly sure: boolean } | null = null, hasMm: number | null = null, why: string | null = null;
