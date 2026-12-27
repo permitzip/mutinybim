@@ -161,8 +161,6 @@ export function serviceWriteRefusal(id: string, view: View, recordWords: string,
   return null;
 }
 
-const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
 /** Whether `def` is a shipped starter/showcase type whose connector `endType`, `role`, or `openAsDesigned` may downgrade cleanly for an older peer (matching `linkForPeer`). */
 export function downgradeShippedBuiltinEndTypes(typeId: string, def: Extract<BimElement, { kind: "part_type" }>["definition"]): Extract<BimElement, { kind: "part_type" }>["definition"] {
   const dropEndType = !peerReads(CONNECTOR_END_TYPES_FEATURE);
@@ -253,7 +251,7 @@ function checkConnectors(working: Record<string, BimElement>, next: Extract<BimE
   for (const c of downgraded.connectors) {
     const was = before.get(c.id);
     const bearing = isBearingPort(c, registryInForce());
-    const changed = !was || was.domain !== c.domain || (isMemberPort(c) && !sameJson(was, c));
+    const changed = !was || was.domain !== c.domain || (isMemberPort(c) && !sameCanonicalJson(was, c));
     const memberProblem = changed && memberPortRefusal(c);
     if (memberProblem) refuse("invalid_value", `${name} (${c.label}). ${memberProblem}`, [next.id]);
     if (changed && bearing) {
@@ -263,7 +261,7 @@ function checkConnectors(working: Record<string, BimElement>, next: Extract<BimE
     if (changed && !bearing && !domains.includes(c.domain)) {
       refuse("invalid_value", `${name}'s ${c.label} connects to "${c.domain}", which this version of the model can't draw. Use a duct, pipe or electrical connection`, [next.id]);
     }
-    if (c.values !== undefined && !sameJson(c.values, was?.values) && !peerReadsServiceFeature(PARTS_CONNECTOR_VALUES_FEATURE)) {
+    if (c.values !== undefined && !sameCanonicalJson(c.values, was?.values) && !peerReadsServiceFeature(PARTS_CONNECTOR_VALUES_FEATURE)) {
       refuse("invalid_value", `${name}'s ${c.label} values can't be saved yet: the model server this model is open on is an older version that doesn't store connector values. Try again once the server is updated`, [next.id]);
     }
     const endTypeRefused = endTypeWriteRefusal(name, c.label, c.endType, was?.endType);
@@ -325,8 +323,8 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
     feature: PARTS_DATUM_FRAMES_FEATURE,
     guardUndo: true,
     // A frame added, moved or put in another order. Taking one off writes nothing new.
-    needed: (d, prior) => !sameJson(d.datumFrames ?? [], (prior?.datumFrames ?? []).filter((was) => d.datumFrames?.some((f) => f.name === was.name))),
-    unchanged: (n, p) => sameJson(n.datumFrames ?? [], p.datumFrames ?? []),
+    needed: (d, prior) => !sameCanonicalJson(d.datumFrames ?? [], (prior?.datumFrames ?? []).filter((was) => d.datumFrames?.some((f) => f.name === was.name))),
+    unchanged: (n, p) => sameCanonicalJson(n.datumFrames ?? [], p.datumFrames ?? []),
     cant: "doesn't store named datum frames",
     drops: (d, prior) => {
       const lost = lostDatumFrames(d, prior).map((f) => f.name);
@@ -346,7 +344,7 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   {
     feature: PARTS_SUPPORT_SOLIDS_FEATURE,
     needed: (d) => marksSupports(d),
-    unchanged: (n, p) => sameJson(p.model, n.model) && sameJson(p.geometry, n.geometry),
+    unchanged: (n, p) => sameCanonicalJson(p.model, n.model) && sameCanonicalJson(p.geometry, n.geometry),
     cant: "doesn't store which solids are supports",
     // A whole replacement from an older editor can omit every support mark.
     drops: (d, prior) => {
@@ -357,19 +355,19 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   {
     feature: PARTS_EXTENDED_CONNECTORS_FEATURE,
     needed: (d) => d.connectors.length > LEGACY_PART_CONNECTOR_LIMIT,
-    unchanged: (n, p) => sameJson(n.connectors, p.connectors),
+    unchanged: (n, p) => sameCanonicalJson(n.connectors, p.connectors),
     cant: `stores at most ${LEGACY_PART_CONNECTOR_LIMIT} connectors per part`,
   },
   {
     feature: PARTS_EXTENDED_GEOMETRY_FEATURE,
     needed: (d) => d.geometry.length > LEGACY_PART_GEOMETRY_LIMIT,
-    unchanged: (n, p) => sameJson(n.geometry, p.geometry),
+    unchanged: (n, p) => sameCanonicalJson(n.geometry, p.geometry),
     cant: `stores at most ${LEGACY_PART_GEOMETRY_LIMIT} simple solids per part`,
   },
   {
     feature: GEOMETRY_SOLID_PROGRAM_2_FEATURE,
     needed: (d) => (d.model !== undefined && isSolidProgramModel(d.model)) || d.source.kind === "script",
-    unchanged: (n, p) => sameJson(p.model, n.model) && sameJson(p.source, n.source),
+    unchanged: (n, p) => sameCanonicalJson(p.model, n.model) && sameCanonicalJson(p.source, n.source),
     cant: "doesn't store parts made with sweeps, lofts and patterns or by scripts",
   },
   {
@@ -381,67 +379,67 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   {
     feature: GEOMETRY_PART_MECHANISM_1_FEATURE,
     needed: (d) => d.model !== undefined && isPartModel3(d.model),
-    unchanged: (n, p) => sameJson(p.model, n.model),
+    unchanged: (n, p) => sameCanonicalJson(p.model, n.model),
     cant: "doesn't store parts that move (bodies and joints)",
   },
   {
     feature: GEOMETRY_PART_SKIN_1_FEATURE,
     needed: (d) => partModelHasSkins(d.model),
-    unchanged: (n, p) => sameJson(p.model, n.model),
+    unchanged: (n, p) => sameCanonicalJson(p.model, n.model),
     cant: "doesn't store smooth skins that follow a part's bodies",
   },
   {
     feature: GEOMETRY_PART_SKIN_2_FEATURE,
     needed: (d) => partModelHasFileSkins(d.model),
-    unchanged: (n, p) => sameJson(p.model, n.model),
+    unchanged: (n, p) => sameCanonicalJson(p.model, n.model),
     cant: "doesn't store skins whose surface is in a file",
   },
   {
     feature: PARTS_POSITION_VALUES_FEATURE,
     needed: (d) => Boolean(d.positions?.some((p) => p.values !== undefined || p.sweep !== undefined)),
-    unchanged: (n, p) => sameJson(p.positions, n.positions),
+    unchanged: (n, p) => sameCanonicalJson(p.positions, n.positions),
     cant: "doesn't store positions that set values or sweep a range",
   },
   {
     feature: PARTS_INTERACTIONS_FEATURE,
     needed: (d) => d.interactions !== undefined,
-    unchanged: (n, p) => sameJson(p.interactions, n.interactions),
+    unchanged: (n, p) => sameCanonicalJson(p.interactions, n.interactions),
     cant: "doesn't store what people can do with a part while walking",
   },
   {
     feature: PARTS_INTERACTION_GRIPS_FEATURE,
     needed: (d) => Boolean(d.interactions?.some((i) => i.grip)),
-    unchanged: (n, p) => sameJson(p.interactions, n.interactions),
+    unchanged: (n, p) => sameCanonicalJson(p.interactions, n.interactions),
     cant: "doesn't store how a hand holds a part while walking",
   },
   {
     feature: PARTS_INTERACTIONS_2_FEATURE,
     needed: (d) => Boolean(d.interactions?.some(interactionNeedsFeature2)),
-    unchanged: (n, p) => sameJson(p.interactions, n.interactions),
+    unchanged: (n, p) => sameCanonicalJson(p.interactions, n.interactions),
     cant: "doesn't store parts with a level to turn, a wait or a mover",
   },
   {
     feature: PARTS_INTERACTIONS_3_FEATURE,
     needed: (d) => Boolean(d.interactions?.some(interactionNeedsFeature3)),
-    unchanged: (n, p) => sameJson(p.interactions, n.interactions),
+    unchanged: (n, p) => sameCanonicalJson(p.interactions, n.interactions),
     cant: "doesn't store parts where using one thing moves another on the same part",
   },
   {
     feature: PARTS_BEHAVIORS_FEATURE,
     needed: (d) => d.behaviors !== undefined,
-    unchanged: (n, p) => sameJson(p.behaviors, n.behaviors),
+    unchanged: (n, p) => sameCanonicalJson(p.behaviors, n.behaviors),
     cant: "doesn't store what a part does while people walk, such as being driven or worn",
   },
   {
     feature: PARTS_MATERIALS_FEATURE,
     needed: (d) => d.materials !== undefined,
-    unchanged: (n, p) => sameJson(p.materials, n.materials),
+    unchanged: (n, p) => sameCanonicalJson(p.materials, n.materials),
     cant: "doesn't store parts with materials of their own",
   },
   {
     feature: MATERIALS_PAINT_2_FEATURE,
     needed: (d) => materialsNeedPaint2(d.materials),
-    unchanged: (n, p) => sameJson(p.materials, n.materials),
+    unchanged: (n, p) => sameCanonicalJson(p.materials, n.materials),
     cant: "doesn't store materials with normal or shine paintings or a cutout",
   },
 ];
@@ -473,7 +471,7 @@ export function partTypeFeatureRefusal(next: BimElement | undefined, prior: BimE
 /** A link written with `adapter` / `design` to a peer that doesn't read them goes out in the old shape, or is refused when the old shape can't say it. */
 function linkForPeer(working: Record<string, BimElement>, next: ServiceLink, prior: BimElement | undefined): void {
   if (next.adapter === undefined && next.design === undefined) return;
-  if (prior?.kind === "service_link" && prior.adapter === next.adapter && sameJson(prior.design, next.design)) return;
+  if (prior?.kind === "service_link" && prior.adapter === next.adapter && sameCanonicalJson(prior.design, next.design)) return;
   if (peerReadsServiceFeature(LINKS_DESIGN_FEATURE)) return;
   const legacy = legacyLinkShape(next);
   if (typeof legacy === "string") refuse("invalid_value", legacy, [next.id]);
@@ -530,14 +528,14 @@ function checkTouched(base: Readonly<Record<string, BimElement>>, working: Recor
     }
     if (next.kind === "part") {
       const prior = base[id];
-      if (!sameJson(next.straightSlider,prior?.kind === "part" ? prior.straightSlider : undefined) && !peerReads(PARTS_SAVED_SLIDER_FEATURE)) {
+      if (!sameCanonicalJson(next.straightSlider,prior?.kind === "part" ? prior.straightSlider : undefined) && !peerReads(PARTS_SAVED_SLIDER_FEATURE)) {
         refuse("invalid_value",`${recordName(next)}'s named slider can't be changed by this older model version.`,[next.id]);
       }
     }
     if (next.kind === "part" && next.connectorDispositions !== undefined) {
       const prior = base[id];
       const priorDisps = prior?.kind === "part" ? prior.connectorDispositions : undefined;
-      if (!sameJson(next.connectorDispositions, priorDisps) && !peerReads(PARTS_CONNECTOR_DISPOSITIONS_FEATURE)) {
+      if (!sameCanonicalJson(next.connectorDispositions, priorDisps) && !peerReads(PARTS_CONNECTOR_DISPOSITIONS_FEATURE)) {
         refuse("invalid_value", `${recordName(next)}'s connector dispositions can't be saved yet: the model server this model is open on is an older version that doesn't store connector dispositions. Try again once the server is updated`, [next.id]);
       }
     }
