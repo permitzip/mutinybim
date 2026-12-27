@@ -85,6 +85,8 @@ const PROTRUSION_MM = 4 * MM_PER_IN;
 const PROTRUSION_BOTTOM_MM = 27 * MM_PER_IN;
 /** Nothing may stand in a doorway's clear width below this height; hardware above it may project 4 in. (2021 IBC 1010.1.1.1). */
 const CLEAR_WIDTH_BOTTOM_MM = 34 * MM_PER_IN;
+/** A door's own sweep or kick plate is no thicker than this and stands no further past the wall's face. It turns with the leaf. */
+const LEAF_TRIM_MM = 0.5 * MM_PER_IN;
 /** Rounding slack on a limit an item may sit exactly at. */
 const FIT_MM = 0.5;
 const EXTERIOR_NAME = /\b(?:exterior|external)\b/i;
@@ -246,7 +248,9 @@ function nativeDoor(ctx: RuleContext, door: Opening, depthMm: number, allowanceM
   const across = openingFillOffsetMm(door) ?? 0;
   const centre = add(door.position, { x: u.y * across, y: -u.x * across });
   const zones: Zone[] = rolling ? [] : landings(centre, u, faceMm, door.width, depthMm, allowanceMm);
-  if (!rolling) zones.push({ kind: "doorway", poly: rect(centre, u, { x: -u.y, y: u.x }, -door.width / 2, door.width / 2, -faceMm, faceMm) });
+  // Inside the wall the frame takes the outer edge of the door's width at each jamb.
+  const clearHalf = door.width / 2 - FRAME_FACE_MM;
+  if (!rolling && clearHalf > 0) zones.push({ kind: "doorway", poly: rect(centre, u, { x: -u.y, y: u.x }, -clearHalf, clearHalf, -faceMm, faceMm) });
   for (const sweep of doorLeafSweeps(door, elements) ?? []) zones.push({ kind: "swing", sweep });
   if (zones.length === 0) return null;
   const { min, max } = boundsOf(zones.flatMap(zonePoints));
@@ -301,10 +305,12 @@ function linkedDoors(ctx: RuleContext, depthMm: number, allowanceMm: number): Do
   return out;
 }
 
+const doorIndexKey = ({ params }: RuleContext): string => `${DOOR_CLEARANCE_RULE}:${String(params.code_basis)}:${String(params.landing_depth_in)}:${String(params.width_allowance_in)}`;
+
 /** Every door's zones once per check run, bucketed on a plan grid so each element looks only at doors near it. */
 function doorIndex(ctx: RuleContext): DoorIndex {
   const { params } = ctx;
-  return ctx.once(`${DOOR_CLEARANCE_RULE}:${String(params.code_basis)}:${String(params.landing_depth_in)}:${String(params.width_allowance_in)}`, () => {
+  return ctx.once(doorIndexKey(ctx), () => {
     const { depthMm, allowanceMm, cite, assumed } = doorLandingOf(params, ctx.model.elements);
     const doors: DoorZones[] = [];
     for (const o of elementsOfKind(ctx.model.elements, "opening")) {
@@ -360,7 +366,7 @@ function area(poly: readonly Vec2[]): number {
 }
 
 /** The part of a convex outline more than a touch inside the convex landing (counter-clockwise or not), or null. */
-function inLanding(outline: readonly Vec2[], landing: readonly Vec2[]): Vec2[] | null {
+function inLanding(outline: readonly Vec2[], landing: readonly Vec2[], touchMm = TOUCH_MM): Vec2[] | null {
   const ccw = landing.reduce((s, a, i) => {
     const b = landing[(i + 1) % landing.length] as Vec2;
     return s + (a.x * b.y - b.x * a.y);
@@ -372,7 +378,7 @@ function inLanding(outline: readonly Vec2[], landing: readonly Vec2[]): Vec2[] |
     const e = sub(b, a);
     const l = Math.hypot(e.x, e.y) || 1;
     const n = { x: (-e.y * ccw) / l, y: (e.x * ccw) / l };
-    poly = clip1(poly, add(a, mul(n, TOUCH_MM)), n);
+    poly = clip1(poly, add(a, mul(n, touchMm)), n);
   }
   return poly.length >= 3 && area(poly) > 1 ? poly : null;
 }
@@ -396,25 +402,45 @@ function inSweep(outline: readonly Vec2[], s: DoorLeafSweep): boolean {
 
 type Piece = ReturnType<BodyRecord["pieces"]>[number];
 
+/** How far one solid stands past the wall's faces (0 or less inside them), and how thick it is across the wall. */
+function acrossWall(piece: Piece, { centre, u, faceMm }: Doorway): { readonly proudMm: number; readonly thickMm: number } {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of piece.points) {
+    const d = sub(p, centre);
+    const across = u.x * d.y - u.y * d.x;
+    lo = Math.min(lo, across);
+    hi = Math.max(hi, across);
+  }
+  return { proudMm: Math.max(hi, -lo) - faceMm, thickMm: hi - lo };
+}
+
+const isLeafTrim = (piece: Piece, doorway: Doorway): boolean => {
+  const { proudMm, thickMm } = acrossWall(piece, doorway);
+  return Math.max(proudMm, thickMm) <= LEAF_TRIM_MM + FIT_MM;
+};
+
+/** Whether a part is placed on this door's own wall, at the door: its frame, leaf or sill, and not something left in the way. */
+const mountedAtDoor = (part: Extract<BimElement, { kind: "part" }>, door: Opening): boolean =>
+  part.host?.kind === "wall_face" && part.host.elementId === door.hostId && Math.abs(part.host.stationMm - door.offset) <= door.width / 2;
+
 /**
  * Whether one solid keeps to what a door's own frame and hardware may take: at most 4 in. proud of the wall's faces
  * (IBC 1003.3.3), and out of the clear width unless it is 34 in. or higher (2021 IBC 1010.1.1.1). Lower solids, such as
  * jambs and casings, must stay at the frame. The landing itself need only be as wide as the door (IBC 1010.1.5, IRC R311.3).
  */
-function keepsToTheDoor(piece: Piece, { door, centre, u, faceMm }: Doorway, baseMm: number): boolean {
+function keepsToTheDoor(piece: Piece, doorway: Doorway, baseMm: number): boolean {
+  if (acrossWall(piece, doorway).proudMm > PROTRUSION_MM + FIT_MM) return false;
+  const { door, centre, u } = doorway;
   let bottom = Infinity;
   let left = Infinity;
   let right = -Infinity;
-  let proud = 0;
   for (const p of piece.points) {
-    const d = sub(p, centre);
-    const along = dot(d, u);
+    const along = dot(sub(p, centre), u);
     bottom = Math.min(bottom, p.z);
     left = Math.min(left, along);
     right = Math.max(right, along);
-    proud = Math.max(proud, Math.abs(u.x * d.y - u.y * d.x) - faceMm);
   }
-  if (proud > PROTRUSION_MM + FIT_MM) return false;
   const clearHalf = door.width / 2 - FRAME_FACE_MM - TOUCH_MM;
   return bottom >= baseMm + CLEAR_WIDTH_BOTTOM_MM - FIT_MM || left >= clearHalf || right <= -clearHalf;
 }
@@ -496,9 +522,13 @@ function doorRule(id: keyof typeof SEVERITY, title: string, version: number): Ru
     scope: "element",
     kinds: ["beam", "part", "run_segment", "run_fitting", "component"],
     params: PARAMS,
-    limits: `Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. A landing is as wide as the door and starts at the wall's face. What stands only within width_allowance_in beside it is a note (${DOOR_LANDING_SIDE_RULE}). A beam, pipe or duct in the doorway itself, inside the wall's thickness, counts as in the landing at a native door; a part there does not, since it may be the door's own frame or sill. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. A part declared opening_accessory and mounted at a native door is its hardware: solids over 4 in. proud of the wall, or in the clear width below 34 in., still count. Linked doors use approximate footprint frames, which start at the door's own box and not the wall's face, and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on every rule here (checks.rules lists them; checks.doorClearance sets them all; checks.clashes takes ruleParams by rule id).`,
+    limits: `Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. A landing is as wide as the door and starts at the wall's face; what stands only within width_allowance_in beside it is a note (${DOOR_LANDING_SIDE_RULE}). A solid in a native door's doorway, inside the wall's thickness, counts too, except frame solids at the jambs and head and a part mounted on the wall at the door. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. A part declared opening_accessory and mounted at a native door is its hardware: solids over 4 in. proud of the wall, or in the clear width below 34 in., still count, but not a leaf's sweep or kick plate up to 1/2 in. thick. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Parameters code_basis, landing_depth_in and width_allowance_in are the same on every rule here (checks.doorClearance sets them all; checks.clashes takes ruleParams by rule id).`,
     run(ctx, el) {
-      for (const hit of doorHits(ctx, el)) if (ruleOf(hit) === id) emitHit(ctx, el, id, hit);
+      // The three rules read the same hits: work them out once.
+      const known = ctx.once(`${doorIndexKey(ctx)}:hits`, () => new Map<string, readonly DoorHit[]>());
+      let hits = known.get(el.id);
+      if (!hits) known.set(el.id, (hits = doorHits(ctx, el)));
+      for (const hit of hits) if (ruleOf(hit) === id) emitHit(ctx, el, id, hit);
     },
   };
 }
@@ -515,6 +545,8 @@ interface DoorHit {
   readonly exteriorLanding: boolean;
   /** Only beside the landing: how far it stands outside the door's width. */
   readonly besideMm?: number;
+  /** Only in the doorway itself, inside the wall's thickness. */
+  readonly doorwayOnly?: boolean;
   /** Undeclared, but shaped as this door's hardware could be: the fix says how to declare it. Never a reason to clear it. */
   readonly maybeHardware?: boolean;
   readonly singleLanding?: { zone: LandingZone; outlines: Vec2[][] };
@@ -530,7 +562,9 @@ function standingHits(ctx: RuleContext, el: Component): DoorHit[] {
   const { min, max } = boundsOf(outline);
   const index = doorIndex(ctx);
   const near = doorsNear(ctx, el, index, min, max, own?.bottomMm ?? -Infinity, own?.topMm ?? Infinity);
-  return hitsOf(index, near, null, (d, topMm) => {
+  return hitsOf(index, near, null, (d, topMm, zone) => {
+    // A box round a component that isn't drawn can be the wall itself (a shear wall's design record).
+    if (zone === "doorway") return [];
     // A level with no elevation is matched by name, and then the door's floor is its floor.
     const span = own ?? (floor === null && d.level !== null && d.level === level ? componentBoxSpanMm(el, d.baseMm) : null);
     return span !== null && span.bottomMm < topMm && span.topMm > d.baseMm + FLOOR_MM ? [outline] : [];
@@ -550,33 +584,40 @@ function doorHits(ctx: RuleContext, el: BimElement): DoorHit[] {
     let pieces: readonly Piece[] = body.pieces();
     let maybeHardware = false;
     let accessory = false;
+    let inLandings = pieces;
+    let inDoorway = pieces;
     if (doorway && el.kind === "part") {
       const beyond = pieces.filter((piece) => !keepsToTheDoor(piece, doorway, d.baseMm));
       accessory = isAccessoryOfOpening(ctx.model, el, doorway.door);
-      if (accessory) pieces = beyond;
-      else maybeHardware = beyond.length === 0;
+      if (accessory) {
+        pieces = beyond;
+        inLandings = beyond.filter((piece) => !isLeafTrim(piece, doorway));
+      } else maybeHardware = beyond.length === 0;
+      // A frame at the jambs and head is no obstruction, nor is a leaf or sill placed at this door.
+      inDoorway = mountedAtDoor(el, doorway.door) ? [] : beyond;
     }
     if (pieces.length === 0) continue;
+    const solids = { swing: pieces, landing: inLandings, doorway: inDoorway };
     // Hardware already failed the door-specific limits. The general 27 in. allowance would clear a
     // shallow bar below 34 in. on the landing opposite the swing.
     const bottomMm = accessory ? null : pieces.reduce((z, piece) => piece.points.reduce((low, p) => Math.min(low, p.z), z), Infinity);
-    for (const hit of hitsOf(index, [d], bottomMm, (_, topMm) => outlinesBetween(pieces, d.baseMm + FLOOR_MM, topMm), el.kind === "beam" || el.kind === "run_segment" || el.kind === "run_fitting")) hits.push({ ...hit, maybeHardware });
+    for (const hit of hitsOf(index, [d], bottomMm, (_, topMm, zone) => outlinesBetween(solids[zone], d.baseMm + FLOOR_MM, topMm))) hits.push({ ...hit, maybeHardware: maybeHardware || (hit.doorwayOnly === true && el.kind === "part") });
   }
   return hits;
 }
 
 /**
  * `bottomMm`: the lowest point, or null when the shallow-projection allowance cannot apply (components and screened
- * hardware). `inDoorway`: the element also counts inside the wall's thickness.
+ * hardware). `outlinesFor`: what counts in each kind of zone, up to a height.
  */
-function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number | null, outlinesFor: (d: DoorZones, topMm: number) => Vec2[][], inDoorway = false): DoorHit[] {
+function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number | null, outlinesFor: (d: DoorZones, topMm: number, zone: "swing" | "landing" | "doorway") => Vec2[][]): DoorHit[] {
   const out: DoorHit[] = [];
   for (const d of doors) {
     // The landing screen stops at the headroom limit. A taller leaf can
     // still strike something above that plane, so sweep its full height.
     const landingTop = Math.min(d.topMm, d.baseMm + HEADROOM_MM);
-    const landing = outlinesFor(d, landingTop);
-    const swing = landingTop < d.topMm && d.zones.some((z) => z.kind === "swing") ? outlinesFor(d, d.topMm) : landing;
+    const landing = outlinesFor(d, landingTop, "landing");
+    const swing = d.zones.some((z) => z.kind === "swing") ? outlinesFor(d, d.topMm, "swing") : [];
     if (landing.length === 0 && swing.length === 0) continue;
     // Screen shallow objects separately from the physical swing. Attachment is not known here.
     const protrudes = bottomMm !== null && bottomMm >= d.baseMm + PROTRUSION_BOTTOM_MM;
@@ -587,11 +628,12 @@ function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number 
       if (z.kind === "doorway") return true;
       return !protrudes || Math.max(...part.map((p) => dot(sub(p, z.centre), z.n) - z.face)) > PROTRUSION_MM;
     };
-    const hit = (z: Zone): boolean => (z.kind === "swing" ? swing : landing).some((o) => inZone(o, z));
+    const hit = (z: Zone, outlines = z.kind === "swing" ? swing : landing): boolean => outlines.some((o) => inZone(o, z));
     const sides = d.zones.filter((z): z is LandingZone => z.kind === "landing" && hit(z));
     const landingsHit = sides.length;
     const swingHit = d.zones.some((z) => z.kind === "swing" && hit(z));
-    const doorwayHit = inDoorway && landingsHit === 0 && d.zones.some((z) => z.kind === "doorway" && hit(z));
+    const doorway = landingsHit === 0 && d.zones.find((z) => z.kind === "doorway");
+    const doorwayHit = doorway ? hit(doorway, outlinesFor(d, landingTop, "doorway")) : false;
     if (landingsHit === 0 && !swingHit && !doorwayHit) {
       const beside = d.zones.filter((z): z is LandingZone => z.kind === "beside" && hit(z));
       if (beside.length > 0) out.push({ d, cite: index.cite, assumed: index.assumed, where: "", exteriorLanding: false, besideMm: Math.min(...beside.map((z) => outsideMm(landing, z, d.halfWidthMm))) });
@@ -602,7 +644,7 @@ function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number 
     if (doorwayHit) where.push("doorway");
     if (landingsHit > 0) where.push(landingsHit === 2 ? "landings on both sides" : "landing");
     const singleLanding = !swingHit && landingsHit === 1 && sides[0] ? { zone: sides[0], outlines: landing } : undefined;
-    out.push({ d, cite: index.cite, assumed: index.assumed, where: where.join(" and "), exteriorLanding: d.exterior && (landingsHit > 0 || doorwayHit), singleLanding });
+    out.push({ d, cite: index.cite, assumed: index.assumed, where: where.join(" and "), exteriorLanding: d.exterior && (landingsHit > 0 || doorwayHit), singleLanding, ...(doorwayHit && !swingHit ? { doorwayOnly: true } : {}) });
   }
   return out;
 }
@@ -610,7 +652,7 @@ function hitsOf(index: DoorIndex, doors: readonly DoorZones[], bottomMm: number 
 /** How far outside the door's width the outlines stand, in one strip beside the landing. */
 function outsideMm(outlines: readonly Vec2[][], z: LandingZone, halfWidthMm: number): number {
   let nearest = Infinity;
-  for (const o of outlines) for (const p of inLanding(o, z.poly) ?? []) nearest = Math.min(nearest, Math.abs(dot(sub(p, z.centre), { x: z.n.y, y: -z.n.x })) - halfWidthMm);
+  for (const o of outlines) for (const p of inLanding(o, z.poly, 0) ?? []) nearest = Math.min(nearest, Math.abs(dot(sub(p, z.centre), { x: z.n.y, y: -z.n.x })) - halfWidthMm);
   return Math.max(0, nearest);
 }
 
@@ -656,7 +698,7 @@ function emitHit(ctx: RuleContext, el: BimElement, rule: keyof typeof SEVERITY, 
   const beside = hit.besideMm;
   const basis = assumed ? `assumed ${cite}; set code_basis` : `clear floor: ${cite}`;
   const suffix = d.exterior ? " (exterior): " : ": ";
-  const tail = beside !== undefined ? ` stands ${lengthText(beside, unitSystemOf(ctx.model))} outside the door's width, beside its landing` : divided ? ` is beyond a wall across the landing (${basis})` : ` is in its ${where} below the head (${basis})`;
+  const tail = beside !== undefined ? ` stands ${beside < FIT_MM ? "at the edge of" : `${lengthText(beside, unitSystemOf(ctx.model))} outside`} the door's width, beside its landing` : divided ? ` is beyond a wall across the landing (${basis})` : ` is in its ${where} below the head (${basis})`;
   // Shorten the names, not the citation, so the code basis survives the message limit.
   let room = 36;
   let name = describe(ctx, el, room);

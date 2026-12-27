@@ -92,6 +92,9 @@ describe("where a door's landing starts", () => {
 
   it("still reports steel in the doorway that stays inside the wall's thickness", () => {
     for (const fill of [0, 3, -3]) expect([fill, check([110, 200, -4, -2, 1.5, 4], { fill })]).toEqual([fill, error("(?:leaf swing|doorway)")]);
+    // Inside the wall, the outer 2 in. at a jamb is where the frame stands. 3 in. in is the clear width.
+    expect(check([137, 200, -4, -2, 1.5, 4])).toEqual([]);
+    expect(check([135, 200, -4, -2, 1.5, 4])).toEqual(error("doorway"));
     // The same steel beside the doorway, over the head, and under the floor.
     expect(check([138, 200, -4, -2, 1.5, 4])).toEqual([]);
     expect(check([60, 200, -4, -2, 81, 88])).toEqual([]);
