@@ -6,7 +6,7 @@
  * four corners a label stands clear of the pipes and of the other labels.
  */
 import { ISOMETRIC_AZIMUTHS, ONE_LINE_TEXT_MM, asElementId, layoutNote, oneLineTextHeight, type DiagramNode, type DiagramPipe, type OneLineItem } from "@permitzip/bim-kernel";
-import { layoutPipingIsometric } from "../src/diagrams/isometric-layout";
+import { layoutPipingIsometric, projectIsometric } from "../src/diagrams/isometric-layout";
 
 const FT = 304.8;
 type P3 = readonly [x: number, y: number, z: number];
@@ -96,5 +96,18 @@ describe("labels on a piping isometric", () => {
     // Right after its label and under the same id, which is how the editor knows to move it with the label.
     const name = items[items.indexOf(leader) - 1];
     expect(name).toMatchObject({ shape: "text", nodeId: leader.nodeId });
+  });
+
+  it("keeps a floor's mark where a fixture's name would take its room", () => {
+    // A stack between two others that set the drawing's size, and a fixture level with its floor on each side of it.
+    const pipework = [-30, 0, 30].map((x) => pipe(`stack${x}`, [x, -x, -5], [x, -x, 15]));
+    const options = { levels: [{ id: asElementId("l1"), name: "Level 1", elevationMm: 0 }], showFloorDatums: true };
+    const perFoot = projectIsometric({ x: FT, y: -FT, z: 0 }).x * layoutPipingIsometric([], pipework, options).scale;
+    const beside = (id: string, mm: number) => station(id, "terminal", id, [mm / perFoot, -mm / perFoot, 0]);
+    const { items } = layoutPipingIsometric([beside("WC-1", -36), beside("WC-2", 12)], pipework, options);
+    const middle = pipes(items).find((p) => p.nodeId === "pipe:stack0")?.points[0].x ?? NaN;
+    expect(items.filter((i): i is Line => i.shape === "line" && i.nodeId === "floors" && i.points[0].x < middle && i.points[1].x > middle)).toHaveLength(1);
+    expect(labels(items).map((l) => l.name).sort()).toEqual(["LEVEL 1 (0'-0\")", "LEVEL 1 (0'-0\")", "LEVEL 1 (0'-0\")", "WC-1", "WC-2"]);
+    expect(overlapping(items)).toEqual([]);
   });
 });
