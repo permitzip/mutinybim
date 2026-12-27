@@ -129,7 +129,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     // Sixteen precast beams keep their profiles as linked meshes (#1217), including the S-507 tee and S-601 pocket girder.
     // S-503's two RB24/16 tie beams are plain beams (a type that names the section) and go out as boxes.
     const originals = beams(model).filter((b) => b.classId !== "struct.beam_precast");
-    const { edge, level, plates, rafters, steelCount, moved, stretched, shell } = showcaseBeamInventory(originals);
+    const { edge, level, plates, rafters, steelCount, moved, stretched, shell, feedback } = showcaseBeamInventory(originals);
     const { back, of, out, file } = roundTrip(model);
     // Match by GlobalId. A tee that vanished or was replaced by a box must fail even if another mesh took its place.
     const meshes = beams(model).filter((b) => b.classId === "struct.beam_precast");
@@ -172,7 +172,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
       expect(axis.items[1].value * length).toBeCloseTo(run / 3, 3);
       expect(of(beam)).toBeUndefined();
     }
-    for (const beam of [...stretched, ...moved, ...shell, ...plates]) {
+    for (const beam of [...stretched, ...moved, ...shell, ...feedback, ...plates]) {
       const product = products.get(out.report.globalIds[beam.id] ?? "");
       if (!product) throw new Error(`${beam.id} was not written`);
       const solid = extrusionOf(file, product);

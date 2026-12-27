@@ -18,6 +18,9 @@
     "struct.floor_framing_inputs",
     "struct.floor_framing_review"
   ],
+  "packages/bim-first-party/__tests__/showcase-hollow-metal-follow.test.ts": [
+    "architecture.hollow_metal_wall"
+  ],
   "packages/bim-first-party/__tests__/showcase-post-on-beam-s508.test.ts": [
     "struct.column_on_beam"
   ],
@@ -48,6 +51,9 @@
   "packages/bim-first-party/__tests__/wood-framing-cuts.test.ts": [
     "struct.framing_cut_limits",
     "struct.framing_cut_review"
+  ],
+  "packages/bim-first-party/__tests__/wood-products-model.test.ts": [
+    "struct.wood_member_catalog_review"
   ],
   "packages/bim-lint/__tests__/annotation-lost-anchor.test.ts": [
     "annotation-lost-anchor"

@@ -299,7 +299,10 @@ interface RoutedSystemEdge {
   readonly elementIds: readonly ElementId[];
   /** Branch flow serving the terminal/leaf along this edge (CFM or GPM). */
   readonly flow: number;
-  /** Peak trunk flow at the root air handler / plant equipment along this path. */
+  /** Paths that name the same load share this key. */
+  readonly loadKey: RunGraphNode;
+  readonly sharedHeader: boolean;
+  /** Trunk flow for one source, or the terminal demand on a common air header. */
   readonly rootFlow: number;
 }
 
@@ -414,6 +417,7 @@ function discoverRoutedSystemEdges(
 
     const sourceNodeSet = new Set<RunGraphNode>(sources.map((s) => s.node));
     const sourcePartIds = new Set<ElementId>(sources.map((s) => s.partId));
+    const sharedHeader = isAir && sources.length > 1;
 
     for (const bfsRoot of sources) {
       const rootPart = elements[bfsRoot.partId];
@@ -466,7 +470,9 @@ function discoverRoutedSystemEdges(
 
         // The segment closest to the leaf/terminal carries the branch's actual flow, while `peakFlow`
         // is the trunk flow at the central air handler or plant equipment.
-        let branchFlow = segments.findLast((segment) => segment.flow > 0)?.flow ?? 0;
+        // On a shared header an upstream segment can also carry other loads.
+        const leg = sharedHeader ? segments.at(-1) : segments.findLast((segment) => segment.flow > 0);
+        let branchFlow = leg?.flow ?? 0;
         if (branchFlow <= 0) {
           const targetPart = elements[target.partId];
           if (targetPart?.kind === "part") {
@@ -479,6 +485,9 @@ function discoverRoutedSystemEdges(
           }
         }
         if (peakFlow <= 0) peakFlow = branchFlow;
+        // A tee feeding several ports on one unit still carries one load per terminal.
+        // A split between different units cannot be assigned to either unit here.
+        if (sharedHeader) peakFlow = sourcePartIds.size === 1 ? branchFlow : 0;
 
         const fromEntry = reverseForReturn ? target : bfsRoot;
         const toEntry = reverseForReturn ? bfsRoot : target;
@@ -489,6 +498,8 @@ function discoverRoutedSystemEdges(
           toPortId: toEntry.connId,
           rootPartId: bfsRoot.partId,
           leafPartId: target.partId,
+          loadKey: sharedHeader ? target.node : startId,
+          sharedHeader,
           system,
           segments,
           elementIds: chainIds,
@@ -533,6 +544,9 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   const partIds = new Set<ElementId>();
   const liveCfmByPart = new Map<ElementId, number>();
   const liveGpmByPart = new Map<ElementId, number>();
+  // Count independent trunks of one service without adding supply to return.
+  // On a shared header, count each distinct load instead of each path to it.
+  const airTrunks = new Map<ElementId, Map<string, Map<string, number>>>();
 
   const bumpFlow = (map: Map<ElementId, number>, id: ElementId, val: number) => {
     if (val > 0) map.set(id, Math.max(map.get(id) ?? 0, val));
@@ -596,7 +610,11 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
     disc.edges.forEach((re, idx) => {
       if (hidden.has(re.fromPartId) || hidden.has(re.toPartId)) return;
       if (isAir) {
-        bumpFlow(liveCfmByPart, re.rootPartId, re.rootFlow);
+        let streams = airTrunks.get(re.rootPartId);
+        if (!streams) airTrunks.set(re.rootPartId, (streams = new Map<string, Map<string, number>>()));
+        let loads = streams.get(sys.systemKind);
+        if (!loads) streams.set(sys.systemKind, (loads = new Map<string, number>()));
+        loads.set(re.loadKey, Math.max(loads.get(re.loadKey) ?? 0, re.rootFlow));
         bumpFlow(liveCfmByPart, re.leafPartId, re.flow);
       } else {
         bumpFlow(liveGpmByPart, re.rootPartId, re.rootFlow);
@@ -614,7 +632,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
           : "";
       const code = streamCode(sys.systemKind);
       const label = sizeStr ? `${code} ${sizeStr}` : code;
-      const load = re.flow > 0 ? (isAir ? airflowText(re.flow, context.units) : gpmText(re.flow)) : undefined;
+      const load = !re.sharedHeader && re.flow > 0 ? (isAir ? airflowText(re.flow, context.units) : gpmText(re.flow)) : undefined;
       const isReturn = isHydronicReturnKind(sys.systemKind) || isReturnAirStream(sys.systemKind);
       const isDashed = isReturn || sys.systemKind === "outside_air";
       const selects = drawnRunSelects(re.segments);
@@ -656,6 +674,14 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
         children: [],
         role: "terminal",
       });
+    }
+  }
+
+  for (const [id, streams] of airTrunks) {
+    for (const loads of streams.values()) {
+      let total = 0;
+      for (const cfm of loads.values()) total += cfm;
+      bumpFlow(liveCfmByPart, id, total);
     }
   }
 
@@ -1129,6 +1155,7 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
   // outlets. Align it with its own terminal. Keep an exhaust hood on its fan's
   // row when the same column also contains a supply branch.
   const zoneNodes = byBand.air_zone;
+  const zoneIds = new Set(zoneNodes.map((n) => n.id));
   const terminals = new Set(byBand.air_terminal.map(t => t.id));
   const handlers = new Set(byBand.air_handler.map(h => h.id));
   const downstream = new Map<string, string[]>();
@@ -1193,7 +1220,23 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
   }
 
   // --- Top band (Controls): horizontal strip above air handlers
-  let highestY = airTopY;
+  // A return leaving the right side of a zone box and entering the left of a
+  // unit must clear both columns. Its short outlet stub leaves the airflow
+  // label on the upper stretch. Reserve the printed rows before placing controls.
+  const edgeWords = (edge: DiagramLinkEdge) => [edge.label, edge.load].filter(Boolean).join(" · ");
+  const upperReturns = new Map<string, number>();
+  let returnTop = -Infinity;
+  for (const edge of graph.edges ?? []) {
+    if (!edge.service || !isReturnAirStream(edge.service) || !edge.fromPortId || !edge.toPortId) continue;
+    if (!zoneIds.has(edge.fromNodeId) || !handlers.has(edge.toNodeId)) continue;
+    const from = measured.get(edge.fromNodeId)?.probe?.ports.get(edge.fromPortId);
+    const to = measured.get(edge.toNodeId)?.probe?.ports.get(edge.toPortId);
+    if (from?.side !== "right" || to?.side !== "left") continue;
+    const y = r2(Math.max(airTopY, returnTop) + LANE_MM);
+    upperReturns.set(edge.id, y);
+    returnTop = edgeLabelTopY(y, fitEdgeLabel(edgeWords(edge), COL_GAP_X - 8).length);
+  }
+  let highestY = Math.max(airTopY, returnTop);
   // Signal lines run in lanes over the units, above the ducts that turn over a unit's top.
   const overTop = new Map<string, number>();
   for (const e of graph.edges ?? []) if (e.kind !== "control" && e.kind !== "signal") overTop.set(e.toNodeId, (overTop.get(e.toNodeId) ?? 0) + 1);
@@ -1203,7 +1246,7 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
   const bandWidth = byBand.controls.reduce((w, n) => w + nodeWidth(n) + CONTROL_LABEL_REACH, 0);
   const overUnits = railed && bandWidth <= handlerRight && [...rails.keys()].every((id) => handlers.has(id) || byBand.controls.some((n) => n.id === id));
   const bandFloorY = overUnits ? Math.max(...byBand.air_handler.map((n) => (centerById.get(n.id)?.y ?? 0) + (measured.get(n.id)?.heightMm ?? 0) / 2)) : airTopY;
-  const laneBaseY = r2(bandFloorY + 12 + 3 * Math.max(0, ...overTop.values()));
+  const laneBaseY = r2(Math.max(bandFloorY + 12 + 3 * Math.max(0, ...overTop.values()), returnTop + LANE_MM));
   if (byBand.controls.length > 0) {
     // Devices with tags hang them under the box, so the band's boxes share a bottom edge; without tags they share a centre, as before.
     const bandRail = Math.max(0, ...byBand.controls.map((n) => rails.get(n.id)?.tagBottomMm ?? 0));
@@ -1213,7 +1256,7 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
       const m = measureOf(node);
       const w = nodeWidth(node);
       const cx = r2(ctrlX + w / 2);
-      const ctrlY = railed ? r2(ctrlBotY + m.heightMm / 2) : r2(airTopY + BAND_GAP_Y);
+      const ctrlY = railed ? r2(ctrlBotY + m.heightMm / 2) : r2(Math.max(airTopY + BAND_GAP_Y, returnTop + LANE_MM + m.heightMm / 2));
       centerById.set(node.id, pt(cx, ctrlY));
       ctrlX += w + (railed ? CONTROL_LABEL_REACH : 28);
       highestY = Math.max(highestY, ctrlY + m.heightMm / 2);
@@ -1336,7 +1379,6 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
     return [{ lo: min.y - 6, hi: max.y + 11 }];
   });
   const rowsTaken = [...terminals].flatMap((id) => centerById.get(id)?.y ?? []);
-  const zoneIds = new Set(zoneNodes.map((n) => n.id));
   const crossingRow = (edge: DiagramLinkEdge, from: Vec2, to: Vec2, rowY: number): number => {
     if (!airZoneBounds || zoneIds.has(edge.fromNodeId) || zoneIds.has(edge.toNodeId) || Math.min(from.x, to.x) >= airZoneBounds.minX || Math.max(from.x, to.x) <= airZoneBounds.maxX) return rowY;
     const blocked = (y: number): boolean => zoneBoxes.some((b) => y > b.lo && y < b.hi);
@@ -1382,7 +1424,7 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
       const lanes = overLanes.get(edge.toNodeId) ?? [];
       overLanes.set(edge.toNodeId, lanes);
       if (!lanes.includes(main)) lanes.push(main);
-      overY = r2(toComp.bounds.max.y + 4.5 + lanes.indexOf(main) * 3.0);
+      overY = upperReturns.get(edge.id) ?? r2(toComp.bounds.max.y + 4.5 + lanes.indexOf(main) * 3.0);
       mains.addRows(main, overY, crossY);
       mains.addRows(crossMain, startPt.y, crossY);
     } else {
@@ -1494,8 +1536,8 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
         labelRoomMm = Math.max(24, segLen * 0.5);
         arrowAt = pt(r2((turnX + startPt.x) / 2), startPt.y);
         arrowDir = turnX >= startPt.x ? 1 : -1;
-        if (segLen < ROW_LABEL_MM / 2) {
-          // Between two parts of one column the line turns right away: its label goes where it passes over the second.
+        if (upperReturns.has(edge.id) || segLen < ROW_LABEL_MM / 2) {
+          // When the line turns right away, label the upper stretch, clear of the outlet tag.
           labelX = r2(Math.min(jogX, dropX) + 4);
           labelLineY = aboveY;
           labelRoomMm = Math.max(24, Math.abs(jogX - dropX) - 8);
@@ -1550,7 +1592,7 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
 
     if (arrowAt) items.push(flowChevron(arrowAt, arrowDir, pieceId));
 
-    const edgeText = [edge.label, edge.load].filter((s): s is string => typeof s === "string" && s.length > 0).join(" · ");
+    const edgeText = edgeWords(edge);
     if (edgeText) {
       const lines = labelRoomMm === null ? [edgeText] : fitEdgeLabel(edgeText, labelRoomMm);
       items.push({
