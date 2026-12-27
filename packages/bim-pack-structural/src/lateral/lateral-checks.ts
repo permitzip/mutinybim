@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { lengthText, unitSystemOf, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { penetration, type Convex, type P3, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { feetIn } from "../feet-text";
 import { lateralSystemOf } from "./lateral-from-model";
 import { isLateralSystem } from "./lateral-settings";
 import { holdDownsOf } from "./lateral-views";
@@ -42,7 +43,7 @@ function runFor(severity: "error" | "warning", rule: string) {
         elementIds: [...new Set(f.ids.filter((id) => ctx.model.elements[id]))],
         subject: `${f.code}:${f.message}`,
         at: atOf(el, f.at ?? positionOf(el), f.z ?? 0),
-        message: f.message.slice(0, 160),
+        message: feetIn(f.message, unitSystemOf(ctx.model)).slice(0, 160),
         fix: { tool: "bim_run_script", hint: "Read the system with structural.lateralSystemOf; fix the walls, footings or lines it names, or restate the forces and capacities" },
       });
     }

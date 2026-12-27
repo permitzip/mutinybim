@@ -53,7 +53,9 @@ export const LATERAL_SYSTEM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     const read = lateralSystemOf(ctx.elements, el, units);
     if (!read) return [];
     const out: PlanGraphic[] = [];
-    const label = (at: Vec2, s: string, bold = false, dy = 0) => { if (s) out.push({ form: "text", at, text: s, heightMm: LABEL_MM, rotationDeg: 0, anchor: "middle", bold, ...(dy ? { paperOffsetMm: { x: 0, y: dy } } : {}) }); };
+    // A label across a wall that runs up the sheet would sit on its studs, so there it starts beside the wall.
+    const label = (at: Vec2, s: string, bold: boolean, dy: number, up = false) => { if (s) out.push({ form: "text", at, text: s, heightMm: LABEL_MM, rotationDeg: 0, anchor: up ? "start" : "middle", bold, paperOffsetMm: { x: up ? 4 : 0, y: dy } }); };
+    const upright = (a: Vec2, b: Vec2) => Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
     const own = (wallId: string) => {
       const w = ctx.elements[wallId];
       return w ? levelOf(ctx.elements, w)?.id === ctx.levelId : false;
@@ -65,14 +67,15 @@ export const LATERAL_SYSTEM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
         out.push(s.counted ? { form: "line", a: s.a, b: s.b, pen: "wide", ...tone } : { form: "line", a: s.a, b: s.b, pen: "thin", dash: "6 4", ...tone });
         if (!ink || !s.counted) continue;
         const v = maxBy(read.demands.filter((d) => d.segmentId === s.id), (d) => d.unitShear);
-        label({ x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 }, `${s.id.split("-").pop()}: ${quantityText(units, "line_load", v * 1000)}`, false, 3);
+        label({ x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 }, `${s.whole ? (s.whole.method === "ftao" ? "FTAO" : "Perforated") : s.id.split("-").pop()}: ${quantityText(units, "line_load", v * 1000)}`, false, 4.6, upright(s.a, s.b));
       }
       const segs = l.segments;
-      if (!segs.length) continue;
+      const [first] = segs;
+      if (!first) continue;
       const mid = { x: segs.reduce((t, s) => t + (s.a.x + s.b.x) / 2, 0) / segs.length, y: segs.reduce((t, s) => t + (s.a.y + s.b.y) / 2, 0) / segs.length };
       const f = maxBy(read.lineResults.filter((r) => r.lineId === l.id), (r) => Math.abs(r.force));
       // The storey above's label sits beyond this storey's, so a line over a line reads as two.
-      label(mid, `LINE ${l.id}${ink ? `: ${quantityText(units, "force", f)}` : " above"}`, ink, ink ? -4 : -8);
+      label(mid, `LINE ${l.id}${ink ? `: ${quantityText(units, "force", f)}` : " above"}`, ink, ink ? -4 : -8, upright(first.a, first.b));
     }
     const downs = holdDownsOf(read);
     for (const h of downs) {
@@ -83,7 +86,7 @@ export const LATERAL_SYSTEM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       const [cx, cy] = [(seg.a.x + seg.b.x) / 2 - h.at.x, (seg.a.y + seg.b.y) / 2 - h.at.y];
       const shared = downs.some((o) => o !== h && Math.hypot(o.at.x - h.at.x, o.at.y - h.at.y) < 200);
       const step = shared ? LABEL_STEP_MM / (Math.hypot(cx, cy) || 1) : 0;
-      label({ x: h.at.x + cx * step, y: h.at.y + cy * step }, `HD ${quantityText(units, "force", h.tension)}`, false, 7);
+      label({ x: h.at.x + cx * step, y: h.at.y + cy * step }, `HD ${quantityText(units, "force", h.tension)}`, false, 7, upright(seg.a, seg.b));
     }
     const seen = new Set<string>();
     for (const c of read.chords) {
