@@ -46,10 +46,10 @@ describe("Showcase A-1109: openings through a pitched roof", () => {
     expect(clashes(closeOpenings(m, roof))).toEqual([...THROUGH].sort());
   });
 
-  it("clears the ducts of Building B's rooftop unit and fan through the flat roofing, and reports them with it closed", () => {
+  it("clears the ducts of Building B's rooftop unit and fans through the flat roofing, and reports them with it closed", () => {
     const ids = ["roof-dh-flat"];
     expect(clashes(m, "roof-dh-flat", ids)).toEqual([]);
-    expect(clashes(closeOpenings(m, "roof-dh-flat"), "roof-dh-flat", ids)).toEqual(["ba201-exhaust-s1", "ba201-main-s1"]);
+    expect(clashes(closeOpenings(m, "roof-dh-flat"), "roof-dh-flat", ids)).toEqual(["ba201-break-s1", "ba201-exhaust-s1", "ba201-main-s1"]);
   });
 
   it("takes its thickness from its type, and keeps its openings when the type changes", () => {
