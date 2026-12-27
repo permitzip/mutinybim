@@ -13142,7 +13142,9 @@ export interface ViewAtmosphere {
   readonly hdriMode?: ViewHdriMode; readonly hdriUri?: string | null;
   readonly hdriIntensity?: number; readonly hdriRotationDeg?: number; readonly hdriAsBackground?: boolean;
   readonly exposureOffset?: number;
-  readonly emitterDimmer?: number; readonly emitterColorTempK?: number | null;
+  readonly emitterDimmer?: number;
+  /** The color of every lamp, 1800 to 12,000 K. In a realistic room eyes get used to 2500 to 8000 K: warm or cool, not orange or blue. Outside that range the color stays strong. */
+  readonly emitterColorTempK?: number | null;
   readonly interiorSpotShadows?: boolean;
   readonly siteContext?: ViewSiteContextVisibility;
   /** How much daylight, sky and fill light is taken away, 0 to 1. Lamps and the flashlight stay. */
