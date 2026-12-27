@@ -1266,7 +1266,7 @@ export default defineScript({
     building.footing(ctx, { level, at: at(10, 20), width: units.ft(20), depth: units.ft(2), thickness: units.in(12), baseOffset: units.in(-12), mark: "WF4" });
     building.footing(ctx, { level, at: at(30, 20), width: units.ft(20), depth: units.ft(2), thickness: units.in(12), baseOffset: units.in(-28), mark: "WF5" });
 
-    const findings = checks.clashes(ctx, { ruleset: "default", scope: "all" }).filter((f) => f.rule === "struct.footing_step");
+    const findings = checks.clashes(ctx, { onlyRules: ["struct.footing_step"], scope: "touched" });
     ctx.report("Footing step check", findings.map((f) => ({ footings: f.elementIds, message: f.message })));
     ctx.label("WF1 to WF3 follow the typical footing step; WF4 to WF5 step abruptly and the check says what is short.");
   },
