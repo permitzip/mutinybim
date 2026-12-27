@@ -29,6 +29,7 @@ import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { BARRIER_GROUP } from "./showcase-barrier-laps";
+import { GIVEN_STAIR_GROUP } from "./showcase-stair-given-sizes";
 import { STUD_SPACE_GROUP } from "./showcase-stud-space";
 import { RAFTER_PLATES_GROUP } from "./showcase-rafter-plates";
 import { INDOOR_DECKS_GROUP } from "./showcase-indoor-decks";
@@ -116,6 +117,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     WALL_TYPE_THICKNESS_GROUP,
     EXCLUDE_PLAYABLE_PARTS.value,
     EXCLUDE_AVATARS.value,
+    GIVEN_STAIR_GROUP,
     EXCLUDE_WALK_GAME.value,
     EXCLUDE_CHASE_GAME.value,
     EXCLUDE_FINDING_GAME.value,
