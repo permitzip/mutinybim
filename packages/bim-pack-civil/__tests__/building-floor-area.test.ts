@@ -5,6 +5,7 @@
  * count the floors people use: not the roof deck over them, and not the pads at
  * the doors. The model is synthetic: a 10 m x 5 m building on a 20 m x 20 m lot.
  */
+import { discoverBuildingGeometry } from "../src/site-zoning";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type ViewElement, type ViewGraphicsContext } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, SITE_LAYOUT_CLASS, evaluateSiteStatistics } from "../src";
@@ -158,6 +159,10 @@ describe("the building area of a site plan", () => {
     it("leaves the sound floor's area as the least there is, still tells the deck from the floor, and passes nothing", () => {
       expect(withPackSet(SET, () => buildingSlabs(m)).floors.map((s) => s.id)).toEqual(["floor", "damaged"]);
       expect(areas(m)).toMatchObject({ floor: 50, footprint: 50, far: 0.125 });
+      const geometry = withPackSet(SET, () => discoverBuildingGeometry(m));
+      expect(geometry.groundFootprints.find((fp) => fp.elementId === "damaged")?.outline).toEqual([
+        { x: 2000, y: 1000 }, { x: 6000, y: 1000 }, { x: 6000, y: 3000 },
+      ]);
       const s = statistics(m);
       expect(s.unmeasured).toEqual([{ id: "damaged", name: "damaged", kind: "slab" }]);
       expect(s.scope).toMatchObject({ far: false, impervious: false });

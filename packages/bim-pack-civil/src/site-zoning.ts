@@ -329,7 +329,7 @@ function measuredAreaSqFt(outline: readonly Vec2[]): number | null {
  * its other corners: it adds no area, but it is still in the way.
  */
 function unmeasuredFootprint(footprint: Omit<BuildingFootprintSummary, "areaSqFt">): BuildingFootprintSummary {
-  return { ...footprint, outline: footprint.outline.filter(Boolean), areaSqFt: 0 };
+  return { ...footprint, outline: footprint.outline.filter(hasCoordinates), areaSqFt: 0 };
 }
 
 // ── Building Footprint & GFA Discovery (Live from Model Elements) ────────────
@@ -1023,7 +1023,7 @@ export function evaluateSiteStatistics(
     accessible: parkingWithinParcel,
     loading: parcelMeasured && coverageWithinParcel,
   };
-  const overallPass = allLimitsSet && Object.values(scope).every(Boolean)
+  const overallPass = unmeasured.size === 0 && allLimitsSet && Object.values(scope).every(Boolean)
     && passFar && passImpervious && passOpenSpace && passParking && passAda && passLoading && passSetbacks && passEasements;
 
   // The room fallback retains only one outline, so it cannot prove a site-wide check.
