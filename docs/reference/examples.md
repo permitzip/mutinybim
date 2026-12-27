@@ -9383,6 +9383,57 @@ export default defineScript({
 });
 ```
 
+## Steam supply and steam condensate return
+
+Connects two sample steel pipes to equipment with separate steam and condensate return ports. The service names identify the pipes only. Check sizes, materials and operating conditions separately.
+
+Run it: `npm run example -- steam-service-kinds`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steam-service-kinds.ts`](../../packages/bim-script/examples/steam-service-kinds.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Example geometry only. The two service names do not size pipe or rate its material. */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part_type", "part", "mep_system", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const services = [
+      { id: "mechanical.steam_supply", port: "steam", y: -150, flowDirection: "in" },
+      { id: "mechanical.steam_condensate_return", port: "return", y: 150, flowDirection: "out" },
+    ] as const;
+    const kinds = parts.systemKinds("pipe");
+    const typeId = "example.steam-unit";
+    const body = parts.part("Steam equipment", { type: "Two connections", category: "mechanical_equipment" });
+    body.box({ length: mm(500), width: mm(600), height: mm(500) });
+    for (const { id, port, y, flowDirection } of services) {
+      const row = kinds.find(k => k.id === id);
+      if (!row) throw new Error("Load a version of the Mechanical add-on that provides " + id);
+      body.connectorAt({ id: port, label: row.label, domain: "pipe", systemKind: id,
+        shape: "round", diameter: units.in(2), facing: [1, 0, 0], at: [mm(250), mm(y), mm(250)], flowDirection });
+    }
+    ctx.note({ publicNote: "Show separate steam supply and steam condensate return ports and runs." });
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: body.build() }] });
+    const x0 = 1500, y0 = -1800; // Place the sample outside the Showcase walls and equipment clearances.
+    const unit = equipment.place(ctx, { level, type: typeId, mark: "HX-1", at: { x: mm(x0), y: mm(y0) } });
+    for (const { id, port, y, flowDirection } of services) {
+      const face = { x: mm(x0 + 250), y: mm(y0 + y) }, end = { x: mm(x0 + 2000), y: mm(y0 + y) };
+      const connected = unit.connector(port);
+      routes.along(ctx, {
+        level, domain: "pipe", id: "sample-" + port, size: routes.pipe(units.in(2), "steel"),
+        system: { id: "system-" + port, kind: id, name: port === "steam" ? "Steam supply" : "Steam condensate return" },
+        ...(flowDirection === "in" ? { to: connected, points: [end, face] } : { from: connected, points: [face, end] }),
+      });
+    }
+    ctx.report("Pipe services", kinds.filter(k => services.some(s => s.id === k.id)));
+    ctx.label("Steam supply and condensate return");
+  },
+});
+```
+
 ## Pipe square to a turned unit
 
 Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.
@@ -13909,6 +13960,53 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "A-101", name: "Meeting lobby" });
     documents.place(ctx, sheet, plan, { x: mm(300), y: mm(280) });
     ctx.report("Meeting lobby", { space, plan, sheet });
+  },
+});
+```
+
+## Place people by name
+
+Somebody stands at an 8 ft counter and somebody walks past it, both named from the list of people the host offers (people.office-man, people.casual-woman) and placed like any part. Each one's file is read only then and stays with the model. Where no files are offered, a plain post stands in each person's place and the result says so.
+
+Run it: `npm run example -- people-by-name`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/people-by-name.ts`](../../packages/bim-script/examples/people-by-name.ts).
+
+```ts
+/**
+ * People by name: somebody stands at a counter and somebody walks past it.
+ *
+ * A host offers people by name. A script names the ones it wants in
+ * `reads.partTypes` and places each like any part. The person's file is read
+ * only then, and stays with the model. Where the files aren't there yet, this
+ * script stands a plain post in each person's place and says so.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- people-by-name`.
+ */
+import { defineScript, units, parts, building, equipment } from "@permitzip/bim-script";
+
+const ft = units.ft;
+
+export default defineScript({
+  kind: "layout",
+  // A pattern offers whoever is there. Name one exactly, "people.office-man", and the run stops with the reason when they can't be had.
+  reads: { partTypes: ["people.*"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Lobby", elevation: ft(0) });
+    ctx.edit({ type: "save_part_types", label: "Counter", types: [{ typeId: "example.counter", definition: parts.part("Counter", { type: "8 ft", category: "generic" }).box({ length: ft(8), width: ft(2), height: units.in(42) }).build() }] });
+    equipment.place(ctx, { level, type: "example.counter", at: { x: ft(10), y: ft(10) } });
+
+    const missing: string[] = [];
+    for (const [type, x, y, rotationDeg] of [["people.office-man", 10, 7, 90], ["people.casual-woman", 16, 6, 180]] as const) {
+      let person: string = type;
+      if (!ctx.model.libraryPart(type)) {
+        missing.push(type);
+        person = `example.stand-in.${type}`;
+        ctx.edit({ type: "save_part_types", label: "Stand-in", types: [{ typeId: person, definition: parts.part("Stand-in", { type, category: "generic" }).box({ length: ft(1), width: ft(1.5), height: ft(5.75) }).build() }] });
+      }
+      equipment.place(ctx, { level, type: person, at: { x: ft(x), y: ft(y) }, rotationDeg });
+    }
+    ctx.label(missing.length > 0 ? `This server doesn't have the files of ${missing.join(" and ")} yet, so a post stands in for each.` : "Two people in the lobby.");
   },
 });
 ```
@@ -23578,7 +23676,7 @@ function buildBay(ctx: ScriptContext): void {
 
 ## Structural 3D discipline context
 
-Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Category visibility overrides remain available, and the script performs no design check.
+Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Someone walking in the view sees the wall solid and the unit still see-through, as a category override asks. Category visibility overrides remain available, and the script performs no design check.
 
 Run it: `npm run example -- structural-3d-discipline`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-3d-discipline.ts`](../../packages/bim-script/examples/structural-3d-discipline.ts).
 
@@ -23587,6 +23685,8 @@ Run it: `npm run example -- structural-3d-discipline`, or paste it to an assista
 /**
  * Show structural work in ink and other disciplines as halftone context in a
  * saved 3D view. Category visibility overrides still control hidden lines.
+ * Someone who walks in this view sees the wall solid, as they stand beside it.
+ * The unit stays see-through for them too, because the view asks for that.
  * The W beam and mechanical unit are synthetic and carry no design inputs.
  */
 import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
@@ -23621,13 +23721,13 @@ export default defineScript({
     const unit = equipment.place(ctx, { level, type: typeId, at: { x: units.ft(20), y: units.ft(8) }, height: units.ft(10), mark: "RTU-1" });
 
     const view = documents.view3d(ctx, { name: "Structural work with discipline context", projection: "orthographic", lookFrom: "south_west" });
-    documents.setView(ctx, view, { discipline: "structure" });
+    documents.setView(ctx, view, { discipline: "structure", categoryOverrides: { equipment: { halftone: true } } });
     ctx.report("Structural 3D discipline", {
       beam,
       architectureContext: wall,
       mechanicalContext: unit.id,
       view: documents.viewSettings(ctx, view),
-      note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. This demonstrates view display only, not a design check.",
+      note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. In a walk only the unit does. This demonstrates view display only, not a design check.",
     });
     ctx.label("Show structural work with visible discipline context");
   },
@@ -35516,6 +35616,57 @@ export default defineScript({
 });
 ```
 
+## Questions as a BCF 3.0 file
+
+Lists every question as the BCF 3.0 topic it becomes (comments from answers and replies, subject elements, the saved 3D view's camera, private notes left out) and writes them as a .bcf file for a coordination tool, subject elements named by the IFC export's GlobalIds (G-980 on Showcase). A model with no questions gets a sentence and no file.
+
+Run it: `npm run example -- questions-bcf --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/questions-bcf.ts`](../../packages/bim-script/examples/questions-bcf.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Questions as a BCF 3.0 file for a coordination tool: one topic per
+ * question, with its answers and replies as comments (oldest first), its
+ * subject elements as the IFC GlobalIds the IFC export gives them, and the
+ * camera of the saved 3D view it names as the viewpoint. On Showcase, sheet
+ * G-980 lists the same topics; RFI-104 opens on its orthographic view of D104.
+ *
+ * Only what an outside reader may see goes in: private notes are left out (a
+ * script never reads them; sheet G-980 counts them). A subject the model
+ * lost, or one the IFC file can't hold, is named in the topic, never dropped.
+ * Name questions by id or number to send some of them; leave the list out to
+ * send every question. The file is written from the saved model when the
+ * person approves the export.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- questions-bcf --showcase`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const topics = documents.bcfTopics(ctx);
+    ctx.report("BCF topics", topics.map((t) => ({
+      topic: t.title,
+      status: t.topicStatus,
+      comments: t.comments.length,
+      subjects: t.elementIds,
+      missing: t.missingElementIds,
+      viewpoint: t.viewpoint ? `${t.viewpoint.viewName} (${t.viewpoint.camera.kind})` : t.viewpointProblem ?? "none",
+      privateNotesLeftOut: t.privateNotesLeftOut,
+    })));
+    if (topics.length === 0) {
+      ctx.report("BCF file", "This model has no questions yet, so there is nothing to send.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "bcf", questions: topics.map((t) => t.questionId), fileName: "questions.bcf", label: "Questions (BCF 3.0)" });
+  },
+});
+```
+
 ## Rooms like this one
 
 Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length and doors, with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.
@@ -36913,6 +37064,74 @@ export default defineScript({
     });
     ctx.report("Layers kept from IFC", rows);
     ctx.label(`${rows.length} imported wall${rows.length === 1 ? "" : "s"} and slabs with their file's layers`);
+  },
+});
+```
+
+## What is inside this wall here
+
+Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and "No framing modeled here".
+
+Run it: `npm run example -- see-inside`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/see-inside.ts`](../../packages/bim-script/examples/see-inside.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * What is inside this wall here? Two partitions with the same layers, one with
+ * its 2x6 framing and a pipe modeled and one without, and the answer for each.
+ *
+ * building.lookInside gives what a person sees holding 3 in a walk: the layers
+ * with their thicknesses, what stands in the round window, and what is under
+ * its middle. It says only what the model holds. An empty `members` means no
+ * framing is modeled there, not that the wall has none, and the words say so.
+ *
+ * Run it: `npm run example -- see-inside`.
+ */
+import { building, defineScript, rendering, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (x: number, y: number) => ({ x: ft(1100 + x), y: ft(-300 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Ask what is inside two walls at one place: layers, framing and pipes the model holds, and what it doesn't." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const layers = rendering.defineLayerSet(ctx, {
+      id: "project.see_inside_partition", name: "Interior partition, 2x6 studs",
+      layers: [
+        { material: "architecture.gypsum_partition", thickness: inch(0.625), function: "finish" },
+        { material: "architecture.batt_insulation", thickness: inch(5.5), function: "insulation", studSpace: true },
+        { material: "architecture.gypsum_partition", thickness: inch(0.625), function: "finish" },
+      ],
+    });
+    const [framed, bare] = [0, 8].map((y) => building.wall(ctx, { level, from: at(0, y), to: at(12, y), thickness: inch(6.75), height: ft(9) }));
+    if (!framed || !bare) return;
+    rendering.setLayerSet(ctx, [framed, bare], layers);
+    structural.frameWall(ctx, { wall: framed, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing" });
+    // In the bay beside the stud at 4 ft.
+    const beside = at(4 - 0.5, 0);
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(1), system: { id: "see-inside-water", kind: "domestic_cold_water", name: "See inside cold water" },
+      points: [{ ...beside, height: ft(1) }, { ...beside, height: ft(7) }],
+    });
+
+    for (const [name, wall] of [["Framed wall", framed], ["Bare wall", bare]] as const) {
+      const { window, words } = building.lookInside(ctx, { wall, along: ft(4), height: ft(4.5) });
+      ctx.report(name, {
+        underTheMiddle: words?.name ?? null, size: words?.size ?? null,
+        // Seen right through the wall, it isn't in it.
+        inTheWall: Boolean(words?.within),
+        layers: words?.layers.map((layer) => `${layer.name}, ${layer.size}`) ?? [],
+        framingModeled: (window?.members.length ?? 0) > 0,
+        inTheWindow: window?.inside.length ?? 0,
+        notes: [...(words?.notes ?? [])],
+      });
+    }
+    ctx.label("Look inside a framed wall and a bare one");
   },
 });
 ```

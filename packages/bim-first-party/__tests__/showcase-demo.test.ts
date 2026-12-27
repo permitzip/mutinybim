@@ -1468,6 +1468,7 @@ describe("createShowcaseDemoModel", () => {
       "G-458",
       "G-459",
       "G-460",
+      "G-461",
       "G-463",
       "G-700",
       "G-704",
@@ -1520,6 +1521,7 @@ describe("createShowcaseDemoModel", () => {
       "G-965",
       "G-970",
       "G-975",
+      "G-980",
       "M-101",
       "M-152",
       "M-153",
@@ -1916,6 +1918,10 @@ describe("createShowcaseDemoModel", () => {
         const labels = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(labels).toContain("WINTER AFTERNOON");
         expect(labels).toContain("Winter site, walk");
+      } else if (sh.number === "G-461") {
+        // What each wall gives whoever looks into it. bim-script's look-inside test asks the same walls.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["W-1", "W-2", "W-3", "No framing modeled", "aren't in the model"]) expect(svg.replace(/&#39;|&apos;/g, "'")).toContain(mark);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {
@@ -2371,6 +2377,10 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(120);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED, AND WHY");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-980") {
+        // One live schedule: the questions as BCF 3.0 topics (showcase-bcf-topics.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g980-bcf-topics")).toBe(true);
       } else if (sh.number === "G-011") {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
