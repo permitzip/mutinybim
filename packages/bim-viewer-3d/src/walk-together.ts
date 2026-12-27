@@ -2,11 +2,12 @@ import * as THREE from "three";
 import { MAX_WALK_HISTORY, MAX_WALK_STATES, WALKER_GONE_MS, type WalkClimb, type WalkInteraction, type WalkHistoryPage, type WalkPoint, type WalkRoundMessage, type WalkState } from "@permitzip/bim-sync";
 import { MAX_WALK_ACTIONS, heardFrom, type Heard, type HearingRange, type Point3, type SoundListener } from "@permitzip/bim-kernel";
 import { MM, sceneToKernel } from "./coords";
+import { WalkCrowd } from "./walk-crowd";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
 import { placeOf } from "./walk-climb";
-import type { Figure, FigureHold } from "./walk-figure";
+import { Reach, type Figure, type FigureHold } from "./walk-figure";
 import type { HandHold, Held } from "./walk-grip";
 import type { WalkPerson } from "./walk-play";
 import { PersonFigure } from "./walk-person";
@@ -154,7 +155,7 @@ const SHADOW_STEP = 0.02;
 const TAG_SIZE = { perMetre: 0.032, least: 0.12, most: 2.4 } as const;
 
 /** Someone else in the walk, in what they wear. Local forward is -Z, just like the walk camera. A frame costs one matrix per body of it. */
-export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
+export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?: WalkCrowd) {
   const color = walkerAccent(person.id);
   const root = new THREE.Group();
   root.name = "Walk together";
@@ -177,7 +178,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
     sinceDressed = 0;
     return body;
   };
-  const plain = () => new PersonFigure({ name: person.name, color, picture: person.picture });
+  const plain = () => new PersonFigure({ name: person.name, color, picture: person.picture }, crowd);
   let figure: Figure = dress() ?? plain();
   root.add(figure.root);
   const tag = nameTag(person.name, color);
@@ -186,11 +187,14 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   root.rotation.y = person.pose.yaw;
   let pitch = person.pose.pitch;
   let eye = person.pose.eyeHeight;
+  const hand = new Reach();
+  let reach = 0;
+  let framePending = false;
+  let frameDriver: ReturnType<SharedDriving["seatOf"]> = null;
+  let redraw = false;
   let wasInFrame = false;
   let previous = person.pose;
   let settling = person.pose.stance === "air" ? SETTLE_SECONDS : 0;
-  let elapsed = Infinity;
-  let hold = 0;
   let aboard = false;
   const unseen = { seconds: 0, movedM: 0, risenM: 0 };
   let paceMPerS = 0;
@@ -239,7 +243,8 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
         if (!(o instanceof THREE.Mesh)) return;
         o.castShadow = casts;
         o.receiveShadow = lit !== null;
-        if (lit && o.material instanceof THREE.MeshStandardMaterial) lit(o.material);
+        // On no layer, it is drawn with everyone's (`WalkCrowd`), in a finish of its own.
+        if (lit && o.layers.mask !== 0 && o.material instanceof THREE.MeshStandardMaterial) lit(o.material);
       });
       const had = !Number.isNaN(shadowAt.x);
       if (casts === had && (!casts || (shadowFigure === figure && Math.max(Math.hypot(x - shadowAt.x, y - shadowAt.y, z - shadowAt.z), Math.abs(turn - shadowAt.w)) < SHADOW_STEP))) return false;
@@ -248,8 +253,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       return true;
     },
     reach(kind: WalkInteraction["kind"]) {
-      elapsed = 0;
-      hold = kind === "door" ? .60 : .32;
+      hand.begin(kind);
     },
     /** What they say they climb by. */
     climbs(climb: WalkClimb | null) {
@@ -268,7 +272,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
     dress(dt: number) {
       dressed(dt, this.target.avatar);
     },
-    step(dt: number, camera: THREE.Camera, driver: ReturnType<SharedDriving["seatOf"]> = null, otherView = false) {
+    step(dt: number, camera: THREE.Camera, driver: ReturnType<SharedDriving["seatOf"]> = null, otherView: boolean | "defer" = false) {
       const p = this.target;
       const before = figure;
       dressed(dt, p.avatar);
@@ -276,8 +280,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       // A custom figure, a seat or a grip can animate independently of the pose stream.
       const moving = (p !== previous && changedPose(p, previous)) || wears || before !== figure || driver || climbed;
       previous = p;
-      const release = hold + .33;
-      const redraw = !!moving || settling > 0 || elapsed < release;
+      redraw = !!moving || settling > 0 || reach > 0;
       settling = moving ? SETTLE_SECONDS : Math.max(0, settling - dt);
       const alpha = 1 - Math.exp(-16 * dt);
       let stride = 0;
@@ -318,20 +321,28 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       eye += (p.eyeHeight - eye) * alpha;
       // The pose stream carries aim, not a hand target. Blend the reach into
       // the stride without sending extra samples or moving the walker.
-      elapsed += dt;
-      const reach = elapsed >= release ? 0 : THREE.MathUtils.smoothstep(elapsed, 0, .26)
-        * (1 - THREE.MathUtils.smoothstep(elapsed, hold, release));
-      const distance = root.position.distanceTo(camera.position);
+      reach = hand.step(dt);
+      redraw ||= reach > 0;
       unseen.seconds += dt;
       unseen.movedM += stride;
       unseen.risenM += climbed && !driver ? root.position.y - wasAt : 0;
       if (dt > 0) paceMPerS += (stride / dt - paceMPerS) * (1 - Math.exp(-PACE_RATE * dt));
+      framePending = true;
+      frameDriver = driver;
+      return otherView !== "defer" && this.frame(camera, otherView);
+    },
+    /** Pose and frame once at the lens that will actually draw the body. */
+    frame(camera: THREE.Camera, otherView = false) {
+      if (!framePending) return false;
+      framePending = false;
+      const p = this.target, driver = frameDriver;
+      const distance = root.position.distanceTo(camera.position);
       // Out of sight nobody moves. When they come back into view, the first frame shows them as they are now: one step
       // for what they did meanwhile, and one at the pace they have come to, so nobody stands who has started to walk.
       // Include the far corner of a wide name plate even if the wearer is outside the picture.
       const h = THREE.MathUtils.clamp(distance * TAG_SIZE.perMetre, TAG_SIZE.least, TAG_SIZE.most);
       const labelRadius = tag ? Math.hypot(h * tag.aspect / 2, figure.topM / 2 + .2 + h * 1.1) : 0;
-      const visible = inSight(root.position, figure.topM, camera, labelRadius);
+      const visible = otherView || inSight(root.position, figure.topM, camera, labelRadius);
       if (visible) {
         const now = { pitch, yaw: root.rotation.y, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach, holds: driver ? driven : climbed ?? undefined, awayM: distance };
         const rising = (risenM: number) => (climbed && !driver ? { risenM } : undefined);
@@ -361,13 +372,14 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       // sphere. A custom footprint, a lower floor, a seat or a sun shadow may
       // reach further. Keep those, secondary cameras and the frame they leave.
       const separateShadow = !!shadow && (off || !(figure instanceof PersonFigure));
-      const inFrame = visible || separateShadow || !!driver || otherView;
+      const inFrame = visible || separateShadow || !!driver;
       const draw = redraw && (inFrame || wasInFrame || this.casting);
       wasInFrame = inFrame;
       return draw;
     },
     /** Nobody sees them until they step again. */
     hide() {
+      framePending = false;
       root.visible = false;
       shadow?.hide();
     },
@@ -419,7 +431,7 @@ export class WalkTogether {
 
   /** Said of a round before this walker had a place. */
   private readonly unsaid: WalkRoundMessage[] = [];
-  readonly group = new THREE.Group();
+  readonly group = new WalkCrowd();
 
   constructor(
     scene: THREE.Scene,
@@ -472,8 +484,8 @@ export class WalkTogether {
       peer.target = pose;
       peer.seen = now;
     } else {
-      const next = avatar({ ...person, pose }, now, this.wardrobe);
-      this.group.add(next.root);
+      const next = avatar({ ...person, pose }, now, this.wardrobe, this.group);
+      this.group.addPeer(next.root);
       this.peers.set(connection, next);
       this.redraw = true;
       if (person.guest) this.guests.add(connection);
@@ -629,8 +641,10 @@ export class WalkTogether {
     return heardFrom(listenerOf(you), headOf(them), range);
   }
 
-  /** Maintain presence every tick. True when the shared walk needs a new frame. */
-  step(controller: GameWalkController, camera: THREE.Camera, dt: number, now = performance.now(), otherView = false) {
+  /** Maintain presence every tick. True when the shared walk needs a new frame.
+   * Use "defer" when the camera still has to move from the walker’s eyes to the drawing lens.
+   * Pass the secondary-view flag to frame() in that case, or here for immediate drawing. */
+  step(controller: GameWalkController, camera: THREE.Camera, dt: number, now = performance.now(), otherView: boolean | "defer" = false) {
     this.expireHistory(now);
     // At most 12 updates/s while moving. A stationary person still greets new arrivals.
     if (now - this.sampled >= 1000 / 12) {
@@ -714,7 +728,15 @@ export class WalkTogether {
     let stale = this.lostShadow;
     this.lostShadow = false;
     for (const peer of this.peers.values()) stale = peer.cast(eye, lit) || stale;
+    this.group.light(lit);
     return stale;
+  }
+
+  /** Lay out the people for a different camera without publishing another pose. */
+  frame(camera: THREE.Camera, otherView = false): boolean {
+    let redraw = false;
+    for (const peer of this.peers.values()) if (peer.frame(camera, otherView)) redraw = true;
+    return redraw;
   }
 
   /** The others, where they are drawn. */
