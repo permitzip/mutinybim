@@ -2179,6 +2179,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "fixtures", "sink", "lockers", "furniture", "symbols", "pdf", "plan read", "ifc", "shower", "floor drain"],
   },
   {
+    name: "ifc-storm-parts",
+    title: "Storm structures and their IFC connections",
+    builds: "Build an inlet, a round manhole and an outfall with two pipes in a blank project. Export the model and run again after import to check the measured parts and their connections.",
+    topics: ["storm structures", "IFC manhole", "storm inlet", "storm outfall", "IFC connections", "ifc"],
+  },
+  {
     name: "ifc-connector-flow-units",
     title: "Connector flows in an IFC export, in each system's unit",
     builds: "A boiler (gas 300 MBH, heating water 40 gpm) and a fixture (cold water 4 WSFU, waste 3 DFU) exported as IFC: only the gpm connector's port gets a VolumetricFlowRate; the gas input goes on its port as MutinyBIM_Run.GasLoad in watts, fixture units as MutinyBIM_FixtureUnits.",
