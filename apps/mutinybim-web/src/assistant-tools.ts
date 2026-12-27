@@ -955,6 +955,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
             throw err;
           }
         },
+        async submittedHead({ session }) {
+          const branch = session.branch();
+          const store = branch && await proposalStore(branch.modelId);
+          return store ? store.merges.submittedHeadForAgent(store.login, branch.branchId) : undefined;
+        },
       };
     };
 
