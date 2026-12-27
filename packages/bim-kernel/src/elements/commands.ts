@@ -14,7 +14,7 @@ import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm, store
 import { withPackParameters, yieldingValueRefusal } from "../fields/pack-parameters";
 import { PACK_PARAMETER_KEY, PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_PACK_VALUES_FEATURE } from "../parts";
 import { KEYNOTE_FIELD } from "../annotation/keynotes";
-import { isKernelMaterialValueKey, validateKernelMaterialValue } from "../materials";
+import { glazingMaterialProblem, isKernelMaterialValueKey, validateKernelMaterialValue } from "../materials";
 import { runLabel } from "../routing/run-label";
 import type { RunFitting } from "../routing/types";
 import { applyTextReplaces, textReplaceOpsSchema } from "../annotation/text-patch";
@@ -43,7 +43,7 @@ import { strictCommands } from "../strict-commands";
 import { GLOBAL_PARTITION } from "../partition";
 import { voidAboveWallTop } from "../hosting/voids";
 import { DRIVE_USE_ID } from "../part-model/drive";
-import { settableUse, USE_SETTING_PREFIX, useSettingsProblem } from "../use/settings";
+import { isTieSetting, settableUse, USE_SETTING_PREFIX, useSettingsProblem } from "../use/settings";
 import { usablesOf } from "../use/usable";
 import { OPENING_CUT_KEYS, OPENING_SHAPE_KEY, OPENING_SILL_KEY, OPENING_VOID_ROW, hasOpeningCut, hostLineOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingWallFit, roundOpening } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
@@ -353,12 +353,15 @@ function useSettingsRefusal(el: BimElement, incoming: Readonly<Record<string, Pa
   const why = useSettingsProblem(incoming);
   if (why) return why;
   if (el.kind === "element_type") return null;
+  // A part goes along with something else whether or not it does anything itself.
+  const wanted = el.kind === "part" ? set.filter(([key]) => !isTieSetting(key)) : set;
+  if (wanted.length === 0) return null;
   const name = isCoreElement(el) || isClassifiedElement(el) ? elementName(el) : el.id;
   const uses = usablesOf(elements, el.id, false);
   if (settableUse(uses)) return null;
   if (uses.length === 1 && uses[0]?.id === DRIVE_USE_ID) return `${name} is something to drive, which these settings don't change. Change how it drives on its part type`;
   return uses.length === 0
-    ? `There is nothing to use on ${name} in a walk, so ${set.map(([key]) => key).join(", ")} would do nothing. A part does something once its type has interactions`
+    ? `There is nothing to use on ${name} in a walk, so ${wanted.map(([key]) => key).join(", ")} would do nothing. A part does something once its type has interactions`
     : `${name} has ${uses.length} things to use (${uses.map((u) => u.name).join(", ")}), and these settings are for something with one. Change them on its part type, in interactions`;
 }
 
@@ -1010,8 +1013,8 @@ function createElementType(reader: TrackedReader, working: Record<string, BimEle
     const why = classRefusal(command.classId, type);
     if (why) refuse("invalid_value", why);
   }
-  const useWhy = useSettingsProblem(command.values);
-  if (useWhy) refuse("invalid_value", useWhy);
+  const why = useSettingsProblem(command.values) ?? glazingMaterialProblem(reader.model.elements, command.values);
+  if (why) refuse("invalid_value", why);
   working[id] = command.classId !== undefined ? { ...type, classId: command.classId } : type;
   return finish(reader, working, [id], [], () => [], { summary: [`Made the type ${command.name}`] });
 }
@@ -1250,7 +1253,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             }
             merged[k] = applyTextReplaces(cur, ops, `${el.id}.${k}`, [el.id]);
           }
-          const useWhy = useSettingsRefusal(el, merged, model.elements);
+          const useWhy = useSettingsRefusal(el, merged, model.elements) ?? glazingMaterialProblem(model.elements, merged);
           if (useWhy) refuse("invalid_value", useWhy, [el.id]);
           const why = yieldingValueRefusal(isCoreElement(el) || isClassifiedElement(el) ? elementName(el) : el.id, existingValues, merged);
           if (why) refuse("invalid_value", why, [el.id]);
