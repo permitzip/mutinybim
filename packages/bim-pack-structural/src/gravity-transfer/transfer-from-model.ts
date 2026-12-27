@@ -12,7 +12,8 @@ import {
   addForces, byCase, NO_FORCE, scaleForces, solveTransfer, TRANSFER_CASES,
   type AddedLoad, type BelowResolver, type CaseForces, type PostNode, type SpanNode, type Target, type TrussNode, type TransferCase, type TransferEdge, type TransferNode, type TransferResult, type TransferVia, type WallNode,
 } from "./transfer-engine";
-import { framingSetsByWall, wallFramingOf } from "../wood-framing/wall-framing-from-model";
+import { framingSetsByWall } from "../wall-material";
+import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { trussCasesDiffer, trussNodeOf } from "./truss-reactions";
 import { GRAVITY_TRANSFER_CLASS, isGravityTransfer, readTransferSettings, type GravityTransferSettings, type StatedAreaLoad } from "./transfer-settings";
 
