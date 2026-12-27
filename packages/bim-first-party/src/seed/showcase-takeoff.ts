@@ -23,6 +23,7 @@ import { LUMBER_ORDER_GROUP } from "./showcase-lumber-order";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
+import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { BARRIER_GROUP } from "./showcase-barrier-laps";
 import { GIVEN_STAIR_GROUP } from "./showcase-stair-given-sizes";
@@ -89,11 +90,15 @@ export const EXCLUDE_FRAMING_STUDIES = {
     PORTAL_FRAMES_GROUP,
     CONCEALED_SPACES_GROUP,
     LOAD_PATH_GROUP,
+    LUMBER_ORDER_GROUP,
     HOUSE_SETUP_GROUP,
     HOUSE_SETUP_LOADS_GROUP,
     FLOOR_OPENINGS_GROUP,
+    WOOD_PRODUCTS_GROUP,
+    SERVICE_COORDINATION_GROUP,
     STEEL_FRAMING_GROUP,
     STEEL_DECKS_GROUP,
+    FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
     SHELL_CROSSINGS_GROUP,
     STUD_SPACE_GROUP,
@@ -105,9 +110,6 @@ export const EXCLUDE_FRAMING_STUDIES = {
     SHOWCASE_STEEL_GROUP,
     EXCLUDE_SECONDARY_GIRDER.value,
     CONDUIT_ROUTES_GROUP,
-    LUMBER_ORDER_GROUP,
-    WOOD_PRODUCTS_GROUP,
-    SERVICE_COORDINATION_GROUP,
   ],
 } as const;
 

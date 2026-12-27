@@ -17,7 +17,7 @@
  * has no dependencies, so its bundle stays small.
  */
 
-import type { DiscoveryRequest, RefusalRepair } from "@permitzip/bim-script";
+import type { DiscoveryRequest } from "@permitzip/bim-script";
 
 export const SCRIPT_RUNNER_FILE = "script-runner.cjs";
 export const SCRIPT_CHILD_FILE = "script-child.cjs";
@@ -86,8 +86,16 @@ export function childEnv(): Record<string, string> {
 /** Lines the child prints on stdout. The host checks the result shape. */
 export type ChildLine =
   | { readonly ready: true; readonly heapLimitMb: number }
-  | { readonly ok: true; readonly output: unknown; readonly manifest: unknown }
-  | { readonly ok: false; readonly message: string; readonly manifest?: unknown; readonly kernel_code?: string; readonly element_ids?: readonly string[]; readonly repair?: RefusalRepair };
+  | { readonly ok: true; readonly output: unknown; readonly manifest?: unknown }
+  | { readonly ok: false; readonly message: string; readonly manifest?: unknown; readonly kernel_code?: unknown; readonly element_ids?: unknown; readonly repair?: unknown };
+
+/** Whether a parsed line is one the child prints. A script's `output` and a refusal's details stay unchecked here: the host checks the result it builds from them. */
+export function isChildLine(line: unknown): line is ChildLine {
+  if (typeof line !== "object" || line === null) return false;
+  if ("ready" in line) return line.ready === true && "heapLimitMb" in line && typeof line.heapLimitMb === "number";
+  if (!("ok" in line)) return false;
+  return line.ok === true ? "output" in line : line.ok === false && "message" in line && typeof line.message === "string";
+}
 
 /** The longest failure message a run result carries (the host's result schema takes 4,000 characters; longer ones were refused whole). */
 export const RUN_MESSAGE_MAX = 3500;

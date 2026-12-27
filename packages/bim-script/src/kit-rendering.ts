@@ -111,6 +111,8 @@ import {
   type VisualAssetCatalogKind,
   type VisualAssetDef,
   type VisualAssetFilter,
+  type ProjectLayerSetEntry,
+  type ProjectMaterialEntry,
 } from "@permitzip/bim-kernel";
 import {
   exportGlb,
@@ -1293,7 +1295,7 @@ function projectIdOf(raw: unknown, what: string, helper: string): string {
 
 
 /** The `save_catalog_entry` record for a project material, checked by the kernel's own writer first for a plain message. */
-function projectMaterialEntry(spec: ProjectMaterialSpec): Record<string, unknown> {
+function projectMaterialEntry(spec: ProjectMaterialSpec): ProjectMaterialEntry {
   const helper = "rendering.defineMaterial";
   if (spec === null || typeof spec !== "object") throw new ScriptRunError(`${helper} takes a spec object: { id, name, color, … }.`);
   assertKnownOptions(spec, PROJECT_MATERIAL_SPEC_OPTIONS, helper);
@@ -1307,7 +1309,8 @@ function projectMaterialEntry(spec: ProjectMaterialSpec): Record<string, unknown
   };
   const parsed = projectMaterialEntrySchema.safeParse(entry);
   if (!parsed.success) throw new ScriptRunError(`${helper} ${id}: ${firstIssue(parsed.error)}.`);
-  return entry;
+  // The entry as built, just checked, so the edit keeps the script's own field order.
+  return entry as ProjectMaterialEntry;
 }
 
 function suggestMaterials(query: string, catalog: readonly MaterialDef[], limit = 5): readonly string[] {
@@ -1636,13 +1639,13 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
 
   function defineMaterial(spec: ProjectMaterialSpec): string {
     const entry = projectMaterialEntry(spec);
-    const id = entry.id as string;
+    const id = entry.id;
     // An add-on's material keeps its id: the kernel refuses the same id in any case, say so before the edit.
     const registered = onWorkingIfAny(ctx, () => materialOf(id)) ?? materialOf(id);
     if (registered && !isProjectAssetRef(registered.id) && registered.id.toLowerCase() === id.toLowerCase()) {
       throw new ScriptRunError(`rendering.defineMaterial: ${id} is an add-on's material; pick another id.`);
     }
-    ctx.edit({ type: "save_catalog_entry", entry } as unknown as Command);
+    ctx.edit({ type: "save_catalog_entry", entry } satisfies Command);
     return id;
   }
 
@@ -1666,7 +1669,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
         ...(layer.studSpace !== undefined ? { studSpace: layer.studSpace } : {}),
       };
     });
-    const entry = {
+    const entry: ProjectLayerSetEntry = {
       type: PROJECT_LAYER_SET_ENTRY_TYPE,
       id,
       name: typeof spec.name === "string" ? spec.name.trim() : spec.name,
@@ -1675,7 +1678,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     };
     const parsed = projectLayerSetEntrySchema.safeParse(entry);
     if (!parsed.success) throw new ScriptRunError(`${helper} ${id}: ${firstIssue(parsed.error)}.`);
-    ctx.edit({ type: "save_catalog_entry", entry } as unknown as Command);
+    ctx.edit({ type: "save_catalog_entry", entry } satisfies Command);
     return id;
   }
 

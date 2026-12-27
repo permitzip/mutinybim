@@ -45,17 +45,11 @@ const EXP_TANK_W = 7.6;
 const EXP_TANK_H = 9.6;
 const BUF_TANK_W = 11;
 const BUF_TANK_H = 12;
-/** A pipe up to 4 ft under a floor belongs to that floor. */
-const TOLERANCE_MM = 1219;
 
 const round = (p: Vec2): Vec2 => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
 
 export function isDomesticWaterKind(kind: string): boolean {
   return kind === "domestic_cold_water" || kind === "domestic_hot_water" || kind === "domestic_hot_water_return";
-}
-
-function bandOf(levels: readonly RiserLevel[], z: number | undefined, levelId: string | null, toleranceMm: number = TOLERANCE_MM): number {
-  return riserBandOf(levels, z, levelId, toleranceMm);
 }
 
 function parseLoadNumber(load: string | undefined): number {
@@ -232,13 +226,13 @@ interface ExtractedWaterNetwork {
 function extractWaterNetwork(root: DiagramNode, levels: readonly RiserLevel[], extraHwrRoots: readonly DiagramNode[] = []): ExtractedWaterNetwork {
   let usedUnknown = false;
   const band = (n: DiagramNode): number => {
-    const b = bandOf(levels, n.at?.z, n.levelId);
+    const b = riserBandOf(levels, n.at?.z, n.levelId);
     if (b >= levels.length) usedUnknown = true;
     return b;
   };
   /** Equipment (the service entry, heaters, tanks) draws on the floor it is on: the lowest, or the basement, when it is below grade, and never on the floor above when it hangs under that floor. */
   const equipmentBand = (n: DiagramNode): number => {
-    const b = bandOf(levels, n.at?.z, n.levelId, RISER_EQUIPMENT_TOLERANCE_MM);
+    const b = riserBandOf(levels, n.at?.z, n.levelId, RISER_EQUIPMENT_TOLERANCE_MM);
     if (b >= levels.length) usedUnknown = true;
     return b;
   };

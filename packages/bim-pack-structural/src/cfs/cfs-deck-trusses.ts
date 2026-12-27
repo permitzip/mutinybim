@@ -91,7 +91,7 @@ const settled = (checks: readonly CfsCheck[], none: string): Pick<CfsDeckRow, "s
   return { status: "ok", why: "" };
 };
 
-function designOf(set: CfsTrussSet, { fits, gaps }: TrussFits, roof: boolean): CfsDeckDesignRead {
+function designOf(set: CfsTrussSet, { fits, gaps, findings }: TrussFits, roof: boolean): CfsDeckDesignRead {
   const marks = new Map<string, RoofTrussFit[]>();
   for (const f of fits) marks.set(f.mark, [...(marks.get(f.mark) ?? []), f]);
   const rows: CfsDeckRow[] = [];
@@ -147,7 +147,10 @@ function designOf(set: CfsTrussSet, { fits, gaps }: TrussFits, roof: boolean): C
   ];
 
   const below = new Map<string, CfsDeckSupportLoad>();
-  for (const f of fits) f.bearings.forEach((b, i) => {
+  // Both physical assignments remain inspectable. A partial set of loads
+  // could understate the reaction just as a duplicate would overstate it.
+  const overlap = findings.some((f) => f.code === "truss-overlap");
+  if (!overlap) for (const f of fits) f.bearings.forEach((b, i) => {
     const own = f.data.bearings[i];
     if (!b.on || !own) return;
     const was = below.get(b.on) ?? { id: b.on, mostLb: 0, upliftLb: 0, places: 0, steadyLb: 0 };
@@ -156,7 +159,7 @@ function designOf(set: CfsTrussSet, { fits, gaps }: TrussFits, roof: boolean): C
   });
   return {
     rows, items, coverage: [], orphans: [], supportLoads: [...below.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
-    engineering: rows.some((r) => r.status === "over") ? "over" : !fits.length || rows.some((r) => r.status !== "ok") || items.some((i) => i.status === "open") ? "open" : "complete",
+    engineering: rows.some((r) => r.status === "over") ? "over" : overlap || !fits.length || rows.some((r) => r.status !== "ok") || items.some((i) => i.status === "open") ? "open" : "complete",
   };
 }
 
