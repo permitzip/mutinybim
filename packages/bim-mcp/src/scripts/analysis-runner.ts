@@ -9,8 +9,7 @@ import {
   stagedUnitCommands,
   unitAirStatesCommands,
   ventilationCommands,
-  findBuiltInWeatherStation,
-  resolveSiteClimate,
+  resolveAnnualStarterWeather,
   registerEpJsonExportTarget,
   synthesizeClimateZoneEpw,
   type AnnualRunPeriodOptions,
@@ -222,6 +221,7 @@ function resolveAnnualAndEpw(
   readonly annualCompileOptions?: AnnualRunPeriodOptions;
   readonly resolvedEpwText?: string;
   readonly syntheticWeatherRef?: string;
+  readonly weatherWarning?: string;
 } {
   const annualRaw = opts?.annual;
   const annualObj =
@@ -234,22 +234,16 @@ function resolveAnnualAndEpw(
   const explicitEpw = epwText !== undefined && epwText.trim().length > 0 ? epwText : nestedEpw;
 
   let synthesizedWeather: WeatherAssetData | undefined;
+  let weatherWarning: string | undefined;
   if (annualRequested && explicitEpw === undefined) {
-    const site = siteOf(model);
-    // The site's own zone, its pinned station, or the nearest reference station to its location;
-    // resolveSiteClimate says when the zone is only assumed.
-    const climate = resolveSiteClimate(model);
-    const weatherRefCandidate =
-      readNonEmptyString(annualObj, "weatherRef") ??
-      weatherId ??
-      site.climate?.weatherAssetRef ??
-      climate.stationRef ??
-      climate.climateZone;
-    const station =
-      findBuiltInWeatherStation(weatherRefCandidate) ??
-      findBuiltInWeatherStation(climate.climateZone);
-    if (station) {
-      synthesizedWeather = synthesizeClimateZoneEpw(station);
+    const ref = readNonEmptyString(annualObj, "weatherRef");
+    const starter = resolveAnnualStarterWeather(model, ref
+      ? { key: "annual.weatherRef", ref }
+      : weatherId ? { key: "weatherId", ref: weatherId } : undefined);
+    if (!starter && ref) throw new Error(`Unknown built-in annual weather station or climate zone "${ref}".`);
+    if (starter) {
+      synthesizedWeather = synthesizeClimateZoneEpw(starter.station);
+      weatherWarning = starter.warning;
     }
   }
 
@@ -288,6 +282,7 @@ function resolveAnnualAndEpw(
     annualCompileOptions,
     ...(resolvedEpwText !== undefined ? { resolvedEpwText } : {}),
     ...(synthesizedWeather ? { syntheticWeatherRef: synthesizedWeather.ref } : {}),
+    ...(weatherWarning ? { weatherWarning } : {}),
   };
 }
 
@@ -330,7 +325,7 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
       const hvacOptions = readHvacOptions(opts);
       const ventilation = readVentilation(opts);
       const stagedUnits = readStagedUnits(opts);
-      const { annualRequested, annualCompileOptions, resolvedEpwText, syntheticWeatherRef } = resolveAnnualAndEpw(
+      const { annualRequested, annualCompileOptions, resolvedEpwText, syntheticWeatherRef, weatherWarning } = resolveAnnualAndEpw(
         model,
         opts,
         weatherId,
@@ -404,6 +399,7 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
         ...(infiltrationAch !== undefined ? { infiltrationAch } : {}),
       });
 
+      const warnings = weatherWarning ? [weatherWarning, ...solved.warnings] : solved.warnings;
       if (solved.status !== "succeeded") {
         return {
           engine: ENERGYPLUS_NATIVE_ENGINE,
@@ -421,7 +417,7 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
             durationMs: solved.durationMs,
             diagnostics: solved.diagnostics,
           },
-          ...(solved.warnings.length > 0 ? { warnings: solved.warnings } : {}),
+          ...(warnings.length > 0 ? { warnings } : {}),
           error: solved.error ?? "EnergyPlus thermal worker run failed.",
         };
       }
@@ -527,7 +523,7 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
             writebackCommands,
             writtenBackCount: applied.writtenBackCount,
             ...(applied.writtenBackRevision !== undefined ? { writtenBackRevision: applied.writtenBackRevision } : {}),
-            ...(solved.warnings.length > 0 ? { warnings: solved.warnings } : {}),
+            ...(warnings.length > 0 ? { warnings } : {}),
           };
         }
         return {
@@ -536,7 +532,7 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
           status: "completed",
           summary,
           writebackCommands,
-          ...(solved.warnings.length > 0 ? { warnings: solved.warnings } : {}),
+          ...(warnings.length > 0 ? { warnings } : {}),
         };
       }
 
@@ -545,7 +541,7 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
         ...(request.label ? { label: request.label } : {}),
         status: "completed",
         summary,
-        ...(solved.warnings.length > 0 ? { warnings: solved.warnings } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
       };
     },
   };
