@@ -21,7 +21,7 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
-import { asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry } from "@permitzip/bim-pack-civil";
@@ -72,6 +72,18 @@ import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room
 describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
+
+  it("starts the D101 walkthrough on the floor facing a door in reach", () => {
+    const view = model.elements["view-3d-walkthrough-door"];
+    const slab = model.elements["slab-l1-main"];
+    const door = model.elements["d-101"];
+    const camera = view?.kind === "view" && view.props?.camera3d;
+    if (!camera || slab?.kind !== "slab" || door?.kind !== "opening") throw new Error("Missing D101 walkthrough");
+    const { eye, target } = camera;
+    expect(pointInPolygon(eye, slab.outline)).toBe(true);
+    expect(Math.hypot(eye.x - door.position.x, eye.y - door.position.y, eye.z - door.height / 2)).toBeLessThan(2400);
+    expect(Math.hypot(target.x - door.position.x, target.y - door.position.y)).toBeLessThan(1);
+  });
 
   it("holds only part types that a script or a command could save", () => {
     const refused = active.flatMap((el) => {
@@ -664,14 +676,14 @@ describe("createShowcaseDemoModel", () => {
     expect(widths.filter((w) => Math.abs(w - cutOnPaper) < 0.5).length).toBeGreaterThanOrEqual(2);
     expect(widths.filter((w) => Math.abs(w - toOpeningOnPaper) < 0.5).length).toBeGreaterThanOrEqual(1);
     expect(widths.filter((w) => Math.abs(w - cutOnPaper) < 0.5 || Math.abs(w - toOpeningOnPaper) < 0.5).length).toBeGreaterThanOrEqual(3);
-    expect(documentIndex(model).viewportByView.get("view-sec-partial-west")?.sheetId).toBe("sheet-a201");
+    expect(viewPlacement(documentIndex(model), "view-sec-partial-west")?.sheetId).toBe("sheet-a201");
   });
 
   it("labels the architect's rooms Stair 1 on A-101 and Roof Mechanical on the A-106 roof plan (#61 IFC room bodies)", () => {
     const svgOf = (sheetId: string) => sceneToSvg(buildSheetSceneFor(model, sheetId, { projectName: "Showcase" })).replace(/ /g, " ");
     expect(svgOf("sheet-a101")).toContain("STAIR 1");
     expect(svgOf("sheet-a106")).toContain("ROOF MECHANICAL");
-    expect(documentIndex(model).viewportByView.get("view-plan-roof")?.sheetId).toBe("sheet-a106");
+    expect(viewPlacement(documentIndex(model), "view-plan-roof")?.sheetId).toBe("sheet-a106");
   });
 
   it("keeps A-103’s room schedule clear of the Print Room 105 note", () => {
@@ -720,7 +732,7 @@ describe("createShowcaseDemoModel", () => {
     };
     expect(thick("type-swap-partition")).toEqual(["architecture.type.interior_partition", 124, 'Interior partition 4 7/8"']);
     expect(thick("type-swap-cmu")).toEqual(["architecture.type.exterior_cmu_8", 194, 'Exterior 8" CMU']);
-    expect(documentIndex(model).viewportByView.get("view-type-swap")?.sheetId).toBe("sheet-a103");
+    expect(viewPlacement(documentIndex(model), "view-type-swap")?.sheetId).toBe("sheet-a103");
     const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-a103", { projectName: "Showcase" })).replace(/ /g, " ");
     expect(svg).toContain("TYPE SWAP: PARTITION TO 8&quot; CMU");
   });
@@ -1326,6 +1338,7 @@ describe("createShowcaseDemoModel", () => {
       "A-203",
       "A-204",
       "A-205",
+      "A-206",
       "A-301",
       "A-302",
       "A-501",
@@ -1377,6 +1390,7 @@ describe("createShowcaseDemoModel", () => {
       "G-030",
       "G-031",
       "G-032",
+      "G-033",
       "G-057",
       "G-058",
       "G-059",
@@ -1396,7 +1410,9 @@ describe("createShowcaseDemoModel", () => {
       "G-450",
       "G-451",
       "G-452",
+      "G-453",
       "G-456",
+      "G-457",
       "G-700",
       "G-704",
       "G-705",
@@ -1428,6 +1444,7 @@ describe("createShowcaseDemoModel", () => {
       "G-922",
       "G-923",
       "G-924",
+      "G-928",
       "G-931",
       "G-940",
       "G-945",
@@ -1735,6 +1752,10 @@ describe("createShowcaseDemoModel", () => {
         expect(run.isRunning(flag)).toBe(true);
         play.use(panel, "main");
         expect([...lit(), run.isRunning(fan)]).toEqual([false, false, false]);
+      } else if (sh.number === "G-457") {
+        // Two boards in their boxes, one turned around. bim-script's equipment-interface-registration test runs the check.
+        const svg = sceneToSvg(scene);
+        for (const said of ["BOARD-A", "BOARD-B", "BOX-A", "BOX-B", "NETWORK", "72.1", "FRONT OF BOX-A", "FRONT OF BOX-B"]) expect(svg).toContain(said);
       } else if (sh.number === "G-450") {
         // One spot with two looks. Each is on its view, and the sheet says what it is set to.
         const lookOf = (id: string) => { const view = model.elements[id]; return view?.kind === "view" ? view.props?.atmosphere : undefined; };
@@ -1761,6 +1782,12 @@ describe("createShowcaseDemoModel", () => {
         // The same truck through the same gate, empty and loaded. bim-script's showcase-carry test asks Moves for the stop, and bim-viewer-3d's walk-load drives one.
         const svg = sceneToSvg(scene);
         for (const mark of ["FORKLIFT-3", "LOWBEAM-2", "CRATE-1", "CRATE-4", "DROP-1", "13,000 mm", "7,170 mm"]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-453") {
+        // The keys and the stops come from the digger itself. bim-script's showcase-digger test asks Moves for the stops.
+        const svg = sceneToSvg(scene);
+        for (const said of ["DIGGER-1", "BARRIER-1", "I, K", "-135 to -40", "4,313 mm", "6,358 mm", "4,004"]) expect(svg).toContain(said);
+        // The arm's own test works these out by hand: the boom and the stick far out, and the lift rams' push.
+        for (const said of ["NOT A RATING", "Not a rating.", "355 MPa", "76", "79", "678", "-244"]) expect(svg.replace(/\u00a0/g, " ")).toContain(said);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {
@@ -1945,6 +1972,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text.match(/PASS: Stair landing 1/g)).toHaveLength(2);
         expect(text.match(/UNVERIFIED: 2 linked stair/g)).toHaveLength(2);
+      } else if (sh.number === "G-928") {
+        // Two tables read from the linked scan (its wall candidates, then their deviation), plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SCAN");
       } else if (sh.number === "G-923") {
         // One table of what the advice for a linked element with no properties says, file by file, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -2123,6 +2154,11 @@ describe("createShowcaseDemoModel", () => {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-033") {
+        // One bar chart, also on G-032, and a note (showcase-live-charts.test.ts compares the two).
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Room area by use");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g033-charts")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
@@ -2409,7 +2445,13 @@ describe("createShowcaseDemoModel", () => {
         }
         expect(plain).toContain("STA 0+11.81 ft  /  GRADE EXCEEDED");
         expect(plain).toContain("880 mm trench");
-        expect(plain).not.toContain("NOT EVALUATED");
+        // The mixed lane keeps its witnessed grade conflict despite missing ground;
+        // the mild lane has no such witness and must remain unevaluated.
+        expect(plain).toContain("SU-30  /  10% grade + gap  /  TERRAIN CONFLICT");
+        expect(plain).toContain("STA 0+00.00 ft  /  GRADE EXCEEDED");
+        expect(plain).toContain("SU-30  /  2% grade + gap  /  TERRAIN NOT EVALUATED");
+        expect(plain).toContain("STA 0+00.00 ft  /  OFF SURFACE");
+        expect(plain.match(/TERRAIN NOT EVALUATED/g)).toHaveLength(1);
       }
       if (sh.number === "C-001") {
         const text = svg.replace(/\u00a0/g, " ");
