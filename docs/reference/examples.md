@@ -117,6 +117,56 @@ export default defineScript({
 });
 ```
 
+## Czech, Polish and Hungarian text on a sheet
+
+Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-920. The names and the note keep every letter in the printed PDF.
+
+Run it: `npm run example -- central-european-letters`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/central-european-letters.ts`](../../packages/bim-script/examples/central-european-letters.ts).
+
+```ts
+/**
+ * Czech, Polish and Hungarian text on a sheet: three small rooms named in
+ * their own language on a plan, and a note below it. The room names and the
+ * note keep every letter on the screen and in the printed PDF. The note's "≥"
+ * prints too.
+ *
+ * Run it on the demo with `npm run example -- central-european-letters --showcase`,
+ * then print sheet G-920.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const m = units.m;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: m(490 + x), y: m(490 + y) });
+const ROOMS = ["KUCHYNĚ", "ŁAZIENKA", "ELŐSZOBA"];
+const NOTE = "PŘÍČKA č. 3, výška ≥ 2600 mm. ŚCIANA nr 3. VÁLASZFAL, FŐBEJÁRAT.";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Name rooms and write a sheet note in Czech, Polish and Hungarian." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Letters", elevation: m(0) });
+    const wall = { level, thickness: units.mm(150), height: m(2.6) };
+    building.walls(ctx, { ...wall, points: [at(0, 0), at(12, 0), at(12, 3), at(0, 3)], closed: true });
+    // One partition between two rooms, not a wall from each of them.
+    for (const x of [4, 8]) building.walls(ctx, { ...wall, points: [at(x, 0), at(x, 3)] });
+    ROOMS.forEach((name, i) => {
+      building.room(ctx, { level, number: String(101 + i), name, outline: [at(i * 4, 0), at(i * 4 + 4, 0), at(i * 4 + 4, 3), at(i * 4, 3)] });
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Room names", scale: 50, discipline: "architecture", crop: { from: at(-1, -1), to: at(13, 4) } });
+    const sheet = documents.sheet(ctx, { number: "G-920", name: "Central European letters" });
+    documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(300) });
+    ctx.edit({ type: "create_text_note", ownerId: sheet, itemId: "letters-note", at: { x: 160, y: 380 }, width: 160, paragraphs: [{ runs: [{ text: NOTE }] }] });
+
+    ctx.report("Text to find on the print", { sheet: "G-920", rooms: ROOMS, note: NOTE });
+    ctx.label("Three rooms and a note in Czech, Polish and Hungarian on sheet G-920");
+  },
+});
+```
+
 ## Open and close doors in Walk
 
 Reports both hinge pivots and rotations of the D101 pair in Showcase, or creates a sample pair on an empty model.
@@ -163,6 +213,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["opening", "wall", "element_type"] },
   parameters: { showcase: { type: "boolean", label: "Use D102 on Showcase", default: false } },
   run(ctx, { showcase }) {
+    ctx.note({ publicNote: showcase ? "Demonstrate an in-place door size change on the A-103 schedule." : "Demonstrate an in-place door size change on a new door." });
     if (!showcase) {
       const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
       const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }],
@@ -175,7 +226,6 @@ export default defineScript({
     const door = ctx.model.get("d-102");
     if (door.kind !== "opening" || door.openingType !== "door" || door.mark !== "D102")
       throw new Error("Choose the Showcase with door D102.");
-    ctx.note({ publicNote: "Demonstrate an in-place door size change on the A-103 schedule." });
     building.resizeOpening(ctx, door.id, { width: units.in(40) });
     ctx.report("Review D102", { id: door.id, host: door.hostId, fromMm: door.width, toMm: 1016 });
   },
@@ -16165,6 +16215,7 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Place an HVAC system schematic and an empty hydronic schematic on a sheet at their printed size, and proof the frames." });
     // A one-room building with a rooftop unit ducted down into it.
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     building.walls(ctx, { level, points: [at(0, 0), at(40, 0), at(40, 30), at(0, 30)], closed: true, thickness: units.in(8), height: ft(14) });
@@ -16179,9 +16230,10 @@ export default defineScript({
     routes.along(ctx, { level, domain: "duct", size: duct, system: { id: "sa-1", kind: "supply_air", name: "Supply air" }, height: ft(11), from: unit.connector("supply"), points: [at(10, 15), at(4, 15)] });
     routes.along(ctx, { level, domain: "duct", size: duct, system: { id: "ra-1", kind: "return_air", name: "Return air" }, height: ft(11), from: unit.connector("return"), points: [at(30, 15), at(36, 15)] });
 
-    // The schematic of what RTU-1 serves, and a hydronic schematic with nothing to draw yet.
-    const air = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "RTU-1 HVAC System Schematic", systemScope: "RTU-1" });
-    const water = mechanical.createSchematicView(ctx, { kind: "hydronic_schematic", name: "Hydronic Schematic" });
+    // The schematic of what this RTU-1 serves, and a hydronic schematic of it with nothing to draw yet. Both are scoped
+    // by the unit's id: a model may already have another RTU-1 and its own hydronic systems (the Showcase has both).
+    const air = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "RTU-1 HVAC System Schematic", systemScope: unit.id });
+    const water = mechanical.createSchematicView(ctx, { kind: "hydronic_schematic", name: "Hydronic Schematic", systemScope: unit.id });
 
     // Its printed size (scale: null, not to scale) places it: the centre is half a frame in from the margin.
     const airSize = documents.printedSize(ctx, air.viewId);
@@ -21891,6 +21943,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Work one panel's load three ways: the standard method, a derived project profile and a written one. The project figures are made up." });
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // A 40 ft x 20 ft tenant space split into a lab and an office.
@@ -22256,10 +22309,8 @@ export default defineScript({
   reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
   parameters: { showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false } },
   run(ctx, { showcase }) {
-    if (!showcase) {
-      ctx.note({ publicNote: "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
-      buildBay(ctx);
-    }
+    ctx.note({ publicNote: showcase ? "Read the gravity load path of the existing frame. Nothing changes." : "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
+    if (!showcase) buildBay(ctx);
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
@@ -34368,6 +34419,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["wall", "opening", "run_segment", "run_fitting", "mep_system"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Run three ducts through wall openings made for them and check which are penetrations and which still clash." });
     const p = (x: number, y: number) => ({ x: ft(400 + x), y: ft(y) });
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     const wall = building.wall(ctx, { level, from: p(0, 0), to: p(30, 0), thickness: inch(8), height: ft(12) });
@@ -35264,6 +35316,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["wall", "slab", "beam", "architecture.roof"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Check partition tops against the structure above, with and without a gap allowance, then attach them." });
     const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     const l2 =
       ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 2")?.id ??
