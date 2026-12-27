@@ -803,8 +803,9 @@ export function parseAnnualEnergyResults(
           }
           if (!use) continue;
           const value = kwh(cells, i);
-          // Missing readings in a verified calendar year have already been
-          // flagged. Keep independent fuels. Partial CSV rows still need all cells.
+          // Missing readings in a verified interval year have already been
+          // flagged, as have blanks in a verified monthly file. Keep the
+          // other fuels in those rows. Partial CSV rows still need all cells.
           if (year && !Number.isFinite(value)) continue;
           mTotal = (mTotal ?? 0) + value;
           if (meter === elecIdx) eVal = value;

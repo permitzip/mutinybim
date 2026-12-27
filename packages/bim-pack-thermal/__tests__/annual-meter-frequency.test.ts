@@ -3,6 +3,20 @@
 import { parseAnnualEnergyResults } from "../src/epjson/annual-and-scenarios";
 
 describe("annual facility meters with more than one reporting frequency", () => {
+  it("keeps monthly gas when the electricity reading is blank", () => {
+    const months = "January February March April May June July August September October November December".split(" ");
+    const meterCsv = [
+      "Date/Time,NaturalGas:Facility [kWh](Monthly),Electricity:Facility [kWh](Monthly)",
+      ...months.map((month) => month === "February" ? "February,50," : month + ",50,100"),
+    ].join("\n");
+    const report = parseAnnualEnergyResults({ meterCsv }, 100);
+    expect(report.monthlyKwh[1]).toBe(50);
+    expect(report.endUses).toMatchObject({ fuelTotalKwh: 600, electricityTotalKwh: 1100 });
+    expect(report.totalSiteKwh).toBe(1700);
+    expect(report.incompleteYear).toBe(true);
+    expect(report.warnings.join(" ")).toContain("Electricity:Facility");
+  });
+
   it("reads monthly electricity and gas independently of column order and units", () => {
     const headers = [
       "Electricity:Facility [J](Hourly)",
