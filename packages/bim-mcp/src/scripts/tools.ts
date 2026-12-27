@@ -37,7 +37,7 @@ import {
   clashReportSteps,
   inTurns,
   previewPlacementSteps,
-  selfClashSteps,
+  selfClashStepsOnModel,
   formatKitNamespaceLine,
   jsonBytes,
   junctionInputFilter,
@@ -1619,10 +1619,21 @@ async function checkRun(
   if ("refused" in change) return change;
   // What the discard puts back, by id (#1335): restored elements keep their original ids.
   const reported = discardStep && "after" in change ? withDiscardReport(output, run.head, change.after, change.changedIds, branchBase) : output;
+  // Apply rechecks every edit and verifies the saved revision independently.
+  // Only preview displays the optional reports. Replaying them on apply would
+  // re-run the commands and check the simulated model again, then discard both.
+  const checkedEdits = {
+    output: reported,
+    check,
+    change,
+    // The commands can stay identical while the storey they reach changes.
+    hash: outputHash(reported, change.resolvedStoreys),
+  };
+  if (clashOptions === undefined) return checkedEdits;
   // WS-5 automatic self-clash guard: when the script creates/edits runs or parts, surface any hard self-clashes automatically.
   let selfClashes: SelfClashReport | undefined;
   try {
-    const sc = await oneClashCheckAtATime(() => inTurns(selfClashSteps(run.head, output, { features: run.slice.features }), signal));
+    const sc = await oneClashCheckAtATime(() => inTurns(selfClashStepsOnModel(change.after, change.changedIds), signal));
     if (sc.scopeWarning || (sc.evaluated && sc.total > 0)) selfClashes = sc;
   } catch {
     signal?.throwIfAborted();
@@ -1637,11 +1648,7 @@ async function checkRun(
     // Non-fatal preview enrichment.
   }
   return {
-    output: reported,
-    check,
-    change,
-    // The commands can stay identical while the storey they reach changes.
-    hash: outputHash(reported, change.resolvedStoreys),
+    ...checkedEdits,
     ...(clashes ? { clashes } : {}),
     ...(placement ? { placement } : {}),
     ...(clashLinkedNote ? { linkedNote: clashLinkedNote } : {}),
@@ -3969,6 +3976,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const ownerWarning = ok && !args.level && !args.zone && got.output.branchAction.action === "rebase_from_main"
             ? await rebaseMarkupWarning(helpers, extra, args.project_id, run)
             : undefined;
+          // The approval tier stays bound to the apply request. A verified
+          // branch grant can still let this merge land without a prompt.
+          const mergeGrant = mergePreview && previewRule;
           const body = {
             status: ok ? "previewed" : "has_issues",
             kind: "branch_action" as const,
@@ -3983,7 +3993,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...report,
             approval,
             ...branchRuleFields(previewRule),
-            ...(approval === "ask_every_time" && tier.tier === "ask_every_time" ? { approval_reasons: tier.reasons } : {}),
+            ...(approval === "ask_every_time" && tier.tier === "ask_every_time" ? {
+              approval_reasons: mergeGrant
+                ? ["Merging branches requires approval unless the branch rule allows it when you apply."]
+                : tier.reasons,
+            } : {}),
             ...approvalAsked,
             ...(liveProblem ? { message: liveProblem } : mergeProblem ? { message: mergeProblem } : mergePreview ? { message: `${mergePreview.message} Base: ${mergePreview.result.base.kind === "fork" ? "the fork point" : "the last merge"} (source Rev ${mergePreview.result.sourceHead}, target Rev ${mergePreview.result.targetHead}).` } : proposalPlan ? { message: `Would propose merging ${proposalPlanWords(proposalPlan.plan)}. Nothing is submitted until the person approves it. Saving the proposal doesn't approve or apply the merge.` } : !got.check.ok && got.check.kind === "branch_action" ? { message: got.check.problems.join(" ") } : {}),
             ...idPart(sid, !ok),
@@ -4015,7 +4029,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 approval,
               },
             },
-            next: "Call bim_apply_output with apply_with.args unchanged to execute this branch action.",
+            next: previewRule
+              ? "Show the person what it does. Once authorized, call bim_apply_output with apply_with.args unchanged. This branch action may save without another prompt."
+              : "Call bim_apply_output with apply_with.args unchanged to execute this branch action.",
           });
         }
         if (got.output.kind === "edits") {
@@ -4114,7 +4130,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ? "Show the person what it does, and call bim_apply_output with apply_with.args unchanged now. That only asks them: nothing is saved until they say yes, in the meeting or where they approve your other changes. One Undo removes it."
               : plannedExports
               ? "Show the person the proposed model changes and export manifest. Send apply_with.args unchanged. If approved, the files are exported from the revision that was actually saved."
-              : "Show the person what it does. To land it call bim_apply_output with apply_with.args unchanged; nothing changes until they click Approve, and one Undo removes it.",
+              : previewRule
+              ? "Show the person what it does. This branch allows unattended work. Once authorized, call bim_apply_output with apply_with.args unchanged. It may save without another prompt. One Undo removes it."
+              : "Show the person what it does. To land it call bim_apply_output with apply_with.args unchanged. The server checks the approval rules when you apply. One Undo removes it.",
             ...(got.output.label === defaultLabel(got.output.steps) ? { label_hint: `The label is the kit's default "${got.output.label}". To name the change, call ctx.label("...") in the script and preview again; don't edit label in apply_with.args.` } : {}),
           });
         }
