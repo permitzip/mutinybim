@@ -56,6 +56,7 @@ describe("the limits by hand", () => {
     ["2.3 in at the end is within a quarter", JOIST, notch(2.3, [0, 6]), "ok"],
     ["a 4x notched on its bottom", { ...JOIST, thicknessIn: 3.5 }, notch(1.5, [20, 23], "bottom"), "over"],
     ["an I-joist asks for its maker's word", { ...JOIST, kind: "engineered" }, bore(3, 5), "review"],
+    ["steel isn't held to the wood limits, however small the hole", { ...JOIST, kind: "steel" }, bore(4, 5), "review"],
     ["a rectangular hole has no diameter", JOIST, bore(3, 6, { round: false }), "review"],
   ])("%s", (_name, member, cut, status) => { expect(judgeCut(member, cut).status).toBe(status); });
   it("two cuts in one member", () => {
@@ -209,5 +210,19 @@ describe("a framed wall, floor and roof", () => {
     expect(all.cuts.reduce((n, r) => n + r.count, 0)).toBe(all.pieces.length);
     expect(woodOrderOf(house.elements, [ids.l1!, "gone"]).notes).toHaveLength(2);
     expect(woodOrderSheetSpec(house, { subjectId: ids.floor! } as never)).toMatchObject({ template: "struct.wood_cut_list" });
+  });
+  it("steel joists are not judged by the wood limits, nor listed as wood", async () => {
+    const steel = await run(house, (ctx) => {
+      const deck = building.floor(ctx, { level: ids.l2!, thickness: inch(0.75), points: [at(0, 20), at(16, 20), at(16, 32), at(0, 32)] });
+      const wall = (y: number) => building.wall(ctx, { level: ids.l1!, from: at(0, y), to: at(16, y), thickness: inch(5.5), height: inch(98) });
+      ids.steel = structural.frameFloor(ctx, { floor: deck, joistSize: "1000S162-54", spacing: inch(16), direction: 90, supports: [wall(20), wall(32)] });
+      ids.p = pipe(ctx, "P", 1, [2, 26, 103], [9, 26, 103]);
+    });
+    const cuts = framingCutsOf(steel.elements, steel.elements[ids.steel!]!)!.groups.flatMap((g) => g.cuts);
+    expect(cuts.length).toBeGreaterThan(3);
+    for (const c of cuts) expect(c).toMatchObject({ size: "1000S162-54", status: "review", clause: "", why: expect.stringMatching(/cold-formed steel/) });
+    const order = woodOrderOf(steel.elements, [ids.steel!]);
+    expect([order.pieces, order.engineered, order.boardFeet]).toEqual([[], [], 0]);
+    expect(order.notes).toContainEqual(expect.stringMatching(/cold-formed steel pieces \(1000S162-54\) are not in this wood list/));
   });
 });
