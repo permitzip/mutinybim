@@ -492,9 +492,10 @@ function executeTrimExtend(model: ModelState, cmd: Extract<TrimAlignCommand, { t
   if (targetIds.length === 0) refuse("invalid_value", `Trim/extend (${cmd.mode}) needs targetIds`);
 
   if (cmd.mode === "corner") {
-    if (targetIds.length !== 1) refuse("invalid_value", "Corner trim/extend takes exactly two runs (primaryId and one targetId)");
+    const [targetId] = targetIds;
+    if (targetIds.length !== 1 || targetId === undefined) refuse("invalid_value", "Corner trim/extend takes exactly two runs (primaryId and one targetId)");
     const segA = requireSegment(model, cmd.primaryId, "Primary run");
-    const segB = requireSegment(model, targetIds[0]!, "Target run");
+    const segB = requireSegment(model, targetId, "Target run");
     if (segA.id === segB.id) refuse("invalid_value", "Pick two different runs for corner trim/extend", [segA.id]);
     if (segA.domain !== segB.domain || segA.systemId !== segB.systemId) {
       refuse("profile_incompatible", `The ${runLabel(model.elements, segA)} and ${runLabel(model.elements, segB)} are on different systems`, [segA.id, segB.id]);
@@ -524,8 +525,7 @@ function executeTrimExtend(model: ModelState, cmd: Extract<TrimAlignCommand, { t
   const chain = new Chain(model, exec);
   let count = 0;
 
-  for (let i = 0; i < targetIds.length; i++) {
-    const tid = targetIds[i]!;
+  for (const [i, tid] of targetIds.entries()) {
     if (tid === cmd.primaryId) refuse("invalid_value", "A run cannot trim or extend to itself", [asElementId(tid)]);
     const target = requireSegment(chain.current, tid, `Target run ${i + 1}`);
     const bFresh = boundary.segment ? requireSegment(chain.current, boundary.segment.id, "Boundary run") : null;
