@@ -67,6 +67,12 @@ import type { MergeProposalChecks } from "@permitzip/bim-lint";
 
 export const SLICE_FORMAT = "mutinybim-slice";
 
+const variantReviewSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("verified_prefix"), purpose: z.literal("review_only") }).strict(),
+  z.object({ state: z.literal("not_reviewed"), reason: z.enum(["selection", "unavailable", "saved_head", "lineage"]) }).strict(),
+]);
+export type SliceVariantReview = z.infer<typeof variantReviewSchema>;
+
 /** Hosted branch metadata carried on a script slice when the model server supports branches. */
 export interface SliceBranchInfo {
   readonly id: string;
@@ -170,6 +176,8 @@ export interface ModelSlice {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`, as far as the caller may read. Absent on a host without branches or without this read. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** Only the verdict crosses the sandbox. The caller supplied the pins. */
+  readonly orderedVariants?: SliceVariantReview;
   /**
    * Optional revision used to seed deterministic `ctx.id(...)` / `ctx.random()` values.
    * When rebasing a previewed script onto a newer disjoint HEAD, passing the preview's
@@ -226,6 +234,8 @@ export interface SliceModelOptions {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`: the elements its questions are pinned to that this model has join the slice, so a reply can be pinned to them. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** Only the verdict crosses the sandbox. The caller supplied the pins. */
+  readonly orderedVariants?: SliceVariantReview;
   /** Optional revision used to seed deterministic IDs during disjoint HEAD rebase. */
   readonly seedRevision?: number;
   /** Linked architectural/IFC surface sources to expose via `ctx.model.linked*` and `ctx.model.snapToLinkedWall`. */
@@ -416,6 +426,7 @@ export const modelSliceSchema = z.object({
   branches: z.array(sliceBranchInfoSchema).max(500).optional(),
   pullRequests: z.array(scriptPullRequestSchema).optional(),
   branchQuestions: sliceBranchQuestionsSchema.optional(),
+  orderedVariants: variantReviewSchema.optional(),
   seedRevision: z.number().int().min(0).optional(),
   moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
@@ -946,6 +957,7 @@ function sliceNow(
     ...(sliceWithheld ? { audienceWithheld: sliceWithheld } : {}),
     ...(options.branch !== undefined ? { branch: options.branch } : {}),
     ...(options.pullRequests !== undefined ? { pullRequests: options.pullRequests } : {}),
+    ...(options.orderedVariants ? { orderedVariants: options.orderedVariants } : {}),
     ...(options.branchQuestions !== undefined ? { branchQuestions: options.branchQuestions } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),

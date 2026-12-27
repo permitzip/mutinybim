@@ -28,7 +28,7 @@ describe("search: a namespace's own name finds its functions", () => {
       "branches.create", "branches.checkout", "branches.proposeMerge", "branches.close",
       "branches.list", "branches.current", "branches.rebaseFromMain", "branches.rebase",
       "branches.mergeInto", "branches.ownRevisions", "branches.undo", "branches.discardChanges",
-      "branches.approvals", "branches.setApprovals", "branches.questions",
+      "branches.approvals", "branches.setApprovals", "branches.questions", "branches.orderedVariants",
     ].sort());
   });
 

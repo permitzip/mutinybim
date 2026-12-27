@@ -4,6 +4,9 @@ import type { SyncClient } from "../client";
 
 type Reader = Pick<SyncClient, "confirmedModel" | "request" | "lineageRequest">;
 
+/** A host admits a reader for just the duration of this review, never by proxy from a parent. */
+type WithReader = (modelId: string, work: (reader: Reader) => Promise<OrderedVariantReview>) => Promise<OrderedVariantReview>;
+
 export interface OrderedVariantPin {
   readonly lineageId: string;
   readonly versionId: string;
@@ -44,7 +47,7 @@ const project = ({ lineageId, versionId, revision }: OrderedVariantPin): Ordered
  * A selected copy pin must still be its named head: the current lineage metadata
  * alone cannot prove which parent applied to a historical pre-rebase snapshot.
  */
-export async function readOrderedVariantPrefix(readers: ReadonlyMap<string, Reader>, spec: OrderedVariantSpec): Promise<OrderedVariantReview> {
+export async function readOrderedVariantPrefix(readers: ReadonlyMap<string, Reader> | WithReader, spec: OrderedVariantSpec): Promise<OrderedVariantReview> {
   const invalid = { state: "not_reviewed", reason: "selection" } as const;
   if (!spec || !list(spec.order) || !list(spec.selected) || !validId(spec.modelId) || !validPin(spec.base) || spec.order.length < 1 || spec.order.length > ORDER_LIMIT ||
       spec.selected.length > spec.order.length) return invalid;
@@ -64,10 +67,32 @@ export async function readOrderedVariantPrefix(readers: ReadonlyMap<string, Read
   const rootModelId = spec.modelId;
   const pins = [base, ...selected.map(({ saved }) => saved)];
   const unavailable = { state: "not_reviewed", reason: "unavailable" } as const;
+  const modelIds = pins.map(({ lineageId }) => lineageId === ROOT_LINEAGE_ID ? rootModelId : branchModelId(rootModelId, lineageId));
+  // Hold all selected sessions open until the second head check. An unreadable
+  // step stops admission before the next one, without disclosing the failed id.
+  const connected: Reader[] = [];
+  async function admit(index: number): Promise<OrderedVariantReview> {
+    const id = modelIds[index];
+    if (id === undefined) return checkHeads(connected, modelIds, pins, rootModelId, base, selected);
+    const use = async (reader: Reader | undefined) => {
+      if (reader?.confirmedModel()?.modelId !== id) return unavailable;
+      connected.push(reader);
+      return admit(index + 1);
+    };
+    return typeof readers === "function" ? readers(id, use) : use(readers.get(id));
+  }
+  try {
+    return await admit(0);
+  } catch {
+    return unavailable;
+  }
+}
+
+async function checkHeads(connected: Reader[], modelIds: string[], pins: OrderedVariantPin[], rootModelId: string,
+  base: OrderedVariantPin, selected: OrderedVariantSpec["order"]): Promise<OrderedVariantReview> {
+  const unavailable = { state: "not_reviewed", reason: "unavailable" } as const;
   const exactSavedHead = { state: "not_reviewed", reason: "saved_head" } as const;
   const badLineage = { state: "not_reviewed", reason: "lineage" } as const;
-  const modelIds = pins.map(({ lineageId }) => lineageId === ROOT_LINEAGE_ID ? rootModelId : branchModelId(rootModelId, lineageId));
-  const connected = modelIds.map((id) => readers.get(id));
   const exactConnection = () => connected.every((reader, i) => reader?.confirmedModel()?.modelId === modelIds[i]);
   if (!exactConnection()) return unavailable;
 
@@ -78,37 +103,33 @@ export async function readOrderedVariantPrefix(readers: ReadonlyMap<string, Read
     return matches.length === 1 && matches[0]?.modelId === modelId && matches[0]?.revision === pin.revision && pin.revision <= versions.head;
   };
 
-  try {
-    const checks = await Promise.all(pins.map(async (pin, i) => {
-      const reader = connected[i];
-      const modelId = modelIds[i];
-      if (!reader || modelId === undefined) return unavailable;
-      if (!await verified(reader, pin, modelId, i > 0)) return exactSavedHead;
-      const lineage = await reader.lineageRequest({ type: "lineage_list" });
-      if (lineage.type !== "lineages") return unavailable;
-      const rows = lineage.lineages.filter(({ id }) => id === pin.lineageId);
-      const [row] = rows;
-      if (rows.length !== 1 || !row) return unavailable;
-      const parent = row.parent;
-      if ((pin.lineageId === ROOT_LINEAGE_ID) !== (parent === null)) return badLineage;
-      if (i > 0) {
-        const previous = pins[i - 1];
-        if (!previous || parent?.lineageId !== previous.lineageId || parent.revision !== previous.revision || pin.revision <= parent.revision) return badLineage;
-      }
-      return null;
-    }));
-    if (!exactConnection()) return unavailable;
-    const refused = checks.find((check) => check !== null);
-    if (refused) return refused;
-    const stillExact = await Promise.all(pins.map((pin, i) => {
-      const reader = connected[i];
-      const modelId = modelIds[i];
-      return reader && modelId !== undefined ? verified(reader, pin, modelId, i > 0) : false;
-    }));
-    if (!exactConnection()) return unavailable;
-    if (!stillExact.every(Boolean)) return exactSavedHead;
-    return { state: "verified_prefix", modelId: rootModelId, base, selected, purpose: "review_only" };
-  } catch {
-    return unavailable;
-  }
+  const checks = await Promise.all(pins.map(async (pin, i) => {
+    const reader = connected[i];
+    const modelId = modelIds[i];
+    if (!reader || modelId === undefined) return unavailable;
+    if (!await verified(reader, pin, modelId, i > 0)) return exactSavedHead;
+    const lineage = await reader.lineageRequest({ type: "lineage_list" });
+    if (lineage.type !== "lineages") return unavailable;
+    const rows = lineage.lineages.filter(({ id }) => id === pin.lineageId);
+    const [row] = rows;
+    if (rows.length !== 1 || !row) return unavailable;
+    const parent = row.parent;
+    if ((pin.lineageId === ROOT_LINEAGE_ID) !== (parent === null)) return badLineage;
+    if (i > 0) {
+      const previous = pins[i - 1];
+      if (!previous || parent?.lineageId !== previous.lineageId || parent.revision !== previous.revision || pin.revision <= parent.revision) return badLineage;
+    }
+    return null;
+  }));
+  if (!exactConnection()) return unavailable;
+  const refused = checks.find((check) => check !== null);
+  if (refused) return refused;
+  const stillExact = await Promise.all(pins.map((pin, i) => {
+    const reader = connected[i];
+    const modelId = modelIds[i];
+    return reader && modelId !== undefined ? verified(reader, pin, modelId, i > 0) : false;
+  }));
+  if (!exactConnection()) return unavailable;
+  if (!stillExact.every(Boolean)) return exactSavedHead;
+  return { state: "verified_prefix", modelId: rootModelId, base, selected, purpose: "review_only" };
 }

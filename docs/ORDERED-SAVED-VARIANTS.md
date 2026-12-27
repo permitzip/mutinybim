@@ -19,3 +19,18 @@ const receipt = await readOrderedVariantPrefix(readers, {
 ```
 
 This proves the lineage and chosen order at the time of review, not that the modeled changes follow the commercial brief, meet a budget, or are advisable. It returns no element records or private notes and does not create, edit, publish, share, or merge copies. Drafting a deduction can still use the ordinary scripting API and approval path. There is no new core tool.
+
+## Check the sequence with BIMScript
+
+Open the `ordered-variants` example. G-975 compares two independent energy options.
+To review those choices in a fixed order, save the base, make and save a glazing
+copy, then make and save the heat pump copy from that glazing revision. Replace
+the example ids and revisions with the three saved versions. Set
+`reads.orderedVariants.selected` to `[]`, `["triple-glazing"]` or
+`["triple-glazing", "heat-pump-b"]`. Choosing only the heat pump skips a step.
+
+`branches.orderedVariants(ctx)` returns the verdict and a purpose or reason.
+The model host opens just the base and selected copies with the caller's access
+and checks again before releasing the report. The caller cannot select a different
+project or model through this read. A host without this read returns
+`not_reviewed` with reason `unavailable`. Run edits and exports separately.
