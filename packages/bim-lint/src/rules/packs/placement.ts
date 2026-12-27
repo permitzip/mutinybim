@@ -1,4 +1,4 @@
-import { asCeiling, ceilingsAt, ceilingThicknessMm, elementsOfKind, hostState, isOpenToStructure, lengthText, partHosting, unitSystemOf, type BimElement, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { asCeiling, ceilingsAt, ceilingThicknessMm, elementsOfKind, hostState, isHungHosting, isOpenToStructure, lengthText, partHosting, unitSystemOf, type BimElement, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import { growAabb } from "../../geometry/convex";
 import { surfaceHoldsUp, type Surface } from "../../index-state";
 import { clip, feet } from "../format";
@@ -54,8 +54,8 @@ export type Mounting = "standing" | "hung" | "unknown";
 /**
  * Whether a part stands on a floor or roof (so it must sit on one) or hangs
  * (so a gap below it is normal). Its `mounting` value says so when set;
- * otherwise equipment whose duct connectors all face down (a downflow
- * rooftop unit) stands. Anything else is unknown and not checked.
+ * otherwise check for a suspended or above-ceiling type before inferring
+ * support from downward duct connectors or a floor fixture name.
  */
 export function mountingOf(part: PartInstance, type: PartTypeElement): Mounting {
   const raw = part.values.mounting ?? type.definition.typeValues.mounting;
@@ -63,6 +63,7 @@ export function mountingOf(part: PartInstance, type: PartTypeElement): Mounting 
   if (/floor|roof|grade|pad|curb|base|slab/.test(m)) return "standing";
   if (/ceiling|wall|hung|suspend|recess|surface|pendant/.test(m)) return "hung";
   const def = type.definition;
+  if (isHungHosting(partHosting(type.id, def, part.mount)?.mode)) return "hung";
   if (def.category === "mechanical_equipment") {
     const ducts = def.connectors.filter((c) => c.domain === "duct");
     if (ducts.length > 0 && ducts.every((c) => c.direction[2] < 0 && Math.abs(c.direction[0]) < 1e-6 && Math.abs(c.direction[1]) < 1e-6)) return "standing";
@@ -240,7 +241,7 @@ export const placementRules: readonly RuleDef[] = [
   },
   {
     id: "floating-equipment",
-    version: 6,
+    version: 7,
     pack: "placement",
     constructability: "unsupported",
     severity: "warning",
@@ -284,7 +285,7 @@ export const placementRules: readonly RuleDef[] = [
   },
   {
     id: "buried-equipment",
-    version: 1,
+    version: 2,
     pack: "placement",
     severity: "warning",
     title: "Standing equipment sunk into the surface under it",
