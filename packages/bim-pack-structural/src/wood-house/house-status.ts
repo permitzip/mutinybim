@@ -20,6 +20,10 @@ import { isFloorFraming } from "../wood-floor/floor-framing-settings";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
+import { woodPanelsOf } from "../wood-panels/panels-from-model";
+import { isWoodPanels } from "../wood-panels/panel-settings";
+import { woodPurchaseOf } from "../wood-purchase/purchase-from-model";
+import { isWoodPurchase } from "../wood-purchase/purchase-settings";
 import { isWoodSet, type Elements } from "./house-scope";
 
 /**
@@ -38,13 +42,13 @@ export const HOUSE_STATES: readonly HouseState[] = ["fail", "stale", "incomplete
 export const HOUSE_STATE_LABELS: Readonly<Record<HouseState, string>> = {
   fail: "FAIL", stale: "STALE", incomplete: "INCOMPLETE", unsupported: "NOT SUPPORTED", not_started: "NOT STARTED", review_required: "REVIEW REQUIRED", pass: "PASS",
 };
-export const HOUSE_STAGES = ["framing", "member_design", "gravity", "lateral", "connections", "anchors", "concealed_spaces", "services", "lumber"] as const;
+export const HOUSE_STAGES = ["framing", "member_design", "gravity", "lateral", "connections", "anchors", "concealed_spaces", "services", "lumber", "panels", "purchase"] as const;
 export type HouseStage = (typeof HOUSE_STAGES)[number];
 export const HOUSE_STAGE_LABELS: Readonly<Record<HouseStage, string>> = {
   framing: "Framing laid out", member_design: "Members designed", gravity: "Gravity load path", lateral: "Wind and seismic", connections: "Connections", anchors: "Anchors in concrete",
-  concealed_spaces: "Fire blocking and draftstopping", services: "Pipes, ducts and boxes in the framing", lumber: "Lumber order",
+  concealed_spaces: "Fire blocking and draftstopping", services: "Pipes, ducts and boxes in the framing", lumber: "Lumber order", panels: "Sheathing and fasteners laid out", purchase: "Purchase list and prices",
 };
-export const HOUSE_NOT_COVERED = "Foundations and soil, sheathing nailing outside the shear walls stated, vibration, the strength of a member with a hole in it, and anything no set describes.";
+export const HOUSE_NOT_COVERED = "Foundations and soil, the strength of sheathing outside the shear walls stated, vibration, the strength of a member with a hole in it, and anything no set describes.";
 
 export interface HouseStatusRow {
   readonly stage: HouseStage;
@@ -221,6 +225,21 @@ export function woodHouseStatus(elements: Elements, framing: readonly string[], 
   const unlisted = orders.length ? hosts.filter((id) => !listed.has(id)) : [];
   for (const { id, r } of orders) rows.push(rowOf("lumber", id, [!r.complete && ["incomplete", `${r.count.leftOut} of ${r.count.framing} members are left out of it.`], unlisted.length > 0 && ["incomplete", `No order lists ${some(unlisted)}.`], ...found(r.findings)], `All ${r.count.framing} members of the framing it lists are in the plan.`));
   if (orders.length === 0) rows.push(none("lumber", "No lumber order lists this framing (structural.lumberOrder)."));
+
+  const layouts = mine(isWoodPanels, (el) => woodPanelsOf(elements, el, units));
+  const laid = new Set(layouts.flatMap((l) => l.r.faces.map((f) => f.set)));
+  const bare = layouts.length ? hosts.filter((id) => !laid.has(id)) : [];
+  for (const { id, r } of layouts) rows.push(rowOf("panels", id, [bare.length > 0 && ["incomplete", `No layout covers ${some(bare)}.`], ...found(r.findings)], `${plural(r.faces.length, "face")} laid out, every joint on framing or as stated. Their strength is not judged here.`));
+  if (layouts.length === 0) rows.push(none("panels", "No panel layout lists this framing (structural.woodPanels)."));
+  const lists = mine(isWoodPurchase, (el) => woodPurchaseOf(elements, el, units));
+  for (const { id, r } of lists) {
+    const by = (k: string) => r.lines.filter((l) => l.price.status === k).map((l) => l.key);
+    rows.push(rowOf("purchase", id, [
+      by("stale").length > 0 && ["stale", `Prices out of date: ${some(by("stale"))}.`], !r.prices && ["incomplete", "No prices are stated."],
+      r.prices !== null && by("missing").length + by("wrong_unit").length > 0 && ["incomplete", `${by("missing").length + by("wrong_unit").length} of ${r.lines.length} lines have no price that can be used.`], ...found(r.findings.filter((f) => !f.code.startsWith("price-"))),
+    ], `${plural(r.lines.length, "line")}, each counted from the model and priced as its supplier stated.`));
+  }
+  if (lists.length === 0) rows.push(none("purchase", "No purchase list lists this framing (structural.woodPurchase)."));
 
   const order = (r: HouseStatusRow) => HOUSE_STAGES.indexOf(r.stage);
   const sorted = rows.map((r, i) => ({ r, i })).sort((a, b) => order(a.r) - order(b.r) || a.i - b.i).map((x) => x.r);

@@ -445,7 +445,7 @@ const roofBeam = (m: RoofMember): string =>
 function layRoof(elements: Elements, setId: string, roof: BimElement, s: CfsDeckSettings, units: UnitSystem | undefined): Laid {
   const l = s.roof;
   const findings: FramingFinding[] = [];
-  const host: RoofHost | { readonly problem: string } = readRoofHost(elements, roof);
+  const host: RoofHost | { readonly problem: string } = readRoofHost(elements, [roof.id]);
   const reads = [...(l?.supports ?? []), ...("problem" in host ? [] : host.hosted)];
   const nothing = (): Laid => ({ members: [], findings, openings: [], signature: inputDigest(["problem" in host ? planHostHoles(elements, roof) : [host.footprint, host.facets, host.holes], l, findings.map((f) => f.message)]), reads, area: null });
   if (!l) return nothing();
