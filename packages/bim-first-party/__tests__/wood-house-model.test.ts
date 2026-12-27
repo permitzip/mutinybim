@@ -56,6 +56,13 @@ describe("a wood house's status", () => {
     expect(list.findings).toContainEqual(expect.objectContaining({ code: "service-cuts", severity: "error" }));
     expect(list.complete).toBe(false);
     expect(status.dependsOn).toContain("electrical-box");
+    const id = woodFabrications(model.elements)[0]!.id;
+    const issue = (ctx: ScriptContext) => structural.issueWoodPieces(ctx, id, { revision: "A", date: "2026-12-26" });
+    await expect(run(model, issue)).rejects.toThrow(/can't be issued yet/);
+    const moved = withUpgradePolicy(() => true, () => executeCommand(model, { type: "move_elements", ids: ["electrical-box"], delta: { x: 10000, y: 0 } } as Command));
+    if (!moved.ok) throw new Error(moved.error.message);
+    const issued = await run(moved.model, issue);
+    expect(woodFabricationOf(issued.model.elements, issued.model.elements[id]!)!.complete).toBe(true);
   });
 
   it("gives every stage a row with a reason, and a stage nobody started is not a pass", () => {
