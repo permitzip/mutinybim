@@ -21,6 +21,7 @@ import { SERVICE_COORDINATION_GROUP } from "./showcase-service-coordination";
 import { SERVICE_NETWORKS_GROUP } from "./showcase-service-networks";
 import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
+import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
 import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { LUMBER_ORDER_GROUP } from "./showcase-lumber-order";
 import { COMPLEX_FRAMING_GROUPS } from "./showcase-complex-framing";
@@ -87,11 +88,10 @@ export const EXCLUDE_FRAMING_STUDIES = {
   value: [
     WOOD_TRUSS_GROUP,
     WOOD_PIECES_GROUP,
-    SERVICE_NETWORKS_GROUP,
-    ...COMPLEX_FRAMING_GROUPS,
     WOOD_ENGINEERING_GROUP,
     WOOD_PANELS_GROUP,
-    LUMBER_ORDER_GROUP,
+    ...COMPLEX_FRAMING_GROUPS,
+    SERVICE_NETWORKS_GROUP,
     WALL_FRAMING_GROUP,
     WOOD_DESIGN_GROUP,
     FLOOR_FRAMING_GROUP,
@@ -106,6 +106,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     PORTAL_FRAMES_GROUP,
     CONCEALED_SPACES_GROUP,
     LOAD_PATH_GROUP,
+    LUMBER_ORDER_GROUP,
     HOUSE_SETUP_GROUP,
     HOUSE_SETUP_LOADS_GROUP,
     FLOOR_OPENINGS_GROUP,
@@ -114,6 +115,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
     FOUNDATION_LAYOUT_GROUP,
+    FOUNDATION_DEPTH_GROUP,
     SHELL_CROSSINGS_GROUP,
     STUD_SPACE_GROUP,
     RAFTER_PLATES_GROUP,

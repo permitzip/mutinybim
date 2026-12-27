@@ -9,7 +9,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { contactInfo, holeRuleRows, type HoleRuleSpec, type ServiceContactInfo } from "./kit-framing-cuts";
 import { slopeInPerFt, type Slope } from "./kit-routes";
-import { aroundOf, build, commandsFor, digest, len, lengthMm, readBuilt, searchRun, whole, type Around, type BuiltConflict } from "./kit-service-routes";
+import { applyRouteEdits, aroundOf, build, commandsFor, digest, len, lengthMm, readBuilt, searchRun, whole, type Around, type BuiltConflict } from "./kit-service-routes";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onCompleteWorking, withWorkingEdits } from "./working";
 
@@ -605,7 +605,7 @@ export const serviceNetworks = {
         if (basisOf(work) !== from.basis) throw new ScriptRunError(`${helper}: the services, the framing or something near them has changed since this was suggested. Suggest again.`);
         return work;
       });
-      for (const c of candidate.commands) ctx.edit(c);
+      applyRouteEdits(ctx, candidate.commands);
       return onCompleteWorking(ctx, helper, (model) => {
         const read = readNetwork(w, model, true);
         if (read.conflicts.length) throw new ScriptRunError(`${helper}: read again after the change, it isn't clear: ${read.conflicts[0]?.text}. Nothing was changed.`);
