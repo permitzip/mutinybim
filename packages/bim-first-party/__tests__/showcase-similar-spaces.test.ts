@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {
-  buildSheetSceneFor, evaluateFormSchedule, planCommit, sceneToSvg, similarSpaces, withUpgradePolicy,
+  asElementId, buildSheetSceneFor, evaluateFormSchedule, planCommit, sceneToSvg, similarSpaces, withUpgradePolicy,
   type Changeset, type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { SIMILAR_SPACES_FORM_WEIGHTS } from "@permitzip/bim-pack-architecture";
@@ -47,7 +47,7 @@ describe("G-965 rooms like this one", () => {
   });
 
   it("lists 219A, then the five rooms the kit read ranks closest, in its order and with its figures", () => {
-    const read = similarSpaces(model.elements, SIMILAR_SPACES_SHOWCASE_QUERY, { weights: SIMILAR_SPACES_FORM_WEIGHTS, limit: 5 });
+    const read = similarSpaces(model.elements, asElementId(SIMILAR_SPACES_SHOWCASE_QUERY), { weights: SIMILAR_SPACES_FORM_WEIGHTS, limit: 5 });
     if ("refused" in read) throw new Error(read.refused);
     const rows = rowsOf(model);
     expect(rows[0]).toMatchObject({ "NO.": "219A", MATCH: "QUERY", DOORS: "1", ids: [SIMILAR_SPACES_SHOWCASE_QUERY] });

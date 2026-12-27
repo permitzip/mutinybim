@@ -154,22 +154,24 @@ function aspectOf(points: readonly Vec2[]): number | null {
   const pts = [...points].filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).sort((a, b) => a.x - b.x || a.y - b.y);
   if (pts.length < 3) return null;
   const cross = (o: Vec2, a: Vec2, b: Vec2) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const lower: Vec2[] = [];
-  for (const p of pts) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
-    lower.push(p);
-  }
-  const upper: Vec2[] = [];
-  for (const p of [...pts].reverse()) {
-    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
-    upper.push(p);
-  }
+  /** One half of the hull (Andrew's monotone chain). */
+  const chain = (ordered: readonly Vec2[]): Vec2[] => {
+    const out: Vec2[] = [];
+    for (const p of ordered) {
+      for (let a = out.at(-2), b = out.at(-1); a && b && cross(a, b, p) <= 0; a = out.at(-2), b = out.at(-1)) out.pop();
+      out.push(p);
+    }
+    return out;
+  };
+  const lower = chain(pts);
+  const upper = chain([...pts].reverse());
   const hull = lower.slice(0, -1).concat(upper.slice(0, -1));
   if (hull.length < 3) return null;
   let best: { area: number; long: number; short: number } | null = null;
   for (let i = 0; i < hull.length; i++) {
-    const a = hull[i]!;
-    const b = hull[(i + 1) % hull.length]!;
+    const a = hull[i];
+    const b = hull[(i + 1) % hull.length];
+    if (!a || !b) continue;
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     if (len < 1e-9) continue;
     const ux = (b.x - a.x) / len;
