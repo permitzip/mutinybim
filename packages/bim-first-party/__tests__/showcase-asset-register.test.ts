@@ -5,10 +5,12 @@
  * is stored on the switchboard, transformer and panel types; T-1 has its own
  * warranty start. The live schedule prints the same rows the register read
  * gives, MISSING for each value the model doesn't hold, and it is drawn from
- * the model each time: an edit changes the print and undo restores it.
+ * the model each time: an edit changes the print and undo restores it. The
+ * switchboard, transformer, panels and disconnects have no joined run: their
+ * system is the power chain read up their served-from feeders.
  */
 import {
-  assetRegister, buildSheetSceneFor, planCommit, sceneToSvg, withUpgradePolicy,
+  assetRegister, buildSheetSceneFor, planCommit, sceneToSvg, sheetProof, withUpgradePolicy,
   EXPECTED_LIFE_YEARS_PARAM, WARRANTY_START_PARAM,
   type Changeset, type Command, type ModelState,
 } from "@permitzip/bim-kernel";
@@ -53,15 +55,38 @@ describe("Showcase G-970: asset register for handover", () => {
     expect(by("WH-1")).toMatchObject({ manufacturer: { value: "A.O. Smith", basis: "type" }, model: { value: "DRE-52-18", basis: "type" } });
     expect(by("WH-1").system.basis).toBe("inferred");
     for (const r of reg.rows) expect(r.space).toMatchObject({ value: { id: ASSET_REGISTER_SPACE }, basis: "inferred" });
-    expect(reg.missing).toMatchObject({ manufacturer: 7, model: 7, warrantyEnd: 7, expectedLifeYears: 6 });
+    expect(reg.missing).toMatchObject({ manufacturer: 7, model: 7, warrantyEnd: 7, expectedLifeYears: 6, system: 2 });
     expect(reg.summary).toContain("7 of 9 assets (78 %) have no model.");
     expect(reg.problems).toEqual([]);
+  });
+
+  it("reads electrical equipment's system from served-from feeders, beside joined-run systems", () => {
+    const reg = assetRegister(model.elements, OPTIONS);
+    const names = Object.fromEntries(reg.rows.map((r) => [r.mark, r.system.value?.map((s) => s.name) ?? null]));
+    expect(names).toEqual({
+      "HP-1": ["Power: MDP-1,3,5"],
+      "LP-1": ["Power: MDP-2,4,6 > T-1 to LP-1"],
+      // The service switchboard: nothing in the model feeds it, so it is missing, not guessed.
+      MDP: null,
+      "SD-1(E)": ["Power: MDP-7,9,11"],
+      "SD-2(D)": ["Power: MDP-8,10,12"],
+      "T-1": ["Power: MDP-2,4,6"],
+      "WH-1": ["Domestic Cold Water", "Domestic Hot Water", "Domestic Hot Water Return", "Power: MDP-1,3,5 > HP-1-2,4,6"],
+      "WH-2": ["Combustion & Outdoor Air", "Condensate", "Exhaust Air", "Natural Gas"],
+      "WH-3": null,
+    });
+    const lp = reg.rows.find((r) => r.mark === "LP-1")!;
+    expect(lp.system).toMatchObject({ basis: "inferred", from: "the served-from circuit and feeders that power it" });
+    expect(lp.system.value?.[0]).toMatchObject({ via: "served_from", complete: true, chain: [{ linkId: "fdr-lp1", source: "T-1" }, { linkId: "fdr-t1", source: "MDP" }] });
   });
 
   it("prints the register: MISSING for values not held, gaps totalled", () => {
     const w = words(model);
     expect(w.join(" ")).toContain("WARRANTY TO");
+    expect(sheetProof(model, ASSET_REGISTER_SHEET, { projectName: "Showcase" }).counts.value_mismatch).toBe(0);
+    expect(w.join(" ")).toContain("Power: MDP-1,3,5 > HP-1-2,4,6");
     expect(w).toEqual(expect.arrayContaining(["2028-09-01", "2029-08-15", "A.O. Smith", "DRE-52-18", "GAPS"]));
+    expect(w.join(" ")).toContain("Power: MDP-2,4,6 > T-1 to LP-1");
     expect(w.filter((t) => t === "MISSING").length).toBeGreaterThan(30);
     const total = Object.values(assetRegister(model.elements, OPTIONS).missing).reduce((a, b) => a + b, 0);
     expect(w).toContain(`${total} ea`);
@@ -76,6 +101,20 @@ describe("Showcase G-970: asset register for handover", () => {
     expect(after).not.toBe(before);
     expect(after).toContain("2030-01-10");
     expect(after).not.toContain("2029-08-15");
+    const { model: restored } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
+    expect(print(restored)).toBe(before);
+  });
+
+  it("follows a served-from edit: moving T-1's feeder to other MDP slots reprints T-1 and LP-1, and undo restores the print exactly", () => {
+    const before = print(model);
+    const { model: edited, changeset } = commit(model, { type: "reposition_service_links", sourceId: "mdp", moves: [{ linkId: "fdr-t1", positions: [14, 16, 18] }] });
+    const systems = (m: ModelState) => Object.fromEntries(assetRegister(m.elements, OPTIONS).rows.map((r) => [r.mark, r.system.value?.map((s) => s.name).join(", ") ?? null]));
+    expect(systems(edited)).toMatchObject({ "T-1": "Power: MDP-14,16,18", "LP-1": "Power: MDP-14,16,18 > T-1 to LP-1", "HP-1": "Power: MDP-1,3,5" });
+    const after = print(edited);
+    expect(after).not.toBe(before);
+    expect(words(edited).join(" ")).toContain("MDP-14,16,18");
+    expect(words(edited).join(" ")).not.toContain("MDP-2,4,6");
+    expect(sheetProof(edited, ASSET_REGISTER_SHEET, { projectName: "Showcase" }).counts.value_mismatch).toBe(0);
     const { model: restored } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
     expect(print(restored)).toBe(before);
   });

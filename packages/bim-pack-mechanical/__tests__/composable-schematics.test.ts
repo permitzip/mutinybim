@@ -1032,6 +1032,38 @@ describe("Track A1: Composable HVAC & hydronic schematics, glyphs, and couplings
     });
   });
 
+  it("keeps unmatched HVAC scopes empty when other equipment could be drawn", () => {
+    const elements: Record<string, BimElement> = {};
+    const base = pumpDef();
+    const drain = makePartType("drain-type", {
+      ...base, category: "mechanical_equipment", sections: [], sectionLinks: [],
+      connectors: base.connectors.map((c) => ({ ...c, systemKind: "condensate" })),
+    });
+    for (const el of [
+      drain,
+      { ...makePart("drain-source", drain.id, "CD-1"), planned: {} },
+      { ...makePart("drain-target", drain.id, "CD-2"), planned: {} },
+      makeMechLink("drain-link", "drain-source", "discharge", "drain-target", "suction", "Drain", { kind: "flow", service: "condensate" }),
+      makePartType("unit", modularAhuDef()), makePart("air-unit", "unit", "AHU-1"),
+    ]) elements[el.id] = el;
+
+    withPackSet(testPackSet(), () => {
+      const draw = (systemScope?: string) => evaluateDiagram(elements, {
+        id: asElementId("view-hvac"),
+        props: { diagram: { kind: HVAC_SYSTEM_SCHEMATIC_KIND, hints: { systemScope } } },
+      }, "imperial");
+      for (const scope of ["drain-source", "CD-1", "deleted-unit"]) {
+        const diagram = draw(scope);
+        expect(diagram?.equipment).toEqual([]);
+        expect(diagram?.boxes).toEqual([]);
+        expect(diagram?.items).toEqual([]);
+      }
+      for (const scope of [undefined, "air", "AHU-1", "air-unit"]) {
+        expect(draw(scope)?.boxes.some((box) => box.elementId === "air-unit")).toBe(true);
+      }
+    });
+  });
+
   it.each([
     { kind: HVAC_SYSTEM_SCHEMATIC_KIND, graph: hvacSystemSchematicGraph },
     { kind: HYDRONIC_SCHEMATIC_KIND, graph: hydronicSchematicGraph },
