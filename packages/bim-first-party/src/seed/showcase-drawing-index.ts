@@ -2,17 +2,17 @@
 import type { Command, ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 
 /**
- * G-062: a live index of the set's G-0 sheets, its titles lined up on the
+ * G-063: a live index of the set's G-0 sheets, its titles lined up on the
  * left (`align` on the column). Adding, renaming or renumbering a sheet
  * changes the list. The `drawing-index` example makes the same list.
  */
-export const SHOWCASE_DRAWING_INDEX_SHEET_ID = "sheet-g062-drawing-index";
+export const SHOWCASE_DRAWING_INDEX_SHEET_ID = "sheet-g063-drawing-index";
 
 const SHEET = SHOWCASE_DRAWING_INDEX_SHEET_ID;
-const LIST = "view-g062-drawing-index";
+const LIST = "view-g063-drawing-index";
 
 const index: ScheduleDefinitionV2 = {
-  name: "Drawing index (G-062)",
+  name: "Drawing index (G-063)",
   source: { kind: "classes", classes: ["doc.sheet"], includeSubclasses: true },
   columns: [
     { id: "number", kind: "field", path: "number", heading: "SHEET", widthMm: 24 },
@@ -29,12 +29,12 @@ const index: ScheduleDefinitionV2 = {
 
 export function showcaseDrawingIndex(): readonly Command[] {
   return [
-    { type: "create_sheet", sheetId: SHEET, number: "G-062", name: "LIVE DRAWING INDEX", discipline: "general", group: "Coordination", titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "G-063", name: "LIVE DRAWING INDEX", discipline: "general", group: "Coordination", titleBlock: "ansi_b_mutinybim" },
     { type: "create_view", viewId: LIST, name: index.name, viewType: "schedule", props: { discipline: "general", scheduleV2: index } },
-    { type: "place_viewport", viewportId: "vp-g062-drawing-index", sheetId: SHEET, viewId: LIST, center: { x: 100, y: 85 } },
+    { type: "place_viewport", viewportId: "vp-g063-drawing-index", sheetId: SHEET, viewId: LIST, center: { x: 100, y: 85 } },
     {
       type: "create_text_note",
-      itemId: "note-g062-drawing-index",
+      itemId: "note-g063-drawing-index",
       ownerId: SHEET,
       at: { x: 190, y: 32 },
       width: 130,

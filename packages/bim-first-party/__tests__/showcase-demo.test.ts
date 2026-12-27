@@ -1455,7 +1455,7 @@ describe("createShowcaseDemoModel", () => {
       "G-058",
       "G-059",
       "G-061",
-      "G-062",
+      "G-063",
       "G-075",
       "G-439",
       "G-440",
@@ -2450,11 +2450,11 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c120-site-safety-zones")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
-      } else if (sh.number === "G-062") {
-        // One live table: the G-0 sheets, its own row among them (showcase-drawing-index-g062.test.ts).
+      } else if (sh.number === "G-063") {
+        // One live table: the G-0 sheets, its own row among them (showcase-drawing-index-g063.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.primitives.some((p) => p.kind === "text" && p.text === "LIVE DRAWING INDEX" && p.anchor === "start")).toBe(true);
-        expect(scene.textBlocks?.some((block) => block.itemId === "note-g062-drawing-index")).toBe(true);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g063-drawing-index")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "E-209") {
         // One live block: the lighting sheet check, drawn from E-203 (showcase-lighting-sheet-check.test.ts).

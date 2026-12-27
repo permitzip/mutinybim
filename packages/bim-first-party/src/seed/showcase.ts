@@ -9021,7 +9021,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSeeInsideSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
-  // G-062: a live list of the G-0 sheets, its titles on the left.
+  // G-063: a live list of the G-0 sheets, its titles on the left.
   m = runCmds(m, showcaseDrawingIndex());
   // Every view title on the set prints in this text type: edit it once (Annotate › Text styles) and all of them follow.
   m = runCmds(m, [{ type: "create_text_style", styleId: "txt-view-title", name: "View title", textSizeMm: 3.5, bold: true, uppercase: true, background: "transparent", defaultFor: ["view_title"] }]);
