@@ -1,7 +1,7 @@
 import { recordsOfKinds, type BimElement, type Component, type ADDON_HOSTED_ELEMENT_KINDS, type ElementKind, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import type { Aabb, PairMeasure } from "../geometry/convex";
-import { isKnownRulePack, type ConstructabilityCategory, type Finding, type LintConfig, type LinkedModelIndex, type LinkedRef, type RulePack, type Ruleset, type Severity } from "../types";
+import { isKnownRulePack, type ConstructabilityCategory, type Finding, type LintConfig, type LinkedGap, type LinkedModelIndex, type LinkedRef, type RulePack, type Ruleset, type Severity } from "../types";
 import type { BodyRecord, IndexState, Surface } from "../index-state";
 import type { Steps } from "../turns";
 
@@ -30,6 +30,8 @@ export interface RuleContext {
   readonly readIssue?: (element: BimElement) => string | undefined;
   /** Linked inputs in scope for this run. Empty when include_linked is false. */
   readonly linked: readonly LinkedModelIndex[];
+  /** Set when `linked` is known not to be all there is, so a rule that finds nothing there can say so. */
+  readonly linkedGap: LinkedGap;
   /** The model before the edit (edit-scope rules only). */
   readonly previous: ModelState | null;
   /** Elements the edit changed (empty in a full check): pair findings are worded from their side. */
