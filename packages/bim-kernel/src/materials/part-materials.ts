@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { skinWears } from "../part-model/schema-2";
 import type { PartTypeDefinition } from "../parts";
+import { isRecord, type MayLack } from "../stored-record";
 import type { MaterialDef } from "./contract";
 import { MATERIAL_FIELDS } from "./material-fields";
 import { contentKey, PAINT_LAYERS, PAINT_LIMITS, paintingCost, paintPictures, texturesWithoutPictures, type PictureKept, type PictureRef } from "./painting";
@@ -110,14 +111,17 @@ export function picturesLeftWords(pictures: number): string {
   return pictures === 1 ? " Its picture stays in this project, so copies elsewhere show the color under it." : ` Its ${pictures} pictures stay in this project, so copies elsewhere show the color under them.`;
 }
 
-/** Every material the part type's solids, and the surfaces and spans of its skins, name now, each once. */
-export function partBodyMaterials({ geometry, model }: Pick<PartTypeDefinition, "geometry" | "model">): readonly string[] {
+/** A stored list's readable entries: none when it isn't a list. */
+const readable = <L extends readonly object[]>(list: L | undefined): readonly L[number][] => (Array.isArray(list) ? list.filter((entry: L[number]) => isRecord(entry)) : []);
+
+/** Every material the part type's solids, and the surfaces and spans of its skins, name now, each once. A stored type can lack its solids, or hold damaged ones: the rest still count. */
+export function partBodyMaterials({ geometry, model }: MayLack<Pick<PartTypeDefinition, "geometry" | "model">, "geometry">): readonly string[] {
   const names = new Set<string>();
   const wears = (surface: object) => {
     if ("material" in surface && typeof surface.material === "string") names.add(surface.material);
   };
-  geometry.forEach(wears);
-  for (const f of model?.features ?? []) {
+  readable(geometry).forEach(wears);
+  for (const f of readable(model?.features)) {
     wears(f);
     if (f.kind === "skin") for (const m of skinWears(f)) if (m !== undefined) names.add(m);
   }

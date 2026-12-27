@@ -4,7 +4,8 @@ import { componentBaseMm, storedComponentHeightMm } from "../elements/component-
 import { levelOf } from "../fields/providers/level-room";
 import { componentPlanOutline, distanceToOutline, pointInOutline } from "../geometry";
 import { signedArea } from "../propose/perimeter";
-import { elementValues } from "../store";
+import { OutlineGrid } from "../outline-grid";
+import { elementsOfKind } from "../store";
 import type { BimElement, Component, ElementId, Vec2 } from "../types";
 
 /**
@@ -137,14 +138,15 @@ function overlapArea(a: Piece, b: Piece, insetMm = CASEWORK_TOUCH_MM): number {
 export function caseworkRuns(elements: Elements, options: CaseworkRunOptions = {}): CaseworkRuns {
   const gapsUpTo = options.gapsUpToMm ?? 1000;
   if (!(Number.isFinite(gapsUpTo) && gapsUpTo >= 0)) throw new Error("gapsUpToMm must be 0 or more.");
-  const isCasework = (el: BimElement | undefined): el is Component => el?.kind === "component" && el.category === "casework";
-  for (const id of options.elementIds ?? []) if (!isCasework(elements[id])) throw new Error(`"${id}" isn't a piece of casework in this model.`);
-  const wanted = options.elementIds ? new Set(options.elementIds) : null;
-
   const notMeasured: { elementId: ElementId; reason: CaseworkNotMeasured }[] = [];
   const pieces: Piece[] = [];
-  for (const el of elementValues(elements)) {
-    if (!isCasework(el) || (wanted && !wanted.has(el.id))) continue;
+  const selection = options.elementIds ? [...new Set(options.elementIds)].map((id) => {
+    const el = elements[id];
+    if (el?.kind !== "component" || el.category !== "casework") throw new Error(`"${id}" isn't a piece of casework in this model.`);
+    return el;
+  }) : elementsOfKind(elements, "component");
+  for (const el of selection) {
+    if (el.category !== "casework") continue;
     const piece = pieceOf(elements, el);
     if (typeof piece === "string") notMeasured.push({ elementId: el.id, reason: piece });
     else pieces.push(piece);
@@ -209,9 +211,20 @@ export function caseworkRuns(elements: Elements, options: CaseworkRunOptions = {
   const runIndex = new Map(runs.flatMap((run, i) => run.elementIds.map((id) => [id, i] as const)));
   // One corner for each two runs, at the pieces that share the most face: the next piece along often touches at a point.
   const corners = new Map<string, { readonly joint: CaseworkJoint; readonly contact: number }>();
-  pieces.forEach((a, i) => {
-    for (const b of pieces.slice(i + 1)) {
-      if (a.levelId !== b.levelId || joined.has(key(a, b))) continue;
+  // Query within the level, including neighbours just across a cell boundary.
+  // Retain id order for deterministic corner ties and signed offsets.
+  const byLevel = new Map<ElementId, OutlineGrid<Piece>>();
+  for (const piece of pieces) {
+    let grid = byLevel.get(piece.levelId);
+    if (!grid) {
+      grid = new OutlineGrid<Piece>(1000, (outline, p) => pointInOutline(p, outline));
+      byLevel.set(piece.levelId, grid);
+    }
+    grid.add(piece);
+  }
+  for (const a of pieces) {
+    for (const b of byLevel.get(a.levelId)?.candidates(a.outline, CASEWORK_TOUCH_MM) ?? []) {
+      if (byId(a.el.id, b.el.id) >= 0 || joined.has(key(a, b))) continue;
       const reach = (Math.hypot(a.width, a.depth) + Math.hypot(b.width, b.depth)) / 2 + CASEWORK_TOUCH_MM;
       if (Math.hypot(a.el.position.x - b.el.position.x, a.el.position.y - b.el.position.y) > reach) continue;
       // An upper over a base doesn't meet it.
@@ -236,7 +249,7 @@ export function caseworkRuns(elements: Elements, options: CaseworkRunOptions = {
         ...(same(a.base, b.base) ? [] : ["base" as const]), ...(same(a.depth, b.depth) && Math.abs(across) > CASEWORK_TOUCH_MM ? ["alignment" as const] : []),
       ]);
     }
-  });
+  }
 
   const total = (on: boolean): number => tenth(runs.filter((r) => (r.baseMm <= 1) === on).reduce((sum, r) => sum + r.lengthMm, 0));
   return {

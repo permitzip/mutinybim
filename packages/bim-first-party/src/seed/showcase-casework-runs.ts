@@ -4,8 +4,11 @@ import { FURNITURE_PLANS_GROUP, FURNITURE_PLANS_IDS, FURNITURE_PLANS_SHEET } fro
 
 const FT = 304.8;
 const IN = 25.4;
-/** Base cabinets along the south wall of A-1104's break room, feet from its corner: three that meet and a fourth 3 in. on. */
-const BASES = [["a1104-run-1", 8], ["a1104-run-2", 10], ["a1104-run-3", 12], ["a1104-run-4", 14.25]] as const;
+/** Base cabinets along the south wall of A-1104's break room, mm from its corner: three that meet and a fourth 3 in. on. */
+// Set out the 3 in. gap from the previous cabinet's stored centre. Rounding
+// both absolute coordinates independently would print a 2 15/16 in. gap.
+const third = Math.round(12 * FT);
+const BASES = [["a1104-run-1", 8 * FT], ["a1104-run-2", 10 * FT], ["a1104-run-3", third], ["a1104-run-4", third + 27 * IN]] as const;
 /** Their own group, so the sheet's other plans print as before. */
 const GROUP = "group-a1104-casework-runs";
 const VIEW = "view-a1104-casework-runs";
@@ -13,9 +16,9 @@ export const SHOWCASE_CASEWORK_IDS: readonly string[] = [...FURNITURE_PLANS_IDS.
 
 export function showcaseCaseworkRun(): readonly Command[] {
   return [
-    ...BASES.map(([elementId, xFt]): Command => ({
+    ...BASES.map(([elementId, xMm]): Command => ({
       type: "create_element", elementId, levelId: "L1", kind: "component", category: "casework", label: "Base cabinet",
-      placement: { kind: "point", position: { x: Math.round(420_000 + xFt * FT), y: Math.round(560_000 + 1.25 * FT) }, rotationDeg: 180 },
+      placement: { kind: "point", position: { x: Math.round(420_000 + xMm), y: Math.round(560_000 + 1.25 * FT) }, rotationDeg: 180 },
       size: { widthMm: 24 * IN, depthMm: 24 * IN, heightMm: 36 * IN },
     })),
     { type: "create_group", groupId: GROUP, name: "A-1104 Casework run", description: "Synthetic base cabinets shown only on A-1104's casework run plan.", defaultVisibility: "hide" },

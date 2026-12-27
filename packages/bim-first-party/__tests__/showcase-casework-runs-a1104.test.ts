@@ -13,7 +13,7 @@ describe("Showcase A-1104 casework runs", () => {
       [["a1104-base"], 1829], [["a1104-upper"], 1829], [["a1104-run-3", "a1104-run-2", "a1104-run-1"], 1828.8], [["a1104-run-4"], 609.6],
     ]);
     expect(r.gaps).toMatchObject([{ after: "a1104-run-4", before: "a1104-run-3" }]);
-    expect(Math.abs((r.gaps[0]?.gapMm ?? 0) - 76.2)).toBeLessThanOrEqual(1);
+    expect(Math.abs((r.gaps[0]?.gapMm ?? 0) - 76.2)).toBeLessThanOrEqual(0.5);
     expect(r).toMatchObject({ joints: [], notMeasured: [] });
     const note = JSON.stringify(model.elements["note-a1104-casework-runs"]);
     expect(note).toContain("SOUTH WALL: 3 CABINETS MAKE ONE 6'-0\\\" RUN.");
