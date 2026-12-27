@@ -3572,6 +3572,8 @@ export interface LineQuestion {
   /** askOf names this branch. */ forThisLine: boolean; /** This branch has the question too. */ onThisLine: boolean; /** This branch hasn't replied since. */ waiting: boolean;
   replies: readonly { who: string; did: string; to?: string; reason?: string; text?: string; at: string; line: BranchLine }[]; earlierReplies?: number;
 }
+export interface VariantPin { lineageId: string; versionId: string; revision: number }
+export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_only" } | { state: "not_reviewed"; reason: "selection" | "unavailable" | "saved_head" | "lineage" };
 export interface SliceBranchQuestions { note: string; questions: readonly LineQuestion[]; total: number; waiting: number; branchesRead: readonly BranchLine[]; notRead?: { count: number; names: readonly string[] } }
 export interface ScriptPullAnchor { kind: "element" | "sheet" | "view" | "revision"; id: string; revision: number }
 export interface ScriptPullPerson { id: string; name: string }
@@ -5364,7 +5366,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; sharedOnly?: boolean } }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -8756,6 +8758,37 @@ export interface DhwrDesignSpec {
   readonly supplyTempF?: number; readonly returnTempF?: number; readonly pumpGpm?: number; readonly pumpHeadFt?: number;
   readonly bufferTankGal?: number; readonly aquastatLowF?: number; readonly aquastatHighF?: number;
 }
+export interface EaveDrainSpec {
+  readonly id: string;
+  readonly roof: string;
+  /** Zero-based native facet and outer roof outline edge, in stored order. */
+  readonly facetIndex: number;
+  readonly edgeIndex: number;
+  /** Plan station on the eave. The outlet axis is half a gutter width outboard. */
+  readonly outlet: PlanPoint;
+  readonly gutter: { readonly width: Measure; readonly depth: Measure; readonly thickness: Measure };
+  readonly pipe: { readonly nominal: Measure; readonly material: PipeMaterial };
+  readonly systemId: string;
+  readonly termination:
+    | { readonly kind: "connect"; readonly elementId: string; readonly port: string }
+    | { readonly kind: "open"; readonly drop: Measure };
+}
+
+export interface EaveDrainResult {
+  readonly gutterId: string;
+  readonly typeId: string;
+  readonly outlet: { readonly elementId: string; readonly port: "out" };
+  readonly downpipeIds: readonly string[];
+  readonly systemId: string;
+  /** The selected edge, as saved, from its first corner to its second. */
+  readonly eave: { readonly start: PlanPoint; readonly end: PlanPoint };
+  /** Where the gutter's rim centre was designed: outside the edge, and above the underside of the eave. */
+  readonly rim: { readonly outward: Measure; readonly above: Measure };
+  readonly termination:
+    | { readonly kind: "connected"; readonly elementId: string; readonly port: string }
+    | { readonly kind: "intentionally_open"; readonly elementId: string; readonly port: "end" };
+}
+
 export interface PlumbingSystemDesignSpec {
   readonly name?: string; readonly sizingMode?: "check" | "auto" | null;
   readonly demandCurve?: "ashrae_a" | "ashrae_b" | "ashrae_c" | "ashrae_d" | "ipc_e_tank" | "ipc_e_valve" | "firm" | "legacy_fit" | null;

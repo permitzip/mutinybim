@@ -5851,6 +5851,22 @@ export default defineScript({
     topics: ["detail audit", "check detail", "overlap", "text collision", "legibility", "qa", "crop check"],
   },
   {
+    name: "plumbing.drainEave",
+    summary: "Preview a rectangular gutter and a straight gravity downpipe on one native roof eave. Give zero-based facetIndex and edgeIndex (outer roof outline), an outlet point on the level low edge, gutter width, depth and wall thickness, and pipe nominal diameter and material. The pipe hangs half the gutter width outside the edge. Choose a free upward-facing storm inlet or matching storm pipe end directly below it with { kind: 'connect', elementId, port }, or { kind: 'open', drop } for an intentionally open end. Returns and reports the gutter, typed outlet, all downpipe pieces, termination, and the eave and designed rim position for a later coverage check. Read levels and selected elements, including load_point for connections. No hydraulic sizing. See eave-drain for a connected example.",
+    signature: "drainEave(ctx: ScriptContext, spec: EaveDrainSpec): EaveDrainResult",
+    example: layout(`    ctx.note({ publicNote: "Show one shed eave with an intentionally open downpipe." });
+    const mm = units.mm;
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const roof = building.roof(ctx, { level: "L1", form: "shed", slopeRise: 0.2, slopeDirectionDeg: 90, baseOffset: mm(3000), points: [point(0, 0), point(5000, 0), point(5000, 3000), point(0, 3000)] });
+    plumbing.drainEave(ctx, {
+      id: "south", roof, facetIndex: 0, edgeIndex: 0, outlet: point(2000, 0),
+      gutter: { width: mm(180), depth: mm(120), thickness: mm(2) },
+      pipe: { nominal: mm(76.2), material: "pvc" }, systemId: "roof-storm",
+      termination: { kind: "open", drop: mm(2500) },
+    });`, '{ levels: true, kinds: ["architecture.roof", "part", "part_type", "mep_system", "run_segment", "load_point"] }'),
+    topics: ["gutter", "downpipe", "downspout", "eave", "roof gutter", "rain gutter", "roof drainage", "drain roof edge", "storm outlet", "open termination"],
+  },
+  {
     name: "plumbing.setSystemDesign",
     summary: "Configures design inputs on a pipe system via `set_system_design`: fuel gas (inlet pressure, allowable drop, `longest_length` vs `branch_length`, natural gas/propane, heating value), domestic water (static pressure, WS-1 `flowTest` curve, demand curve, fixed losses), DHWR (`dhwr` loop settings), storm (`rainfallInPerHr`), and drainage slopes/rules.",
     signature: "setSystemDesign(ctx: ScriptContext, systemRef: string, spec: PlumbingSystemDesignSpec): { readonly systemId: string }",
@@ -6616,6 +6632,14 @@ export default defineScript({
     example: layout(`    const all = branches.list(ctx);\n    const normalize = (name: string) => name.trim().toLowerCase().replace(/\\s+/g, " ");\n    const wanted = normalize("North wing");\n    ctx.report("Hosted branches", {\n      candidates: all.filter((b) => b.state === "open" && normalize(b.name) === wanted).map((b) => ({ id: b.id, name: b.name })),\n      pendingMerge: all.filter((b) => b.proposal).map((b) => ({ name: b.name, id: b.proposal?.id, state: b.proposal?.state, checks: b.proposal?.checks?.words ?? "Not available" })),\n      open: all.filter((b) => b.state === "open" && !b.proposal).map((b) => b.name),\n      ended: all.filter((b) => b.state === "merged" || b.state === "closed").map((b) => ({ name: b.name, state: b.state })),\n    });`, "{}"),
     searchPhrases: ["find branch by name", "branch name spacing", "branch not found", "merge proposed awaiting approval", "pending merge proposal", "did my branch merge", "branch disappeared", "lost branch", "which branches wait for approval", "branch proposal status", "merge proposal checks", "proof all changed sheets", "review changed sheets", "checks on changed sheets", "print proof on a pull request", "checks on a merge proposal", "ci on a pull request", "automated checks before review", "what did the merge checks find", "pull request checks"],
     topics: ["branch", "branches", "list branches", "hosted branch", "merge proposal", "awaiting approval", "merged", "closed", "proposal checks", "pull request", "ci"],
+  },
+  {
+    name: "branches.orderedVariants",
+    summary: "Verify saved options in a tender order. Declare reads.orderedVariants with a base pin, order of up to 12 choices and selected ids. Select none or consecutive choices from the start. Give each pin a lineageId, versionId and revision. The host checks each selected copy against its saved head and the previous saved revision. Returns verified_prefix for review only, or not_reviewed with a reason. No pricing, edits or merges. Replace sample pins with saved versions.",
+    signature: "orderedVariants(ctx: ScriptContext): SliceVariantReview",
+    example: layout(`    ctx.report("Saved option order", branches.orderedVariants(ctx));`, `{ orderedVariants: { base: { lineageId: "main", versionId: "base", revision: 20 }, order: [{ id: "A", saved: { lineageId: "glazing", versionId: "saved-a", revision: 21 } }], selected: ["A"] } }`),
+    searchPhrases: ["check saved variant order", "verify tender deductions", "ordered design options", "option sequence"],
+    topics: ["ordered variants", "tender", "saved copies", "prefix", "branches"],
   },
   {
     name: "branches.questions",
