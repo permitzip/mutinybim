@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, builtinFormTemplate, evaluateFormSchedule, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, builtinFormTemplate, evaluateFormSchedule, executeCommand, withUpgradePolicy, type Command, type Room, type Space, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { evaluateDaylightStudy, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
 import { building, defineScript, electrical, runScript, sliceModel, units, type DaylightStudy, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
@@ -73,6 +73,47 @@ describe("building.daylight", () => {
     const [overcast, sunny] = out.report!.map((r) => r.value) as [{ state: string; why: string }[], { used: string; sunAltitudeDeg: number }];
     expect(overcast.map((r) => r.state)).toEqual(["checked", "not_checked", "not_checked"]);
     expect(sunny).toMatchObject({ used: "sunny", sunAltitudeDeg: 52.2 });
+  });
+
+  it("studies every room in a space even when only the last one has windows", async () => {
+    const room = (key: string): Room => {
+      const space = bare.elements[key];
+      if (space?.kind !== "space" || space.bounds.kind !== "bounded") throw new Error("Missing room boundary");
+      return {
+        kind: "room", id: space.id, version: 1, authoredRev: {}, name: space.name, number: space.number,
+        outline: space.bounds.outline, areaSqM: 30, partition: { level: "Daylight", zone: "", discipline: "architectural" },
+      };
+    };
+    const office = room("office"), store = room("store"), court = room("court");
+    const group = (roomIds: Room["id"][]): ModelState => {
+      const suite: Space = {
+        kind: "space", id: asElementId("suite"), version: 1, authoredRev: {}, name: "Suite", number: "S",
+        origin: { kind: "drawn" }, bounds: { kind: "rooms", roomIds }, levelId: asElementId("DL"),
+      };
+      return { ...bare, elements: { ...bare.elements, suite, office, store, court } };
+    };
+    const options = { rooms: ["suite"] };
+    const sample = (...ids: Room["id"][]) => evaluateDaylightStudy(group(ids), options).rooms[0]!;
+    const lit = sample(office.id), dark = sample(store.id);
+    expect(lit.state).toBe("checked");
+    expect(dark.reasons[0]?.code).toBe("no_glazing");
+    const both = sample(store.id, office.id);
+    expect(both).toEqual(sample(office.id, store.id));
+    expect(both).toMatchObject({ state: "checked", roomId: "suite", name: "Suite", glazedWallIds: lit.glazedWallIds });
+    expect(both.areaMm2).toBeCloseTo(lit.areaMm2! + dark.areaMm2!, 0);
+    expect(both.points.some(p => p.x > 6000)).toBe(true);
+    expect(both.points.some(p => p.x < 6000)).toBe(true);
+    expect(both.meanLux).toBeLessThan(lit.meanLux!);
+    expect(sample(office.id, asElementId("missing"))).toMatchObject({ state: "not_checked", areaMm2: null });
+    expect(sample(office.id, court.id).reasons[0]?.code).toBe("open_to_sky");
+    const m = group([store.id, office.id]);
+    expect(evaluateDaylightStudy(m, { level: "DL" }).rooms.filter(r => r.roomId === "suite")).toEqual([both]);
+    const output = await run(study(ctx => {
+      const [r] = building.daylight(ctx, options).rooms;
+      return { id: r?.roomId, state: r?.state, sensors: r?.grid.points.length };
+    }), m);
+    if (output.kind !== "edits") throw new Error(JSON.stringify(output));
+    expect(output.report?.[0]?.value).toEqual({ id: "suite", state: "checked", sensors: both.points.length });
   });
 
   it("names a room with no glazing and a room open to the sky, and studies the glazed one", () => {

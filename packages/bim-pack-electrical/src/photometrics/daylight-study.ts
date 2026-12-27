@@ -305,10 +305,16 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
   const records = [...sources.spaces, ...sources.rooms];
   const assigned = new Map<string, Level | undefined>(records.map(r => [r.element.id, r.level]));
   const all = collectModelSpaces(model, levelAsk, undefined, sources);
-  const byId = new Map(all.map((p) => [p.id, p] as const));
+  const byId = new Map<string, typeof all>();
+  for (const poly of all) {
+    const id = poly.parentSpaceId ?? poly.id;
+    const group = byId.get(id);
+    if (group) group.push(poly);
+    else byId.set(id, [poly]);
+  }
   // Keep the solver's order, then report any rooms that could not be gridded.
   const candidates: Candidate[] = options.rooms !== undefined ? resolveAsks(model, options.rooms, sources, levelAsk) : [
-    ...all.map(p => ({ ask: p.id, id: p.id })),
+    ...[...byId.keys()].map(id => ({ ask: id, id })),
     ...records.filter(({ element, level }) =>
       !byId.has(element.id) && !sources.covered.has(element.id) &&
       (element.kind !== "space" || spaceRoleOf(element) !== "plenum") &&
@@ -344,18 +350,19 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
   })) ?? [];
   const overcast = used === "overcast";
   const rooms: DaylightStudyRoom[] = candidates.map((c): DaylightStudyRoom => {
-    const poly = c.id ? byId.get(c.id) : undefined;
+    const group = (c.id && byId.get(c.id)) || [];
+    const [poly] = group;
     const el = c.id ? model.elements[c.id] : undefined;
     const assignedLevel = c.id ? assigned.get(c.id) : undefined;
     const base = {
       ask: c.ask,
       roomId: c.id,
       kind: el?.kind === "space" ? ("space" as const) : el?.kind === "room" ? ("room" as const) : null,
-      number: poly?.number ?? (el && (el.kind === "space" || el.kind === "room") ? el.number : ""),
-      name: poly?.name ?? (el && (el.kind === "space" || el.kind === "room") ? el.name : ""),
+      number: el && (el.kind === "space" || el.kind === "room") ? el.number : "",
+      name: el && (el.kind === "space" || el.kind === "room") ? el.name || el.number || el.id : "",
       levelId: poly?.levelId ?? assignedLevel?.id ?? null,
       levelName: poly?.levelName ?? assignedLevel?.name ?? null,
-      areaMm2: poly ? round(poly.areaSqFt * MM_PER_FT * MM_PER_FT, 0) : null,
+      areaMm2: poly ? round(group.reduce((sum, p) => sum + p.areaSqFt, 0) * MM_PER_FT * MM_PER_FT, 0) : null,
       workplaneElevationMm: poly ? round(poly.levelElevationMm + workplaneMm, 1) : null,
       meanLux: null, minLux: null, maxLux: null, meanDaylightFactor: null, minDaylightFactor: null, shareAboveThreshold: null,
       glazedWallIds: [] as string[], roofLight: false, points: [] as DaylightStudyPoint[],
@@ -363,33 +370,46 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
     const notChecked = (reasons: { code: DaylightRoomReasonCode; message: string }[], extra: Partial<DaylightStudyRoom> = {}): DaylightStudyRoom =>
       ({ ...base, ...extra, state: "not_checked", reasons });
     if (c.reason) return notChecked([c.reason]);
-    const summary = c.id ? summaries.get(c.id) : undefined;
-    if (!poly || !summary || !c.id || !occlusion) return notChecked([dropReason(model, c.id ?? c.ask, sources, assignedLevel, options.level)]);
-
+    if (!poly || !c.id || !occlusion) return notChecked([dropReason(model, c.id ?? c.ask, sources, assignedLevel, options.level)]);
+    if (el?.kind === "space" && el.bounds.kind === "rooms" && new Set(el.bounds.roomIds).size !== group.length) {
+      return notChecked([{ code: "no_outline", message: "At least one room in this space is missing or lacks a usable outline." }], { areaMm2: null });
+    }
+    const results = group.flatMap(p => summaries.get(p.id) ?? []);
+    if (results.length !== group.length || results.some(r => !r.gridPoints.length)) {
+      return notChecked([{ code: "no_workplane", message: "The grid does not sample every room in this space." }]);
+    }
     const floorZ = poly.levelElevationMm;
     const topZ = floorZ + poly.ceilingHeightMm;
-    const glazedWallIds = glazedWallsInto(occlusion, poly.outline, floorZ, topZ);
-    const pts = summary.gridPoints;
+    const glazedWallIds = [...new Set(group.flatMap(p => glazedWallsInto(occlusion, p.outline, floorZ, topZ)))];
+    const pts = results.flatMap(r => r.gridPoints);
+    // Use every workplane sample, so a small room cannot outweigh a large one.
+    const avgFc = results.reduce((sum, r) => sum + r.avgFc * r.gridPoints.length, 0) / pts.length;
+    const minFc = results.reduce((low, r) => Math.min(low, r.minFc), Infinity);
+    const maxFc = results.reduce((high, r) => Math.max(high, r.maxFc), -Infinity);
     const skyAbove = (x: number, y: number, z: number) =>
       occlusion.rayTransmittance(x, y, z, x, y, z + SKY_RAY_MM, { includeCeilings: true, includeStairs: true, includeFurniture: false });
-    let clearUp = 0;
+    let openRoom = false;
     let anyUp = false;
-    for (const p of pts) {
-      const t = skyAbove(p.xMm, p.yMm, p.zMm);
-      if (t > 0.01) anyUp = true;
-      if (t >= 0.999) clearUp++;
+    for (const result of results) {
+      let clearUp = 0;
+      for (const p of result.gridPoints) {
+        const t = skyAbove(p.xMm, p.yMm, p.zMm);
+        if (t > 0.01) anyUp = true;
+        if (t >= 0.999) clearUp++;
+      }
+      if (clearUp === result.gridPoints.length) openRoom = true;
     }
     // Light from above through a cover (a roof light), not a room with no cover at all.
     const workplaneZ = floorZ + workplaneMm;
-    const roofLight = clearUp < pts.length && (anyUp || apertures.some(p =>
-      p.z > workplaneZ && pointInPolygon2D(p.x, p.y, poly.outline) && skyAbove(p.x, p.y, workplaneZ) > 0.01
+    const roofLight = !openRoom && (anyUp || apertures.some(p =>
+      p.z > workplaneZ && group.some(part => pointInPolygon2D(p.x, p.y, part.outline)) && skyAbove(p.x, p.y, workplaneZ) > 0.01
     ));
     const found = { glazedWallIds, roofLight };
     const reasons: { code: DaylightRoomReasonCode; message: string }[] = [];
     if (workplaneMm >= poly.ceilingHeightMm || pts.length === 0) {
       reasons.push({ code: "no_workplane", message: workplaneMm >= poly.ceilingHeightMm ? "The workplane is at or above the ceiling." : "The grid has no point inside the outline at this spacing." });
-    } else if (clearUp === pts.length) {
-      reasons.push({ code: "open_to_sky", message: "Nothing covers it: no roof or ceiling above any grid point, so it reads as outdoors." });
+    } else if (openRoom) {
+      reasons.push({ code: "open_to_sky", message: group.length > 1 ? "At least one room has no roof or ceiling above its workplane and reads as outdoors." : "Nothing covers it: no roof or ceiling above any grid point, so it reads as outdoors." });
     } else if (glazedWallIds.length === 0 && !roofLight) {
       reasons.push({ code: "no_glazing", message: "No window, glazed wall or roof light opens into it. Light borrowed through open doorways is not studied." });
     }
@@ -411,11 +431,11 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
       ...found,
       state: "checked",
       reasons: [],
-      meanLux: round(summary.avgFc * LUX_PER_FC, 1),
-      minLux: round(summary.minFc * LUX_PER_FC, 1),
-      maxLux: round(summary.maxFc * LUX_PER_FC, 1),
-      meanDaylightFactor: overcast ? round(summary.avgFc / outdoorFc, 5) : null,
-      minDaylightFactor: overcast ? round(summary.minFc / outdoorFc, 5) : null,
+      meanLux: round(avgFc * LUX_PER_FC, 1),
+      minLux: round(minFc * LUX_PER_FC, 1),
+      maxLux: round(maxFc * LUX_PER_FC, 1),
+      meanDaylightFactor: overcast ? round(avgFc / outdoorFc, 5) : null,
+      minDaylightFactor: overcast ? round(minFc / outdoorFc, 5) : null,
       shareAboveThreshold: above,
       points,
     };
