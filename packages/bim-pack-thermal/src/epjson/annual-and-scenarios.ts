@@ -711,14 +711,16 @@ export function parseAnnualEnergyResults(
       // on one of those rows is empty. Earlier sizing rows must stay excluded.
       const year = intervals?.monthEnds ?? calendarMeterRows(lines, monthlyMeters);
       const fallback = new Map<number, { column: number; months: Set<number> }>();
+      // A missing calendar row can leave readings in all twelve months. Keep
+      // available daily subtotals, but never promote them to an annual result.
+      for (const i of candidates) {
+        if (!meters.includes(i) || intervals?.complete.has(i)) continue;
+        for (let month = 0; month < 12; month++) partialMeterMonths.add(month);
+        warnings.push(intervals
+          ? `Skipped ${headers[i]} because readings are missing. Check the full weather year.`
+          : `Could not verify a full weather year for ${headers[i]}. Check for missing or repeated dates.`);
+      }
       if (intervals) {
-        for (const i of candidates) {
-          if (meters.includes(i) && !intervals.complete.has(i)) {
-            // An incomplete interval column is skipped for the whole year.
-            for (let month = 0; month < 12; month++) partialMeterMonths.add(month);
-            warnings.push(`Skipped ${headers[i]} because readings are missing. Check the full weather year.`);
-          }
-        }
         for (const i of monthlyMeters) {
           const months = new Set<number>();
           for (const row of intervals.monthEnds) {

@@ -189,6 +189,20 @@ describe("annual facility meters with more than one reporting frequency", () => 
     expect(parseAnnualEnergyResults({ meterCsv: leap }, 100).totalSiteKwh).toBe(8784);
   });
 
+  it("keeps daily subtotals with missing or repeated dates out of annual savings", () => {
+    const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const rows = days.flatMap((count, month) => Array.from({ length: count }, (_, day) => `${month + 1}/${day + 1},24,12`));
+    const all = ["Date/Time,Electricity:Facility [kWh](Daily),NaturalGas:Facility [kWh](Daily)", ...rows].join("\n");
+    expect(parseAnnualEnergyResults({ meterCsv: all }, 100).incompleteYear).toBeUndefined();
+    const missing = all.replace("2/1,24,12\n", "");
+    const partial = parseAnnualEnergyResults({ meterCsv: missing }, 100);
+    expect(partial.monthlyKwh[1]).toBe(27 * 36);
+    expect(partial.incompleteYear).toBe(true);
+    expect(partial.warnings.join(" ")).toContain("missing or repeated dates");
+    expect(parseAnnualEnergyResults({ meterCsv: all.replace("2/1,", "2/2,") }, 100).incompleteYear).toBe(true);
+    expect(parseAnnualEnergyResults({ meterCsv: missing, summaryJson: { totalSiteKwh: 13140 } }, 100).incompleteYear).toBeUndefined();
+  });
+
   it("requires all fuels before using a meter subtotal as the annual site total", () => {
     const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     const rows = days.flatMap((count, month) => Array.from({ length: count }, (_, day) =>
