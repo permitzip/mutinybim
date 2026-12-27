@@ -22,6 +22,7 @@ diagramsFaultCurrent = diagrams:fault_current
 diagramsFilters = diagrams:filters
 diagramsLinkLoads = diagrams:link_loads
 diagramsOpenKinds = diagrams:open_kinds
+diagramsPipingHints = diagrams:piping_hints
 diagramsSchematicHints = diagrams:schematic_hints
 dimensionText = annotation:dimension_text
 disciplinesRegistry = disciplines:registry
@@ -217,6 +218,7 @@ diagrams:fault_current
 diagrams:filters
 diagrams:link_loads
 diagrams:open_kinds
+diagrams:piping_hints
 diagrams:schematic_hints
 disciplines:registry
 documents:alignment_guides
@@ -392,6 +394,7 @@ diagrams:fault_current
 diagrams:filters
 diagrams:link_loads
 diagrams:open_kinds
+diagrams:piping_hints
 diagrams:schematic_hints
 disciplines:registry
 documents:alignment_guides
