@@ -18,7 +18,7 @@ const pt = (x: number, y: number) => ({ x: Math.round(x * FT), y: Math.round(y *
  * level boundaries. The site-safety-zones example writes the same zones as
  * GeoJSON in the saved survey system.
  */
-export function showcaseSiteSafetyZones(): Command[] {
+export function showcaseSiteSafetyZones(firstStoryHeightMm: number): Command[] {
   const kind = "civil.site_safety_zones";
   const SHEET = SITE_SAFETY_SHOWCASE_SHEET;
   const mark = (ids: string[], zone: string, extra: Record<string, string> = {}): Command =>
@@ -31,7 +31,7 @@ export function showcaseSiteSafetyZones(): Command[] {
   return [
     { type: "create_zone", zoneId: SITE_SAFETY_CRANE_ZONE, name: "Tower crane TC-1 swing", purpose: "firm:site_logistics", outline: { levelId: "L1", outline: crane, topMm: Math.round(60 * FT) } } as Command,
     { type: "create_zone", zoneId: SITE_SAFETY_ROOMS_ZONE, name: "Energised electrical rooms", purpose: "firm:site_logistics", spaceIds: ["sp-101", "sp-210", "sp-212"] } as Command,
-    { type: "create_zone", zoneId: SITE_SAFETY_MUSTER_ZONE, name: "Muster point M-1", purpose: "firm:site_logistics", outline: { levelId: "L1", outline: [pt(-40, -32), pt(-30, -32), pt(-30, -22), pt(-40, -22)] } } as Command,
+    { type: "create_zone", zoneId: SITE_SAFETY_MUSTER_ZONE, name: "Muster point M-1", purpose: "firm:site_logistics", outline: { levelId: "L1", outline: [pt(-40, -32), pt(-30, -32), pt(-30, -22), pt(-40, -22)], topMm: firstStoryHeightMm } } as Command,
     mark([SITE_SAFETY_CRANE_ZONE], "restricted", { [SITE_ZONE_FROM_KEY]: "2027-03-01", [SITE_ZONE_TO_KEY]: "2027-09-30" }),
     mark([SITE_SAFETY_ROOMS_ZONE], "restricted"),
     mark(["esc-stockpile-1"], "hazard"),

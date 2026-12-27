@@ -11,12 +11,12 @@ import {
   type Changeset, type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { layoutBasisOf, layoutPointFromSite } from "@permitzip/bim-kernel/formats";
-import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
+import { copyOfShowcase, showcaseInUnits } from "../src/seed";
 import { SITE_SAFETY_CRANE_ZONE, SITE_SAFETY_MUSTER_ZONE, SITE_SAFETY_ROOMS_ZONE, SITE_SAFETY_SHOWCASE_SHEET, SITE_SAFETY_SHOWCASE_VIEW } from "../src/seed/showcase-site-safety-zones";
 
 let model: ModelState;
 beforeAll(() => {
-  model = createShowcaseDemoModel("showcase-site-safety-zones");
+  model = copyOfShowcase("showcase-site-safety-zones");
 }, 300_000);
 
 const print = (m: ModelState) => sceneToSvg(buildSheetSceneFor(m, SITE_SAFETY_SHOWCASE_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
@@ -66,6 +66,7 @@ describe("Showcase C-120: site safety zones", () => {
     const US_FT = 1_200_000 / 3937;
     const usft = (mm: number) => ((102 * 304.8 + mm) / US_FT).toFixed(4);
     const elev = (id: string) => { const l = model.elements[id]; if (l?.kind !== "level") throw new Error(id); return l.elevationMm; };
+    expect(rows[3]).toMatchObject({ bottom: usft(0), top: usft(elev("L2")) });
     expect(rows[4]).toMatchObject({ bottom: usft(0), top: usft(elev("L2")) });
     expect(rows[1]).toMatchObject({ bottom: usft(0), top: usft(Math.round(60 * 304.8)) });
     expect(rows[5]).toMatchObject({ bottom: usft(elev("L2")), top: usft(elev("ROOF")) });
