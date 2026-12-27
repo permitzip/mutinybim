@@ -2348,7 +2348,7 @@ interface TemplateScheduleSpec {
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
-  upAxis: true, version: true, mode: true, points: true, columns: true, questions: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
