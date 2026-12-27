@@ -1408,6 +1408,7 @@ describe("createShowcaseDemoModel", () => {
       "G-456",
       "G-457",
       "G-459",
+      "G-463",
       "G-700",
       "G-704",
       "G-705",
@@ -1444,6 +1445,7 @@ describe("createShowcaseDemoModel", () => {
       "G-931",
       "G-940",
       "G-945",
+      "G-975",
       "M-101",
       "M-152",
       "M-153",
@@ -1547,6 +1549,7 @@ describe("createShowcaseDemoModel", () => {
       "S-531",
       "S-532",
       "S-533",
+      "S-534",
       "S-601",
       "S-602",
       "S-603",
@@ -1790,6 +1793,12 @@ describe("createShowcaseDemoModel", () => {
         // Two of one unit behind a screen. bim-script's showcase-service test asks for each line on it.
         const svg = sceneToSvg(scene);
         for (const mark of ["RTU-21", "RTU-22", "SCREEN-1", "There is room.", "There is 14 in. to SCREEN-1."]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-463") {
+        const walk = model.elements["view-g463-winter-walk"];
+        expect(walk).toMatchObject({ kind: "view", props: { atmosphere: { fog: { visibilityMm: 270_000, sky: true } } } });
+        const labels = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(labels).toContain("WINTER AFTERNOON");
+        expect(labels).toContain("Winter site, walk");
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {
@@ -2156,6 +2165,11 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "G-975") {
+        // One live block: design options side by side, with every column it can't compare named (showcase-design-options.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(120);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED, AND WHY");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-011") {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
