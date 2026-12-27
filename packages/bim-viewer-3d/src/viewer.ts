@@ -92,7 +92,8 @@ import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { WalkEffects } from "./walk-effects";
-import type { DriveCheck, DriveGuard } from "./walk-guard";
+import { metName, type DriveCheck, type DriveGuard } from "./walk-guard";
+import type { DrivePaint } from "./walk-paint";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
@@ -612,7 +613,7 @@ export class ModelViewer3D {
       return this.driveChecked.check;
     },
     drawnNear: (x, z, reach) => [...this.drawnNear({ x, z, reach }), ...this.batchedNear(x, z, reach)],
-    nameOf: (id) => this.markOf(id) || id,
+    nameOf: (id) => metName(this.lastAuthored?.view.elements[id]),
   };
   /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
   private readonly walkPlay = new WalkPlay(this.walkPlayHost);
@@ -1176,6 +1177,7 @@ export class ModelViewer3D {
       this.planarReflectionController.render(this.renderer, this.scene, cam);
     }
     // Only the interactive frame sees people. Still captures and exports share this scene.
+    this.walkUse?.warm(this.renderer, Boolean(realisticFrame));
     this.walkUse?.show(true);
     if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = true;
     if (this.courseRun) this.courseRun.group.visible = true;
@@ -2837,6 +2839,7 @@ export class ModelViewer3D {
     const csm = this.sunCsm;
     if (!csm || !csm.isActive()) return;
     for (const entry of this.materials.values()) csm.setupMaterial(entry.material);
+    if (this.walkUse) csm.setupMaterial(this.walkUse.hands.material);
     this.visualAssetRoot.traverse((obj) => {
       if (!isMesh(obj)) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -4141,6 +4144,11 @@ export class ModelViewer3D {
     this.driveChecked = null;
   }
 
+  /** Color what someone drives while walking, for as long as they drive it. Null: as the model has it. */
+  setDrivePaint(paint: DrivePaint | null): void {
+    this.walkPlay.paint.use(paint && ((id) => (this.lastAuthored ? paint(this.lastAuthored.view, id) : null)));
+  }
+
   /** Hear what people use while walking: what it was, the state it is in now, and why. Returns an unsubscribe. */
   onWalkUse(listener: (event: UseEvent) => void): () => void {
     this.useListeners.add(listener);
@@ -4173,6 +4181,7 @@ export class ModelViewer3D {
     }, actorId);
     this.walkUse = use;
     use.hands.wear(this.avatars.hands());
+    this.sunCsm?.setupMaterial(use.hands.material);
     this.refreshWalkTargets();
     return () => {
       if (this.walkUse !== use) return;
