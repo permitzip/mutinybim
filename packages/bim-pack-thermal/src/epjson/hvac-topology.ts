@@ -740,7 +740,7 @@ function equipmentKind(part: PartInstance, def: PartTypeDefinition, isEquipment:
     // Check the family independently and require supply air on both sides of
     // the box, unlike the return inlet on a VAV air handler.
     const family = def.familyName.toLowerCase().replace(/_/g, " ");
-    if ((vav || /\bvav\b/.test(family)) && /\b(?:terminal|box)\b/.test(family)) {
+    if ((vav || /\bvav\b|\bvariable[ -]?air[ -]?volume\b/.test(family)) && /\b(?:terminal|box)\b/.test(family)) {
       const supply = def.connectors.filter((c) => c.domain === "duct" && c.systemKind === "supply_air");
       if (supply.some((c) => c.flowDirection === "in") && supply.some((c) => c.flowDirection === "out")) return "vav_box";
     }
