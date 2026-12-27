@@ -5,9 +5,9 @@ const ROCKETBOX = { author: "Microsoft, Copyright (c) 2020", license: "MIT", url
 const MOTIONS = { still: "Idle", walk: "Walk" } as const;
 
 /**
- * The people MutinyBIM offers by name. Their files aren't in this repository
- * or in the app: a host keeps them (docs/OFFERED-FIGURES.md) and reads one
- * when somebody is placed. `tools/characters` makes the files and this data.
+ * The people MutinyBIM offers by name. Their files come with it, in this
+ * package's `figures` folder, and one is read only when somebody is placed
+ * (`withPeople` in ../node-fs). `tools/characters` makes the files and this data.
  */
 export const PEOPLE: FigureList = {
   format: "mutinybim-figures", version: 1,
