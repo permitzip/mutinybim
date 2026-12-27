@@ -32,6 +32,7 @@ import {
   type ModelState,
   type UpgradePolicy,
 } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
 import { peerHas, serverProtocol } from "../protocol-version";
 import { targetSinceFork, type HistoryReader, type MergeFork } from "./history";
@@ -269,10 +270,11 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     },
   });
   const mainDocElements = elementsOfKind(mainHeadModel.elements, "view", "viewport", "drawing_item");
-  const merged =
+  // The model's own add-ons say what its catalog records are named by.
+  const merged = withModelStatePacks(mainHeadModel, () =>
     input.resolutions && input.resolutions.length > 0
       ? resolveThreeWayMerge(since.base, readMain, readBranch, onBranch, onMain, input.resolutions, since.connections, mainDocElements)
-      : threeWayMerge(since.base, readMain, readBranch, onBranch, onMain, since.connections, mainDocElements);
+      : threeWayMerge(since.base, readMain, readBranch, onBranch, onMain, since.connections, mainDocElements));
 
   const branchSettings: ModelSettings =
     branchHeadModel?.settings ??

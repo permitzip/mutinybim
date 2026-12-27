@@ -14,11 +14,14 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.compareBids`](#costcomparebids): Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the working 3D model without mutating the model.
 - [`cost.prepareCurrencyEvidence`](#costpreparecurrencyevidence): Build a replayable currency scenario with a named approved source, directional decimal quote, availability date, and explicit rounding.
 - [`cost.reopenCurrencyEvidence`](#costreopencurrencyevidence): Replay retained currency evidence with its own quote and check its contents.
+- [`cost.coatingQuantities`](#costcoatingquantities): Work out how much paint, primer, sealer or other coating covers measured areas: area × coats ÷ coverage, then × (1 + waste).
 - [`cost.convertCurrency`](#costconvertcurrency): Preserve an approved native amount beside a pinned currency view.
 - [`cost.fromPricedTakeoff`](#costfrompricedtakeoff): Bridge a live PricedTakeoff (computed in-memory by cost.price() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile().
 - [`cost.proForma`](#costproforma): A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary.
 - [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
 - [`cost.priceDelta`](#costpricedelta): Price a change order's quantity lines (`+184 ft of 26 25 00`) with one party's private CostSourceDef, in memory.
+- [`cost.caseworkRuns`](#costcaseworkruns): Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order.
+- [`cost.layerTakeoff`](#costlayertakeoff): Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds.
 - [`cost.roofEdges`](#costroofedges): Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings.
 - [`cost.roomTrim`](#costroomtrim): Measure baseboard and crown molding lengths by room, in mm, along the inside wall faces.
 - [`cost.repeatingAssembly`](#costrepeatingassembly): Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings.
@@ -416,6 +419,69 @@ export default defineScript({
 
 </details>
 
+## cost.coatingQuantities
+
+Work out how much paint, primer, sealer or other coating covers measured areas: area × coats ÷ coverage, then × (1 + waste). Each product gives its areas with labels, whole coats, coverage as a pair (this volume covers this area, for one coat), waste as a ratio, and optionally containerVolume. Returns the inputs, appliedVolume, wasteVolume and unrounded requiredVolume, a share for each area, and containers { count, purchaseVolume, leftoverVolume } rounded up once for the product, never per room. Metric and US units mix; gal is the US gallon. Coverage and waste are required and never assumed: take them from the product's data sheet. Areas must be measured net areas before waste, such as a room's net wall finish area; one that already includes a waste allowance would count it twice. A product listed twice is refused. Needs no model and edits nothing.
+
+```ts
+coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[]
+```
+
+Topics: paint quantity, how many gallons, how many litres, coating, primer, sealer, coverage rate, spreading rate, coats of paint, paint cans, floor coating, epoxy, waste factor, quantity takeoff
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- coating-quantities
+ * Coverage, waste and container size below are example inputs. Take the real ones from the product's data sheet.
+ * Give measured net areas, before waste: this adds the waste, so an area that already has it would count it twice.
+ */
+import { cost, defineScript, units } from "@permitzip/bim-script";
+
+const m2 = (value: number) => units.of("area", value, "m2");
+const litres = (value: number) => units.of("volume", value, "L");
+const percent = (value: number) => units.of("ratio", value, "%");
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const quantities = cost.coatingQuantities([
+      {
+        product: "Wall paint, eggshell",
+        areas: [{ label: "101", area: m2(62) }, { label: "102", area: m2(38) }],
+        coats: 2,
+        coverage: { area: m2(10), volume: litres(1) },
+        waste: percent(10),
+        containerVolume: litres(5),
+      },
+      {
+        // US units: one coat, 350 sq ft a gallon, and no container size, so none are counted.
+        product: "Primer",
+        areas: [{ label: "102", area: units.of("area", 409, "ft2") }],
+        coats: 1,
+        coverage: { area: units.of("area", 350, "ft2"), volume: units.of("volume", 1, "gal") },
+        waste: percent(5),
+      },
+    ]);
+    for (const q of quantities) {
+      const unit = q.input.product === "Primer" ? "gal" : "L";
+      const volume = (m: typeof q.requiredVolume) => Number(units.in_(m, unit).toFixed(3));
+      ctx.report(`${q.input.product}, ${unit}`, {
+        applied: volume(q.appliedVolume), waste: volume(q.wasteVolume), required: volume(q.requiredVolume),
+        byArea: q.areas.map((a) => ({ where: a.label, required: volume(a.requiredVolume) })),
+        ...(q.containers ? { containers: q.containers.count, purchase: volume(q.containers.purchaseVolume), leftover: volume(q.containers.leftoverVolume) } : {}),
+      });
+    }
+  },
+});
+```
+
+</details>
+
 ## cost.convertCurrency
 
 Preserve an approved native amount beside a pinned currency view. The quote is in major units, with one rounding into the target minor unit.
@@ -623,6 +689,104 @@ export default defineScript({
     ];
     const priced = cost.priceDelta(ctx, deltas, "owner-csi", "owner-1", { sources: [book] });
     ctx.report("Change order priced", { coverage: priced.coverage.status, total: priced.total, noPrice: priced.noRate.map((l) => l.label) });
+  },
+});
+```
+
+</details>
+
+## cost.caseworkRuns
+
+Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order. Base cabinets on the floor and uppers above it are separate runs with separate totals. Rotated runs work. Gaps up to gapsUpTo (default 1 m) are reported, not bridged. Corners, steps in depth or height, pieces that face opposite ways and overlaps are listed under joints. A piece with no height of its own is listed under notMeasured. It names no product, price, fabrication or countertop. Needs reads: { all: true }. Changes nothing.
+
+```ts
+caseworkRuns(ctx: ScriptContext, spec?: CaseworkRunsSpec): CaseworkRuns
+```
+
+Topics: casework, cabinet run, cabinets, base cabinets, upper cabinets, wall cabinets, millwork, linear feet, cabinet length, quantity takeoff, filler gap, kitchen
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Cabinet runs from the boxes as placed. Three 600 mm bases make one 1,800 mm run. A 50 mm gap starts a new one,
+ * the uppers are measured apart, and the return round the corner is reported as a corner, not added on.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const base = (id: string, x: number, y: number, rotationDeg = 0) =>
+      building.furniture(ctx, { id, category: "casework", level, at: { x: mm(x), y: mm(y) }, width: mm(600), depth: mm(600), height: mm(900), rotationDeg, label: "Base cabinet" });
+    base("base-1", 300, 0);
+    base("base-2", 900, 0);
+    base("base-3", 1500, 0);
+    base("base-4", 2150, 0); // 50 mm after base-3
+    base("return-1", 0 - 300, 0, 90); // round the corner, against the side of base-1
+    for (const [i, x] of [450, 1350].entries()) {
+      building.furniture(ctx, { id: `upper-${i + 1}`, category: "casework", level, at: { x: mm(x), y: mm(150) }, width: mm(900), depth: mm(300), height: mm(750), baseOffset: mm(1400), label: "Upper cabinet" });
+    }
+    const turn = (30 * Math.PI) / 180;
+    for (const i of [0, 1, 2]) base(`turned-${i + 1}`, 5000 + Math.cos(turn) * 600 * i, Math.sin(turn) * 600 * i, 30);
+
+    ctx.report("Casework runs", cost.caseworkRuns(ctx));
+  },
+});
+```
+
+</details>
+
+## cost.layerTakeoff
+
+Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds. A layer listed twice in its set counts twice. `space` says whether a layer is solid, framed (studs with space between) or an air-gap cavity. solidVolumeM3 is given for solid layers only; nominalVolumeM3 of a framed layer or cavity is the space, not framing or insulation material. Layers that miss the element's thickness by more than 10 mm or 2 % keep their areas, lose their volumes and are listed in thicknessMismatch. notMeasured names each element left out and why. Needs reads: { all: true }. Reads only, and overlaps cost.takeoff, so never add the two. Ceilings are not included.
+
+```ts
+layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff
+```
+
+Topics: quantity takeoff, material layers, layer takeoff, material quantities, layer set, insulation area, gypsum area, drywall area, sheathing area, finish area, assembly, build-up, wall layers, roof layers, slab layers, volume by material, material list, cavity
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- layer-takeoff
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  // Every record: a wall whose door was not read would measure too large.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(280000 + y) });
+    const wall = (from: readonly [number, number], to: readonly [number, number], thickness: number, layerSet?: string) => building.wall(ctx, {
+      level, from: at(...from), to: at(...to), thickness: mm(thickness), height: mm(3000),
+      ...(layerSet ? { values: { "material.layer_set": layerSet } } : {}),
+    });
+    // Cedar 22, batt 140, block 90 and plaster 16: 268 mm.
+    const cedar = "architecture.ext_wall_cedar_rainscreen";
+    const south = wall([0, 0], [6000, 0], 268, cedar);
+    const room = [south, wall([6000, 0], [6000, 4000], 268, cedar), wall([6000, 4000], [0, 4000], 268, cedar), wall([0, 4000], [0, 0], 268, cedar)];
+    building.door(ctx, { wall: south, along: mm(3000), width: mm(900), height: mm(2100), mark: "LT-1" });
+    const thick = wall([9000, 0], [12000, 0], 328, cedar);
+    const plain = wall([9000, 3000], [12000, 3000], 150);
+
+    ctx.report("Four walls and a door", cost.layerTakeoff(ctx, { elementIds: room }));
+    ctx.report("Insulation only", cost.layerTakeoff(ctx, { elementIds: room, functions: ["insulation"] }).lines);
+    const problems = cost.layerTakeoff(ctx, { elementIds: [thick, plain] });
+    ctx.report("60 mm too thick for its layers", { mismatch: problems.thicknessMismatch, volumes: problems.lines.map((l) => l.nominalVolumeM3) });
+    ctx.report("No layers named", problems.notMeasured);
+    ctx.label("Measure the material layers of a small room");
+    ctx.note({ publicNote: "Net quantities with no waste. These lines overlap the ordinary takeoff, so do not add the two." });
   },
 });
 ```

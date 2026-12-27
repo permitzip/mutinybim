@@ -8,12 +8,12 @@ import { FINDINGS_LEDGER_FEATURE } from "@permitzip/bim-kernel/findings";
 import { GATES_RECORDS_FEATURE } from "@permitzip/bim-kernel/lifecycle";
 import { LINEAGES_ACCEPT_BACK_FEATURE, LINEAGES_REVIEW_FEATURE, LINEAGES_ROLES_FEATURE } from "@permitzip/bim-kernel/lineages";
 import { VALUES_BASIS_FEATURE } from "@permitzip/bim-kernel/basis";
-import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LOCATION_FEATURE, TYPICALS_MIRROR_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
+import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LOCATION_FEATURE, TYPICALS_MIRROR_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SURFACE_COLORS_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
 import { PACKS_OUTSIDE_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE } from "@permitzip/bim-kernel";
 import { FITTING_FINISH_FEATURE, DIAGRAM_OPEN_KINDS_FEATURE, LIBRARY_ADDON_ROWS_FEATURE, ROUTING_INSERT_PART_FEATURE, ROUTING_TAP_OFFSET_FEATURE } from "@permitzip/bim-kernel";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE, DOCUMENTS_SHEET_SETS_FEATURE, ELEMENTS_LINKED_COPY_FEATURE, GEOMETRY_PART_MECHANISM_1_FEATURE, GEOMETRY_PART_SKIN_1_FEATURE,
-  GEOMETRY_PART_SKIN_2_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, MATERIALS_PAINT_FEATURE, PARTS_BEHAVIORS_FEATURE, PARTS_CLASS_SOLIDS_FEATURE, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_MATERIALS_FEATURE, PARTS_POSITION_VALUES_FEATURE, PARTS_SCHEMATIC_FEATURE, PARTS_SECTIONS_FEATURE, PROJECT_PARAMETERS_FEATURE, ROUTING_CONNECT_INTO_FEATURE, ROUTING_CONNECT_INTO_POINTS_FEATURE, ROUTING_PLUS_EVERY_RUN_FEATURE, ROUTING_TEE_RUN_ON_FEATURE, SCHEDULES_EDIT_STEPS_FEATURE, SLABS_EDGE_THICKENING_FEATURE, WALLS_END_ATTACHMENT_FEATURE, WALLS_SURFACE_BINDING_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "@permitzip/bim-kernel";
+  GEOMETRY_PART_SKIN_2_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, MATERIALS_PAINT_2_FEATURE, MATERIALS_PAINT_FEATURE, PARTS_BEHAVIORS_FEATURE, PARTS_CLASS_SOLIDS_FEATURE, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_3_FEATURE, PARTS_INTERACTIONS_FEATURE, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_MATERIALS_FEATURE, PARTS_POSITION_VALUES_FEATURE, PARTS_SCHEMATIC_FEATURE, PARTS_SECTIONS_FEATURE, PROJECT_PARAMETERS_FEATURE, ROUTING_CONNECT_INTO_FEATURE, ROUTING_CONNECT_INTO_POINTS_FEATURE, ROUTING_PLUS_EVERY_RUN_FEATURE, ROUTING_TEE_RUN_ON_FEATURE, SCHEDULES_EDIT_STEPS_FEATURE, SLABS_EDGE_THICKENING_FEATURE, WALLS_END_ATTACHMENT_FEATURE, WALLS_SURFACE_BINDING_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "@permitzip/bim-kernel";
 import { ALIGNMENT_GUIDES_FEATURE, DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, LEVELS_BUILDING_STORY_FEATURE, LEVELS_STARTER_FEATURE } from "@permitzip/bim-kernel";
 import { VIEW_CHART_FEATURE, VIEW_PLACEMENTS_FEATURE, DETAIL_SOURCE_FEATURE, ANNOTATION_TEXT_STYLES_FEATURE, DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_LINE_COLOUR_FEATURE, DRAFTING_COMPONENT_OPTIONS_FEATURE, SCHEDULES_COLUMN_WIDTHS_FEATURE, SCHEDULES_FOOTER_NOTES_FEATURE, SCHEDULE_AUTO_COUNT_FEATURE, SCHEDULES_LIST_FILTERS_FEATURE, SITE_CRS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAGS_STRUCTURAL_STYLES_FEATURE, VIEW_PROFILE_FEATURE, VIEW_TITLE_TEXT_STYLE_FEATURE } from "@permitzip/bim-kernel";
 import { ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE, GRIDS_ARC_FEATURE, PIPES_OPEN_SPECS_FEATURE, ROUTING_PROFILE_FEATURE, ROUTING_TAP_FACES_FEATURE, SPACES_BOUNDED_FEATURE, SPACES_NESTED_FEATURE, SPACES_SEPARATORS_FEATURE } from "@permitzip/bim-kernel";
@@ -26,9 +26,9 @@ import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_MEASUREMENTS_FEATURE, UNDERLAYS_CAD_3D_FEATURE } from "@permitzip/bim-kernel";
-import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE } from "@permitzip/bim-kernel";
+import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
-import { DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE } from "@permitzip/bim-kernel";
+import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE } from "@permitzip/bim-kernel";
 
 /**
  * Wire protocol version and features (MIGRATION-PLAN §3, "Protocol").
@@ -240,12 +240,16 @@ export const PROTOCOL_FEATURES = {
   partsInteractionGrips: PARTS_INTERACTION_GRIPS_FEATURE,
   /** An interaction may turn a level, wait, keep clear of a person or name a mover. An older peer keeps those fields and does nothing with them, so writers refuse first. Advertised by both peers. */
   partsInteractions2: PARTS_INTERACTIONS_2_FEATURE,
+  /** An interaction may move others of its own part (`moves`). An older peer keeps the field and leaves them still, so writers refuse first. Advertised by both peers. */
+  partsInteractions3: PARTS_INTERACTIONS_3_FEATURE,
   /**
    * The server passes on a walking person's use of anything by element, use and value (`WalkInteraction` with no
    * `kind`), and where things stand for someone who joins (`states`). An older server refuses the first and drops the
    * second, so a client sends an older server only what its form can say.
    */
   walkUses: "presence:walk_uses",
+  /** Ordered independent play actions and paged greetings. */
+  walkOrderedUses: "presence:walk_ordered_uses",
   /**
    * The server lets one walker at a time drive a part, and passes on where it is (`WalkState.drive`). An older server
    * would drop where it is and let two people drive, so a client sends it nothing of driving.
@@ -266,6 +270,7 @@ export const PROTOCOL_FEATURES = {
   partsMaterials: PARTS_MATERIALS_FEATURE,
   /** A project material may be painted (`textures.paint`). An older peer reads only its color and would drop the paint on its next write, so writers refuse first. Advertised by both peers. */
   materialsPaint: MATERIALS_PAINT_FEATURE,
+  materialsPaint2: MATERIALS_PAINT_2_FEATURE,
   /** `connect_into`: open ends joined into a run in one action (lane K15); advertised by both peers since K15 built it. */
   routingConnectInto: ROUTING_CONNECT_INTO_FEATURE,
   routingConnectIntoPoints: ROUTING_CONNECT_INTO_POINTS_FEATURE,
@@ -311,6 +316,8 @@ export const PROTOCOL_FEATURES = {
   tagsStructuralStyles: TAGS_STRUCTURAL_STYLES_FEATURE,
   /** Batch 16-D: a dimension point anchored to a linked model's element by its key (`linked:<model>:<GlobalId>`). No new records; advertised by both peers. */
   annotationLinkedAnchors: ANNOTATION_LINKED_ANCHORS_FEATURE,
+  /** Dec 2026: a dimension style's `fixedUnits` (it prints in its own units on a model of either system). No new records; advertised by both peers. */
+  annotationDimensionFixedUnits: DIMENSION_FIXED_UNITS_FEATURE,
   /** Batch 16-D: an element copied from a linked model carries where it came from (`set_element_linked_copy`) and is kept in step on review. Advertised by both peers. */
   elementsLinkedCopy: ELEMENTS_LINKED_COPY_FEATURE,
   /** Round 16 s5a: `ensure_starter_level`, an empty model's Level 1 (`Level.starter`). An older server refuses it in words; the client then asks nothing. Advertised by both peers. */
@@ -379,6 +386,8 @@ export const PROTOCOL_FEATURES = {
   viewsFloorUnderlay: VIEW_FLOOR_UNDERLAY_FEATURE,
   /** Floor plans draw and print the site's aerial/ortho imagery underlay (`ViewProps.siteImagery`). */
   viewsSiteImagery: VIEW_SITE_IMAGERY_FEATURE,
+  /** Shaded views keep a choice of color or gray surfaces (`ViewProps.surfaceColors`). */
+  viewsSurfaceColors: VIEW_SURFACE_COLORS_FEATURE,
   /** Plans jog overlapping grid heads and keep hand-placed heads (`ViewProps.gridHeads`). */
   viewsGridHeads: VIEW_GRID_HEADS_FEATURE,
   /** Sections fill cut walls, slabs and roofs by material (`ViewProps.cutFill`). */
@@ -425,6 +434,8 @@ export const PROTOCOL_FEATURES = {
   viewsWalkCourse: VIEW_WALK_COURSE_FEATURE,
   /** The body a view gives its walkers (`walkProfile`: speeds, gravity, what they may do) and what a course's guide wears. An older peer parses both strictly, so writers refuse first. Advertised by both peers. */
   viewsWalker: VIEW_WALKER_FEATURE,
+  /** A walk starts from its own eyes or from behind; old pages receive the profile without this local preference. */
+  viewsWalkBehind: VIEW_WALK_BEHIND_FEATURE,
   /** Dec 2026: games to play while walking, on 3D views (`ViewProps.walkGame`). Both peers must read the view record. */
   viewsWalkGame: VIEW_WALK_GAME_FEATURE,
   /** Dec 2026: pictures kept in the model as PNG/JPEG `data:` URIs (a sheet figure's `image.uri`, a title block graphic panel's `images`). An older peer's strict schemas refuse them, so writers refuse first. Advertised by both peers. */
@@ -536,6 +547,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.wallsSurfaceBinding,
   PROTOCOL_FEATURES.wallsEndAttachment,
   PROTOCOL_FEATURES.annotationLinkedAnchors,
+  PROTOCOL_FEATURES.annotationDimensionFixedUnits,
   PROTOCOL_FEATURES.elementsLinkedCopy,
   PROTOCOL_FEATURES.levelsStarter,
   PROTOCOL_FEATURES.levelsBuildingStory,
@@ -570,6 +582,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsSiteImagery,
   PROTOCOL_FEATURES.viewsGridHeads,
   PROTOCOL_FEATURES.viewsCutFill,
+  PROTOCOL_FEATURES.viewsSurfaceColors,
   PROTOCOL_FEATURES.viewsComponentFootprints,
   PROTOCOL_FEATURES.viewsAnnotated3d,
   PROTOCOL_FEATURES.viewsTemplates,
@@ -590,7 +603,9 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions,
   PROTOCOL_FEATURES.partsInteractionGrips,
   PROTOCOL_FEATURES.partsInteractions2,
+  PROTOCOL_FEATURES.partsInteractions3,
   PROTOCOL_FEATURES.walkUses,
+  PROTOCOL_FEATURES.walkOrderedUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
   PROTOCOL_FEATURES.partsBehaviors,
@@ -598,12 +613,14 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.geometryPartSkin2,
   PROTOCOL_FEATURES.partsMaterials,
   PROTOCOL_FEATURES.materialsPaint,
+  PROTOCOL_FEATURES.materialsPaint2,
   PROTOCOL_FEATURES.partsConnectorRole,
   PROTOCOL_FEATURES.partsConnectorDispositions,
   PROTOCOL_FEATURES.projectPublication,
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalker,
+  PROTOCOL_FEATURES.viewsWalkBehind,
   PROTOCOL_FEATURES.viewsWalkGame,
   PROTOCOL_FEATURES.documentsSheetInlineImages,
   PROTOCOL_FEATURES.documentsSheetPdf,
@@ -691,6 +708,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.wallsSurfaceBinding,
   PROTOCOL_FEATURES.wallsEndAttachment,
   PROTOCOL_FEATURES.annotationLinkedAnchors,
+  PROTOCOL_FEATURES.annotationDimensionFixedUnits,
   PROTOCOL_FEATURES.elementsLinkedCopy,
   PROTOCOL_FEATURES.levelsStarter,
   PROTOCOL_FEATURES.levelsBuildingStory,
@@ -725,6 +743,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsSiteImagery,
   PROTOCOL_FEATURES.viewsGridHeads,
   PROTOCOL_FEATURES.viewsCutFill,
+  PROTOCOL_FEATURES.viewsSurfaceColors,
   PROTOCOL_FEATURES.viewsComponentFootprints,
   PROTOCOL_FEATURES.viewsAnnotated3d,
   PROTOCOL_FEATURES.viewsTemplates,
@@ -745,7 +764,9 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsInteractions,
   PROTOCOL_FEATURES.partsInteractionGrips,
   PROTOCOL_FEATURES.partsInteractions2,
+  PROTOCOL_FEATURES.partsInteractions3,
   PROTOCOL_FEATURES.walkUses,
+  PROTOCOL_FEATURES.walkOrderedUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
   PROTOCOL_FEATURES.partsBehaviors,
@@ -753,12 +774,14 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.geometryPartSkin2,
   PROTOCOL_FEATURES.partsMaterials,
   PROTOCOL_FEATURES.materialsPaint,
+  PROTOCOL_FEATURES.materialsPaint2,
   PROTOCOL_FEATURES.partsConnectorRole,
   PROTOCOL_FEATURES.partsConnectorDispositions,
   PROTOCOL_FEATURES.projectPublication,
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalker,
+  PROTOCOL_FEATURES.viewsWalkBehind,
   PROTOCOL_FEATURES.viewsWalkGame,
   PROTOCOL_FEATURES.documentsSheetInlineImages,
   PROTOCOL_FEATURES.documentsSheetPdf,

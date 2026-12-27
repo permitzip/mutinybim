@@ -28,22 +28,32 @@ export class OutlineGrid<T extends { readonly outline: readonly Vec2[] }> {
     if (items) for (const item of items) this.add(item);
   }
 
-  add(item: T): void {
+  private cellsFor(outline: readonly Vec2[], pad: number) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const p of item.outline) {
+    for (const p of outline) {
       x0 = Math.min(x0, p.x);
       y0 = Math.min(y0, p.y);
       x1 = Math.max(x1, p.x);
       y1 = Math.max(y1, p.y);
     }
     if (!Number.isFinite(x0)) return;
-    const i0 = Math.floor(x0 / this.cellSize), i1 = Math.floor(x1 / this.cellSize);
-    const j0 = Math.floor(y0 / this.cellSize), j1 = Math.floor(y1 / this.cellSize);
-    const entry: Entry<T> = { id: this.count++, item };
+    const i0 = Math.floor((x0 - pad) / this.cellSize), i1 = Math.floor((x1 + pad) / this.cellSize);
+    const j0 = Math.floor((y0 - pad) / this.cellSize), j1 = Math.floor((y1 + pad) / this.cellSize);
     if ((i1 - i0 + 1) * (j1 - j0 + 1) > MAX_CELLS || ![i0, i1, j0, j1].every(Number.isSafeInteger)) {
+      return null;
+    }
+    return { i0, i1, j0, j1 };
+  }
+
+  add(item: T): void {
+    const span = this.cellsFor(item.outline, 0);
+    if (span === undefined) return;
+    const entry: Entry<T> = { id: this.count++, item };
+    if (span === null) {
       this.wide.push(entry);
       return;
     }
+    const { i0, i1, j0, j1 } = span;
     for (let i = i0; i <= i1; i++) {
       for (let j = j0; j <= j1; j++) {
         const k = cellKey(i, j);
@@ -54,8 +64,48 @@ export class OutlineGrid<T extends { readonly outline: readonly Vec2[] }> {
     }
   }
 
+  /** Candidates sharing cells with a padded outline, once per insertion and in
+   * insertion order. The caller still checks exact geometry. A very broad query
+   * scans the occupied cells instead of iterating an unbounded rectangle. */
+  candidates(outline: readonly Vec2[], pad = 0): T[] {
+    const span = this.cellsFor(outline, pad);
+    if (span === undefined) return [];
+    const hits = new Set(this.wide);
+    if (span === null) {
+      for (const list of this.cells.values()) for (const entry of list) hits.add(entry);
+    } else {
+      for (let i = span.i0; i <= span.i1; i++) {
+        for (let j = span.j0; j <= span.j1; j++) {
+          for (const entry of this.cells.get(cellKey(i, j)) ?? []) hits.add(entry);
+        }
+      }
+    }
+    return [...hits].sort((a, b) => a.id - b.id).map((entry) => entry.item);
+  }
+
   private bucket(p: Vec2): readonly Entry<T>[] {
     return this.cells.get(cellKey(Math.floor(p.x / this.cellSize), Math.floor(p.y / this.cellSize))) ?? [];
+  }
+
+  /** Broad phase for a rectangle. Includes wide items and preserves insertion order.
+   * Bound the cell walk even when an imported drawing has very distant endpoints. */
+  nearBox(min: Vec2, max: Vec2): readonly T[] {
+    const i0 = Math.floor(min.x / this.cellSize), i1 = Math.floor(max.x / this.cellSize);
+    const j0 = Math.floor(min.y / this.cellSize), j1 = Math.floor(max.y / this.cellSize);
+    const entries = new Set(this.wide);
+    if ((i1 - i0 + 1) * (j1 - j0 + 1) > MAX_CELLS || ![i0, i1, j0, j1].every(Number.isSafeInteger)) {
+      // Scan occupied buckets only. The same entry can occur in several cells.
+      for (const list of this.cells.values()) {
+        for (const entry of list) entries.add(entry);
+      }
+    } else {
+      for (let i = i0; i <= i1; i++) {
+        for (let j = j0; j <= j1; j++) {
+          for (const entry of this.cells.get(cellKey(i, j)) ?? []) entries.add(entry);
+        }
+      }
+    }
+    return [...entries].sort((a, b) => a.id - b.id).map(({ item }) => item);
   }
 
   /** Preserve surface lookup order: nearby surfaces first, then broad surfaces. */

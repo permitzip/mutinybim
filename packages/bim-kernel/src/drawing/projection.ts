@@ -2,8 +2,9 @@ import { p3 } from "../routing/geometry";
 import type { RunPoint } from "../routing/types";
 import { seenCut } from "../section-cut";
 import type { Vec2 } from "../types";
-import { evenOddStrips, meshCutLoops, vertex, worldTriNormal, type WorldMesh } from "./mesh-projection";
+import { evenOddStrips, meshCutLoops, meshCutSegments, triangleSurface, vertex, worldTriNormal, type WorldMesh } from "./mesh-projection";
 import { pieceEdgeStretches } from "./piece-seams";
+import type { SurfacePiece } from "../materials/surface";
 import type { ElementSolid, Piece } from "./solids";
 
 /**
@@ -89,6 +90,8 @@ export interface Face {
   readonly maxV: number;
   /** Lambert term toward the viewer-side light, 0..1 (shaded styles). */
   readonly light: number;
+  /** What the piece it is on says of its surface. Absent: as the whole element. */
+  readonly surface?: SurfacePiece;
 }
 
 export interface ProjEdge {
@@ -339,16 +342,18 @@ export function projectSolidFaces(solid: ElementSolid, proj: Projector): Face[] 
   const lo = proj.nearMin;
   const hi = proj.nearMax;
   const cut = Number.isFinite(hi);
-  for (let pi = 0; pi < solid.pieces.length; pi++) {
-    const piece = solid.pieces[pi]!;
+  let pi = -1;
+  for (const piece of solid.pieces) {
+    pi++;
     const n = piece.r0.length;
     if (n < 2 || piece.r1.length !== n) continue;
     const center = centroid([...piece.r0, ...piece.r1]);
     const p0 = piece.r0.map((q) => proj.project(q));
     const p1 = piece.r1.map((q) => proj.project(q));
     const world = pieceFaces(piece);
-    for (let fi = 0; fi < world.length; fi++) {
-      const wf = world[fi]!;
+    let fi = -1;
+    for (const wf of world) {
+      fi++;
       const normal = outwardNormal(wf, center);
       const toward = dot(normal, proj.toViewer);
       if (toward <= 1e-6) continue;
@@ -370,11 +375,11 @@ export function projectSolidFaces(solid: ElementSolid, proj: Projector): Face[] 
         if (q.v < minV) minV = q.v;
         if (q.v > maxV) maxV = q.v;
       }
-      faces.push({ owner: solid.owner, piece: pi, poly, ...plane, minU, minV, maxU, maxV, light: toward });
+      faces.push({ owner: solid.owner, piece: pi, poly, ...plane, minU, minV, maxU, maxV, light: toward, ...(piece.surface ? { surface: piece.surface } : {}) });
     }
     if (cut) {
       const cap = pieceCutFace(solid.owner, pi, p0, p1, hi);
-      if (cap) faces.push(cap);
+      if (cap) faces.push(piece.surface ? { ...cap, surface: piece.surface } : cap);
     }
   }
   if (solid.mesh) projectMeshFaces(solid.owner, solid.mesh, proj, faces);
@@ -401,7 +406,11 @@ function projectMeshFaces(owner: string, mesh: WorldMesh, proj: Projector, faces
     const i0 = mesh.indices[3 * t] ?? 0;
     const i1 = mesh.indices[3 * t + 1] ?? 0;
     const i2 = mesh.indices[3 * t + 2] ?? 0;
-    let poly = clipPoly([projected[i0]!, projected[i1]!, projected[i2]!], lo, hi);
+    const c0 = projected[i0];
+    const c1 = projected[i1];
+    const c2 = projected[i2];
+    if (!c0 || !c1 || !c2) throw new Error("A mesh triangle is missing one of its corners.");
+    let poly = clipPoly([c0, c1, c2], lo, hi);
     if (poly.length < 3) continue;
     const area = signedArea(poly);
     if (Math.abs(area) < 1e-6) continue;
@@ -418,7 +427,8 @@ function projectMeshFaces(owner: string, mesh: WorldMesh, proj: Projector, faces
       if (q.v < minV) minV = q.v;
       if (q.v > maxV) maxV = q.v;
     }
-    faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward });
+    const surface = triangleSurface(mesh, t);
+    faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward, ...(surface ? { surface } : {}) });
   }
   // The section of a cut body at the near plane, as convex strips. An open sheet has no inside to fill.
   if (!Number.isFinite(hi) || !watertight(mesh)) return;
@@ -476,7 +486,7 @@ export function projectSolid(solid: ElementSolid, proj: Projector): ProjectedSol
         minV = Math.min(minV, q.v);
         maxV = Math.max(maxV, q.v);
       }
-      faces.push({ owner: solid.owner, piece: pi, poly, ...plane, minU, minV, maxU, maxV, light: toward });
+      faces.push({ owner: solid.owner, piece: pi, poly, ...plane, minU, minV, maxU, maxV, light: toward, ...(piece.surface ? { surface: piece.surface } : {}) });
     });
     const keep = (slot: number, a: ProjPoint, b: ProjPoint) => {
       for (const [t0, t1] of stretches(pi, slot)) {
@@ -564,7 +574,8 @@ function projectMesh(owner: string, mesh: WorldMesh, proj: Projector, faces: Fac
       minV = Math.min(minV, q.v);
       maxV = Math.max(maxV, q.v);
     }
-    faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward });
+    const surface = triangleSurface(mesh, t);
+    faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward, ...(surface ? { surface } : {}) });
   }
   for (const e of mesh.edges) {
     const silhouette = e.t1 >= 0 && facing[e.t0] !== facing[e.t1];
@@ -576,7 +587,13 @@ function projectMesh(owner: string, mesh: WorldMesh, proj: Projector, faces: Fac
     nearest = Math.max(nearest, c[0].near, c[1].near);
     farthest = Math.min(farthest, c[0].near, c[1].near);
   }
-  if (Number.isFinite(hi)) {
+  if (Number.isFinite(hi) && mesh.surface) {
+    for (const [a, b] of meshCutSegments(mesh.indices, projected, (q) => hi - q.near, lerp)) {
+      edges.push({ a, b, owner, piece: -2 });
+      nearest = Math.max(nearest, hi);
+      farthest = Math.min(farthest, hi);
+    }
+  } else if (Number.isFinite(hi)) {
     const loops = meshCutLoops(mesh.indices, projected, (q) => hi - q.near, lerp);
     for (const l of loops) if (Math.abs(signedArea(l)) > 1) cutOutlines.push(l);
     cutFills.push(...evenOddStrips(cutOutlines, (u, v) => ({ u, v, near: hi })));
