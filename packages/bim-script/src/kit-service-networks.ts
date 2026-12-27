@@ -249,7 +249,7 @@ function ownMeetings(elements: Elements, ids: readonly string[], clearMm: number
 }
 
 interface Work { readonly before: ModelState; readonly own: readonly string[]; readonly around: Around; readonly clearMm: number; readonly reach: number; readonly least: number | null; readonly rules: readonly HoleRule[] | undefined; readonly was: ReadonlySet<string>; readonly signature: string; readonly barriers: ReturnType<typeof barriersOf>; readonly rated: ReadonlyMap<string, string>; readonly ratedNow: ReadonlySet<string> }
-interface Read { readonly ids: readonly string[]; readonly conflicts: readonly BuiltConflict[]; readonly contacts: readonly ServiceContact[]; readonly notes: readonly string[] }
+interface Read { readonly checkedProjectRules: boolean; readonly ids: readonly string[]; readonly conflicts: readonly BuiltConflict[]; readonly contacts: readonly ServiceContact[]; readonly notes: readonly string[] }
 const same = (c: BuiltConflict) => `${c.framing ? "f" : "o"}|${c.key}`;
 
 /** The named networks as they are in a changed model: what was there and still is, and what came in their place. */
@@ -281,7 +281,7 @@ function readNetwork(w: Work, model: ModelState, full: boolean): Read {
   // What it met before and isn't framing (a unit it hangs beside, another trade it touches) is told, not held against it.
   for (const c of conflicts) { if (w.was.has(same(c)) && !c.framing) notes.add(`As now: ${c.text}`); else at.set(`${same(c)}|${c.ids.join(",")}`, c); }
   for (const n of read.notes) notes.add(n);
-  return { ids, conflicts: [...at.values()], contacts: read.contacts, notes: [...notes] };
+  return { ids, conflicts: [...at.values()], contacts: read.contacts, checkedProjectRules: read.checkedProjectRules, notes: [...notes] };
 }
 
 interface Move { readonly text: string; readonly commands: readonly Command[] }
@@ -557,7 +557,9 @@ export const serviceNetworks = {
               if ("refused" in built) continue;
               tried++; spent++;
               let read = readNetwork(w, built.model, false);
-              if (read.conflicts.length === 0) read = readNetwork(w, built.model, true);
+              // A pre-existing contact can be set aside after readBuilt skipped
+              // the project checks. Only that case still needs the full read.
+              if (!read.checkedProjectRules && read.conflicts.length === 0) read = readNetwork(w, built.model, true);
               const s: State = { model: built.model, commands: [...state.commands, ...move.commands], changes: [...state.changes, move.text], read };
               const k = key(s);
               if (seen.has(k)) continue;

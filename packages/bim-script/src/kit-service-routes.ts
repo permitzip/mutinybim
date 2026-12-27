@@ -225,7 +225,8 @@ export function readBuilt(built: { readonly model: ModelState; readonly ids: rea
   const plan = { minX: min.x - clearMm, minY: min.y - clearMm, maxX: max.x + clearMm, maxY: max.y + clearMm };
   for (const u of around.unread) if (points.length === 0 || reachesPlanBox(model, model.elements[u.id] as BimElement, plan) !== false) other(ids, `unread|${u.id}`, `not known: ${u.name} is near and can't be measured (${u.why})`);
   // The project's own rules see what a gap can't, such as the working space in front of a panel. They are read last, and only for a route clear of the rest: they cost the most.
-  if (found.length === 0 || always) {
+  const checkedProjectRules = found.length === 0 || always;
+  if (checkedProjectRules) {
     const segments = pieces.filter((p) => p.kind === "run_segment").map((p) => p.id);
     for (const v of evaluateRoutingZones(model, { segmentIds: segments }).violations) other(ids, `zone|${v.message}`, v.message);
     for (const f of evaluateClashes(model, { ids: [...ids], types: ["hard", "clearance", "dedicated_space"], includeLinked: true })) {
@@ -233,7 +234,7 @@ export function readBuilt(built: { readonly model: ModelState; readonly ids: rea
       other(f.elementIds.filter((id) => ids.includes(id)), `clash|${f.rule}|${f.elementIds.filter((id) => !ids.includes(id)).join(",")}|${(f.linked ?? []).map((l) => l.globalId).join(",")}`, isNotChecked(f) ? `not known: ${f.message}` : f.message);
     }
   }
-  return { contacts, found, reasons: [...new Set(found.map((f) => f.text))], notes: [...notes] };
+  return { contacts, found, checkedProjectRules, reasons: [...new Set(found.map((f) => f.text))], notes: [...notes] };
 }
 
 /** A route's plan length and the times it turns. */
