@@ -1863,7 +1863,11 @@ export class PartBuilder {
     if (!(HVAC_HEATING_TYPES as readonly string[]).includes(ratings.heating)) {
       throw new PartBuildError(`hvacRatings: heating is one of ${HVAC_HEATING_TYPES.join(", ")} (got ${describeInvalidValue(ratings.heating)}).`);
     }
-    const def = (name: string) => HVAC_RATING_PARAM_DEFS.find((d) => d.name === name)!;
+    const def = (name: string) => {
+      const found = HVAC_RATING_PARAM_DEFS.find((d) => d.name === name);
+      if (!found) throw new PartBuildError(`hvacRatings: there is no rating named ${name}.`);
+      return found;
+    };
     const heating = def(HVAC_RATING_PARAMS.heatingType);
     this.param(heating.name, { kind: "choice", label: heating.label, choices: heating.choices, value: ratings.heating });
     if (ratings.economizer !== undefined) {
