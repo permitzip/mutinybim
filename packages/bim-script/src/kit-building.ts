@@ -2679,7 +2679,7 @@ export const building = {
     const size = sizeMm({ thickness: spec.thickness });
     // One value per zone (a value holds at most 400 characters): architecture.slope_zone_1, _2, ...
     if (spec.shape && (spec.zones || spec.form || spec.slopeRise !== undefined || spec.slopeDirectionDeg !== undefined)) throw new Error("building.roof: shape states its own pitches; leave out form, slopeRise, slopeDirectionDeg and zones.");
-    const shaped = spec.shape ? roofShapeZones(spec.points.map((p, i) => planMm(p, `Outline point ${i + 1}`)), roofShapeOf(spec.shape)) : null;
+    const shaped = spec.shape ? roofShapeZones(spec.points.map((p, i) => planMm(p, `Outline point ${i + 1}`)), roofShapeOf(spec.shape), onWorkingIfAny(ctx, unitSystemOf)) : null;
     if (shaped && "refused" in shaped) throw new Error(`building.roof: ${shaped.refused}`);
     const r3 = (v: number) => Math.round(v * 1000) / 1000;
     const zones = shaped
