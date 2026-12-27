@@ -18,6 +18,7 @@ import {
   type ModelSettings,
   type ModelState,
 } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
 import type { LineageRow } from "../lineages/rights";
 import type { HistoryReader } from "./history";
@@ -121,7 +122,8 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
   const atBase = await readAt(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges, all);
   const baseSettings = await settingsOn(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges);
   const reviewReverts = last !== null && base.kind === "fork";
-  const plan = planBranchMergeInto({
+  // The model's own add-ons say what its catalog records are named by.
+  const plan = withModelStatePacks(targetModel, () => planBranchMergeInto({
     base: (id) => atBase[id] ?? null,
     target: (id) => targetModel.elements[id] ?? null,
     source: (id) => sourceModel.elements[id] ?? null,
@@ -143,6 +145,6 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     targetModel,
     // Conflict words name both branches, never Main (a branch-to-branch merge never touches Main).
     sides: { receiving: `"${input.target.name}"`, incoming: `"${input.source.name}"` },
-  });
+  }));
   return { base, sourceHead, targetHead, plan };
 }
