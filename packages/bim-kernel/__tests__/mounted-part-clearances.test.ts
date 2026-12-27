@@ -8,13 +8,14 @@
  */
 import {
   buildViewScene, CLEARANCE_FACES, clearanceDepth, derivedZonesOfHost, derivedZoneTop, drawnFace, isKind, localBounds, mountClearance, mountedGeometry, mountFace, partClearances, PART_MOUNTS,
-  resolveClearances, resolveGeometry, technicalRoomFitSchedule, type ClearanceFace, type ClearanceOverride, type ClearanceZone, type PartMount, type PartTypeDefinition, type Primitive, type Vec2,
+  resolveClearances, resolveGeometry, technicalRoomFitSchedule, withUpgradePolicy, type ClearanceFace, type ClearanceOverride, type ClearanceZone, type PartMount, type PartTypeDefinition, type Primitive, type Vec2,
 } from "../src";
 import { element, twoLevels, type Log } from "./a13a-fixtures";
 
 const AT = { x: 5000, y: 4000 };
 const BASE = 2000;
 const TOP: ClearanceZone = { id: "wiring", name: "Wiring space", purpose: "service_access", face: "top", depth: 150 };
+const OVERHEAD: ClearanceZone = { id: "over", name: "Space above", purpose: "dedicated_space", face: "top", depth: 1000, fromFloor: true, depthFromFace: true, excludes: "foreign_systems", toStructure: true, endsAtSuspendedCeiling: true };
 
 /** A 1200 x 600 x 80 housing drawn standing on its insertion point. */
 const housing = (...clearances: ClearanceZone[]): PartTypeDefinition => ({
@@ -120,7 +121,6 @@ describe("where a zone goes", () => {
 
 describe("zones measured from the floor, and to what is above", () => {
   const WORKING: ClearanceZone = { id: "work", name: "Working space", purpose: "working_space", face: "front", depth: 900, height: 1980, fromFloor: true };
-  const OVERHEAD: ClearanceZone = { id: "over", name: "Space above", purpose: "dedicated_space", face: "top", depth: 1000, fromFloor: true, depthFromFace: true, excludes: "foreign_systems", toStructure: true, endsAtSuspendedCeiling: true };
 
   it("a side zone of a part turned over still starts at the floor, at the same height", () => {
     expect(zoneOf(housing(WORKING), "turned_over", 30)).toMatchObject({ face: "front", fromFloor: true, bottomMm: 0, topMm: 1980 });
@@ -267,5 +267,31 @@ describe.each(["turned_over", "on_side"] as const)("drawn, %s", (mount) => {
       expect(drawn).toEqual({ u: [1920, 2000], v: [BASE - 600, BASE + 600] });
       expect(seen).toEqual({ u: [1770, 1920], v: drawn.v });
     }
+  });
+});
+
+describe.each(["turned_over", "on_side"] as const)("a part that models its own hanger wires, %s", (mount) => {
+  /** Four wires 1500 long off the drawn top, marked as holding the part up: they turn with it and no zone starts at their ends. */
+  const wired = (...clearances: ClearanceZone[]): PartTypeDefinition => {
+    const def = housing(...clearances);
+    const wires = [-550, 550].flatMap((x) => [-250, 250].map((y) => ({ kind: "cylinder" as const, axis: "z" as const, center: [x, y, 830] as [number, number, number], radius: 3, height: 1500, support: true })));
+    return { ...def, geometry: [...def.geometry, ...wires] };
+  };
+  const hung = (rotationDeg: number, ...clearances: ClearanceZone[]) => withUpgradePolicy(() => true, () => placed(wired(...clearances), mount, rotationDeg));
+
+  it("its zones turn with it and start at the housing, as if the wires weren't there", () => {
+    const { min, max } = localBounds(mountedGeometry(resolveGeometry(wired()), mount));
+    expect(mount === "on_side" ? min[0] : min[2]).toBe(-1580);
+    expect(max[2]).toBe(mount === "on_side" ? 600 : 0);
+    for (const zone of [TOP, { ...TOP, face: "front" }, OVERHEAD] satisfies ClearanceZone[]) {
+      expect(zonesOf(hung(30, zone))).toEqual(zonesOf(placed(housing(zone), mount, 30)));
+    }
+  });
+
+  it("a section draws the zone against the turned housing, at 90 degrees", () => {
+    const m = hung(90, TOP);
+    m.ok({ type: "create_view", viewId: "sec", name: "Section", viewType: "section", crop: { min: { x: 0, y: 0 }, max: { x: 4000, y: 4000 } }, props: { scale: 20, showClearanceLabels: false, section: { start: { x: 5000, y: 2000 }, end: { x: 5000, y: 6000 }, depthMm: 1500, direction: 1 } } });
+    const ends = lines(m, "sec").filter((l) => l.dash === CLEARANCE_DASH).flatMap((l) => [l.a, l.b]);
+    expect([spread(ends.map((q) => q.x)), spread(ends.map((q) => q.y))]).toEqual(mount === "turned_over" ? [[1400, 2600], [BASE - 230, BASE - 80]] : [[1770, 1920], [BASE - 600, BASE + 600]]);
   });
 });

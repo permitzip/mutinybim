@@ -114,6 +114,29 @@ it("a duct beside the housing is found in a side zone whose height now runs side
   }
 });
 
+it.each(PART_MOUNTS)("a hung part, %s: a duct in the zone at its housing is reported, by the check and by the edit, and one at its wire ends is not", (mount) => {
+  // Wires 1500 long off the drawn top, marked as holding the part up. Both ducts run along the part's y.
+  const def = housing(TOP);
+  const type: PartTypeDefinition = { ...def, geometry: [...def.geometry, ...[-550, 550].map((x) => ({ kind: "cylinder" as const, axis: "z" as const, center: [x, 0, 830] as [number, number, number], radius: 3, height: 1500, support: true }))] };
+  const hits = (out: number) => {
+    const m = new Model();
+    withUpgradePolicy(() => true, () => m.ok({ type: "place_part", partId: "p-1", typeId: "panel", partType: type, levelId: "lvl-1", position: AT, offsetMm: BASE, rotationDeg: 30, mark: "P-1", mount }));
+    const part = m.head.elements["p-1"] as PartInstance;
+    const corners = partClearances(m.head, part).flatMap((zone) => zone.corners);
+    const box = clearanceReach(m.head.elements, part)?.box;
+    expect(Math.min(...corners.map((c) => c.x)) - (box?.min.x ?? NaN)).toBeGreaterThanOrEqual(-1e-6);
+    expect((box?.max.x ?? NaN) - Math.max(...corners.map((c) => c.x))).toBeGreaterThanOrEqual(-1e-6);
+    const engine = engineFor(m.head);
+    const before = m.head;
+    const [x, z] = mount === "on_side" ? [-out, 0] : [0, -out];
+    const changedIds = duct(m, "sa", 30, [x, -200], [x, 200], z);
+    const block = lintEdit(engine, { before, after: m.head, changedIds, options: { config: config() }, budgetMs: Number.POSITIVE_INFINITY });
+    return [found(m, "clearance-intrusion").length, block.new.filter((f) => f.rule === "clearance-intrusion").length];
+  };
+  expect(hits(155)).toEqual([1, 1]);
+  expect(hits(1655)).toEqual([0, 0]);
+});
+
 describe.each(["type", "instance"] as const)("an electrical dedicated space set on the %s", (scope) => {
   const zone = dedicatedSpaceZone(null);
   const panel = (mount: PartMount | undefined) => {
