@@ -47,6 +47,11 @@ function playView(view: KindOf<"view">, ctx: PlayContext): Partial<KindOf<"view"
   const { atmosphere, level, walkGame } = from;
   const props: Record<string, unknown> = {};
   for (const key of VIEW_PROPS) if (from[key] !== undefined) props[key] = from[key];
+  // A box that isn't cropping is the host's own, so a guest hears only that nothing is cut off. Left out, the view would be.
+  if (from.cropView === false) {
+    delete props.cropBox3d;
+    props.cropView = false;
+  }
   // Nobody arrives in the others, so where they look from stays behind.
   if (view.id !== ctx.startViewId) delete props.camera3d;
   const game = walkGame && playGame(walkGame);

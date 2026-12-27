@@ -4,7 +4,7 @@
  * A game played from another view brings its view along: what it hides, its light and how people move. The whole
  * viewer runs, so a walker here goes through the wall that view hides, as they would on screen.
  */
-import { DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, planCommit, playCopy, withUpgradePolicy, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
 import { ModelViewer3D } from "../src/viewer";
 import { headlessViewer } from "./headless-viewer";
 
@@ -73,6 +73,22 @@ test("the wall a game's view hides is gone from the walk, to see and to walk thr
   pass(0.1);
   expect(viewer.hiddenElementCount()).toBe(0);
   expect(ended).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["isn't cut off by a box the view has but doesn't crop at", false, 0],
+  ["is cut off at the box the view crops at", true, 6],
+])("a game's view %s, for a guest as for the host", (_what, cropView, planes) => {
+  const box = { center: { x: 0, y: 0, z: 1000 }, halfSize: { x: 500, y: 500, z: 500 }, rotationDeg: 0 };
+  const own = view({ cropView, cropBox3d: box });
+  const guests = playCopy({ ...build(), elements: { ...build().elements, night: own } } as unknown as ModelState, "night").model.elements["night" as ViewElement["id"]];
+  const { viewer } = walking();
+  const cuts = () => (viewer as unknown as { cropBoxPlanes: readonly unknown[] }).cropBoxPlanes.length;
+  for (const worn of [own, guests]) {
+    viewer.wearView(null);
+    viewer.wearView(worn as ViewElement);
+    expect(cuts()).toBe(planes);
+  }
 });
 
 test("it brings its light and its walkers' body, and the end of the walk gives the page's own back", () => {
