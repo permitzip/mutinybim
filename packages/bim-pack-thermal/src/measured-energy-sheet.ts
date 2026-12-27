@@ -63,7 +63,7 @@ export function readMeasuredEnergyBlockOptions(options: Readonly<Record<string, 
     const month = m[1] as string;
     const src = o[`${month} source`];
     const digest = o[`${month} digest`];
-    const value = o[key];
+    const value = o[key] === "missing" ? null : o[key];
     if (value !== null && typeof value !== "number") throw new Error(`${month} must be a number or null.`);
     months[month] = src === undefined && digest === undefined ? value : { value, source: sourceOf(month, src, digest) };
   }
@@ -100,11 +100,19 @@ export function measuredEnergyBlockOptions(series: MeasuredSeries): Record<strin
     if (s.digest) out.digest = s.digest;
   }
   if (!series.months || typeof series.months !== "object") throw new Error("months is an object of \"YYYY-MM\" readings.");
+  let year: string | undefined;
+  let firstMissing: string | undefined;
+  let hasReading = false;
   for (const [month, reading] of Object.entries(series.months)) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`month "${month}" is not a calendar month; write it as YYYY-MM.`);
     const value = reading !== null && typeof reading === "object" ? reading.value : reading;
-    // A block holds only readings; a month with no reading is left out and printed as skipped.
-    if (value === null || value === undefined) continue;
+    if (year && year !== month.slice(0, 4)) throw new Error("Compare one calendar year at a time.");
+    year = month.slice(0, 4);
+    if (value === null || value === undefined) {
+      firstMissing ??= month;
+      continue;
+    }
+    hasReading = true;
     if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`month ${month} must be a finite number or null.`);
     out[month] = value;
     if (reading !== null && typeof reading === "object" && reading.source !== undefined) {
@@ -113,6 +121,9 @@ export function measuredEnergyBlockOptions(series: MeasuredSeries): Record<strin
       if (s.digest) out[`${month} digest`] = s.digest;
     }
   }
+  // Block options hold scalars only. Keep a month key even for an entirely
+  // missing billing year, so all twelve months still print as not compared.
+  if (!hasReading && firstMissing) out[firstMissing] = "missing";
   return out;
 }
 
