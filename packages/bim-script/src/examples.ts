@@ -482,6 +482,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["calendar", "dates", "business days", "holidays", "pending event", "estimate", "audience", "consultant", "schedules"],
   },
   {
+    name: "reviewed-layout",
+    title: "Compare a room to the client layout",
+    builds: "A draft review for a synthetic print room, with an optional save on Showcase.",
+    topics: ["owner feedback", "client layout", "quantity", "markup", "project history"],
+  },
+  {
     name: "discipline-brief",
     title: "Source-pinned discipline brief",
     builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
@@ -656,6 +662,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
+  },
+  {
+    name: "duct-dogleg",
+    title: "VAV duct connection on a drawn path",
+    builds: "A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.",
+    topics: ["duct dogleg", "waypoints", "drawn path", "connect into", "VAV inlet", "duct connection", "equipment connection", "route points"],
   },
   {
     name: "typed-detail-lengths",
@@ -1473,6 +1485,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "timber", "lumber", "header", "joist", "beam", "built-up", "plies", "LVL", "NDS", "allowable stress design", "bending", "shear", "bearing", "deflection", "size a beam", "calculation block", "struct.wood_beam"],
   },
   {
+    name: "storm-layout",
+    title: "Storm network",
+    builds: "Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.",
+    topics: ["civil", "storm network", "pitched storm", "invert", "manhole", "catch basin"],
+  },
+  {
     name: "civil-site",
     title: "Civil site grading, CRS & storm profile",
     builds: "Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1\" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1\" = 50' H, 1\" = 5' V).",
@@ -1653,6 +1671,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A split room in the energy model",
     builds: "Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).",
     topics: ["EnergyPlus", "epJSON", "split room", "sub-rooms", "split_space", "thermal zone", "zone count", "splitRooms", "counted twice", "M-305"],
+  },
+  {
+    name: "canopy-shade-with-site-walls",
+    title: "Canopy shade in the energy model",
+    builds: "An office with a window under a 6 ft canopy, then a walled trash enclosure in the yard. Compiles epJSON before and after and checks the canopy shades the window the same both times, and that the warnings say the enclosure walls are left out. Showcase M-305 counts its own.",
+    topics: ["EnergyPlus", "epJSON", "canopy", "overhang", "shading", "Shading:Building:Detailed", "trash enclosure", "freestanding wall", "site wall", "shadingOmissions", "cooling load", "M-305"],
   },
   {
     name: "hvac-zone-map",
