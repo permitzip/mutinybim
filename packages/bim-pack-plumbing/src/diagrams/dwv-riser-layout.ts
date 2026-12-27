@@ -1,3 +1,4 @@
+import { riserBandOf } from "./riser-bands";
 import { drainSystemKinds, inchesOfDn, nominalDnText, oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
 import type { DiagramEdge, DiagramNode, ElementId, OneLineItem, OneLineTextLine, Pen, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
 import {
@@ -34,18 +35,8 @@ const STACK_LANE = 22;
 const BOX_W = 16;
 const BOX_H = 9.5;
 const WYE_MM = 2.8;
-const TOLERANCE_MM = 1219;
 
 const round = (p: Vec2): Vec2 => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
-
-function bandOf(levels: readonly RiserLevel[], z: number | undefined, levelId: string | null): number {
-  if (z === undefined) {
-    const i = levels.findIndex((l) => l.id === levelId);
-    return i >= 0 ? i : levels.length;
-  }
-  for (let i = 0; i < levels.length; i++) if ((levels[i] as RiserLevel).elevationMm <= z + TOLERANCE_MM) return i;
-  return Math.max(0, levels.length - 1);
-}
 
 function parseNum(s: string | undefined): number {
   if (!s) return 0;
@@ -387,7 +378,7 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
   let pieceNo = 0;
 
   const band = (n: DiagramNode): number => {
-    const b = bandOf(effectiveLevels, n.at?.z, n.levelId);
+    const b = riserBandOf(effectiveLevels, n.at?.z, n.levelId);
     if (b >= effectiveLevels.length) usedUnknown = true;
     return b;
   };

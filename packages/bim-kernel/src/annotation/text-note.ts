@@ -24,6 +24,8 @@ export interface TextBlock {
   readonly layout: NoteLayout;
   /** Opaque paper-white background mask drawn behind the note's text so crossing lines stay broken. */
   readonly mask?: boolean;
+  /** The sheet viewport the note was drawn through, on a scene that traces sources (`PrimitiveSource`). */
+  readonly viewportId?: string;
 }
 
 /** What a note item prints: its rich content, or a one-line note written before notes were rich, as an unwrapped box. */
