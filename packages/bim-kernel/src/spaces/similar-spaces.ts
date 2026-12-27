@@ -296,7 +296,7 @@ function boundaryTraits(elements: Elements, space: Space): { exteriorWallLength:
 function useTrait(space: Space): SpaceTrait {
   const u = space.use;
   if (!u) return missing("no use set");
-  return has(u.builtinUseId ?? `${u.useId} (${u.libraryId})`);
+  return has(u.builtinUseId ?? u.useId);
 }
 
 /** Parts and open questions by the spaces they are in, read once for the model. */

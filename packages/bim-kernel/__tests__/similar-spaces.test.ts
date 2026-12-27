@@ -202,6 +202,7 @@ describe("current space evidence", () => {
     const other = outlineSpace("other", "901", { bounds: { kind: "none" }, use: { ...OFFICE, libraryId: "another" }, ceilingHeightMm: 1200 });
     const m = rooms([other]);
     const scores = (w: number) => read(m, "o-typed", { use: w, ceilingHeight: w }, 50).results.map((r) => [r.spaceId, r.weighted]);
+    expect(read(m, "o-typed", { use: 1 }).query.traits.use.value).toBe("office");
     expect(scores(1e308)).toEqual(scores(1));
     expect(scores(1)).toContainEqual(["other", 0.2]);
     const tiny = read(m, "o-typed", { ceilingHeight: Number.MIN_VALUE }, 50);
