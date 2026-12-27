@@ -4,6 +4,7 @@ export { finish, inTurns, oneAtATime, stepsWithin, type Steps } from "./turns";
 export * from "./decision-review";
 export { assertDecisionCameraClear, decisionCameraPath } from "./decision-camera";
 export * from "./block";
+export { NOT_READ_BY_CLASH_CHECKS, sameForClashChecks } from "./clash-inputs";
 export { effectiveLintConfig, planRuleSettings, ruleSettingsEntryProblem, ruleSettingSources, rulesTurnedOff, severitySetBy, storedRuleOverrides, type RuleTurnedOff, type RuleSettingPatch, type RuleSettingsChange, type RuleSettingsPlan } from "./settings";
 export { ALL_RULES, LINT_RULE_POINT, activeLintRules, lintRuleRank, withLintRank } from "./rules";
 export { LOAD_RULE_FIX, loadRuleAt } from "./rules/packs/requirements";
@@ -44,7 +45,7 @@ export { emitNotChecked, isNotChecked, notCheckedWords } from "./rules/not-check
 export { isSiteSlabName, mountingOf, type Mounting } from "./rules/packs/placement";
 export { isAccessoryOfOpening, solidInWallOpening, type MissedWallOpening, type WallOpeningMatch } from "./rules/packs/coordination";
 export { fitInStudSpace, studOverrunWords, type StudOverrun, type StudSpaceFit } from "./stud-space";
-export { pointsInBand, measurePair, penetration, closestVector, distance, loftConvex, prismConvex, boxConvex, growAabb, verticalSpan, type Aabb, type Convex, type P3, type PairMeasure } from "./geometry/convex";
+export { pointsInBand, pointsInHeightBand, measurePair, penetration, closestVector, distance, loftConvex, prismConvex, boxConvex, growAabb, verticalSpan, type Aabb, type Convex, type P3, type PairMeasure } from "./geometry/convex";
 export { convexBoundary, plateSolid, plateSolids, type CutPlate, planarGap, type PlanarPlate, type PlanarGap } from "./geometry/planar-fit";
 export { memberFrame, stationRange, frameBox, framePoint, frameStations, engagedInterval, engagedEdge, deepestOverlap, type MemberFrame, type Ranges as MemberRanges, type Axis as MemberAxis } from "./geometry/member";
 export { wallHeightsAt } from "./shapes";
