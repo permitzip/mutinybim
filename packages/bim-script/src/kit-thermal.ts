@@ -9,7 +9,6 @@ import {
   asElementId,
   elementsOfKind,
   organizationOf,
-  siteOf,
   type AnalysisPart,
   type AnalysisResultStatus,
   type AnalysisValue,
@@ -35,7 +34,7 @@ import {
   buildApplyScenarioCommands,
   compareScenarios,
   compileModelToEpJson,
-  findBuiltInWeatherStation,
+  resolveAnnualStarterWeather,
   iecc2021EnvelopeLimits,
   ashrae901LimitSet,
   ashrae901LimitsForClimateZone,
@@ -83,7 +82,7 @@ import { units } from "./define";
 import { building, type PlanPoint } from "./kit-building";
 import { documents } from "./kit-documents";
 import type { ScriptAnalysisRequest, ScriptExportRequest } from "./output";
-import { onCompleteWorking, onWorking, onWorkingIfAny } from "./working";
+import { onCompleteWorking, onWorking, onWorkingIfAny, sliceOf } from "./working";
 
 export type {
   CompiledUnitVentilation,
@@ -521,38 +520,21 @@ function validateOptionalMonthDay(value: number | undefined, name: string, min: 
 interface ResolvedAnnualCompile {
   readonly options: AnnualRunPeriodOptions;
   readonly weather: { readonly ref: string; readonly climateZone: string; readonly chosenBy: "weatherRef" | "site" };
-  readonly warning?: string;
+  readonly warning: string;
 }
 
 function resolveAnnualCompileOptions(model: ModelState, annual: CompileEpJsonSpec["annual"]): ResolvedAnnualCompile | undefined {
   if (!annual) return undefined;
   const spec: CompileEpJsonAnnualSpec = annual === true ? {} : annual;
-  const site = siteOf(model);
-  let warning: string | undefined;
-
-  let station = spec.weatherRef !== undefined ? findBuiltInWeatherStation(spec.weatherRef) : null;
-  if (spec.weatherRef !== undefined && !station) {
-    throw new ScriptRunError(
-      `thermal.compileEpJson: unknown built-in weather station or climate zone "${spec.weatherRef}". Call thermal.listWeatherStations() for available starter stations.`,
-    );
+  const explicit = spec.weatherRef !== undefined;
+  const selection = resolveAnnualStarterWeather(model, spec.weatherRef !== undefined ? { key: "annual.weatherRef", ref: spec.weatherRef } : undefined);
+  if (!selection) {
+    throw new ScriptRunError(explicit
+      ? `thermal.compileEpJson: unknown built-in weather station or climate zone "${spec.weatherRef}". Call thermal.listWeatherStations() for available starter stations.`
+      : "thermal.compileEpJson: failed to resolve a built-in starter weather station.");
   }
-  const chosenBy: "weatherRef" | "site" = station ? "weatherRef" : "site";
-  if (!station) {
-    // The site's own zone, its pinned station, or the nearest reference station; never a silent 4A.
-    const climate = resolveSiteClimate(model);
-    station =
-      (climate.stationRef ? findBuiltInWeatherStation(climate.stationRef) : null) ??
-      (site.climate?.weatherAssetRef ? findBuiltInWeatherStation(site.climate.weatherAssetRef) : null) ??
-      findBuiltInWeatherStation(climate.climateZone);
-    if (climate.warning) warning = `Annual weather: ${station?.ref ?? "none"}. ${climate.warning}`;
-    if (station && station.climateZone !== climate.climateZone) {
-      warning = `${warning ? `${warning} ` : ""}No built-in station for climate zone ${climate.climateZone}; the annual run uses ${station.ref} (zone ${station.climateZone}). Pass annual.weatherRef or attach a weather file.`;
-    }
-  }
-  if (!station) {
-    throw new ScriptRunError("thermal.compileEpJson: failed to resolve a built-in starter weather station.");
-  }
-
+  const { station, warning } = selection;
+  const chosenBy = explicit ? "weatherRef" : "site";
   const weather = synthesizeClimateZoneEpw(station);
   const beginMonth = validateOptionalMonthDay(spec.beginMonth, "beginMonth", 1, 12);
   const beginDay = validateOptionalMonthDay(spec.beginDay, "beginDay", 1, 31);
@@ -568,7 +550,7 @@ function resolveAnnualCompileOptions(model: ModelState, annual: CompileEpJsonSpe
       ...(endDay !== undefined ? { endDay } : {}),
     },
     weather: { ref: station.ref, climateZone: station.climateZone, chosenBy },
-    ...(warning ? { warning } : {}),
+    warning,
   };
 }
 
@@ -718,15 +700,30 @@ export const thermal = {
         assemblyCount += 1;
       }
 
-      const allWarnings = [
-        ...(annualResolved?.warning ? [annualResolved.warning] : []),
+      // Validation only sees the exported objects. A missing window can leave a valid opaque wall.
+      const slice = sliceOf(ctx);
+      const coverage = slice?.areaOnly
+        ? "This epJSON covers a partial model limited to one level or zone. Open the whole model to check building totals."
+        : slice && !slice.complete
+          ? "This epJSON may cover only a partial model. Check for missing openings or equipment. Set reads: { all: true } to check the whole model."
+          : undefined;
+      // Neither a limited model nor synthesized weather can be hidden by
+      // truncation. Share the last slot when the caller requests a short list.
+      const priority = [
+        ...(coverage ? [coverage] : []),
+        ...(annualResolved ? [annualResolved.warning] : []),
+      ];
+      const warnings = [
+        ...priority,
         ...compiled.warnings,
         ...validation.warnings.map((w) => `${w.path}: ${w.message}`),
       ];
-      const warnings =
-        allWarnings.length <= maxWarnings
-          ? allWarnings
-          : [...allWarnings.slice(0, maxWarnings - 1), `${allWarnings.length - (maxWarnings - 1)} additional warning(s) omitted.`];
+      if (warnings.length > maxWarnings) {
+        const last = priority.slice(maxWarnings - 1);
+        const omitted = warnings.length - (maxWarnings - 1) - last.length;
+        if (omitted > 0) last.push(`${omitted} additional warning(s) omitted.`);
+        warnings.splice(maxWarnings - 1, warnings.length, last.join(" "));
+      }
 
       const summary: CompileEpJsonSummary = {
         version: opts.version?.trim() || EPJSON_VERSION,
