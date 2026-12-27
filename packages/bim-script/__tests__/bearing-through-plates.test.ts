@@ -50,6 +50,8 @@ async function frame(build: (ctx: ScriptContext, l: Levels) => void) {
     /** What the checks say of a mark's start, as "severity rule: message". */
     says: (mark: string) => (found.findings ?? []).filter((f) => f.message.includes(mark) && f.message.includes("start")).map((f) => `${f.severity} ${f.rule}: ${f.message}`),
     problems: path.problems,
+    /** Whether the load path analyzes a beam: one in a loop of girders is left out. */
+    analyzed: (mark: string) => path.beams.some((b) => marks.get(b.id) === mark),
     /** The marks of the studs a plate shares a beam's start between, and each one's part. */
     shared: (mark: string) => {
       const support = path.beams.find((b) => marks.get(b.id) === mark)?.startSupport;
@@ -138,7 +140,7 @@ describe("a rafter or beam on a stud wall's plates", () => {
     });
     expect(carriedBy("LVL-1")).toBe(expected);
     if (expected) expect(says("LVL-1")).toEqual([]);
-    else expect(says("LVL-1").join(" ")).not.toContain("the load path counts it");
+    else expect(says("LVL-1").join(" ")).not.toContain("the load path takes it");
   });
 
   it.each([
@@ -205,7 +207,7 @@ describe("a rafter or beam on a stud wall's plates", () => {
 
   it("is still an error, naming the plate, when it clears the plate all the way across", async () => {
     const { says, carriedBy } = await frame((ctx, l) => { studWall(ctx, l); over(ctx, l, "RF-1", 0, 1.5); });
-    expect(says("RF-1")).toEqual(['error struct.bearing_length: RF-1 is 1.5" above PL-0 at its start: the load path counts ST-3 under it, but nothing carries it']);
+    expect(says("RF-1")).toEqual(['error struct.bearing_length: RF-1 is 1.5" above PL-0 at its start: the load path takes ST-3 under it as the support, but nothing carries it']);
     expect(carriedBy("RF-1")).toBe("ST-3");
   });
 
@@ -387,14 +389,14 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
   ] as const)("names the phase that leaves the end open, in the check and the load path: %s", async (_name, studs, says, phase, given) => {
     const found = await phased(studs);
     expect(found.says("RF-1")).toEqual([`warning struct.beam_end_unsupported: RF-1's start rests on PL-0, ${says}`]);
-    expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([`RF-1's start has no support the load path can read in ${phase}, but all of its load is given to ${given}`]);
+    expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([`RF-1's start has no support the load path can read in ${phase}, but the only support taken is ${given}`]);
   });
 
   it.each([
     ["both stand throughout", [[28, "kept"], [44, "kept"]], []],
     ["a stud that goes is nearer than one that stays", [[30, "kept"], [40, "gone"], [46, "kept"]], ["RF-1's start rests on a plate between different studs in different phases or separation groups, so its load isn't shared between them"]],
-    ["the stud under the end is new, and a pair carried it before", [[28, "gone"], [44, "gone"], [36, "built"]], ["RF-1's start rests on different studs in different phases or separation groups, but all of its load is given to ST-36"]],
-    ["a stud beside the end stands until a pair does", [[33, "gone"], [28, "built"], [44, "built"]], ["RF-1's start rests on different studs in different phases or separation groups, but all of its load is given to ST-33"]],
+    ["the stud under the end is new, and a pair carried it before", [[28, "gone"], [44, "gone"], [36, "built"]], ["RF-1's start rests on different studs in different phases or separation groups, but the only support taken is ST-36"]],
+    ["a stud beside the end stands until a pair does", [[33, "gone"], [28, "built"], [44, "built"]], ["RF-1's start rests on different studs in different phases or separation groups, but the only support taken is ST-33"]],
   ] as const)("reports no open phase when a stud or a pair carries the end in each: %s", async (_name, studs, problems) => {
     const found = await phased(studs);
     expect(found.says("RF-1")).toEqual([]);
@@ -404,7 +406,7 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
   type Life = "kept" | "gone" | "built";
   const PHASES = { kept: { created: "phase-existing" }, gone: { created: "phase-existing", demolished: "phase-new" }, built: { created: "phase-new" } } as const;
   const setLife = (ctx: ScriptContext, mark: string, life: Life) => building.setPhases(ctx, [...ctx.model.ofKind("beam"), ...ctx.model.ofKind("column")].filter((el) => el.values?.mark === mark).map((el) => el.id), PHASES[life]);
-  const notIn = (phase: string) => `RF-1's start has no support the load path can read in ${phase}, but all of its load is given to `;
+  const notIn = (phase: string) => `RF-1's start has no support the load path can read in ${phase}, but the only support taken is `;
   const gone = (plate: string, phase: string) => `warning struct.beam_end_unsupported: RF-1's start rests on ${plate}, but ${plate} isn't there in ${phase} and nothing else carries that end then`;
   const loose = (phase: string) => `warning struct.beam_end_unsupported: RF-1's start rests on PL-0, but nothing carries PL-0 within 4'-0" of it in ${phase}`;
 
@@ -540,7 +542,7 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
     });
     expect(found.says("R-built")).toEqual([]);
     expect(found.says("R-kept")).toEqual(["warning struct.beam_end_unsupported: R-kept's start rests on PL-0, but PL-0 isn't there in Existing and nothing else carries that end then"]);
-    expect(found.problems.filter((p) => /^R-\w+'s start/.test(p))).toEqual(["R-kept's start has no support the load path can read in Existing, but all of its load is given to ST-28 and ST-44"]);
+    expect(found.problems.filter((p) => /^R-\w+'s start/.test(p))).toEqual(["R-kept's start has no support the load path can read in Existing, but the only support taken is ST-28 and ST-44"]);
   });
 
   it("warns when the only stud goes before the rafter does", async () => {
@@ -571,10 +573,10 @@ it("warns when the stud just beside the end goes as the one on the other side is
   expect(says("RF-1")).toEqual([expect.stringContaining("no pair of supports stands together")]);
 });
 
-it("reports a gap over the stud of a single plate, which the load path still counts", async () => {
+it("reports a gap over the stud of a single plate, which the load path still takes as the support", async () => {
   const { says, carriedBy } = await frame((ctx, l) => { plateOn(ctx, l, [[24], [36, 0.25], [48]], 1); over(ctx, l, "RF-1", 0, 0); });
   expect(carriedBy("RF-1")).toBe("ST-36");
-  expect(says("RF-1")).toEqual(["error struct.bearing_length: ST-36 stops 0.25\" short of PL-0, the plate under RF-1 at its start: the load path counts it, but nothing carries the plate there"]);
+  expect(says("RF-1")).toEqual(["error struct.bearing_length: ST-36 stops 0.25\" short of PL-0, the plate under RF-1 at its start: the load path takes it as the support, but nothing carries the plate there"]);
 });
 
 describe("a 2x4 brace between two trusses, over a low wall's stud", () => {
@@ -606,12 +608,12 @@ describe("a member's end over a stud that doesn't touch it", () => {
   const stud = (ctx: ScriptContext, l: Levels, below: number) => building.column(ctx, { level: l.l1, at: { x: inch(0.75), y: inch(0) }, width: inch(1.5), depth: inch(3.5), height: inch(PLATE_TOP - 3.5 - below), columnMaterial: "wood", mark: "ST-1", values: wood });
   const start = "has no verified support at its start.";
 
-  it.each([[1.5, 'The load path counts ST-1, 1.5" away.'], [4, "Verify the connection and load path."], [8.5, "Verify the connection and load path."]])("names the truss a block is nailed to, not the stud %s in. below", async (below, then) => {
+  it.each([[1.5, 'The load path takes ST-1, 1.5" away, as its support.'], [4, "Verify the connection and load path."], [8.5, "Verify the connection and load path."]])("names the truss a block is nailed to, not the stud %s in. below", async (below, then) => {
     const { says } = await frame((ctx, l) => { stud(ctx, l, below); trussWebs(ctx, l); member(ctx, l, "BL-1", 0.75, -1, 20); });
     expect(says("BL-1")).toEqual([`warning struct.beam_end_unsupported: BL-1 ${start} Candidate part TR-1 is at its side. ${then}`]);
   });
 
-  it.each([[1.5, 'The load path counts ST-1, 1.5" away.'], [4, "Verify the connection and load path."]])("names the beam a scab is lapped on, not the stud %s in. below", async (below, then) => {
+  it.each([[1.5, 'The load path takes ST-1, 1.5" away, as its support.'], [4, "Verify the connection and load path."]])("names the beam a scab is lapped on, not the stud %s in. below", async (below, then) => {
     const { says } = await frame((ctx, l) => { stud(ctx, l, below); member(ctx, l, "BM-1", -0.75, -48, 48); member(ctx, l, "SC-1", 0.75, 0, 24); });
     expect(says("SC-1")).toEqual([`warning struct.beam_end_unsupported: SC-1 ${start} Candidate member BM-1 is at its side. ${then}`]);
   });
@@ -629,7 +631,7 @@ describe("a member's end over a stud that doesn't touch it", () => {
   ] as const)("is still an error when %s", async (_name, other) => {
     const { says, carriedBy } = await frame((ctx, l) => { stud(ctx, l, 1.5); member(ctx, l, "BM-9", 0.75, 0, 24); other(ctx, l); });
     expect(carriedBy("BM-9")).toBe("ST-1");
-    expect(says("BM-9")).toEqual(['error struct.bearing_length: BM-9 is 1.5" above ST-1 at its start: the load path counts it, but nothing carries it']);
+    expect(says("BM-9")).toEqual(['error struct.bearing_length: BM-9 is 1.5" above ST-1 at its start: the load path takes it as the support, but nothing carries it']);
   });
 
   /** ST-1 and a second stud beside it, both near enough to take the end and neither clearly the one. */
@@ -664,6 +666,19 @@ describe("a member's end over a stud that doesn't touch it", () => {
     expect(says("BM-9").filter((f) => !f.includes("member_clash"))).toEqual([expect.stringMatching(/^warning struct.beam_end_unsupported: BM-9 .* G-1 is at its .*\. The load path couldn't choose one support for it\.$/)]);
   });
 
+  it.each([true, false])("says which stud is taken as the support, never that load gets there, when two members name each other in a loop: %s", async (loop) => {
+    const { says, analyzed, problems } = await frame((ctx, l) => {
+      stud(ctx, l, 1.5);
+      member(ctx, l, "BM-1", -0.75, -48, 48);
+      const scab = member(ctx, l, "SC-1", 0.75, 0, 24);
+      const girder = building.beam(ctx, { level: l.l2, from: { x: inch(0.75), y: inch(24) }, to: { x: inch(24), y: inch(24) }, width: inch(1.5), depth: inch(3.5), mark: "G-1", values: loop ? { ...wood, "struct.start_support": scab } : wood });
+      ctx.edit({ type: "set_element_values", elementIds: [scab], values: { "struct.end_support": girder } });
+    });
+    expect(problems.filter((p) => /^SC-1 is not analyzed .* circular load path$/.test(p))).toHaveLength(loop ? 1 : 0);
+    expect(analyzed("SC-1")).toBe(!loop);
+    expect(says("SC-1")).toEqual([`warning struct.beam_end_unsupported: SC-1 ${start} Candidate member BM-1 is at its side. The load path takes ST-1, 1.5" away, as its support.`]);
+  });
+
   it("credits no stud when the girder it names is out of reach", async () => {
     const { says, carriedBy } = await frame((ctx, l) => { stud(ctx, l, 1.5); named(ctx, l, -3, 3.5); });
     expect(carriedBy("BM-9")).toBeNull();
@@ -671,21 +686,21 @@ describe("a member's end over a stud that doesn't touch it", () => {
   });
 
   it.each([
-    ["the stud right under the plate", [[0.75]], "ST-0.75"],
-    ["the two studs that share it", [[0], [3]], "ST-0 and ST-3"],
-  ] as const)("names %s, not the plate, as what the load path counts", async (_name, studs, counted) => {
+    ["the stud right under the plate", [[0.75]], "ST-0.75", "support"],
+    ["the two studs that share it", [[0], [3]], "ST-0 and ST-3", "supports"],
+  ] as const)("names %s, not the plate, as what the load path takes", async (_name, studs, taken, supports) => {
     const high = (ctx: ScriptContext, l: Levels, mark: string, x: number, from: number, to: number) => building.beam(ctx, { level: l.l2, from: { x: inch(x), y: inch(from) }, to: { x: inch(x), y: inch(to) }, width: inch(1.5), depth: inch(3.5), baseOffset: inch(5), mark, values: wood });
     const x = studs.length === 1 ? 0.75 : 1.5;
     const free = await frame((ctx, l) => { plateOn(ctx, l, studs); high(ctx, l, "BM-9", x, 0, 24); });
-    expect(free.says("BM-9")).toEqual([`error struct.bearing_length: BM-9 is 1.5" above PL-0 at its start: the load path counts ${counted} under it, but nothing carries it`]);
+    expect(free.says("BM-9")).toEqual([`error struct.bearing_length: BM-9 is 1.5" above PL-0 at its start: the load path takes ${taken} under it as the ${supports}, but nothing carries it`]);
     const held = await frame((ctx, l) => { plateOn(ctx, l, studs); high(ctx, l, "BM-1", x - 1.5, -48, 48); high(ctx, l, "SC-1", x, 0, 24); });
-    expect(held.says("SC-1")).toEqual([`warning struct.beam_end_unsupported: SC-1 ${start} Candidate member BM-1 is at its side. The load path counts ${counted} under PL-0, 1.5" away.`]);
+    expect(held.says("SC-1")).toEqual([`warning struct.beam_end_unsupported: SC-1 ${start} Candidate member BM-1 is at its side. The load path takes ${taken} under PL-0, 1.5" away, as its ${supports}.`]);
   });
 
   it("says how far a sloped rafter is above its plate, straight up", async () => {
     // A 2x12 on 4 in 12 placed for its own depth square to the slope, but drawn 11 1/4 in. straight down: 0.609 in. clear.
     const { says } = await frame((ctx, l) => { plateOn(ctx, l, [[36]], 1); over(ctx, l, "RF-1", 0, 3.5 / 3 + RAFTER - 11.25, { slope: -1 / 3, depth: 11.25 }); });
-    expect(says("RF-1")).toEqual(['error struct.bearing_length: RF-1 is 0.625" above PL-0 at its start: the load path counts ST-36 under it, but nothing carries it']);
+    expect(says("RF-1")).toEqual(['error struct.bearing_length: RF-1 is 0.625" above PL-0 at its start: the load path takes ST-36 under it as the support, but nothing carries it']);
   });
 });
 

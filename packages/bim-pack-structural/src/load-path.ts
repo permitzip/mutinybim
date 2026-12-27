@@ -896,11 +896,12 @@ export function conflictingPlateStuds(model: StructureModel, beam: BeamElement, 
 }
 
 /**
- * The members the load path gives a beam end's reaction to: a column or stud, the studs that share it through a plate,
- * or a named girder. Empty when it goes to nobody, for one because several could take it. The analysis's own answer,
- * from the beams near the end and not the whole frame, so a check can ask it for each end.
+ * The supports the load path picks for a beam end: a column or stud, the studs on both sides of it through a plate, or
+ * a named girder. Empty when it picks none, for one because several could take the end. The analysis's own search, from
+ * the beams near the end and not the whole frame, so a check can ask it for each end. It doesn't say that any load gets
+ * there: girders that name each other in a loop have supports picked here and are then left out of the analysis.
  */
-export function beamEndTakers(model: ModelState, beamId: string, end: "start" | "end"): readonly string[] {
+export function beamEndSupports(model: ModelState, beamId: string, end: "start" | "end"): readonly string[] {
   const { elements } = model;
   const placed = (id: string) => {
     const el = elements[id];
@@ -933,7 +934,8 @@ function beamSupportAt<C extends FrameSupportColumn>(
   const shared = under?.plate?.columns ?? null;
   // One phase's stud or pair is given the whole end, so say when another phase has none, or has others.
   const openIn = (ids: readonly string[]): string | null => {
-    const given = `but all of its load is given to ${ids.map((id) => columns.near(at).find((c) => c.id === id)?.label ?? id).join(" and ")}`;
+    // The support picked, not what it is given: a beam in a loop of girders is left out of the analysis later.
+    const given = `but the only support taken is ${ids.map((id) => columns.near(at).find((c) => c.id === id)?.label ?? id).join(" and ")}`;
     const [phase, ...more] = under?.plate?.open ?? [];
     if (phase !== undefined) return `${beam.label}'s ${end} has no support the load path can read in ${phase}${more.length > 0 ? ` and ${more.length} more phase${more.length > 1 ? "s" : ""}` : ""}, ${given}`;
     const others = shared === "differs" || (shared !== null && shared !== "ambiguous" && !shared.some((c) => ids.includes(c.id)));

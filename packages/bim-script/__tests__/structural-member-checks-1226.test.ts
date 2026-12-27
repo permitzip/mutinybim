@@ -372,7 +372,7 @@ describe("#1226 struct.bearing_length", () => {
     const result = await check(shortAndFree);
     expect(brief(result())).toEqual([
       "struct.beam_end_unsupported: B-2 has no verified support at its end. Check for a missing seat, connection or cantilever.",
-      "struct.bearing_length: B-1 stops 1\" short of C-2 at its end: the load path counts it, but nothing carries it",
+      "struct.bearing_length: B-1 stops 1\" short of C-2 at its end: the load path takes it as the support, but nothing carries it",
     ]);
     // One severity per rule id: accepting the free end's warning can never hide a bearing error at the same end.
     const severities = Object.fromEntries((result().findings ?? []).map((f: Finding) => [f.rule, f.severity]));
@@ -392,7 +392,7 @@ describe("#1226 struct.bearing_length", () => {
       },
     });
     const { output } = await exec(empty(), script);
-    expect(report<string[]>(output, "off")).toEqual(["struct.bearing_length: B-1 stops 1\" short of C-2 at its end: the load path counts it, but nothing carries it"]);
+    expect(report<string[]>(output, "off")).toEqual(["struct.bearing_length: B-1 stops 1\" short of C-2 at its end: the load path takes it as the support, but nothing carries it"]);
 
     // A beam 1 1/2 in. over two bearing walls' tops: past the default 1 in. pad gap it bears on nothing at both ends;
     // once struct.bearing_length allows a 2 in. pad, both rules read the wall tops as its seats.
