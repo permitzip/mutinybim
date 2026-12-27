@@ -431,6 +431,9 @@
   "packages/bim-script/__tests__/double-tee-clash-section.test.ts": [
     "struct.beam_end_unsupported"
   ],
+  "packages/bim-script/__tests__/footing-step.test.ts": [
+    "struct.footing_step"
+  ],
   "packages/bim-script/__tests__/footings-butt.test.ts": [
     "struct.footing_butt_inactive"
   ],

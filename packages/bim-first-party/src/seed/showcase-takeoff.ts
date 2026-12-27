@@ -16,6 +16,7 @@ import { CONCEALED_SPACES_GROUP } from "./showcase-concealed-spaces";
 import { HOUSE_SETUP_GROUP, HOUSE_SETUP_LOADS_GROUP } from "./showcase-house-setup";
 import { FLOOR_OPENINGS_GROUP } from "./showcase-floor-openings";
 import { LOAD_PATH_GROUP } from "./showcase-load-path";
+import { SERVICE_COORDINATION_GROUP } from "./showcase-service-coordination";
 import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
 import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
@@ -61,6 +62,7 @@ import { EXCLUDE_RENOVATION_PHASES } from "./showcase-renovation-phases";
 import { EXCLUDE_STOREFRONT } from "./showcase-storefront";
 import { WALL_TYPE_THICKNESS_GROUP } from "./showcase-wall-type-thickness";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
+import { FOOTING_STEP_GROUP } from "./showcase-footing-step";
 import { RING_GRID_GROUP } from "./showcase-ring-grid";
 import { EXCLUDE_STRUCTURAL_ANNOTATION } from "./showcase-structural-annotation";
 import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
@@ -89,6 +91,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     LATERAL_SHOWCASE_GROUP,
     RESIDENTIAL_DESIGN_GROUP,
     HOUSE_GROUP,
+    SERVICE_COORDINATION_GROUP,
     BUILDING_STARTER_GROUP,
     PORTAL_FRAMES_GROUP,
     CONCEALED_SPACES_GROUP,
@@ -142,6 +145,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     ...EXCLUDE_FRAMING_STUDIES.value,
     EXCLUDE_FOUNDATION_ANCHORS.value,
     RING_GRID_GROUP,
+    FOOTING_STEP_GROUP,
     EXCLUDE_ANCHORAGE.value,
     EXCLUDE_GENERIC_IMPORT_STUDY.value,
     EXCLUDE_RENOVATION_PHASES.value,

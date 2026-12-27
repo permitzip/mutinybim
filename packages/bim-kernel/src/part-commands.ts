@@ -16,6 +16,7 @@ import { hasOpeningCut, openingCutOf, openingHoleSpan } from "./hosting/rows";
 import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
 import { draftElements, elementValues, elementsOfKind } from "./store";
 import type { PlannedPlacement } from "./placement/types";
+import { plannedForSpaces, plannedRoomGone, withPlannedSpace } from "./placement/planned-index";
 import { isAttached, type PlacementAnchor } from "./placement/anchor";
 import {
   connectorDispositionSchema,
@@ -181,6 +182,8 @@ export const partCommandSchemas = [
      * on purpose.
      */
     openEnds: z.enum(["refuse", "cap", "leave"]).optional(),
+    /** Refuse collateral tag removal when replacing a target without a unique successor. */
+    preserveTags: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("set_parameters"),
@@ -1087,9 +1090,17 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   ];
   // Zones that stay but name something going: the unit serving them, or a member space.
   const zoneRefs = zonesNaming(model, plan.removed);
+  // Parts planned for a room that is going, which stay.
+  const goingSpaces = new Set([...plan.removed].filter((id) => model.elements[id]?.kind === "space"));
+  const plannedRefs: PartInstance[] = [];
+  if (goingSpaces.size > 0) {
+    // A unit may already be a hard dependent of a type being deleted in the same operation.
+    const accounted = new Set([...plan.removed, ...plan.blocking]);
+    for (const part of plannedForSpaces(model.elements, goingSpaces)) if (!accounted.has(part.id)) plannedRefs.push(part);
+  }
   const described = descriptionsOf(descriptions, plan.removed, new Set(ids));
   const recordRefs = described.filter((el) => !plan.removed.has(el.id));
-  if (plan.blocking.length > 0 || (command.policy === "refuse" && (cutsOutside.length > 0 || zoneRefs.length > 0 || recordRefs.length > 0))) {
+  if (plan.blocking.length > 0 || (command.policy === "refuse" && (cutsOutside.length > 0 || zoneRefs.length > 0 || plannedRefs.length > 0 || recordRefs.length > 0))) {
     const what: string[] = [];
     if (plan.blocking.length > 0) {
       const names = plan.blocking.slice(0, 5).map((id) => label(reader.get(id)));
@@ -1100,11 +1111,20 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
       const names = zoneRefs.slice(0, 5).map((z) => z.name);
       what.push(`${plural(zoneRefs.length, "zone")} that ${zoneRefs.length === 1 ? "names" : "name"} it (${names.join(", ")}${zoneRefs.length > 5 ? ", …" : ""})`);
     }
+    if (command.policy === "refuse" && plannedRefs.length > 0) {
+      const names = plannedRefs.slice(0, 5).map((part) => part.mark || part.id);
+      what.push(`${plural(plannedRefs.length, "planned part")} that ${plannedRefs.length === 1 ? "names" : "name"} it (${names.join(", ")}${plannedRefs.length > 5 ? ", …" : ""})`);
+    }
     if (command.policy === "refuse" && recordRefs.length > 0) {
       what.push(`${plural(recordRefs.length, "record")} that ${recordRefs.length === 1 ? "describes" : "describe"} it (${describedRecordList(recordRefs)})`);
     }
-    const options = command.policy === "refuse" ? "Delete them too, or cut the connections and keep the rest" : "Delete them too";
-    const zoneIds = command.policy === "refuse" ? [...zoneRefs, ...recordRefs].map((el) => el.id) : [];
+    let options = command.policy === "refuse" ? "Delete them too, or cut the connections and keep the rest" : "Delete them too";
+    if (command.policy === "refuse" && plannedRefs.length > 0) {
+      options = plan.blocking.length > 0
+        ? "Review the dependent items before using cascade. The room assignment alone never deletes a planned part"
+        : "Use disconnect to keep the planned parts and clear their room assignment";
+    }
+    const zoneIds = command.policy === "refuse" ? [...zoneRefs, ...plannedRefs, ...recordRefs].map((el) => el.id) : [];
     refuse("has_dependents", `Nothing deleted: this would leave ${what.join(" and ")} pointing at nothing. ${options}.`, [...plan.blocking, ...zoneIds, ...ids]);
   }
   const prunedFittings = expandOrphanedFittings(reader, plan.removed, runPlan.cuts);
@@ -1119,6 +1139,16 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
       }
     }
     runPlan = planRunDelete(reader, plan.removed);
+  }
+  // Recheck in the command, including tags added since preview and tags on
+  // fittings pruned by the disconnect. Explicitly requested tags may still go.
+  if (command.preserveTags) {
+    const requested = new Set(ids);
+    const tags = [...plan.removed].filter((id) => {
+      const item = model.elements[id];
+      return item?.kind === "drawing_item" && item.shape === "tag" && !requested.has(id);
+    });
+    if (tags.length) refuse("has_dependents", `Nothing deleted: this would remove ${plural(tags.length, "drawing tag")} (${tags.slice(0, 5).join(", ")}). Reassign or remove the tags before replacing their targets.`, tags);
   }
   const working = draftElements(model.elements);
   for (const id of plan.removed) delete working[id];
@@ -1189,6 +1219,15 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     working[zone.id] = next;
     unservedZones.push(zone.id);
   }
+  // A planned part outlives the room it was meant for: it stays planned, for no room (refuse stopped above).
+  const unplanned: ElementId[] = [];
+  for (const { id } of plannedRefs) {
+    const current = working[id];
+    if (current?.kind !== "part") continue;
+    reader.get(id);
+    working[id] = withPlannedSpace(current);
+    unplanned.push(id);
+  }
   // Parts that stood on a deleted slab or roof stay where they are; their host now names one that is gone.
   const stranded = partsHostedOn(model, plan.removed);
   const recordsGone = described.filter((el) => plan.removed.has(el.id));
@@ -1196,11 +1235,12 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     ...runs.summary,
     ...(prunedFittings.length > 0 ? [`Pruned ${plural(prunedFittings.length, "orphaned fitting")}`] : []),
     ...(unservedZones.length > 0 ? [`${plural(unservedZones.length, "zone")} no longer ${unservedZones.length === 1 ? "names" : "name"} what was deleted`] : []),
+    ...(unplanned.length > 0 ? [plannedRoomGone(unplanned.length)] : []),
     ...(recordRefs.length > 0 ? [`${plural(recordRefs.length, "record")} still ${recordRefs.length === 1 ? "names" : "name"} what was deleted (${describedRecordList(recordRefs)})`] : []),
     ...(recordsGone.length > 0 ? [`Deleted ${plural(recordsGone.length, "record")} that described it (${describedRecordList(recordsGone)})`] : []),
     ...(stranded.length > 0 ? [`${plural(stranded.length, "part")} stood on it and now ${stranded.length === 1 ? "has" : "have"} nothing under ${stranded.length === 1 ? "it" : "them"}`] : []),
   ];
-  const done = finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...viewsUnhidden, ...unservedZones], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
+  const done = finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...viewsUnhidden, ...unservedZones, ...unplanned], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
   if (!done.ok || runs.leftOpen.length === 0) return done;
   return { ...done, leftOpenEnds: runs.leftOpen };
 }

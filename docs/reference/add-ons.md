@@ -200,7 +200,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Calculation sheets | 1 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
-| Element classes | 18 |
+| Element classes | 19 |
 | Element kinds | 8 |
 | Field providers | 1 |
 | Form schedules | 4 |
@@ -244,7 +244,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 51 |
+| Lint rules | 52 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
