@@ -28,6 +28,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Decisions: concealed spaces and the space under a stair](structural-decisions/concealed-spaces.md)
 - [Writing an add-on](ADD-ON-CONTRACT.md) and [your first add-on](YOUR-FIRST-ADD-ON.md)
 - [Compatibility](COMPATIBILITY.md): what is public in the script kit and the sync protocol, and how a change to it is announced
+- [Release a data pack](PACK-SDK.md): scaffold, test, build, sign and publish with `mutiny pack`
 - [Conformance suite](CONFORMANCE.md): show a pack, a build or an IFC export behaves
 - [Charts](CHARTS.md): how a chart follows the model, and adding a source or an axis system
 - [Performance](PERFORMANCE.md): the budgets and how they are measured

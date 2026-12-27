@@ -91,6 +91,7 @@ partsFormulaInverseTrig = parts:formula_inverse_trig_1
 partsInteractionGrips = parts:interaction_grips_1
 partsInteractions = parts:interactions_1
 partsInteractions2 = parts:interactions_2
+partsInteractions3 = parts:interactions_3
 partsLineHost = parts:line_host
 partsLinkedWallFace = parts:linked_wall_face
 partsLongTextValues = parts:long_text_values
@@ -185,6 +186,7 @@ viewsWalkCourse = views:walk-course
 viewsWalkGame = views:walk-game_2
 viewsWalker = views:walker
 walkDrive = presence:walk_drive
+walkOrderedUses = presence:walk_ordered_uses
 walkRound = presence:walk_round
 walkUses = presence:walk_uses
 wallsEndAttachment = walls:end_attachment
@@ -274,6 +276,7 @@ parts:formula_inverse_trig_1
 parts:interaction_grips_1
 parts:interactions_1
 parts:interactions_2
+parts:interactions_3
 parts:line_host
 parts:linked_wall_face
 parts:long_text_values
@@ -292,6 +295,7 @@ pipes:addon_products
 pipes:open_specs
 placement:anchors
 presence:walk_drive
+presence:walk_ordered_uses
 presence:walk_round
 presence:walk_uses
 qto:classification
@@ -446,6 +450,7 @@ parts:formula_inverse_trig_1
 parts:interaction_grips_1
 parts:interactions_1
 parts:interactions_2
+parts:interactions_3
 parts:line_host
 parts:linked_wall_face
 parts:long_text_values
@@ -465,6 +470,7 @@ pipes:open_specs
 placement:anchors
 presence:meetings
 presence:walk_drive
+presence:walk_ordered_uses
 presence:walk_round
 presence:walk_uses
 qto:classification
