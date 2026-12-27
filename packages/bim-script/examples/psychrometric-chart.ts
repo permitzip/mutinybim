@@ -42,7 +42,7 @@ export default defineScript({
       references: [LIMIT],
     });
     const day = charts.create(ctx, {
-      name: "Room and supply air through a day",
+      name: "A day of room and supply air",
       space: space.id,
       data: charts.table({
         columns: [{ id: "hour", label: "Hour" }, { id: "room", label: "Room dry bulb", unit: "degF" }, { id: "rh", label: "Room humidity", unit: "%" }, { id: "supply", label: "Supply dry bulb", unit: "degF" }, { id: "dew", label: "Supply dew point", unit: "degF" }],
