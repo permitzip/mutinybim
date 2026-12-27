@@ -2,20 +2,20 @@
 import type { Command, ModelState, PartTypeDefinition } from "@permitzip/bim-kernel";
 
 /**
- * G-926: shaded 3D views print in the colors the 3D editor shows.
+ * G-927: shaded 3D views print in the colors the 3D editor shows.
  *
  * SR-1 is a rack of four painted panels, red, blue, yellow and charcoal, with
  * a tinted glass screen in front of two of them. The same rack prints three
  * times: in its own colors, in gray (`surfaceColors: "gray"`), and as hidden
- * lines, which take no color. Synthetic, in its own group, shown only on G-926.
+ * lines, which take no color. Synthetic, in its own group, shown only on G-927.
  */
 const X0 = 372_000;
 const Y0 = 350_000;
 
-export const SURFACE_COLORS_GROUP = "group-g926-surface-colors";
-export const SURFACE_COLORS_SHEET = "sheet-g926";
-export const SURFACE_COLORS_RACK = "g926-rack";
-export const SURFACE_COLORS_VIEWS = { material: "view-g926-material", gray: "view-g926-gray", lines: "view-g926-lines" } as const;
+export const SURFACE_COLORS_GROUP = "group-g927-surface-colors";
+export const SURFACE_COLORS_SHEET = "sheet-g927";
+export const SURFACE_COLORS_RACK = "g927-rack";
+export const SURFACE_COLORS_VIEWS = { material: "view-g927-material", gray: "view-g927-gray", lines: "view-g927-lines" } as const;
 
 const PANELS = [["red", "#c03020"], ["blue", "#2050c0"], ["yellow", "#e8c020"], ["charcoal", "#303438"]] as const;
 
@@ -33,26 +33,26 @@ function sampleRack(): PartTypeDefinition {
       { kind: "box", center: [-1050, -400, 800], size: [2100, 40, 1400], material: "part.screen" },
     ],
     symbol: [{ kind: "rect", center: [0, 0], size: [4400, 1600] }],
-    tagFields: ["mark"], source: { kind: "script", key: "showcase-g926" },
+    tagFields: ["mark"], source: { kind: "script", key: "showcase-g927" },
   };
 }
 
 export function showcaseSurfaceColors(): readonly Command[] {
-  return [{ type: "place_part", partId: SURFACE_COLORS_RACK, typeId: "g926-rack-type", partType: sampleRack(), levelId: "L1", position: { x: X0, y: Y0 }, mark: "SR-1" }];
+  return [{ type: "place_part", partId: SURFACE_COLORS_RACK, typeId: "g927-rack-type", partType: sampleRack(), levelId: "L1", position: { x: X0, y: Y0 }, mark: "SR-1" }];
 }
 
-/** The three 3D views and sheet G-926. Run after `showcaseSurfaceColors`. */
+/** The three 3D views and sheet G-927. Run after `showcaseSurfaceColors`. */
 export function showcaseSurfaceColorsSheet(model: ModelState): readonly Command[] {
-  const ids = Object.keys(model.elements).filter((id) => id.startsWith("g926-") && model.elements[id]?.kind !== "part_type");
+  const ids = Object.keys(model.elements).filter((id) => id.startsWith("g927-") && model.elements[id]?.kind !== "part_type");
   const views = [
     { viewId: SURFACE_COLORS_VIEWS.material, name: "Shaded, material colors", props: { visualStyle: "shaded_edges" }, x: 170 },
     { viewId: SURFACE_COLORS_VIEWS.gray, name: "Shaded, gray", props: { visualStyle: "shaded_edges", surfaceColors: "gray" }, x: 400 },
     { viewId: SURFACE_COLORS_VIEWS.lines, name: "Hidden line", props: { visualStyle: "hidden_line" }, x: 630 },
   ] as const;
   return [
-    { type: "create_group", groupId: SURFACE_COLORS_GROUP, name: "G-926 Surface colors", description: "A rack of painted panels and glass; shown only on G-926.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: SURFACE_COLORS_GROUP, name: "G-927 Surface colors", description: "A rack of painted panels and glass; shown only on G-927.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: SURFACE_COLORS_GROUP },
-    { type: "create_sheet", sheetId: SURFACE_COLORS_SHEET, number: "G-926", name: "SURFACE COLORS IN 3D VIEWS", discipline: "general", group: "Coordination", sortOrder: 926 },
+    { type: "create_sheet", sheetId: SURFACE_COLORS_SHEET, number: "G-927", name: "SURFACE COLORS IN 3D VIEWS", discipline: "general", group: "Coordination", sortOrder: 927 },
     ...views.flatMap(({ viewId, name, props, x }): Command[] => [
       {
         type: "create_3d_view", viewId, name, lookFrom: "south_west", projection: "orthographic", showCropBox: false,
@@ -62,7 +62,7 @@ export function showcaseSurfaceColorsSheet(model: ModelState): readonly Command[
       { type: "place_viewport", viewportId: viewId.replace("view-", "vp-"), sheetId: SURFACE_COLORS_SHEET, viewId, center: { x, y: 220 } },
     ]),
     {
-      type: "create_text_note", itemId: "note-g926-basis", ownerId: SURFACE_COLORS_SHEET, at: { x: 75, y: 365 }, width: 420, textSize: 2.3,
+      type: "create_text_note", itemId: "note-g927-basis", ownerId: SURFACE_COLORS_SHEET, at: { x: 75, y: 365 }, width: 420, textSize: 2.3,
       paragraphs: [
         { runs: [{ text: "SURFACE COLORS IN 3D VIEWS", bold: true }] },
         { runs: [{ text: "1. A SHADED, SHADED WITH EDGES OR REALISTIC VIEW PRINTS IN THE COLORS THE 3D EDITOR SHOWS. GLASS IS SEE-THROUGH." }] },
