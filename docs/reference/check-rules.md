@@ -189,8 +189,8 @@ Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
-| `outside-building` | error | 7 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
-| `floating-equipment` | warning | 5 | `default`, `coordination`, `issue`, `constructability` | none | Standing equipment above the surface under it (or its stated host and curb), or with nothing under it |
+| `outside-building` | error | 8 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
+| `floating-equipment` | warning | 6 | `default`, `coordination`, `issue`, `constructability` | none | Standing equipment above the surface under it (or its stated host and curb), or with nothing under it |
 | `buried-equipment` | warning | 1 | `default`, `coordination`, `issue` | none | Standing equipment sunk into the surface under it |
 | `no-host` | warning | 4 | `default`, `coordination`, `issue`, `constructability` | none | A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height |
 | `slab-opening-invalid` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | none | A slab opening outside the slab, duplicated, overlapping another or crossing itself |
@@ -254,6 +254,8 @@ From an add-on.
 | `struct.cfs_wall_clash` | error | 1 | `default`, `coordination`, `issue` | limits: One finding for each thing met. A punchout counts as open only as the engineer states it, and insulation, grommets and separation of metals are not checked. Nothing is cut or moved. | A pipe, duct, conduit, part, beam or column through a steel wall's studs, track or bridging |
 | `struct.masonry_wall_inputs` | error | 1 | `default`, `issue` | limits: Only the units, bars and loads an engineer states. Strength covers concrete masonry to the recorded edition of TMS 402, by the method the design states. | Masonry that can't be laid, is off its support, or does not meet a check |
 | `struct.masonry_wall_review` | warning | 1 | `default`, `issue` | limits: Movement joints, veneer ties and the strength of what is underneath are outside it. | Masonry to review: a missing lintel, one mark on two different lintels, a height or head off the coursing, a broken bond beam, bars nobody chose, a junction nobody decided, no declared support, a check not made, or a design accepted with something open or for other loads |
+| `struct.foundation_moved` | warning | 1 | `default`, `issue` | limits: Only footings and pedestals made by structural.layFoundation, and only their place in plan. It doesn't size them or check soil. | Footing no longer under the wall or column it was laid out for |
+| `struct.foundation_check_stale` | warning | 2 | `default`, `issue` | limits: Only footings and stem walls laid by structural.layFoundation with a design. It compares the footing, what stands on it, the inputs kept with it and the gravity transfer with what was checked. Values changed only in the script show when the foundation is planned again. A neighboring footing that moves is reported on itself, not on the footings whose elastic settlement counted it. | Footing or stem wall's strength check is out of date, or not met |
 | `struct.footing_outline_invalid` | error | 1 | `default`, `issue` | none | Footing with an outline that can't be used |
 | `struct.footing_butt_inactive` | warning | 1 | `default`, `issue` | none | Strip footing whose link to a pad no longer applies |
 | `struct.beam_section_unresolved` | warning | 1 | `default`, `coordination`, `issue` | none | Beam section isn't in the steel catalogue |

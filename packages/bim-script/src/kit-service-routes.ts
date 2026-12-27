@@ -386,7 +386,9 @@ export const serviceRoutes = {
         const box: Aabb = { min: { x: Math.min(...xs.map((p) => p.x)) - pad, y: Math.min(...xs.map((p) => p.y)) - pad, z: base + Math.min(...points.map((p) => p.z)) - pad }, max: { x: Math.max(...xs.map((p) => p.x)) + pad, y: Math.max(...xs.map((p) => p.y)) + pad, z: base + Math.max(...points.map((p) => p.z)) + pad } };
         return { before: model, around: aroundOf(ctx, model, el, box), commands: commandsFor(model, el, points, id, slope) };
       });
-      for (const c of commands) ctx.edit(c);
+      // An offset replaces one run with several pieces. A tag on the old run
+      // need not belong on any particular piece, so leave that choice to the author.
+      for (const c of commands) ctx.edit(c.type === "delete_elements" ? { ...c, preserveTags: true } : c);
       return onCompleteWorking(ctx, helper, (model) => {
         const ids = Object.keys(model.elements).filter((k) => !before.elements[k] && (model.elements[k]?.kind === "run_segment" || model.elements[k]?.kind === "run_fitting"));
         const read = readBuilt({ model, ids }, around, measureIn(from.clearance, "mm"), options.holeRules ? holeRuleRows(helper, options.holeRules) : undefined);
