@@ -41,3 +41,10 @@ describe("mechanical.dryerExhaustLength", () => {
     await expect(check({ ...inFeet, transitionDuct: units.of("volume", 1, "in3") })).rejects.toThrow(/transitionDuct must be a length/);
   });
 });
+
+it("rejects misspelled allowances and unknown route options before calculating", async () => {
+  const basis = { ...inFeet.basis, maxLenght: ft(30) };
+  await expect(check({ ...inFeet, basis })).rejects.toThrow(/maxLenght/);
+  const route = { start: "dryer", terminal: "cap", terminalDuck: ft(1) };
+  await expect(check({ ...inFeet, route })).rejects.toThrow(/terminalDuck/);
+});

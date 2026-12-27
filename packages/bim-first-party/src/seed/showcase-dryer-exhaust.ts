@@ -53,7 +53,7 @@ export function showcaseDryerExhaust(model: ModelState): readonly Command[] {
   return [
     { type: "create_element", elementId: WALL, kind: "wall", levelId: "L1", placement: { kind: "line", start: at(0, 0), end: at(20, 0) }, size: { heightMm: 10 * FT, thicknessMm: 6 * IN } },
     {
-      type: "create_hosted", elementId: "m409-wo-1", kind: "opening", openingType: "opening", mark: "WO-1", hostId: WALL, s: 4 * FT, side: 1,
+      type: "create_hosted", elementId: "m409-wo-1", kind: "opening", openingType: "opening", mark: "M409-WO-1", hostId: WALL, s: 4 * FT, side: 1,
       size: { widthMm: 4.5 * IN, heightMm: 4.5 * IN }, values: { [OPENING_SILL_KEY]: DUCT_MM - 2.25 * IN, [OPENING_SHAPE_KEY]: "round" },
     },
     { type: "place_part", partId: DRYER_EXHAUST_DRYER, typeId: DRYER_TYPE, partType: dryer(), levelId: "L1", position: at(14, 4), mark: "CD-1" },

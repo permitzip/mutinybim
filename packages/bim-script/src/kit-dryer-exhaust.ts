@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { RunResult } from "@permitzip/bim-calc";
 import { measureIn, type Measure } from "@permitzip/bim-units";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { ScriptRunError, type ScriptContext } from "./context";
 
 export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
@@ -46,8 +47,28 @@ function length(m: Measure | undefined, unit: "ft" | "in", what: string): number
   return measureIn(m, unit);
 }
 
+const OPTIONS = knownOptionKeys<DryerExhaustSpec>({ basis: true, route: true, pieces: true, piecesDiameter: true, transitionDuct: true });
+const BASIS = knownOptionKeys<DryerExhaustSpec["basis"]>({
+  kind: true, source: true, maxLength: true, ductDiameter: true, fittings: true,
+  fittingSource: true, transitionCounts: true, maxTransition: true,
+});
+const ROUTE = knownOptionKeys<NonNullable<DryerExhaustSpec["route"]>>({ start: true, terminal: true, terminalDuct: true, powerVentilator: true });
+const FITTING = knownOptionKeys<NonNullable<DryerExhaustSpec["basis"]["fittings"]>[number]>({ angleDeg: true, construction: true, radius: true, allowance: true });
+type Piece = NonNullable<DryerExhaustSpec["pieces"]>[number];
+const STRAIGHT = knownOptionKeys<Extract<Piece, { kind: "straight" }>>({ kind: true, label: true, length: true });
+const ELBOW = knownOptionKeys<Extract<Piece, { kind: "elbow" }>>({ kind: true, label: true, angleDeg: true, construction: true, radius: true });
+
 export function dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult {
+  const label = "mechanical.dryerExhaustLength";
+  assertKnownOptions(spec, OPTIONS, label);
   const { basis, route } = spec;
+  assertKnownOptions(basis, BASIS, label + ".basis");
+  if (route) assertKnownOptions(route, ROUTE, label + ".route");
+  for (const f of basis.fittings ?? []) assertKnownOptions(f, FITTING, label + ".basis.fittings");
+  for (const p of spec.pieces ?? []) {
+    if (p.kind !== "straight" && p.kind !== "elbow") throw new ScriptRunError(label + ": each piece must be straight or an elbow.");
+    assertKnownOptions(p, p.kind === "straight" ? STRAIGHT : ELBOW, label + ".pieces");
+  }
   return ctx.calc({
     calc: "mech.dryer_exhaust_length",
     inputs: {
