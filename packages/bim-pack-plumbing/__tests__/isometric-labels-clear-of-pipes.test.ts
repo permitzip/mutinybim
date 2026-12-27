@@ -1,0 +1,94 @@
+/**
+ * @jest-environment node
+ *
+ * Labels on a piping isometric. Each is printed on a solid backing, so one
+ * that lies over a pipe hides it and the pipe reads as broken. From any of the
+ * four corners a label stands clear of the pipes and of the other labels.
+ */
+import { ISOMETRIC_AZIMUTHS, ONE_LINE_TEXT_MM, asElementId, layoutNote, oneLineTextHeight, type DiagramNode, type DiagramPipe, type OneLineItem } from "@permitzip/bim-kernel";
+import { layoutPipingIsometric } from "../src/diagrams/isometric-layout";
+
+const FT = 304.8;
+type P3 = readonly [x: number, y: number, z: number];
+type Line = Extract<OneLineItem, { shape: "line" }>;
+type Text = Extract<OneLineItem, { shape: "text" }>;
+interface Box { readonly name: string; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
+
+const at = ([x, y, z]: P3) => ({ x: x * FT, y: y * FT, z: z * FT });
+const pipe = (id: string, a: P3, b: P3): DiagramPipe => ({ elementId: asElementId(id), systemKind: "sanitary", a: at(a), b: at(b) });
+/** Something on the pipework, with the pipe that leads to it. */
+const station = (id: string, role: "source" | "terminal" | "device", text: string, where: P3, on?: string): DiagramNode => ({
+  id, elementId: asElementId(id), kind: "load", labelKind: "equipment", name: text, lines: [{ text, bold: true }], levelId: null, service: "sanitary", role, at: at(where), children: [],
+  ...(on ? { feed: { linkId: asElementId(on), device: "none", label: '3"', load: "4 DFU", elementIds: [asElementId(on)] } } : {}),
+});
+
+/** Where a label's backing lies, as the drawing paints it: as wide as its longest printed line at least. */
+const backing = (t: Text): Box => {
+  const printed = layoutNote(t.lines.map((l) => ({ runs: [l] })), { width: t.widthMm, height: null, size: ONE_LINE_TEXT_MM });
+  const tight = Math.min(t.widthMm, Math.max(4, ...t.lines.map((l) => l.text.length * ONE_LINE_TEXT_MM * 0.62)));
+  return { name: t.lines.map((l) => l.text).join(" "), x0: t.at.x, x1: t.at.x + Math.max(tight, ...printed.lines.map((l) => l.right)), y0: t.at.y - oneLineTextHeight(t.lines, t.widthMm), y1: t.at.y };
+};
+/** Whether a drawn pipe passes under a label, looked at every 0.05 mm along it. */
+const under = (box: Box, { points: [a, b] }: Line): boolean => {
+  const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.05);
+  return Array.from({ length: steps + 1 }, (_, i) => i / steps).some((t) => {
+    const x = a.x + (b.x - a.x) * t;
+    const y = a.y + (b.y - a.y) * t;
+    return x > box.x0 && x < box.x1 && y > box.y0 && y < box.y1;
+  });
+};
+const labels = (items: readonly OneLineItem[]) => items.filter((i): i is Text => i.shape === "text").map(backing);
+const pipes = (items: readonly OneLineItem[]) => items.filter((i): i is Line => i.shape === "line" && i.nodeId.startsWith("pipe:") && i.weight !== "thin");
+const covered = (items: readonly OneLineItem[]) => labels(items).flatMap((box) => pipes(items).filter((p) => under(box, p)).map((p) => `${box.name} over ${p.nodeId}`));
+const overlapping = (items: readonly OneLineItem[]) => {
+  const all = labels(items);
+  return all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1).map((b) => `${a.name} on ${b.name}`));
+};
+
+/** A drain along x with its end named, and two stacks beside it, each on a lateral with a cleanout and a fixture above. */
+const drain = pipe("drain", [0, 0, 0], [40, 0, 0.5]);
+const stacks = [12, 26].flatMap((x, i) => [
+  pipe(`lateral-${i}`, [x, 0, 0.2], [x, 6, 0.3]),
+  pipe(`stack-${i}`, [x, 6, 0.3], [x, 6, 14]),
+  pipe(`arm-${i}`, [x, 6, 10], [x + 6, 6, 10.1]),
+]);
+const roots: readonly DiagramNode[] = [{
+  ...station("end", "source", "BUILDING DRAIN TO SEWER", [0, 0, 0]),
+  children: [12, 26].flatMap((x, i) => [
+    station(`co-${i}`, "device", "CO", [x, 3, 0.25], `lateral-${i}`),
+    station(`wc-${i}`, "terminal", `WC-${i + 1}`, [x + 6, 6, 10.1], `stack-${i}`),
+  ]),
+}];
+
+describe("labels on a piping isometric", () => {
+  it.each(ISOMETRIC_AZIMUTHS)("stand clear of every pipe and of each other, seen from the %s", (azimuth) => {
+    const { items } = layoutPipingIsometric(roots, [drain, ...stacks], { azimuth });
+    expect(labels(items).map((l) => l.name).sort()).toEqual(['3" 4 DFU', '3" 4 DFU', '3"', '3"', "BUILDING DRAIN TO SEWER", "CO", "CO", "WC-1", "WC-2"].sort());
+    expect(covered(items)).toEqual([]);
+    expect(overlapping(items)).toEqual([]);
+  });
+
+  it.each(ISOMETRIC_AZIMUTHS)("names a drain's end beside it, on the side the drain leaves clear, seen from the %s", (azimuth) => {
+    const { items, nodes } = layoutPipingIsometric([station("end", "source", "SEWER", [0, 0, 0])], [drain], { azimuth });
+    const [name] = labels(items);
+    const end = nodes[0]?.center;
+    if (!name || !end) throw new Error("The drain's end isn't drawn");
+    expect(covered(items)).toEqual([]);
+    // Level with the symbol, so it needs no leader.
+    expect((name.y0 + name.y1) / 2).toBeCloseTo(end.y, 1);
+    expect(Math.min(Math.abs(name.x0 - end.x), Math.abs(name.x1 - end.x))).toBeLessThan(4);
+    expect(items.some((i) => i.shape === "line" && i.nodeId === "end")).toBe(false);
+  });
+
+  it("joins a label moved up or down to what it names with a leader", () => {
+    // A pipe passes on through the cleanout, level across the sheet: there is no room on either side.
+    const level = pipe("level", [-10, 10, 0], [10, -10, 0]);
+    const { items, nodes } = layoutPipingIsometric([station("co", "device", "CO", [0, 0, 0])], [level], { azimuth: "sw" });
+    expect(covered(items)).toEqual([]);
+    const at0 = nodes[0]?.center;
+    const leader = items.find((i): i is Line => i.shape === "line" && i.nodeId === "co");
+    if (!at0 || !leader) throw new Error("The cleanout has no leader");
+    expect(leader.points[0].y).toBeCloseTo(at0.y, 1);
+    expect(Math.abs(leader.points[1].y - at0.y)).toBeGreaterThan(3);
+  });
+});

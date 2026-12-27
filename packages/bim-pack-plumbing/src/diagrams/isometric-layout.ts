@@ -122,6 +122,12 @@ interface Seg2D {
   readonly gaps: Array<readonly [number, number]>;
 }
 
+/** A place a label could go: its top left corner, and where its leader starts when it stands off what it names. */
+interface LabelSpot {
+  readonly at: Vec2;
+  readonly from?: Vec2;
+}
+
 /** Clear space kept around a label. */
 const LABEL_PAD_MM = 0.6;
 /** A label on another label is worse than one on any length of pipe (paper mm). */
@@ -140,6 +146,8 @@ function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
 
 /** How much of the segment p->q lies inside the box, mm. */
 function lengthInBox(p: Vec2, q: Vec2, box: LabelBox): number {
+  // Most segments are nowhere near: a drawing has thousands of pipes and labels.
+  if ((p.x < box.x0 && q.x < box.x0) || (p.x > box.x1 && q.x > box.x1) || (p.y < box.y0 && q.y < box.y0) || (p.y > box.y1 && q.y > box.y1)) return 0;
   let lo = 0;
   let hi = 1;
   for (const [from, by, min, max] of [[p.x, q.x - p.x, box.x0, box.x1], [p.y, q.y - p.y, box.y0, box.y1]] as const) {
@@ -355,22 +363,34 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
   const placedBoxes: LabelBox[] = [];
   // What a label must stay off: its backing hides what it covers, so a pipe under one reads as broken.
   const drawn: Array<{ readonly a: Vec2; readonly b: Vec2 }> = segs.map(({ a, b }) => ({ a, b }));
-  /** The first spot clear of other labels, pipes and symbols; where every spot covers some, the one that covers least. */
-  const placeLabel = (spots: readonly Vec2[], w: number, h: number): Vec2 => {
+  /** Where a label's leader meets it: the middle of the side facing the pipe or symbol it names. */
+  const leaderEnd = ({ at, from }: LabelSpot, w: number, h: number): Vec2 => ({ x: from && at.x > from.x ? at.x - 0.5 : at.x + w + 0.5, y: at.y - h / 2 });
+  /** The first spot clear of other labels, pipes and symbols, or the one that covers least; its leader is drawn. */
+  const placeLabel = (spots: readonly LabelSpot[], w: number, h: number, nodeId: string): Vec2 => {
     const boxAt = (at: Vec2): LabelBox => ({ x0: at.x - LABEL_PAD_MM, y0: at.y - h - LABEL_PAD_MM, x1: at.x + w + LABEL_PAD_MM, y1: at.y + LABEL_PAD_MM });
-    const xs = spots.map((at) => at.x);
-    const ys = spots.map((at) => at.y);
+    const xs = spots.map(({ at }) => at.x);
+    const ys = spots.map(({ at }) => at.y);
     const reach: LabelBox = { x0: Math.min(...xs) - LABEL_PAD_MM, y0: Math.min(...ys) - h - LABEL_PAD_MM, x1: Math.max(...xs) + w + LABEL_PAD_MM, y1: Math.max(...ys) + LABEL_PAD_MM };
-    const near = drawn.filter(({ a, b }) => lengthInBox(a, b, reach) > 0);
-    let best: { readonly at: Vec2; readonly covers: number } | null = null;
-    for (const at of spots) {
-      const box = boxAt(at);
-      const covers = near.reduce((sum, { a, b }) => sum + lengthInBox(a, b, box), 0) + (placedBoxes.some((b) => boxesOverlap(box, b)) ? ON_A_LABEL : 0);
-      if (!best || covers < best.covers - 0.01) best = { at, covers };
+    const lines = drawn.filter(({ a, b }) => lengthInBox(a, b, reach) > 0);
+    const labels = placedBoxes.filter((b) => boxesOverlap(reach, b));
+    let best: { readonly spot: LabelSpot; readonly covers: number } | null = null;
+    for (const spot of spots) {
+      const box = boxAt(spot.at);
+      const { from } = spot;
+      const covers = lines.reduce((sum, { a, b }) => sum + lengthInBox(a, b, box), 0)
+        + (labels.some((b) => boxesOverlap(box, b)) ? ON_A_LABEL : 0)
+        + (from ? labels.reduce((sum, b) => sum + lengthInBox(from, leaderEnd(spot, w, h), b), 0) : 0);
+      if (!best || covers < best.covers - 0.01) best = { spot, covers };
       if (covers === 0) break;
     }
-    const at = round(best?.at ?? { x: 0, y: 0 });
+    const spot = best?.spot ?? { at: { x: 0, y: 0 } };
+    const at = round(spot.at);
     placedBoxes.push(boxAt(at));
+    if (spot.from) {
+      const leader = { a: spot.from, b: leaderEnd(spot, w, h) };
+      items.push({ shape: "line", points: [round(leader.a), round(leader.b)], weight: "thin", nodeId });
+      drawn.push(leader);
+    }
     return at;
   };
   /** How wide a label prints in a box this wide, its backing included; a wrapped one is as wide as its longest line. */
@@ -417,13 +437,10 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
       const left = c.x - r - 1.0 - printed;
       const beside = c.y + h / 2;
       const row = h + 1.4;
-      const at = placeLabel([0, row, -row, 2 * row, -2 * row, 3 * row, -3 * row].flatMap((up) => [{ x: right, y: beside + up }, { x: left, y: beside + up }]), printed, h);
-      if (Math.abs(at.y - beside) > 0.1) {
-        const from = at.x > c.x ? { x: c.x + r, y: c.y } : { x: c.x - r, y: c.y };
-        const to = { x: at.x > c.x ? at.x - 0.5 : at.x + printed + 0.5, y: at.y - h / 2 };
-        items.push({ shape: "line", points: [round(from), round(to)], weight: "thin", nodeId: n.id });
-        drawn.push({ a: from, b: to });
-      }
+      const at = placeLabel([0, row, -row, 2 * row, -2 * row, 3 * row, -3 * row].flatMap((up): LabelSpot[] => [
+        { at: { x: right, y: beside + up }, ...(up === 0 ? {} : { from: { x: c.x + r, y: c.y } }) },
+        { at: { x: left, y: beside + up }, ...(up === 0 ? {} : { from: { x: c.x - r, y: c.y } }) },
+      ]), printed, h, n.id);
       items.push({ shape: "text", at, widthMm: w, lines, nodeId: n.id, role: n.role === "device" ? "device" : "equipment", mask: true });
     }
     nodesOut.push({ id: n.id, kind: n.kind, name: n.name, center: c, depth: 0 });
@@ -499,18 +516,13 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
     const printed = labelWidth(lines, w);
     // Beside the pipe's middle, on whichever side its slant leaves clear; then further along it; then off it, on a leader.
     const { a, b } = best;
-    const beside = [0.5, 0.35, 0.65, 0.2, 0.8].flatMap((t) => {
+    const beside = [0.5, 0.35, 0.65, 0.2, 0.8].flatMap((t): LabelSpot[] => {
       const on = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-      return [on.y + h + 0.6, on.y - 0.8].flatMap((y) => [{ x: on.x + 1.0, y }, { x: on.x - 1.0 - printed, y }]);
+      return [on.y + h + 0.6, on.y - 0.8].flatMap((y) => [{ at: { x: on.x + 1.0, y } }, { at: { x: on.x - 1.0 - printed, y } }]);
     });
-    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const off = [6, 12, 18].flatMap((d) => [mid.y + d + h, mid.y - d].flatMap((y) => [{ x: mid.x + d, y }, { x: mid.x - d - printed, y }]));
-    const at = placeLabel([...beside, ...off], printed, h);
-    if (off.some((spot) => Math.hypot(spot.x - at.x, spot.y - at.y) < 0.02)) {
-      const to = { x: at.x > mid.x ? at.x - 0.5 : at.x + printed + 0.5, y: at.y - h / 2 };
-      items.push({ shape: "line", points: [round(mid), round(to)], weight: "thin", nodeId: `pipe:${best.id}` });
-      drawn.push({ a: mid, b: to });
-    }
+    const from = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const off = [6, 9, 12, 15, 18, 24].flatMap((d) => [from.y + d + h, from.y + h / 2, from.y - d].flatMap((y): LabelSpot[] => [{ at: { x: from.x + d, y }, from }, { at: { x: from.x - d - printed, y }, from }]));
+    const at = placeLabel([...beside, ...off], printed, h, `pipe:${best.id}`);
     items.push({ shape: "text", at, widthMm: w, lines, nodeId: `pipe:${best.id}`, role: "device", mask: true });
   }
 
