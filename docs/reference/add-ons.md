@@ -32,7 +32,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Diagram graphs | 3 |
 | Diagram layouts | 2 |
 | Disciplines | 1 |
-| Element classes | 3 |
+| Element classes | 6 |
 | Field providers | 1 |
 | Field resolvers | 1 |
 | Fitting families | 5 |
@@ -230,15 +230,15 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 19 |
+| Add-on library rows | 20 |
 | Block dependencies | 23 |
 | Bodies by class | 24 |
 | Calculation sheets | 25 |
-| Calculations | 47 |
+| Calculations | 48 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
-| Element classes | 45 |
+| Element classes | 47 |
 | Element kinds | 3 |
 | Field providers | 4 |
 | Field resolvers | 4 |

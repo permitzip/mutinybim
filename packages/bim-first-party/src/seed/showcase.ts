@@ -230,6 +230,7 @@ import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseServiceSheet } from "./showcase-service";
+import { showcaseLadderSheet } from "./showcase-ladder";
 import { SEE_INSIDE_AIR_SYSTEM, SEE_INSIDE_WATER_SYSTEM, showcaseSeeInsideSheet } from "./showcase-see-inside";
 import { showcaseYardSheet } from "./showcase-yard";
 import { showcaseDiggerSheet } from "./showcase-digger";
@@ -322,12 +323,14 @@ import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
+import { showcaseRecordSet } from "./showcase-record-set";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
 import { IFC_PITCHED_REDUCER_SYSTEM_ID, showcaseIfcPitchedReducer, showcaseIfcPitchedReducerSheet } from "./showcase-ifc-pitched-reducer";
 import { showcaseIfcChosenSheet } from "./showcase-ifc-chosen";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
+import { showcaseIfcProfiles, showcaseIfcProfilesSheet } from "./showcase-ifc-profiles";
 import { showcaseAnchorPointsSheet } from "./showcase-anchor-points";
 import { showcasePathOfTravel, showcaseStudioBase } from "./showcase-path-of-travel";
 import { showcaseTurningSpace } from "./showcase-turning-space";
@@ -421,6 +424,7 @@ import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTa
 import { showcaseTurnedPlan } from "./showcase-turned-plan";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
 import { OPEN_ENDS_SYSTEM, showcaseDeleteOpenEnds, showcaseDeleteOpenEndsRuns, showcaseDeleteOpenEndsSheet } from "./showcase-delete-open-ends";
+import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from "./showcase-pipe-grade";
 import { showcaseKeynoteConsistencySheet } from "./showcase-keynote-consistency";
 import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
 import { FITTING_FINISH_DUCT_SYSTEM, showcaseFittingFinishRuns, showcaseFittingFinishSheet } from "./showcase-fitting-finish";
@@ -3672,7 +3676,7 @@ function buildShowcase(modelId: string): ModelState {
     DWV_RULES_SYSTEM, DWV_MATERIAL_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM,
     VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM,
     VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, IFC_PIPE_CHOICES_SANITARY_SYSTEM, IFC_PITCHED_REDUCER_SYSTEM_ID, HOUSE_IDS.plumbing.drain,
-    MEDITERRANEAN_DRAIN_SYSTEM,
+    MEDITERRANEAN_DRAIN_SYSTEM, PIPE_GRADE_SYSTEM,
   ];
   // Fire-alarm connectivity on Level 1: a control panel, two smoke detectors, a pull station and a horn/strobe,
   // an SLC for the initiating devices and an NAC for the notification appliance. Free-standing in the open
@@ -9005,6 +9009,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHollowMetalSheet());
   // G-459: two of the same rooftop unit behind a screen, one with room to open its panels and one without.
   m = runCmds(m, showcaseServiceSheet());
+  // G-462: that same roof, a ladder to fetch, stand against it and climb, and more to bring up than one person carries at once.
+  m = runCmds(m, showcaseLadderSheet());
   // G-461: three walls and a ceiling to look into while walking, with and without what a wall usually has in it.
   m = runCmds(m, showcaseSeeInsideSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
@@ -9122,7 +9128,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-630: how deep that foundation bears below sloping ground, against a stated frost depth, and its sill bolts.
   m = runCmds(m, showcaseFoundationDepth());
   m = runCmds(m, showcaseFoundationDepthSheet());
-  // S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
+  // S-634 to S-638, S-640 and S-656: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
   m = runCmds(m, showcaseSteelDecks());
   m = runCmds(m, showcaseSteelDeckSheets());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
@@ -9401,6 +9407,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDeleteOpenEndsRuns());
   m = runCmds(m, showcaseDeleteOpenEnds(m));
   m = runCmds(m, showcaseDeleteOpenEndsSheet(m));
+  // P-117 (#2326): the inverts at both ends of a sanitary branch before and after a grade with its sewer end held.
+  m = runCmds(m, showcasePipeGradeRuns());
+  m = runCmds(m, showcasePipeGradeSheet(m));
   // M-206, plan 3: a mechanical plan turned 30 degrees, its words laid out on the page.
   m = runCmds(m, showcaseTurnedPlan());
   // M-153: an enlarged plan whose keynote list words M1 differently from M-101.
@@ -10201,6 +10210,9 @@ function buildShowcase(modelId: string): ModelState {
   // the wall's openings are its own, the slab's are holes in it.
   m = showcaseIfcHoles(m);
   m = runCmds(m, showcaseIfcHolesSheet());
+  // Sheet G-941 (#2332): a data tray and a busway envelope written as IFC4.3 profile runs come back as native runs and bends.
+  m = showcaseIfcProfiles(m);
+  m = runCmds(m, showcaseIfcProfilesSheet(m));
   // Sheet G-916: rooms brought in from an IFC file keep their height and their floor's offset from the storey, and a
   // room drawn with more corners than a room keeps comes in cut to fewer within tolerance.
   const ifcRooms = showcaseIfcRooms(m);
@@ -10406,6 +10418,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseGroupedRowLocksSheet());
   // A-1125 (#2292): Level 1's rooms in a live daylight study, with the rooms it can't study and why.
   m = runCmds(m, showcaseDaylightStudySheet());
+  // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.
+  m = runCmds(m, showcaseRecordSet(m));
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
   return runCmds(m, showcaseSiteSummary(m));
 }
