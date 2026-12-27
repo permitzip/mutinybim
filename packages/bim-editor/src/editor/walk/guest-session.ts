@@ -59,7 +59,7 @@ export class GuestSession {
   private over = false
   private module: typeof import('@permitzip/bim-viewer-3d') | null = null
   /** What the building was last shown as. Undefined: not shown yet. */
-  private shownView: ViewElement | null | undefined
+  private showing: { view: ViewElement | null } | undefined
   private placing: Promise<void> = Promise.resolve()
   /** Whether the building stands. Until it does, `show` draws the newest there is. */
   private stands = false
@@ -140,9 +140,15 @@ export class GuestSession {
     const { module, state: { viewer, model, view } } = this
     if (!viewer || !model || !module) return
     // An edit elsewhere never moves anybody.
-    if (this.shownView === view) return this.redraw()
-    this.shownView = view
-    this.placing = this.placing.then(() => this.show(module, viewer, view)).catch((err: unknown) => {
+    if (this.showing?.view === view) return this.redraw()
+    const showing = { view }
+    this.showing = showing
+    const cancelled = () => this.over || this.showing !== showing
+    this.placing = this.placing.then(() => this.show(module, viewer, view, cancelled)).catch((err: unknown) => {
+      if (cancelled()) return
+      // The next copy can retry this view, even when the host has no starting view.
+      this.showing = undefined
+      this.stands = false
       console.error('[guest] the building could not be shown', err)
       this.change({ problem: "The building couldn't be shown. Reload the page to try again." })
     })
@@ -153,14 +159,17 @@ export class GuestSession {
     if (this.stands && viewer && model) viewer.setAuthored(model, model)
   }
 
-  private async show({ atmosphereStateFromView, kernelToScene, liveView }: typeof import('@permitzip/bim-viewer-3d'), viewer: ModelViewer3D, view: ViewElement | null): Promise<void> {
-    const cancelled = () => this.over || this.shownView !== view
+  private async show({ atmosphereStateFromView, kernelToScene, liveView }: typeof import('@permitzip/bim-viewer-3d'), viewer: ModelViewer3D, view: ViewElement | null, cancelled: () => boolean): Promise<void> {
     const first = !this.state.ready
     if (cancelled() || !this.state.model) return
     if (first) {
       // Said before the building is drawn, or all of it would be, only to be narrowed.
       viewer.setAuthoredLevels(view ? liveView(this.state.model, view).levels : null)
-      await viewer.shapesAhead(this.state.model)
+      try {
+        await viewer.shapesAhead(this.state.model, cancelled)
+      } catch (err: unknown) {
+        if (!cancelled()) console.error('[guest] shapes were not worked out ahead', err)
+      }
     }
     const { model } = this.state
     if (cancelled() || !model) return
@@ -183,6 +192,7 @@ export class GuestSession {
     if (first && view) {
       if (!await place3dView(viewer, model, view, { levels: liveView(model, view).levels, cancelled })) return
     } else if (first) await viewer.frame(undefined, false)
+    if (cancelled()) return
     this.change({ ready: true })
     this.shapes?.begin()
   }

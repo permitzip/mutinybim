@@ -10,7 +10,7 @@ import { GuestSession } from '../src/editor/walk/guest-session'
 interface Events { onModel(model: ModelState, startViewId: string | null): void }
 const mockLine: { events: Events | null } = { events: null }
 const mockSaid: (readonly [string, unknown])[] = []
-const mockAhead: { done: (() => void)[] } = { done: [] }
+const mockAhead: { done: (() => void)[]; cancelled?: () => boolean; reject?: () => void; failDraw?: boolean } = { done: [] }
 
 jest.mock('@permitzip/bim-sync/guest-client', () => ({
   GuestClient: class {
@@ -31,7 +31,13 @@ jest.mock('@permitzip/bim-viewer-3d', () => ({
       return new Proxy(this, {
         get: (_target, name) => (name === 'then' ? undefined : (...given: unknown[]) => {
           mockSaid.push([String(name), given[0]])
-          return name === 'shapesAhead' ? new Promise<void>((done) => { mockAhead.done.push(done) }) : undefined
+          if (name === 'setAuthored' && mockAhead.failDraw) throw new Error('draw failed')
+          if (name !== 'shapesAhead') return undefined
+          mockAhead.cancelled = given[1] as () => boolean
+          return new Promise<void>((done, reject) => {
+            mockAhead.done.push(done)
+            mockAhead.reject = () => reject(new Error('preparation failed'))
+          })
         }),
       })
     }
@@ -55,6 +61,7 @@ function building() {
 let session: GuestSession
 beforeEach(async () => {
   mockSaid.length = mockAhead.done.length = 0
+  mockAhead.failDraw = false
   Object.assign(globalThis, { WebSocket: Object.assign(class { addEventListener() {} close() {} }, { OPEN: 1 }) })
   session = new GuestSession(document.createElement('div'), { url: 'wss://bim.example', protocols: [], closedCode: 4000 }, () => undefined)
   await settle()
@@ -86,7 +93,9 @@ it('puts them in the view the host chose while the shapes were being worked out'
   const { model, levels } = building()
   mockLine.events?.onModel(model, 'start-0')
   await settle()
+  expect(mockAhead.cancelled?.()).toBe(false)
   mockLine.events?.onModel(model, 'start-1')
+  expect(mockAhead.cancelled?.()).toBe(true)
   mockAhead.done[0]?.()
   await settle()
   expect(drawn()).toEqual([])
@@ -96,4 +105,43 @@ it('puts them in the view the host chose while the shapes were being worked out'
   expect(drawn()).toHaveLength(1)
   expect(names()).toContain('setCamera3d')
   expect(session.snapshot().ready).toBe(true)
+})
+
+it('still draws the latest copy without a start view if shape preparation fails', async () => {
+  const { model, edited } = building()
+  const said = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+  try {
+    mockLine.events?.onModel(model, null)
+    await settle()
+    mockAhead.reject?.()
+    mockLine.events?.onModel(edited, null)
+    await settle()
+    expect(drawn()).toEqual([edited])
+    expect(session.snapshot()).toMatchObject({ ready: true, problem: null })
+  } finally {
+    said.mockRestore()
+  }
+})
+
+it('retries a failed first draw on the next copy even without a start view', async () => {
+  const { model, edited } = building()
+  const said = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+  try {
+    mockAhead.failDraw = true
+    mockLine.events?.onModel(model, null)
+    await settle()
+    mockAhead.done[0]?.()
+    await settle()
+    expect(session.snapshot().ready).toBe(false)
+    expect(session.snapshot().problem).toBeTruthy()
+    mockAhead.failDraw = false
+    mockLine.events?.onModel(edited, null)
+    await settle()
+    mockAhead.done[1]?.()
+    await settle()
+    expect(drawn().at(-1)).toBe(edited)
+    expect(session.snapshot()).toMatchObject({ ready: true, problem: null })
+  } finally {
+    said.mockRestore()
+  }
 })

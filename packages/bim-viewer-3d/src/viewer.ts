@@ -1871,10 +1871,10 @@ export class ModelViewer3D {
    * the page answers meanwhile and `setAuthored` has little left to do. Say which
    * levels it will show first (`setAuthoredLevels`).
    */
-  async shapesAhead(model: ModelState): Promise<void> {
+  async shapesAhead(model: ModelState, cancelled?: () => boolean): Promise<void> {
     const work = solidsAhead(model, this.elevations, this.shownLevels() ?? undefined);
     // A page in the background gets few turns, and has nobody to answer.
-    while (!this.disposed && !work(document.hidden ? () => true : within(SHAPES_TURN_MS))) await new Promise((resolve) => { setTimeout(resolve); });
+    while (!this.disposed && !cancelled?.() && !work(document.hidden ? () => true : within(SHAPES_TURN_MS))) await new Promise((resolve) => { setTimeout(resolve); });
   }
 
   /**

@@ -765,6 +765,7 @@ export class ModelSession {
   private loadingRefLabel: string | null = null
   /** True while a 2D drawing, sheet, or schedule covers the 3D canvas: route previews skip 3D mesh rebuilds. */
   private is2dDrawingActive = false
+  private showPendingSheet: (() => void) | null = null
   /** Element ids touched by the active live preview (`executeCommand`'s `changedIds`), so 2D overlays avoid full-model scans. */
   private previewChangedIds: readonly string[] | null = null
 
@@ -870,6 +871,7 @@ export class ModelSession {
   set2dDrawingActive(active: boolean): void {
     if (this.is2dDrawingActive === active) return
     this.is2dDrawingActive = active
+    if (active && !this.disposed) this.showPendingSheet?.()
     if (!active && !this.disposed) {
       if (this.accepted && this.view) {
         this.viewer?.setAuthored(this.accepted, this.preview ?? this.view)
@@ -1340,6 +1342,7 @@ export class ModelSession {
 
   /** Close the line to the model server (socket, client, timers) and nothing else. */
   private closeLine() {
+    this.showPendingSheet = null
     this.clearConnectTimer()
     if (this.livenessTimer) clearInterval(this.livenessTimer)
     this.livenessTimer = null
@@ -1376,6 +1379,7 @@ export class ModelSession {
     let arriving: ModelState | null = null
     const show = (view: ModelState) => {
       arriving = null
+      this.showPendingSheet = null
       const firstModel = this.view === null
       this.view = view
       this.accepted = client.confirmedModel()
@@ -1384,10 +1388,13 @@ export class ModelSession {
       this.askStarterLevel()
     }
     const arrive = async (viewer: ModelViewer3D) => {
+      const cancelled = () => client !== this.client || this.disposed || arriving === null
+      this.showPendingSheet = () => { if (arriving && !cancelled()) show(arriving) }
       // An edit that comes meanwhile leaves little to do again.
       for (let done: ModelState | null = null; arriving !== null && arriving !== done;) {
         done = arriving
-        await this.shapesAhead(viewer, done)
+        await this.shapesAhead(viewer, done, cancelled)
+        if (cancelled()) return
       }
       if (arriving !== null && client === this.client && !this.disposed) show(arriving)
     }
@@ -1776,14 +1783,19 @@ export class ModelSession {
 
   /** Redraw once the shapes that changed are worked out. For what comes by itself: an edit is drawn at once. */
   private async redrawShaped(): Promise<void> {
-    if (this.viewer && this.view && !this.is2dDrawingActive) await this.shapesAhead(this.viewer, this.view)
+    const { viewer, view } = this
+    if (viewer && view && !this.is2dDrawingActive) {
+      const cancelled = () => this.disposed || this.viewer !== viewer || this.view !== view || this.is2dDrawingActive
+      await this.shapesAhead(viewer, view, cancelled)
+      if (cancelled()) return
+    }
     if (!this.disposed) this.redraw()
   }
 
   /** Works out a model's shapes while the page answers. Whatever goes wrong with one is said when it is drawn. */
-  private async shapesAhead(viewer: ModelViewer3D, model: ModelState): Promise<void> {
+  private async shapesAhead(viewer: ModelViewer3D, model: ModelState, cancelled: () => boolean): Promise<void> {
     try {
-      await viewer.shapesAhead(model)
+      await viewer.shapesAhead(model, cancelled)
     } catch (err: unknown) {
       console.error('[model-session] shapes were not worked out ahead', err)
     }

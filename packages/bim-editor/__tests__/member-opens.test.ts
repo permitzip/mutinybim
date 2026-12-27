@@ -87,3 +87,27 @@ it('draws nothing for a model left meanwhile', async () => {
   expect(drawn()).toEqual([])
   expect(events.onModel).not.toHaveBeenCalled()
 })
+
+it('stops queued shape work as soon as the client is closed', async () => {
+  const { session, comes, worked, drawn, viewer } = opened
+  comes(1)
+  comes(2)
+  session.closeLine()
+  await worked()
+  expect(viewer.shapesAhead).toHaveBeenCalledTimes(1)
+  expect(drawn()).toEqual([])
+})
+
+it('shows the latest model immediately if a sheet opens while the shapes are being prepared', async () => {
+  const { session, comes, worked, drawn, viewer, events } = opened
+  comes(1)
+  comes(2)
+  session.set2dDrawingActive(true)
+  expect(events.onModel).toHaveBeenCalledTimes(1)
+  expect(drawn()).toEqual([])
+  await worked()
+  expect(events.onModel).toHaveBeenCalledTimes(1)
+  expect(viewer.shapesAhead).toHaveBeenCalledTimes(1)
+  session.set2dDrawingActive(false)
+  expect(drawn()).toEqual([2])
+})
