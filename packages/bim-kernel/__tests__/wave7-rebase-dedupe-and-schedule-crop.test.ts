@@ -15,6 +15,8 @@ import {
   asRevision,
   elementsOfKind,
   executeCommand,
+  mergeDependencies,
+  planBranchMergeInto,
   planCommit,
   rebaseCommands,
   resolveThreeWayMerge,
@@ -310,6 +312,59 @@ describe("#1064: detect & prevent duplicate overlapping schedules/viewports duri
     ]);
     expect(resolved.conflicts).toHaveLength(0);
     expect(resolved.writes).toHaveLength(0);
+  });
+
+  describe("a view the branch took off its sheet and placed again under a new id", () => {
+    const ids = (...names: string[]) => names.map((n) => asElementId(n));
+    const at = (m: ModelState) => (id: ElementId): BimElement | null => m.elements[id] ?? null;
+    const schedule = (m: ModelState, id: string, name: string): ModelState =>
+      runCmd(m, { type: "create_view", viewId: id, name, viewType: "schedule", props: { scheduleV2: lightingScheduleV2(name, cols) } });
+    const place = (m: ModelState, id: string, viewId: string, x = 240): ModelState =>
+      runCmd(m, { type: "place_viewport", viewportId: id, sheetId: "s-e201", viewId, center: { x, y: 200 } });
+    const remove = (m: ModelState, ...elementIds: string[]): ModelState => runCmd(m, { type: "delete_elements", ids: elementIds, policy: "cascade" });
+
+    const base = place(schedule(baseWithSheetE201(), "v-light", "Lighting Schedule"), "vp-old", "v-light");
+    const replaced = place(remove(base, "vp-old"), "vp-new", "v-light", 250);
+    const changed = ids("vp-old", "vp-new", "s-e201");
+    const merge = (main: ModelState, branch: ModelState, onBranch: readonly ElementId[], onMain: readonly ElementId[]) =>
+      threeWayMerge(at(base), at(main), at(branch), onBranch, onMain, undefined, Object.values(main.elements));
+
+    test("lands as one placement when Main hasn't touched the old one", () => {
+      const out = merge(base, replaced, changed, []);
+      expect(out.conflicts).toEqual([]);
+      expect(out.writes.find((w) => w.elementId === "vp-old")?.record ?? null).toBeNull();
+      expect(out.writes.find((w) => w.elementId === "vp-new")?.record).toMatchObject({ viewId: "v-light" });
+    });
+
+    test("still conflicts when Main moved the old one since, or the branch left it in place", () => {
+      const moved = runCmd(base, { type: "move_viewport", viewportId: "vp-old", center: { x: 400, y: 300 } });
+      const out = merge(moved, replaced, changed, ids("vp-old"));
+      expect(out.conflicts.find((c) => c.elementId === "vp-new")).toMatchObject({ kind: "duplicate_document", duplicateOfElementId: "vp-old" });
+      const without = merge(base, replaced, ids("vp-new"), []);
+      expect(without.conflicts.find((c) => c.elementId === "vp-new")).toMatchObject({ kind: "duplicate_document", duplicateOfElementId: "vp-old" });
+    });
+
+    test("another schedule may take the spot it left", () => {
+      const other = place(schedule(remove(base, "vp-old"), "v-power", "Power Schedule"), "vp-power", "v-power");
+      expect(merge(base, other, ids("vp-old", "v-power", "vp-power"), []).conflicts).toEqual([]);
+      expect(merge(base, other, ids("v-power", "vp-power"), []).conflicts.map((c) => c.elementId)).toEqual(["vp-power"]);
+    });
+
+    test("keeping the target's old placement in a branch merge conflicts instead of placing the view twice", () => {
+      const plan = planBranchMergeInto({
+        base: at(base), target: at(base), source: at(replaced), changedOnSource: ids("vp-old", "vp-new"), changedOnTarget: [],
+        targetDocuments: Object.values(base.elements), resolutions: [{ elementId: asElementId("vp-old"), choose: "ours" }],
+      });
+      expect(plan.conflicts.find((c) => c.elementId === "vp-new")).toMatchObject({ kind: "duplicate_document", duplicateOfElementId: "vp-old" });
+      expect(plan.writes.map((w) => w.elementId)).not.toContain("vp-new");
+    });
+
+    test("the new placement and the removal land together when parts are approved apart", () => {
+      const out = merge(base, replaced, ids("vp-old", "vp-new"), []);
+      const deps = mergeDependencies(new Map(out.writes.map((w) => [w.elementId, w.record])), { connectionsOf: () => [], targetOf: at(base) });
+      expect(deps.get(asElementId("vp-new"))).toContain("vp-old");
+      expect(deps.get(asElementId("vp-old"))).toContain("vp-new");
+    });
   });
 
   test("threeWayMerge detects overlapping same-category schedule viewports even when named slightly differently", () => {
