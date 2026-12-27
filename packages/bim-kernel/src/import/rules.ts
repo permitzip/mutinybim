@@ -1242,7 +1242,21 @@ function fillOf(p: ImportProduct, host: Wall, ctx: ImportRuleContext) {
   const own = p.standsAcross && p.filledOpening ? p.placement?.origin : undefined;
   if (!own) return measuredFill(p, host, ctx);
   const dx = host.end.x - host.start.x, dy = host.end.y - host.start.y;
-  return { across: round(((own.y - host.start.y) * dx - (own.x - host.start.x) * dy) / Math.hypot(dx, dy)) };
+  const length = Math.hypot(dx, dy);
+  const offset = ((own.x - host.start.x) * dx + (own.y - host.start.y) * dy) / length;
+  const { width, height } = p.overall;
+  // Stating the frame's position cannot make a recess a through-cut or authorize moving its hole.
+  const hole = holeInFile(p, ctx, host, offset);
+  if (width === null || height === null || !fitsThroughCut(hole, length, {
+    from: offset - width / 2, to: offset + width / 2, lo: own.z, hi: own.z + height,
+  })) return FILL_CUT_CONFLICT;
+  return { across: round(((own.y - host.start.y) * dx - (own.x - host.start.x) * dy) / length) };
+}
+
+function fitsThroughCut(hole: FileHole | null, length: number, frame: FileHole): boolean {
+  return !!hole && hole.from >= -CUT_MATCH_MM && hole.to <= length + CUT_MATCH_MM &&
+    hole.from <= frame.from + CUT_MATCH_MM && hole.to >= frame.to - CUT_MATCH_MM &&
+    hole.lo <= frame.lo + CUT_MATCH_MM && hole.hi >= frame.hi - CUT_MATCH_MM;
 }
 
 /**
@@ -1268,9 +1282,7 @@ function measuredFill(p: ImportProduct, host: Wall, ctx: ImportRuleContext) {
   const hole = holeInFile(p, ctx, host, offset);
   // A frame can have a fitting gap around it. The ordinary cut margins preserve
   // that gap. Enlarging a recess or moving a measured frame to fit is not valid.
-  if (!hole || hole.from < -CUT_MATCH_MM || hole.to > length + CUT_MATCH_MM ||
-      hole.from > box.min[0] + CUT_MATCH_MM || hole.to < box.max[0] - CUT_MATCH_MM ||
-      hole.lo > box.min[2] + CUT_MATCH_MM || hole.hi < box.max[2] - CUT_MATCH_MM) return FILL_CUT_CONFLICT;
+  if (!fitsThroughCut(hole, length, { from: box.min[0], to: box.max[0], lo: box.min[2], hi: box.max[2] })) return FILL_CUT_CONFLICT;
   const matches = (a: number, b: number) => Math.abs(a - b) <= CUT_MATCH_MM;
   if (!matches(box.max[0] - box.min[0], width) ||
       (p.overall.height !== null && !matches(box.max[2] - box.min[2], p.overall.height))) return null;
