@@ -181,7 +181,7 @@ export default defineScript({
 
 ## civil.buildGradingSurface
 
-Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing; returns its element id. A `role: "existing"` surface is existing ground: it is created in the first phase (Existing), so plans of later phases still draw its contours.
+Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing; returns its element id. A `role: "existing"` surface is existing ground: it is created in the first phase (Existing), so plans of later phases still draw its contours. A slab, walk or pavement whose top is flush with the surface shows over it in 3D views and rendered stills.
 
 ```ts
 buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string
@@ -200,6 +200,8 @@ export default defineScript({
   run(ctx) {
     const pad = civil.featureLine(ctx, { name: "Pad", role: "building_pad", closed: true, level: "L1", vertices: [{ x: units.ft(0), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(40), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(40), y: units.ft(30), elevation: units.ft(100) }, { x: units.ft(0), y: units.ft(30), elevation: units.ft(100) }] });
     const fg = civil.buildGradingSurface(ctx, { name: "Proposed Grade", role: "proposed", level: "L1", featureLineIds: [pad] });
+    // A walk with its top at grade shows over the surface.
+    building.floor(ctx, { level: "L1", points: [{ x: units.ft(5), y: units.ft(5) }, { x: units.ft(9), y: units.ft(5) }, { x: units.ft(9), y: units.ft(25) }, { x: units.ft(5), y: units.ft(25) }], thickness: units.in(4), baseOffset: units.ft(100) });
     ctx.report("Proposed TIN", { fg });
   },
 });
@@ -941,15 +943,15 @@ export default defineScript({
 
 ## civil.sweptPath
 
-Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees (3–80° steering lock) for this read. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass.
+Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees (3–80° steering lock) for this read. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass. In plan the vehicle body is compared with curb_top lines, planting beds, parking bays, building footprints and any solid more than 2 in above the pavement (a curb drawn with building.sweep, a site wall, a walk's edge). The values and issues count what was compared: read them with a PASS. Put civil.swept_path in reads.calc so the whole model is read (example civil-swept-solids).
 
 ```ts
 sweptPath(ctx: ScriptContext, spec?: CivilSweptPathSpec): RunResult
 ```
 
-Topics: civil, swept path, autoturn, turning radius, fire apparatus, wb-67, refuse truck, su-30, truck ramp, grade limit, cross slope, ground clearance, break over, high centre, approach angle, departure angle, overhang strike, custom vehicle, design vehicle dimensions
+Topics: civil, swept path, autoturn, turning radius, fire apparatus, wb-67, refuse truck, su-30, truck ramp, grade limit, cross slope, ground clearance, break over, high centre, approach angle, departure angle, overhang strike, custom vehicle, design vehicle dimensions, curb, obstacles
 
-Search phrases: swept path terrain, truck ramp grade, vehicle ground clearance, fire truck access grade, truck cross slope, trailer break over, front overhang strike, vehicle swept path, custom vehicle swept path, custom design vehicle, custom truck on grade
+Search phrases: swept path terrain, vehicle hits a curb, swept path curb conflict, swept path obstacles, truck ramp grade, vehicle ground clearance, fire truck access grade, truck cross slope, trailer break over, front overhang strike, vehicle swept path, custom vehicle swept path, custom design vehicle, custom truck on grade
 
 <details><summary>Example script</summary>
 

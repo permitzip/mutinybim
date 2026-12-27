@@ -1077,6 +1077,22 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("co2-outdoor-air-control"),
   },
   {
+    name: "thermal.stagedRunResult",
+    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, unmet hours) and `hours` (minutes in each mode). A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
+    topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "runEnergyPlus"],
+    searchPhrases: ["run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit"],
+    signature: "stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedRun",
+    example: kitExampleSource("staged-unit-run"),
+  },
+  {
+    name: "thermal.placeStagedRunChart",
+    summary: "Place a live chart of a unit's saved staged run on a sheet, over one design day. `show: \"modes\"` draws the minutes of each hour in each mode, its stages added together. `show: \"temperature\"` and `show: \"humidity\"` draw its control room's hourly average. `designDay` defaults to the one with the most compressor hours. It says so when no run is saved, or when the model changed after it.",
+    topics: ["chart", "sheet", "staged run", "compressor stages", "hot gas reheat", "room humidity", "energyplus", "thermal"],
+    searchPhrases: ["chart hours in each mode", "draw how the unit ran over the day"],
+    signature: "placeStagedRunChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: StagedRunChartSpec): string",
+    example: kitExampleSource("staged-unit-run"),
+  },
+  {
     name: "thermal.verifyEquipmentCutSheet",
     summary: "Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).",
     topics: ["thermal", "energyplus", "cut sheet", "verify", "curve", "performance curve", "chiller", "fan", "coil", "monotonic", "part_type", "sections"],
@@ -2730,7 +2746,7 @@ export interface PlanVisibilityReport {
   readonly findings: readonly PlanVisibilityFinding[];
 }
 
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang";
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang";
 export interface SheetProofFinding {
   readonly kind: SheetProofKind; readonly ids: readonly string[]; readonly at: { readonly x: number; readonly y: number }; readonly message: string;
   readonly source?: "generated" | "typed" | "nominal"; readonly viewId?: string; readonly dense?: boolean;
@@ -5486,6 +5502,16 @@ export interface SpaceOccupancy {
   readonly statement: string;
 }
 export interface SpaceUseSummary { readonly id: string; readonly name: string; readonly category: string; readonly occupantsPer1000Ft2?: number; readonly lpdWPerFt2?: number; readonly plugLoadWPerFt2?: number; readonly outdoorAirCfmPerPerson?: number; readonly outdoorAirCfmPerFt2?: number; readonly exhaustCfmPerFt2?: number; readonly recirculation?: { readonly maxSupplyFraction: number; readonly why: string; readonly cite: string }; readonly ventilationCite?: string; readonly note?: string }
+export interface ScheduleMatchSpec { readonly elementIds?: readonly string[]; readonly rows: readonly Readonly<Record<string, string | number | null | undefined>>[]; readonly key: string; readonly to: "room" | "space" | "opening" }
+export interface ScheduleMatch {
+  readonly to: "room" | "space" | "opening"; readonly key: string; readonly rowCount: number; readonly elementCount: number;
+  readonly matched: readonly { readonly row: number; readonly mark: string; readonly elementIds: readonly string[] }[];
+  readonly unmatchedRows: readonly { readonly row: number; readonly mark: string; readonly reason: "no_element" | "no_mark" }[];
+  readonly unscheduled: readonly { readonly elementId: string; readonly mark: string }[];
+  readonly duplicateRows: readonly { readonly mark: string; readonly rows: readonly number[] }[];
+  readonly duplicateMarks: readonly { readonly mark: string; readonly elementIds: readonly string[] }[];
+  readonly summary: string;
+}
 export interface SpaceRegionRedraw {
   readonly levelId: string;
   readonly region: { readonly min: PlanPoint; readonly max: PlanPoint };
@@ -6181,6 +6207,8 @@ export interface ViewChanges {
   /** "Discipline heading / Subfolder" nests under a matching heading. A plain label stays top-level. null clears. A folder or sort change on its own preserves sheet placement. */
   browserGroup?: string | null; sortOrder?: number | null;
   viewBottom?: Measure | null; viewDepth?: Measure; showFloorUnderlay?: boolean;
+  /** Sections and elevations: "material" fills each layer of a cut wall, slab or roof by its own material, at fine detail and 1:50 or larger. Default "solid". */
+  cutFill?: "solid" | "material";
   /** Floor plans: the site aerial under the linework, printed on sheets. true: 60% colour; { opacityPct 10–100, halftone }; false/null: off. */
   siteImagery?: boolean | { opacityPct?: number; halftone?: boolean } | null;
   detailLevel?: "coarse" | "medium" | "fine";
@@ -6247,7 +6275,7 @@ export interface ViewTemplateSpec {
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
   showHiddenLines?: boolean; hiddenLineCategories?: readonly string[];
-  cutPattern?: "cross" | "solid" | "hatch";
+  cutPattern?: "cross" | "solid" | "hatch"; cutFill?: "solid" | "material";
   lineWeights?: Readonly<Record<string, { readonly cut?: SystemLineWeight; readonly projection?: SystemLineWeight }>>;
   showLineCodes?: boolean; offsetStackedRuns?: boolean; stackedRunSpacingMm?: number; stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[]; symbolScale?: number;
@@ -8482,7 +8510,7 @@ export interface ViewSettingsReport {
     readonly cutHeightMm: number | null; readonly viewBottomMm: number | null; readonly viewDepthMm: number | null; readonly showFloorUnderlay: boolean;
     readonly effectiveLowMm: number | null; readonly effectiveHighMm: number | null; readonly autoTopDescription: string | null;
   };
-  readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null;
+  readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly cutFill: "solid" | "material";
   readonly offsetStackedRuns: boolean; readonly stackedRunSpacingMm: number; readonly stackedRunCallout: boolean;
   readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[];
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;
@@ -8522,6 +8550,33 @@ export interface FormScheduleSpec {
   readonly rules?: string;
   readonly graphics?: SheetTableGraphics;
   readonly id?: string;
+}
+/** documents.checkKeynoteConsistency: two or more exact live sheet IDs, and one keynote dictionary's exact stored ID. */
+export interface KeynoteConsistencyOptions {
+  readonly sheetIds: readonly string[];
+  readonly tableId: string;
+}
+/** Where a keynote list printed a key: the sheet, its keynote block, the dictionary revision it holds, and the sheet whose plans supply its keys. */
+export interface SheetKeynoteLocation {
+  readonly sheetId: string;
+  readonly sheetNumber: string;
+  readonly blockId: string;
+  readonly tableRevision: number;
+  readonly keySourceSheetId: string;
+}
+/** Keys printed with different descriptions on the chosen sheets, and what could not be compared. A key is compared only when at least two sheets print it with a description. */
+export interface KeynoteConsistencyReport {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly tableId: string;
+  readonly sheetIds: readonly string[];
+  readonly keysCompared: number;
+  readonly disagreements: readonly { readonly key: string; readonly occurrences: readonly (SheetKeynoteLocation & { readonly text: string })[] }[];
+  readonly notChecked: readonly (
+    | { readonly sheetId: string; readonly reason: "no_table" }
+    | (SheetKeynoteLocation & { readonly reason: "no_rendered_keys" })
+    | (SheetKeynoteLocation & { readonly reason: "missing_description"; readonly key: string })
+  )[];
 }
 /** Options for placing a live sheet Keynote List (Plan Reference Notes table) onto a sheet. */
 export interface KeynoteListOptions {
@@ -11123,6 +11178,18 @@ export interface TakeoffTotal {
   readonly value: number;
   readonly elementCount: number;
 }
+export interface HandoffAreaBasis {
+  /** The net face-area takeoff line this pair is keyed by (pass it in rows). */
+  readonly modelKey: string; readonly grossKey: string; readonly label: string;
+  readonly size: string | null; readonly stageId: string | null; readonly typeId: string | null;
+  readonly gross: Measure; readonly net: Measure; readonly openingsDeduction: Measure;
+  readonly contributors: readonly { readonly elementId: string; readonly grossM2: number; readonly netM2: number }[];
+}
+export interface AreaAllowance {
+  readonly basis: HandoffAreaBasis;
+  readonly waste: Measure; readonly wasteArea: Measure; readonly requiredArea: Measure;
+  readonly packaging?: { readonly areaPerPackage: Measure; readonly packageCount: number; readonly orderArea: Measure; readonly packRounding: Measure };
+}
 export interface PriceTakeoffOptions { readonly sources?: ReaderCostSources; }
 export interface PricedBreakdownTotals {
   readonly material: Money; readonly labor: Money; readonly laborHours: number; readonly crews?: readonly string[];
@@ -11554,6 +11621,49 @@ export interface VentilationChartSpec {
   readonly id?: string;
   readonly title?: string;
 }
+/** Marks or ids of the units to run in whole stages. */
+export type StagedUnitRunOptions = readonly string[];
+export interface StagedControlUsed { readonly id: UnitControlId; readonly label: string; readonly text: string; readonly from: string }
+export interface CompiledStagedUnit {
+  readonly equipmentId: string; readonly equipmentMark: string; readonly airLoopName: string;
+  /** The room whose temperature and humidity the unit follows. */
+  readonly controlRoom: string;
+  readonly controlZoneName: string;
+  readonly stages: number;
+  readonly rooms: readonly { readonly spaceId: string; readonly zoneName: string; readonly label: string }[];
+  readonly controls: readonly StagedControlUsed[];
+  readonly minimumOnMinutes: number; readonly minimumOffMinutes: number;
+  readonly humiditySetpointPct: number | null;
+  readonly outdoorAirNeedM3PerS: number | null;
+  /** Optional settings nobody states, and what the run did instead. */
+  readonly gaps: readonly string[];
+  /** Assumed values, and what the simulation leaves out. */
+  readonly limits: readonly string[];
+}
+export interface CompiledStagedUnits { readonly timestepsPerHour: number; readonly units: readonly CompiledStagedUnit[] }
+export interface SavedStagedDay {
+  readonly designDay: string;
+  /** For the day, such as \`hours_cooling_stage_1\` (h), \`stage_1_shortest_run\` (min), \`supply_air_least\` (°C), \`outdoor_air_least\` (m³/s), \`hours_held_at_table_edge\` (h). */
+  readonly values: Readonly<Record<string, number | null>>;
+  /** By room id: \`temperature_least\` and \`_most\` (°C), \`relative_humidity_least\` and \`_most\` (%), \`cooling_unmet\`, \`heating_unmet\` (h). */
+  readonly rooms: Readonly<Record<string, Readonly<Record<string, number | null>>>>;
+  /** \`minutes_<mode>\`, \`temperature\`, \`relative_humidity\`, \`outdoor_air\`. */
+  readonly hours: readonly (Readonly<Record<string, number>> & { readonly hour: number })[];
+}
+export interface SavedStagedRun {
+  readonly status: "current" | "out_of_date" | "not_simulated";
+  readonly run: string | null;
+  readonly days: readonly SavedStagedDay[];
+  readonly reasons: readonly string[];
+  readonly notes: readonly string[];
+}
+export interface StagedRunChartSpec {
+  readonly unit: string | { readonly id: string };
+  readonly show: "modes" | "temperature" | "humidity";
+  readonly designDay?: string;
+  readonly id?: string;
+  readonly title?: string;
+}
 export interface CompileEpJsonSpec {
   /** Trial envelope ACH (0–50) for exposed zones. Zero leaves ventilation unchanged. */
   readonly infiltrationAch?: number;
@@ -11571,6 +11681,8 @@ export interface CompileEpJsonSpec {
   readonly indoorRelativeHumidity?: number;
   /** Simulate CO2, one other contaminant and each unit's outdoor airflow control. */
   readonly ventilation?: VentilationRunOptions;
+  /** Units to run in whole stages the way their controls do, by mark or id, with \`hvacMode: "auto"\`. Design days only. A missing control setting refuses the run and is named. */
+  readonly stagedUnits?: StagedUnitRunOptions;
   readonly includeEpJson?: boolean;
   readonly maxAssemblies?: number;
   readonly maxWarnings?: number;
@@ -11642,6 +11754,7 @@ export interface CompileEpJsonSummary {
   readonly hvacTopology?: HvacTopologySummary;
   /** Each unit's outdoor airflow control as compiled, when \`ventilation\` was given. */
   readonly ventilation?: CompiledVentilation;
+  readonly stagedUnits?: CompiledStagedUnits;
   readonly annualRunPeriod?: {
     readonly name: string;
     readonly beginMonth: number;
@@ -11720,6 +11833,8 @@ export interface RunEnergyPlusSpec {
   readonly infiltrationAch?: number;
   /** Simulate CO2, one other contaminant and each unit's outdoor airflow control. Design-day runs report them (\`summary.ventilation\`). */
   readonly ventilation?: VentilationRunOptions;
+  /** Units to run in whole stages the way their controls do, by mark or id, with \`hvacMode: "auto"\`. Design days only. A missing control setting refuses the run and is named. */
+  readonly stagedUnits?: StagedUnitRunOptions;
   readonly timeoutMs?: number;
   /** Writes coil loads with outdoor air only; a room-only or partly solved space is left alone (summary.writebackSkipped). */
   readonly writeback?: boolean;

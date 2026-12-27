@@ -1000,6 +1000,7 @@ Contract version: **1.38.0**
 - `type VentilationReader`
 - `verifyKeyLogCheckpoint`
 - `VERTICAL_OFFSET_KEY`
+- `verticalSpan`
 - `VIEW_GRAPHICS_POINT`
 - `VIEW_PROFILE_FEATURE`
 - `type ViewGraphicsContext`
