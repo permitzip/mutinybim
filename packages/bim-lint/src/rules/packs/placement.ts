@@ -334,7 +334,7 @@ export const placementRules: readonly RuleDef[] = [
         const type = model.elements[el.typeId];
         return type?.kind === "part_type" && partHosting(type.id, type.definition, el.mount) === undefined && HOSTED_DEVICES.has(type.definition.category);
       },
-      words: (n) => `not checked for a ceiling: ${n === 1 ? "1 light, electrical device or air terminal" : `${n} lights, electrical devices or air terminals`}, because ${n === 1 ? "its type doesn't" : "their types don't"} say what ${n === 1 ? "it mounts" : "they mount"} on. Set the type's hosting to "ceiling" to check for a ceiling, or to "wall_face", "floor", "suspended", "ceiling_space" or "free".`,
+      words: (n) => `not checked for a ceiling: ${n === 1 ? "1 light, electrical device or air terminal" : `${n} lights, electrical devices or air terminals`}, mounting unknown. Set type hosting to "ceiling" to check, or choose "wall_face", "floor", "suspended", "ceiling_space" or "free".`,
     },
     available: (ctx) => (ctx.hasNativeCeilings || ctx.linked.some((m) => m.elements.some((e) => e.kind === "covering")) ? null : "No ceilings in this model or its linked models to check against"),
     run: (ctx, el) => {

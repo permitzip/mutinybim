@@ -394,7 +394,7 @@ export class Sequencer {
         for (const id of [...elements.map(el => el.id), ...(removedIds ?? [])]) {
           const prior = head.elements[id];
           const next = decision.model.elements[id];
-          const refusal = partTypeFeatureRefusal(next, prior, this._upgradePolicy);
+          const refusal = partTypeFeatureRefusal(next, prior, this._upgradePolicy, "undo");
           if (refusal) return { ok: false, error: { code: "undo_refused", message: refusal, elementIds: [id] } };
           if (guardSliders) {
             const a = prior?.kind === "part" ? prior.straightSlider : undefined;

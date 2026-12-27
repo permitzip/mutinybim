@@ -234,6 +234,9 @@ function checkConnectors(working: Record<string, BimElement>, next: Extract<BimE
 }
 
 interface PartFeatureGate {
+  /** A restored record carrying this field must be held before commit.
+   * Other readable-history features keep their existing per-reader denial. */
+  readonly guardUndo?: boolean;
   readonly feature: string;
   readonly needed: (def: PartTypeElement["definition"], prior?: PartTypeElement["definition"]) => boolean;
   readonly unchanged: (next: PartTypeElement["definition"], prior: PartTypeElement["definition"]) => boolean;
@@ -243,6 +246,7 @@ interface PartFeatureGate {
 const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   {
     feature: PARTS_HUNG_HOSTING_FEATURE,
+    guardUndo: true,
     // Old whole-record editors may omit the mounting. Permit an explicit
     // change to a familiar mode, never an implicit loss of the saved one.
     needed: (d, prior) => isHungHosting(d.hosting) || (d.hosting === undefined && isHungHosting(prior?.hosting)),
@@ -351,7 +355,7 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
 /** Check the actual part-type transition, including inverses restored by
  * Undo. The caller supplies the negotiated policy because schema upgrades
  * are disabled while the inverse is constructed. */
-export function partTypeFeatureRefusal(next: BimElement | undefined, prior: BimElement | undefined, reads: (feature: string) => boolean): string | null {
+export function partTypeFeatureRefusal(next: BimElement | undefined, prior: BimElement | undefined, reads: (feature: string) => boolean, operation: "write" | "undo" = "write"): string | null {
   const before = prior?.kind === "part_type" ? prior.definition : undefined;
   const after = next?.kind === "part_type" ? next.definition : undefined;
   if (!before && !after) return null;
@@ -361,6 +365,7 @@ export function partTypeFeatureRefusal(next: BimElement | undefined, prior: BimE
   }
   if (!after || !next) return null;
   for (const gate of PART_FEATURE_GATES) {
+    if (operation === "undo" && !gate.guardUndo) continue;
     if (!gate.needed(after, before) || (before && gate.unchanged(after, before)) || reads(gate.feature)) continue;
     return `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that ${gate.cant}. Try again once the server is updated`;
   }
