@@ -111,3 +111,16 @@ test("overlapping plans reuse a placed part's visible edges only at matching geo
     scans.mockRestore();
   }
 });
+
+test("a plan draws the part before the geometry engine is loaded, as 3D does", async () => {
+  const m = placed();
+  const part = m.head.elements["part"];
+  if (!part) throw new Error("no part");
+  setPartMeshProvider(null);
+  try {
+    expect(elementSolid(m.head, part, 0)?.mesh).toBeUndefined();
+    expect([lines(m, "iso", "medium"), lines(m, "plan", "medium")].map((n) => n > 0)).toEqual([true, true]);
+  } finally {
+    setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
+  }
+});

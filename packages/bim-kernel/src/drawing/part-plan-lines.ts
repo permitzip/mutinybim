@@ -2,9 +2,9 @@
 import type { DetailLevel } from "../part-model/schema";
 import type { ModelState, PartInstance } from "../types";
 import type { WorldMesh } from "./mesh-projection";
-import { FaceIndex, atDrawingScale, planProjector, projectSolid, splitHidden } from "./projection";
+import { FaceIndex, atDrawingScale, planProjector, projectSolid, splitHidden, type Projector, type ProjPoint } from "./projection";
 import type { LineFn } from "./runs";
-import { elementSolid } from "./solids";
+import { elementSolid, type ElementSolid } from "./solids";
 
 interface PlanEdges {
   readonly indices: WeakRef<WorldMesh["indices"]>;
@@ -38,12 +38,27 @@ function samePositions(a: Float64Array, b: Float64Array): boolean {
   return true;
 }
 
-/** Only the edges visible against the part's own mesh. The caller still draws
- * them against other objects, at the new crop, rotation, scale and pen. */
+/** What of a body's edges its own faces leave in sight. */
+function* ownVisibleEdges(solid: ElementSolid, projector: Projector): Generator<{ readonly a: ProjPoint; readonly b: ProjPoint }> {
+  const { faces, edges } = projectSolid(solid, projector);
+  if (faces.length === 0) return;
+  const index = new FaceIndex();
+  for (const f of faces) index.add(f);
+  for (const e of edges) for (const [a, b] of splitHidden(e.a, e.b, index, undefined, undefined, projector.minEdgeMm).visible) yield { a, b };
+}
+
+/** Only the edges visible against the part's own body. The caller still draws
+ * them against other objects, at the new crop, rotation, scale and pen. Before
+ * the geometry engine is loaded the body is plain boxes and cylinders, as 3D
+ * views and sections draw it then. */
 export function drawPartModelPlan(model: ModelState, part: PartInstance, line: LineFn, detail: DetailLevel, scale: number): void {
   const solid = elementSolid(model, part, 0, "display", undefined, detail);
-  if (!solid?.mesh) return;
+  if (!solid) return;
   const projector = atDrawingScale(planProjector(false), scale, detail);
+  if (!solid.mesh) {
+    for (const { a, b } of ownVisibleEdges(solid, projector)) line({ x: a.u, y: a.v }, { x: b.u, y: b.v }, "medium");
+    return;
+  }
   const { positions, indices, edges } = solid.mesh;
   // A curb, intake or other added piece can hide an edge even on the same mesh.
   const alone = solid.pieces.length === 0 && !solid.divided;
@@ -57,17 +72,11 @@ export function drawPartModelPlan(model: ModelState, part: PartInstance, line: L
     return;
   }
 
-  const projected = projectSolid(solid, projector);
-  if (projected.faces.length === 0) return;
-  const index = new FaceIndex();
-  for (const f of projected.faces) index.add(f);
   let coords: number[] | undefined = cache && cache.count < MAX_ENTRIES && positions.length < cache.left ? [] : undefined;
-  for (const e of projected.edges) {
-    for (const [a, b] of splitHidden(e.a, e.b, index, undefined, undefined, projector.minEdgeMm).visible) {
-      if (coords && cache && coords.length + 4 + positions.length > cache.left) coords = undefined;
-      coords?.push(a.u, a.v, b.u, b.v);
-      line({ x: a.u, y: a.v }, { x: b.u, y: b.v }, "medium");
-    }
+  for (const { a, b } of ownVisibleEdges(solid, projector)) {
+    if (coords && cache && coords.length + 4 + positions.length > cache.left) coords = undefined;
+    coords?.push(a.u, a.v, b.u, b.v);
+    line({ x: a.u, y: a.v }, { x: b.u, y: b.v }, "medium");
   }
   if (coords && cache && coords.length + positions.length <= cache.left && cache.count < MAX_ENTRIES) {
     cache.byPart.set(part, { indices: new WeakRef(indices), edges: new WeakRef(edges), positions: positions.slice(), minEdgeMm: projector.minEdgeMm, lines: new Float64Array(coords) });
