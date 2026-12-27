@@ -283,7 +283,7 @@ export default defineScript({
 
 ## thermal.unitOperatingModel
 
-Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit. Each value says its `source`: unit, sequence, run or assumed. A value nobody states is null and is in `gaps` with how to set it; nothing is guessed. `conflicts` lists settings the unit and its sequence disagree on; the unit's data is used. The EnergyPlus export reads the same model, and adds the heating a unit gets only through its connections, such as an outdoor unit or hot water piping. A view with the diagram kind `mechanical.unit_operation` and the unit as its root prints it on a sheet. Use `reads: { all: true }`.
+Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit. Each value says its `source`: unit, sequence, run or assumed. A value nobody states is null and is in `gaps` with how to set it; nothing is guessed. `conflicts` lists settings the unit and its sequence disagree on; the unit's data is used. `cautions` names settings that together let the unit do something worth knowing, such as free cooling on damp air when the economizer has a dry bulb limit alone. The EnergyPlus export reads the same model, and adds the heating a unit gets only through its connections, such as an outdoor unit or hot water piping. A view with the diagram kind `mechanical.unit_operation` and the unit as its root prints it on a sheet. Use `reads: { all: true }`.
 
 ```ts
 unitOperatingModel(ctx: ScriptContext, unit: string | { id: string }, run?: { indoorRelativeHumidity?: number }): UnitOperatingModel
@@ -291,7 +291,7 @@ unitOperatingModel(ctx: ScriptContext, unit: string | { id: string }, run?: { in
 
 Topics: thermal, energyplus, operating model, operating modes, control settings, rooftop unit, packaged unit, two-stage, stages, stage-up delay, minimum run time, minimum off time, thermostat differential, dead band, humidity setpoint, dehumidification, hot gas reheat, subcooling, economizer high limit, night setback, fan only, sequence of operation, missing settings, BA-206
 
-Search phrases: what modes does the rooftop unit have, what is missing from the unit's controls, compressor minimum on and off time, does the unit agree with its sequence, stage 2 delay, which settings does the energy model use
+Search phrases: what modes does the rooftop unit have, what is missing from the unit's controls, economizer opens on humid outdoor air, compressor minimum on and off time, does the unit agree with its sequence, stage 2 delay, which settings does the energy model use
 
 <details><summary>Example script</summary>
 
@@ -753,6 +753,10 @@ Search phrases: run a rooftop unit in whole stages, does the compressor short cy
  *   the tables for the stages it dries with, and no others;
  * - outdoor air stays at its stated minimum at every stage.
  *
+ * Free cooling closes above the unit's outdoor dry bulb limit. Cool air can
+ * still be wetter than the room, so the sequence adds an outdoor enthalpy limit
+ * (`ehh`). Both print in the economizer step, and the run uses both.
+ *
  * Everything comes from `thermal.unitOperatingModel`: the unit's data, its
  * published tables and its sequence of operation. A setting nobody states stops
  * the run, and the message names it. Nothing is filled in.
@@ -804,12 +808,13 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
+    enthalpy_limit: { type: "number", label: "Outdoor enthalpy free cooling stops above, Btu/lb", default: 28 },
     minimum_on: { type: "number", label: "Least time a compressor runs, s", default: 240 },
     room_heat: { type: "number", label: "Heat a room holds, times its air's", default: 3 },
     room_moisture: { type: "number", label: "Moisture a room holds, times its air's", default: 10 },
     minimum_off: { type: "number", label: "Least time a compressor stays off, s", default: 300 },
   },
-  run(ctx, { humidity_setpoint, minimum_on, minimum_off, room_heat, room_moisture }) {
+  run(ctx, { humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture }) {
     // A model with no weather yet gets a made-up site; one with its own keeps it.
     if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
       building.setSiteLocation(ctx, {
@@ -861,7 +866,8 @@ export default defineScript({
 
     // 3. Its sequence of operation: every time and differential the run needs.
     controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
-    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300" } });
+    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300", ehh: String(enthalpy_limit) } });
+    ctx.report("Free cooling", sequence.review(ctx, unit).steps.find((s) => s.starter === "economizer")?.text);
 
     // 4. The energy model in whole stages. It throws, and says what is missing, if a setting isn't stated.
     const stagedUnits = ["RTU-S1"];
@@ -929,6 +935,10 @@ Search phrases: chart hours in each mode, draw how the unit ran over the day
  *   the tables for the stages it dries with, and no others;
  * - outdoor air stays at its stated minimum at every stage.
  *
+ * Free cooling closes above the unit's outdoor dry bulb limit. Cool air can
+ * still be wetter than the room, so the sequence adds an outdoor enthalpy limit
+ * (`ehh`). Both print in the economizer step, and the run uses both.
+ *
  * Everything comes from `thermal.unitOperatingModel`: the unit's data, its
  * published tables and its sequence of operation. A setting nobody states stops
  * the run, and the message names it. Nothing is filled in.
@@ -980,12 +990,13 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
+    enthalpy_limit: { type: "number", label: "Outdoor enthalpy free cooling stops above, Btu/lb", default: 28 },
     minimum_on: { type: "number", label: "Least time a compressor runs, s", default: 240 },
     room_heat: { type: "number", label: "Heat a room holds, times its air's", default: 3 },
     room_moisture: { type: "number", label: "Moisture a room holds, times its air's", default: 10 },
     minimum_off: { type: "number", label: "Least time a compressor stays off, s", default: 300 },
   },
-  run(ctx, { humidity_setpoint, minimum_on, minimum_off, room_heat, room_moisture }) {
+  run(ctx, { humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture }) {
     // A model with no weather yet gets a made-up site; one with its own keeps it.
     if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
       building.setSiteLocation(ctx, {
@@ -1037,7 +1048,8 @@ export default defineScript({
 
     // 3. Its sequence of operation: every time and differential the run needs.
     controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
-    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300" } });
+    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300", ehh: String(enthalpy_limit) } });
+    ctx.report("Free cooling", sequence.review(ctx, unit).steps.find((s) => s.starter === "economizer")?.text);
 
     // 4. The energy model in whole stages. It throws, and says what is missing, if a setting isn't stated.
     const stagedUnits = ["RTU-S1"];
