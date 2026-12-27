@@ -63,6 +63,19 @@ export function holeRuleValues(rules: readonly HoleRule[]): { readonly values: R
   return refused ? { refused } : { values };
 }
 
+/** Guest drawing values only, never an engineering rule or an editable parameter. */
+export const DRAWN_JOIST = "?";
+export const DRAWN_FLANGE = "struct.floor_drawn_flange_mm";
+export const DRAWN_WEB = "struct.floor_drawn_web_mm";
+
+export function drawnIJoistOutline(label: string, el: BimElement): ReturnType<typeof iJoistOutline> {
+  const cut = iJoistOutline(label, readHoleRules(el).rules);
+  if (cut || el.kind !== "component" || label !== DRAWN_JOIST) return cut;
+  const flange = ROW.shape.flange_mm.unwrap().safeParse(el.values?.[DRAWN_FLANGE]);
+  const web = ROW.shape.web_mm.unwrap().safeParse(el.values?.[DRAWN_WEB]);
+  return flange.success && web.success ? { flangeMm: flange.data, webMm: web.data } : null;
+}
+
 /** An I-joist's flange depth and web thickness, where the rows for that label state both. */
 export function iJoistOutline(label: string, rules: readonly HoleRule[]): { readonly flangeMm: number; readonly webMm: number } | null {
   const mine = rules.filter((r) => r.members.includes(label));
