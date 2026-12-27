@@ -3758,6 +3758,8 @@ export interface LineQuestion {
   /** askOf names this branch. */ forThisLine: boolean; /** This branch has the question too. */ onThisLine: boolean; /** This branch hasn't replied since. */ waiting: boolean;
   replies: readonly { who: string; did: string; to?: string; reason?: string; text?: string; at: string; line: BranchLine }[]; earlierReplies?: number;
 }
+export interface VariantPin { lineageId: string; versionId: string; revision: number }
+export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_only" } | { state: "not_reviewed"; reason: "selection" | "unavailable" | "saved_head" | "lineage" };
 export interface SliceBranchQuestions { note: string; questions: readonly LineQuestion[]; total: number; waiting: number; branchesRead: readonly BranchLine[]; notRead?: { count: number; names: readonly string[] } }
 export interface ScriptPullAnchor { kind: "element" | "sheet" | "view" | "revision"; id: string; revision: number }
 export interface ScriptPullPerson { id: string; name: string }
@@ -5550,7 +5552,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -5760,6 +5762,99 @@ export interface HeightChangeSet {
 }
 export interface ChangedHeight extends HeightChangeSet { readonly by: number }
 export interface MoveStackSpec { readonly stack: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure } }
+
+/** Where the conduit starts or ends: a free point, or a connector or open run end already in the model. */
+export type ConduitRouteEnd =
+  | {
+    readonly at: PlanPoint;
+    /** The way the end faces, out toward the route: 0 east, 90 north. Leave it out only when any way will do. */
+    readonly facingDeg?: number;
+  }
+  | {
+    /** routes.atConnector(partId, connectorId) or routes.atRunEnd(pieceId, "end"). Its place and the way it faces are read. */
+    readonly on: NonNullable<RouteSpec["from"]>;
+  };
+
+export interface ConduitRouteSuggestionSpec {
+  /** The level the route is drawn on (its id). */
+  readonly level: string;
+  /** routes.conduit(units.in(1), "emt"). */
+  readonly size: RunSize;
+  readonly system: RouteSpec["system"];
+  /** Centreline height above the level. The whole route stays at it. */
+  readonly height: Measure;
+  readonly start: ConduitRouteEnd;
+  readonly end: ConduitRouteEnd;
+  /** The whole conduit stays inside this box. */
+  readonly region: { readonly min: PlanPoint; readonly max: PlanPoint };
+  /** Clear distance from the conduit's outside to anything else. No default: it is the project's to set. */
+  readonly clearance: Measure;
+  /** Bends of 90° to try, 0 to 8 (default 4). A limit on the search, not a code limit: the conduit family's own bend limit still applies. */
+  readonly maxBends?: number;
+  /** Routes to try round what is in the way, 1 to 12 (default 6). */
+  readonly maxRoutes?: number;
+  /** As routes.along's. */
+  readonly fittings?: RouteSpec["fittings"];
+}
+
+/**
+ * clear: built, and at least clearance from everything measured. too_close: nearer than that. blocked: it runs
+ * into something or breaks a routing rule. unknown: something near can't be measured. refused: the kernel can't build it.
+ */
+export type ConduitRouteStatus = "clear" | "too_close" | "blocked" | "unknown" | "refused";
+
+export interface ConduitRouteNeighbour {
+  readonly id: string;
+  /** A linked obstacle keeps its source and its placement, even if its IFC ID matches a local element. */
+  readonly linkedModelId?: string;
+  readonly linkedPlacementId?: string;
+  readonly name: string;
+  /** Clear distance to the conduit's outside. Null when they overlap. */
+  readonly gap: Measure | null;
+}
+
+export interface ConduitRouteCandidate {
+  readonly status: ConduitRouteStatus;
+  /** 1 is the shortest clear route. Routes of equal length and bends share a rank. Null unless clear. */
+  readonly rank: number | null;
+  /** Both ends and each corner. */
+  readonly points: readonly PlanPoint[];
+  /** Along the centreline, round the bends. */
+  readonly length: Measure;
+  readonly bends: number;
+  /** All the bends added up. */
+  readonly bendDeg: number;
+  /** Why it isn't clear, one sentence each. Empty when it is. */
+  readonly reasons: readonly string[];
+  /** What is nearer than clearance, nearest first. */
+  readonly near: readonly ConduitRouteNeighbour[];
+  /** Give this to routes.along once a person has picked the route. */
+  readonly route: RouteSpec;
+}
+
+export interface ConduitRouteSuggestions {
+  /**
+   * found: at least one clear route. unknown: none is clear, but one might be. none_found: this search found none, which
+   * doesn't show that none exists. incomplete: an input is missing. refused: these inputs can't be routed.
+   */
+  readonly status: "found" | "unknown" | "none_found" | "incomplete" | "refused";
+  readonly message: string;
+  /** Inputs still to give. */
+  readonly missing: readonly string[];
+  /** Clear routes, shortest first, then fewest bends. */
+  readonly suggestions: readonly ConduitRouteCandidate[];
+  /** The clear route with the fewest bends, when it isn't the shortest. */
+  readonly fewestBends: ConduitRouteCandidate | null;
+  /** Routes tried and not suggested, with the reason. */
+  readonly rejected: readonly ConduitRouteCandidate[];
+  readonly outsideDiameter: Measure | null;
+  /** Elements in the region that couldn't be measured. */
+  readonly unread: readonly { readonly id: string; readonly name: string; readonly why: string }[];
+  /** What this didn't look at. */
+  readonly notChecked: readonly string[];
+  /** False when the search stopped at a limit before it ran out of routes to try. */
+  readonly searchedAll: boolean;
+}
 export interface TrimExtendRunsOptions {
   readonly mode: "corner" | "single" | "multiple" | "axis";
   readonly primaryId: string;
@@ -8593,6 +8688,8 @@ export interface LegalRunAngles {
 /** Compact summary of one linked IFC/architectural reference model available on this slice. */
 export interface LinkedModelSummary {
   readonly id: string;
+  /** The placement in this project when it differs from the shared source model id. */
+  readonly linkedPlacementId?: string;
   readonly name: string;
   readonly format: "ifc" | "linked";
   readonly source: "host" | "model_reference";
@@ -8942,6 +9039,37 @@ export interface DhwrDesignSpec {
   readonly supplyTempF?: number; readonly returnTempF?: number; readonly pumpGpm?: number; readonly pumpHeadFt?: number;
   readonly bufferTankGal?: number; readonly aquastatLowF?: number; readonly aquastatHighF?: number;
 }
+export interface EaveDrainSpec {
+  readonly id: string;
+  readonly roof: string;
+  /** Zero-based native facet and outer roof outline edge, in stored order. */
+  readonly facetIndex: number;
+  readonly edgeIndex: number;
+  /** Plan station on the eave. The outlet axis is half a gutter width outboard. */
+  readonly outlet: PlanPoint;
+  readonly gutter: { readonly width: Measure; readonly depth: Measure; readonly thickness: Measure };
+  readonly pipe: { readonly nominal: Measure; readonly material: PipeMaterial };
+  readonly systemId: string;
+  readonly termination:
+    | { readonly kind: "connect"; readonly elementId: string; readonly port: string }
+    | { readonly kind: "open"; readonly drop: Measure };
+}
+
+export interface EaveDrainResult {
+  readonly gutterId: string;
+  readonly typeId: string;
+  readonly outlet: { readonly elementId: string; readonly port: "out" };
+  readonly downpipeIds: readonly string[];
+  readonly systemId: string;
+  /** The selected edge, as saved, from its first corner to its second. */
+  readonly eave: { readonly start: PlanPoint; readonly end: PlanPoint };
+  /** Where the gutter's rim centre was designed: outside the edge, and above the underside of the eave. */
+  readonly rim: { readonly outward: Measure; readonly above: Measure };
+  readonly termination:
+    | { readonly kind: "connected"; readonly elementId: string; readonly port: string }
+    | { readonly kind: "intentionally_open"; readonly elementId: string; readonly port: "end" };
+}
+
 export interface PlumbingSystemDesignSpec {
   readonly name?: string; readonly sizingMode?: "check" | "auto" | null;
   readonly demandCurve?: "ashrae_a" | "ashrae_b" | "ashrae_c" | "ashrae_d" | "ipc_e_tank" | "ipc_e_valve" | "firm" | "legacy_fit" | null;
