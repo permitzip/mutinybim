@@ -610,6 +610,7 @@ export type OneLineDiagramSpec =
 export interface LiveDiagramSpec extends DiagramPaginationHints {
   readonly name: string;
   readonly kind: StoredDiagramKind;
+  /** A plumbing riser can hide unused outer floors by level ID through hints.hidden. */
   readonly hints?: DiagramHints;
   readonly id?: string;
 }

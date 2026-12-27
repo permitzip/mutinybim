@@ -1,6 +1,7 @@
 import { riserLevels } from "@permitzip/bim-kernel";
 import type { DiagramGraphLayoutInput, DiagramGraphLayoutResult, DiagramLayoutRow, RiserLevel } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
+import { riserBandOf } from "./riser-bands";
 import { filterRiserLevels } from "./crossing-breaks";
 import { ISOMETRIC_AZIMUTHS, layoutPipingIsometric, type IsometricAzimuth, type IsometricOptions } from "./isometric-layout";
 import { layoutPipingRiser, type PipingLayout } from "./piping-layout";
@@ -67,7 +68,42 @@ function filteredRiserLevelsOf(input: DiagramGraphLayoutInput): RiserLevel[] {
       nonStoryIds.add(el.id);
     }
   }
-  return filterRiserLevels(all, input.roots, nonStoryIds);
+  const levels = filterRiserLevels(all, input.roots, nonStoryIds);
+  const hidden = new Set(input.hints.hidden);
+  if (!hidden.size || !levels.some(l => hidden.has(l.id))) return levels;
+
+  // Show every storey crossed by the visible network, even if a previously
+  // empty floor in the hidden list has since gained a pipe. A bend need
+  // not have its own diagram node, so include actual segment endpoints.
+  const occupied = new Set<string>();
+  let low = Infinity;
+  let high = -Infinity;
+  const visit = (node: DiagramGraphLayoutInput["roots"][number]) => {
+    if (node.levelId) occupied.add(node.levelId);
+    if (node.at) {
+      low = Math.min(low, node.at.z);
+      high = Math.max(high, node.at.z);
+    }
+    node.children.forEach(visit);
+  };
+  input.roots.forEach(visit);
+  for (const pipe of input.graph.pipes ?? []) {
+    low = Math.min(low, pipe.a.z, pipe.b.z);
+    high = Math.max(high, pipe.a.z, pipe.b.z);
+  }
+  let first = levels.length, last = -1;
+  if (low <= high) {
+    first = riserBandOf(levels, high, null);
+    last = riserBandOf(levels, low, null);
+  }
+  levels.forEach((l, i) => {
+    if (occupied.has(l.id)) {
+      first = Math.min(first, i);
+      last = Math.max(last, i);
+    }
+  });
+  if (last < first) return levels;
+  return levels.filter((l, i) => !hidden.has(l.id) || (first <= i && i <= last));
 }
 
 const RISER_LABEL = "Plumbing riser diagram";

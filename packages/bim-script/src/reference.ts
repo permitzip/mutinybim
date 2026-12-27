@@ -6032,6 +6032,7 @@ export interface HomeRunSpec {
   readonly bendOffset?: { readonly x: Measure; readonly y: Measure };
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
+/** A plumbing riser accepts level IDs in hidden for floors outside the visible piping. */
 export type DiagramHints = NonNullable<NonNullable<NonNullable<Extract<EditCommand, { type: "create_view" }>["props"]>["diagram"]>["hints"]>;
 export interface DiagramPaginationHints {
   readonly compact?: boolean;
