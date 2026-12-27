@@ -5,7 +5,7 @@ import {
   type Command, type DimensionSpan, type ModelState, type Primitive, type SceneFont, type Vec2,
 } from "@permitzip/bim-kernel";
 import {
-  ACadVersion, DimensionAligned, DimensionAngular3Pt, DimensionArc, DimensionDiameter, DimensionRadius, DimensionLinear, Insert, XYZ, DwgReader, DxfReader, Hatch, HatchBoundaryPathPolyline, Line, LwPolyline, MeasurementUnits, MText, TextEntity, Viewport, Wipeout,
+  ACadVersion, Circle, DimensionAligned, DimensionAngular3Pt, DimensionArc, DimensionDiameter, DimensionRadius, DimensionLinear, Insert, XYZ, DwgReader, DxfReader, Hatch, HatchBoundaryPathPolyline, Line, LwPolyline, MeasurementUnits, MText, TextEntity, Viewport, Wipeout,
   type CadDocument, type Entity,
 } from "@node-projects/acad-ts";
 import { exportCadWithReferences, exportDwg, exportDxf, parseCadFile, type ExportCadOptions } from "../src";
@@ -537,6 +537,33 @@ it("draws the screen and the PDF from a scene that never mentions its sources", 
   // Same drawing, in the same order.
   const bare = ({ primitives, textBlocks, ...rest }: typeof plain) => ({ ...rest, primitives: primitives.map(({ source: _s, ...p }) => p), textBlocks: textBlocks?.map(({ viewportId: _v, ...b }) => b) });
   expect(bare(traced)).toEqual(bare(plain));
+});
+
+it.each(FORMATS)("draws curved grid lines on the grid layer of a %s sheet", (format) => {
+  const ring = (elementId: string, radiusMm: number, startAngleDeg: number, sweepDeg: number): Command => ({
+    type: "create_element", elementId, kind: "grid", levelId: "L1", placement: { kind: "arc", center: { x: 3000, y: 2000 }, radiusMm, startAngleDeg, sweepDeg },
+  });
+  const straight = { type: "create_element", elementId: "g-line", kind: "grid", levelId: "L1", placement: { kind: "line", start: { x: 0, y: -1000 }, end: { x: 0, y: 5000 } } } as const;
+  const gridLayers = (...grids: Command[]) => {
+    const doc = read(write(after(sheetModel(), ...grids), format, "sheet", { version: "AC1032", unit: "mm" }).bytes, format);
+    const before = read(write(sheetModel(), format, "sheet", { version: "AC1032", unit: "mm" }).bytes, format);
+    const count = (d: CadDocument) => {
+      const byLayer = new Map<string, number>();
+      for (const e of d.modelSpace?.entities ?? []) byLayer.set(e.layer.name, (byLayer.get(e.layer.name) ?? 0) + 1);
+      return byLayer;
+    };
+    const was = count(before);
+    return { doc, layers: [...count(doc)].flatMap(([name, n]) => (n > (was.get(name) ?? 0) ? [name] : [])).sort() };
+  };
+  const line = gridLayers(straight).layers;
+  expect(line.length).toBeGreaterThan(0);
+  expect(gridLayers(ring("g-arc", 1500, 30, 120)).layers).toEqual(line);
+  const full = gridLayers(ring("g-ring", 1500, 0, 360));
+  expect(full.layers).toEqual(line);
+  // The whole ring stays one circle, dashed like a straight grid line.
+  const circles = only(full.doc.modelSpace?.entities, Circle).filter((c) => line.includes(c.layer.name)).sort((p, q) => q.radius - p.radius);
+  expect(circles[0]?.radius).toBeCloseTo(1500, 3);
+  expect(circles[0]?.lineType.name).not.toMatch(/bylayer|continuous/i);
 });
 
 it.each(FORMATS)("keeps left-facing labels and the opposite arrow tail inside the %s viewport", (format) => {
