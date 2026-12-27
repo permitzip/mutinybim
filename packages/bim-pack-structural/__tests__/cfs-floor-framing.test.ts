@@ -7,11 +7,12 @@
 import { fieldProviderRegistry, playCopy } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { building, checks, routes, structural, type SteelFloorSpec } from "@permitzip/bim-script";
-import { cfsDeckMemberId, cfsGross, floorFramingOf, planCfsDeckSave, savedCfsDeckPartIds, parseCfsDesignation } from "../src";
+import { houseFramingCommands, proposeHouseFraming, cfsDeckMemberId, cfsGross, floorFramingOf, planCfsDeckSave, savedCfsDeckPartIds, parseCfsDesignation } from "../src";
 import { cfsDeckStrips } from "../src/cfs/cfs-deck-design";
 import { CFS_DECK_CLASH_RULE_ID } from "../src/cfs/cfs-deck-lint";
 import { CFS_DECK_BODIES, CFS_DECK_PLAN_GRAPHICS, cfsDeckSheet, cfsDeckTakeoff } from "../src/cfs/cfs-deck-views";
-import { DESIGN, edit, errorsOf, failure, floor, ft, FT, HOLE, IN, inch, keysOf, read, row, run, wall, WALL_TOP } from "./fixtures/steel-deck";
+import { shaftCommand, withShafts } from "./fixtures/floor-shaft-pack";
+import { DESIGN, apply, edit, errorsOf, failure, floor, ft, FT, HOLE, IN, inch, keysOf, read, row, run, wall, WALL_TOP } from "./fixtures/steel-deck";
 
 const codes = (r: ReturnType<typeof read>) => r.findings.map((f) => f.code);
 const GIRDER: NonNullable<SteelFloorSpec["layout"]["girders"]>[number] = { id: "G1", x: 8 * FT, y: 6 * FT, size: "1000S250-97", plies: 2, postsMm: [0, 6 * FT, 12 * FT], post: "600S162-54", postPlies: 2, postBaseMm: 0 };
@@ -39,6 +40,20 @@ describe("layout", () => {
     expect(by("header")[0]!.supports.map((s) => s.end)).toEqual(["hung", "hung"]);
     // A pair stands back to back: its webs face each other.
     expect(by("trimmer").map((m) => m.web)).toEqual([-1, 1, 1, -1]);
+  });
+
+  it("frames a hosted shaft exactly like the same drawn opening and rejects overlapping voids", async () => {
+    const drawn = await floor(), plain = await floor({ holes: [] });
+    withShafts(() => {
+      const shaft = (id: string, x: number) => shaftCommand(id, "FL2", "L2", { x: x * IN, y: 66 * IN }, 48 * IN, 36 * IN);
+      const host = apply(plain, [shaft("SH1", 144)]);
+      const result = read(host, "SF");
+      expect(result.members).toEqual(read(drawn, "SF").members);
+      expect(result.dependsOn).toContain("SH1");
+      const both = read(apply(host, [shaft("SH2", 150)]), "SF");
+      expect(codes(both)).toContain("openings-overlap");
+      expect(both.members).toEqual([]);
+    });
   });
 
   it("draws each section as its web, flanges and lips, not a box", async () => {
@@ -181,6 +196,20 @@ describe("what can't be framed", () => {
     const m = await floor({ layout: { supports: ["wW-1"] } });
     expect(await failure(m, (ctx) => void structural.saveSteelFloor(ctx, "FL2"))).toMatch(/incomplete/);
     expect(await failure(m, (ctx) => structural.acceptSteelFloor(ctx, "FL2"))).toMatch(/open/);
+  });
+
+  it("keeps a steel floor through a whole-house wood proposal, even if steel was added after preview", async () => {
+    // The 2x10 wood preview bears at 110 inches. A later steel set uses 10-inch joists.
+    const plain = await floor({ holes: [], skipFrame: true, walls: (ctx) => {
+      wall(ctx, "wW", [2.75, 0], [2.75, 144], 110);
+      wall(ctx, "wE", [189.25, 0], [189.25, 144], 110);
+    } });
+    const steel = await floor({ holes: [] });
+    const spec = { floors: { joistSize: "2x10", spacingMm: 16 * IN, maxSpanMm: 18 * FT } };
+    const old = proposeHouseFraming(plain.elements, spec);
+    expect(houseFramingCommands(plain.elements, old, () => "wood")).toHaveLength(1);
+    expect(proposeHouseFraming(steel.elements, spec)).toMatchObject([{ action: "keep", framingId: "SF" }]);
+    expect(houseFramingCommands(steel.elements, old, () => "wood")).toEqual([]);
   });
 
   it("will not frame one floor in both wood and steel, whichever comes first", async () => {
