@@ -389,7 +389,7 @@ function unpricedReasonForGroup(
 }
 
 /** Rooms and spaces are areas to read, not work a code list leaves out. A list that rates them by class still prices them. */
-function isSpaceLine(line: TakeoffTotal): boolean {
+export function isSpaceLine(line: TakeoffTotal): boolean {
   const entity = line.classId ? activeClassRegistry().getClass(line.classId)?.ifc?.entity : undefined;
   return entity === "IfcSpace" || line.group.key === "kind:room" || line.group.key === "kind:space";
 }
