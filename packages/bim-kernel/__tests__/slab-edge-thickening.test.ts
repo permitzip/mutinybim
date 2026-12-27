@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { buildViewScene, commandSchema, measureElement, readSlabEdgeThickenings, SLABS_EDGE_THICKENING_FEATURE, type ModelState, type Primitive, type Slab } from "../src";
 import { readCoreElement } from "../src/elements/read";
+import { rebindEdgeThickenings } from "../src/placement/slab-edge-thickening";
 import { extractExportScene } from "../src/formats";
 import { viewSolid3d } from "../src/drawing/solids";
 import { slabEdgeBodies } from "../src/drawing/layer-bodies";
@@ -277,6 +278,24 @@ describe("slab edge thickenings: edits, undo and the outline", () => {
     const read = readSlabEdgeThickenings(moved);
     expect(read.resolved).toHaveLength(1);
     expect(read.resolved[0]!.rebound).toBe("ordinal");
+  });
+});
+
+describe("slab edge thickenings: a damaged edge number", () => {
+  it("keeps a run whose stored edge number isn't whole, undrawn and unchanged, when the slab is read and moved", () => {
+    const m = slabLog();
+    m.ok(thicken(0));
+    const slab = slabOf(m);
+    const [t] = slab.edgeThickenings ?? [];
+    if (!t) throw new Error("expected a thickening");
+    // Its end points match no corner, so only its place could find the edge. The record check lets 0.5 through.
+    const damaged = { ...t, run: { ...t.run, from: { x: -900, y: -900 }, to: { x: -800, y: -900 }, ordinal: 0.5 } };
+    const stored = { ...slab, edgeThickenings: [damaged] };
+    expect(readCoreElement(stored)).not.toBeNull();
+    const read = readSlabEdgeThickenings(stored);
+    expect(read.resolved).toEqual([]);
+    expect(read.dormant).toMatchObject([{ state: "unresolved" }]);
+    expect(rebindEdgeThickenings(RECT, RECT.map((p) => ({ x: p.x + 100, y: p.y })), [damaged])).toEqual([damaged]);
   });
 });
 

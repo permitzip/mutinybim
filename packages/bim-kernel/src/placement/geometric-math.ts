@@ -295,14 +295,16 @@ export function lineCentreline(placement: LinePlacement, widthMm: number, depthM
  */
 export function profileAreaMm2<T extends { readonly atMm: number }>(stations: readonly T[], height: (s: T) => number): number | null {
   let area = 0;
-  for (let i = 1; i < stations.length; i++) {
-    const a = stations[i - 1]!;
-    const b = stations[i]!;
-    const run = b.atMm - a.atMm;
-    const left = height(a);
-    const right = height(b);
-    if (run < 0 || left < 0 || right < 0) return null;
-    area += run * (left + right) / 2;
+  let a: T | undefined;
+  for (const b of stations) {
+    if (a !== undefined) {
+      const run = b.atMm - a.atMm;
+      const left = height(a);
+      const right = height(b);
+      if (run < 0 || left < 0 || right < 0) return null;
+      area += run * (left + right) / 2;
+    }
+    a = b;
   }
   return Number.isFinite(area) && area > 0 ? area : null;
 }
