@@ -1790,8 +1790,9 @@ export const mechanical = {
           for (const id of stretch.segmentIds) appliedIds.add(id);
         } catch (err) {
           if (spec.strict === true || !(err instanceof ScriptRunError)) throw err;
-          if (stretch.segmentIds.length === 1) {
-            skipped.push({ segmentId: stretch.segmentIds[0]!, reason: err.message });
+          const [only] = stretch.segmentIds;
+          if (only !== undefined && stretch.segmentIds.length === 1) {
+            skipped.push({ segmentId: only, reason: err.message });
             continue;
           }
           // Fall back to resizing resizable segments individually while skipping unresizable short stubs.
@@ -1895,8 +1896,9 @@ export const mechanical = {
     const hasBuilding = detailRec?.building !== null && detailRec?.building !== undefined;
 
     let pressure: AirBalanceResult["pressure"];
-    if (spec.system) {
-      const sysId = onWorking(ctx, "mechanical.airBalance:system", (m) => resolveDuctSystem(m, spec.system!).id);
+    const { system } = spec;
+    if (system) {
+      const sysId = onWorking(ctx, "mechanical.airBalance:system", (m) => resolveDuctSystem(m, system).id);
       const espRes = ctx.calc({
         calc: "mech.duct_system_pressure",
         inputs: { system_id: sysId },
@@ -1964,7 +1966,8 @@ export const mechanical = {
         throw new ScriptRunError("Choose an air terminal with a single duct connector, or define one with parts.part and terminalParams first.");
       }
       const atMm = resolveStationMm(seg, spec, "mechanical.mountRegister", unitSystemOf(m));
-      const connector = resolveConnectors(def, spec.values)[0]!;
+      const [connector] = resolveConnectors(def, spec.values);
+      if (!connector) throw new ScriptRunError(`The air terminal ${spec.typeId} has no duct connector to mount by.`);
       const pose = runFacePlacement(seg, atMm, spec.face, connector, def.connectors[0]?.widthAxis);
       if ("refused" in pose) throw new ScriptRunError(pose.refused);
       const place: Command = {

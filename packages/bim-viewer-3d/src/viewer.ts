@@ -64,7 +64,7 @@ import { robustCore } from "./framing";
 import { liveView, solidsTopMm } from "./live-view";
 import { castsShadow } from "./group-style";
 import { SolidGrid } from "./solid-grid";
-import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partCarriedSolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, partTypeSkinSteps, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, solidsAhead, partBodySolids, partCarriedSolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, partTypeSkinSteps, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { MeshLines } from "./mesh-lines";
 import { boundsOf, sampleOf, StandIn, trianglesOf, WaitingDraws } from "./waiting-draws";
@@ -270,6 +270,8 @@ const INSTANCE_THRESHOLD = 4000;
 /** Marker size as a fraction of the view's height (sizeAttenuation off). */
 const MARKER_SCREEN_SIZE = 0.028;
 const MARKER_PICK_SLACK_M = 0.5;
+/** How long `shapesAhead` works before it lets the page answer. */
+const SHAPES_TURN_MS = 40;
 /** A crop that starts at a floor keeps that floor: it is tested this far above. */
 const CROP_FLOOR_M = 0.1;
 const POINT_AGAIN_MS = 1000;
@@ -1863,6 +1865,17 @@ export class ModelViewer3D {
   }
 
   // ---------------------------------------------------------------- authored
+
+  /**
+   * Work out the shapes of a model that is about to be drawn, in short turns, so
+   * the page answers meanwhile and `setAuthored` has little left to do. Say which
+   * levels it will show first (`setAuthoredLevels`).
+   */
+  async shapesAhead(model: ModelState, cancelled?: () => boolean): Promise<void> {
+    const work = solidsAhead(model, this.elevations, this.shownLevels() ?? undefined);
+    // A page in the background gets few turns, and has nobody to answer.
+    while (!this.disposed && !cancelled?.() && !work(document.hidden ? () => true : within(SHAPES_TURN_MS))) await new Promise((resolve) => { setTimeout(resolve); });
+  }
 
   /**
    * Draw the authored model. Elements that differ between the accepted model
@@ -6692,7 +6705,7 @@ export const READS: ReadonlySet<string> = new Set([
   "pickNativeInFront", "pickPlanOverlaps", "pickNativeExact", "pick", "pickMarker", "verticalPointAt", "pickSurface", "pickSurfaceAsync",
   "surfaceSettledAt", "surfaceQuery", "nativeSurfaceAlong", "linkedSurfaceAlong", "viewPitchDeg", "facingPointAt", "planPointAt",
   "selectedBoxMm", "pickBoxMm", "pointerClaimed", "walkPlace",
-  "shownLevel", "shownLevels", "viewLight", "walkBody", "viewSetsEyes", "walkColliders", "overFloor",
+  "shownLevel", "shownLevels", "viewLight", "walkBody", "viewSetsEyes", "walkColliders", "overFloor", "shapesAhead",
 ]);
 announceCalls(ModelViewer3D, READS, viewer => viewer.requestRedraw());
 
