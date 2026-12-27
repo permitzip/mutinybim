@@ -1208,6 +1208,71 @@ export default defineScript({
 });
 ```
 
+## Build a step in a continuous footing to the typical footing step
+
+A continuous footing whose top of footing steps down 16 in. in two 8 in. risers, built with building.footingStep (two 8 in. drops in the higher footing's bottom, 16 in. apart, the last 8 in. back from the first riser), beside the same rise drawn abruptly as two plain footings. The struct.footing_step check passes the first and names what is short on the second. A drafting standard, not a code, bearing or frost check.
+
+Run it: `npm run example -- footing-step`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/footing-step.ts`](../../packages/bim-script/examples/footing-step.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A step in a continuous footing, built the way the typical footing step is drawn, and the same change drawn abruptly.
+ *
+ * WF1 to WF3 come from `building.footingStep`, built as the typical footing step is drawn: the top of footing
+ * steps down 16 in. in two risers of 8 in. (a whole 8 in. masonry course each). The higher footing's bottom drops 8 in.
+ * twice, the two drops 16 in. apart (twice a drop) and the last 8 in. back from the first riser. The footing between the
+ * risers is thicker than T by the 8 in. still to drop, and the lowest is T again with its bottom level with the deepest
+ * drop. WF4 and WF5 are two plain footings at the same two tops with no stepped bottom: the higher one's bottom drops
+ * 16 in. right at the riser. The `struct.footing_step` check holds both to the same limits and says what is short on
+ * the second.
+ *
+ * The limits are the owner's typical footing step: at most 24 in. a drop, a run of twice the drop, 8 in. back from
+ * the riser and a rise of whole 8 in. courses. They are a drafting standard, set for a project in the rule's
+ * settings. Nothing here checks bearing, frost depth, reinforcement or the lap of the bars.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server ("run this script"), or
+ * `npm run example -- footing-step`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+// Keep this example clear of the Showcase building.
+const at = (x: number, y: number) => ({ x: units.ft(1000 + x), y: units.ft(900 + y) });
+const inches = (mm: number) => Math.round((mm / 25.4) * 100) / 100;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "A footing step built to the typical footing step, and the same rise drawn abruptly, on a sample away from the building." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+
+    // The step: 24 in. strip, 12 in. thick, top of footing 12 in. below the level, stepping down 16 in. in two risers.
+    const step = building.footingStep(ctx, {
+      level,
+      at: at(20, 0),
+      towardLowDeg: 0,
+      width: units.ft(2),
+      thickness: units.in(12),
+      highTop: units.in(-12),
+      rise: units.in(16),
+      mark: "WF1",
+      lowMark: "WF3",
+    });
+    ctx.report("Footing step", { high: step.highId, middle: step.midIds, low: step.lowId, dropsIn: step.dropsMm.map(inches), backFromRiserIn: step.stationsMm.map(inches) });
+
+    // The same rise drawn abruptly: two plain footings at the same two tops.
+    building.footing(ctx, { level, at: at(10, 20), width: units.ft(20), depth: units.ft(2), thickness: units.in(12), baseOffset: units.in(-12), mark: "WF4" });
+    building.footing(ctx, { level, at: at(30, 20), width: units.ft(20), depth: units.ft(2), thickness: units.in(12), baseOffset: units.in(-28), mark: "WF5" });
+
+    const findings = checks.clashes(ctx, { onlyRules: ["struct.footing_step"], scope: "touched" });
+    ctx.report("Footing step check", findings.map((f) => ({ footings: f.elementIds, message: f.message })));
+    ctx.label("WF1 to WF3 follow the typical footing step; WF4 to WF5 step abruptly and the check says what is short.");
+  },
+});
+```
+
 ## Check a rooftop unit weight with curb and net concrete fill
 
 Reads the Showcase RTU base weight. Reports a hold for unknown fill and a weight-only scenario with synthetic curb, accessories and uniform fill over net area.
@@ -6723,7 +6788,7 @@ export default defineScript({
 
 ## Check diffusers and sensors against modeled ceilings
 
-Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage. Then checks two ceiling occupancy sensors: each is on its own ceiling, so neither is found. Also reports how many lights and electrical devices were not checked because their types don't say what they mount on.
+Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage. Then checks two ceiling occupancy sensors: each is on its own ceiling, so neither is found. Reads that the E-102 pendants are suspended and the M-101 VAV box goes above the ceiling. Also reports how many lights and electrical devices were not checked because their types don't say what they mount on.
 
 Run it: `npm run example -- native-ceiling-hosts --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/native-ceiling-hosts.ts`](../../packages/bim-script/examples/native-ceiling-hosts.ts).
 
@@ -6752,6 +6817,10 @@ export default defineScript({
     const type = ctx.model.find(light);
     if (type?.kind === "part") ctx.report("LT-71 mounts on", parts.hosting(ctx, type.typeId));
     ctx.report("Recessed light without a ceiling", hosts([light]));
+    // A pendant hangs below the ceiling and a VAV box goes above it. Neither is made for a ceiling, so neither is asked for one.
+    const mounting = (typeId: string) => ctx.model.find(typeId) ? parts.hosting(ctx, typeId).mode : "not in this model";
+    ctx.report("E-102 pendants (F3) mount", mounting("builtin:linear-pendant-led@1"));
+    ctx.report("M-101 VAV box mounts", mounting("builtin:vav-8@2"));
     // A light or device whose type has no hosting isn't guessed at, only counted.
     const all = checks.clashReport(ctx, { onlyRules: ["no-host"], detail: "summary" });
     // On a model with no ceilings the rule can't run at all. Its 0 findings then aren't a pass, and not_run says why.
@@ -17048,6 +17117,8 @@ export default defineScript({
     const plan = documents.planView(ctx, { level: `Level ${STOREYS}`, name: "Level 6 Column Plan", scale: 192, discipline: "structure" });
     const section = documents.sectionView(ctx, {
       name: "Building Section",
+      // Keep the full height of the section. Only Level 6 plans get the cut marker.
+      markerLevelId: levels[STOREYS - 1],
       from: { x: units.ft(CENTRE.x - 55), y: units.ft(CENTRE.y - 10) },
       to: { x: units.ft(CENTRE.x + 55), y: units.ft(CENTRE.y - 10) },
       depth: units.ft(50),
@@ -27866,7 +27937,8 @@ Run it: `npm run example -- wood-product-catalog`, or paste it to an assistant c
  *    structural.compareWoodProducts tries the lumber grades on the girder.
  * 4. structural.woodProductValues gives a design its values. The girder is
  *    designed and saved with them.
- * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span, and
+ *    structural.catalogHoleRules gives them to the service check's own form.
  * 6. A revision lowers Fb. structural.woodProductChanges tells what it
  *    touches before it is written. Written, it changes no design: the saved
  *    girder reads as stale until it is designed again.
@@ -27955,6 +28027,7 @@ export default defineScript({
     const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
     const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
     ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+    ctx.report("4b. For structural.holeRules", structural.catalogHoleRules(ctx, joistValues, { members: ["SAMPLE J-20"], depth: inch(11.875), span: ft(16), flange: inch(1.5) }));
 
     // 6. Revision B lowers the bending value.
     const old = records[pick.record];
@@ -28454,6 +28527,92 @@ export default defineScript({
     pipe("DCW-3", 2, 8, 100.2);
     ctx.report("5. A 2 in pipe 1 in off the joists' bottom", show().filter((g) => g.system.includes("DCW-3")));
     ctx.label("Runs through wood framing against IRC 2021 R602.6 and R502.8. SAMPLE layout, not for construction.");
+  },
+});
+```
+
+## Services through wood framing: each contact, hole rules and another way
+
+Frames a 2x10 floor and an I-joist floor, runs a pipe through each and one that cuts the 2x10s' bottom edge, and sorts every contact with structural.serviceContacts. States the I-joist maker's hole row with structural.holeRules and reads again. Then asks structural.suggestServiceRoutes for ways round for the pipe that cuts, which changes nothing, and puts one in the preview when use_route names its rank. Hole row and code record are SAMPLE values.
+
+Run it: `npm run example -- wood-service-coordination`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-service-coordination.ts`](../../packages/bim-script/examples/wood-service-coordination.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Services through wood framing: what each contact is, the maker's hole rule
+ * for engineered joists, and another way for a pipe that cuts them.
+ *
+ * 1. The IRC Code of Record. A model with none gets a SAMPLE IRC 2021 record.
+ * 2. Two floors on walls: 2x10 joists, and SAMPLE I-joists.
+ * 3. Three pipes: one through the middle of the 2x10s, one that cuts their
+ *    bottom edge, and one through the I-joists' webs.
+ * 4. Sort every contact (structural.serviceContacts). The I-joists give
+ *    "insufficient": no hole rule is stated, and the missing document is named.
+ * 5. State the maker's hole row (structural.holeRules) and read again.
+ * 6. Ask for ways round for the pipe that cuts (structural.suggestServiceRoutes).
+ *    That changes nothing. A person picks one.
+ * 7. Set `use_route` to a rank to put that route in the preview, checked again.
+ *
+ * Run it: `npm run example -- wood-service-coordination`.
+ */
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const [X0, Y0] = [1500, -480];
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const JOIST = "SAMPLE 9-1/2 I-JOIST";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { use_route: { type: "number", label: "Route to use, by rank (0: none)", default: 0, min: 0, max: 5 } },
+  notes: { publicNote: "Frame two small wood floors, run three pipes through them, say what each contact is, and suggest another way for the one that cuts the joists, on SAMPLE values." },
+  run(ctx, values) {
+    const isIrc = (d: unknown) => typeof d === "object" && d !== null && "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc";
+    if (!ctx.model.ofKind("determination").some(isIrc)) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc",
+        title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+        inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for the service coordination example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no IRC Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "SC Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "SC Level 2", elevation: ft(9) });
+    const deck = (y: number) => ({
+      supports: [y, y + 12].map((v) => building.wall(ctx, { level: l1, from: at(0, v), to: at(16, v), thickness: inch(5.5), height: inch(98) })),
+      floor: building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, y), at(16, y), at(16, y + 12), at(0, y + 12)] }),
+    });
+    const sawn = structural.frameFloor(ctx, { ...deck(0), joistSize: "2x10", spacing: inch(16), direction: 90 });
+    const engineered = structural.frameFloor(ctx, { ...deck(20), joistProduct: { kind: "i_joist", label: JOIST, manufacturer: "Example Wood Co.", series: "SAMPLE", width: inch(2.5), depth: inch(9.5) }, spacing: inch(16), direction: 90 });
+
+    // The 2x10s run from 98 to 107.25 in above Level 1; their middle is 102.6 in up.
+    const pipe = (name: string, y: number, up: number) => {
+      const height = inch(up);
+      return routes.along(ctx, { level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: { id: ctx.id(`system-${name}`), kind: "domestic_cold_water", name }, height, points: [{ ...at(2, y), height }, { ...at(9, y), height }] }).segment(1);
+    };
+    pipe("DCW-1", 3, 102.6);
+    const low = pipe("DCW-2", 6, 98.5);
+    pipe("DCW-3", 26, 102.75);
+
+    const clearance = inch(0.5);
+    const show = (host: string) => structural.serviceContacts(ctx, { hosts: [host], clearance }).contacts.map((c) => `${c.class}: ${c.role} ${c.size}. ${c.why}${c.missing ? ` Missing: ${c.missing}.` : ""}`);
+    ctx.report("4. 2x10 joists", [...new Set(show(sawn))]);
+    ctx.report("4. I-joists, no hole rule stated", [...new Set(show(engineered))]);
+    structural.holeRules(ctx, engineered, [{ members: [JOIST], shape: "round", max: inch(6), fromSupport: inch(12), spacing: inch(8), flange: inch(1.5), source: "SAMPLE hole chart; copy your maker's", revision: "A" }]);
+    ctx.report("5. I-joists, with the maker's row", [...new Set(show(engineered))]);
+
+    const found = structural.suggestServiceRoutes(ctx, { run: low, clearance });
+    ctx.report("6. Another way for DCW-2", {
+      status: found.status, message: found.message,
+      routes: found.suggestions.map((s) => ({ rank: s.rank, through: s.through, bends: s.bends, holes: s.holes, length: s.length })),
+      notChecked: found.notChecked,
+    });
+    const chosen = found.suggestions.find((s) => s.rank === values.use_route);
+    if (chosen) ctx.report("7. Used", structural.useServiceRoute(ctx, found, chosen));
+    ctx.label("Services through wood framing, sorted, with another way for one. SAMPLE layout, not for construction.");
   },
 });
 ```
@@ -29729,6 +29888,148 @@ export default defineScript({
     write(25);
     ctx.report("5. Acceptance", { accepted, moreWind, putBack: structural.masonryWallOf(ctx, masonry).choice });
     ctx.label(`Masonry: ${read.units.length} units in the south wall, ${q.groutFt3.toFixed(0)} cu ft of grout. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+## What masonry walls stand on and what holds their tops
+
+A concrete block wall whose base steps up 16 in on two strip footings, and a block wall standing on another with brick outside. Each length is checked at its own height, its dowels in its own footing, and the strips' bending and soil bearing by the wall footing calculation. The upper wall's dowels are developed and lapped in the lower one, which is checked against the load it receives. Anchor bolts, the plate and the top connection are compared with the strengths their sources state. A plain opening has a lintel with stirrups, the brick has edge ties, flashing, end dams and weeps, and each wall's seismic design category and possible arching are reported. Every value is a sample.
+
+Run it: `npm run example -- masonry-wall-supports`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/masonry-wall-supports.ts`](../../packages/bim-script/examples/masonry-wall-supports.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * What masonry walls stand on, and what holds their tops.
+ *
+ * 1. Record: TMS 402-16, a SAMPLE one where the model has none.
+ * 2. A wall whose base steps up 16 in, on two strip footings. Each length is
+ *    checked at its own height and its dowels in its own footing. The strip's
+ *    bending and soil bearing go to the wall footing calculation. A plain
+ *    opening has a lintel with stirrups. The plate and the connection at the
+ *    top are compared with the strength their sources state.
+ * 3. A masonry wall on a masonry wall: the upper one's dowels are developed
+ *    and lapped in the lower one, and the lower is checked against the load it
+ *    receives. Its brick has ties beside the window, flashing at the base,
+ *    head and sill, end dams and weeps.
+ * 4. The seismic design category each wall is allowed in, and whether the
+ *    masonry over a lintel could arch. No load is taken off a lintel for it.
+ *
+ * Every load, strength and product is a SAMPLE.
+ *
+ * Run it: `npm run example -- masonry-wall-supports`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1500 * 12;
+const Y0 = -700 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const T = 7.625;
+/** The stepped wall, and where its base steps. */
+const LONG = 287.625;
+const STEP = 120;
+/** The two stacked walls. */
+const STACK = 191.625;
+const APART = 120;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Build a stepped masonry wall and two stacked ones on strip footings, and check their footings, dowels, bolts and top connections from stated SAMPLE loads." },
+  run(ctx) {
+    // 1. The Code of Record.
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.tms402");
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-tms402-sample", subject: { kind: "model" }, key: "code_of_record.structural.tms402", title: "Structural Code of Record: TMS 402-16 (SAMPLE)", value: "TMS 402-16",
+      inputs: [{ key: "instrument", value: "TMS 402" }, { key: "edition", value: "2016" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2016", confidence: "low",
+    });
+    const level = building.level(ctx, { name: "Masonry Supports Level 1", elevation: ft(0) });
+
+    // A strip 60 in wide and 14 in thick, its bars 3 in clear of the bottom, for the dowels to be laid out against.
+    const strip = (mark: string, from: number, to: number, y: number, topIn: number) => {
+      const id = building.footing(ctx, { level, at: at((from + to) / 2, y), width: inch(to - from), depth: inch(60), thickness: inch(14), baseOffset: inch(topIn), mark });
+      building.rebarMat(ctx, { level, at: at((from + to) / 2, y), xLength: inch(to - from - 6), yLength: inch(54), xCount: 6, yCount: Math.floor((to - from - 6) / 10) + 1, spacing: inch(10), diameter: inch(0.625), bottomCenter: inch(topIn - 10.6875), clearGap: inch(0), lower: "y", mark });
+      return id;
+    };
+    const layout = {
+      unit: { nominalThicknessIn: 8 as const, faceShellIn: 1.25, webIn: 1, densityPcf: 115, source: "SAMPLE: a unit data sheet", status: "unverified" as const },
+      bearing: "bearing" as const, grout: "partial" as const, vertical: { size: 5, spacingIn: 32 }, jambCells: 1, bondBeams: [{ at: "top" as const, bars: { size: 5, count: 2 } }],
+      dowels: { size: 5, embedIn: 9, projectIn: 24, hooked: true }, lapIn: 24, longestBarFt: 20, groutPcf: 140,
+    };
+    const wall = (axialPlf: number) => ({ axialPlf, eccentricityIn: 1, wallPsf: 55, transversePsf: 25, ductilityAxialPlf: axialPlf + 250, service: { axialPlf: axialPlf - 200, wallPsf: 46, transversePsf: 15 }, ends: "pinned" as const });
+    const design = {
+      method: "strength" as const, combination: "SAMPLE: 0.9D + 1.0W and 1.2D + 1.0W + L taken together", loadSource: SAMPLE, material: { fmPsi: 2000, fyPsi: 60_000, ruptureFrPsi: 84, source: SAMPLE },
+      strips: { widthIn: 48, source: SAMPLE }, lintels: { "*": { uniformPlf: 1100, service: { uniformPlf: 800, spanOver: 600 } } },
+      seismic: { category: "B" as const, resists: false, source: "SAMPLE: the project's design criteria" },
+      separately: { movement_joints: "SAMPLE: note 4 on S-501", lateral: "SAMPLE: lateral calculation L-1" },
+    };
+    const base = (deadPlf: number) => ({
+      concrete: "ACI 318-19" as const, fcPsi: 4000, coverIn: 3, source: SAMPLE,
+      footing: { deadPlf, livePlf: 300, allowableBearingPsf: 2000, fyPsi: 60_000, transverse: { size: 5, spacingIn: 10 }, longitudinal: { size: 5, count: 6 }, source: "SAMPLE: a soils report" },
+    });
+    // The connector's strength is its maker's. The kit supplies none.
+    const top = (plate: boolean) => ({
+      upliftPlf: 200, alongPlf: 100, acrossPlf: 160, source: SAMPLE, strength: { upliftPlf: 700, alongPlf: 500, acrossPlf: 560, source: "SAMPLE: a connector's report" },
+      ...(plate ? { plate: { upliftLb: 2400, alongLb: 1500, acrossLb: 2000, source: "SAMPLE: a plate calculation" } } : {}),
+    });
+
+    // 2. The wall that steps. Its lower length runs from its start to the step.
+    const [low, high] = [strip("SF1", -12, STEP, T / 2, 0), strip("SF2", STEP, LONG + 12, T / 2, 16)];
+    const stepped = building.wall(ctx, { level, from: at(0, T / 2), to: at(LONG, T / 2), thickness: inch(T), height: inch(120), material: "architecture.cmu" });
+    const gap = building.wallOpening(ctx, { wall: stepped, along: inch(215.8125), sill: inch(56), width: inch(48.375), height: inch(40), mark: "PO1" });
+    const steppedSet = structural.masonryWall(ctx, {
+      wallId: stepped,
+      layout: {
+        ...layout, supportId: low, steps: [{ atIn: STEP, riseIn: 16, supportId: high }], anchors: { diameterIn: 0.5, spacingIn: 48, embedIn: 7, projectIn: 2.5, endIn: 10, for: "plate", source: SAMPLE },
+        openings: { [gap]: { lintelMark: "SL1", lintel: { type: "masonry", courses: 2, bearingIn: 7.625, bars: { size: 5, count: 1 }, barDepthIn: 12.5, stirrups: { size: 3, spacingIn: 8, topBars: { size: 4, count: 1 } } } } },
+      },
+      design: { ...design, wall: wall(900), base: base(1200), anchors: { type: "headed", fyPsi: 36_000, upliftPlf: 200, alongPlf: 100, acrossPlf: 160, source: SAMPLE }, top: top(true) },
+    });
+
+    // 3. A masonry wall on a masonry wall, the lower one bricked outside.
+    const y = APART + T / 2;
+    const under = strip("SF3", -12, STACK + 12, y, 0);
+    const lower = building.wall(ctx, { level, from: at(0, y), to: at(STACK, y), thickness: inch(T), height: inch(96), material: "architecture.cmu" });
+    const upper = building.wall(ctx, { level, from: at(0, y), to: at(STACK, y), thickness: inch(T), height: inch(64), base: { offset: inch(96) }, material: "architecture.cmu" });
+    // Between two bars, so every dowel above stands on a bar and in grout.
+    const window = building.window(ctx, { wall: lower, along: inch(83.8125), sill: inch(32), width: inch(24.375), height: inch(40), mark: "SN1" });
+    const upperSet = structural.masonryWall(ctx, {
+      wallId: upper, layout: { ...layout, supportId: lower, dowels: { size: 5, embedIn: 22, projectIn: 24 } },
+      design: { ...design, lintels: undefined, wall: wall(900), base: { masonry: true, source: SAMPLE }, top: top(false) },
+    });
+    const lowerSet = structural.masonryWall(ctx, {
+      wallId: lower,
+      layout: {
+        ...layout, supportId: under, aboveId: upper, openings: { [window]: { lintelMark: "SL2", lintel: { type: "masonry", courses: 2, bearingIn: 7.625, bars: { size: 5, count: 1 }, barDepthIn: 12.5, hooked: true } } },
+        // Three courses of brick to a course of block, so the ties meet a bed joint of each.
+        veneer: {
+          side: "right", unit: { thicknessIn: 3.625, highIn: 2.25, lengthIn: 7.625, weightPsf: 40, source: SAMPLE }, jointIn: 5 / 12, cavityIn: 2, support: "SAMPLE: stands on the footing", overOpenings: "SAMPLE: a loose steel angle",
+          ties: { product: "SAMPLE adjustable tie", acrossIn: 24, upIn: 16, attachment: "bed_joint", edges: { withinIn: 12, apartIn: 24, source: "SAMPLE: a veneer guide the engineer names" }, source: SAMPLE },
+          flashing: { detail: "SAMPLE: detail 5 on S-501", weepIn: 24, at: ["base", "heads", "sills"], pastIn: 8, damIn: 2, upIn: 8 },
+        },
+      },
+      design: {
+        ...design, wall: wall(1250), base: base(1400),
+        separately: { ...design.separately, top: "SAMPLE: the upper wall's dowels are checked with it" },
+      },
+    });
+
+    // 4. What each one says.
+    for (const [name, id] of [["2. Stepped wall", steppedSet], ["3. Upper wall", upperSet], ["3. Lower wall", lowerSet]] as const) {
+      const r = structural.masonryWallOf(ctx, id);
+      ctx.report(name, {
+        complete: r.complete, support: r.support.why, checks: r.design.map((d) => `${d.target}: ${d.status}, ${d.why}`), settled: r.separate.map((i) => `${i.label}: ${i.status}`), unresolved: r.unresolved,
+        arching: r.arching.map((a) => `${a.state === "thrust_open" ? "Could arch" : "Can't arch"}: ${a.why.join("; ")}. The triangle over it weighs ${Math.round(a.triangleLb ?? 0)} lb`),
+        brick: r.veneer && `${r.veneer.ties} ties, ${r.veneer.edgeTies} of them at edges, ${r.veneer.flashingFt.toFixed(1)} ft of flashing, ${r.veneer.endDams} end dams, ${r.veneer.weeps} weeps`,
+        findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+      });
+    }
+    ctx.label("Masonry supports: footings, dowels and top connections checked. SAMPLE values, not for construction.");
   },
 });
 ```
@@ -36316,7 +36617,7 @@ export default defineScript({
 
 ## Wall thickness against its type
 
-Draws two walls of one 6 in. partition type, one at the type's thickness and one 4 1/2 in. thick, and runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.
+Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.
 
 Run it: `npm run example -- wall-type-thickness`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-type-thickness.ts`](../../packages/bim-script/examples/wall-type-thickness.ts).
 
@@ -36330,7 +36631,7 @@ Run it: `npm run example -- wall-type-thickness`, or paste it to an assistant co
 // the type, both thicknesses and the difference. Walls with no type, and types with no thickness, are not checked.
 // The check reports only; `fix` puts the wall back on its type's thickness with `building.setType`.
 //
-// Showcase sheet A-1108 shows the same two walls. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
+// Showcase sheet A-1108 shows the same tee. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
 import { building, checks, defineScript, units } from "@permitzip/bim-script";
 
 const { ft } = units;
@@ -36351,13 +36652,16 @@ export default defineScript({
     // A 6 in. partition type: its size is the thickness every wall of the type should have.
     ctx.edit({ type: "create_element_type", typeId: TYPE, name: "Partition P6", forKinds: ["wall"], size: { thicknessMm: 152.4 } });
     // This wall takes the type's thickness.
-    const matchesId = building.wall(ctx, { level, from: at(0, 8), to: at(12, 8), typeId: TYPE, height: ft(9) });
+    const matchesId = building.wall(ctx, { level, from: at(0, 6), to: at(6, 6), typeId: TYPE, height: ft(9) });
     // This one is drawn at its own 4 1/2 in.
-    const differsId = building.wall(ctx, { level, from: at(0, 0), to: at(12, 0), typeId: TYPE, thickness: inch(4.5), height: ft(9) });
+    const differsId = building.wall(ctx, { level, from: at(6, 6), to: at(12, 6), typeId: TYPE, thickness: inch(4.5), height: ft(9) });
+
+    // Draw all three ends to the same point. The thicker wall spans the return and the thinner wall stops there.
+    const returnId = building.wall(ctx, { level, from: at(6, 0), to: at(6, 6), thickness: inch(4), height: ft(9) });
 
     const rule = checks.rules(ctx, { ids: [RULE] })[0];
     const found = checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" });
-    if (found.length !== 1 || !found[0]!.elementIds.includes(differsId) || found.some((f) => f.elementIds.includes(matchesId))) {
+    if (found.length !== 1 || !found[0]!.elementIds.includes(differsId) || found.some((f) => f.elementIds.includes(matchesId) || f.elementIds.includes(returnId))) {
       throw new Error(`Expected one warning, on the 4 1/2 in. wall only; got ${JSON.stringify(found.map((f) => f.message))}`);
     }
     // Picking the type again sets the wall to the type's 6 in. and the warning clears. Setting the type it already has

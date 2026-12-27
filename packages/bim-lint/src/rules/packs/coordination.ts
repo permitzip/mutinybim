@@ -79,6 +79,9 @@ import { CLASH_OUTLINE, framingThroughShell, crossesRoofFace } from "./shell-cro
  * A frame that says how it wraps its opening's edge (`openingWrapOf`) meets
  * that wall by design too: its hole must be there, the wall must fit its
  * throat, and its own solid must clear the wall (`matchWrap`).
+ * An add-on's rule can read a pair closer than two solids can (a pipe in a
+ * hole its joist's code allows). While that rule runs, the pair is its own to
+ * report and none of these rules list it (`RuleDef.settles`).
  *
  * What stands wholly in the studs of a wall that states its layers (a riser, a
  * device box) meets no wall either, nor does a pipe that comes square through
@@ -773,6 +776,8 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     // An ordinary uncut riser retains its penetration review. A riser
     // intersecting both void and solid is an undersized or misplaced cut.
     if (floor?.kind === "slab" && (measure.kind !== "overlap" || !inHostOpening(ctx, body, other, floor))) continue;
+    // An add-on's rule that reads this pair closer than two solids (a pipe in a joist's hole) speaks for it.
+    if (obstacle && ctx.settled(obstacle, el, measure)) continue;
     out.push({
       other, measure, clearanceMm, isStructure,
       ...(linkedFace !== undefined ? { linkedFace } : {}),
