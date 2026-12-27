@@ -31,8 +31,17 @@ export function registerPartMeshProvider(next: PartMeshProvider | null): void {
 
 const modelKeys = new WeakMap<AnyPartModel, { readonly shape: string; readonly imports: ReturnType<typeof shapesFromFiles> }>();
 
-/** The model's shape, without its types table (sizes don't change the recipe). */
-export function modelMeshKey(model: AnyPartModel, detail: DetailLevel): string {
+/**
+ * What a part type's solids depend on beside its definition and sizes: the solid engine, and the files it takes a shape
+ * from as loaded now. Solids kept while this stays the same are still right, whatever other files have come.
+ */
+export function partShapeSources(model: AnyPartModel | undefined): string {
+  if (!model) return "";
+  const { imports } = keyOfModel(model);
+  return imports.length === 0 ? `${partMeshProviderGeneration}` : `${partMeshProviderGeneration}|${fileShapeKeys(imports, "fine").join(",")}`;
+}
+
+function keyOfModel(model: AnyPartModel) {
   let key = modelKeys.get(model);
   if (!key) {
     const { types: _sizes, ...rest } = model;
@@ -43,6 +52,12 @@ export function modelMeshKey(model: AnyPartModel, detail: DetailLevel): string {
     key = { shape: [canonicalJson(shape), ...skins].join("|"), imports };
     modelKeys.set(model, key);
   }
+  return key;
+}
+
+/** The model's shape, without its types table (sizes don't change the recipe). */
+export function modelMeshKey(model: AnyPartModel, detail: DetailLevel): string {
+  const key = keyOfModel(model);
   if (key.imports.length === 0) return key.shape;
   return `${key.shape}|imports:${fileShapeKeys(key.imports, detail).join(",")}`;
 }

@@ -25,6 +25,40 @@ describe("annual facility meters with more than one reporting frequency", () => 
     }
   });
 
+  it("treats negative facility consumption as missing and preserves a measured zero", () => {
+    const months = "January February March April May June July August September October November December".split(" ");
+    const meterCsv = [
+      "Date/Time,Electricity:Facility [kWh](Monthly)",
+      ...months.map((month, i) => `${month},${i === 1 ? -100 : 100}`),
+    ].join("\n");
+    const partial = parseAnnualEnergyResults({ meterCsv }, 100);
+    expect(partial.incompleteYear).toBe(true);
+    expect(partial.totalSiteKwh).toBe(1100);
+    expect(partial.endUses.electricityTotalKwh).toBe(1100);
+
+    const tabularCsv = "Monthly Electricity\n,Month,Electricity [kWh]\n,February,100";
+    const filled = parseAnnualEnergyResults({ meterCsv, tabularCsv }, 100);
+    expect(filled.monthlyKwh[1]).toBe(100);
+    expect(filled.totalSiteKwh).toBe(1200);
+    expect(filled.endUses.electricityTotalKwh).toBe(1200);
+    expect(filled.incompleteYear).toBeUndefined();
+
+    const zero = parseAnnualEnergyResults({ meterCsv: meterCsv.replace("-100", "0"), tabularCsv }, 100);
+    expect(zero.monthlyKwh[1]).toBe(0);
+    expect(zero.totalSiteKwh).toBe(1100);
+    expect(zero.endUses.electricityTotalKwh).toBe(1100);
+    expect(zero.incompleteYear).toBeUndefined();
+  });
+
+  it("does not price a negative bill as replacement electricity", () => {
+    const meterCsv = "Date/Time,Electricity:Facility [kWh](Monthly)\nFebruary,-100";
+    const tabularCsv = "Monthly Electricity\n,Month,Electricity:Facility [kWh]\n,February,-100";
+    const report = parseAnnualEnergyResults({ meterCsv, tabularCsv }, 100);
+    expect(report.incompleteYear).toBe(true);
+    expect(report.totalSiteKwh).toBe(0);
+    expect(report.endUses.electricityTotalKwh).toBe(0);
+  });
+
   it("filters out power and non-facility columns before selecting monthly energy", () => {
     const meterCsv = [
       "Date/Time,NetElectricity:Facility [kWh](Monthly),Electricity:Facility [W](Monthly),Electricity:Facility [J](Daily),Electricity:Facility [kBtu](Monthly)",
@@ -79,6 +113,9 @@ describe("annual facility meters with more than one reporting frequency", () => 
     expect(report.incompleteYear).toBeUndefined();
     expect(report.warnings.join(" ")).toContain(`Used Electricity:Facility [J](${frequency})`);
 
+    const negative = meterCsv.replace(/,720(?=\n)/, ",-1");
+    expect(parseAnnualEnergyResults({ meterCsv: negative }, 100).totalSiteKwh).toBe(8760 - 744);
+
     // A gap in the interval series cannot supply a missing month or bring sizing days back.
     const incomplete = meterCsv.replace(/(\n2\/1[^,]*,)[^,]*,/, "$1,");
     const skipped = parseAnnualEnergyResults({ meterCsv: incomplete }, 100);
@@ -97,6 +134,55 @@ describe("annual facility meters with more than one reporting frequency", () => 
     const separate = parseAnnualEnergyResults({ meterCsv: gas }, 100);
     expect(separate.endUses.electricityTotalKwh).toBe(8760 - 744 - 672 - 744);
     expect(separate.endUses.fuelTotalKwh).toBe(8760);
+  });
+
+  it.each(["Daily", "Hourly"])("recovers an incomplete %s meter from the same meter at the other frequency", (first) => {
+    const dailyFirst = first === "Daily";
+    const row = (stamp: string, daily: string, hourly: string) =>
+      dailyFirst ? [stamp, daily, hourly].join(",") : [stamp, hourly, daily].join(",");
+    const rows = [
+      row("Date/Time", "Electricity:Facility [kWh](Daily)", "Electricity:Facility [J](Hourly)"),
+      row("07/21 24:00:00", "999", "999"),
+    ];
+    [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].forEach((days, month) => {
+      for (let day = 1; day <= days; day++) {
+        for (let hour = 1; hour <= 24; hour++) {
+          rows.push(row(`${month + 1}/${day} ${hour}:00:00`, hour === 24 ? "24" : "", "3600000"));
+        }
+      }
+    });
+    const firstMidnight = rows.findIndex((line) => line.startsWith("1/1 24:00:00,"));
+    const read = (value: string) => {
+      rows[firstMidnight] = row("1/1 24:00:00", dailyFirst ? value : "24", dailyFirst ? "3600000" : value);
+      return parseAnnualEnergyResults({ meterCsv: rows.join("\n") }, 100);
+    };
+    const recovered = read("");
+    expect(recovered.totalSiteKwh).toBe(8760);
+    expect(recovered.endUses.electricityTotalKwh).toBe(8760);
+    expect(recovered.incompleteYear).toBeUndefined();
+    expect(recovered.warnings.join(" ")).toContain(`Used Electricity:Facility ${dailyFirst ? "[J](Hourly)" : "[kWh](Daily)"}`);
+    expect(read(dailyFirst ? "-24" : "-3600000").totalSiteKwh).toBe(8760);
+    expect(read("0").totalSiteKwh).toBe(8760 - (dailyFirst ? 24 : 1));
+    rows[firstMidnight] = row("1/1 24:00:00", "24", "3600000");
+    // Losing an entire daytime row still leaves all daily totals. Losing the
+    // timestamp for a daily total must never pass the same check.
+    const damaged = (hour: number, copies: number, date = "1/1") => {
+      const copy = [...rows];
+      const index = copy.findIndex((line) => line.startsWith(`${date} ${hour}:00:00,`));
+      if (index < 0) throw new Error("Missing test timestamp");
+      copy.splice(index, 1, ...Array<string>(copies).fill(copy[index]!));
+      return parseAnnualEnergyResults({ meterCsv: copy.join("\n") }, 100);
+    };
+    for (const copies of [0, 2]) {
+      const report = damaged(14, copies);
+      expect(report.totalSiteKwh).toBe(8760);
+      expect(report.incompleteYear).toBeUndefined();
+      expect(damaged(24, copies).incompleteYear).toBe(true);
+      // At 01:00 the next row checked backwards belongs to the previous day.
+      const firstHour = damaged(1, copies, "2/1");
+      expect(firstHour.totalSiteKwh).toBe(8760);
+      expect(firstHour.incompleteYear).toBeUndefined();
+    }
   });
 
   it.each([28, 29])("skips sizing days in complete daily and hourly weather years with %i February days", (february) => {
