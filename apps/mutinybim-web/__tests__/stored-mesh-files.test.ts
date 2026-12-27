@@ -4,6 +4,7 @@
  * A model's own mesh files in the app: served, copied with a copy and deleted with the model, on a hosted app with
  * uploads and on a self-hosted one with only its disk. What a store itself has to do is `model-content.test.ts`.
  */
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -15,7 +16,7 @@ import { createApp, type App } from "../src/app";
 import type { WebConfig } from "../src/config";
 import { keepMeshFile } from "../src/model-mesh-files";
 import { blankModel } from "../src/models";
-import { createLocalWebStorage, type WebStorage, type WebStorageContext } from "../src/web-storage";
+import { createLocalWebStorage, type WebModels, type WebStorage, type WebStorageContext } from "../src/web-storage";
 import { hostedStandIn } from "./hosted-content";
 
 const solid = (size: number) => meshFileOf({ positions: Float64Array.from([0, 0, 0, size, 0, 0, 0, size, 0, 0, 0, size]), indices: Uint32Array.from([0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2]) });
@@ -28,7 +29,10 @@ const { state, used, open } = hostedStandIn({ ownerOf: (model) => ownerOf(model)
 beforeEach(() => { state.rows = []; state.objects.clear(); state.quota = 10_000; state.onWrite = null; });
 
 describe("in the app", () => {
-  let dataDir = "", base = "", app: App | null = null, hosted = true, storage: WebStorage;
+  let dataDir = "", base = "", app: App<WebModels> | null = null, hosted = true, storage: WebStorage;
+  /** Runs after a request looked for an earlier copy, before it goes on. */
+  let onReceipt: (() => Promise<void>) | null = null;
+  let submit: (modelId: string, name: string) => Promise<unknown>;
   const accounts = <T,>(read: (db: DatabaseSync) => T): T => {
     const db = new DatabaseSync(path.join(dataDir, "accounts.sqlite"));
     try { return read(db); } finally { db.close(); }
@@ -45,6 +49,11 @@ describe("in the app", () => {
     const page = await (await get(`/models/${modelId}/fork`, cookie)).text();
     return { creation_key: page.match(/name="creation_key" value="([^"]+)"/)![1]!, source_revision: page.match(/name="source_revision" value="([^"]+)"/)![1]!, name: "The copy" };
   }
+  /** Hides the log line that says what failed. */
+  async function quietly<T>(work: () => Promise<T>): Promise<T> {
+    const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try { return await work(); } finally { log.mockRestore(); }
+  }
   const idIn = (response: Response) => response.headers.get("location")?.match(/\/m\/([a-z0-9-]+)/)?.[1];
 
   beforeAll(() => {
@@ -56,8 +65,15 @@ describe("in the app", () => {
   const config = (port: number): WebConfig => ({ port, host: "127.0.0.1", origin: `http://127.0.0.1:${port}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false });
   const options = { editor: false, storage: (context: WebStorageContext) => {
     const local = createLocalWebStorage(context, undefined, hosted ? { uploads: open() } : undefined);
-    storage = local;
-    return local;
+    const { creator, models } = local;
+    storage = { ...local, creator: {
+      create: creator.create.bind(creator), fork: creator.fork.bind(creator), recover: creator.recover.bind(creator),
+      template: creator.template.bind(creator), fromTemplate: creator.fromTemplate.bind(creator), cancel: creator.cancel.bind(creator),
+      async forkReceipt(...args) { const found = await creator.forkReceipt(...args); await onReceipt?.(); return found; },
+    } };
+    submit = async (modelId, name) => (await models.host(modelId)).main.sequencer.submit({ idempotencyKey: name, baseRevision: 0,
+      actor: { kind: "human", id: userId, name: "Owner" }, command: { type: "create_level", levelId: name, name, elevationMm: 9000 } });
+    return storage;
   } };
   /** Starts the app on this folder, at an address of its own. */
   async function start() {
@@ -116,31 +132,82 @@ describe("in the app", () => {
     expect(state.rows).toHaveLength(2);
   }, 60_000);
 
-  test("a copy whose files can't all be stored is taken away again, and its form can't bring it back", async () => {
+  test("a copy whose files can't all be stored stays, says so, and the same form finishes it", async () => {
     let writes = 0;
     state.onWrite = (bytes) => ++writes === 2 ? null : bytes;
     const form = await forkForm(source, cookie);
-    const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
-    try { expect((await post(`/models/${source}/fork`, form, cookie)).status).toBe(503); } finally { log.mockRestore(); }
-    expect(modelIds()).toEqual([source]);
-    expect(state.rows.filter((row) => ownerOf(row.model_id) !== null)).toHaveLength(2);
+    const answer = await quietly(() => post(`/models/${source}/fork`, form, cookie));
+    expect(answer.status).toBe(503);
+    expect(await answer.text()).toContain("The copy is in My models");
+    const copy = modelIds().find((id) => id !== source)!;
+    expect((await get(`/models/${copy}/files`, cookie)).status).toBe(200);
+    // Again, while it still can't: still there.
+    state.onWrite = () => null;
+    expect((await quietly(() => post(`/models/${source}/fork`, form, cookie))).status).toBe(503);
     state.onWrite = null;
-    expect((await post(`/models/${source}/fork`, form, cookie)).status).toBe(410);
-    expect(idIn(await post(`/models/${source}/fork`, await forkForm(source, cookie), cookie))).toBeDefined();
+    expect(idIn(await post(`/models/${source}/fork`, form, cookie))).toBe(copy);
+    for (const { info } of [stone, bench]) expect((await fileOf(copy, info.digest, cookie)).status).toBe(200);
+    expect(modelIds()).toHaveLength(2);
   }, 60_000);
 
-  test("an earlier copy is never removed because its files can't be stored now; the same form finishes it", async () => {
+  test("room that runs out while a copy's files are stored: the copy stays and the page says to free some", async () => {
+    const form = await forkForm(source, cookie);
+    state.onWrite = (bytes) => { state.quota = 0; return bytes; };
+    const answer = await post(`/models/${source}/fork`, form, cookie);
+    expect(answer.status).toBe(409);
+    expect(await answer.text()).toContain("Free some storage first");
+    expect(modelIds()).toHaveLength(2);
+  }, 60_000);
+
+  test("two requests with one form: when the second fails, the copy the first one opened keeps its files", async () => {
+    const form = await forkForm(source, cookie);
+    let release = () => {}, arrived = () => {};
+    const waiting = new Promise<void>((resolve) => { arrived = resolve; });
+    onReceipt = () => { onReceipt = null; arrived(); return new Promise<void>((resolve) => { release = resolve; }); };
+    const second = post(`/models/${source}/fork`, form, cookie);
+    await waiting;
+    const copy = idIn(await post(`/models/${source}/fork`, form, cookie))!;
+    const read = jest.spyOn(storage.content!, "read").mockRejectedValue(new Error("the store is down"));
+    let answer: Response;
+    try { answer = await quietly(() => { release(); return second; }); } finally { read.mockRestore(); }
+    expect(answer.status).toBe(503);
+    expect(modelIds().sort()).toEqual([source, copy].sort());
+    expect((await get(`/models/${copy}/files`, cookie)).status).toBe(200);
+    for (const { info } of [stone, bench]) expect((await fileOf(copy, info.digest, cookie)).status).toBe(200);
+  }, 60_000);
+
+  test("an edit that lands just after the last look at a copy whose files failed is kept", async () => {
+    let copy = "", edited = false;
+    const edit = async () => { edited = true; await submit(copy, "upper"); };
+    const { models } = storage, head = models.head.bind(models);
+    state.onWrite = () => null;
+    const looks = jest.spyOn(models, "head").mockImplementation(async (id) => {
+      const seen = await head(id);
+      // The first look at the copy is for the files it needs. Any later one could only be to decide what to do with it.
+      if (id !== source && copy && !edited) await edit();
+      if (id !== source) copy = id;
+      return seen;
+    });
+    try { expect((await quietly(async () => post(`/models/${source}/fork`, await forkForm(source, cookie), cookie))).status).toBe(503); } finally { looks.mockRestore(); }
+    if (!edited) await edit();
+    expect(modelIds().sort()).toEqual([source, copy].sort());
+    expect((await models.head(copy)).elements.upper).toMatchObject({ name: "upper" });
+  }, 60_000);
+
+  test("a template made from a model, and a model made from the template, each have their own files", async () => {
+    const template = idIn(await post("/models/templates", { name: "Ours", from: source, keeps: "everything", creation_key: randomUUID() }, cookie))!;
+    const made = idIn(await post("/models", { name: "Made", start: `template:${template}`, creation_key: randomUUID() }, cookie))!;
+    for (const id of [source, template]) await post(`/models/${id}/delete`, {}, cookie);
+    for (const { info } of [stone, bench]) expect((await fileOf(made, info.digest, cookie)).status).toBe(200);
+  }, 60_000);
+
+  test("a copy interrupted before it had all its files is finished by the same form", async () => {
     const form = await forkForm(source, cookie);
     const copy = idIn(await post(`/models/${source}/fork`, form, cookie))!;
     // As if the server had stopped before the copy had its second file.
     state.rows = state.rows.filter((row) => row.model_id !== copy || row.content_digest !== bench.info.digest);
     state.onWrite = () => null;
-    const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      const answer = await post(`/models/${source}/fork`, form, cookie);
-      expect(answer.status).toBe(503);
-      expect(await answer.text()).toContain("This copy was made earlier");
-    } finally { log.mockRestore(); }
+    expect((await quietly(() => post(`/models/${source}/fork`, form, cookie))).status).toBe(503);
     expect(modelIds().sort()).toEqual([source, copy].sort());
     state.onWrite = null;
     expect(idIn(await post(`/models/${source}/fork`, form, cookie))).toBe(copy);

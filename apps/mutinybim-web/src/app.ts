@@ -55,7 +55,7 @@ import { openSupabaseStore } from "./db-supabase";
 import { createThermalWorkerFetch } from "./thermal-fetch";
 import { messagesNamed, startRequest } from "./loop-delay";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
-import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
+import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, summarize, TEMPLATE_START } from "./models";
 import { createLocalWebStorage, type WebModelHub, type WebModels, type WebStorage, type WebStorageFactory } from "./web-storage";
 import { watchReview } from "./review-watch";
 import { parseReviewPublicationRequest, parseReviewPublicationResponse } from "./model-reviews";
@@ -889,6 +889,53 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (response === "decline" && early?.state === "declined") notice = { kind: "ok", text: "Invitation dismissed. You can join later in Settings." };
     if (response === "withdraw" && early?.state === "declined") notice = { kind: "ok", text: "You’re off the list. No signup details are on file." };
     return { status, body: modelsPage(config, user, own, shared, flash ?? notice ?? undefined, linked, pending, inbox, invitations, usage, offer) };
+  }
+
+  /** One of the person's own templates. Null for any other model: a form can name any id. */
+  async function ownTemplate(user: UserRow, modelId: string): Promise<ModelRow | null> {
+    const model = await db.modelById(modelId);
+    return model?.owner_id === user.id && model.is_template ? model : null;
+  }
+
+  /**
+   * Gives a copy the files its records name, then opens it. They come after its record, because they belong to it. By
+   * then the copy is in My models, and another request with the same form may have opened it. So a copy is never removed
+   * here: one that lacks files stays, and sending the form again adds them.
+   */
+  async function openCopy(res: ServerResponse, user: UserRow, sourceId: string, copyId: string): Promise<void> {
+    const row = await db.modelById(copyId);
+    if (!row) throw new Refusal(410, "That copy is gone. Open the original and use a fresh form.");
+    const files = content && row.owner_id === user.id
+      ? meshFilesToCopy(await models.head(copyId), (digest) => showcaseMeshFile(digest) !== null) : [];
+    const copied = !content || files.length === 0 ? "kept"
+      : await copyMeshFiles(content, user.id, sourceId, copyId, files).catch((err: unknown) => {
+        console.error("[mutinybim-web] a copy's imported shapes weren't stored", { modelId: copyId, err });
+        return "failed" as const;
+      });
+    if (copied === "kept") return redirect(res, `/m/${copyId}?view=plan`);
+    if (copied === "busy") throw new Refusal(503, "This copy's imported shapes are still being stored. Submit the same form again in a moment.");
+    const first = copied !== "full" ? "Go back and submit" : uploads ? "Free some storage first, then go back and submit"
+      : "Ask whoever runs this server to free some space, then go back and submit";
+    throw new Refusal(copied === "full" ? 409 : 503, `The copy is in My models, but some of its imported shapes could not be stored. Everything else is there. ${first} the same form to add them.`);
+  }
+
+  /** Opens the model a form just made, or says on My models why there is none. `sourceId` is the model or template it copies. */
+  async function madeModel(res: ServerResponse, user: UserRow, result: Awaited<ReturnType<typeof creator.create>>, sourceId?: string): Promise<void> {
+    const refuse = async (status: number, text: string) => {
+      const view = await modelsView(user, { kind: "error", text }, status);
+      return html(res, view.status, view.body);
+    };
+    if (result === "quota") {
+      return refuse(409, `A free account keeps up to ${config.modelLimit} ${config.modelLimit === 1 ? "model" : "models"}. Free a slot to make another.`);
+    }
+    if (result === "conflict") return refuse(409, "This form already requested a different model. Use a fresh form to make another.");
+    if (result === "busy") {
+      res.setHeader("retry-after", "1");
+      return refuse(503, "Your model is being created. Reopen My models to see it.");
+    }
+    if (result.state === "abandoned") return refuse(410, "The starter could not be published. Use a fresh form to create the model.");
+    if (sourceId) return openCopy(res, user, sourceId, result.model_id);
+    return redirect(res, `/m/${result.model_id}?view=plan`);
   }
 
   /** Runs work after the reply has gone; `settled()` and `close()` wait for it. */
@@ -1835,7 +1882,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           const view = await modelsView(user, { kind: "error", text: "Give the model a name." }, 400);
           return html(res, view.status, view.body);
         }
-        if (!isStarterKind(start) || !previewOfStarter(start)) {
+        const templateId = start.startsWith(TEMPLATE_START) ? start.slice(TEMPLATE_START.length) : null;
+        const template = templateId && await ownTemplate(user, templateId) ? await models.head(templateId) : null;
+        // Asked again after the read: a handover can finish while the template loads.
+        if (templateId && !(template && await ownTemplate(user, templateId))) {
+          const view = await modelsView(user, { kind: "error", text: "That template is no longer yours to use. Choose another start below." }, 400);
+          return html(res, view.status, view.body);
+        }
+        if (!template && (!isStarterKind(start) || !previewOfStarter(start))) {
           const view = await modelsView(user, { kind: "error", text: "That model starter is not available. Choose one of the starters below." }, 400);
           return html(res, view.status, view.body);
         }
@@ -1844,26 +1898,10 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           const view = await modelsView(user, { kind: "error", text: "Open My models and submit a fresh creation form." }, 400);
           return html(res, view.status, view.body);
         }
-        const result = await creator.create(user.id, key, name, start, config.modelLimit);
-        if (result === "quota") {
-          const unit = config.modelLimit === 1 ? "model" : "models";
-          const view = await modelsView(user, { kind: "error", text: `A free account keeps up to ${config.modelLimit} ${unit}. Free a slot to make another.` }, 409);
-          return html(res, view.status, view.body);
-        }
-        if (result === "conflict") {
-          const view = await modelsView(user, { kind: "error", text: "This form already requested a different model. Use a fresh form to make another." }, 409);
-          return html(res, view.status, view.body);
-        }
-        if (result === "busy") {
-          res.setHeader("retry-after", "1");
-          const view = await modelsView(user, { kind: "error", text: "Your model is being created. Reopen My models to see it." }, 503);
-          return html(res, view.status, view.body);
-        }
-        if (result.state === "abandoned") {
-          const view = await modelsView(user, { kind: "error", text: "The starter could not be published. Use a fresh form to create the model." }, 410);
-          return html(res, view.status, view.body);
-        }
-        return redirect(res, `/m/${result.model_id}?view=plan`);
+        const result = template
+          ? await creator.fromTemplate(user.id, key, name, template, config.modelLimit)
+          : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, config.modelLimit);
+        return madeModel(res, user, result, template?.modelId);
       }
     }
     if (user && method === "GET" && pathname === "/meet") return html(res, 200, meetPage(config, user, await meetRows(user)));
@@ -1875,6 +1913,25 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!meetingRelays.allow(user.id)) return json(res, 429, { error: "You've joined a lot of meetings in a few minutes. Wait a while, then try again." });
       const expiresAt = Date.now() + MEETING_RELAY_MS;
       return json(res, 200, { iceServers: await config.meetingIce?.(expiresAt) ?? [], expiresAt });
+    }
+    if (user && method === "POST" && pathname === "/models/templates") {
+      const form = await readForm(req);
+      const refuse = async (text: string) => {
+        const view = await modelsView(user, { kind: "error", text }, 400);
+        return html(res, view.status, view.body);
+      };
+      const name = (form.get("name") ?? "").trim().slice(0, 120);
+      const from = form.get("from") ?? "";
+      const keeps = form.get("keeps") ?? "setup";
+      const key = form.get("creation_key") ?? "";
+      if (!name) return refuse("Give the template a name.");
+      if (keeps !== "setup" && keeps !== "everything") return refuse("Choose what the template keeps.");
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) return refuse("Open My models and submit a fresh template form.");
+      const source = from ? await models.head((await ownModel(user, from)).id) : null;
+      // Asked again after the read, as a fork does: a handover can finish while the model loads.
+      if (from) await ownModel(user, from);
+      const result = await creator.template(user.id, key, name, source, keeps, config.modelLimit);
+      return madeModel(res, user, result, source?.modelId);
     }
     if (user && method === "POST" && pathname === "/models/creations/cancel") {
       const form = await readForm(req);
@@ -1899,32 +1956,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         throw new Refusal(400, "Open the fork form again, name the copy and confirm the source revision.");
       }
       const prior = await creator.forkReceipt(user.id, nonce, source.id, revision);
-      // Its files come after its record, because they belong to it. If they can't all be stored, a copy made just now goes
-      // again. One from an earlier request, or one somebody already edited, is never removed: it may hold their work.
-      const finish = async (copyId: string, madeNow: boolean) => {
-        const row = await db.modelById(copyId);
-        if (!row) throw new Refusal(410, "That copy is gone. Open the original and use a fresh form.");
-        const files = content && row.owner_id === user.id
-          ? meshFilesToCopy(await models.head(copyId), (digest) => showcaseMeshFile(digest) !== null) : [];
-        const copied = !content || files.length === 0 ? "kept"
-          : await copyMeshFiles(content, user.id, source.id, copyId, files).catch((err: unknown) => {
-            console.error("[mutinybim-web] a copy's imported shapes weren't stored", { modelId: copyId, err });
-            return "failed" as const;
-          });
-        if (copied === "kept") return redirect(res, `/m/${copyId}?view=plan`);
-        if (copied === "busy") throw new Refusal(503, "This copy's imported shapes are still being stored. Submit the same form again in a moment.");
-        if (!madeNow || (await models.head(copyId)).revision !== 0) {
-          throw new Refusal(copied === "full" ? 409 : 503, "This copy was made earlier, but some of its imported shapes could not be stored. Open it from My models: everything else is there. Free storage if it is full, then submit this form again.");
-        }
-        if (await db.deleteModel(copyId, user.id)) {
-          disconnect(copyId, null);
-          await freeContent(copyId);
-          await models.remove(copyId);
-        }
-        throw copied === "full" ? new Refusal(409, FORK_FILES_DONT_FIT)
-          : new Refusal(503, "The copy's imported shapes could not be stored, so no copy was made. Open the original and try again with a fresh form.");
-      };
-      if (prior?.state === "ready" && prior.name === name) return finish(prior.model_id, false);
+      if (prior?.state === "ready" && prior.name === name) return openCopy(res, user, source.id, prior.model_id);
       const model = await models.head(source.id);
       if (model.revision !== revision) throw new Refusal(409, "The original changed. Open the fork form again to review the saved revision.");
       await ownModel(user, source.id);
@@ -1937,7 +1969,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (result === "conflict") throw new Refusal(409, "This form already requested a different model. Use a fresh fork form.");
       if (result === "busy") throw new Refusal(503, "This fork is still being created. Reopen My models or submit the same form again.");
       if (result.state === "abandoned") throw new Refusal(410, "The fork could not be saved. Reopen the original and use a fresh form.");
-      return finish(result.model_id, true);
+      return openCopy(res, user, source.id, result.model_id);
     }
     const modelAction = pathname.match(/^\/models\/([a-z0-9-]+)\/(rename|delete)$/);
     if (user && method === "POST" && modelAction?.[1]) {
@@ -3060,11 +3092,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
   }
 
-  /** The models this person can open, with the meetings on now (on Main, and on copies they can open). Only connected models are asked. */
+  /** The models this person can open, their own templates aside, with the meetings on now (on Main, and on copies they can open). Only connected models are asked. */
   async function meetRows(user: UserRow): Promise<MeetRow[]> {
     const [own, shared] = await Promise.all([db.modelsOf(user.id), db.sharedWith(user.id)]);
     const rows = await Promise.all([
-      ...own.map((model) => ({ model, owner: null, access: "owner" as ModelAccess })),
+      ...own.filter((model) => !model.is_template).map((model) => ({ model, owner: null, access: "owner" as ModelAccess })),
       ...shared.map((model) => ({ model, owner: model.owner_name, access: model.role as ModelAccess })),
     ].map(async ({ model, owner, access }): Promise<MeetRow> => {
       const hubs = new Map<string, WebModelHub>();

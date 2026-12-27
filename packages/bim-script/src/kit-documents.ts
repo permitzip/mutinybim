@@ -60,6 +60,7 @@ import {
   coordinationRecordsForSheet,
   checkUnderlayAlignment,
   compareUnderlayLinework,
+  readRegisteredPlan, type PlanFrame, type RegisteredPlan,
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
   defaultCamera,
@@ -90,6 +91,7 @@ import {
   generatedBoundScheduleName,
   fieldText,
   documentIndex,
+  viewPlacement,
   DEFAULT_PLAN_SCALE,
   frameForViewport,
   viewportPrintBoxes,
@@ -311,7 +313,7 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { MAX_REFERENCE_HIDDEN_ELEMENTS, linkedGlobalIdSchema, referenceDisplaySchema, referenceSurfaceOf, withHiddenLinkedElements, withReferenceDisplay, type ReferenceDisplay } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
+import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -325,6 +327,7 @@ import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
+import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
@@ -429,7 +432,7 @@ export interface ClassScheduleSpec {
    * False: combine matching/grouped rows into one row with a count column (default true). With `groups`,
    * one row per group; without, elements whose shown cells all match. On such a row a total column (see
    * `totals`, or a column with `total: true`) shows its members' aggregate (sum, or max/min by the field's
-   * rule); any other column shows the members' shared value, or `<varies>` when they differ.
+   * rule); any other column shows the members' shared value, or `<varies>` when they print differently.
    */
   readonly itemize?: boolean;
   /** False omits the automatic Count on combined rows. Explicit count fields are always kept. */
@@ -450,6 +453,7 @@ export interface ScheduleRow {
   readonly element: string;
   /** Every element combined into a grouped (`itemize: false`) row. Absent on itemized rows. */
   readonly elements?: readonly string[];
+  /** A non-total column reads `<varies>` when the members differ, even when their formatted display strings agree. */
   readonly cells: Readonly<Record<string, number | string | boolean | null>>;
   /** Every cell formatted using the schedule's display profile and column unit/precision overrides (e.g. `"2.00 ft"`, `"12'-0\""`). */
   readonly display: Readonly<Record<string, string>>;
@@ -761,7 +765,7 @@ export interface TagSpec {
   readonly template?: TagSpecOf["template"];
   /** With template "fields": the field paths it prints, one per line ("pipe.size", "pipe.slope", "pipe.carries.dfu"). */
   readonly fields?: readonly string[];
-  /** A leader line to the element (default yes). */
+  /** A leader line to the element (default yes). On a section or elevation it ends where the view shows the element. */
   readonly leader?: boolean;
   /** Override the tag style's leader choice for this tag only. */
   readonly leaderOverride?: boolean;
@@ -2313,6 +2317,9 @@ interface TemplateScheduleSpec {
   readonly id?: string;
 }
 
+const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
+const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
+const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
 const TEMPLATE_OPTIONS = knownOptionKeys<TemplateScheduleSpec>({ template: true, name: true, filters: true, id: true });
 
 function templateDefinition(spec: TemplateScheduleSpec): ScheduleDefinitionV2 {
@@ -2392,6 +2399,7 @@ function cellAt(values: ColumnValues | undefined, i: number): number | string | 
 function rowsOut(
   name: string,
   set: RowSet,
+  session: ReturnType<typeof openScheduleWithFallback>,
   def: ScheduleDefinitionV2,
   unitSystem: "imperial" | "metric" | undefined,
   unitMode: "si" | "display" = "si",
@@ -2411,6 +2419,7 @@ function rowsOut(
   });
   const rows = set.rowKeys.map((key, i) => {
     const rowEls = set.rowElementIds?.[i];
+    const rawDifferences = rowEls ? session.rawDifferences?.(key) : undefined;
     const cellsEntries: [string, number | string | boolean | null][] = [];
     const displayEntries: [string, string][] = [];
     for (const c of set.columns) {
@@ -2427,7 +2436,7 @@ function rowsOut(
         continue;
       }
       const raw = cellAt(set.values.get(c.id), i);
-      cellsEntries.push([c.id, unitMode === "display" ? scheduleColumnDisplayValue(c, colDef, profile, raw) : raw]);
+      cellsEntries.push([c.id, rawDifferences?.has(c.id) ? SCHEDULE_VARIES_TEXT : unitMode === "display" ? scheduleColumnDisplayValue(c, colDef, profile, raw) : raw]);
       displayEntries.push([c.id, formatSchedulePaperCell(c, colDef, profile, raw)]);
     }
     return {
@@ -2706,7 +2715,7 @@ export interface PrintedSize {
   readonly heightMm: number;
   /** The drawing scale it prints at (48 = 1/4" = 1'-0"); null for a live diagram or schedule (not to scale). */
   readonly scale: number | null;
-  /** Where it prints when it is on a sheet: its viewport and printed frame (top-left from the sheet's top-left, y down); null when not placed. */
+  /** Where it prints when it is on a sheet: its viewport and printed frame (top-left from the sheet's top-left, y down); null when not placed. For a chart on several sheets, the first in the model. */
   readonly placed: {
     readonly viewportId: ElementId;
     readonly sheetId: ElementId;
@@ -3050,7 +3059,9 @@ export const documents = {
   },
   /** Return the project elevation of a native run, fitting or part and optionally label it. */
   spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure {
+    assertKnownOptions(spec, SPOT_ELEVATION_OPTIONS, "documents.spotElevation");
     const { label } = spec;
+    if (label) assertKnownOptions(label, SPOT_LABEL_OPTIONS, "documents.spotElevation label");
     const { elevation, ref, at, viewId } = onWorking(ctx, "documents.spotElevation", model => {
       const el = model.elements[spec.elementId];
       if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part") {
@@ -3133,7 +3144,9 @@ export const documents = {
    * and left of the title block: the same rule and words as the warning an edit gets, and as
    * `documents.inspectSheetLayout`'s `outOfBounds`) and `viewport_overlap` (two viewports whose printed frames
    * overlap, a schedule's frame taking in its group and grand totals and footer notes). `note_overhang` flags sheet
-   * notes printing across the border or into the title strip. `labelsOnly` skips these layout checks.
+   * notes printing across the border or into the title strip. `faces_unordered` is a shaded 3D view with too many
+   * surfaces passing through each other to put in order, so some may print over nearer ones. `labelsOnly` skips these
+   * layout checks.
    * `printHash` names the sheet's native drawing as it prints now (not the model revision, nor linked backgrounds).
    * Read-only; needs `reads: { all: true }`. `sheet` is a sheet id, number or title.
    */
@@ -3161,6 +3174,7 @@ export const documents = {
     if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
       throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts? }.');
     }
+    assertKnownOptions(spec, SITE_SUMMARY_SHEET_OPTIONS, "documents.siteSummarySheet");
     const number = typeof spec.number === "string" ? spec.number.trim() : "";
     if (!number) throw new ScriptRunError("documents.siteSummarySheet: give the sheet a number, like \"G-011\".");
     const name = spec.name ?? "SITE SUMMARY";
@@ -3323,6 +3337,10 @@ export const documents = {
   /** Visible title block guides in paper mm. Hidden sheets have no snap targets. */
   alignmentGuides(ctx: ScriptContext, sheet: string): AlignmentGrid | null {
     return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(resolveSheetElement(ctx, model, sheet)));
+  },
+  /** The title blocks this model's sheets print with, most used first: give a new sheet the first so it matches the set. */
+  titleBlocksInUse(ctx: ScriptContext): readonly TitleBlockUse[] {
+    return onWorking(ctx, "documents.titleBlocksInUse", (model) => kernelTitleBlocksInUse(documentIndex(model).sheets));
   },
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
@@ -4069,7 +4087,7 @@ export const documents = {
     return onWorking(ctx, "documents.printedSize", (model) => {
       const view = viewIn(model, viewRef, "view");
       const ownSize = printsAtOwnSize(view);
-      const vp = documentIndex(model).viewportByView.get(view.id);
+      const vp = viewPlacement(documentIndex(model), view.id);
       const r2 = (n: number) => Math.round(n * 100) / 100;
       const frame = vp ? frameForViewport(model, vp, view) : null;
       let placed: PrintedSize["placed"] = null;
@@ -4318,6 +4336,7 @@ export const documents = {
       return rowsOut(
         view.name,
         session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)),
+        session,
         def,
         model.settings?.unitSystem,
         window.units ?? "si",
@@ -6371,6 +6390,20 @@ export const documents = {
     });
     return itemId;
   },
+  /**
+   * Places design options side by side on a sheet as a live calculation block: the options are stored on the block,
+   * and each time the sheet is drawn the comparison runs on the model as it stands (an edit reprints it, an undo
+   * prints it as before). First cost reads "not compared" on a sheet, since prices are private: price with
+   * `checks.compareOptions` and your own book.
+   */
+  placeOptionComparison(ctx: ScriptContext, sheetRef: string, spec: PlaceOptionComparisonSpec): string {
+    const read = placeOptionComparisonSpec("documents.placeOptionComparison", spec);
+    return documents.placeCalcBlock(ctx, sheetRef, DESIGN_OPTION_SHEET_ID, read.spec.at, {
+      ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
+      title: read.spec.title ?? "DESIGN OPTIONS SIDE BY SIDE",
+      options: read.options,
+    });
+  },
   /** Updates a live calculation block's configurable options (e.g. `hunterCurve`, `supplyPsi`, `maxVelocityFps`, `maxFrictionPsi`, `useBuiltinFallback`) and optional `graphics` (`null` resets). */
   updateCalcBlock(
     ctx: ScriptContext,
@@ -7124,6 +7157,21 @@ export const documents = {
         return impactedSheetsForDiff(beforeModel, afterModel, synthetic);
       }
       return impactedSheetsForDiff(beforeModel, afterModel);
+    });
+  },
+  /**
+   * Reads wall candidates, doors and room labels from a checked window on a level-hosted vector PDF or CAD underlay.
+   * Read-only: places nothing. Each wall says why it was read (paired, gap_closed, single_face, layer_only) and which
+   * source segments it came from; anything else goes in notes with its segment ids. Place what the person accepts with
+   * building.wall and building.spaceInWalls.
+   */
+  readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan & { readonly underlayId: string; readonly levelId: string } {
+    return onWorking(ctx, "documents.readPlan", (model) => {
+      const underlay = allUnderlays(model.elements).find(u => u.id === id);
+      if (!underlay?.vectors) throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
+      if (underlay.placement && underlay.placement.kind !== "level")
+        throw new ScriptRunError(`documents.readPlan: "${id}" is hosted on a ${underlay.placement.kind.replace("_", " ")}, not a level. Read a plan linked to a level.`);
+      return { ...readRegisteredPlan(underlay.vectors, frame, unitSystemOf(model)), underlayId: underlay.id, levelId: underlay.levelId };
     });
   },
   /** Compares the stored linework of two placed drawing underlays, without editing either. */

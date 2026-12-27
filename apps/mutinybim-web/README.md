@@ -643,8 +643,10 @@ digest and kept once per model:
   Shapes stored earlier in one of the two places above stay readable.
 
 A branch uses its model's files. Deleting a part keeps its file, so undo works,
-and deleting the model deletes them. An independent copy gets its own files.
-If they don't fit, no copy is made.
+and deleting the model deletes them. An independent copy, a template
+and a model made from one each get their own files.
+If they don't fit, no copy is made. If storing one fails after that, the copy stays
+in My models without it, and submitting the same form again adds it.
 
 ### Private bucket
 
@@ -669,7 +671,7 @@ retention and removal in its own backend.
 #### Managed storage and IFC references
 
 The hosted Fly configuration sets `MUTINYBIM_WEB_UPLOAD_BACKEND=managed-v1`.
-Apply the web migrations through `20261227000000_model_mesh_files.sql` before
+Apply every web migration, through `20261227000000_model_mesh_files.sql`, before
 deploying. Without the last one everything works except storing imported 3D
 shapes, and the log says so at startup. Configure Supabase Postgres and Auth as
 above. The server uses its
@@ -1144,6 +1146,39 @@ memory.
 - **Between runs** a process stays loaded for two minutes, because loading
   takes about 3 s. It is given the model for one job and none of the app's
   secrets.
+
+### A branch's checks
+
+The automated checks of a pull request or a proposed branch lay out every sheet
+the branch changes. One sheet can take seconds in one piece, so they run in the
+drawing processes above too (`proposalChecksApart` in the same file, started by
+`src/hosted-checks.ts`). A made-up branch that adds a whole building (7,900
+elements, 75 sheets) takes 70 to 105 s. In the web process, one request in ten
+waited 2 to 6 s meanwhile and the longest 8 to 23 s. With the checks apart,
+half of them take 15 ms or less. Comparing the branch with its parent is still
+the web process's own work, and holds it for up to 3 s on a branch that size.
+
+- **Memory.** Checks add nothing to the 4 GB above. They take the place of a
+  print, so one or the other runs, beside one picture at most. That made-up
+  branch takes 0.9 to 1.2 GB. They also give way: they don't start unless the machine has
+  3 GB free (2 GB for them and 1 GB to spare), and stop if less than 1 GB is
+  left, whatever took it. The answer is then "The server is short of memory,
+  so it couldn't check the branch."
+- **Time.** 10 minutes for one run (`checkTimeoutMs`), not counting its wait
+  for a turn. People who ask about the same branch head share one run. A PDF
+  asked for behind a very long check can run out of time waiting, as it can
+  behind a long set, and says so.
+- **When they can't finish** (short of memory, a crash, a limit, add-ons that
+  differ from the server's) the answer says "The checks could not finish" and
+  why. It never counts as passed. They can run again after a minute if memory
+  was short, otherwise after 5, or as soon as the branch changes. Nothing runs
+  them again by itself for a pull request that already holds the answer: its
+  author or owner chooses **Recheck revisions**, as the answer says.
+- **A save on the branch** stops the run and starts one for the new head. **A
+  restart** stops it as well. Nothing is saved, and whoever waits loses the
+  connection, so they ask again once the server is back.
+- **The log** gets the model's id, its revision and the reason, never what the
+  process printed.
 
 ### Render machine
 

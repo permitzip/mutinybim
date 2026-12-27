@@ -125,13 +125,13 @@ import {
 import { ScriptRunError, type ScriptContext } from "./context";
 import { firstIssue, materialFields, MATERIAL_SPEC_OPTIONS, type MaterialSpec } from "./kit-material-spec";
 import { previewParameterDefinitions } from "./kit-part-parameter-review";
-import { partConnectorAt, partPlacement } from "./kit-part-reads";
+import { partConnectorAt, partConnectorFit, partHostingRead, partPlacement } from "./kit-part-reads";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onWorking, onWorkingIfAny, sliceOf } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 
 export type { PartParameterReview, PartParameterReviewRow, PartParameterReviewSpec, PartParameterSide } from "./kit-part-parameter-review";
-export type { PartConnectorRead, PartPlacementRead, PlanPointRead } from "./kit-part-reads";
+export type { ConnectorFitInput, ConnectorFitRead, ConnectorOnPart, ConnectorPoseRead, PartConnectorRead, PartHostingRead, PartPlacementRead, PlanPointRead } from "./kit-part-reads";
 
 /**
  * `parts`: the kit's part helpers. A script builds one size of a part and
@@ -2794,6 +2794,7 @@ function fixedPoint(frame: ReturnType<typeof planeFrame>, u: number, v: number):
 export type { InteractionGrip } from "@permitzip/bim-kernel";
 export type { TypeChangeImpact, TypeChangeImpactSpec, TypeChangeInstance, TypeChangeValue } from "@permitzip/bim-kernel";
 
+const LEAD_TIME_OPTIONS = knownOptionKeys<LeadTimeInput>({ weeks: true, source: true, basis: true });
 const TYPE_CHANGE_IMPACT_OPTIONS = knownOptionKeys<TypeChangeImpactSpec>({ typeId: true, values: true });
 
 export interface PartTypeReloadSpec {
@@ -2964,6 +2965,7 @@ export const parts = {
    * materials schedule read it back. One undo step.
    */
   setLeadTime(ctx: ScriptContext, partTypeRef: string, input: LeadTimeInput): { readonly typeId: string } {
+    assertKnownOptions(input, LEAD_TIME_OPTIONS, "parts.setLeadTime");
     const resolved = onWorking(ctx, "parts.setLeadTime", (model) => {
       let pt;
       try {
@@ -3067,8 +3069,15 @@ export const parts = {
    * facing, for route points square to a turned part.
    */
   connectorAt: partConnectorAt,
+  /**
+   * Does one named connector on a placed part land on another and face the right way? `facing: "opposed"` for ports
+   * that meet, `"same"` for a plug's mouth and the opening it comes out through. Too close to a limit, or a part,
+   * connector or level that isn't there, is `unknown` with a `reason`, never `pass`.
+   */
+  connectorFit: partConnectorFit,
   /** Where a placed part stands: insertion point, `base` height above its level, level elevation and rotation. */
   placement: partPlacement,
+  hosting: partHostingRead,
   /** Start one size of a part: `parts.part("Plenum", { type: "24x12", category: "duct_accessory" })`. */
   part: (name: string, start: PartStart): PartBuilder => new PartBuilder(name, start),
   /** A rectangle (width along the view's first axis, height along its second), centred unless `center` moves it; corners filleted or chamfered. */

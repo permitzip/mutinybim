@@ -65,7 +65,7 @@ async function disk(): Promise<Host> {
   const files = async () => (await readdir(root, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
   return {
     content: storedContent({
-      db: { accessTo: async (actor, model) => ownerOf(model) ? { access: mayEdit(actor, model) ? "edit" : "view", model: { id: model, owner_id: "owner", name: model, created_at: "", updated_at: "" } } : null },
+      db: { accessTo: async (actor, model) => ownerOf(model) ? { access: mayEdit(actor, model) ? "edit" : "view", model: { id: model, owner_id: "owner", name: model, created_at: "", updated_at: "", is_template: false } } : null },
       hasSpace: async (bytes) => bytes <= room,
       store: { ...store, async put(key, body, options) {
         const written = write ? await write(Uint8Array.from(body as Uint8Array)) : body;
