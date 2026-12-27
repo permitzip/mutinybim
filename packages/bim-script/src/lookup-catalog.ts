@@ -12,7 +12,7 @@ import type { z } from "zod";
 export type Json = Record<string, unknown>;
 
 /** The kernel, calc and library facts the reference prints. `reference-source.ts` reads them live. */
-export interface ReferenceSource {
+export interface ReferenceSource<Schema = z.ZodType, Command = PackCommandDef> {
   readonly lockableCategories: readonly string[];
   readonly maxMergeResolutions: number;
   readonly maxMergeIntoChoices: number;
@@ -20,25 +20,23 @@ export interface ReferenceSource {
   readonly calcCodeEditions: string;
   /** The library's stored parameter shape, as JSON Schema. */
   readonly scriptParameterSchema: Json;
-  readonly commandPoint: ExtensionPoint<PackCommandDef>;
+  readonly commandPoint: ExtensionPoint<Command>;
   /** Each kernel command a script may send, in the kernel's order. */
-  kernelCommands(): readonly CatalogCommand[];
+  kernelCommands(): readonly CatalogCommand<Schema>[];
   /** A command's fields as JSON Schema. */
-  jsonSchemaOf(schema: z.ZodType): Json;
+  jsonSchemaOf(schema: Schema): Json;
 }
 
-export interface CatalogCommand {
+export interface CatalogCommand<Schema> {
   readonly type: string;
-  readonly schema: z.ZodType;
+  readonly schema: Schema;
 }
 
 /** A command's fields as JSON Schema, or why they can't be written as one. */
 type StoredSchema = { readonly fields: Json } | { readonly unwritable: string };
 
-interface StoredCommand {
-  readonly type: string;
+interface StoredCommand extends CatalogCommand<StoredSchema> {
   readonly claims?: PackCommandDef["claims"];
-  readonly schema: StoredSchema;
 }
 
 /** An add-on's rows at one point: whole where the reference reads them, else ids, so that a pack set still refuses the same clashes. */
@@ -136,15 +134,14 @@ function isPack(value: unknown): value is Pack {
 }
 
 /** The reference's facts, read back from a catalog. */
-export function catalogSource(catalog: LookupCatalog): ReferenceSource {
-  // The catalog holds each schema already converted. `jsonSchemaOf` is the only reader of one.
-  const commands = catalog.kernelCommands as unknown as readonly CatalogCommand[];
+export type StoredReferenceSource = ReferenceSource<StoredSchema, StoredCommand>;
+
+export function catalogSource(catalog: LookupCatalog): StoredReferenceSource {
   return {
     ...catalog,
-    commandPoint: defineExtensionPoint<PackCommandDef>({ ...catalog.commandPoint, idOf: (c) => c.type, namespaced: false }),
-    kernelCommands: () => commands,
-    jsonSchemaOf(schema) {
-      const stored = schema as unknown as StoredSchema;
+    commandPoint: defineExtensionPoint<StoredCommand>({ ...catalog.commandPoint, idOf: (c) => c.type, namespaced: false }),
+    kernelCommands: () => catalog.kernelCommands,
+    jsonSchemaOf(stored) {
       if ("unwritable" in stored) throw new Error(stored.unwritable);
       return stored.fields;
     },

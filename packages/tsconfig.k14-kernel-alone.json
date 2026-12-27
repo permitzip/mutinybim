@@ -104,6 +104,9 @@
       "@permitzip/bim-kernel/lookup": [
         "./bim-kernel/src/lookup.ts"
       ],
+      "@permitzip/bim-authorship": [
+        "./bim-authorship/src/index.ts"
+      ],
       "@permitzip/bim-units": [
         "./bim-units/src/index.ts"
       ],
