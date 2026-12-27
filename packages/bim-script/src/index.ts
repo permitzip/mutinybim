@@ -30,6 +30,7 @@ export {
   type ScriptAddOn,
   type SliceBranchInfo,
   type SliceVariantReview,
+  type SliceCompareToBase,
   type SliceBranchProposal,
   type SliceModelOptions,
   type SliceReader,
@@ -151,7 +152,7 @@ export * from "./kit-effects";
 export { pullRequests } from "./kit-pull-requests";
 export { type BranchLine, type SliceBranchQuestions } from "./branch-questions";
 export * from "./kit-ifc";
-export { branches, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchApprovalsSpec, type BranchDiscardSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec } from "./kit-branches";
+export { branches, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchApprovalsSpec, type BranchDiscardSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec, type CompareToBaseSpec, type CompareToBaseOptionNote, type CompareToBaseOptionReview, type CompareToBaseReviewResult, type CompareToBaseRequirement, type CompareToBaseAssumption, type CompareToBaseRole } from "./kit-branches";
 export * from "./self-clash";
 export * from "./native-first-check";
 export * from "./sheet-values-check";

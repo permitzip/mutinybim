@@ -1530,6 +1530,7 @@ describe("createShowcaseDemoModel", () => {
       "G-965",
       "G-970",
       "G-975",
+      "G-978",
       "G-980",
       "G-988",
       "M-101",
@@ -2398,6 +2399,9 @@ describe("createShowcaseDemoModel", () => {
         // One live block: installed progress against the 4D plan (showcase-install-progress.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("BY STAGE");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-978") {
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DESIGN OPTIONS AGAINST THEIR BASE");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-975") {
         // One live block: design options side by side, with every column it can't compare named (showcase-design-options.test.ts).

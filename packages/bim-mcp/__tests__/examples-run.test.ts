@@ -2241,6 +2241,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("compare-to-base withholds comparison when saved branches are unavailable (#2353)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["compare-to-base"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Options not compared", value: expect.objectContaining({ reason: "unavailable" }) }]);
+  }, 120_000);
+
   it("version-delta says why it can't compare on a model server without saved versions, without applying anything (#2274)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["version-delta"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
