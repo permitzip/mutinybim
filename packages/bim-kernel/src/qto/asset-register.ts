@@ -189,9 +189,10 @@ export function assetCareProblem(definition: PartTypeDefinition, input: AssetCar
     if (p) return p;
   }
   if (input.maintenance !== undefined) {
+    const tasks = input.maintenance;
     if (!Array.isArray(input.maintenance)) return "maintenance must be a list of tasks";
-    if (input.maintenance.length > MAINTENANCE_TASKS_MAX) return `at most ${MAINTENANCE_TASKS_MAX} maintenance tasks`;
-    for (const t of input.maintenance) {
+    if (tasks.length > MAINTENANCE_TASKS_MAX) return `at most ${MAINTENANCE_TASKS_MAX} maintenance tasks`;
+    for (const t of tasks) {
       const p = t !== null && typeof t === "object" ? maintenanceTaskProblem(t) : "each maintenance task is { task, intervalMonths, reference? }";
       if (p) return p;
     }
