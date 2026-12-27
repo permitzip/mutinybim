@@ -15384,6 +15384,35 @@ export default defineScript({
 });
 ```
 
+## Add a sheet that matches the set
+
+One sheet with the title block most of the model's sheets already print with, or the built-in ARCH D when there are none.
+
+Run it: `npm run example -- sheet-matching-set`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-matching-set.ts`](../../packages/bim-script/examples/sheet-matching-set.ts).
+
+```ts
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const [house] = documents.titleBlocksInUse(ctx);
+    const sheet = documents.sheet(ctx, {
+      number: "G-NEXT",
+      name: "General notes",
+      discipline: "general",
+      titleBlock: house?.titleBlock,
+      titleBlockRow: house?.titleBlockRow,
+    });
+    ctx.report("Title block", documents.inspectSheet(ctx, sheet).titleBlock);
+    ctx.note({ publicNote: "Starts the next sheet with the title block the rest of the set uses." });
+    ctx.label("Add a sheet that matches the set");
+  },
+});
+```
+
 ## Use a four-column title block grid
 
 Places a two-column note using nonprinting alignment guides.
@@ -23017,14 +23046,14 @@ export default defineScript({
 
 ## Truck terrain on C-107 and C-108
 
-Reads seven SU-30 paths, compares default and requested 5 ft terrain sampling across a trench, and checks a custom yard truck on ramp B. Reports first conflicts for grade, cross slope, crest and overhangs.
+Reads nine SU-30 paths, compares default and requested 5 ft sampling over a trench, and checks a custom yard truck on ramp B. Reports grade and clearance conflicts alongside missing ground.
 
 Run it: `npm run example -- civil-swept-terrain --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-swept-terrain.ts`](../../packages/bim-script/examples/civil-swept-terrain.ts).
 
 ```ts
 // Run with npm run example -- civil-swept-terrain --showcase.
 // C-107 compares ramp grades. C-108 isolates cross slope, crest clearance,
-// a trench and both overhangs. Each route checks one synthetic limit at sampled points.
+// a trench, gaps in the ground and both overhangs. Each route checks one limit.
 import { civil, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -23042,6 +23071,8 @@ export default defineScript({
       ["fl-c107-b", ramp],
       ["fl-c108-cross", { surfaceId: "gs-c108-cross", maxCrossSlopePct: 3 }],
       ["fl-c108-crest", { surfaceId: "gs-c108-crest", groundClearanceMm: 250 }],
+      ["fl-c108-grade-gap", { surfaceId: "gs-c108-grade-gap", maxGradePct: 5 }],
+      ["fl-c108-mild-gap", { surfaceId: "gs-c108-mild-gap", maxGradePct: 5 }],
       ["fl-c108-front", { surfaceId: "gs-c108-front", approachAngleDeg: 5 }],
       ["fl-c108-rear", { surfaceId: "gs-c108-rear", departureAngleDeg: 5 }],
     ] as const;
@@ -36558,6 +36589,50 @@ export default defineScript({
 });
 ```
 
+## Scan to walls
+
+Six walls fitted to the Showcase's synthetic room scan, a linked point cloud cut at 1.2 m: the four outer walls and the two halves of a partition split by its door, each with its deviation from the scan against a 10 mm tolerance.
+
+Run it: `npm run example -- scan-to-walls`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/scan-to-walls.ts`](../../packages/bim-script/examples/scan-to-walls.ts).
+
+```ts
+/** Scan to walls: fit straight walls to a linked point cloud, place the ones both faces were seen for, and check them against the scan. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  // The host checks the linked file against its digest and sends a bounded sample with the run: the script opens no file.
+  reads: { levels: true, pointClouds: ["showcase-scan"] },
+  parameters: { place: { type: "boolean", label: "Place the walls both faces were seen for", default: true } },
+  run(ctx, { place }) {
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("Scan to walls", "This host links no point cloud named showcase-scan to the model.");
+      return;
+    }
+    // The unit and placement are what the person stated when linking it; the file's own coordinate system is only cited.
+    ctx.report("Linked scan", { label: scan.label, synthetic: scan.synthetic, units: scan.units, basis: scan.basis, crs: scan.crs.wkt ?? "none cited", points: scan.pointCount, sample: scan.samplePoints });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const cut = building.scanSlice(ctx, { link: scan.link, level, at: units.m(1.2), thickness: units.mm(100) });
+    const candidates = building.fitWalls(ctx, cut, { minLength: units.m(0.6), maxThickness: units.mm(400) });
+    ctx.report("Wall candidates at 1.2 m", candidates.map((c, i) => ({
+      no: i + 1, lengthMm: c.lengthMm, thicknessMm: c.thickness ? Math.round(units.in_(c.thickness, "mm")) : "one face seen",
+      residualMm: c.residualMm, confidence: c.confidence, points: c.pointCount,
+    })));
+    if (!place) return;
+    ctx.note({ publicNote: "Walls fitted to the linked scan, placed where the scan saw both faces." });
+    // Place only what both faces were seen for; a one-face candidate needs the person's thickness and side.
+    const accepted = candidates.filter((c) => c.thickness !== null && c.confidence >= 0.5);
+    const walls = accepted.map((c, i) => building.wall(ctx, {
+      id: `scan-wall-${i + 1}`, level, from: c.from, to: c.to, thickness: c.thickness!, height: units.m(2.7), label: "Fitted to the scan",
+    }));
+    const deviation = building.scanDeviation(ctx, { link: scan.link, walls, tolerance: units.mm(10) });
+    ctx.report("Deviation from the scan (tolerance 10 mm)", deviation.walls);
+    ctx.label(`Place ${walls.length} walls fitted to the linked scan; ${deviation.beyond} beyond 10 mm`);
+  },
+});
+```
+
 ## Typed roof with a courtyard and a curb opening
 
 Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb with building.roofOpening, and changes the roof's assembly from R1 to R2. Both openings stay.
@@ -36590,6 +36665,93 @@ export default defineScript({
     building.setType(ctx, roof, r2);
     const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
     ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000) });
+  },
+});
+```
+
+## Skylight, hatch, duct and empty roof opening in the energy model
+
+A room under a flat roof with four openings, read back as the energy model reads them (building.spaceBoundaries): a skylight whose type states an SHGC is glass, a hatch that states only a U-value is opaque, and an opening with an exhaust duct or nothing in it counts as roof. Lists the envelope schedule's roof and skylight rows (mechanical.envelopeSchedule).
+
+Run it: `npm run example -- skylight-energy`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/skylight-energy.ts`](../../packages/bim-script/examples/skylight-energy.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * What an opening in a roof does to the energy model. What is in it decides:
+ *
+ * - A part that states an SHGC (`shgc`) is a skylight: glass with that SHGC and
+ *   its U-value (`u_value`, W/(m²·K)), or a default U-value if it states none.
+ * - A part that states only a U-value is an insulated hatch: opaque.
+ * - A part or run that states neither is counted as the roof around it. The
+ *   compiled energy model says so once for each.
+ * - Nothing in it: roof too, with a warning, as an empty wall opening is wall.
+ *
+ * The opening's area is the glass area. The parts here state the values on
+ * their types. `building.spaceBoundaries` reads the result back: read `part`,
+ * `part_type`, `run_segment` and `run_fitting` with the roof, or every opening looks empty.
+ *
+ * Run it: `npm run example -- skylight-energy`.
+ */
+import { building, defineScript, equipment, mechanical, parts, units } from "@permitzip/bim-script";
+
+const { ft, inch } = { ft: units.ft, inch: units.in };
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: ft(1200 + x), y: ft(1200 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["space", "wall", "slab", "opening", "ceiling", "architecture.roof", "element_type", "part", "part_type", "run_segment", "run_fitting"],
+    calc: ["mech.building_envelope_summary"],
+  },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "A room under a roof with a skylight, an insulated hatch, an exhaust duct and an empty opening, read as the energy model reads them." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const outline = [at(0, 0), at(32, 0), at(32, 20), at(0, 20)];
+    building.walls(ctx, { level, points: outline, closed: true, thickness: inch(8), height: ft(10) });
+    const roof = building.roof(ctx, { level, form: "flat", baseOffset: ft(10), thickness: inch(8), points: outline, values: { "architecture.thermal_transmittance": 0.18 } });
+    const room = building.spaceInWalls(ctx, { level, inside: at(16, 10), number: "E-101", name: "Studio" });
+
+    /** A curb-mounted unit, 2 in larger all round than the 4 x 4 ft opening it covers. */
+    const unit = (family: string, type: string, values: Readonly<Record<string, { readonly label: string; readonly value: number }>>): string => {
+      const part = parts.part(family, { type: "4 x 4 ft", category: "generic" });
+      part.box({ length: inch(52), width: inch(52), height: inch(14) });
+      for (const [name, value] of Object.entries(values)) part.param(name, value);
+      ctx.edit({ type: "save_part_types", label: `Define ${family.toLowerCase()}`, types: [{ typeId: type, definition: part.build() }] });
+      return type;
+    };
+    const uValue = (value: number) => ({ label: "U-value, W/(m²·K)", value });
+    const skylight = unit("Curb-mounted skylight", "example.skylight", { shgc: { label: "Solar heat gain coefficient (SHGC)", value: 0.35 }, u_value: uValue(2.8) });
+    const hatch = unit("Insulated roof hatch", "example.roof_hatch", { u_value: uValue(1.1) });
+
+    const xs = { skylight: 4, hatch: 12, duct: 20, empty: 28 };
+    for (const x of Object.values(xs)) building.roofOpening(ctx, { roof, center: at(x, 10), width: ft(4), depth: ft(4) });
+    const top = inch(10 * 12 + 8);
+    equipment.place(ctx, { level, type: skylight, at: at(xs.skylight, 10), height: top, mark: "SK-1" });
+    equipment.place(ctx, { level, type: hatch, at: at(xs.hatch, 10), height: top, mark: "RH-1" });
+    const through = at(xs.duct, 10);
+    const duct = { x: units.in_(through.x, "mm"), y: units.in_(through.y, "mm") };
+    ctx.edit({
+      type: "route_run", idPrefix: ctx.id("exhaust"), levelId: level, domain: "duct", size: { shape: "round", diameter: 610 }, elevationMm: 2400,
+      system: { id: ctx.id("exhaust-air"), kind: "exhaust_air", name: "Studio exhaust" },
+      points: [duct, { ...duct, elevationMm: 4300 }],
+    });
+
+    const bounds = building.spaceBoundaries(ctx, room);
+    const roofs = "surfaces" in bounds ? bounds.surfaces.filter((s) => s.category === "roof") : [];
+    const envelope = mechanical.envelopeSchedule(ctx, { spaceIds: [room] });
+    const name = (id: string) => { const el = ctx.model.get(id); return (el && "mark" in el && el.mark) || id; };
+    ctx.report("Roof openings in the energy model", {
+      roofGrossM2: roofs.reduce((sum, s) => sum + s.grossAreaM2, 0),
+      roofNetM2: roofs.reduce((sum, s) => sum + s.netAreaM2, 0),
+      openings: roofs.flatMap((s) => s.subSurfaces).map((o) => ({ in: name(o.elementId), as: o.openingType, areaM2: o.grossAreaM2, u: o.uValue.parsedNumericSi ?? null, shgc: o.shgc.parsedNumericSi ?? null })),
+      countedAsRoof: roofs.flatMap((s) => s.roofedOpenings ?? []).map((o) => ({ in: o.reason === "empty" ? "nothing" : name(o.elementId), why: o.reason, areaM2: o.areaM2 })),
+      envelope: envelope.assemblies.filter((a) => ["Roof", "Skylight", "Exterior Door"].includes(String(a.category))).map((a) => ({ category: a.category, assembly: a.assemblyName, netAreaM2: a.netAreaM2, uIp: a.uValueIp })),
+    });
+    ctx.label("Read a skylight, a hatch, a duct and an empty roof opening in the energy model");
   },
 });
 ```

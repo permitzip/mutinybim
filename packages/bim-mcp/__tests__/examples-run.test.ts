@@ -261,6 +261,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
 
+  // #2272: the host checks the linked scan against its digest and sends its sample; the script opens no file.
+  it("scan-to-walls fits six walls to the linked synthetic scan, places them and finds the bowed one beyond 10 mm", async () => {
+    const result = await run("scan-to-walls");
+    const walls = ofKind(result.model, "wall");
+    expect(walls).toHaveLength(6);
+    const linked = result.report?.find((r) => r.label === "Linked scan")?.value;
+    expect(linked).toMatchObject({ synthetic: true, units: "m", basis: { kind: "stated" }, crs: "none cited", points: 16915 });
+    const deviation = result.report?.find((r) => r.label.startsWith("Deviation"))?.value as { status: string }[];
+    expect(deviation.map((d) => d.status).sort()).toEqual(["beyond", "beyond", "within", "within", "within", "within"]);
+  }, 120_000);
+
   // #2657: a Showcase sheet note that names an example ("Example: control-points", "Fetch the
   // action-receipt-review script") sends a reader to run it there. Each one previews on a fresh Showcase,
   // preview only, with nothing refused as already there. An example on this list is left out, with its reason.
@@ -668,16 +679,33 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(section.findings?.every(f => f.elementIds.includes("cad-arch-sec-ew"))).toBe(true);
   }, 120_000);
 
-  it("civil-swept-terrain replays preset and custom grades plus five clearance cases without an edit", async () => {
+  it("civil-swept-terrain replays preset and custom grades, clearance and missing ground without an edit", async () => {
+    const start = freshShowcase();
+    const revision = start.revision;
     const result = await runExample(KIT_EXAMPLE_SOURCES["civil-swept-terrain"] ?? "", {
-      repoRoot: REPO_ROOT, start: freshShowcase(),
+      repoRoot: REPO_ROOT, start,
     });
     expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(revision);
     expect(result.report).toMatchObject([
       { label: "fl-c107-a", value: { status: "PASS", peakGradePct: 6, firstConflictMm: null } },
       { label: "fl-c107-b", value: { status: "CONFLICT", peakGradePct: 12, firstConflictMm: 8100 } },
-      ...["cross_slope_exceeded", "high_centred", "front_overhang_strike", "rear_overhang_strike"].map((kind, i) => ({
-        label: "fl-c108-" + ["cross", "crest", "front", "rear"][i],
+      ...["cross_slope_exceeded", "high_centred"].map((kind, i) => ({
+        label: "fl-c108-" + ["cross", "crest"][i],
+        value: { status: "CONFLICT", firstConflictMm: 0, findings: [expect.stringContaining(kind)] },
+      })),
+      { label: "fl-c108-grade-gap", value: {
+        surfaceId: "gs-c108-grade-gap", maxGradePct: 5,
+        status: "CONFLICT", peakGradePct: null, firstConflictMm: 0,
+        findings: [expect.stringContaining("grade_exceeded"), expect.stringContaining("off_surface")],
+      } },
+      { label: "fl-c108-mild-gap", value: {
+        surfaceId: "gs-c108-mild-gap", maxGradePct: 5,
+        status: "NOT_EVALUATED", peakGradePct: null, firstConflictMm: 0,
+        findings: [expect.stringContaining("off_surface")],
+      } },
+      ...["front_overhang_strike", "rear_overhang_strike"].map((kind, i) => ({
+        label: "fl-c108-" + ["front", "rear"][i],
         value: { status: "CONFLICT", firstConflictMm: 0, findings: [expect.stringContaining(kind)] },
       })),
       { label: "C-107 route B · custom yard truck", value: {
@@ -2469,6 +2497,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     const { model, report } = await run("roof-opening");
     expect(model.elements["courtyard-roof"]).toMatchObject({ typeId: "courtyard-r2", thicknessMm: 240 });
     expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true } }]);
+  }, 120_000);
+
+  it("skylight-energy reads a skylight, a hatch, a duct and an empty opening in the energy model", async () => {
+    const { report } = await run("skylight-energy");
+    const value = report?.find((r) => r.label === "Roof openings in the energy model")?.value as { roofGrossM2: number; roofNetM2: number; openings: Record<string, unknown>[]; countedAsRoof: Record<string, unknown>[]; envelope: Record<string, unknown>[] };
+    expect(value.openings.map((o) => [o.in, o.as, o.u, o.shgc])).toEqual([["SK-1", "skylight", 2.8, 0.35], ["RH-1", "door", 1.1, null]]);
+    expect(value.countedAsRoof.map((o) => [o.in === "nothing", o.why]).sort()).toEqual([[false, "unstated"], [true, "empty"]]);
+    // Two 4 x 4 ft openings come out of the roof; the duct's and the empty one stay in it.
+    expect(value.roofGrossM2 - value.roofNetM2).toBeCloseTo(2 * 16 * 0.3048 ** 2, 2);
+    expect(value.envelope.map((r) => r.category)).toEqual(["Roof", "Skylight", "Exterior Door"]);
   }, 120_000);
 
   it("roof-drains saves a roof whose four slope zones fall to the drain", async () => {
