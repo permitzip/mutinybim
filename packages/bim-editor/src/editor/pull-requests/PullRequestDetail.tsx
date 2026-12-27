@@ -9,6 +9,7 @@ import { Card } from '../../ui/card'
 import { ConfirmAction } from '../../ui/confirm-action'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs'
 import { PullRequestChanges, PullRequestFindings } from './PullRequestChanges'
+import { NotDeletedNote } from '../merge/NotDeletedRecords'
 import type { DeskProps } from './PullRequestDesk'
 import { PullRequestTimeline } from './PullRequestTimeline'
 import { ReviewSurface } from './ReviewSurface'
@@ -100,6 +101,7 @@ function Decisions({ pull, save, desk, busy, merge, viewerId, canConfigure, port
       {status === 'open' && !!pull.blockers.length && <ul className="list-disc space-y-1.5 pl-4 text-xs">
         {pull.blockers.map((reason, i) => <li key={i}>{reason}</li>)}
       </ul>}
+      {active && <NotDeletedNote records={pull.notDeleted} total={pull.notDeletedCount} cutShort={pull.checkCutShort} branchName={branchName} targetName={targetName} />}
       {lacksMergeAccess && !moved && <p className="text-xs">
         You don’t have permission to merge this pull request into <bdi>{targetName}</bdi>.
         {canConfigure && ' Open Branch rules in the pull request list to check who can merge.'}

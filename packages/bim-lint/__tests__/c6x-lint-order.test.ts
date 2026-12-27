@@ -162,6 +162,7 @@ const ADDED_PLUMBING_VENT_LAYOUT = [
   "vent-drain-back",
   "air-admittance-valve-check",
   "vent-roof-terminal",
+  "vent-roof-review",
   "vent-header-sizing",
   "common-vent",
 ];
