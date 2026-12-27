@@ -63,6 +63,17 @@ describe("a load on part of a floor", () => {
     expect(landed(r, "wW-1") / W).toBeCloseTo(share(5), 2);
   });
 
+  it("retains a three-inch triangular drift on or off the deck, including its first moment", async () => {
+    const drift = (x: number) => ({ id: "D1", area: box(x, 2, x + 6, 8), steady: 80, taper: { from: at(x, 0), to: at(x + 0.25, 0), fraction: 0 }, source: S });
+    const inside = read(await only([drift(3)]), "SF");
+    expect(total(inside)).toBeCloseTo(60, 1);
+    expect(landed(inside, "wW-1")).toBeCloseTo(60 * share(3 + 0.25 / 3), 1);
+    expect(inside.rows.some((x) => x.target === "Load D1")).toBe(false);
+    const outside = read(await only([drift(23)]), "SF");
+    expect(total(outside)).toBeCloseTo(0);
+    expect(row(outside, "Load D1").why).toMatch(/60 lb of its 60 lb/);
+  });
+
   it("tapers across the joists too, and stops falling where it is told", async () => {
     // Full at y = 2, a quarter at y = 5 and on: (1 + 0.25)/2 x 3 + 0.25 x 3 = 2.625 ft of it.
     const r = read(await only([{ id: "D1", area: box(4, 2, 8, 8), steady: 80, taper: { from: at(0, 2), to: at(0, 5), fraction: 0.25 }, source: S }]), "SF");
