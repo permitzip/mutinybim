@@ -54,7 +54,7 @@ import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { liveView, solidsTopMm } from "./live-view";
-import { GROUP_STYLE } from "./group-style";
+import { castsShadow, GROUP_STYLE } from "./group-style";
 import { SolidGrid } from "./solid-grid";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partCarriedSolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, partTypeSkinSteps, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
@@ -322,9 +322,6 @@ function planTextTexture(text: string, color: string): { texture: THREE.CanvasTe
   texture.colorSpace = THREE.SRGBColorSpace;
   return { texture, aspect: canvas.width / canvas.height };
 }
-
-/** Glass and the planes devices sit on let the sun through, drawn alone or many at a time. */
-const castsShadow = (group: RenderGroup | undefined): boolean => group !== "glazing" && group !== "mounting_plane";
 
 interface NativeEntry {
   readonly object: THREE.Object3D;
@@ -4572,9 +4569,7 @@ export class ModelViewer3D {
   }
 
   updateWalker(connection: string, person: Walker | null) {
-    if (!this.together) return;
-    this.together.receive(connection, person);
-    this.renderDirty = true;
+    this.together?.receive(connection, person);
   }
 
   /** See what another walker sees, until the returned `stop`, a movement key, or they stop walking (`ended`). Null when nobody is walking here. */

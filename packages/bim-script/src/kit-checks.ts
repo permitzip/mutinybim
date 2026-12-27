@@ -83,7 +83,7 @@ import { floorFinishCoverage } from "./floor-finish-coverage";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
-import { readFallHazards, type FallHazardsSpec } from "./kit-fall-hazards";
+import { assertFallHazardsSpec, readFallHazards, type FallHazardsSpec } from "./kit-fall-hazards";
 import { disciplinesInUseRead } from "./kit-disciplines";
 import type { FallHazardReport } from "@permitzip/bim-pack-architecture";
 import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
@@ -1431,11 +1431,13 @@ const RISK_OPTIONS = knownOptionKeys<RiskReportSpec>({ sources: true, clashes: t
 
 const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
 const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
+const OPEN_SPACE_BOUNDARY_OPTIONS = knownOptionKeys<OpenSpaceBoundariesSpec>({ slabId: true, spaceIds: true });
 
 export const checks = {
   move,
   /** Ask about an unmarked split only when all saved dividers and floor cuts are visible. */
   openSpaceBoundaries(ctx: ScriptContext, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult {
+    assertKnownOptions(spec, OPEN_SPACE_BOUNDARY_OPTIONS, "checks.openSpaceBoundaries");
     return onUneditedInput(ctx, "checks.openSpaceBoundaries", (model, slice) => {
       if (!model || !slice?.complete || slice.reads.all !== true || slice.linkedSources?.length) {
         return { status: "not_verified", reason: "Use reads.all on a complete native model without linked references before staging edits." };
@@ -1546,8 +1548,15 @@ export const checks = {
    * code compliance check or a safety certification.
    */
   fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport {
+    assertFallHazardsSpec(spec);
     return onCompleteWorking(ctx, "checks.fallHazards", (model) => readFallHazards(model, spec));
   },
+  /**
+   * Which disciplines the whole model draws, by each element's class, with element counts and the elements no
+   * class recognizes (by kind). The editor's Focused layout reads the same to choose its trade tabs.
+   */
+  disciplinesInUse: disciplinesInUseRead,
+
   /**
    * The check rules this model runs: each rule's id, what it flags (with its code clause), pack, version
    * and the rule sets that run it; its shipped severity and the one in force; whether it runs here; the
@@ -1555,12 +1564,6 @@ export const checks = {
    * value in force. Read the ids here, then run a named few with `checks.clashes(ctx, { onlyRules })`,
    * or change a rule for the project with `checks.configureRules`. Read only.
    */
-  /**
-   * Which disciplines the whole model draws, by each element's class, with element counts and the elements no
-   * class recognizes (by kind). The editor's Focused layout reads the same to choose its trade tabs.
-   */
-  disciplinesInUse: disciplinesInUseRead,
-
   rules(ctx: ScriptContext, spec: CheckRulesSpec = {}): readonly CheckRuleInfo[] {
     return onWorking(ctx, "checks.rules", (model) => listCheckRules(model, spec));
   },
