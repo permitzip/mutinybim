@@ -3248,7 +3248,8 @@ export class ModelViewer3D {
       const edges = new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.dashedEdgeMaterial());
       edges.computeLineDistances();
       mesh.add(edges);
-    } else if (outline) {
+    } else if (outline && this.finishOf(s)?.textures?.cutout === undefined) {
+      // One cut to its picture ends where the picture does, not where its triangles do.
       const edges = shared && s.mesh ? meshes.outline(shared, s.mesh) : cleanEdgesGeometry(geometry, 30);
       mesh.add(new THREE.LineSegments(edges, this.palette.edge));
     }
