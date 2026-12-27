@@ -122,7 +122,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Block tables | 7 |
 | Built-in part types | 44 |
 | Calculations | 22 |
-| Catalog record types | 2 |
+| Catalog record types | 3 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
 | Commands | 10 |
@@ -130,11 +130,12 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |
-| Diagram graphs | 10 |
-| Diagram layouts | 10 |
+| Diagram graphs | 11 |
+| Diagram layouts | 11 |
 | Disciplines | 2 |
 | Element classes | 3 |
 | Element kinds | 9 |
+| Export formats | 1 |
 | Field providers | 4 |
 | Fitting families | 20 |
 | Form schedules | 7 |
@@ -150,7 +151,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Occupant density tables | 1 |
 | Occupant diversity | 1 |
 | Outdoor-air readers | 1 |
-| Pack reads | 13 |
+| Pack reads | 14 |
 | Parameter sets | 7 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
@@ -223,28 +224,28 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 16 |
-| Block dependencies | 9 |
-| Bodies by class | 16 |
-| Calculation sheets | 11 |
-| Calculations | 15 |
+| Block dependencies | 12 |
+| Bodies by class | 17 |
+| Calculation sheets | 14 |
+| Calculations | 17 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
-| Element classes | 28 |
+| Element classes | 29 |
 | Element kinds | 3 |
 | Field providers | 2 |
 | Field resolvers | 3 |
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 34 |
+| Lint rules | 38 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
 | Pack reads | 2 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
-| Plan graphics by class | 19 |
+| Plan graphics by class | 20 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
