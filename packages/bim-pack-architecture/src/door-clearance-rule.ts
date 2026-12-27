@@ -14,7 +14,7 @@
  * The landing screen stops at the lower of the door head or 80 in. The leaf sweep extends to the head.
  * The shallow-projection heuristic cannot establish wall attachment or code compliance. A
  * component keeps no height, so a floor-standing component category on the door's level counts; ceilings, finishes,
- * curtain wall pieces and footings never do. An overhead rolling door (ROLLINGUP) has no landing to check.
+ * curtain wall pieces, footings and wood framing settings never do. An overhead rolling door (ROLLINGUP) has no landing to check.
  *
  * A door's own frame, levers or panic bar can be a separate part. The model says so: the part's type is declared an
  * opening accessory and the part is mounted on the door's wall, at the door (`isAccessoryOfOpening`, which the hard
@@ -79,7 +79,9 @@ const PROTRUSION_BOTTOM_MM = 27 * MM_PER_IN;
 const CLEAR_WIDTH_BOTTOM_MM = 34 * MM_PER_IN;
 /** Rounding slack on a limit an item may sit exactly at. */
 const FIT_MM = 0.5;
-const EXCLUDED_COMPONENTS = new Set(["ceiling", "floor_finish", "curtain_panel", "mullion", "footing"]);
+const EXCLUDED_COMPONENTS = new Set(["ceiling", "floor_finish", "curtain_panel", "mullion", "footing",
+  // Wood framing settings: the framing is inside its wall, floor or roof, which isn't an obstruction either. Framing saved as parts is checked by its bodies.
+  "wall_framing", "floor_framing", "roof_framing"]);
 const EXTERIOR_NAME = /\b(?:exterior|external)\b/i;
 
 type Zone =
@@ -442,7 +444,7 @@ function doorRule(id: string, exteriorLanding: boolean, title: string): RuleDef 
   return {
     id,
     title,
-    version: 4,
+    version: 5,
     pack: "architecture",
     coordinationGroup: "door_clearance",
     rank: 1296,

@@ -6549,6 +6549,86 @@ export default defineScript({
 });
 ```
 
+## Ring and radial grid lines of a round building
+
+Draws three concentric ring grid lines (a full circle, a nearly closed ring and a half ring, each a true arc) crossed by eight radial lines, stands a column where each radial crosses the middle ring (building.gridIntersection), anchors a footing to one crossing so it follows the ring, picks one of the two crossings of a diameter with `near`, and shows them on a structural plan. Reports each column's distance from the centre.
+
+Run it: `npm run example -- ring-grid`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ring-grid.ts`](../../packages/bim-script/examples/ring-grid.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Ring and radial grid lines of a round building.
+ *
+ * `building.grid` draws a straight grid line `from` one point `to` another, or
+ * one on a circular `arc`: a centre, a radius, where it starts and how far
+ * round it runs (degrees counter-clockwise from east; a full circle when
+ * `sweepDeg` is left out). A ring is a true arc everywhere it is drawn, picked,
+ * crossed and exported, never a many-sided polygon.
+ *
+ * `building.gridIntersection` finds where a radial crosses a ring. A radial
+ * drawn from the centre outward meets each ring once. A diameter meets it
+ * twice, so `near` says which crossing is meant. A ring that isn't drawn
+ * there (the gap in a nearly closed ring) is refused in words.
+ *
+ * This script draws three concentric rings and eight radials, a column where
+ * each radial crosses the middle ring, and one footing anchored to a crossing,
+ * so it follows the ring and the radial when either moves.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- ring-grid`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const RADIALS = 8;
+/** Feet from the building's centre line, as a number: a length's value is in metres. */
+const feet = (length: { readonly value: number }) => length.value / 0.3048 - 300;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Lay out a round building on ring and radial grid lines, with a column at each crossing." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const center = { x: ft(300), y: ft(300) };
+    const out = (radiusFt: number, deg: number) => ({ x: ft(300 + radiusFt * Math.cos((deg * Math.PI) / 180)), y: ft(300 + radiusFt * Math.sin((deg * Math.PI) / 180)) });
+
+    // A full circle, a ring left open 20° at the entrance, and a half ring.
+    const inner = building.grid(ctx, { level, label: "RG-A", arc: { center, radius: ft(20), startDeg: 22.5 } });
+    const middle = building.grid(ctx, { level, label: "RG-B", arc: { center, radius: ft(40), startDeg: -57.5, sweepDeg: 340 } });
+    building.grid(ctx, { level, label: "RG-C", arc: { center, radius: ft(55), startDeg: 0, sweepDeg: 180 } });
+
+    // Radials from just inside the first ring outward, one every 45°.
+    const radials = Array.from({ length: RADIALS }, (_, i) => building.grid(ctx, { level, label: `RG-${i + 1}`, from: out(12, i * 45), to: out(62, i * 45) }));
+
+    const columns = radials.map((radial, i) => {
+      const at = building.gridIntersection(ctx, radial, middle);
+      building.column(ctx, { level, at, width: units.in(18), depth: units.in(18), height: ft(14), mark: `RC-${i + 1}` });
+      return Math.hypot(feet(at.x), feet(at.y));
+    });
+
+    // A footing at RG-1/RG-A that follows both grid lines.
+    const [first] = radials;
+    if (!first) throw new Error("no radial grid lines were drawn");
+    const footing = building.footing(ctx, { level, at: building.gridIntersection(ctx, first, inner), width: ft(5), depth: ft(5), thickness: units.in(18), mark: "RF-1" });
+    building.anchor(ctx, footing, { kind: "grid_intersection", grids: [first, inner] });
+
+    // A diameter crosses a ring twice: `near` picks the crossing on the west side.
+    const across = building.grid(ctx, { level, label: "RG-D", from: out(62, 202.5), to: out(62, 22.5) });
+    const west = building.gridIntersection(ctx, across, inner, { near: out(20, 202.5) });
+
+    documents.planView(ctx, { level, name: "Sample Ring Grid Plan", scale: 96, discipline: "structure" });
+
+    ctx.report("Columns", { count: columns.length, "feet from the centre": columns.map((r) => Math.round(r * 1000) / 1000) });
+    ctx.report("Footing", building.anchorStatus(ctx, footing).state);
+    ctx.report("West crossing, feet from the centre", Math.round(feet(west.x) * 1000) / 1000);
+    ctx.label("Three ring grid lines, nine straight ones and a column at each crossing of the middle ring");
+  },
+});
+```
+
 ## A part on its side keeps its shape
 
 Saves an L-shaped precast unit (an extrusion: a 600 mm foot and upstand, 150 mm thick, 2 m long), lays it on its side with mount: "on_side", and runs two 2 in. pipes along it: one in the L's open corner (inside its box, clear of it: no clash) and one through its foot (a hard clash). A part's extrusion on its side lies along its x, its outline the cross-section; 3D, sections, clash, mesh and IFC export keep that shape, not its box. An IFC prism lying level comes in the same way.
@@ -7476,6 +7556,80 @@ export default defineScript({
       ],
     });
     ctx.report("Scheduled parts and ports", report);
+  },
+});
+```
+
+## What is inside a wall before cutting it
+
+An 8 in. wall with a pipe through it, a conduit and a receptacle on panel circuit LP-1-3 in it, and a duct 3 in. off its face. Plans a 12 in. opening and lists what it would cut, then reads the whole wall from one face with depths and circuits. Showcase G-950 reads the Level 1 wet wall the same way.
+
+Run it: `npm run example -- services-in-wall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/services-in-wall.ts`](../../packages/bim-script/examples/services-in-wall.ts).
+
+```ts
+/**
+ * Before cutting a wall: what is inside it. An 8 in. wall with a cold water
+ * pipe through it, a 3/4 in. conduit and a receptacle on panel circuit LP-1-3 in
+ * it, and a supply duct running 3 in. off its north face. The script plans a
+ * 12 in. square opening where a new duct should pass and lists what that
+ * opening would cut, then reads the whole wall from its north face.
+ *
+ * checks.servicesIn reads the model only. It names the circuit an item is on
+ * but never says the circuit is off: confirm that on site.
+ *
+ * Run locally with `npm run example -- services-in-wall`.
+ */
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Plan a duct opening in a wall and list the services it would cut." });
+    const p = (x: number, y: number) => ({ x: ft(640 + x), y: ft(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: p(0, 0), to: p(20, 0), thickness: inch(8), height: ft(10) });
+
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4), insulation: null,
+      system: { id: "services-in-dcw", kind: "domestic_cold_water", name: "Domestic cold water" },
+      points: [p(5, -3), p(5, 3)],
+    });
+    const conduit = routes.along(ctx, {
+      level, domain: "conduit", size: routes.conduit(inch(0.75), "emt"), height: ft(4.5),
+      system: { id: "services-in-power", kind: "power", name: "Receptacle branch" },
+      points: [p(6, 0), p(16, 0)],
+    }).segment(1);
+    routes.along(ctx, {
+      level, domain: "duct", size: routes.round(inch(6)), height: ft(7),
+      system: { id: "services-in-sa", kind: "supply_air", name: "Supply air" },
+      points: [p(2, 10 / 12), p(18, 10 / 12)],
+    });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225@1", mark: "LP-1", at: p(30, 10) });
+    const outlet = equipment.place(ctx, { level, type: "builtin:gfci-receptacle@1", mark: "GFCI-1", at: p(16, 0), height: ft(4) });
+    const circuit = ctx.id("lp-1-3");
+    ctx.edit({ type: "create_service_link", linkId: circuit, sourceId: panel.id, positions: [3], electrical: { ratingA: 20 }, description: "Receptacles", members: [{ elementId: outlet.id }] });
+    // The conduit carries that circuit.
+    routes.assignServiceRuns(ctx, circuit, [conduit]);
+
+    // The planned opening: 12 in. square, centred 6 ft along and 4 ft 6 in. up.
+    const opening = building.wallOpening(ctx, { wall, along: ft(6), sill: ft(4), width: inch(12), height: inch(12), mark: "NEW-DUCT" });
+    const cut = checks.servicesIn(ctx, { opening, margin: inch(0) });
+    const wholeWall = checks.servicesIn(ctx, { wall, face: "left", margin: inch(4) });
+
+    const row = (i: (typeof cut.items)[number]) => ({
+      id: i.id, kind: i.kind, carries: i.carries ?? i.name, size: i.size,
+      // A length's value is in metres.
+      depthFromFaceIn: i.depthFromFace ? Math.round((i.depthFromFace.value / 0.0254) * 10) / 10 : null,
+      circuits: i.circuits.map((c) => c.circuit),
+    });
+    ctx.report("This opening would cut", cut.items.map(row));
+    ctx.report("Inside the wall, or within 4 in. of it, from the north face", wholeWall.items.map(row));
+    ctx.report("Note", cut.note);
+    ctx.label(`Plan a wall opening: it would cut ${cut.items.length} service item(s)`);
   },
 });
 ```
@@ -13060,6 +13214,56 @@ export default defineScript({
 });
 ```
 
+## A personal meeting lobby
+
+A walkable room with three windows and a plan sheet in a blank model. Its owner chooses who can join. For a live project review, use Meet directly in the project.
+
+Run it: `npm run example -- meeting-lobby`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/meeting-lobby.ts`](../../packages/bim-script/examples/meeting-lobby.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * For a project review, press Meet in that project. For a regular gathering
+ * without a project, run this once in a blank model you own. Share that model
+ * with the people you want there and press the same Meet button.
+ * Try it locally with `npm run example -- meeting-lobby`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "A walkable meeting lobby and its floor plan. Sharing stays with the model owner." },
+  reads: { levels: true, kinds: ["wall", "slab", "room", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    const levels = ctx.model.levels();
+    if (levels.length > 1 || ctx.model.ofKind("wall").length || ctx.model.ofKind("slab").length ||
+        ctx.model.ofKind("room").length || ctx.model.ofKind("sheet").length) {
+      ctx.report("Meeting lobby", "Start with a blank model. To meet in this building, press Meet.");
+      return;
+    }
+    const level = levels[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const points = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    building.floor(ctx, { level, points, thickness: mm(150) });
+    const walls = building.walls(ctx, { level, points, closed: true, thickness: mm(150), height: mm(3200) });
+    building.door(ctx, { wall: walls.element(1), along: mm(4500), width: mm(1100), mark: "101A" });
+    for (const along of [1600, 4500, 7400]) {
+      building.window(ctx, { wall: walls.element(3), along: mm(along), width: mm(2300), height: mm(1800) });
+    }
+    // Leave the center clear for people arriving together.
+    const space = building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Meeting lobby", use: "conference_meeting" });
+    building.ceiling(ctx, { level, space, outline: [at(75, 75), at(8925, 75), at(8925, 6925), at(75, 6925)], height: mm(3000) });
+    const plan = documents.planView(ctx, { level, name: "Meeting lobby", scale: 50 });
+    const sheet = documents.sheet(ctx, { number: "A-101", name: "Meeting lobby" });
+    documents.place(ctx, sheet, plan, { x: mm(300), y: mm(280) });
+    ctx.report("Meeting lobby", { space, plan, sheet });
+  },
+});
+```
+
 ## Make a room something people can play with
 
 A bare room gets a door, a caretaker with a look of its own who walks a round through it, and a toy chest that opens when anyone comes close. The plan and its sheet show the same door and chest. All in one script, tried out without a viewer.
@@ -14377,7 +14581,7 @@ Run it: `npm run example -- storefront-mullions`, or paste it to an assistant co
 // SPDX-License-Identifier: Apache-2.0
 /**
  * A storefront with its own mullion settings: exact positions, one face width and two transoms, with a single glazed
- * door on a 255 mm bottom rail. A second one keeps even bays, no wider than the spacing given, and no transom.
+ * door on a 255 mm bottom rail, between 90 mm stiles. A second one keeps even bays, no wider than the spacing given, and no transom.
  *
  * Run it with `npm run example -- storefront-mullions`.
  */
@@ -14399,10 +14603,11 @@ export default defineScript({
     });
     // A door in a storefront has a glazed leaf in the mullions' finish. Give `glazedLeaf: false` for a solid one.
     // `bottomRail` is the rail under its glass. Left out, it is 120 mm.
-    const door = building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2134), mark: "SF-2", hinge: "right", bottomRail: units.mm(255) });
+    // `stile` is the uprights beside the glass, which the rail over it matches. Left out, they are 60 mm.
+    const door = building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2134), mark: "SF-2", hinge: "right", bottomRail: units.mm(255), stile: units.mm(90) });
     const even = building.curtainWall(ctx, { ...wall, from: at(0, 4000), to: at(7200, 4000) });
     building.setMullions(ctx, even, { spacing: units.mm(1500), transoms: [] });
-    ctx.report("Storefronts", { front, door, even, bottomRail: building.bottomRail(ctx, door) });
+    ctx.report("Storefronts", { front, door, even, bottomRail: building.bottomRail(ctx, door), stile: building.stile(ctx, door) });
     ctx.note({ publicNote: "Two storefronts: one with set-out mullions and a glazed door, one with even bays." });
     ctx.label("Storefronts with their own mullions");
   },
@@ -35730,6 +35935,93 @@ export default defineScript({
 });
 ```
 
+## Measure ridge, hip, eave and rake lengths
+
+Draws a gable, a hip and a shed roof and reports the length of each kind of edge along the slope. With showcase set to true, measures the gable on Showcase A-1109 with its skylight taken out of the ridge.
+
+Run it: `npm run example -- roof-edges`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-edges.ts`](../../packages/bim-script/examples/roof-edges.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- roof-edges
+ * With --showcase and showcase set to true, measures the gable on Showcase A-1109 instead.
+ * Lengths run along the slope, less the roof's own openings.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", default: false, label: "Measure the A-1109 gable in the Showcase" } },
+  run(ctx, params) {
+    let roofIds = ["a1109-roof"];
+    if (!params.showcase) {
+      ctx.note({ publicNote: "Build a gable, a hip and a shed roof to measure their edges." });
+      const level = building.level(ctx, { name: "Roof edge level", elevation: units.m(100) });
+      const rect = (x: number, y: number, width: number, depth: number) =>
+        [[x, y], [x + width, y], [x + width, y + depth], [x, y + depth]].map(([px = 0, py = 0]) => ({ x: units.m(px), y: units.m(py) }));
+      const roof = (form: "gable" | "hip" | "shed", x: number, holes: ReturnType<typeof rect>[] = []) =>
+        building.roof(ctx, { level, points: rect(x, 0, 10, 6), thickness: units.mm(250), form, slopeRise: 0.5, slopeDirectionDeg: 90, holes });
+      // The gable has a 1 m opening across its ridge.
+      roofIds = [roof("gable", 0, [rect(4, 2.5, 1, 1)]), roof("hip", 20), roof("shed", 40)];
+    }
+    const { roofs, notMeasured } = cost.roofEdges(ctx, { roofIds });
+    for (const r of roofs) ctx.report(`Roof ${r.roofId}, mm`, { ...r.totalsMm, unclassified: r.unclassifiedMm, stepsInPlan: r.stepPlanMm, takenOutByOpenings: r.edges.reduce((sum, e) => sum + (e.openingsMm ?? 0), 0), roofsNearby: r.roofsNearby });
+    ctx.report("Not measured", notMeasured);
+  },
+});
+```
+
+## Measure baseboard and crown by room
+
+Draws a 6 × 4 m office with a door, a window and a full-height opening, and reports the baseboard and crown lengths with the openings taken out. With showcase set to true, measures office 219 on Showcase A-103.
+
+Run it: `npm run example -- room-trim`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/room-trim.ts`](../../packages/bim-script/examples/room-trim.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- room-trim
+ * With --showcase and showcase set to true, measures office 219 instead (Showcase A-103).
+ * Trim follows the inside wall faces. A door breaks the baseboard; an opening breaks the crown only if it reaches it.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", default: false, label: "Measure office 219 in the Showcase" } },
+  run(ctx, params) {
+    let spaceIds = ["sp-219", "sp-219a", "sp-219b"];
+    if (!params.showcase) {
+      ctx.note({ publicNote: "Build a sample office to measure how doors, windows and openings change the trim lengths." });
+      const level = building.level(ctx, { name: "Trim level", elevation: units.m(100) });
+      const walls = building.walls(ctx, {
+        level, height: units.mm(3000), thickness: units.mm(200), closed: true,
+        points: [{ x: units.m(0), y: units.m(0) }, { x: units.m(6), y: units.m(0) }, { x: units.m(6), y: units.m(4) }, { x: units.m(0), y: units.m(4) }],
+      });
+      building.door(ctx, { wall: walls.element(1), along: units.m(2), width: units.mm(900), height: units.mm(2100) });
+      building.window(ctx, { wall: walls.element(3), along: units.m(3), width: units.mm(1200), height: units.mm(1200), sill: units.mm(900) });
+      building.opening(ctx, { wall: walls.element(1), along: units.m(4), width: units.mm(1000), height: units.mm(3000) });
+      spaceIds = [building.spaceInWalls(ctx, { level, inside: { x: units.m(3), y: units.m(2) }, number: "101", name: "Office" })];
+    }
+    const takeoff = cost.roomTrim(ctx, {
+      spaceIds,
+      baseboardHeight: units.mm(100),
+      crown: { top: units.mm(2700), height: units.mm(90) },
+    });
+    ctx.report("Room trim, mm", takeoff.rooms.map((r) => ({
+      room: `${r.number} ${r.name}`,
+      baseboard: r.baseboard && { gross: r.baseboard.grossMm, openings: r.baseboard.deductedMm, net: r.baseboard.netMm, issues: r.baseboard.issues },
+      crown: r.crown && { gross: r.crown.grossMm, openings: r.crown.deductedMm, net: r.crown.netMm, issues: r.crown.issues },
+      separationLines: r.virtualMm,
+    })));
+    ctx.report("Not measured", takeoff.notMeasured);
+  },
+});
+```
+
 ## Check floor finish coverage
 
 Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.
@@ -38955,9 +39247,48 @@ export default defineScript({
 });
 ```
 
+## Find the largest turning circle in a room
+
+A 4 m by 3 m room with a table and a column, checked for a 1,500 mm circle in a sample band of heights before and after they are placed, then for a 2,000 mm one that can't fit.
+
+Run it: `npm run example -- turning-space`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/turning-space.ts`](../../packages/bim-script/examples/turning-space.ts).
+
+```ts
+/**
+ * The largest circle that fits in a room, clear of what stands in it. The 1,500 mm circle and the band of heights
+ * are sample inputs: use the ones your project calls for. This checks a layout against your number. It isn't an
+ * accessibility check.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    // Keep the sample separate from other rooms and unread objects on their levels.
+    const level = building.level(ctx, { name: "Turning study", elevation: units.m(100) });
+    ctx.note({ publicNote: "Build a sample meeting room to compare turning space before and after adding a table and column." });
+    // 4 m by 3 m inside the walls.
+    building.walls(ctx, { level, points: [at(-100, -100), at(4100, -100), at(4100, 3100), at(-100, 3100)], closed: true, thickness: mm(200), height: mm(2700) });
+    const space = building.spaceInWalls(ctx, { level, inside: at(500, 500), number: "TS-101", name: "Meeting room" });
+    const band = { bottom: mm(50), top: mm(2000) };
+
+    ctx.report("Empty, 1,500 mm", building.turningSpace(ctx, { space, diameter: mm(1500), band }));
+    building.furniture(ctx, { id: "turning-table", level, at: at(2600, 1900), width: mm(1600), depth: mm(800), height: mm(740), label: "Table" });
+    building.column(ctx, { id: "turning-column", level, at: at(300, 300), width: mm(300), depth: mm(300), height: mm(2700) });
+    ctx.report("Table and column, 1,500 mm", building.turningSpace(ctx, { space, diameter: mm(1500), band }));
+    ctx.report("Table and column, 2,000 mm", building.turningSpace(ctx, { space, diameter: mm(2000), band }));
+  },
+});
+```
+
 ## A rooftop unit run in whole compressor stages in EnergyPlus
 
-A meeting room and an office on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
+A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
 
 Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/staged-unit-run.ts`](../../packages/bim-script/examples/staged-unit-run.ts).
 
@@ -38980,6 +39311,11 @@ Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connec
  * Everything comes from `thermal.unitOperatingModel`: the unit's data, its
  * published tables and its sequence of operation. A setting nobody states stops
  * the run, and the message names it. Nothing is filled in.
+ *
+ * The restroom is on the unit's zone, but only an exhaust grille is in it. Its
+ * air comes in from the office, so the unit gives it no supply air, no share of
+ * a stage's airflow, and can't be run from it. A warning names it, and says the
+ * exhaust and the transfer air are not in the simulation.
  *
  * A room holds more heat and moisture than its air: furniture, books and
  * finishes store both, and slow its swings. `roomCapacitance` states how much,
@@ -39019,7 +39355,7 @@ const rows = ({ cfm, btuh }: (typeof STAGES)[number], share = 0) =>
 
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "A meeting room and an office on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
+  notes: { publicNote: "A meeting room, an office and an exhausted restroom on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
   reads: { all: true },
   parameters: {
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
@@ -39059,11 +39395,12 @@ export default defineScript({
 
     // 2. Its rooms.
     const level = building.level(ctx, { name: "Staged unit demo", elevation: ft(0) });
-    const outline = [at(0, 0), at(64, 0), at(64, 30), at(0, 30)];
+    const outline = [at(0, 0), at(72, 0), at(72, 30), at(0, 30)];
     building.walls(ctx, { level, points: outline, closed: true, thickness: inch(8), height: ft(12) });
-    building.wall(ctx, { level, from: at(20, 0), to: at(20, 30), thickness: inch(5), height: ft(12) });
+    for (const x of [20, 64]) building.wall(ctx, { level, from: at(x, 0), to: at(x, 30), thickness: inch(5), height: ft(12) });
     const meeting = building.spaceInWalls(ctx, { level, inside: at(10, 15), number: "S101", name: "Meeting room", use: "conference_meeting" });
     const office = building.spaceInWalls(ctx, { level, inside: at(47, 15), number: "S102", name: "Office", use: "office_space" });
+    const restroom = building.spaceInWalls(ctx, { level, inside: at(68, 15), number: "S103", name: "Restroom", use: "toilet_public" });
     building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
     const workday = thermal.upsertSchedule(ctx, {
       id: "staged_workday", name: "Workday", valueType: "fraction",
@@ -39074,7 +39411,8 @@ export default defineScript({
     const diffusers = ([[6, 500], [15, 500], [34, 450], [52, 450]] as const).map(([x, airflow], i) => equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(x, 6), height: ft(9), mark: `SS-${i + 1}`, values: { airflow } }));
     const main = routes.along(ctx, { id: "rtus1-sa", level, domain: "duct", size: routes.rect(inch(20), inch(14)), system: { id: "rtus1-supply", kind: "supply_air", name: "RTU-S1 supply" }, height: ft(10.5), from: unit.connector("sa"), points: [at(3, 9), at(58, 9)] });
     mechanical.connectDiffusers(ctx, { from: diffusers, into: main.segment(2) });
-    ctx.edit({ type: "create_zone", zoneId: "zone-staged-unit", name: "Rooms S101 and S102", purpose: "thermal", spaceIds: [meeting, office], servedBy: unit.id });
+    equipment.place(ctx, { level, type: "builtin:exhaust-grille-12@1", at: at(68, 15), height: ft(9), mark: "SE-1", values: { airflow: 75 } });
+    ctx.edit({ type: "create_zone", zoneId: "zone-staged-unit", name: "Rooms S101 to S103", purpose: "thermal", spaceIds: [meeting, office, restroom], servedBy: unit.id });
 
     // 3. Its sequence of operation: every time and differential the run needs.
     controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
@@ -39087,13 +39425,15 @@ export default defineScript({
       heat: room_heat, moisture: room_moisture, source: "example values, the least published for furnished rooms",
       rooms: { S102: { heat: room_heat + 2, source: "example value for an office with files" } },
     };
-    const { summary } = thermal.compileEpJson(ctx, { hvacMode: "auto", stagedUnits, roomCapacitance, includeEpJson: false });
+    const { summary, warnings } = thermal.compileEpJson(ctx, { hvacMode: "auto", stagedUnits, roomCapacitance, includeEpJson: false });
     const [staged] = summary.stagedUnits?.units ?? [];
     if (!summary.valid || !staged) throw new Error(`RTU-S1 isn't staged in the energy model: ${JSON.stringify(summary.validationErrors)}`);
     ctx.report("Settings used", staged.controls.map((c) => ({ setting: c.label, value: c.text, from: c.from })));
     const held = summary.roomCapacitance;
     if (held) ctx.report("Heat and moisture rooms hold, times their air's", [{ room: "Every other room", heat: held.heat.multiple, moisture: held.moisture.multiple, from: held.heat.from }, ...held.rooms.map((r) => ({ room: r.label, heat: r.heat.multiple, moisture: r.moisture.multiple, from: r.heat.from }))]);
     ctx.report("Not stated, and what the run did", staged.gaps);
+    const [rtuS1] = summary.hvacTopology?.equipment.filter((e) => e.equipmentMark === "RTU-S1") ?? [];
+    ctx.report("Rooms it supplies, and rooms with exhaust alone", { supplied: rtuS1?.zoneNames, exhaustOnly: rtuS1?.exhaustOnlyZoneNames, why: warnings.filter((w) => w.includes("no supply diffuser from RTU-S1")) });
     ctx.report("What the simulation leaves out", staged.limits);
 
     // 5. Runs on a host with an EnergyPlus worker: in whole stages, again with twice the heat in the rooms, and the ordinary way to compare.
