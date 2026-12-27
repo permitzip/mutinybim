@@ -616,6 +616,44 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export interface CombustionAirRule {
+  /** The code, its edition and section, or the appliance maker. */
+  readonly source: string;
+  /** Room volume for each amount of gas input, such as { volume: 50 ft3, per: 1 MBH }. */
+  readonly roomVolume?: { readonly volume: Measure; readonly per: Measure };
+  /** Free area of each opening for each amount of gas input, the least any may have, and how many are needed (1 when left out). */
+  readonly opening?: { readonly area: Measure; readonly per: Measure; readonly least?: Measure; readonly count?: number };
+}
+export interface CombustionAirSpec {
+  /** The space the appliances stand in. */
+  readonly space: string;
+  /** Other spaces open to it, whose volume and gas appliances count too. */
+  readonly openTo?: readonly string[];
+  readonly rule: CombustionAirRule;
+  /** Louvers or wall openings that bring in air, each with its free area from its maker. */
+  readonly openings?: readonly { readonly id: string; readonly freeArea: Measure }[];
+  /** Appliances not to count, each with why. */
+  readonly leaveOut?: readonly { readonly id: string; readonly reason: string }[];
+}
+export interface CombustionAirReview {
+  readonly space: string; readonly name: string; readonly source: string;
+  /** own_pipe: its combustion air is piped to it, so it isn't counted. */
+  readonly appliances: readonly { readonly id: string; readonly mark: string; readonly input: Measure | null; readonly air: "room" | "own_pipe" | "left_out"; readonly reason: string | null }[];
+  /** Gas input of the appliances that burn the room's air. Null when one is not stated. */
+  readonly totalInput: Measure | null;
+  readonly roomVolume: Measure | null; readonly neededVolume: Measure | null;
+  readonly openings: readonly { readonly id: string; readonly mark: string; readonly freeArea: Measure; readonly needed: Measure | null; readonly enough: boolean | null }[];
+  readonly byVolume: "enough" | "short" | "not_known" | "not_used";
+  readonly byOpenings: "enough" | "short" | "not_known" | "not_used";
+  /** Enough when either way is enough. */
+  readonly status: "enough" | "short" | "not_known" | "nothing_to_check";
+  readonly problems: readonly {
+    readonly problem: "input_missing" | "height_missing" | "room_too_small" | "opening_too_small" | "too_few_openings" | "free_area_too_big" | "air_pipe_open" | "rule_missing";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
 export interface ProposeCleanoutsSpec {
   /** Specific drainage segment ids to inspect. Omit for horizontal drains of `system` or the model. An empty list is refused. */
   readonly segments?: readonly string[];
@@ -670,6 +708,7 @@ export interface MoveStackSpec {
 
 const MOVE_STACK_OPTIONS = knownOptionKeys<MoveStackSpec>({ stack: true, to: true, by: true });
 const READ_FIXTURE_SYMBOLS_OPTIONS = knownOptionKeys<ReadFixtureSymbolsSpec>({ layers: true });
+const COMBUSTION_AIR_OPTIONS = knownOptionKeys<CombustionAirSpec>({ space: true, openTo: true, rule: true, openings: true, leaveOut: true });
 
 export type ManageStackSpec =
   | { readonly action: "name" | "create"; readonly stacks: readonly StackEntrySpec[] }
@@ -1453,6 +1492,15 @@ export const plumbing = {
   /** Compare a bare indirect waste or condensate outlet with an explicit opening. Projection alone cannot prove capture. */
   reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview {
     return ctx.read<IndirectWasteReview>("plumbing.review_indirect_waste", spec);
+  },
+
+  /**
+   * Whether a room gives its gas appliances enough air to burn, by its volume or by openings. The ratios are yours to
+   * give, with their source. It changes and approves nothing.
+   */
+  reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview {
+    assertKnownOptions(spec, COMBUSTION_AIR_OPTIONS, "plumbing.reviewCombustionAir");
+    return ctx.read<CombustionAirReview>("plumbing.review_combustion_air", spec);
   },
 
   /**
