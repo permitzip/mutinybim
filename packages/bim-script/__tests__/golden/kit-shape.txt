@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1111: name :: signature)
+## Kit functions (1112: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -702,6 +702,7 @@ games.list :: list(ctx: ScriptContext): readonly GameInfo[]
 games.reuse :: reuse(ctx: ScriptContext, spec: GameReuseSpec): string
 games.save :: save(ctx: ScriptContext, spec: GameSpec): string
 games.simulate :: simulate(ctx: ScriptContext, view: string, options?: { readonly maxSeconds?: number; readonly gentle?: boolean; readonly people?: Readonly<Record<string, readonly GameActivity[]>> }): WalkGameSimulation
+ifc.fittingInsulation :: fittingInsulation(ctx: ScriptContext, fittingId?: string): readonly IfcFittingInsulationRead[]
 ifc.fittings :: fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead
 ifc.holes :: holes(ctx: ScriptContext, hostId: string): IfcHolesRead
 ifc.importChoices :: importChoices(ctx: ScriptContext, elementId?: string): readonly IfcImportChoicesRead[]
