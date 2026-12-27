@@ -39,6 +39,23 @@ describe("a load on part of a floor", () => {
     }
   });
 
+  it("leaves a tapered load off the part another roof is built over, and keeps its middle on the rest", () => {
+    // 100 psf falling to nothing over 12 ft, on 2 ft of deck: 1,200 lb, with 4,800 lb-ft about its high end.
+    // A triangle 6 ft by 2 ft at that end carries 6 sf x 100 x (1 - 2/12) = 500 lb and 900 lb-ft of it.
+    const cover = [at(0, 0), at(6, 0), at(0, 2)];
+    const load = { id: "D1", area: box(0, 0, 12, 2), steady: 100, pattern: 0, taper: { from: at(0, 0), to: at(12, 0), fraction: 0 }, source: S };
+    for (const covered of [[cover], [[...cover].reverse()], []]) {
+      const deck: LoadedRegion = { outline: box(0, 0, 12, 2), covered, d: { x: 1, y: 0 }, c: { x: 0, y: 1 }, lines: [{ key: "R1", at: FT, t0: 0, t1: 12 * FT }], inside: () => true, side: () => FT };
+      const { on, placedLb, missedLb } = placeOnMembers(load, [deck]);
+      const share = on.get("R1");
+      const parts = [...(share?.strips ?? []).map((x) => ({ lb: x.plf[0] * (x.to - x.from) / FT, at: (x.from + x.to) / 2 / FT })), ...(share?.points ?? []).map((x) => ({ lb: x.lb[0], at: x.atMm / FT }))];
+      expect(placedLb).toBeCloseTo(covered.length ? 700 : 1200, 3);
+      expect(missedLb).toBeCloseTo(covered.length ? 500 : 0, 3);
+      expect(parts.reduce((sum, x) => sum + x.lb, 0)).toBeCloseTo(covered.length ? 700 : 1200, 3);
+      expect(parts.reduce((sum, x) => sum + x.lb * x.at, 0)).toBeCloseTo(covered.length ? 3900 : 4800, 2);
+    }
+  });
+
   it("takes a load beyond the first joist to both walls without adding weight", async () => {
     // 8 inches from the edge, halfway out from the first of the joists at 16 and 32 inches.
     const r = read(await only([{ id: "F1", point: at(8, 8 / 12), steady: 100, source: S }]), "SF");
