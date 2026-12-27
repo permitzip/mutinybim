@@ -1459,6 +1459,92 @@ export default defineScript({
 });
 ```
 
+## Does the plug line up? Equipment fit by connector position and direction
+
+Checks named connectors on a placed part against their places in its enclosure: how far off each one lands, and how far it is turned from the way it should face. By default it checks the two circuit boards on Showcase sheet G-457, where one went in turned around and its power plug lands 72 mm from its opening. What fails comes first. Changes nothing. It doesn't check the wiring, how deep a plug goes in, tolerances or room under the lid.
+
+Run it: `npm run example -- equipment-interface-registration --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/equipment-interface-registration.ts`](../../packages/bim-script/examples/equipment-interface-registration.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does each plug on a piece of equipment line up with its place in the
+ * enclosure? You name the pairs; a name alone never makes one. On the
+ * equipment, the connector is the mouth of the plug, looking out. On the
+ * enclosure, it is where that mouth belongs: an opening's looks out the same
+ * way, and a socket's looks back at the plug.
+ *
+ * It checks where a plug lands and which way it faces, and nothing else.
+ */
+import { defineScript, parts, units, type ConnectorPoseRead, type ScriptContext } from "@permitzip/bim-script";
+
+/** The two boards in their boxes on Showcase sheet G-457. */
+const SHOWCASE = [["showcase-plug-board-a", "showcase-plug-box-a"], ["showcase-plug-board-b", "showcase-plug-box-b"]] as const;
+const ALLOWED = { mm: 0.1, degrees: 1 };
+const NOT_CHECKED = "Size and roll of the plug, the opening itself, wiring, how deep it goes in, tolerances, room under a lid, and the way in.";
+/** What needs a look comes first. */
+const ORDER = ["fail", "unknown", "pass"] as const;
+
+/** To 0.001 mm, as the kit reads it: converting back to millimeters leaves noise far below that. */
+const mm = (m: ConnectorPoseRead["x"]) => Math.round(units.in_(m, "mm") * 1000) / 1000;
+/** A blank keeps its place, so what comes after it still pairs with what you put across from it. */
+const names = (text: string) => text.split(",").map((name) => name.trim());
+const place = ({ x, y, elevation }: ConnectorPoseRead) => [mm(x), mm(y), mm(elevation)];
+
+function check(ctx: ScriptContext, partId: string, plug: string, hostId: string, home: string, facing: "same" | "opposed") {
+  if (!plug || !home) return { result: "unknown" as const, reason: `The ${plug ? "enclosure" : "equipment"}'s list is blank here.` };
+  const { result, reason, offBy, turnedDeg, from, to } = parts.connectorFit(ctx, {
+    from: { partId, connectorId: plug }, to: { partId: hostId, connectorId: home }, facing, within: units.mm(ALLOWED.mm), withinDeg: ALLOWED.degrees,
+  });
+  return {
+    result, ...(reason ? { reason } : {}),
+    ...(offBy && from && to ? { offByMm: mm(offBy), turnedDeg, landsAtMm: place(from), belongsAtMm: place(to) } : {}),
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type", "level"] },
+  parameters: {
+    equipment_id: { type: "text", label: "Equipment part ID (empty: the boards on Showcase G-457)", default: "", maxLength: 160 },
+    equipment_connectors: { type: "text", label: "Its connector IDs, with commas between", default: "power, network, sensors", maxLength: 400 },
+    host_id: { type: "text", label: "Enclosure part ID", default: "", maxLength: 160 },
+    host_connectors: { type: "text", label: "The enclosure's connector IDs, in the same order", default: "power, network, sensors", maxLength: 400 },
+    facing: {
+      type: "choice", label: "The enclosure's connectors look", default: "same",
+      choices: [{ value: "same", label: "Out, the same way as the plug (an opening)" }, { value: "opposed", label: "Back at the plug (a socket)" }],
+    },
+  },
+  run(ctx, values) {
+    const own = values.equipment_id !== "" || values.host_id !== "";
+    const pairs = own ? [[values.equipment_id, values.host_id] as const] : SHOWCASE;
+    if (!own && !pairs.flat().some((id) => ctx.model.find(id))) {
+      ctx.report("Open Showcase", "Use the two boards on G-457, or give the IDs of your own equipment and its enclosure.");
+      return;
+    }
+    const plugs = names(values.equipment_connectors), homes = names(values.host_connectors);
+    if (plugs.length !== homes.length || ![...plugs, ...homes].some(Boolean)) {
+      ctx.report("Nothing checked", "Give one enclosure connector for each equipment connector, in the same order.");
+      return;
+    }
+    const facing = values.facing === "opposed" ? "opposed" : "same";
+    const rows = pairs.flatMap(([partId, hostId]) => {
+      const part = ctx.model.find(partId);
+      const name = (part?.kind === "part" && part.mark) || partId;
+      return plugs.map((id, i) => {
+        const plug = id || `(blank, number ${i + 1})`;
+        // The plug again beside the label, which is cut at 120 characters and can lose it after a long mark.
+        return { label: `${name} ${plug}`, answer: { plug, ...check(ctx, partId, id, hostId, homes[i] ?? "", facing) } };
+      });
+    });
+    const sorted = ORDER.map((result) => rows.filter(({ answer }) => answer.result === result));
+    // First, because a run keeps 50 reports: the count is whole even when the list is cut.
+    ctx.report("Checked", { ...Object.fromEntries(ORDER.map((result, i) => [result, sorted[i]?.length ?? 0])), allowed: ALLOWED, notChecked: NOT_CHECKED });
+    for (const { label, answer } of sorted.flat()) ctx.report(label, answer);
+  },
+});
+```
+
 ## Check a pipe through a part's opening
 
 On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.
@@ -13492,7 +13578,12 @@ export default defineScript({
     const part = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(8, 8), mark: "KEYNOTE-DEMO" });
     const tableId = "synthetic-cross-sheet-keynotes";
     const key = "KS1";
-    const sheetIds = ["G-946", "G-947"].map((number, i) => {
+    // Keep the example independent of the host's numbering, including Showcase G-940.
+    const used = new Set(ctx.model.ofKind("sheet").map(sheet => typeof sheet.number === "string" ? sheet.number.trim().toLowerCase() : ""));
+    let next = 940;
+    const sheetIds = [0, 1].map(i => {
+      while (used.has("g-" + next)) next++;
+      const number = "G-" + next++;
       const plan = documents.planView(ctx, { level, name: number + " Keynote Review", scale: 48, discipline: "mechanical" });
       const sheet = documents.sheet(ctx, { number, name: "Synthetic Keynote Review " + (i + 1), discipline: "mechanical" });
       documents.keynoteTag(ctx, { view: plan, element: part.id, key, at: at(11, 10) });
@@ -13826,6 +13917,32 @@ export default defineScript({
     });
     drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(100) }, width: units.mm(445), textHeight: units.mm(4),
       text: ["SYNTHETIC CONSULTANT DATES  /  REVIEW ONLY", ...lines].join("\n") });
+  },
+});
+```
+
+## Compare a room to the client layout
+
+A draft review for a synthetic print room, with an optional save on Showcase.
+
+Run it: `npm run example -- reviewed-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reviewed-layout.ts`](../../packages/bim-script/examples/reviewed-layout.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["space", "part_type"] },
+  parameters: { record: { type: "boolean", label: "Record on the sample model", default: false } },
+  run(ctx, values) {
+    const draft = documents.reviewedLayout({
+      spaceId: "sp-105", label: "Print room quads", source: "E-101 • review B",
+      typeIds: ["builtin:quad-receptacle@1"], count: 1, decidedBy: "Sample coordinator",
+      targets: [{ use: "Plotter", x: 14400, y: 7468, toleranceMm: 250, wallId: "w-l1-print-w" }],
+    });
+    ctx.report("Review before design", draft);
+    if (values.record) ctx.decisions.record(draft);
   },
 });
 ```
@@ -15260,6 +15377,41 @@ export default defineScript({
       ],
     });
     ctx.report("Review supplied observations only", blocked);
+  },
+});
+```
+
+## VAV duct connection on a drawn path
+
+A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.
+
+Run it: `npm run example -- duct-dogleg`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-dogleg.ts`](../../packages/bim-script/examples/duct-dogleg.ts).
+
+```ts
+/** Route a VAV inlet around a 45-degree jog into a supply trunk. See Showcase M-101. */
+import { building, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x - 35000), y: units.mm(y - 30000) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Follow the drawn path from the VAV inlet into the side of the supply trunk." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const height = units.mm(3200);
+    const trunk = routes.along(ctx, {
+      level, domain: "duct", size: routes.round(units.in(12)), height,
+      system: { id: "sample-air", kind: "supply_air", name: "Sample supply air" },
+      points: [point(0, 0), point(6000, 0)], id: "sample-trunk",
+    });
+    // 152.4 mm duct radius + 400 mm clear + 250 mm half-width of the box.
+    const vav = equipment.place(ctx, { level, type: "builtin:vav-8@2", at: point(4000, 802.4), height, mark: "VAV-S", id: "sample-vav" });
+    routes.connectInto(ctx, {
+      from: [{ elementId: vav.id, port: "inlet" }], into: trunk.segment(1), id: "sample-path",
+      points: [point(2950, 802.4), point(2550, 402.4)],
+    });
   },
 });
 ```
@@ -24929,6 +25081,41 @@ export default defineScript({
 });
 ```
 
+## Storm network
+
+Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.
+
+Run it: `npm run example -- storm-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/storm-layout.ts`](../../packages/bim-script/examples/storm-layout.ts).
+
+```ts
+/** Run with npm run example -- storm-layout. All dimensions in mm. */
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Station 0 storm network");
+    ctx.note({ publicNote: "Keep both surveyed pipe grades at 0.5% with a 35 mm drop at Station 0." });
+    // A clear staging area east of the Showcase buildings.
+    const station = 150000;
+    civil.layoutStorm(ctx, {
+      name: "Station 0",
+      structures: [
+        { name: "CB1", kind: "catchBasin", x: station - 12000, y: 5000, width: 1200, rim: 1800, sump: 500, orificeDiameter: 150 },
+        { name: "MH0", kind: "manhole", x: station, y: 0, width: 1500, rim: 1800 },
+        { name: "OF1", kind: "outfall", x: station + 8000, y: 0, width: 1200, rim: 1600 },
+      ],
+      pipes: [
+        { name: "P1", from: "CB1", to: "MH0", diameter: 300, startInvert: 1000, endInvert: 935 },
+        { name: "P2", from: "MH0", to: "OF1", diameter: 400, startInvert: 900, endInvert: 860 },
+      ],
+    });
+  },
+});
+```
+
 ## Civil site grading, CRS & storm profile
 
 Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1" = 50' H, 1" = 5' V).
@@ -28281,6 +28468,72 @@ export default defineScript({
       splitRooms: compiled.summary.splitRooms,
     });
     ctx.label("Split an office and check its energy zones");
+  },
+});
+```
+
+## Canopy shade in the energy model
+
+An office with a window under a 6 ft canopy, then a walled trash enclosure in the yard. Compiles epJSON before and after and checks the canopy shades the window the same both times, and that the warnings say the enclosure walls are left out. Showcase M-305 counts its own.
+
+Run it: `npm run example -- canopy-shade-with-site-walls`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/canopy-shade-with-site-walls.ts`](../../packages/bim-script/examples/canopy-shade-with-site-walls.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A canopy keeps shading its window in the energy model, whatever else stands
+ * on the site.
+ *
+ * The epJSON export writes the parts of roofs, slabs and canopies that lie
+ * past the rooms as `Shading:Building:Detailed`. The script draws a 40 x 20 ft
+ * office with a window under a 6 ft canopy and reads its shade, then draws a
+ * walled trash enclosure in the yard and reads it again. The shade is the
+ * same. The enclosure walls bound no room, so the export leaves them out and
+ * says so: `building.spaceBoundaries` lists them in `shadingOmissions` and
+ * `thermal.compileEpJson` says so first in `warnings`.
+ *
+ * Run it: `npm run example -- canopy-shade-with-site-walls`.
+ */
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(3200 + x), y: ft(1400 + y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check that a canopy shades its window the same in the energy model before and after a trash enclosure is drawn on the site." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const outline = [at(0, 0), at(40, 0), at(40, 20), at(0, 20)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: units.in(8), height: ft(12) });
+    building.window(ctx, { wall: walls.element(1), along: ft(20), width: ft(16), height: ft(7) });
+    building.spaceInWalls(ctx, { level, inside: at(20, 10), number: "301", name: "Office", use: "office_space" });
+    building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
+    const canopy = building.roof(ctx, { level, points: [at(10, -6), at(30, -6), at(30, 0), at(10, 0)], form: "flat", baseOffset: ft(10) });
+
+    const shade = () => {
+      const bounds = building.spaceBoundaries(ctx);
+      const overWindow = bounds.shadingSurfaces.filter((s) => s.sourceElementId === canopy);
+      const compiled = thermal.compileEpJson(ctx, { includeEpJson: false });
+      return {
+        canopyFt2: Math.round(units.in_(units.of("area", overWindow.reduce((sum, s) => sum + s.grossAreaM2, 0), "m2"), "ft2")),
+        surfacesInExport: compiled.summary.counts.shadings,
+        wallsLeftOut: bounds.shadingOmissions.filter((o) => o.reason === "freestanding_wall").length,
+        warned: compiled.warnings.some((w) => w.includes("Walls that bound no room")),
+      };
+    };
+    const before = shade();
+    building.walls(ctx, { level, points: [at(60, -30), at(72, -30), at(72, -20), at(60, -20)], closed: true, thickness: units.in(8), height: ft(6) });
+    const after = shade();
+    if (before.canopyFt2 === 0) throw new Error("The canopy should shade the window.");
+    if (after.canopyFt2 !== before.canopyFt2 || after.surfacesInExport !== before.surfacesInExport) throw new Error("A trash enclosure changed the building's shade.");
+    if (after.wallsLeftOut !== before.wallsLeftOut + 4) throw new Error("The four enclosure walls should be listed as left out.");
+    if (!after.warned) throw new Error("The export should warn that walls are left out.");
+    ctx.report("Canopy shade in the energy model", { beforeTheEnclosure: before, afterTheEnclosure: after });
+    ctx.label("Check canopy shade with a trash enclosure on the site");
   },
 });
 ```
@@ -31889,6 +32142,83 @@ export default defineScript({
 });
 ```
 
+## Cut the ceiling opening a roof ladder needs
+
+Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8" x 0'-2 1/2", and leaves a 4 in. post alone because a cover plate hides that joint. Cutting the opening with 2 in. to spare all round clears it.
+
+Run it: `npm run example -- ceiling-crossings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ceiling-crossings.ts`](../../packages/bim-script/examples/ceiling-crossings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A roof ladder through a lay-in ceiling, found by the hard clash check and
+ * given the opening it needs.
+ *
+ * One 24 x 12 ft room with a 9 ft lay-in ceiling, and a 14 ft ladder against
+ * its north wall. The ladder goes straight through the tiles, so the check
+ * reports it (rule `ceiling-no-opening`), with the ceiling, the place and the
+ * smallest opening that fits it. A 4 in. post beside it is left alone: a cover
+ * plate hides that joint.
+ *
+ * The fix: cut the opening with 2 in. to spare all round. The same check then
+ * reports nothing.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- ceiling-crossings`.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model, in feet. */
+const X0 = 3000;
+const Y0 = 1500;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+const HEIGHT_FT = 14;
+/** The ladder's middle, 9 in. off the north wall, and its size over all at the ceiling. */
+const LADDER = { x: 8, y: 11.25, widthIn: 20, depthIn: 2.5 };
+const ROOM_IN = 2;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab", "ceiling", "part", "part_type"] },
+  parameters: {},
+  notes: { publicNote: "Find a roof ladder that goes through a ceiling, then cut the opening it needs." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The room: a floor, its north wall and a lay-in ceiling at 9 ft.
+    const floor = building.floor(ctx, { level, points: rect(0, 0, 24, 12.5), thickness: inch(6), mark: "S-1" });
+    const wall = building.wall(ctx, { level, from: at(0, 12.25), to: at(24, 12.25), thickness: inch(6), height: ft(HEIGHT_FT), values: { mark: "NORTH" } });
+    const ceiling = building.ceiling(ctx, { id: "crossing-ceiling", level, outline: rect(0, 0, 24, 12), height: ft(9), grid: { preset: "2x4", origin: at(0, 0) } });
+
+    // 2. A ladder of two rails and a rung every foot, and a 4 in. post.
+    const ladder = parts.part("Example roof ladder", { type: "20 in. x 14 ft", category: "generic", hosting: "free" });
+    const railX = LADDER.widthIn / 2 - 0.1875;
+    for (const x of [-railX, railX]) ladder.box({ length: inch(0.375), width: inch(LADDER.depthIn), height: ft(HEIGHT_FT) }, { x: inch(x) });
+    for (let rung = 1; rung < HEIGHT_FT; rung += 1) ladder.box({ length: inch(LADDER.widthIn - 0.75), width: inch(0.75), height: inch(0.75) }, { base: ft(rung) });
+    const post = parts.part("Example post", { type: "4 x 4", category: "generic", hosting: "free" });
+    post.box({ length: inch(4), width: inch(4), height: ft(HEIGHT_FT) });
+    ctx.edit({ type: "save_part_types", label: "Example ladder and post", types: [{ typeId: "example.roof-ladder", definition: ladder.build() }, { typeId: "example.ceiling-post", definition: post.build() }] });
+    const placed = [
+      equipment.place(ctx, { level, type: "example.roof-ladder", at: at(LADDER.x, LADDER.y), height: ft(0), mark: "L-1" }),
+      equipment.place(ctx, { level, type: "example.ceiling-post", at: at(16, LADDER.y), height: ft(0), mark: "P-1" }),
+    ];
+
+    const ids = [floor, wall, ceiling, ...placed.map((p) => p.id)];
+    const check = () => checks.clashReport(ctx, { ids, involving: true, types: ["hard"], detail: "full" });
+    ctx.report("As drawn", check());
+
+    // 3. Cut the opening the finding asks for, with room for the trim.
+    const halfX = (LADDER.widthIn / 2 + ROOM_IN) / 12, halfY = (LADDER.depthIn / 2 + ROOM_IN) / 12;
+    const hole = rect(LADDER.x - halfX, LADDER.y - halfY, LADDER.x + halfX, LADDER.y + halfY);
+    ctx.edit({ type: "edit_ceiling", ceilingId: ceiling, holes: [hole.map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }))] });
+    ctx.report("With the opening cut", check());
+    ctx.label("Cut the ceiling opening a roof ladder needs");
+  },
+});
+```
+
 ## Ceilings and framing that come out of the building
 
 Draws a 24 x 16 ft room under a shed roof with three mistakes: a flat ceiling that comes out of the low side of the roof, a truss drawn as a part that runs 1'-8" out past the brick, and a tray through the high end of a wall whose top follows the roof. The hard clash check reports all three (ceiling-through-roof and clash-hard); ending the ceiling at the slope, moving the truss inside the brick and sliding the tray over the wall's low end clears them.
@@ -33524,6 +33854,82 @@ export default defineScript({
       warning: report.shown < report.total ? "Partial list. Narrow the check to the runs at the opening with ids and involving." : report.warning,
       findings: report.findings?.filter(f => f.linked?.some(link => ["IFCROOF", "IFCSLAB", "IFCSLABSTANDARDCASE", "IFCSLABELEMENTEDCASE"].includes(link.ifcClass.toUpperCase()))),
     });
+  },
+});
+```
+
+## Find rooftop equipment with no room kept for its air
+
+Places a rooftop unit with one service zone inside a closed screen 2 in. off its outdoor air hood. The clearance check has nothing to measure there, so `equipment-air-clearance-missing` names the faces with no zone. Adds `mechanical.airflow` zones to the type and checks again: now the screen is a `clearance-intrusion`.
+
+Run it: `npm run example -- equipment-air-clearance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/equipment-air-clearance.ts`](../../packages/bim-script/examples/equipment-air-clearance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Find rooftop equipment that keeps no space clear for its air, then check it
+ * against the screen round it.
+ *
+ * The clearance check measures only the zones a part type declares. This unit
+ * declares one service zone, so a closed screen 2 in. off its outdoor air hood
+ * passes. `equipment-air-clearance-missing` names the faces with no zone. Once
+ * the type declares them, the same screen is a clearance finding.
+ *
+ * Zone depths here are samples: use the manufacturer's.
+ *
+ * Run it: `npm run example -- equipment-air-clearance`.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (x: number, y: number) => ({ x: ft(2600 + x), y: ft(1800 + y) });
+const TYPE = "example.equipment-air-unit";
+const RULES = ["equipment-air-clearance-missing", "clearance-intrusion"];
+
+function rooftopUnit(withAirZones: boolean) {
+  const unit = parts.part("Packaged rooftop unit", {
+    type: "Economizer, downflow", category: "mechanical_equipment",
+    // The air path says there is a DX coil. With an open hood and no refrigerant pipe, the unit rejects its own heat.
+    assembly: parts.unitAirPath({ fan: "draw_through", economizer: true, connectors: { supply: "sa", return: "ra", outdoor: "oa" } }),
+  });
+  unit.box({ length: inch(75), width: inch(47), height: inch(42) });
+  unit.box({ length: inch(12), width: inch(36), height: inch(18) }, { x: inch(43.5), base: inch(18) });
+  const opening = { domain: "duct", shape: "rect", width: inch(26), height: inch(8), widthAxis: [1, 0, 0], facing: "bottom", endType: "mechanical.flanged" } as const;
+  unit.connectorAt({ ...opening, id: "sa", label: "Supply", systemKind: "supply_air", flowDirection: "out", at: [inch(-18), inch(0), inch(0)] });
+  unit.connectorAt({ ...opening, id: "ra", label: "Return", systemKind: "return_air", flowDirection: "in", at: [inch(15), inch(0), inch(0)] });
+  // The hood opens downward past the front of the cabinet: open as designed, so nothing is ducted to it.
+  unit.connectorAt({ ...opening, id: "oa", label: "Outdoor air hood", systemKind: "outside_air", flowDirection: "in", width: inch(10), height: inch(34), at: [inch(43.5), inch(0), inch(18)], openAsDesigned: true, endType: "mechanical.atmosphere" });
+  unit.clearance({ id: "service", name: "Service side", purpose: "service_access", face: "right", depth: inch(36) });
+  if (withAirZones) {
+    unit.clearance({ id: "hood", name: "Outdoor air hood", purpose: "mechanical.airflow", face: "front", depth: inch(36) });
+    unit.clearance({ id: "coil", name: "Condenser coil", purpose: "mechanical.airflow", face: "back", depth: inch(36) });
+    unit.clearance({ id: "fan", name: "Condenser fan", purpose: "mechanical.airflow", face: "top", depth: inch(72) });
+  }
+  return unit.build();
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "Check whether a screened rooftop unit keeps space clear for its air." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "equipment-air-roof", name: "Equipment air roof", elevation: ft(14) });
+    const save = (withAirZones: boolean) => ctx.edit({ type: "save_part_types", label: "Rooftop unit", types: [{ typeId: TYPE, definition: rooftopUnit(withAirZones) }] });
+    save(false);
+    const unit = equipment.place(ctx, { level, type: TYPE, at: at(0, 0), mark: "AIR-1" });
+    // A closed ring: its east side stands 2 in. from the hood's outer face.
+    const east = 52.5 / 12;
+    building.walls(ctx, { level, points: [at(-10, -8), at(east, -8), at(east, 8), at(-10, 8)], closed: true, thickness: inch(2), height: ft(6) });
+
+    const check = () => {
+      const report = checks.clashReport(ctx, { scope: "all", ids: [unit.id], onlyRules: RULES, detail: "compact" });
+      return { findings: report.findings?.map((f) => `${f.rule}: ${f.message}`) ?? [], notChecked: report.not_checked ?? [] };
+    };
+    ctx.report("One service zone", check());
+    save(true);
+    ctx.report("Air zones declared", check());
+    ctx.label("Check a screened rooftop unit's air");
   },
 });
 ```

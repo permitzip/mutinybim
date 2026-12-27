@@ -101,6 +101,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "clash-pages", title: "Read every clash of a large model", fixture: "showcase",
     builds: "Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.",
     topics: ["next page of findings", "all findings", "more than 100 findings", "offset", "next_offset", "id prefix", "idPrefix", "max_findings", "clash report", "checks.clashReport", "S-604"] },
+  { name: "equipment-interface-registration", title: "Does the plug line up? Equipment fit by connector position and direction", fixture: "showcase",
+    builds: "Checks named connectors on a placed part against their places in its enclosure: how far off each one lands, and how far it is turned from the way it should face. By default it checks the two circuit boards on Showcase sheet G-457, where one went in turned around and its power plug lands 72 mm from its opening. What fails comes first. Changes nothing. It doesn't check the wiring, how deep a plug goes in, tolerances or room under the lid.",
+    topics: ["connector position", "connector direction", "plug", "socket", "port", "opening", "cutout", "circuit board", "PCB", "KiCad", "enclosure", "equipment fit", "turned around", "backwards", "alignment", "parts.connectorFit", "G-457", "does the plug line up with its opening", "connector alignment", "plug alignment"] },
   { name: "hollow-part-clash", title: "Check a pipe through a part's opening", fixture: "showcase",
     builds: "On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.",
     topics: ["hollow part", "opening in a part", "cut", "modeled parts", "solid", "mesh hulls", "feature boxes", "clash report", "checks.clashReport", "G-909"] },
@@ -482,6 +485,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["calendar", "dates", "business days", "holidays", "pending event", "estimate", "audience", "consultant", "schedules"],
   },
   {
+    name: "reviewed-layout",
+    title: "Compare a room to the client layout",
+    builds: "A draft review for a synthetic print room, with an optional save on Showcase.",
+    topics: ["owner feedback", "client layout", "quantity", "markup", "project history"],
+  },
+  {
     name: "discipline-brief",
     title: "Source-pinned discipline brief",
     builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
@@ -650,6 +659,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
+  },
+  {
+    name: "duct-dogleg",
+    title: "VAV duct connection on a drawn path",
+    builds: "A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.",
+    topics: ["duct dogleg", "waypoints", "drawn path", "connect into", "VAV inlet", "duct connection", "equipment connection", "route points"],
   },
   {
     name: "typed-detail-lengths",
@@ -1481,6 +1496,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "timber", "lumber", "header", "joist", "beam", "built-up", "plies", "LVL", "NDS", "allowable stress design", "bending", "shear", "bearing", "deflection", "size a beam", "calculation block", "struct.wood_beam"],
   },
   {
+    name: "storm-layout",
+    title: "Storm network",
+    builds: "Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.",
+    topics: ["civil", "storm network", "pitched storm", "invert", "manhole", "catch basin"],
+  },
+  {
     name: "civil-site",
     title: "Civil site grading, CRS & storm profile",
     builds: "Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1\" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1\" = 50' H, 1\" = 5' V).",
@@ -1661,6 +1682,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A split room in the energy model",
     builds: "Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).",
     topics: ["EnergyPlus", "epJSON", "split room", "sub-rooms", "split_space", "thermal zone", "zone count", "splitRooms", "counted twice", "M-305"],
+  },
+  {
+    name: "canopy-shade-with-site-walls",
+    title: "Canopy shade in the energy model",
+    builds: "An office with a window under a 6 ft canopy, then a walled trash enclosure in the yard. Compiles epJSON before and after and checks the canopy shades the window the same both times, and that the warnings say the enclosure walls are left out. Showcase M-305 counts its own.",
+    topics: ["EnergyPlus", "epJSON", "canopy", "overhang", "shading", "Shading:Building:Detailed", "trash enclosure", "freestanding wall", "site wall", "shadingOmissions", "cooling load", "M-305"],
   },
   {
     name: "hvac-zone-map",
@@ -2010,6 +2037,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
   },
   {
+    name: "ceiling-crossings",
+    title: "Cut the ceiling opening a roof ladder needs",
+    builds: "Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8\" x 0'-2 1/2\", and leaves a 4 in. post alone because a cover plate hides that joint. Cutting the opening with 2 in. to spare all round clears it.",
+    topics: ["ceiling opening", "through the ceiling", "ladder through ceiling", "roof ladder", "ceiling-no-opening", "ceiling hatch", "part through ceiling", "ceiling penetration", "ceiling cutout", "lay-in ceiling", "hard clash", "clash", "checks.clashReport", "edit_ceiling", "cover_up_to_in"],
+  },
+  {
     name: "shell-crossings",
     title: "Ceilings and framing that come out of the building",
     builds: "Draws a 24 x 16 ft room under a shed roof with three mistakes: a flat ceiling that comes out of the low side of the roof, a truss drawn as a part that runs 1'-8\" out past the brick, and a tray through the high end of a wall whose top follows the roof. The hard clash check reports all three (ceiling-through-roof and clash-hard); ending the ceiling at the slope, moving the truss inside the brick and sliding the tray over the wall's low end clears them.",
@@ -2169,6 +2202,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check straight runs through linked roofs and slabs",
     builds: "Reads the attached IFC and lists roof and slab findings in a hard clash report. A mesh crossing identifies a face. Check linked bounds in section where face data is unavailable or inconclusive.",
     topics: ["linked roof penetration", "linked slab crossing", "vertical duct", "mesh face", "riser", "IFC clash", "checks.clashReport"],
+  },
+  {
+    name: "equipment-air-clearance",
+    title: "Find rooftop equipment with no room kept for its air",
+    builds: "Places a rooftop unit with one service zone inside a closed screen 2 in. off its outdoor air hood. The clearance check has nothing to measure there, so `equipment-air-clearance-missing` names the faces with no zone. Adds `mechanical.airflow` zones to the type and checks again: now the screen is a `clearance-intrusion`.",
+    topics: ["equipment screen", "rooftop screen", "condenser clearance", "condensing unit", "outdoor air hood", "coil airflow", "service access", "serviceable equipment", "missing clearance", "mechanical.airflow", "clearance", "rooftop unit"],
   },
   {
     name: "clashes-near-ids",

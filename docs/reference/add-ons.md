@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 139 |
+| Built-in part types | 151 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 2 |
@@ -141,7 +141,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Form schedules | 7 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 22 |
+| Lint rules | 23 |
 | Load save checks | 1 |
 | Load sections | 1 |
 | Materials | 7 |
@@ -271,7 +271,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Built-in part types | 17 |
 | Calculation sheets | 1 |
 | Calculations | 17 |
-| Commands | 6 |
+| Commands | 7 |
 | Element classes | 48 |
 | Element kinds | 4 |
 | Existing conditions | 2 |
