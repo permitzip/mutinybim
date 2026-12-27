@@ -40,12 +40,23 @@ describe("annual facility meters with more than one reporting frequency", () => 
     const filled = parseAnnualEnergyResults({ meterCsv, tabularCsv }, 100);
     expect(filled.monthlyKwh[1]).toBe(100);
     expect(filled.totalSiteKwh).toBe(1200);
+    expect(filled.endUses.electricityTotalKwh).toBe(1200);
     expect(filled.incompleteYear).toBeUndefined();
 
     const zero = parseAnnualEnergyResults({ meterCsv: meterCsv.replace("-100", "0"), tabularCsv }, 100);
     expect(zero.monthlyKwh[1]).toBe(0);
     expect(zero.totalSiteKwh).toBe(1100);
+    expect(zero.endUses.electricityTotalKwh).toBe(1100);
     expect(zero.incompleteYear).toBeUndefined();
+  });
+
+  it("does not price a negative bill as replacement electricity", () => {
+    const meterCsv = "Date/Time,Electricity:Facility [kWh](Monthly)\nFebruary,-100";
+    const tabularCsv = "Monthly Electricity\n,Month,Electricity:Facility [kWh]\n,February,-100";
+    const report = parseAnnualEnergyResults({ meterCsv, tabularCsv }, 100);
+    expect(report.incompleteYear).toBe(true);
+    expect(report.totalSiteKwh).toBe(0);
+    expect(report.endUses.electricityTotalKwh).toBe(0);
   });
 
   it("filters out power and non-facility columns before selecting monthly energy", () => {

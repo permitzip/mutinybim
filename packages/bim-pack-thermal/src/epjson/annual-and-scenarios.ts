@@ -674,7 +674,7 @@ export function parseAnnualEnergyResults(
             const kwh = finiteNum(cells[c], NaN) * unitScaleToKwh(h);
             if (!Number.isFinite(kwh)) continue;
             if (/^electricity(?::facility)?\s*\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]$/i.test(h)) {
-              if (tabularElectricity.has(mIdx)) continue;
+              if (!isConsumption(kwh) || tabularElectricity.has(mIdx)) continue;
               tabularElectricity.set(mIdx, kwh);
             }
             sumMonth = (sumMonth ?? 0) + kwh;
@@ -838,7 +838,21 @@ export function parseAnnualEnergyResults(
       if (meterMonthly.size < 12) {
         warnings.push(`Incomplete facility meter data (${meterMonthly.size} of 12 months). Check the missing months before using this profile.`);
       }
-      if (hasMeterElectricity) electricityTotalKwh ??= mtrElec;
+      if (hasMeterElectricity && electricityTotalKwh === undefined) {
+        // A complete all-electric year may include replacement bills. Count
+        // only months that actually supplied the profile from the table.
+        if (meters.length === 1 && monthlyMeters.includes(elecIdx) && meterMonthly.size < 12) {
+          let replacements = 0;
+          let count = meterMonthly.size;
+          for (const [month, kwh] of tabularElectricity) {
+            if (meterMonthly.has(month) || !tabularMonths.has(month)) continue;
+            replacements += kwh;
+            count++;
+          }
+          if (count === 12) mtrElec += replacements;
+        }
+        electricityTotalKwh = mtrElec;
+      }
       if (fuelTotalKwh === 0 && mtrGas > 0) fuelTotalKwh = mtrGas;
     }
   }
