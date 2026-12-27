@@ -9,6 +9,7 @@ import {
   spoolSheetFieldPath,
   spoolTakeoff as kernelSpoolTakeoff,
   spoolScheduleFieldPath,
+  trailingNumberSequence,
   unitSystemOf,
   type SpoolCutRule,
   type SpoolProposal,
@@ -182,12 +183,9 @@ export function spoolTakeoff(ctx: ScriptContext, number: string, options: SpoolT
 }
 
 function sheetSequence(helper: string, first: string): (i: number) => string {
-  const m = /^(.*?)(\d+)$/.exec(first.trim());
-  if (!m || m[2] === undefined) throw new ScriptRunError(`${helper}: firstSheet must end in digits to count up from, such as "M-601".`);
-  const prefix = m[1] ?? "";
-  const width = m[2].length;
-  const start = Number(m[2]);
-  return (i) => `${prefix}${String(start + i).padStart(width, "0")}`;
+  const next = trailingNumberSequence(first.trim());
+  if (!next) throw new ScriptRunError(`${helper}: firstSheet must end in digits to count up from, such as "M-601".`);
+  return next;
 }
 
 /**

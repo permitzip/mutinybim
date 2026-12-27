@@ -1,3 +1,4 @@
+import { trailingNumberSequence } from "../trailing-number";
 // SPDX-License-Identifier: Apache-2.0
 import { lengthText, roundedMark, type UnitSystem } from "../display-units";
 import { segmentAxisLengthMm } from "../routing/geometry";
@@ -369,7 +370,7 @@ export function spoolTakeoff(elements: Elements, number: string, options: SpoolO
         problems.push({ code: "too_short", elementIds: [seg.id], message: `${seg.id} piece ${i + 1} is too short for its fittings (${displayLength(length, options.units ?? "imperial")} after take-outs).` });
       }
       pieces.push({
-        mark: 0, segmentId: seg.id, piece: i + 1, size: sizeLabel(seg.size), nominalMm: seg.size.shape === "pipe" ? seg.size.nominalMm : 0,
+        mark: 0, segmentId: seg.id, piece: i + 1, size: sizeLabel(seg.size, options.units), nominalMm: seg.size.shape === "pipe" ? seg.size.nominalMm : 0,
         cutLengthMm: length, takeoutStartMm: b.tFrom, takeoutEndMm: b.tTo,
       });
     });
@@ -434,7 +435,7 @@ export function spoolTakeoff(elements: Elements, number: string, options: SpoolO
     segmentIds: segments.map((s) => s.id),
     fittingIds: fittings.map((f) => f.id),
     pieces: marked,
-    fittings: fittings.map((f) => ({ id: f.id, fittingType: f.fittingType, label: nameOf(f), family: f.family ?? null, size: fittingSize(elements, f, undefined), hostId: f.host?.segmentId ?? null })),
+    fittings: fittings.map((f) => ({ id: f.id, fittingType: f.fittingType, label: nameOf(f), family: f.family ?? null, size: fittingSize(elements, f, options.units), hostId: f.host?.segmentId ?? null })),
     joints: { shop: count("shop"), field: count("field"), open: count("open"), list: joints },
     totalCutLengthMm: marked.reduce((sum, p) => sum + Math.max(0, p.cutLengthMm), 0),
     problems,
@@ -479,13 +480,10 @@ export function spoolNumberProblem(number: string): string | null {
 export function spoolNumberSequence(start: string): (i: number) => string {
   const why = spoolNumberProblem(start);
   if (why) throw new RangeError(why);
-  const m = /^(.*?)(\d+)$/.exec(start);
-  if (!m || m[2] === undefined) throw new RangeError(`The first spool number must end in digits to count up from (SP-101); "${start}" doesn't.`);
-  const prefix = m[1] ?? "";
-  const width = m[2].length;
-  const first = BigInt(m[2]);
+  const next = trailingNumberSequence(start);
+  if (!next) throw new RangeError(`The first spool number must end in digits to count up from (SP-101); "${start}" doesn't.`);
   return (i) => {
-    const number = `${prefix}${String(first + BigInt(i)).padStart(width, "0")}`;
+    const number = next(i);
     const problem = spoolNumberProblem(number);
     if (problem) throw new RangeError(problem);
     return number;

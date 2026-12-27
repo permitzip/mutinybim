@@ -7,7 +7,8 @@
  * `documents.spoolSheets` draws one live sheet per spool. Unknown option
  * keys, a partial or area-only read and bad input are refused in words.
  */
-import { DEFAULT_SETTINGS, executeCommand, resolveField, withUpgradePolicy, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, resolveField, sizeLabel, withUpgradePolicy, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { storedScheduleFields } from "@permitzip/bim-kernel/schedules";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { defineScript, documents, kitDeclarations, routes, runScript, searchReference, sliceModel, units, type ScriptOutput, type SpoolProposal, type SpoolTakeoff } from "../src";
 
@@ -76,6 +77,29 @@ describe("prefab spools in the kit (#2293)", () => {
     expect(JSON.stringify(blocks)).toContain("{spool_sheet.SP_102}");
     expect(JSON.stringify(blocks)).toContain("{spool_schedule}");
     expect(resolveField(model!.elements, SYSTEM.id, "spool_sheet.SP_102").text).toContain("SPOOL SP-102 · CHWS · 3 pieces");
+  });
+
+  it.each(["metric", "imperial"] as const)("uses %s sizes on the sheet and takeoff, preserving long sheet numbers", async (unitSystem) => {
+    const base = baseModel();
+    const model = { ...base, settings: { ...DEFAULT_SETTINGS, unitSystem } };
+    const reads = { all: true } as const;
+    const expected = sizeLabel({ shape: "pipe", nominalMm: 101.6, material: "steel" }, unitSystem);
+    const script = defineScript({ kind: "layout", reads, parameters: {}, run: (ctx) => {
+      const ids = route(ctx);
+      routes.makeSpools(ctx, routes.proposeSpools(ctx, ids).spools);
+      const list = routes.spoolTakeoff(ctx, "SP-102");
+      expect(list.pieces.map((p) => p.size)).toEqual([expected, expected, expected]);
+      expect(list.fittings.find((f) => f.id === "h-f1")?.size).toBe(expected);
+      documents.spoolSheets(ctx, { spools: ["SP-102", "SP-101"], firstSheet: "M-9007199254740992" });
+    } });
+    const out = await runScript(script, { slice: sliceModel(model, reads, [], FEATURES), values: {}, scriptHash: "sha256:spools-kit" });
+    const result = applyOutput(model, out);
+    const numbers = Object.values(result.elements).flatMap((el) => el.kind === "sheet" ? [el.number] : []);
+    expect(numbers.sort()).toEqual(["M-9007199254740992", "M-9007199254740993"]);
+    const text = resolveField(result.elements, SYSTEM.id, "spool_sheet.SP_102", { unitSystem }).text;
+    expect(text).toContain(expected + " · cut");
+    expect(text.split("\n").some((line) => line.includes("h-f1") && line.includes(expected))).toBe(true);
+    expect(storedScheduleFields(result)(["mep.pipe"]).map((f) => f.path)).not.toContain("fab.spool");
   });
 
   it("refuses sparse proposals and sparse segment lists before writing numbers", async () => {
