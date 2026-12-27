@@ -1,12 +1,12 @@
-import { sameStructureAs } from "./support-chain";
+import { PLATE_REACH_MM, sameStructureAs } from "./support-chain";
 import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, organizationOf, phaseCoversOverlap, signedPolygonArea, unitSystemOf, wallSpan, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, Wall } from "@permitzip/bim-kernel/types";
 import { infer, nearly, reaches, reachTo, type AnalyticalSupport, type Reach } from "./analytical";
 import { deepestOverlap, distance, effectiveRuleParams, elementPlacementOf, elementTypeReadIssue, elementTypeValue, engagedInterval, fitInStudSpace, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, studOverrunWords, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef, type StudOverrun } from "@permitzip/bim-pack/runtime";
 import type { FrameSupportColumn } from "./frame";
-import { beamEndColumn, beamEndColumnFit, BEARING_SLACK_MM, type ColumnFit } from "./load-path";
+import { beamEndColumn, beamEndColumnFit, conflictingPlateStuds, BEARING_SLACK_MM, type ColumnFit } from "./load-path";
 import { memberMaterial, type MemberMaterial } from "./member-material";
-import { PLATE_REACH_MM, plateOf, plateSupportAt, WIDE_SPACING_MM, type PlateSupport } from "./plate-support";
+import { plateOf, plateSupportAt, WIDE_SPACING_MM, type PlateSupport } from "./plate-support";
 
 /**
  * Structure against structure (#1226): the coordination check's clash rules
@@ -859,6 +859,17 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
   const supported = measured.ends.some(({ support }) => support.kind === "seat" || support.kind === "framed" || support.kind === "plate" || support.kind === "connected");
   const cantilever = textOf(ctx, el, "struct.boundary_condition") === "Cantilever" && supported;
   for (const { end, support, plate, at } of measured.ends) {
+    if (plate?.support.kind === "under" && !cantilever && !textOf(ctx, el, END_LINK_KEYS[end])) {
+      const studs = conflictingPlateStuds(ctx.model, el, end);
+      if (studs.length) {
+        ctx.emit({
+          rule: BEAM_END_UNSUPPORTED_RULE_ID, severity: "warning", elementIds: [el.id, plate.id, ...studs], at, subject: end,
+          message: clip(`${name}'s ${end} rests on ${nameOf(ctx, plate.id)}, but multiple studs could carry it. The load path assigns its reaction to none of them.`),
+          fix: { tool: "bim_run_script", hint: "check the member position and which studs carry the plate" },
+        });
+        continue;
+      }
+    }
     if (plate?.support.kind === "incompatible" && !cantilever) {
       const { left, right } = plate.support;
       ctx.emit({
@@ -1085,7 +1096,7 @@ export function bearingLengthRule(pack: string): RuleDef {
 export function beamEndUnsupportedRule(pack: string): RuleDef {
   return {
     id: BEAM_END_UNSUPPORTED_RULE_ID,
-    version: 3,
+    version: 4,
     pack,
     coordinationGroup: "structure",
     pairsOnly: true,
