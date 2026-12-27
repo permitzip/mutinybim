@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ViewElement } from '@permitzip/bim-kernel'
-import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
+import type { ModelViewer3D, WalkDriving } from '@permitzip/bim-viewer-3d'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { useWalk, type Walk, type WalkInput } from '../src/editor/walk/use-walk'
 import { CameraPlacement } from '../src/editor/views-sheets/view-camera-memory'
@@ -14,7 +14,7 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 }
 
-type Hint = (text: string, usable: boolean) => void
+type Hint = (text: string, usable: boolean, driving?: WalkDriving) => void
 
 function viewerWith() {
   const listeners = new Set<(on: boolean) => void>()
@@ -44,7 +44,7 @@ function viewerWith() {
     avatarChoices: () => [],
     wearAvatar: jest.fn(),
   }
-  return { viewer, as3d: viewer as unknown as ModelViewer3D, set, say: (text: string) => hint(text, true), reach: (n: number) => reached(n) }
+  return { viewer, as3d: viewer as unknown as ModelViewer3D, set, say: (text: string, driving?: WalkDriving) => hint(text, true, driving), reach: (n: number) => reached(n) }
 }
 
 const VIEW = { id: 'v1', viewType: 'three_d', props: { walkProfile: { eyeHeightMm: 1200 }, walkCourse: { checkpoints: [{ x: 0, y: 0, z: 0, label: 'Lobby' }] } } } as unknown as ViewElement
@@ -286,4 +286,24 @@ test('Meet from plan enters Walk once the 3D camera has actually been placed', (
   act(() => move.finish())
   expect(viewer.enterWalk).toHaveBeenCalledTimes(1)
   expect(viewer.enterWalk).toHaveBeenCalledWith(2)
+})
+
+test('the viewer reports machine controls through the walk shell and clears them on leaving', () => {
+  const { as3d, set, say } = viewerWith()
+  render(<Page viewer={as3d} />)
+  act(() => set(true))
+  act(() => say('Get off · Crane', { partId: 'crane', name: 'Crane', travels: false, controls: [{ name: 'Hook', keys: ['R', 'F'] }], stopped: null }))
+  expect(screen.getByRole('button', { name: 'Hook increase (R)' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull()
+  act(() => say('Open door'))
+  expect(screen.queryByTestId('walk-touch-drive')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeTruthy()
+})
+
+test('on a touch screen the keyboard hints make way for the buttons, on foot as well as driving', () => {
+  const { as3d, set } = viewerWith()
+  render(<Page viewer={as3d} />)
+  act(() => set(true))
+  expect(screen.getByTestId('walk-controls-hud')).toHaveClass('pointer-coarse:hidden')
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeTruthy()
 })

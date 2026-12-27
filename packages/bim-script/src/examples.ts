@@ -169,6 +169,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "dwelling-ventilation", title: "Whole-dwelling ventilation airflow for an apartment",
     builds: "Draws a two-bedroom apartment as one space split into two rooms and works out its continuous outdoor airflow by ASHRAE 62.2-2022 Section 4.1.1 with mechanical.dwellingVentilation. Listing the rooms beside the apartment gives the same answer, because the floor counts once. Also a studio, the metric equation, a missing bedroom count and an unsupported credit. One airflow, not a compliance check.",
     topics: ["dwelling ventilation", "whole-house ventilation", "apartment", "studio", "bedrooms", "residential ventilation", "outdoor air", "fresh air", "ASHRAE 62.2", "nested spaces", "split_space", "mechanical.dwellingVentilation", "M-408"] },
+  { name: "dryer-exhaust-length", title: "Check a clothes dryer exhaust duct's length",
+    builds: "Places a dryer and a wall cap, ducts one to the other with two smooth elbows, and checks the developed length against two example bases with mechanical.dryerExhaustLength: one it fits and one it doesn't. Checks it again with nothing said about a transition duct, which can't be verified. The limits and allowances are example inputs.",
+    topics: ["clothes dryer", "dryer vent", "dryer exhaust", "duct length", "developed length", "elbow allowance", "transition duct", "laundry", "wall cap", "mechanical.dryerExhaustLength", "M-409"] },
   { name: "duct-flat-patterns", title: "Duct flat patterns for the sheet metal shop: cut list and DXF",
     builds: "Draws a 24x12 supply duct that drops to 16x12, with a tap on it. Lays it flat with mechanical.ductCutList from the shop's own gauge, joint length, seam and connector sizes: a blank for each full joint, the short joint and the sides of the transition, with bend lines, area and weight. Reports the joint with the tap's opening and the tap itself, which it doesn't lay out. Keeps the list with mechanical.saveDuctCutList, puts it on a sheet, and exports a ZIP with a true-size DXF for each mark and the cut list with mechanical.exportDuctBlanks.",
     topics: ["fabrication", "sheet metal", "flat pattern", "unfold", "duct blank", "cut list", "DXF", "plasma", "nesting", "MAJ", "CAMduct", "shop drawing", "LOD 400", "gauge", "weight", "transition", "seam", "Pittsburgh", "TDC", "mechanical.ductCutList", "mechanical.saveDuctCutList", "mechanical.exportDuctBlanks", "M-407"] },
@@ -829,6 +832,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Review styled Excel schedule evidence",
     builds: "Two planned bands from a synthetic XLSX, separated by an unknown month, with exact cell citations. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for a read-only report. Neither mode edits a model schedule.",
     topics: ["xlsx", "excel", "gantt", "schedule", "construction", "cell evidence", "planned bands"],
+  },
+  {
+    name: "conduit-route-suggestions",
+    title: "Conduit routes round a column, suggested and measured",
+    builds: "Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.",
+    topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
   },
   {
     name: "duct-bank",
@@ -2319,6 +2328,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall stops short of slab", "gap between wall top and ceiling slab", "walls don't meet the floor above", "wall top", "wall head gap", "structure above", "slab underside", "flat roof", "double tee", "junctions", "wall-top-structure-gap"],
   },
   {
+    name: "seam-review",
+    title: "Review continuous roof and wall surfaces",
+    builds: "Asks whether adjacent roof parts or split walls with a shared seam and the same assembly were separated intentionally. Reads the two middle wall segments on Showcase A-103 without edits.",
+    fixture: "showcase",
+    topics: ["roof split", "wall split", "matching wall segments", "continuous surface", "coplanar roofs", "split walls", "intentional split", "adjacent roof parts", "shared seam", "architecture.continuous_surface_split"],
+  },
+  {
     name: "gutter-coverage",
     title: "Check gutter coverage along one roof eave",
     builds: "Measures a 287 mm gap between two saved gutter pieces on Showcase A-106. Checks again with the break excluded. Makes no edits.",
@@ -2354,6 +2370,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
   },
   {
+    name: "ifc-fittings",
+    title: "Read the end cap and duct branches on imported IFC fittings sheet G-937",
+    builds: "Reads the imported supply duct on Showcase G-937: the end cap on its start, read from a one-opening fitting the file left the kind of unsaid, and its two takeoffs, each set off the centre of the face it leaves through, with how far along the duct and across the face. Then reads which way an upright duct beside it is turned. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "fitting", "end cap", "takeoff", "tap", "tap offset", "IfcDuctFitting", "duct", "duct branches", "G-937", "upright duct", "which way is the riser turned"],
+  },
+  {
     name: "room-wall-finishes",
     title: "Measure net wall area by room finish",
     builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
@@ -2365,6 +2388,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "room", "space", "IfcSpace", "room height", "ceiling height", "floor offset", "sunken room", "mezzanine", "round trip"],
+  },
+  {
+    name: "casework-runs",
+    title: "Measure cabinet runs, with gaps and corners",
+    builds: "Three 600 mm base cabinets as one 1,800 mm run, a fourth after a 50 mm gap, uppers as their own run, a return round a corner, and a run turned 30 degrees.",
+    topics: ["casework", "cabinet", "base cabinets", "upper cabinets", "run length", "gap", "corner", "quantity takeoff", "millwork"],
   },
   {
     name: "coating-quantities",
@@ -2582,6 +2611,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check a stair at its upper slab",
     builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",
     topics: ["stair", "arrival", "slab", "opening", "junctions", "coordination"],
+  },
+  {
+    name: "stair-given-sizes",
+    title: "An existing stair at its measured sizes",
+    builds: "Draws an unequal U-stair, 9 + 15 risers with 10 in. treads, 4'-0\" flights and landing and 8'-4\" between walls, exactly as measured. Reports the treads and landing that fall short of today's code instead of stretching them.",
+    topics: ["existing stair", "as built", "as-built", "measured", "tread depth", "unequal flights", "flightRisers", "landing depth", "well gap", "between walls", "u-shaped", "switchback", "stair sizes"],
   },
   {
     name: "stair-move",

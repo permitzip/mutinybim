@@ -3,7 +3,7 @@ import { elementLevel, elementsOfKind, slabIsSloped, type BimElement, type Slab,
 import { clip, feet, type LinkedRef, type RuleParamDef, type RuleParamValue } from "@permitzip/bim-lint";
 import { checkStairArrival } from "./stair-arrival";
 import { insideSlab, resolvedStair, slabEdges, slabTop, spansAt, type CodeScene, type CodeSolid } from "./building-code-geometry";
-import { asStair, STAIR_KIND, type StairFlightLayout, type StairLandingLayout, type StairRecord } from "./kinds";
+import { asStair, stairLandingDepth, STAIR_KIND, type StairFlightLayout, type StairLandingLayout, type StairRecord } from "./kinds";
 import { RAILING_KIND } from "./railing";
 
 /**
@@ -290,14 +290,26 @@ function stairLanding(scene: CodeScene, el: BimElement, p: CodeParams, once: Onc
   const { u } = c.firstFlight;
   return c.landings.map((l, i) => {
     // Depth in the direction of travel: the landing's extent along the first flight.
-    const along = l.outline.map((q) => q.x * u.x + q.y * u.y);
-    const depth = Math.max(...along) - Math.min(...along);
+    const depth = stairLandingDepth(l, u);
     const cx = l.outline.reduce((s, q) => s + q.x, 0) / l.outline.length;
     const cy = l.outline.reduce((s, q) => s + q.y, 0) / l.outline.length;
     const ok = depth >= need - EPS;
+    const landing = {
+      rule: STAIR_LANDING_RULE, section, elementIds: [el.id], subject: `landing ${i + 1}`,
+      at: marker(c.level, { x: cx, y: cy }, l.zTop), required: inch(need), unit: "in",
+    } as const;
+    // Older stairs draw at least the stair width. That extra depth cannot establish
+    // compliance when the depth saved on the stair is short of the minimum.
+    const saved = c.stair.landingDepthMm;
+    if (ok && c.stair.treadMm === undefined && saved !== undefined && saved < need - EPS && depth - saved > EPS) {
+      return {
+        ...landing, status: "unverified",
+        values: { saved_depth_in: inch(saved), drawn_depth_in: inch(depth) },
+        message: clip(`Stair landing ${i + 1} was saved at ${inch(saved)} in. and drawn at ${inch(depth)} in. Verify the depth against the ${inch(need)} in. minimum (${section}).`),
+      } satisfies CodeCheckItem;
+    }
     return {
-      rule: STAIR_LANDING_RULE, section, status: ok ? "pass" : "fail", elementIds: [el.id], subject: `landing ${i + 1}`,
-      at: marker(c.level, { x: cx, y: cy }, l.zTop), measured: inch(depth), required: inch(need), unit: "in",
+      ...landing, status: ok ? "pass" : "fail", measured: inch(depth),
       message: clip(`Stair landing ${i + 1} is ${inText(depth)} deep in the direction of travel; ${ok ? "meets" : "under"} the ${inText(need)} minimum (${section}).`),
     } satisfies CodeCheckItem;
   });

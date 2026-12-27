@@ -5587,6 +5587,99 @@ export interface HeightChangeSet {
 }
 export interface ChangedHeight extends HeightChangeSet { readonly by: number }
 export interface MoveStackSpec { readonly stack: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure } }
+
+/** Where the conduit starts or ends: a free point, or a connector or open run end already in the model. */
+export type ConduitRouteEnd =
+  | {
+    readonly at: PlanPoint;
+    /** The way the end faces, out toward the route: 0 east, 90 north. Leave it out only when any way will do. */
+    readonly facingDeg?: number;
+  }
+  | {
+    /** routes.atConnector(partId, connectorId) or routes.atRunEnd(pieceId, "end"). Its place and the way it faces are read. */
+    readonly on: NonNullable<RouteSpec["from"]>;
+  };
+
+export interface ConduitRouteSuggestionSpec {
+  /** The level the route is drawn on (its id). */
+  readonly level: string;
+  /** routes.conduit(units.in(1), "emt"). */
+  readonly size: RunSize;
+  readonly system: RouteSpec["system"];
+  /** Centreline height above the level. The whole route stays at it. */
+  readonly height: Measure;
+  readonly start: ConduitRouteEnd;
+  readonly end: ConduitRouteEnd;
+  /** The whole conduit stays inside this box. */
+  readonly region: { readonly min: PlanPoint; readonly max: PlanPoint };
+  /** Clear distance from the conduit's outside to anything else. No default: it is the project's to set. */
+  readonly clearance: Measure;
+  /** Bends of 90° to try, 0 to 8 (default 4). A limit on the search, not a code limit: the conduit family's own bend limit still applies. */
+  readonly maxBends?: number;
+  /** Routes to try round what is in the way, 1 to 12 (default 6). */
+  readonly maxRoutes?: number;
+  /** As routes.along's. */
+  readonly fittings?: RouteSpec["fittings"];
+}
+
+/**
+ * clear: built, and at least clearance from everything measured. too_close: nearer than that. blocked: it runs
+ * into something or breaks a routing rule. unknown: something near can't be measured. refused: the kernel can't build it.
+ */
+export type ConduitRouteStatus = "clear" | "too_close" | "blocked" | "unknown" | "refused";
+
+export interface ConduitRouteNeighbour {
+  readonly id: string;
+  /** A linked obstacle keeps its source and its placement, even if its IFC ID matches a local element. */
+  readonly linkedModelId?: string;
+  readonly linkedPlacementId?: string;
+  readonly name: string;
+  /** Clear distance to the conduit's outside. Null when they overlap. */
+  readonly gap: Measure | null;
+}
+
+export interface ConduitRouteCandidate {
+  readonly status: ConduitRouteStatus;
+  /** 1 is the shortest clear route. Routes of equal length and bends share a rank. Null unless clear. */
+  readonly rank: number | null;
+  /** Both ends and each corner. */
+  readonly points: readonly PlanPoint[];
+  /** Along the centreline, round the bends. */
+  readonly length: Measure;
+  readonly bends: number;
+  /** All the bends added up. */
+  readonly bendDeg: number;
+  /** Why it isn't clear, one sentence each. Empty when it is. */
+  readonly reasons: readonly string[];
+  /** What is nearer than clearance, nearest first. */
+  readonly near: readonly ConduitRouteNeighbour[];
+  /** Give this to routes.along once a person has picked the route. */
+  readonly route: RouteSpec;
+}
+
+export interface ConduitRouteSuggestions {
+  /**
+   * found: at least one clear route. unknown: none is clear, but one might be. none_found: this search found none, which
+   * doesn't show that none exists. incomplete: an input is missing. refused: these inputs can't be routed.
+   */
+  readonly status: "found" | "unknown" | "none_found" | "incomplete" | "refused";
+  readonly message: string;
+  /** Inputs still to give. */
+  readonly missing: readonly string[];
+  /** Clear routes, shortest first, then fewest bends. */
+  readonly suggestions: readonly ConduitRouteCandidate[];
+  /** The clear route with the fewest bends, when it isn't the shortest. */
+  readonly fewestBends: ConduitRouteCandidate | null;
+  /** Routes tried and not suggested, with the reason. */
+  readonly rejected: readonly ConduitRouteCandidate[];
+  readonly outsideDiameter: Measure | null;
+  /** Elements in the region that couldn't be measured. */
+  readonly unread: readonly { readonly id: string; readonly name: string; readonly why: string }[];
+  /** What this didn't look at. */
+  readonly notChecked: readonly string[];
+  /** False when the search stopped at a limit before it ran out of routes to try. */
+  readonly searchedAll: boolean;
+}
 export interface TrimExtendRunsOptions {
   readonly mode: "corner" | "single" | "multiple" | "axis";
   readonly primaryId: string;
@@ -8420,6 +8513,8 @@ export interface LegalRunAngles {
 /** Compact summary of one linked IFC/architectural reference model available on this slice. */
 export interface LinkedModelSummary {
   readonly id: string;
+  /** The placement in this project when it differs from the shared source model id. */
+  readonly linkedPlacementId?: string;
   readonly name: string;
   readonly format: "ifc" | "linked";
   readonly source: "host" | "model_reference";
@@ -10252,6 +10347,43 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
+
+/** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */
+export interface DryerExhaustSpec {
+  readonly basis: {
+    readonly kind: "dryer_manufacturer" | "adopted_code" | "power_ventilator_manufacturer";
+    /** The document and place the length comes from. */
+    readonly source: string;
+    /** The length it allows, before anything is taken off for fittings. */
+    readonly maxLength?: Measure;
+    /** The duct diameter that length is for. */
+    readonly ductDiameter?: Measure;
+    /** What each elbow takes. Leave radius out for an allowance that covers any radius. */
+    readonly fittings?: readonly { readonly angleDeg: number; readonly construction: DryerElbowConstruction; readonly radius?: Measure; readonly allowance: Measure }[];
+    readonly fittingSource?: string;
+    /** Whether the transition duct counts toward maxLength. */
+    readonly transitionCounts?: boolean;
+    readonly maxTransition?: Measure;
+  };
+  /** The route in the model, by both ends: the dryer (or the first duct after its transition duct) and the outlet terminal part. */
+  readonly route?: {
+    readonly start: string;
+    readonly terminal: string;
+    /** Duct inside the terminal, such as a wall cap's sleeve. 0 for none. */
+    readonly terminalDuct?: Measure;
+    readonly powerVentilator?: string;
+  };
+  /** The whole duct when there is no route, or duct the model leaves out. */
+  readonly pieces?: readonly (
+    | { readonly kind: "straight"; readonly label: string; readonly length: Measure }
+    | { readonly kind: "elbow"; readonly label: string; readonly angleDeg: number; readonly construction: DryerElbowConstruction; readonly radius?: Measure }
+  )[];
+  readonly piecesDiameter?: Measure;
+  /** Between the dryer and the exhaust duct. 0 for none. Leave it out if it is flexible duct at the start of route. */
+  readonly transitionDuct?: Measure;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */
@@ -11451,6 +11583,69 @@ export interface AssemblyPattern {
   readonly stockLength: Measure;
   /** Non-negative percent of installed length. Use 10 for 10%, or 0 for no waste. */
   readonly allowancePct: number;
+}
+
+/** What cost.caseworkRuns measures. */
+export interface CaseworkRunsSpec {
+  /** Only these pieces. Default: every piece of casework in the model. */
+  readonly elementIds?: readonly string[];
+  /** Report a break between two neighbours on one line up to this wide. Default 1 m. A wider one is just two places. */
+  readonly gapsUpTo?: Measure;
+}
+export interface CaseworkRun {
+  readonly levelId: string;
+  /** In order along the run. */
+  readonly elementIds: readonly string[];
+  /** The pieces' widths added up, mm. */
+  readonly lengthMm: number;
+  readonly depthMm: number;
+  readonly heightMm: number;
+  /** Bottom of the pieces above the level, mm: 0 stands on the floor, more hangs above it. */
+  readonly baseMm: number;
+  /** The way the run goes, degrees counter-clockwise from +x, as its pieces are turned. */
+  readonly rotationDeg: number;
+  /** The run's two ends on the pieces' centreline. */
+  readonly start: { readonly x: number; readonly y: number };
+  readonly end: { readonly x: number; readonly y: number };
+}
+
+export interface CaseworkGap {
+  readonly after: string;
+  readonly before: string;
+  readonly gapMm: number;
+}
+
+export type CaseworkJointKind =
+  /** They meet at an angle. Which one runs through the corner isn't known, so neither run is lengthened. */
+  | "corner"
+  /** End to end on one line, and turned to face opposite ways. */
+  | "opposite_facing"
+  /** End to end, and different in depth, height or base, or with fronts that don't line up. */
+  | "step"
+  /** Their boxes run into each other. Each keeps its full width. */
+  | "overlap";
+
+/** Two pieces that meet and aren't counted as one run. */
+export interface CaseworkJoint {
+  readonly kind: CaseworkJointKind;
+  readonly a: string;
+  readonly b: string;
+  /** What differs, for a step. */
+  readonly differs: readonly ("depth" | "height" | "base" | "alignment")[];
+  /** The angle between them, 0 to 180 degrees. */
+  readonly turnDeg: number;
+}
+
+export type CaseworkNotMeasured = "no_height" | "no_size" | "no_direction" | "no_level" | "demolished";
+
+export interface CaseworkRuns {
+  /** Longest first on each level. */
+  readonly runs: readonly CaseworkRun[];
+  /** Every run on the floor added up, and every run above it, mm. */
+  readonly totals: { readonly onFloorMm: number; readonly aboveFloorMm: number };
+  readonly gaps: readonly CaseworkGap[];
+  readonly joints: readonly CaseworkJoint[];
+  readonly notMeasured: readonly { readonly elementId: string; readonly reason: CaseworkNotMeasured }[];
 }
 
 export type LayerSpace = "solid" | "framed" | "cavity";
@@ -12863,6 +13058,14 @@ export type ImportDecision =
 export interface IfcImportChoicesRead { readonly elementId: string; readonly ifcGlobalId: string | null; readonly choices: readonly ImportDecision[] }
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
+/** A fitting on a run: its kind, file GlobalId, where it is, on the run's start, end or as a branch; a branch's s along the run, the face it leaves through and t across it, mm. */
+export interface IfcRunFitting {
+  readonly tapDepthMm: number | null;
+  readonly elementId: string; readonly fittingType: string; readonly label: string; readonly ifcGlobalId: string | null;
+  readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly on: "start" | "end" | "branch";
+  readonly branch?: { readonly s: number; readonly face: string; readonly t: number; readonly dir?: { readonly x: number; readonly y: number } };
+}
+export interface IfcRunFittingsRead { readonly runId: string; readonly ifcGlobalId: string | null; readonly fittings: readonly IfcRunFitting[] }
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
 export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; readonly emissive?: boolean; }
 export interface RenderingLayerSetFilter { readonly query?: string; }
