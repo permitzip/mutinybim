@@ -611,8 +611,8 @@ describe("sloped beams with plumb ends", () => {
   it("a shallow girder cannot borrow depth from beyond a sloping end", async () => {
     // Each flush girder stops 30 mm above the joist bottom. Its far edge is 64 mm beyond the cut.
     expect(await inspect(-1500, 0, 0, 170)).toEqual([
-      "struct.beam_end_unsupported: J has no verified support at its end. Check for a missing seat, connection or cantilever.",
-      "struct.beam_end_unsupported: J has no verified support at its start. Check for a missing seat, connection or cantilever.",
+      "struct.beam_end_unsupported: J has no verified support at its end. Candidate member B is at its end face. Verify the connection and load path.",
+      "struct.beam_end_unsupported: J has no verified support at its start. Candidate member A is at its end face. Verify the connection and load path.",
     ]);
   });
 

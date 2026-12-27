@@ -205,7 +205,7 @@ describe("a rafter or beam on a stud wall's plates", () => {
 
   it("is still an error, naming the plate, when it clears the plate all the way across", async () => {
     const { says, carriedBy } = await frame((ctx, l) => { studWall(ctx, l); over(ctx, l, "RF-1", 0, 1.5); });
-    expect(says("RF-1")).toEqual(['error struct.bearing_length: RF-1 stops 1.5" short of PL-0 at its start: the load path counts it, but nothing carries it']);
+    expect(says("RF-1")).toEqual(['error struct.bearing_length: RF-1 is 1.5" above PL-0 at its start: the load path counts it, but nothing carries it']);
     expect(carriedBy("RF-1")).toBe("ST-3");
   });
 
@@ -597,6 +597,45 @@ describe("a 2x4 brace between two trusses, over a low wall's stud", () => {
     const { says, carriedBy } = await frame((ctx, l) => { stud(ctx, l, 6); brace(ctx, l); });
     expect(carriedBy("BR-1")).toBeNull();
     expect(says("BR-1")).toEqual(['error struct.bearing_length: ST-1 is 6" from BR-1 at its start but stops too low to carry it: the load path gives it no load']);
+  });
+});
+
+describe("a member's end over a stud that doesn't touch it", () => {
+  /** A 2x4 on edge along y, from `from` to `to`, centred on `x`. */
+  const member = (ctx: ScriptContext, l: Levels, mark: string, x: number, from: number, to: number) => building.beam(ctx, { level: l.l2, from: { x: inch(x), y: inch(from) }, to: { x: inch(x), y: inch(to) }, width: inch(1.5), depth: inch(3.5), mark, values: wood });
+  const stud = (ctx: ScriptContext, l: Levels, below: number) => building.column(ctx, { level: l.l1, at: { x: inch(0.75), y: inch(0) }, width: inch(1.5), depth: inch(3.5), height: inch(PLATE_TOP - 3.5 - below), columnMaterial: "wood", mark: "ST-1", values: wood });
+  const start = "has no verified support at its start.";
+
+  it.each([[1.5, 'The load path counts ST-1, 1.5" away.'], [4, "Verify the connection and load path."], [8.5, "Verify the connection and load path."]])("names the truss a block is nailed to, not the stud %s in. below", async (below, then) => {
+    const { says } = await frame((ctx, l) => { stud(ctx, l, below); trussWebs(ctx, l); member(ctx, l, "BL-1", 0.75, -1, 20); });
+    expect(says("BL-1")).toEqual([`warning struct.beam_end_unsupported: BL-1 ${start} Candidate part TR-1 is at its side. ${then}`]);
+  });
+
+  it.each([[1.5, 'The load path counts ST-1, 1.5" away.'], [4, "Verify the connection and load path."]])("names the beam a scab is lapped on, not the stud %s in. below", async (below, then) => {
+    const { says } = await frame((ctx, l) => { stud(ctx, l, below); member(ctx, l, "BM-1", -0.75, -48, 48); member(ctx, l, "SC-1", 0.75, 0, 24); });
+    expect(says("SC-1")).toEqual([`warning struct.beam_end_unsupported: SC-1 ${start} Candidate member BM-1 is at its side. ${then}`]);
+  });
+
+  it("gives the scab's end to a stud that touches it", async () => {
+    const { says, carriedBy } = await frame((ctx, l) => { stud(ctx, l, 0); member(ctx, l, "BM-1", -0.75, -48, 48); member(ctx, l, "SC-1", 0.75, 0, 24); });
+    expect(carriedBy("SC-1")).toBe("ST-1");
+    expect(says("SC-1")).toEqual([]);
+  });
+
+  it.each([
+    ["it is free", () => undefined],
+    ["only another ply ends beside it", (ctx: ScriptContext, l: Levels) => member(ctx, l, "PY-2", -0.75, 0, 24)],
+    ["a beam passes an inch away", (ctx: ScriptContext, l: Levels) => member(ctx, l, "BM-1", -1.75, -48, 48)],
+  ] as const)("is still an error when %s", async (_name, other) => {
+    const { says, carriedBy } = await frame((ctx, l) => { stud(ctx, l, 1.5); member(ctx, l, "BM-9", 0.75, 0, 24); other(ctx, l); });
+    expect(carriedBy("BM-9")).toBe("ST-1");
+    expect(says("BM-9")).toEqual(['error struct.bearing_length: BM-9 is 1.5" above ST-1 at its start: the load path counts it, but nothing carries it']);
+  });
+
+  it("says how far a sloped rafter is above its plate, straight up", async () => {
+    // A 2x12 on 4 in 12 placed for its own depth square to the slope, but drawn 11 1/4 in. straight down: 0.609 in. clear.
+    const { says } = await frame((ctx, l) => { plateOn(ctx, l, [[36]], 1); over(ctx, l, "RF-1", 0, 3.5 / 3 + RAFTER - 11.25, { slope: -1 / 3, depth: 11.25 }); });
+    expect(says("RF-1")).toEqual(['error struct.bearing_length: RF-1 is 0.625" above PL-0 at its start: the load path counts it, but nothing carries it']);
   });
 });
 

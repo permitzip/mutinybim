@@ -2,7 +2,7 @@ import { PLATE_REACH_MM, sameStructureAs } from "./support-chain";
 import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, organizationOf, phaseCoversOverlap, signedPolygonArea, unitSystemOf, wallSpan, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, Wall } from "@permitzip/bim-kernel/types";
 import { infer, nearly, reaches, reachTo, type AnalyticalSupport, type Reach } from "./analytical";
-import { deepestOverlap, distance, effectiveRuleParams, elementPlacementOf, elementTypeReadIssue, elementTypeValue, engagedInterval, fitInStudSpace, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, studOverrunWords, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef, type StudOverrun } from "@permitzip/bim-pack/runtime";
+import { aabbOfPoints, aabbOverlap, deepestOverlap, distance, effectiveRuleParams, elementPlacementOf, elementTypeReadIssue, elementTypeValue, engagedInterval, fitInStudSpace, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, studOverrunWords, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef, type StudOverrun } from "@permitzip/bim-pack/runtime";
 import type { FrameSupportColumn } from "./frame";
 import { beamEndColumn, beamEndColumnFit, conflictingPlateStuds, BEARING_SLACK_MM, type ColumnFit } from "./load-path";
 import { memberMaterial, type MemberMaterial } from "./member-material";
@@ -411,9 +411,13 @@ type EndSupport =
    * No seat and no framed end, but a column at it, this far from it. The load path counts it only when it `bears`.
    * When it bears the end through the plates between them, `supportId` is the plate the end meets, else the column itself.
    */
-  | { readonly kind: "column"; readonly supportId: string; readonly fit: ColumnFit; readonly gapMm: number }
-  /** Nothing: no seat, no member it frames into, no column. A structural part near its underside or against its end is a review lead only: it cannot establish a seat or carry a reaction here. */
-  | { readonly kind: "none"; readonly nearbyPartId?: string; readonly endPartId?: string }
+  | { readonly kind: "column"; readonly supportId: string; readonly fit: ColumnFit; readonly gapMm: number; /** How far straight up the end is from it, when it is over it. */ readonly aboveMm?: number }
+  /**
+   * Nothing: no seat, no member it frames into, no column. A structural part near its underside, and what touches the
+   * end, are review leads only: they cannot establish a seat or carry a reaction here. `missed` is the support the load
+   * path counts, this far off, when something touches the end: a brace nailed to a truss isn't said to be short of a stud.
+   */
+  | { readonly kind: "none"; readonly nearbyPartId?: string; readonly touches?: Touch; readonly missed?: { readonly id: string; readonly gapMm: number } }
   /** A steel end whose analytical line reaches this support. */
   | { readonly kind: "connected"; readonly supportId: string; readonly overlapMm?: number }
   | { readonly kind: "ambiguous"; readonly supportIds: readonly string[] }
@@ -421,6 +425,12 @@ type EndSupport =
   | { readonly kind: "disconnected"; readonly supportId: string | null; readonly why: string; readonly nearbyPartId?: string }
   /** Said to be free: a cantilever or an end left open on purpose. */
   | { readonly kind: "free" };
+
+/** What a beam end touches other than from below. */
+interface Touch {
+  readonly id: string;
+  readonly where: "face" | "side";
+}
 
 interface BeamEnd {
   readonly end: "start" | "end";
@@ -507,20 +517,60 @@ function nearbyFramePart(f: MemberFrame, end: "start" | "end", parts: readonly B
   return found;
 }
 
-/** A structural part the end's face meets within the clash tolerance: a brace cut between two trusses. A review lead, like `nearbyFramePart`. */
-function framePartAtEnd(f: MemberFrame, end: "start" | "end", parts: readonly BodyRecord[], tolMm: number): string | undefined {
-  if (!parts.length) return undefined;
+/**
+ * What the end's face or side meets within the clash tolerance: a brace cut between two trusses, a block nailed to the
+ * side of one, a scab lapped on a beam. A review lead, like `nearbyFramePart`. Another ply of the beam ends where this
+ * one does and is held no better, so it doesn't count. Nor does `except`, what the end is said to miss.
+ */
+function touchAtEnd(f: MemberFrame, end: "start" | "end", parts: readonly BodyRecord[], members: readonly Member[], s: SeatSettings, except?: string): Touch | undefined {
+  if (!parts.length && !members.length) return undefined;
   const [[lo, hi], [left, right], [bottom, top]] = f.ranges;
-  const reach = tolMm + EPS_MM * 2;
-  // Inside its sides, top and bottom, so a truss it only passes beside or under isn't one it runs into.
+  const reach = s.tolMm + EPS_MM * 2;
+  const tip = end === "start" ? lo : hi;
+  // Inside its sides, top and bottom, so a truss it only passes under or over isn't one it runs into.
   const inset = (a: number, b: number): [number, number] => (b - a > 2 * END_INSET_MM ? [a + END_INSET_MM, b - END_INSET_MM] : [a, b]);
-  const probe = frameBox(f, [end === "start" ? [lo - reach, lo + END_INSET_MM] : [hi - END_INSET_MM, hi + reach], inset(left, right), inset(bottom, top)]);
-  let found: string | undefined;
-  for (const part of parts) {
-    const id = part.elementId;
-    if (id && (!found || id < found) && deepestOverlap(probe, part.pieces()) > EPS_MM) found = id;
+  const height = inset(bottom, top);
+  const zone = Math.min(hi - lo, Math.max(s.endZoneMm, END_INSET_MM));
+  const along: [number, number] = end === "start" ? [lo, lo + zone] : [hi - zone, hi];
+  const probes = [
+    { where: "face", box: frameBox(f, [end === "start" ? [lo - reach, lo + END_INSET_MM] : [hi - END_INSET_MM, hi + reach], inset(left, right), height]) },
+    { where: "side", box: frameBox(f, [along, [left - reach, left + END_INSET_MM], height]) },
+    { where: "side", box: frameBox(f, [along, [right - END_INSET_MM, right + reach], height]) },
+  ] as const;
+  const endsHere = (m: Member): boolean => {
+    if (!m.frame) return false;
+    const [a, b] = [f.axes[0], m.frame.axes[0]];
+    if (Math.abs(a.x * b.x + a.y * b.y + a.z * b.z) < 0.98) return false;
+    return stationRange(f, 0, m.pieces).some((at) => Math.abs(at - tip) <= reach);
+  };
+  // A part first, then by id, so the answer doesn't change with the order they are read in.
+  const byId = (a: { readonly id: string }, b: { readonly id: string }) => (a.id < b.id ? -1 : 1);
+  const bodies = [
+    ...parts.flatMap((p) => (p.elementId ? [{ id: p.elementId, bounds: p.box, pieces: () => p.pieces(), counts: () => true }] : [])).sort(byId),
+    ...members.map((m) => ({ id: m.id, bounds: m.body.box, pieces: () => m.pieces, counts: () => m.id !== except && !endsHere(m) })).sort(byId),
+  ];
+  for (const { where, box } of probes) {
+    const bounds = aabbOfPoints(box.points);
+    const met = bodies.find((b) => aabbOverlap(bounds, b.bounds) && deepestOverlap(box, b.pieces()) > EPS_MM && b.counts());
+    if (met) return { id: met.id, where };
   }
-  return found;
+  return undefined;
+}
+
+/** How far straight up `on` would have to go to meet `body`, within `withinMm`; null when it never does, being beside it. */
+function gapAbove(body: readonly Convex[], on: readonly Convex[], withinMm: number): number | null {
+  const meets = (up: number) => {
+    const raised = on.map((c) => ({ ...c, points: c.points.map((p) => ({ x: p.x, y: p.y, z: p.z + up })) }));
+    return body.some((piece) => deepestOverlap(piece, raised) > EPS_MM);
+  };
+  if (!meets(withinMm)) return null;
+  let [lo, hi] = [0, withinMm];
+  while (hi - lo > 0.01) {
+    const mid = (lo + hi) / 2;
+    if (meets(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
 }
 
 /** How far a member's body clears another's, anywhere along it; 0 where they touch. */
@@ -741,8 +791,8 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
       if (on && plate && (stud ? kind !== "under" && kind !== "between" && kind !== "unknown" : kind !== "unknown")) return made({ kind: "plate", supportId: on.id }, plate);
     }
     const nearbyPartId = found?.fit === "bears" && column ? undefined : nearbyFramePart(f, end, frameParts, s);
-    const endPartId = found?.fit === "bears" && column ? undefined : framePartAtEnd(f, end, frameParts, s.tolMm);
-    if (!found || !column || endPartId) return made({ kind: "none", ...(nearbyPartId ? { nearbyPartId } : {}), ...(endPartId ? { endPartId } : {}) });
+    const touch = found?.fit === "bears" && column ? undefined : touchAtEnd(f, end, frameParts, supports, s, column?.id);
+    if (!found || !column || touch) return made({ kind: "none", ...(nearbyPartId ? { nearbyPartId } : {}), ...(touch ? { touches: touch } : {}) });
     // Carried through a plate: what matters is whether the beam meets that plate, not how far down the stud's top is.
     let met: { supportId: string; gapMm: number } | null = null;
     for (const id of found.through ?? []) {
@@ -750,17 +800,25 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
       const gapMm = plate ? clearance(me.pieces, plate.pieces) : Infinity;
       if (gapMm < (met?.gapMm ?? Infinity)) met = { supportId: id, gapMm };
     }
-    if (met) return made({ kind: "column", fit: "bears", ...met });
     const columnMember = memberOf(ctx, column.id);
-    return made({ kind: "column", supportId: column.id, fit: found.fit, gapMm: columnMember ? gapTo(f, end, columnMember.pieces, s.endZoneMm) : 0 });
+    const at1 = met ?? { supportId: column.id, gapMm: columnMember ? gapTo(f, end, columnMember.pieces, s.endZoneMm) : 0 };
+    if (found.fit !== "bears" || at1.gapMm <= s.tolMm) return made({ kind: "column", fit: found.fit, ...at1 });
+    // It isn't short of a stud that something else at the end makes no matter: a block nailed to a truss, over a low wall.
+    const held = touchAtEnd(f, end, frameParts, supports, s, at1.supportId);
+    if (held) return made({ kind: "none", touches: held, missed: { id: at1.supportId, gapMm: at1.gapMm } });
+    const on = memberOf(ctx, at1.supportId);
+    // On a slope the shortest way to it isn't straight down, and is no more than 1.5 times shorter at 45 degrees.
+    const aboveMm = on && gapAbove(me.pieces, on.pieces, at1.gapMm * 1.5 + 1);
+    return made({ kind: "column", fit: "bears", ...at1, ...(aboveMm ? { aboveMm } : {}) });
   };
   return { material, statements, lengthMm: hi0 - lo0, ends: [endOf("start"), endOf("end")] };
 }
 
-/** What keeps a beam end off the column at it, and what to do: beside it, or above or below it. */
-function columnGapWords(fit: ColumnFit, beam: string, column: string, gap: string, end: "start" | "end"): { readonly message: string; readonly hint: string } {
+/** What keeps a beam end off the column or plate at it, and what to do: over it (`above`), beside it, or above or below its reach. */
+function columnGapWords(fit: ColumnFit, beam: string, column: string, gap: string, end: "start" | "end", above?: string): { readonly message: string; readonly hint: string } {
   switch (fit) {
-    case "bears": return { message: `${beam} stops ${gap} short of ${column} at its ${end}: the load path counts it, but nothing carries it`, hint: `extend ${beam} onto ${column}, or add a corbel or seat under it` };
+    case "bears": if (above) return { message: `${beam} is ${above} above ${column} at its ${end}: the load path counts it, but nothing carries it`, hint: `lower ${beam} onto ${column}, with a seat cut or a beveled plate if it slopes, or fill the gap` };
+      return { message: `${beam} stops ${gap} short of ${column} at its ${end}: the load path counts it, but nothing carries it`, hint: `extend ${beam} onto ${column}, or add a corbel or seat under it` };
     case "too_low": return { message: `${column} is ${gap} from ${beam} at its ${end} but stops too low to carry it: the load path gives it no load`, hint: `raise ${column} to ${beam}, or add a support under ${beam}` };
     case "too_high": return { message: `${column} is ${gap} from ${beam} at its ${end} but starts too high to carry it: the load path gives it no load`, hint: `add a support under ${beam}, or check ${column}'s base height` };
   }
@@ -858,7 +916,7 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
     }
     // An end on nothing at all is struct.beam_end_unsupported's warning, under its own id.
     if (support.kind !== "column" || support.gapMm <= tolMm) continue;
-    const words = columnGapWords(support.fit, name, nameOf(ctx, support.supportId), depthText(support.gapMm, units), end);
+    const words = columnGapWords(support.fit, name, nameOf(ctx, support.supportId), depthText(support.gapMm, units), end, support.aboveMm === undefined ? undefined : depthText(support.aboveMm, units));
     ctx.emit({
       rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject: `support_gap:${end}`,
       message: clip(words.message),
@@ -927,14 +985,17 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
     }
     if ((!bothFree && !bare(support)) || cantilever) continue;
     const under = support.kind === "none" ? support.nearbyPartId : undefined;
-    const part = under ?? (support.kind === "none" ? support.endPartId : undefined);
+    const touch = support.kind === "none" ? support.touches : undefined;
+    const missed = support.kind === "none" ? support.missed : undefined;
+    const lead = under ?? touch?.id;
+    const what = lead === undefined || ctx.model.elements[lead]?.kind === "part" ? "part" : "member";
     const issue = `${clip(name, 20)} has no verified support at its ${end}.`;
     ctx.emit({
       rule: BEAM_END_UNSUPPORTED_RULE_ID, severity: "warning", elementIds: [el.id], at, subject: end,
-      message: part
-        ? `${issue} Candidate part ${clip(nameOf(ctx, part), 20)} is ${under ? "near the underside" : "at its end face"}. Verify the connection and load path.`
+      message: lead
+        ? `${issue} Candidate ${what} ${clip(nameOf(ctx, lead), 20)} is ${under ? "near the underside" : touch?.where === "side" ? "at its side" : "at its end face"}. ${missed ? `The load path counts ${clip(nameOf(ctx, missed.id), 20)}, ${depthText(missed.gapMm, unitSystemOf(ctx.model))} away.` : "Verify the connection and load path."}`
         : `${issue} Check for a missing seat, connection or cantilever.`,
-      fix: { tool: "bim_run_script", hint: part
+      fix: { tool: "bim_run_script", hint: lead
         ? "Check the connection detail and reaction capacity. Proximity alone does not establish bearing."
         : measured.material === "steel"
           ? clip(`Verify ${name}'s supports and connection detail. A cantilever needs a supported root.`, 120)
@@ -1108,7 +1169,7 @@ export function memberClashRule(pack: string): RuleDef {
 export function bearingLengthRule(pack: string): RuleDef {
   return {
     id: BEARING_LENGTH_RULE_ID,
-    version: 4,
+    version: 5,
     pack,
     coordinationGroup: "structure",
     pairsOnly: true,
@@ -1129,7 +1190,7 @@ export function bearingLengthRule(pack: string): RuleDef {
 export function beamEndUnsupportedRule(pack: string): RuleDef {
   return {
     id: BEAM_END_UNSUPPORTED_RULE_ID,
-    version: 5,
+    version: 6,
     pack,
     coordinationGroup: "structure",
     pairsOnly: true,
@@ -1145,7 +1206,7 @@ export function beamEndUnsupportedRule(pack: string): RuleDef {
         description: "Also review these generic part instance IDs at unresolved beam ends. No change to classes, clash roles, support or capacity.",
       },
     },
-    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, and a steel end's reach on ${STEEL_CONNECTIVITY_RULE_ID}, so the rules read each beam end alike. An end said to be free (struct.end_condition_start or _end), or one tip of a Cantilever with a supported root, is not reported. Declaring both ends free does not establish support. Include part and part_type in script reads to identify structural parts or selected generic instances near the underside, or against the end face of a member that is not steel. Proximity does not establish bearing or capacity. Turn this rule off to stop reporting free ends.`,
+    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, and a steel end's reach on ${STEEL_CONNECTIVITY_RULE_ID}, so the rules read each beam end alike. An end said to be free (struct.end_condition_start or _end), or one tip of a Cantilever with a supported root, is not reported. Declaring both ends free does not establish support. Include part and part_type in script reads to identify structural parts or selected generic instances near the underside, or against the end face or side of a member that is not steel. Another member that touches the end there is named too, unless it ends at the same place, as another ply does. An end that touches something isn't said to stop short of a stud below it. Proximity does not establish bearing or capacity. Turn this rule off to stop reporting free ends.`,
     partialReadIssue: membersReadIssue(BEAM_END_UNSUPPORTED_RULE_ID),
     run: runBeamEndUnsupported,
   };
