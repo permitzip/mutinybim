@@ -2,6 +2,10 @@ import {
   builtinPartType,
   withLeadTime,
   type LeadTimeInput,
+  withAssetCare,
+  warrantyStartProblem,
+  WARRANTY_START_PARAM,
+  type AssetCareInput,
   avatarOf,
   BUILTIN_SERVICES,
   BUILTIN_SYSTEM_KIND_IDS,
@@ -56,6 +60,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  STATIONARY_DRIVE_BEHAVIOR,
   LOAD_BEHAVIOR,
   RIDES_BEHAVIOR,
   type PartBehavior,
@@ -1375,7 +1380,7 @@ export interface PartDriveSpec {
   readonly onFoot?: boolean;
   /** Which way is forward, degrees counterclockwise from the part's x axis. Default 90, along its y axis. */
   readonly forwardDeg?: number;
-  /** How far it goes in a second at full speed. */
+  /** How far it goes in a second at full speed. For a stationary base set topSpeed, acceleration and turnDegPerSec to zero and supply at least one joint control. */
   readonly topSpeed: Length;
   /** Speed gained each second, as a distance: 2.5 m is 2.5 m/s². */
   readonly acceleration: Length;
@@ -1610,6 +1615,9 @@ export class PartBuilder {
    */
   drive(spec: PartDriveSpec): this {
     const { seat, topSpeed, acceleration, controls, grips, ...stored } = spec;
+    const speeds: readonly (readonly [string, Length | null | undefined])[] = [["topSpeed", topSpeed], ["acceleration", acceleration], ["turnDegPerSec", spec.turnDegPerSec]];
+    const missing = speeds.flatMap(([field, value]) => (value === undefined || value === null ? [field] : []));
+    if (missing.length > 0) throw new PartBuildError(`${spec.name} doesn't say its ${missing.join(", ")}. Set all three speeds: above 0 for a part that drives, or 0 for stationary controls on a fixed base.`);
     const drive: PartDrive = {
       ...stored,
       seat: { x: fixedMm(seat.x ?? 0, "Seat x"), y: fixedMm(seat.y ?? 0, "Seat y"), z: fixedMm(seat.z, "Seat height") },
@@ -1624,7 +1632,8 @@ export class PartBuilder {
       } : {}),
       ...(grips ? { grips: { ...(grips.left ? { left: heldGrip(grips.left) } : {}), ...(grips.right ? { right: heldGrip(grips.right) } : {}) } } : {}),
     };
-    return this.behavior({ kind: DRIVE_BEHAVIOR.kind, ...drive });
+    const behavior = drive.topSpeedMmPerSec === 0 ? STATIONARY_DRIVE_BEHAVIOR : DRIVE_BEHAVIOR;
+    return this.behavior({ ...drive, kind: behavior.kind });
   }
 
   /** Nobody can use this part while walking, whatever positions it has. */
@@ -3063,6 +3072,54 @@ export const parts = {
     });
     ctx.edit({ type: "save_part_types", label: `Set the lead time of ${resolved.definition.familyName} ${resolved.definition.typeName}`, types: [{ typeId: resolved.typeId, definition: resolved.definition }] });
     return { typeId: resolved.typeId };
+  },
+  /**
+   * Stores handover care on a part type already in the model (#2263): when its warranty starts
+   * (`YYYY-MM-DD`), how many years it runs (whole months), its expected life in years and its maintenance
+   * tasks (task, interval in months, reference). Each field left out keeps what is stored; an empty task
+   * list clears the tasks. `warrantyStartPerUnit: true` keeps the start on each unit instead, set with
+   * `parts.setWarrantyStart`. Plain type values: geometry, connectors and every other value are kept.
+   * `schedule.assetRegister` and the asset register schedule read them back. One undo step.
+   */
+  setAssetCare(ctx: ScriptContext, partTypeRef: string, input: AssetCareInput): { readonly typeId: string } {
+    const resolved = onWorking(ctx, "parts.setAssetCare", (model) => {
+      let pt;
+      try {
+        pt = partTypeAt(model, partTypeRef);
+      } catch (err) {
+        throw new ScriptRunError(`parts.setAssetCare: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      try {
+        return { typeId: pt.id, definition: withAssetCare(pt.definition, input) };
+      } catch (err) {
+        throw new ScriptRunError(`parts.setAssetCare: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+    ctx.edit({ type: "save_part_types", label: `Set the warranty and maintenance of ${resolved.definition.familyName} ${resolved.definition.typeName}`, preserveInstanceParams: true, types: [{ typeId: resolved.typeId, definition: resolved.definition }] });
+    return { typeId: resolved.typeId };
+  },
+  /**
+   * Sets one placed unit's own warranty start (`YYYY-MM-DD`, #2263). Its type must keep the start per unit
+   * (`parts.setAssetCare(ctx, type, { warrantyStartPerUnit: true })`); the register then reads this
+   * unit's start as an instance value. `null` clears it (the unit's warranty end then reads missing).
+   */
+  setWarrantyStart(ctx: ScriptContext, partRef: string, date: string | null): { readonly partId: string } {
+    const partId = onWorking(ctx, "parts.setWarrantyStart", (model) => {
+      const low = partRef.trim().toLowerCase();
+      const part = Object.values(model.elements).find((e): e is Extract<typeof e, { kind: "part" }> => e.kind === "part" && (e.id === partRef || e.mark.trim().toLowerCase() === low));
+      if (!part) throw new ScriptRunError(`parts.setWarrantyStart: no placed part "${partRef}" (by id or mark).`);
+      const type = model.elements[part.typeId];
+      if (type?.kind !== "part_type" || !type.definition.instanceParams.some((p) => p.name === WARRANTY_START_PARAM)) {
+        throw new ScriptRunError(`parts.setWarrantyStart: ${part.mark || part.id}'s type keeps one warranty start for every unit. Call parts.setAssetCare(ctx, "${part.typeId}", { warrantyStartPerUnit: true }) first, or set the type's warrantyStart.`);
+      }
+      if (date !== null) {
+        const problem = warrantyStartProblem(date);
+        if (problem) throw new ScriptRunError(`parts.setWarrantyStart: ${problem}.`);
+      }
+      return part.id;
+    });
+    ctx.edit({ type: "set_parameters", id: partId, scope: "instance", values: { [WARRANTY_START_PARAM]: date === null ? null : date.trim() } });
+    return { partId };
   },
   setPlanSymbol(
     ctx: ScriptContext,
