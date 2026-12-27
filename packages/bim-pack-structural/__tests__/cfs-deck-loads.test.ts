@@ -16,10 +16,30 @@ const S = "Synthetic test load";
 const { service: _s, uplift: _u, ...ROOF_BARE } = ROOF_DESIGN;
 const { service: _t, ...BARE } = DESIGN;
 const only = (placed: Placed[], more: object = {}, o: FloorOptions = {}) => floor({ holes: [], ...o, spec: { design: { ...BARE, steadyPsf: 0, patternPsf: 0, placed, ...more } as never } });
-const total = (r: CfsDeckRead) => r.supportLoads.reduce((sum, x) => sum + x.steadyLb, 0);
+const total = (r: CfsDeckRead) => r.supportLoads.reduce((sum, x) => sum + (x.steadyLb ?? 0), 0);
 const landed = (r: CfsDeckRead, id: string) => r.supportLoads.find((x) => x.id === id)?.steadyLb ?? 0;
 /** Reactions of the wall-to-wall span, whose bearings are centred 5.5/2 in from the floor's edges. */
 const share = (xFt: number) => (189.25 - xFt * 12) / 186.5;
+
+it("takes an overbuilt roof out of a taper once, preserving its force and first moment", () => {
+  const outline = box(0, 0, 4, 2);
+  const base: LoadedRegion = {
+    outline, d: { x: 1, y: 0 }, c: { x: 0, y: 1 },
+    covered: [box(2, -1, 3.5, 3), box(3, 0, 5, 2)],
+    lines: [{ key: "base", at: FT, t0: 0, t1: 4 * FT }],
+    inside: (_, t) => t >= 0 && t <= 4 * FT, side: () => FT,
+  };
+  const { on, placedLb, missedLb } = placeOnMembers({
+    id: "D1", steady: 12, pattern: 0, source: S, area: outline,
+    taper: { from: at(0, 0), to: at(4, 0), fraction: 0 },
+  }, [base]);
+  // A 2 ft wide strip loaded at 12 to 6 psf over the first 2 ft, then covered.
+  expect(placedLb).toBeCloseTo(36, 6);
+  expect(missedLb).toBeCloseTo(12, 6);
+  const shares = on.get("base");
+  const moment = shares?.strips.reduce((sum, s) => sum + s.plf[0] * (s.to ** 2 - s.from ** 2) / (2 * FT ** 2), 0) ?? 0;
+  expect(moment + (shares?.points.reduce((sum, p) => sum + p.lb[0] * p.atMm / FT, 0) ?? 0)).toBeCloseTo(32, 6);
+});
 
 describe("a load on part of a floor", () => {
   it("balances force and moment on an overhang, including the inner member’s uplift", () => {

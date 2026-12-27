@@ -141,6 +141,17 @@ describe("sheathed shear walls", () => {
     chord: { designation: "600S162-54", count: 2, fyKsi: 50, fuKsi: 65, materialSource: S, gravityLb: 800, leastGravityLb: 300, lyIn: 48, ltIn: 48, bracingSource: S, end: { kind: "connector", source: S } }, holdDown: { availableLb: 13_000, stretchIn: 0.1, source: S }, shearAnchorage: { availableLb: 6000, source: S },
     collector: { share: 1, availableLb: 6000, source: S }, drift: { amplify: 4, limitIn: 2.7, source: S }, ...more,
   });
+  it("carries the story above down: 900 lb a chord there, onto this wall's own", () => {
+    const [alone, under] = [{}, { above: { overturningLb: 900, source: S } }].map((x) => got(checkCfsShearWall(wall(x))));
+    if (!alone || !under) throw new Error("walls");
+    expect(alone.overturningLb).toBeCloseTo((5760 * 9) / 4, 6);
+    expect(under.overturningLb - alone.overturningLb).toBeCloseTo(900, 9);
+    expect(under.chordCompressionLb - alone.chordCompressionLb).toBeCloseTo(900, 9);
+    expect(under.upliftLb - alone.upliftLb).toBeCloseTo(900, 9);
+    // The chords as a beam's flanges, 0.556 in2 a stud, two studs, 48 in apart: 0.9 x 108^2 / (29,500 x 1.11 x 48).
+    expect(under.deflectionIn! - alone.deflectionIn!).toBeCloseTo((0.9 * 108 ** 2) / (29_500 * 2 * cfsGross(shape("600S162-54")).areaIn2 * 48), 9);
+    expect(alone.external.join(" ")).toMatch(/The other stories/);
+  });
   it("matches a Type I wall worked out by hand, with everything else holding its expected strength", () => {
     const r = got(checkCfsShearWall(wall()));
     // 9 ft over 4 ft is past 2 to 1: 900 x 4 x (2 x 4 / 9).
@@ -176,6 +187,20 @@ describe("sheathed shear walls", () => {
     expect(refusal(checkCfsShearWall(wall({}, { blocked: false })))).toMatch(/unblocked/);
     expect(refusal(checkCfsShearWall(wall({ type: "II", segmentsFt: [2, 2], openingHeightFt: 4 }, { material: "gypsum" })))).toMatch(/Type II/);
     expect(at(got(checkCfsShearWall(wall({ lengthFt: 6 }, { material: "gypsum" }))), "drift").status).toBe("unsupported");
+    // A movement from a test stands in where the standards have no equation: as stated, for that wall, up to that shear.
+    const measured = { deflectionIn: 0.3, shearLb: 1600, heightFt: 9, lengthFt: 6, withHoldDown: true, source: "Synthetic test report" };
+    const gypsum = (more: object, wallMore: object = {}) => at(got(checkCfsShearWall(wall({ lengthFt: 6, measured: { ...measured, ...more }, ...wallMore }, { material: "gypsum" }))), "drift");
+    expect(gypsum({})).toMatchObject({ status: "ok", clause: "-" });
+    expect(gypsum({}).demand).toBeCloseTo(0.3 * 4, 9);
+    expect(gypsum({}).how).toMatch(/not worked out: Synthetic test report/);
+    // Its hold-down left out of the test: 9 ft over 6 ft times 0.1 in more. Half the shear moves it no less.
+    expect(gypsum({ withHoldDown: false }).demand).toBeCloseTo((0.3 + 0.15) * 4, 9);
+    expect(gypsum({}, { shearLb: 800 }).demand).toBeCloseTo(0.3 * 4, 9);
+    expect(gypsum({ deflectionIn: 0.7 }).status).toBe("over");
+    for (const off of [{ shearLb: 1400 }, { heightFt: 8 }, { lengthFt: 4 }]) expect(gypsum(off)).toMatchObject({ status: "not_checked", demand: null });
+    // Where the standard has an equation, the equation stands.
+    expect(at(got(checkCfsShearWall(wall({ measured: { ...measured, lengthFt: 4, deflectionIn: 9 } }))), "drift").clause).toBe("S400-15 E1.4.1.4");
+    expect(gypsum({}, { above: { overturningLb: 900, source: S } }).status).toBe("not_checked");
     const bare = got(checkCfsShearWall(wall({ holdDown: undefined, shearAnchorage: undefined, collector: undefined })));
     expect(bare.checks.filter((c) => c.status === "not_checked").map((c) => c.key)).toEqual(expect.arrayContaining(["hold_down", "shear_anchorage", "collector"]));
     expect(bare.complete).toBe(false);

@@ -172,6 +172,7 @@ describe("the catalogue", () => {
       // Round 14: Structural is first-party.
       "struct.arm_stress",
       "struct.cfs_built_up_column",
+      "struct.cfs_connector",
       "struct.cfs_header",
       "struct.cfs_member",
       "struct.cfs_prescriptive",

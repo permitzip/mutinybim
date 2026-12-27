@@ -964,7 +964,8 @@ describe("createShowcaseDemoModel", () => {
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four, plus the steel gable, hip and shed of S-637 and S-638.
-    expect(count("architecture.roof")).toBe(33);
+    // S-656 adds the two crossed roofs, S-640 and S-634 one each.
+    expect(count("architecture.roof")).toBe(37);
     // The building's own, S-623's framed bay and A-1118's measured stair.
     expect(count("architecture.stair")).toBe(3);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -1652,11 +1653,14 @@ describe("createShowcaseDemoModel", () => {
       "S-628",
       "S-631",
       "S-632",
+      "S-634",
       "S-635",
       "S-636",
       "S-637",
       "S-638",
       "S-639",
+      "S-640",
+      "S-656",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
