@@ -8,7 +8,7 @@ import { figureFileName, PEOPLE } from "@permitzip/bim-library";
 import { diskObjectStore } from "@permitzip/bim-object-store/disk";
 import { listOf, offered, smallFigure } from "../../../packages/bim-script/__tests__/support/small-figure";
 import { managedFiles } from "../src/managed-files";
-import { figureStoreInWords, offeredLists, offerFiles, storedFigures, type FigureStore } from "../src/offered-figures";
+import { figureStoreInWords, offeredLists, offerFiles, storedFigures, withOurPeople, type FigureStore } from "../src/offered-figures";
 
 const [reed, sedge] = [smallFigure(1700), smallFigure(1500)];
 const list = listOf(offered("firm.reed", reed), offered("firm.sedge", sedge));
@@ -48,6 +48,15 @@ test.each(["disk", "hosted"])("on the app's own %s: adds what isn't there, and d
   expect(add).not.toHaveBeenCalled();
   if (kind === "hosted") expect(hosted.writes()).toBe(2);
   expect(Buffer.from((await store.get(sedge.info.digest))!).equals(Buffer.from(sedge.bytes))).toBe(true);
+});
+
+test("our own people come with the app: nobody adds them, and an operator's own still can be", async () => {
+  const stored = storedFigures(diskObjectStore(dir)), store = withOurPeople(stored);
+  expect(await offerFiles([PEOPLE], stored, null)).toEqual(PEOPLE.figures.map(({ id }) => ({ id, done: "missing" })));
+  // Each file is read and checked against its list, as when somebody is placed.
+  expect(await offerFiles([PEOPLE], store, null)).toEqual(PEOPLE.figures.map(({ id }) => ({ id, done: "there" })));
+  expect(await offerFiles([list], store, folder(reed))).toEqual([{ id: "firm.reed", done: "added" }, { id: "firm.sedge", done: "missing" }]);
+  expect(await offerFiles([list], store, null)).toEqual([{ id: "firm.reed", done: "there" }, { id: "firm.sedge", done: "missing" }]);
 });
 
 test("a file that isn't the listed one is never stored, and a damaged one is said to be", async () => {
