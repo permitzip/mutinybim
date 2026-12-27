@@ -1,4 +1,5 @@
-import { buildSheetSceneFor, elementsOfKind, evaluateFormSchedule, resolveViewProps, sheetViewports, type BimElement, type ModelState, type Sheet, type ViewElement } from "@permitzip/bim-kernel";
+import { measuredOverlay } from "../photometrics/plan-overlay";
+import { buildSheetSceneFor, visibleStroke, visibleFill, scheduleV2Form, type Primitive, type SheetClipRegion, elementsOfKind, evaluateFormSchedule, resolveViewProps, sheetViewports, type BimElement, type ModelState, type Sheet, type ViewElement } from "@permitzip/bim-kernel";
 import { clip, emitNotChecked, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 
 /**
@@ -9,8 +10,7 @@ import { clip, emitNotChecked, type RuleContext, type RuleDef } from "@permitzip
  * themselves stay with `photometrics-normal-illuminance`.
  *
  * Only sheets that place a floor or ceiling plan with normal photometrics
- * pay for this: the sheet is drawn once as printed and once more per such
- * plan with that plan's overlay switched off.
+ * pay for this: the sheet is drawn once, regardless of how many plans it carries.
  */
 
 export const PHOTOMETRIC_SHEET_RULE_ID = "photometric-sheet-incomplete";
@@ -56,7 +56,8 @@ function normalPhotometrics(model: ModelState, view: ViewElement) {
 
 function photometricSummary(model: ModelState, view: ViewElement) {
   if (view.viewType !== "schedule") return null;
-  const def = resolveViewProps(model.elements, view).props.formSchedule;
+  const props = resolveViewProps(model.elements, view).props;
+  const def = props.formSchedule ?? (!props.schedule && props.scheduleV2 ? scheduleV2Form(props.scheduleV2) : null);
   return def?.kind === "photometric_summary" ? def : null;
 }
 
@@ -74,7 +75,7 @@ export function isLightingSheet(model: ModelState, el: BimElement): el is Sheet 
 // on E-209). Drawing a sheet inside that read would ask the block again.
 let drawing = false;
 
-/** Draw `sheet` as printed and once per lighting plan with that plan's overlay off; read each summary schedule it places. */
+/** Draw `sheet` once and identify each plan's printed readings; read each summary schedule it places. */
 export function photometricSheetReport(model: ModelState, sheet: Sheet): PhotometricSheetReport | null {
   const found = lightingPlans(model, sheet);
   if (found.length === 0) return null;
@@ -82,15 +83,15 @@ export function photometricSheetReport(model: ModelState, sheet: Sheet): Photome
   drawing = true;
   try {
     const opts = { projectName: model.modelId || "Building Model", includeMarkups: false };
-    const printed = buildSheetSceneFor(model, sheet.id, opts).primitives;
-    const plans = found.map(({ viewport, view }): PhotometricSheetPlan => {
-      const resolved = normalPhotometrics(model, view);
-      if (!resolved) throw new Error(`${view.name} lost its normal photometrics while the sheet was drawn`);
-      // Detached copy: the same resolved plan with only its overlay switched off. Nothing is written to the model.
-      const off = { ...view, props: { ...resolved.props, viewTemplateId: undefined, photometrics: { ...resolved.lighting, photometricsMode: "off" } } } as ViewElement;
-      const control = buildSheetSceneFor({ ...model, elements: { ...model.elements, [view.id]: off } }, sheet.id, opts).primitives;
-      return { viewportId: viewport.id, viewId: view.id, name: view.name, overlayDrawn: overlayInk(printed, control).length > 0 };
-    });
+    const printed = buildSheetSceneFor(model, sheet.id, opts);
+    const drawn = new Set<string>();
+    for (const p of printed.primitives) {
+      const id = (p as Primitive & { readonly [measuredOverlay]?: string })[measuredOverlay];
+      if (id && !drawn.has(id) && readingVisible(p, p.clipId ? printed.clipRegions?.[p.clipId] : undefined)) drawn.add(id);
+    }
+    const plans = found.map(({ viewport, view }) => ({
+      viewportId: viewport.id, viewId: view.id, name: view.name, overlayDrawn: drawn.has(view.id),
+    }));
     const summaries = sheetViewports(model, sheet).flatMap(({ viewport, view }): PhotometricSheetSummary[] => {
       const def = viewport.deleted ? null : photometricSummary(model, view);
       if (!def) return [];
@@ -103,34 +104,11 @@ export function photometricSheetReport(model: ModelState, sheet: Sheet): Photome
   }
 }
 
-type Ink = ReturnType<typeof buildSheetSceneFor>["primitives"];
-
-/**
- * What the printed sheet has that the control (overlay off) lacks, without
- * the overlay's status badge: a framed box at the top of the view that says
- * PASS, FAIL or NOT CHECKED even when no grid value or contour reaches the
- * view. Everything inside a framed box the overlay added belongs to it.
- */
-export function overlayInk(printed: Ink, control: Ink): Ink {
-  const left = new Map<string, number>();
-  for (const p of control) {
-    const key = JSON.stringify(p);
-    left.set(key, (left.get(key) ?? 0) + 1);
-  }
-  const added = printed.filter((p) => {
-    const key = JSON.stringify(p);
-    const n = left.get(key) ?? 0;
-    if (n > 0) left.set(key, n - 1);
-    return n === 0;
-  });
-  const badges = added.flatMap((p) => (p.kind === "rect" ? [{ x0: p.at.x, y0: p.at.y, x1: p.at.x + p.size.x, y1: p.at.y + p.size.y }] : []));
-  const inside = (x: number, y: number) => badges.some((b) => x >= b.x0 - 0.01 && x <= b.x1 + 0.01 && y >= b.y0 - 0.01 && y <= b.y1 + 0.01);
-  return added.filter((p) => {
-    if (p.kind === "rect") return false;
-    if (p.kind === "text") return !inside(p.at.x, p.at.y);
-    if (p.kind === "fill") return !p.points.every((q) => inside(q.x, q.y));
-    return true;
-  });
+/** Grid labels are unclipped paper text. Failure rectangles have a matching filled footprint. */
+function readingVisible(p: Primitive, crop?: SheetClipRegion): boolean {
+  if (p.kind === "line") return visibleStroke(p.a, p.b, crop);
+  if (p.kind === "fill") return visibleFill(p.points, crop);
+  return p.kind === "text" && p.text.trim().length > 0;
 }
 
 /** Every live sheet that places a plan with normal photometrics, by sheet number. */

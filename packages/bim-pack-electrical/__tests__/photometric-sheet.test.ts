@@ -4,6 +4,8 @@ import {
   DEFAULT_SETTINGS, builtinFormTemplate, builtinPartType, executeCommand, withUpgradePolicy,
   type Command, type ModelState, type Revision,
 } from "@permitzip/bim-kernel";
+import { formScheduleToV2 } from "@permitzip/bim-kernel/schedules";
+import { visibleFill, visibleStroke } from "@permitzip/bim-kernel";
 import { LintEngine, readLintConfig, type Finding } from "@permitzip/bim-lint";
 import { lightingSheetCheckSpec, photometricSheetReport } from "../src";
 
@@ -133,4 +135,23 @@ describe("electrical.lighting_sheet_check block", () => {
     if ("refused" in clean) throw new Error(clean.refused);
     expect(clean.title).toBe("Lighting sheets: 1 checked, 0 findings");
   });
+});
+
+it("reads a printed v2 summary using the form renderer’s definition", () => {
+  const m = lightingSet();
+  const summary = m.elements.summary;
+  if (summary?.kind !== "view" || !summary.props?.formSchedule) throw new Error("missing summary");
+  const { formSchedule, ...other } = summary.props;
+  const props = { ...other, scheduleV2: formScheduleToV2(formSchedule) };
+  expect(findings({ ...m, elements: { ...m.elements, summary: { ...summary, props } } })).toEqual([]);
+});
+
+it("does not count grid ink in the missing corner of a triangular crop", () => {
+  const min = { x: 0, y: 0 }, max = { x: 10, y: 10 };
+  const clip = { min, max, polygon: [min, { x: 10, y: 0 }, { x: 0, y: 10 }] };
+  const p = { x: 7, y: 7 }, q = { x: 8, y: 8 };
+  expect(visibleStroke(p, q, clip)).toBe(false);
+  expect(visibleStroke(min, q, clip)).toBe(true);
+  expect(visibleFill([p, q, { x: 7, y: 8 }], clip)).toBe(false);
+  expect(visibleFill([min, p, { x: 0, y: 8 }], clip)).toBe(true);
 });
