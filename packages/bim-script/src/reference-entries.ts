@@ -2732,6 +2732,18 @@ export default defineScript({
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
+    name: "building.ratings",
+    summary: "Every assembly rating an element carries (fire resistance, smoke barrier, sound class STC, and any rating an add-on registers), read from the element, then its type. Pass `typeId` to see each rating after a retype and the ones it would lose or lower, before you call `building.setType`: a door swapped for a type with the same fire rating can still drop its STC. A type the swap could not take (wrong kind, a window type on a door) is refused, and an element whose type is outside the read is refused rather than read as unrated (add \"element_type\" to reads.kinds). The A-1140 Showcase sheet prints the same rows live. Changes nothing.",
+    signature: "ratings(ctx: ScriptContext, elementId: string, opts?: { typeId?: string | null }): ElementRatingsReport",
+    example: layout(`    ctx.edit({ type: "create_element_type", typeId: "dt-45-stc46", name: "HM door 45 min STC 46", forKinds: ["opening"], values: { "arch.fire_rating": "45 min", "architecture.acoustic_rating": "STC 46" } });
+    ctx.edit({ type: "create_element_type", typeId: "dt-45", name: "HM door 45 min", forKinds: ["opening"], values: { "arch.fire_rating": "45 min" } });
+    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) } });
+    const door = building.door(ctx, { wall, along: units.ft(6), width: units.in(36), height: units.in(84), typeId: "dt-45-stc46" });
+    const swap = building.ratings(ctx, door, { typeId: "dt-45" });
+    ctx.report("Fire-only door swap", { now: swap.ratings.map((r) => r.label + ": " + (r.text ?? "none")), losses: swap.losses });`, '{ levels: true, kinds: ["wall", "opening", "element_type"] }'),
+    topics: ["rating", "fire rating", "sound", "acoustic", "stc", "smoke barrier", "door type", "retype", "swap", "barrier", "architecture"],
+  },
+  {
     name: "building.lock",
     summary: "Pin / lock elements so interactive selection and drags leave them alone.",
     signature: "lock(ctx: ScriptContext, elementIds: string | readonly string[], reason?: string): void",
@@ -6447,6 +6459,25 @@ export default defineScript({
     signature: "importLandXml(ctx: ScriptContext, spec: CivilImportLandXmlSpec): void",
     example: layout(`    const landXml = \`<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot"/></Units><Surfaces><Surface name="Existing"><Definition surfType="TIN"><Pnts><P id="1">0 0 100</P><P id="2">0 60 100</P><P id="3">60 60 100</P><P id="4">60 0 100</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>\`;\n    civil.importLandXml(ctx, { landXml, level: "L1", roles: { Existing: "existing" } });`),
     topics: ["civil", "landxml", "tin", "grading", "surface", "topography"],
+  },
+  {
+    name: "civil.safetyZones",
+    summary: "Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: \"site-zones-geojson\", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), muster points as points, refused without a survey basis; the file names the model revision and its metadata records the SHA-256. Reads every level, site, zone, space, room and slab; a level or zone filtered run is refused. See site-safety-zones.",
+    signature: "safetyZones(ctx: ScriptContext, spec?: { include?: readonly (\"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\")[]; levels?: readonly string[] }): SafetyZoneSet",
+    example: layout(`    const zones = civil.safetyZones(ctx, { include: ["restricted", "muster"] });
+    ctx.report("Site safety zones", zones.items.map((z) => ({ zone: z.name, kind: z.kind, level: z.levelName, ...(z.site?.centre ?? {}) })));
+    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-zones.geojson" });`, '{ levels: true, kinds: ["site", "zone", "space", "room", "slab"] }'),
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard zone", "muster point", "assembly point", "level boundary", "floor boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "site logistics", "crane swing", "survey basis", "C-120"],
+  },
+  {
+    name: "civil.markSafetyZone",
+    summary: "Marks zones, spaces or slabs as site safety zones for civil.safetyZones: sets `site_safety.zone` to restricted, hazard, muster or level_boundary (a slab only marks a level boundary), and an optional time window `from` / `to` (ISO 8601 date or date-time, from before to). A different kind or window already stored is refused unless `replace: true`; a window left out keeps the one stored. Returns the ids it marked.",
+    signature: "markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: \"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\"; from?: string; to?: string; replace?: boolean }): readonly string[]",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const p = (x: number, y: number) => ({ x: x * 304.8, y: y * 304.8 });
+    ctx.edit({ type: "create_zone", zoneId: "crane-tc1", name: "Crane swing TC-1", purpose: "firm:site_logistics", outline: { levelId: level, outline: [p(0, 0), p(30, 0), p(30, 30), p(0, 30)] } });
+    civil.markSafetyZone(ctx, { ids: ["crane-tc1"], kind: "restricted", from: "2027-03-01", to: "2027-09-30" });`),
+    topics: ["site safety", "mark safety zone", "restricted area", "hazard zone", "muster point", "level boundary", "time window", "site_safety.zone", "site logistics"],
   },
   {
     name: "civil.featureLine",
