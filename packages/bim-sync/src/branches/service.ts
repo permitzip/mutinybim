@@ -16,7 +16,6 @@ import {
   mergeIntoPlanHasWrites,
   parseBranchModelId,
   sha256HexOf,
-  startStillNamed,
   summarizeChangeset,
   type BranchApprovals,
   type BranchBase,
@@ -31,7 +30,8 @@ import { BRANCH_EDIT_REQUIRED, type BranchClientMessage, type BranchServerMessag
 import { answerUndoHistory } from "./undo-history";
 import { idsChangedBetween, idsChangedMainVsBranch, type HistoryReader } from "./history";
 import { BranchRefusal, type BranchRegistry } from "./registry";
-import { computeBranchMergeInto, MAX_CARRYING_BRANCHES, type BranchMergeIntoHost, type CarryingBranch } from "./merge-into";
+import { computeBranchMergeInto, type BranchMergeIntoHost } from "./merge-into";
+import { carryingBranches, carryingCutShortWords, lineStartIn, startIn } from "./received";
 import { createChildLineage } from "../lineages/registry";
 import type { PrincipalLineage } from "../authorization";
 import { lineageAsBranchRef } from "../lineages/protocol";
@@ -84,22 +84,6 @@ export const START_BRANCH_FROM_MAIN = "Branches start from Main. Switch back to 
 export const NOT_ON_A_BRANCH = "This session is on Main, so there is no Main to compare with. Open a branch first.";
 export const HISTORY_EDIT_PENDING = "This revision includes an edit of yours that is still being saved. Try again when it is saved.";
 const REQUEST_FAILED = "The model server couldn't do that just now; see its log. Try again.";
-/** Where a branch's own revision numbers start: a rebase moves it, so the same number can then hold other work. */
-const startIn = (rows: readonly LineageRow[], id: string): string | undefined => {
-  const parent = rows.find((r) => r.lineage.id === id)?.lineage.parent;
-  return parent ? `${parent.lineageId}@${parent.revision}` : undefined;
-};
-/** Where every branch on a line starts, nearest first. A closed branch keeps its own start when the one it came from is rebased. */
-const lineStartIn = (rows: readonly LineageRow[], id: string): string => {
-  const starts: string[] = [];
-  for (let at: string | undefined = id; at !== undefined && starts.length < rows.length;) {
-    const start = startIn(rows, at);
-    if (start === undefined) break;
-    starts.push(start);
-    at = rows.find((r) => r.lineage.id === at)?.lineage.parent?.lineageId;
-  }
-  return starts.join(" ");
-};
 const NO_SUCH_COPY = "That copy no longer exists. Pick another from the list.";
 /** #1339 words. */
 export const MERGE_INTO_UNAVAILABLE = "Merging one branch into another isn't available on this model server yet. Ask your administrator to update the server.";
@@ -559,21 +543,7 @@ export class BranchService {
     await decided();
     const [sourceLine, targetLine, upgradePolicy] = await Promise.all([host.line(source.branchId), host.line(target.branchId), host.upgradePolicy?.(target.branchId)]);
     // Branches that brought work to the target are read for what they had of the source. Their names never reach the answer: the caller may not be able to open them.
-    const followed: string[] = [];
-    const named = (id: string) => startStillNamed(lineageChain(lookup, id));
-    const carrying = async (modelId: string): Promise<CarryingBranch | null> => {
-      const row = rows.find((r) => lineageModelId(this.baseModelId, r.lineage) === modelId);
-      if (!row?.lineage.parent || !named(row.lineage.id)) return null;
-      const { id, parent } = row.lineage;
-      await host.decided(id);
-      const line = await host.line(id);
-      followed.push(id);
-      return {
-        start: { baseRevision: parent.revision, ...(rows.find((r) => r.lineage.id === parent.lineageId)?.lineage.parent ? { parentBranchId: parent.lineageId } : {}) },
-        sharedRevision: commonAncestor(lookup, source.branchId, id).revision,
-        history: line.history,
-      };
-    };
+    const { named, followed, carrying } = carryingBranches({ baseModelId: this.baseModelId, line: host.line, decided: host.decided }, rows, source.branchId);
     const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, upgradePolicy, ...(named(source.branchId) && named(target.branchId) ? { carrying } : {}), ...(msg.includeIds ? { includeIds: msg.includeIds.map(asElementId) } : {}), ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
     // The ancestor came from `rows`. A rebase since then would pair it, or a record, with other work.
     const rebased = async (...ids: readonly string[]) => {
@@ -626,7 +596,7 @@ export class BranchService {
     const settled = plan.resolutions.length > 0 ? ` ${mergeResolutionWords(plan.resolutions)}` : "";
     // Then what this merge can't settle, in every answer.
     const left = notDeletedWords(plan.notDeleted, `"${source.name}"`, `"${target.name}"`);
-    const cut = computed.cutShort ? ` Work reached "${target.name}" through more than ${MAX_CARRYING_BRANCHES} other branches, so the check of where its records came from stopped early.` : "";
+    const cut = computed.cutShort ? ` ${carryingCutShortWords(`"${target.name}"`)}` : "";
     const resolved = `${settled}${left ? ` ${left}` : ""}${cut}`;
     if (plan.conflicts.length > 0) {
       return { ...answer, status: "conflict", message: `Merging ${where} has ${plan.conflicts.length} conflict${plan.conflicts.length === 1 ? "" : "s"}. Nothing was changed. ${mergeIntoConflictWords(plan.conflicts, target.name, source.name)}${resolved}` };

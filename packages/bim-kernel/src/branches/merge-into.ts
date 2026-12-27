@@ -237,15 +237,18 @@ const NOT_DELETED_IN_WORDS = 5;
 
 /**
  * What a merge leaves in place, and what to do about it. `from` and `on` name the two sides as conflict words do.
- * `checked`: `"direct"` when only the source's own landings were read, so the words claim no more than that.
+ * `act`: `"update"` when `from` takes `on`'s records in, so what it had deleted is back.
  */
-export function notDeletedWords(records: readonly RecordNotDeleted[], from: string, on: string, checked: "history" | "direct" = "history"): string {
+export function notDeletedWords(records: readonly RecordNotDeleted[], from: string, on: string, act: "merge" | "update" = "merge"): string {
   if (records.length === 0) return "";
   const one = records.length === 1;
   const named = records.slice(0, NOT_DELETED_IN_WORDS).map((r) => (r.name.includes(r.elementId) ? r.name : `${r.name} (${r.elementId})`)).join(", ");
   const more = records.length > NOT_DELETED_IN_WORDS ? ` and ${records.length - NOT_DELETED_IN_WORDS} more` : "";
-  const why = checked === "direct" ? `${from} didn't merge ${one ? "it" : "them"} into ${on} itself` : `The history doesn't show that ${on} got ${one ? "it" : "them"} from ${from}`;
-  return `${from} deleted ${records.length} record${one ? "" : "s"} that ${on} still has: ${named}${more}. ${why}, so this merge leaves ${one ? "it" : "them"}. Delete ${one ? "it" : "them"} on ${on} if ${one ? "it" : "they"} should go.`;
+  const it = one ? "it" : "them";
+  const left = act === "update"
+    ? `so ${one ? "it is" : "they are"} back on ${from}. Delete ${it} there again if ${one ? "it" : "they"} should go.`
+    : `so this merge leaves ${it}. Delete ${it} on ${on} if ${one ? "it" : "they"} should go.`;
+  return `${from} deleted ${records.length} record${one ? "" : "s"} that ${on} still has: ${named}${more}. The history doesn't show that ${on} got ${it} from ${from}, ${left}`;
 }
 
 /** Whether `c` connects to any of `ids`. */

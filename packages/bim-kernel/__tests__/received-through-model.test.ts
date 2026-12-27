@@ -178,11 +178,11 @@ function world(seed: number) {
 function check(seed: number): { readonly proven: number; readonly deletions: number; readonly joints: number } {
   const w = world(seed);
   let proven = 0, deletions = 0, joints = 0;
-  const open = [...w.all.values()].filter((b) => b.state === "open" && b.name !== MAIN);
+  const open = [...w.all.values()].filter((b) => b.state === "open");
   const named = (b: Branch) => startStillNamed(lineageChain(w.lookup, b.name));
   for (const x of open) for (const b of open) {
     // The host doesn't ask when either line may have been renumbered below its start.
-    if (x === b || !named(x) || !named(b)) continue;
+    if (x === b || x.name === MAIN || !named(x) || !named(b)) continue;
     const from = commonAncestor(w.lookup, x.name, b.name).revision;
     const xs = w.line(x), bs = w.line(b);
     const versionAt = (id: ElementId, revision: number) => xs.findLast((c) => c.cs.revision <= revision && c.wrote.has(id))?.wrote.get(id);
