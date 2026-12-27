@@ -3455,6 +3455,8 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
   const window = { min: { x: Math.min(lo.x, hi.x), y: Math.min(lo.y, hi.y) }, max: { x: Math.max(lo.x, hi.x), y: Math.max(lo.y, hi.y) } };
   const tagPrints = placedTagFilter(model, view, p);
   const aboveCut = hostsDrawn ? planCutLeavesOut(model, view) : null;
+  // A tag on an element hidden by id still takes the tone the view gives its category.
+  const shown = view.props?.hiddenElementIds?.length ? { ...view, props: { ...view.props, hiddenElementIds: [] } } : view;
   for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
@@ -3476,7 +3478,7 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
         if (host.kind === "space" || host.kind === "room") {
           const roomLook = categoryLook(view, "rooms");
           if (roomLook.halftone === true || disciplineTone(view, host) === "halftone") makeHalftone = true;
-        } else if (toneFor(model, view, host) === "halftone") {
+        } else if (toneFor(model, shown, host) === "halftone") {
           makeHalftone = true;
         }
       }
