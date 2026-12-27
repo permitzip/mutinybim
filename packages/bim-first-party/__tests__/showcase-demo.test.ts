@@ -70,6 +70,7 @@ import { FABRIC_DUCT_PART } from "../src/seed/showcase-fabric-duct";
 import { LINED_RETURN_GRILLES } from "../src/seed/showcase-lined-return-sound";
 import { PART_LEVEL_GRILLES } from "../src/seed/showcase-part-level";
 import { POWERED_ROOM } from "../src/seed/showcase-powered-room";
+import { DRYER_EXHAUST_PART_IDS } from "../src/seed/showcase-dryer-exhaust";
 import { SMALL_AIR_TERMINALS_PART_IDS } from "../src/seed/showcase-small-air-terminals";
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { NECK_SWAP_GRILLES } from "../src/seed/showcase-terminal-neck-swap";
@@ -960,8 +961,8 @@ describe("createShowcaseDemoModel", () => {
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four.
     expect(count("architecture.roof")).toBe(30);
-    // The building's own, and the one in S-623's framed bay.
-    expect(count("architecture.stair")).toBe(2);
+    // The building's own, S-623's framed bay and A-1118's measured stair.
+    expect(count("architecture.stair")).toBe(3);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
     expect(count("service_link")).toBeGreaterThanOrEqual(12);
@@ -1013,8 +1014,8 @@ describe("createShowcaseDemoModel", () => {
     };
 
     const l1CeilingLights = parts.filter((p) => partCategory(p) === "lighting_fixture" && p.levelId === "L1" && !p.host);
-    // The M-401 grilles, M-402 grilles, M-205/M-207 diffusers, M-208 registers, M-215 grilles, M-216 registers, M-217 diffusers, M-403 terminals, M-404 diffusers, M-405 grilles and M-406 fabric duct are standalone examples outside the campus.
-    const detail = new Set<string>([...AIRFLOW_GRILLES, ...NECK_SWAP_GRILLES, ...TYPICAL_FLOOR_DIFFUSERS, REJOIN_DIFFUSER, ...CHANGE_HEIGHT_REGISTERS, ...SMALL_AIR_TERMINALS_PART_IDS, ...PART_LEVEL_GRILLES, ...REGISTER_DETAIL_IDS, ...AIR_SCHEMATIC_FIT_DIFFUSERS, DUCT_PRESSURE_DIFFUSER, DUCT_PRESSURE_DIFFUSER_OPEN, ...LINED_RETURN_GRILLES, FABRIC_DUCT_PART, ...SEQUENCE_PART_IDS]);
+    // The M-401 grilles, M-402 grilles, M-205/M-207 diffusers, M-208 registers, M-215 grilles, M-216 registers, M-217 diffusers, M-403 terminals, M-404 diffusers, M-405 grilles, M-406 fabric duct and M-409 dryer cap are standalone examples outside the campus.
+    const detail = new Set<string>([...AIRFLOW_GRILLES, ...NECK_SWAP_GRILLES, ...TYPICAL_FLOOR_DIFFUSERS, REJOIN_DIFFUSER, ...CHANGE_HEIGHT_REGISTERS, ...SMALL_AIR_TERMINALS_PART_IDS, ...DRYER_EXHAUST_PART_IDS, ...PART_LEVEL_GRILLES, ...REGISTER_DETAIL_IDS, ...AIR_SCHEMATIC_FIT_DIFFUSERS, DUCT_PRESSURE_DIFFUSER, DUCT_PRESSURE_DIFFUSER_OPEN, ...LINED_RETURN_GRILLES, FABRIC_DUCT_PART, ...SEQUENCE_PART_IDS]);
     const l1AirTerminals = parts.filter((p) => partCategory(p) === "air_terminal" && p.levelId === "L1" && !detail.has(p.id));
     expect(l1CeilingLights.length).toBeGreaterThanOrEqual(10);
     expect(l1AirTerminals.length).toBe(9);
@@ -1417,6 +1418,7 @@ describe("createShowcaseDemoModel", () => {
       "E-204",
       "E-205",
       "E-206",
+      "E-207",
       "G-011",
       "G-023",
       "G-024",
@@ -1496,6 +1498,7 @@ describe("createShowcaseDemoModel", () => {
       "G-927",
       "G-928",
       "G-931",
+      "G-937",
       "G-940",
       "G-945",
       "G-946",
@@ -1558,6 +1561,7 @@ describe("createShowcaseDemoModel", () => {
       "M-406",
       "M-407",
       "M-408",
+      "M-409",
       "M-501",
       "M-701",
       "P-001",
@@ -1647,6 +1651,7 @@ describe("createShowcaseDemoModel", () => {
       glassSheet,
       storefrontInWallSheet,
       "A-1117",
+      "A-1118",
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -1662,6 +1667,7 @@ describe("createShowcaseDemoModel", () => {
 
     const egress = evaluateEgressPhotometrics(model, { gridSpacingFt: 2, workplaneHeightIn: 0 });
     expect(egress.paths.length).toBeGreaterThanOrEqual(4);
+    expect(egress.paths.find(p => p.pathId === "egress_stair:a1118-existing-stair")).toMatchObject({ passInitial: true, pass90Min: true });
     expect(egress.passInitial).toBe(true);
     expect(egress.pass90Min).toBe(true);
     expect(egress.pass).toBe(true);
@@ -1973,6 +1979,11 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PIPES AND FIXTURES IN FRONT OF DOORS");
         expect(text).toContain("P109-1");
+      } else if (sh.number === "A-1118") {
+        // One small stair in plan with its dimensions, beside the note that states its flights: a sparse sheet.
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const size of ["6'-8\"", "11'-8\"", "4'-0\"", "8'-4\""]) expect(text.replace(/&quot;/g, "\"")).toContain(size);
       } else if (sh.number === "A-1080") {
         // One small parking deck in plan beside the printed building-code results.
         expect(scene.primitives.length).toBeGreaterThan(20);
@@ -2096,6 +2107,10 @@ describe("createShowcaseDemoModel", () => {
         // One small wall elevation and a plan of the wall and a slab, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("OPENINGS NOTHING FILLS, FROM AN IFC FILE (mm)");
+      } else if (sh.number === "G-937") {
+        // A plan of the imported ducts and an elevation of the supply trunk, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DUCT FITTINGS FROM AN IFC FILE THAT LEAVES THEIR KIND UNSAID (mm)");
       } else if (sh.number === "G-916") {
         // One table of imported rooms' heights and floor offsets, plus the note with the import's notes: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(30);
@@ -2246,6 +2261,10 @@ describe("createShowcaseDemoModel", () => {
         const fills = scene.primitives.flatMap((p) => (p.kind === "fill" ? [p] : []));
         expect(new Set(fills.map((p) => p.color)).size).toBeGreaterThan(5);
         expect(fills.some((p) => p.color === undefined)).toBe(true);
+      } else if (sh.number === "M-409") {
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed).toContain("WITHIN THE LIMIT");
+        expect(printed).toContain("OVER THE LIMIT");
       } else if (sh.number === "M-407") {
         // One live drawing: each blank with its cut and bend lines, and the list.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2267,6 +2286,11 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toEqual(expect.arrayContaining(["SF-6", "40 x 2 in. orifices at 4, 6 and 8 o'clock", "0.48 in. w.c.", "10 assumed, not confirmed", "GRAND TOTAL"]));
         expect(scene.primitives.filter((p) => p.kind === "circle").length).toBeGreaterThanOrEqual(40);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m406-fabric-duct")).toBe(true);
+      } else if (sh.number === "E-207") {
+        // A conduit drawn round a column, and the table of routes it was picked from.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["1\" EMT", "North of the column", "21.1", "Runs into the column"]) expect(printed.replace(/&quot;/g, '"')).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-e207-basis")).toBe(true);
       } else if (sh.number === "M-408") {
         // One table of worked airflows and what they leave out.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -3023,8 +3047,8 @@ describe("createShowcaseDemoModel", () => {
     }
     expect([...lp.problems].sort()).toEqual(SHOWCASE_LOAD_PATH_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(62); // 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one
-    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 38 campus pads + one pile cap + S-501's four + S-603's F-5
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(63); // E-207's one + 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one
+    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(45); // E-207's one + 38 campus pads + one pile cap + S-501's four + S-603's F-5
     // S-531's strip footings carry walls, not columns: the column load path has nothing to give them.
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
       expect(f.load.total).toBeGreaterThan(0);

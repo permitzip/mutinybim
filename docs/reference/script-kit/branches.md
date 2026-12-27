@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`branches.current`](#branchescurrent): Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.
 - [`branches.list`](#brancheslist): Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell.
+- [`branches.orderedVariants`](#branchesorderedvariants): Verify saved options in a tender order.
 - [`branches.questions`](#branchesquestions): Messages between agents on different branches: questions still open on the model's other branches and Main, and replies there to questions asked here.
 - [`branches.create`](#branchescreate): Requests creating a new hosted branch.
 - [`branches.checkout`](#branchescheckout): Requests switching this connection onto an existing open branch (by branch id or exact name), or `"main"` to return to Main.
@@ -80,6 +81,34 @@ export default defineScript({
       open: all.filter((b) => b.state === "open" && !b.proposal).map((b) => b.name),
       ended: all.filter((b) => b.state === "merged" || b.state === "closed").map((b) => ({ name: b.name, state: b.state })),
     });
+  },
+});
+```
+
+</details>
+
+## branches.orderedVariants
+
+Verify saved options in a tender order. Declare reads.orderedVariants with a base pin, order of up to 12 choices and selected ids. Select none or consecutive choices from the start. Give each pin a lineageId, versionId and revision. The host checks each selected copy against its saved head and the previous saved revision. Returns verified_prefix for review only, or not_reviewed with a reason. No pricing, edits or merges. Replace sample pins with saved versions.
+
+```ts
+orderedVariants(ctx: ScriptContext): SliceVariantReview
+```
+
+Topics: ordered variants, tender, saved copies, prefix, branches
+
+Search phrases: check saved variant order, verify tender deductions, ordered design options, option sequence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { orderedVariants: { base: { lineageId: "main", versionId: "base", revision: 20 }, order: [{ id: "A", saved: { lineageId: "glazing", versionId: "saved-a", revision: 21 } }], selected: ["A"] } },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Saved option order", branches.orderedVariants(ctx));
   },
 });
 ```
