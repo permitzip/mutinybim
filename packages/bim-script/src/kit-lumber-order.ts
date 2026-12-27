@@ -30,7 +30,7 @@ export interface LumberGroupInfo {
   readonly pieces: number;
   /** spare: sticks over the plan's count. The other figures are the plan alone. */
   readonly buy: readonly { readonly lengthIn: number; readonly count: number; readonly spare: number }[];
-  readonly netIn: number; readonly sawCutsIn: number; readonly offcutsIn: number; readonly boughtIn: number; readonly boardFeet: number; readonly orderedBoardFeet: number;
+  readonly netIn: number; readonly sawCutsIn: number; readonly offcutsIn: number; readonly boughtIn: number; readonly boardFeet: number | null; readonly orderedBoardFeet: number | null;
   /** No plan from the stated lengths buys less than leastIn; least says whether this plan reaches the least there is. */
   readonly leastIn: number; readonly least: boolean;
   readonly cuts: readonly { readonly sticks: number; readonly lengthIn: number; readonly each: readonly { readonly lengthIn: number; readonly count: number }[]; readonly offcutIn: number; readonly pieces: readonly string[] }[];
@@ -47,6 +47,7 @@ export interface LumberOrderInfo {
 
 const SPEC = knownOptionKeys<LumberOrderSpec>({ sets: true, kerfIn: true, materials: true, joined: true, level: true, id: true });
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
+const feet = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
 const inch = (mm: number) => Math.round((mm / 25.4) * 10000) / 10000;
 
 function info(ctx: ScriptContext, el: BimElement): LumberOrderInfo {
@@ -56,7 +57,7 @@ function info(ctx: ScriptContext, el: BimElement): LumberOrderInfo {
     id: r.id, complete: r.complete,
     groups: r.groups.map((g) => ({
       material: g.material.id, size: g.size, species: g.material.species, grade: g.material.grade, treatment: g.material.treatment ?? null, source: g.material.source, pieces: g.pieces.length,
-      buy: g.buy.map((b) => ({ lengthIn: inch(b.stockMm), count: b.count, spare: b.spare })), netIn: inch(g.netMm), sawCutsIn: inch(g.kerfMm), offcutsIn: inch(g.offcutMm), boughtIn: inch(g.boughtMm), boardFeet: Math.round(g.boardFeet * 10) / 10, orderedBoardFeet: Math.round(g.orderedBoardFeet * 10) / 10,
+      buy: g.buy.map((b) => ({ lengthIn: inch(b.stockMm), count: b.count, spare: b.spare })), netIn: inch(g.netMm), sawCutsIn: inch(g.kerfMm), offcutsIn: inch(g.offcutMm), boughtIn: inch(g.boughtMm), boardFeet: feet(g.boardFeet), orderedBoardFeet: feet(g.orderedBoardFeet),
       leastIn: inch(g.boundMm), least: g.least,
       cuts: g.patterns.map((p) => ({ sticks: p.count, lengthIn: inch(p.stockMm), each: p.cuts.map((c) => ({ lengthIn: inch(c.lengthMm), count: c.count })), offcutIn: inch(p.offcutMm), pieces: p.pieces })),
     })),

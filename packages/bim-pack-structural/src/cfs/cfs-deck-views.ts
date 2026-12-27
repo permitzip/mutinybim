@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, surfaceFaceRow, unitSystemOf, type BimElement, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic } from "@permitzip/bim-kernel";
+import { lengthText, pitchText, surfaceFaceRow, unitSystemOf, type BimElement, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type UnitSystem } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
 import { evidenceOf, selectedProduct } from "./cfs-catalog";
 import { cfsDeckFasteners } from "./cfs-deck-fasteners";
 import { braceSpacing, cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
-import { cfsDeckCutList, type CfsDeckMember } from "./cfs-deck-members";
+import { cfsDeckCutList, type CfsDeckCutRow, type CfsDeckMember } from "./cfs-deck-members";
 import {
   CFS_FLOOR_CLASS, CFS_ROOF_CLASS, CFS_TRUSS_LOADS, cfsDeckGuestKeys, cfsDeckGuestRecord, cfsDeckKind, drawnDeckDimensions, drawnDeckSection, isCfsDeck, readCfsDeckSettings, type CfsDeckKind,
 } from "./cfs-deck-settings";
@@ -101,6 +101,20 @@ export const CFS_DECK_SHEET_ID = "struct.cfs_deck_schedule";
 const pretty = (role: string) => role.replace(/_/g, " ");
 const lb = (v: number) => `${Math.round(v).toLocaleString("en-US")} lb`;
 
+/** The cut list as printed: pieces that read the same share a row, since slopes can differ by less than a pitch prints. */
+export function steelCutRows(cuts: readonly CfsDeckCutRow[], units: UnitSystem): string[][] {
+  const pitch = (slope: number) => (units === "metric" ? pitchText(slope, units) : `${+(slope * 12).toFixed(2)}/12`);
+  const rows = new Map<string, { readonly cells: readonly string[]; count: number }>();
+  for (const c of cuts) {
+    const cells = [print(c.designation), pretty(c.role), lengthText(c.lengthMm, units), c.slope > 0 ? pitch(c.slope) : "-"];
+    const key = cells.join("|");
+    const row = rows.get(key);
+    if (row) row.count += c.count;
+    else rows.set(key, { cells, count: c.count });
+  }
+  return [...rows.values()].map(({ cells, count }) => [...cells, String(count)]);
+}
+
 const TRUSS_LOADS: Readonly<Record<(typeof CFS_TRUSS_LOADS)[number], string>> = { topLivePsf: "Top chord live", topSnowPsf: "Top chord snow", topDeadPsf: "Top chord dead", bottomLivePsf: "Bottom chord live", bottomDeadPsf: "Bottom chord dead" };
 /** One line a truss mark: how many, how long, and whose drawing it is. */
 function trussRows(read: CfsDeckRead, say: (mm: number) => string): string[][] {
@@ -157,7 +171,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
       }) : [["-", "-", "-", "-", "NO LOADS STATED"]] },
       ...(read.supportLoads.length ? [{ title: "Load brought to each support", headers: ["Support", "Most at one place, down", "Most at one place, up", "Places"], rows: read.supportLoads.slice(0, 24).map((x) => [print(x.id), lb(x.mostLb), x.upliftLb > 0.5 ? lb(x.upliftLb) : "-", String(x.places)]) }] : []),
       { title: "Items beyond the members", headers: ["Item", "Where it is settled"], rows: read.items.length ? read.items.map((i) => [print(i.label), i.status === "worked_out" ? `Worked out here: ${print(i.why)}` : i.status === "stated" ? `Stated elsewhere: ${print(i.why)}` : "NOT SETTLED"]) : [["-", "-"]] },
-      ...(t ? [] : [{ title: "Cut list", headers: ["Section", "Use", "Length", "Slope", "Pieces"], rows: read.members.length ? cfsDeckCutList(read.members).map((c) => [print(c.designation), pretty(c.role), say(c.lengthMm), c.slope > 0 ? `${+(c.slope * 12).toFixed(2)}/12` : "-", String(c.count)]) : [["-", "-", "-", "-", "-"]] },
+      ...(t ? [] : [{ title: "Cut list", headers: ["Section", "Use", "Length", "Slope", "Pieces"], rows: read.members.length ? steelCutRows(cfsDeckCutList(read.members), units) : [["-", "-", "-", "-", "-"]] },
       { title: "Takeoff (net)", headers: ["Section", "Pieces", "Total length", "Weight"], rows: read.members.length ? cfsDeckTakeoff(read).map((r) => [print(r.designation), String(r.pieces), say(r.lengthMm), r.weightLb === null ? "-" : lb(r.weightLb)]) : [["-", "-", "-", "-"]] },
       ...(s.fasteners ? [{ title: "Screws (a count, not a connection check)", headers: ["Use", "Places", "Screw", "Net", "To order"], rows: cfsDeckFasteners(read).map((r) => [print(r.use), String(r.places), r.screw === null ? "NOT STATED" : print(r.screw), r.net === null ? "-" : String(r.net), r.order === null ? "-" : String(r.order)]) }] : [])]),
       { title: "Open items", headers: ["Severity", "Item"], rows: read.findings.length ? [...read.findings.slice(0, 24).map((f) => [f.severity, print(f.message)]), ...(read.findings.length > 24 ? [["-", `AND ${read.findings.length - 24} MORE`]] : [])] : [["-", "none"]] },

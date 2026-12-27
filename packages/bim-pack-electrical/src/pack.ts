@@ -213,7 +213,10 @@ const SURFACES: NetworkAdapterItem["surfaces"] = {
   },
 };
 
-const ADAPTER: NetworkAdapterItem = { surfaces: SURFACES, id: "electrical", adapter: electricalAdapter, sourcesFor: electricalSourcesFor, connect: electricalConnect };
+const ADAPTER: NetworkAdapterItem = {
+  surfaces: SURFACES, id: "electrical", adapter: electricalAdapter, sourcesFor: electricalSourcesFor, connect: electricalConnect,
+  assetSupply: { serviceId: "power", basis: "the served-from circuit and feeders that power it" },
+};
 
 const ELECTRICAL_DIAGRAM_UI = {
   treeOrdering: true,
