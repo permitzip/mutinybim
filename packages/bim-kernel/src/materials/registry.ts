@@ -7,8 +7,10 @@ import { hasElementTypeFields, isCoreElement } from "../elements/feature";
 import { elementTypeValue } from "../elements/types";
 import {
   DEFAULT_MATERIAL_UV_TRANSFORM,
+  GLAZING_CATEGORY,
   MATERIAL_BOTTOM_ID_KEY,
   MATERIAL_EXTERIOR_ID_KEY,
+  MATERIAL_GLAZING_ID_KEY,
   MATERIAL_ID_KEY,
   MATERIAL_INTERIOR_ID_KEY,
   MATERIAL_LAYER_SET_KEY,
@@ -26,7 +28,7 @@ import {
   type MaterialUvTransform,
 } from "./contract";
 import { partOwnMaterial, type OwnsMaterials } from "./part-materials";
-import { projectLayerSetOf, projectMaterialOf } from "./project";
+import { projectLayerSetOf, projectMaterialOf, projectMaterials } from "./project";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -390,6 +392,25 @@ function resolveTypeKeyedMaterial(
     }
   }
   return null;
+}
+
+/** The material an element names for its glass: its own, else its type's. Null when neither names glass this model can find, so the glass keeps its usual look. */
+export function glazingMaterialOf(elements: Elements, el: BimElement, packSet: PackSet = activePackSet()): MaterialDef | null {
+  const found = resolveDirectKeyedMaterial(elements, el, MATERIAL_GLAZING_ID_KEY, packSet) ?? resolveTypeKeyedMaterial({ elements }, el, MATERIAL_GLAZING_ID_KEY, packSet);
+  return found?.category === GLAZING_CATEGORY ? found : null;
+}
+
+/** Why these values can't be saved, in words: the material they name for the glass isn't in the model, or isn't glass. Null when it is, or they name none. */
+export function glazingMaterialProblem(elements: Elements, values: Readonly<Record<string, unknown>> | undefined, packSet: PackSet = activePackSet()): string | null {
+  const ref = values?.[MATERIAL_GLAZING_ID_KEY];
+  if (ref === undefined || ref === null) return null;
+  const found = typeof ref === "string" ? materialIn(elements, ref, packSet) : null;
+  if (found?.category === GLAZING_CATEGORY) return null;
+  const glass = [...allMaterials(packSet), ...projectMaterials({ elements })].filter((m) => m.category === GLAZING_CATEGORY).map((m) => m.id);
+  const choose = glass.length > 0 ? `Choose one of category "${GLAZING_CATEGORY}": ${glass.slice(0, 6).join(", ")}` : `This model has none. Save one of category "${GLAZING_CATEGORY}" first`;
+  return found
+    ? `${found.name} (${found.id}) can't be the glass: ${found.category ? `its category is "${found.category}"` : "it has no category"}. ${choose}`
+    : `There is no material ${JSON.stringify(ref)} to use as the glass. ${choose}`;
 }
 
 function layerSetFaces(

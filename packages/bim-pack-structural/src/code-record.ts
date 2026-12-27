@@ -25,12 +25,13 @@ export type CodeRecordRead =
 
 export const codeRecordKey = (family: StructuralCodeFamily): string => `code_of_record.${STRUCTURAL_CODE_IDENTITIES[family].discipline}`;
 
-const isFor = (el: BimElement, family: StructuralCodeFamily): boolean =>
+/** Whether an element is a project-wide decision the family's Code of Record is read from. */
+export const isCodeRecordOf = (el: BimElement, family: StructuralCodeFamily): boolean =>
   isDeterminationRecord(el) && el.determination.key === codeRecordKey(family) && el.determination.subject.kind === "model";
 
 /** Every determination the family's record is read from, whatever its status: confirming a draft changes the answer too. */
 export function codeRecordIds(elements: Elements, family: StructuralCodeFamily): string[] {
-  return elementsOfKind(elements, "determination").filter((el) => isFor(el, family)).map((el) => el.id);
+  return elementsOfKind(elements, "determination").filter((el) => isCodeRecordOf(el, family)).map((el) => el.id);
 }
 
 /** The family's one confirmed record, for an edition `rule` is implemented for; or why there is none. */
@@ -45,7 +46,7 @@ export function codeRecordFor(
   let drafts = 0;
   let incomplete: string | null = null;
   for (const el of elementsOfKind(elements, "determination")) {
-    if (!isFor(el, family) || !isDeterminationRecord(el)) continue;
+    if (!isCodeRecordOf(el, family) || !isDeterminationRecord(el)) continue;
     const d = el.determination;
     if (d.status === "draft") { drafts += 1; continue; }
     if (d.status !== "recorded") continue;

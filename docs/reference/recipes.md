@@ -140,7 +140,7 @@ Task: pipe routing
 
 Sanitary or storm piping that falls along its run, pumped discharge lifted to an overhead gravity main, or many fixtures connected into a main at once.
 
-1. One route script: routes.along with slope { rise, per } (absent: the system's minimum; a vent stays level unless given one); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift pressurized discharge into an overhead gravity main without gravity slope checks; routes.connectInto for many fixtures or pumps at once.
+1. One route script: routes.along with slope { rise, per } (absent: the system's minimum; vents and site drains stay level); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift discharge into an overhead gravity main without slope checks; routes.connectInto for many fixtures or pumps at once.
 
 Uses: `routes.along`, `routes.connectInto`, `routes.pipe`
 
@@ -314,6 +314,16 @@ Tags on elements in a plan view.
 2. Structural framing: documents.autoTag with categories ["beam", "column", "slab"] (or "wall", "footing") prints each member's piece mark (values.mark), beams at midspan; dedupeBy: "mark" gives one tag per piece, so a double tee's flange and stems get one tag. See the precast-framing-tags example.
 
 Uses: `documents.planView`, `documents.autoTag`, `documents.tag`
+
+## Dimension a grid and its envelope, safe to rerun
+
+Task: dimensions
+
+One named set of dimensions: a chain across the grid lines and one along each wall, all tied to the elements they measure. Run it again and it leaves equivalent saved dimensions alone, adding only what now needs a dimension. Declare drawing_item in reads.kinds to check the saved view.
+
+1. Find the plan by name (make it only when absent); documents.autoDimension with mode chain for the grid lines and mode each for the walls, both with skipExisting: true; report what it added and what was already there, so a rerun that adds nothing still says so.
+
+Uses: `building.grid`, `documents.planView`, `documents.autoDimension`
 
 ## Dimensions
 
