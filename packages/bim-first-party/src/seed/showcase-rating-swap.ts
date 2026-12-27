@@ -16,6 +16,7 @@ import { RATING_SWAP_SHEET_ID } from "@permitzip/bim-pack-architecture";
 export const RATING_SWAP_SHEET = "sheet-a1140-rating-swap";
 export const RATING_SWAP_BLOCK = "calc-a1140-rating-swap";
 export const RATING_SWAP_GROUP = "group-a1140-rating-swap";
+export const EXCLUDE_RATING_SWAP = { path: "group_id", op: "not_equals", value: RATING_SWAP_GROUP } as const;
 export const RATING_SWAP_PLAN = "view-a1140-rating-swap";
 export const RATING_SWAP_ELEVATION = "view-a1140-rating-swap-elevation";
 export const RATING_SWAP_WALL = "rating-swap-wall";

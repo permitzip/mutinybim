@@ -8,6 +8,7 @@
  */
 import { applyChangeset, buildSheetSceneFor, canonicalJson, commandSchema, planCommit, renderFieldBlock, withUpgradePolicy, sceneToSvg, sheetDependsOn, type Changeset, type ModelState } from "@permitzip/bim-kernel";
 import { elementRatings } from "@permitzip/bim-kernel/rated-routes";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { createShowcaseDemoModel } from "../src/seed";
 import { RATING_SWAP_BLOCK, RATING_SWAP_DOOR, RATING_SWAP_PROPOSED_TYPE, RATING_SWAP_SHEET, RATING_SWAP_WALL } from "../src/seed/showcase-rating-swap";
 
@@ -93,4 +94,16 @@ describe("A-1140 door type swap against every rating", () => {
     expect(text).toContain("Sound transmission class | not rated | not rated | kept");
     expect(text).toContain("- | (none) the swap keeps every rating");
   });
+});
+
+it("keeps the isolated A-1140 door and wall out of A-103 and campus quantities", () => {
+  for (const id of ["view-sched-walls", "view-sched-doors", "view-sched-campus-takeoff", "view-quantity-handoff"]) {
+    const view = model.elements[id];
+    if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("Missing schedule " + id);
+    const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId: view.id, revision: model.revision }).rows();
+    const members = rows.rowElementIds?.flat() ?? rows.elementIds;
+    expect(members.length).toBeGreaterThan(0);
+    expect(members).not.toContain(RATING_SWAP_WALL);
+    expect(members).not.toContain(RATING_SWAP_DOOR);
+  }
 });
