@@ -39,7 +39,7 @@ export function roofFramingSheetSpec(model: ModelState, request: CalcSheetBuildR
   if (!read) return { refused: "Pick a roof framing set for this block." };
   if (read.duplicateOf) return { refused: `${el.id} duplicates roof framing set ${read.duplicateOf} on the same roof and frames nothing.` };
   const schedule = roofSchedule(read.members);
-  const cuts = roofCutList(read.members);
+  const cuts = roofCutList(read.members, unitSystemOf(model) === "metric" ? 1 : undefined);
   const trusses = read.system === "trusses";
   const state = read.complete ? (read.stale ? "SAVED AND STALE: save it again" : read.saved ? "saved as parts" : trusses ? "trusses checked for fit" : "derived from the roof") : trusses ? "INCOMPLETE: a truss does not fit" : "INCOMPLETE: not every rafter is framed";
   // One row per distinct seat: the rafters' birdsmouths.

@@ -237,8 +237,8 @@ describe("how steep a roof or ceiling is", () => {
     // Under 2 in 12 a slope is a fall, printed as a sloped floor, a drain or a roof that falls to drains prints it.
     [1.9 / 12, "1.9 in 12", "15.83%"],
     [0.1666, "2 in 12", "16.66%"],
-    // Read to 0.01%, this is 2 in 12: a member that rounds its slope that far says the same as its plane.
-    [0.16666, "2 in 12", "9.5°"],
+    // Choose percent or degrees from the actual rise before rounding for display.
+    [0.16666, "2 in 12", "16.67%"],
     [0.25 / 12, "0.3 in 12", "2.08%"],
     [0.02, "0.2 in 12", "2%"],
     [0, "0 in 12", "0%"],

@@ -39,6 +39,15 @@ const base = (over: Partial<RoofFramingInput> = {}): RoofFramingInput => ({
 const codes = (r: ReturnType<typeof frameRoof>) => r.findings.map((f) => f.code);
 
 describe("frameRoof", () => {
+  it("keeps opposite sides of the low-slope boundary distinct on otherwise identical cuts", () => {
+    const rafter = frameRoof(base()).members.find((m) => m.role === "rafter");
+    if (!rafter) throw new Error("Expected a rafter");
+    const cuts = [0.1666, 2 / 12, 0.25 / 12].map((slope) => ({ ...rafter, lengthMm: 1000.2, slope }));
+    const metric = roofCutList(cuts, 1);
+    expect(metric.map((r) => r.slope)).toEqual(cuts.map((m) => m.slope));
+    expect(metric.map((r) => r.lengthMm)).toEqual([1000, 1000, 1000]);
+    expect(roofCutList(cuts)[0]?.lengthMm).toBeCloseTo(315 * 25.4 / 8);
+  });
   it("lays out a gable by hand: count, seat, heel, span and cut length", () => {
     const r = frameRoof(base());
     expect(r.findings.filter((f) => f.severity === "error")).toEqual([]);
