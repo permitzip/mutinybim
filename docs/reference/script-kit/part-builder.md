@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.datumFrame`](#partbuilderdatumframe): Adds a unique part-owned point and upright yaw in local axes.
 - [`PartBuilder.position`](#partbuilderposition): Names a parked pose with instance parameter values, or a travel with an instance parameter and its sweep range.
 - [`PartBuilder.interaction`](#partbuilderinteraction): Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value, or one of its own part's that moves it), climb (walk into it to climb it: a net, a climbing wall, a pole; ladders with rungs need nothing) or carry (they carry the part in a game: its grip says how a hand holds it, one for one hand and two for both; without it the hands go by its shape). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. moves names other interactions of the same part, by id, that it also moves, such as a lever and the leaf it opens; a second part of the type is left alone. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back while a person is that close, and mover hands its drawing to an add-on.
+- [`PartBuilder.leans`](#partbuilderleans): Lets people stand the part against a wall or an edge and climb it, once they carry it there as an item of a game (`games.save`).
 - [`PartBuilder.load`](#partbuilderload): Lets a forklift pick the part up while people walk the model in 3D.
 - [`PartBuilder.drive`](#partbuilderdrive): Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger.
 - [`PartBuilder.rides`](#partbuilderrides): Says how the part goes along when what it is put on moves in a walk, such as hardware kept as a part of its own on a door.
@@ -230,6 +231,36 @@ export default defineScript({
     });
     b.interaction({ id: "leaves", name: "Folding door", trigger: "use", seconds: 1, states: [{ name: "Shut", action: "Shut", values: { fold: 0 } }, { name: "Folded", action: "Open", values: { fold: 90 } }] });
     ctx.parts.define("example.folding-door", b.build());
+  },
+});
+```
+
+</details>
+
+## PartBuilder.leans
+
+Lets people stand the part against a wall or an edge and climb it, once they carry it there as an item of a game (`games.save`). Draw it standing straight up on its base, as long as length says, to be climbed facing its +y; a ladder needs no rungs drawn to be climbed. In a walk someone who carries it looks up at the wall and presses E: it leans at tiltDeg from the floor (75.5, a quarter as far out as up), and says if it is too short or if something is where its foot goes. past is how far its top should come past an edge (0.9 m). `games.lean` answers the same without a walk. It never edits the model.
+
+```ts
+leans(spec: { length: Length; tiltDeg?: number; past?: Length }): PartBuilder
+```
+
+Topics: ladder, lean, climb, carry, stand up, roof access, walk, interactive parts, game
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
+  run(ctx, v) {
+const b = parts.part("Extension ladder", { type: "20 ft", category: "generic" });
+    for (const [i, x] of [-210, 210].entries()) b.box({ length: units.mm(30), width: units.mm(75), height: units.ft(20) }, { x: units.mm(x), id: "rail_" + i });
+    b.leans({ length: units.ft(20) });
+    b.load({ massKg: 18 });
+    ctx.parts.define("example.ladder", b.build());
   },
 });
 ```

@@ -15,7 +15,7 @@ import { shaftCommand, withShafts } from "./fixtures/floor-shaft-pack";
 import { DESIGN, apply, edit, errorsOf, failure, floor, ft, FT, HOLE, IN, inch, keysOf, read, row, run, wall, WALL_TOP } from "./fixtures/steel-deck";
 
 const codes = (r: ReturnType<typeof read>) => r.findings.map((f) => f.code);
-const GIRDER: NonNullable<SteelFloorSpec["layout"]["girders"]>[number] = { id: "G1", x: 8 * FT, y: 6 * FT, size: "1000S250-97", plies: 2, postsMm: [0, 6 * FT, 12 * FT], post: "600S162-54", postPlies: 2, postBaseMm: 0 };
+const GIRDER: NonNullable<NonNullable<SteelFloorSpec["layout"]>["girders"]>[number] = { id: "G1", x: 8 * FT, y: 6 * FT, size: "1000S250-97", plies: 2, postsMm: [0, 6 * FT, 12 * FT], post: "600S162-54", postPlies: 2, postBaseMm: 0 };
 
 describe("layout", () => {
   it("refuses repeated bridging, blocking and post stations in the floor layout", async () => {
@@ -267,7 +267,7 @@ describe("loads and checks", () => {
   it("brings the whole steady load to the walls and post feet", async () => {
     for (const o of [{ holes: [] }, {}, { holes: [], layout: { girders: [GIRDER] } }]) {
       const r = read(await floor(o), "SF");
-      expect(r.supportLoads.reduce((sum, x) => sum + x.steadyLb, 0) / (15 * ("holes" in o ? 192 : 180))).toBeCloseTo(1, 1);
+      expect(r.supportLoads.reduce((sum, x) => sum + (x.steadyLb ?? 0), 0) / (15 * ("holes" in o ? 192 : 180))).toBeCloseTo(1, 1);
     }
   });
 
