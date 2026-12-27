@@ -355,6 +355,7 @@ export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-sc
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
 import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { assetRegisterSchedule } from "./kit-asset-register";
+import { installSequenceRead, installSheet } from "./kit-install-sheet";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -3362,6 +3363,10 @@ export const documents = {
   billOfMaterialsSchedule,
   /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
   assetRegisterSchedule,
+  /** Reads an assembly's install sequence against the model: each step's parts list, and what doesn't add up. */
+  installSequence: installSequenceRead,
+  /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
+  installSheet,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");

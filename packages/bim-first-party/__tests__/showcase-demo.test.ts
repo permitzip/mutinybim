@@ -1435,6 +1435,7 @@ describe("createShowcaseDemoModel", () => {
       "E-206",
       "E-207",
       "E-208",
+      "E-209",
       "G-011",
       "G-023",
       "G-024",
@@ -1585,6 +1586,7 @@ describe("createShowcaseDemoModel", () => {
       "M-409",
       "M-501",
       "M-701",
+      "M-730",
       "P-001",
       "P-101",
       "P-102",
@@ -2412,6 +2414,12 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-962") {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "E-209") {
+        // One live block: the lighting sheet check, drawn from E-203 (showcase-lighting-sheet-check.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PLANS WITH NORMAL PHOTOMETRICS");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-e209-lighting-sheet-check")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-033") {
         // One bar chart, also on G-032, and a note (showcase-live-charts.test.ts compares the two).

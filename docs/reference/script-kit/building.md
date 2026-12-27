@@ -126,7 +126,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.window`](#buildingwindow): A window in a wall, its centre `along` the wall from its start, its bottom `sill` above the wall's floor (stored as `opening.sill_mm`, the one sill every reader takes; the type's sill, else 900 mm, when left out; the kernel refuses a sill that puts the head above the wall; a `values` key such as `architecture.sill_height` is refused, and `building.setOpeningSill` changes it later); supports `partitioning` (`SINGLE_PANEL`, `DOUBLE_PANEL_VERTICAL`, `DOUBLE_PANEL_HORIZONTAL`/`"double_hung"`, `TRIPLE_PANEL_VERTICAL`, etc.), `frameDepth`, and `external`; `material` is the frame, and `glazingMaterial` the glass (category `glazing`; left out, its type's, then its storefront's, else the usual glass); returns its id.
 - [`building.matchSchedule`](#buildingmatchschedule): Joins schedule rows (a finish or door schedule read from a specification, one object per row) to rooms or spaces by number, or openings by mark, and reconciles the counts both ways: rows that name nothing in the model, rows with no mark, rooms, spaces or openings no row names, and marks repeated on rows or on elements.
 - [`building.spaceUses`](#buildingspaceuses): Lists the built-in and add-on space uses with what each sets: occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², a recirculation limit where the room must be exhausted, and `ventilationCite`, the table row to cite.
-- [`building.similarSpaces`](#buildingsimilarspaces): Ranks the model's other rooms by how like one room they are (`to`: its id or number), on the properties and weights you state in `by`: `use`, `area` (m2), `aspect` (long side over short side of the smallest rectangle around it), `ceilingHeight` (mm), `exteriorWallLength` (m, edges with no room beyond) and `doors`.
+- [`building.similarSpaces`](#buildingsimilarspaces): Ranks the model's other rooms by how like one room they are (`to`: its id or number), on the properties and weights you state in `by`: `use`, `area` (m2), `aspect` (long side over short side of the smallest rectangle around it), `ceilingHeight` (mm), `exteriorWallLength` (m, edges with no room beyond), `doors` and `assemblies` (the layer sets of the walls along its edges, the slab under it and the slab or roof over it: each pair compared by layer order, total thickness and materials, share of wall length or floor area matched with the most alike share; `parts` gives walls, floor and above beside the query's, a part either room can't give counts 0 and is named with its reason, a wall or slab with no layer set or one the model doesn't have; with no part on both sides the property is missing).
 - [`building.occupancy`](#buildingoccupancy): Each space's people beside the code table's count for its use: `density` with its citation, `tablePeople`, `designPeople`, `relation` (`table`, `equal`, `above`, `below`, or `unknown` with `unknownReason`), the recorded reason, `approval`, and `needsApproval` with `approvalClause` when fewer people than the table are designed for.
 - [`building.space`](#buildingspace): A space (room) with its number, name, optional `use` (catalog id like `"office_space"` / `"conference_meeting"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level, with `occupantsBasis` saying why it differs from the use's table count; returns its id.
 - [`building.zoneCeilingAssembly`](#buildingzoneceilingassembly): Reads an exact saved native spaces-zone and compares its rooms' authored hosted ceiling heights at their stored probe points.
@@ -4585,15 +4585,15 @@ export default defineScript({
 
 ## building.similarSpaces
 
-Ranks the model's other rooms by how like one room they are (`to`: its id or number), on the properties and weights you state in `by`: `use`, `area` (m2), `aspect` (long side over short side of the smallest rectangle around it), `ceilingHeight` (mm), `exteriorWallLength` (m, edges with no room beyond) and `doors`. Weights are 0 or above, at least one above 0; none ship as the right ones, and an empty `by` is refused. Each match lists every weighted property's `query` and `match` values and `close` (0 to 1, 1 the same; numbers the smaller over the larger). A property either room can't give is `missing` with its side (`query`, `match`, `both`) and reason (not drawn, no ceiling height, not bounded by walls, an edge whose wall is gone) and counts as no match. `weighted` is the order, printed: the weighted mean of the closeness figures. `extra` lists the wall types and part types it has that the query hasn't, and its open questions. Rooms the query sits inside, or that sit inside it, are in `excluded` with the reason. `limit` 1 to 50 (default 5). Needs reads: { all: true }. Saves nothing. See similar-spaces.
+Ranks the model's other rooms by how like one room they are (`to`: its id or number), on the properties and weights you state in `by`: `use`, `area` (m2), `aspect` (long side over short side of the smallest rectangle around it), `ceilingHeight` (mm), `exteriorWallLength` (m, edges with no room beyond), `doors` and `assemblies` (the layer sets of the walls along its edges, the slab under it and the slab or roof over it: each pair compared by layer order, total thickness and materials, share of wall length or floor area matched with the most alike share; `parts` gives walls, floor and above beside the query's, a part either room can't give counts 0 and is named with its reason, a wall or slab with no layer set or one the model doesn't have; with no part on both sides the property is missing). Weights are 0 or above, at least one above 0; none ship as the right ones, and an empty `by` is refused. Each match lists every weighted property's `query` and `match` values and `close` (0 to 1, 1 the same; numbers the smaller over the larger). A property either room can't give is `missing` with its side (`query`, `match`, `both`) and reason (not drawn, no ceiling height, not bounded by walls, an edge whose wall is gone) and counts as no match. `weighted` is the order, printed: the weighted mean of the closeness figures. `extra` lists the wall types and part types it has that the query hasn't, and its open questions. Rooms the query sits inside, or that sit inside it, are in `excluded` with the reason. `limit` 1 to 50 (default 5). Needs reads: { all: true }. Saves nothing. See similar-spaces.
 
 ```ts
 similarSpaces(ctx: ScriptContext, spec: SimilarSpacesSpec): SimilarSpaces
 ```
 
-Topics: similar rooms, similar spaces, rooms like this one, precedent, compare rooms, room comparison, similarity, weights, missing property, wall types, space use, area, aspect ratio, ceiling height, exterior wall, doors
+Topics: similar rooms, similar spaces, rooms like this one, precedent, compare rooms, room comparison, similarity, weights, missing property, wall types, space use, area, aspect ratio, ceiling height, exterior wall, doors, assemblies, layer sets, wall assemblies, build-up, compare assemblies, slab, roof
 
-Search phrases: find rooms like this one, which rooms are similar to this room, rank rooms by similarity
+Search phrases: find rooms like this one, which rooms are similar to this room, rank rooms by similarity, rooms with the same wall and slab assemblies
 
 <details><summary>Example script</summary>
 
@@ -4609,6 +4609,9 @@ Search phrases: find rooms like this one, which rooms are similar to this room, 
  * how close it is (1 the same, 0 nothing alike). A property either room
  * can't give is named as missing with the reason and counts as no match:
  * only rooms made from their walls give exterior wall length and doors.
+ * `assemblies` compares the layer sets of the walls around each room, the
+ * slab under it and the slab or roof over it, by layer order, thickness and
+ * materials; a part either room can't give is named with its reason.
  * `weighted` is the order, the weighted mean of the closeness figures;
  * there is no hidden score. Each match also lists the wall types, part types
  * and open questions it has that the query hasn't. The read saves nothing.
@@ -4628,10 +4631,10 @@ export default defineScript({
       ctx.report("Rooms like it", "This model has no room 219A to compare with. Give building.similarSpaces the id or number of one of yours.");
       return;
     }
-    // Weights are yours to choose: use and area count most here, the walls and doors less.
+    // Weights are yours to choose: use and area count most here, the walls, doors and assemblies less.
     const like = building.similarSpaces(ctx, {
       to: "219A",
-      by: { use: 1, area: 1, aspect: 0.5, ceilingHeight: 0.5, exteriorWallLength: 0.5, doors: 0.25 },
+      by: { use: 1, area: 1, aspect: 0.5, ceilingHeight: 0.5, exteriorWallLength: 0.5, doors: 0.25, assemblies: 0.5 },
       limit: 5,
     });
     ctx.report("Query", { room: `${like.query.number} ${like.query.name}`, ...Object.fromEntries(Object.entries(like.query.traits).map(([k, t]) => [k, t.value ?? `missing: ${t.missing}`])) });
@@ -4641,6 +4644,8 @@ export default defineScript({
         room: `${m.number} ${m.name}`,
         weighted: m.weighted,
         close: Object.fromEntries(m.properties.map((p) => [p.name, p.close ?? `missing (${p.missing?.side}): ${p.missing?.reason}`])),
+        // Walls, floor and the slab or roof above, each beside 219A's, or why either room can't give it.
+        assemblies: m.properties.find((p) => p.name === "assemblies")?.parts?.map((x) => ({ part: x.part, close: x.close ?? `missing (${x.missing?.side}): ${x.missing?.reason}`, match: x.match?.map((a) => `${a.name} ${Math.round(a.share * 100)}%`) ?? null })),
         hasThatQueryHasnt: m.extra,
       })),
     );
