@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fineLengthText, levelOf, organizationOf, phasesCoexist, runOuterSize, sizeHeight, sizeWidth, tradeSizeEnvelope, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { fineLengthText, levelOf, organizationOf, phasesCoexist, RISER_DEFAULT_WIDTH_AXIS, runOuterSize, segmentWidthAxis, sizeHeight, sizeWidth, tradeSizeEnvelope, widthAxisFor, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, elementShape, loftConvex, partApproximation, penetration, pointsInBand, type Aabb, type Convex } from "@permitzip/bim-pack/runtime";
 import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
@@ -193,7 +193,7 @@ const SAWN = /^(\d+-)?\d+x\d+$/;
 /** A cold-formed steel section's designation (1000S162-54). */
 const isSteel = (size: string): boolean => parseCfsDesignation(size).ok;
 
-export interface RunLine { readonly a: P3; readonly b: P3; readonly dir: P3; readonly round: boolean; readonly w: number; readonly h: number }
+export interface RunLine { readonly widthAxis?: P3; readonly a: P3; readonly b: P3; readonly dir: P3; readonly round: boolean; readonly w: number; readonly h: number }
 function lineOf(elements: Elements, run: Run): RunLine | null {
   const z = levelOf(elements, run)?.elevationMm ?? 0;
   const a = { x: run.start.x, y: run.start.y, z: z + run.start.z }, b = { x: run.end.x, y: run.end.y, z: z + run.end.z };
@@ -201,7 +201,7 @@ function lineOf(elements: Elements, run: Run): RunLine | null {
   const trade = tradeSizeEnvelope(run.size);
   if (trade?.basis === "standard") return { a, b, dir: unit(sub(b, a)), round: true, w: trade.diameterMm, h: trade.diameterMm };
   const size = runOuterSize(run.size, run.insulation);
-  return { a, b, dir: unit(sub(b, a)), round: size.shape === "round" || size.shape === "pipe", w: sizeWidth(size), h: sizeHeight(size) };
+  return { a, b, dir: unit(sub(b, a)), ...(size.shape === "rect" || size.shape === "oval" ? { widthAxis: segmentWidthAxis(elements, run) } : {}), round: size.shape === "round" || size.shape === "pipe", w: sizeWidth(size), h: sizeHeight(size) };
 }
 
 /** The solid of a member's box, for contact with bodies that have no axis. */
@@ -292,8 +292,8 @@ export function cutOf(box: CutBox, run: RunLine): { readonly shape: FramingCut["
   const rel = (p: P3) => { const q = sub(p, box.corner); return { l: dot(q, box.l), d: dot(q, box.d), t: dot(q, box.t) }; };
   const A = rel(run.a), B = rel(run.b);
   const dt = dot(run.dir, box.t);
-  // The run's own cross axes, for a box section: level across it, and up.
-  const side = Math.abs(run.dir.z) > 0.999 ? { x: 1, y: 0, z: 0 } : unit(cross(UP, run.dir));
+  // Match the kernel solid, including a riser turned by a fitting or a linked file.
+  const side = run.widthAxis ?? widthAxisFor(run.dir, RISER_DEFAULT_WIDTH_AXIS);
   const top = unit(cross(run.dir, side));
   const reach = (u: P3) => run.round ? run.w / 2 : (Math.abs(dot(side, u)) * run.w + Math.abs(dot(top, u)) * run.h) / 2;
   const clip = (lo: number, hi: number): [number, number] | null => {
