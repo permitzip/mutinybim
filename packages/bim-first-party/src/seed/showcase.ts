@@ -319,6 +319,7 @@ import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
+import { IFC_TAP_INSULATION_SYSTEM, showcaseIfcTapInsulationRuns, showcaseIfcTapInsulationSheet } from "./showcase-ifc-tap-insulation";
 import { showcaseIfcChosenSheet } from "./showcase-ifc-chosen";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
 import { showcaseAnchorPointsSheet } from "./showcase-anchor-points";
@@ -540,6 +541,8 @@ const STANDALONE_AIR_SYSTEMS = [
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
   IFC_FITTINGS_SYSTEM_ID,
+  // G-939's two trunks with wrapped conical takeoffs.
+  IFC_TAP_INSULATION_SYSTEM,
   FITTING_FINISH_DUCT_SYSTEM,
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
   ...REGISTER_DETAIL_IDS,
@@ -10182,6 +10185,9 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-937: duct end caps and off-centre takeoffs from a synthetic IFC file that leaves their kind unsaid come in as caps and taps.
   m = showcaseIfcFittings(m);
   m = runCmds(m, showcaseIfcFittingsSheet(m));
+  // Sheet G-939: a wrapped conical takeoff's insulation in the IFC file, a closed shell on a bare trunk and a named reason on a wrapped one (#2332).
+  m = runCmds(m, showcaseIfcTapInsulationRuns());
+  m = runCmds(m, showcaseIfcTapInsulationSheet(m));
   // Sheet G-914: a wall and a slab from an IFC file whose openings nothing fills, landed as the importer lands them:
   // the wall's openings are its own, the slab's are holes in it.
   m = showcaseIfcHoles(m);

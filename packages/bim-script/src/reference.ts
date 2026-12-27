@@ -14360,6 +14360,12 @@ export interface IfcRunFitting {
   readonly branch?: { readonly s: number; readonly face: string; readonly t: number; readonly dir?: { readonly x: number; readonly y: number } };
 }
 export interface IfcRunFittingsRead { readonly runId: string; readonly ifcGlobalId: string | null; readonly fittings: readonly IfcRunFitting[] }
+/** A fitting's insulation as an IFC export writes it: shell "radius_elbow" or "conical_tap", or null with the reason the export's warning for it ends with. family null: no library family. */
+export interface IfcFittingInsulationRead {
+  readonly elementId: string; readonly fittingType: string; readonly family: string | null;
+  readonly insulation: { readonly kind: "wrap" | "liner"; readonly thicknessMm: number };
+  readonly shell: "radius_elbow" | "conical_tap" | null; readonly reason: string | null;
+}
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
 export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; readonly emissive?: boolean; }
 export interface RenderingLayerSetFilter { readonly query?: string; }

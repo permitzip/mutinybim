@@ -1920,6 +1920,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Upright duct"]).toEqual({ size: { shape: "rect", width: 300, height: 600 }, plumb: true, widthAxis: { x: 0, y: 1, z: 0 } });
   }, 120_000);
 
+  it("ifc-tap-insulation reads the shell on G-939's bare-trunk tap and the named reason on its wrapped-trunk tap, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-tap-insulation"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    const insulation = { kind: "wrap", thicknessMm: 38.1 };
+    expect(report["North takeoff, bare trunk"]).toEqual({ tap: "g939-bare-t-f1", family: "duct.tap.conical", insulation, shell: "conical_tap", reason: null });
+    expect(report["South takeoff, wrapped trunk"]).toEqual({ tap: "g939-wrapped-t-f1", family: "duct.tap.conical", insulation, shell: null, reason: "the trunk wrap is exported without a cutout for this tap" });
+    const all = report["Every insulated fitting"] as { withShell: number; withoutShape: string[] };
+    expect(all.withShell).toBeGreaterThan(0);
+    expect(all.withoutShape).toContain("g939-wrapped-t-f1: the trunk wrap is exported without a cutout for this tap");
+    expect(all.withoutShape.some((line) => line.startsWith("g939-bare-t-f1"))).toBe(false);
+  }, 120_000);
+
   it("room-body reads the height and floor offset of the imported rooms on Showcase G-916, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["room-body"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

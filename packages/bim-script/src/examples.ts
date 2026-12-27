@@ -2527,6 +2527,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "fitting", "end cap", "takeoff", "tap", "tap offset", "IfcDuctFitting", "duct", "duct branches", "G-937", "upright duct", "which way is the riser turned"],
   },
   {
+    name: "ifc-tap-insulation",
+    title: "Read how an IFC export writes conical tap insulation on sheet G-939",
+    builds: "Reads the two wrapped conical takeoffs on Showcase G-939: the one on a bare trunk gets a closed insulation shell in the IFC file, the one on a wrapped trunk keeps its thickness with no shape and names why. Then lists every insulated fitting with a shell or its reason. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "export", "insulation", "duct wrap", "fitting insulation", "conical tap", "tap", "takeoff", "IfcCovering", "covering", "insulation shell", "G-939", "round trip"],
+  },
+  {
     name: "room-wall-finishes",
     title: "Measure net wall area by room finish",
     builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
