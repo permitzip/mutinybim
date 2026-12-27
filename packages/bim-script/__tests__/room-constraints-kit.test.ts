@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { builtinFormTemplate, DEFAULT_SETTINGS, evaluateFormSchedule, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, units, type RoomConstraintsResult, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
 import deskLayout from "../examples/assistant-desk-layout";
@@ -118,6 +118,35 @@ describe("building.roomConstraints", () => {
     ["a number for a length", { space: "101", height: 2000 }, /height is a length/],
   ])("refuses %s", async (_, spec, message) => {
     await expect(run(read(undefined, {}, spec))).rejects.toThrow(message);
+  });
+
+  it("withholds layout constraints in the script and form when a traced room opens", async () => {
+    const made = await run(defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+      const level = building.level(ctx, { name: "Ground", elevation: mm(0) });
+      const walls = building.walls(ctx, { level, points: [at(0, 0), at(6000, 0), at(6000, 4000), at(0, 4000)], closed: true, thickness: mm(200), height: mm(2700) });
+      building.door(ctx, { wall: walls.element(1), along: mm(1500), width: mm(900), height: mm(2100), mark: "D-1", swing: "inward" });
+      building.spaceInWalls(ctx, { id: "office", level, number: "101", inside: at(2500, 2000) });
+    } }));
+    if (made.kind !== "edits") throw new Error(JSON.stringify(made));
+    const closed = withUpgradePolicy(() => true, () => made.batches.reduce<ModelState>((m, cmd) => {
+      const result = executeCommand(m, cmd);
+      if (!result.ok) throw new Error(result.error.message);
+      return result.model;
+    }, empty));
+    const inspect = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+      ctx.report("Room", building.roomConstraints(ctx, { space: "office" }));
+    } });
+    const kind = "architecture.room_constraints";
+    const form = (model: ModelState) => evaluateFormSchedule(model, { kind, elementId: "office", template: builtinFormTemplate(kind) });
+    expect(await run(inspect, closed)).toMatchObject({ report: [{ value: { number: "101", complete: true } }] });
+    expect(form(closed).grid.rows.some(row => row[0] === "KEEP CLEAR" && row[3] === "clear")).toBe(true);
+    const east = Object.values(closed.elements).find(el => el.kind === "wall" && el.start.x === 6000 && el.end.x === 6000);
+    if (!east) throw new Error("Missing east wall");
+    const moved = withUpgradePolicy(() => true, () => executeCommand(closed, { type: "move_wall", wallId: east.id, delta: { x: 1000, y: 0 }, disjoin: true }));
+    if (!moved.ok) throw new Error(moved.error.message);
+    expect(moved.model.elements["office"]).toMatchObject({ bounds: { kind: "bounded", open: expect.anything(), outline: expect.any(Array) } });
+    await expect(run(inspect, moved.model)).rejects.toThrow(/no longer closed/);
+    expect(form(moved.model)).toMatchObject({ problem: expect.stringMatching(/no longer closed/), grid: { rows: [] } });
   });
 
   it("refuses a room with no outline, and two rooms with one number", async () => {

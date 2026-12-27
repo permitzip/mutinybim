@@ -234,6 +234,9 @@ export function roomConstraints(model: ModelState, query: RoomConstraintsQuery):
   if (!(Number.isFinite(approachMm) && approachMm > 0)) throw new Error("The approach depth must be a finite length above zero.");
   const level = space.levelId ? model.elements[space.levelId] : undefined;
   if (!live(level) || level.kind !== "level") throw new Error(`Space ${space.number || space.id} is on no level in the model.`);
+  if (space.bounds.kind === "bounded" && space.bounds.open) {
+    throw new Error(`Space ${space.number || space.id} is no longer closed. Repair its boundary before checking the layout.`);
+  }
   const rings = spaceOutlines(model.elements, space).filter((r) => r.length >= 3 && Math.abs(outlineSigned(r)) > 0).map(ccw);
   if (rings.length === 0) throw new Error(`Space ${space.number || space.id} has no outline. Draw its outline, or trace it from its walls.`);
 
