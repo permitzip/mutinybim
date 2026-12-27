@@ -38,13 +38,13 @@ function glazedPanel(h: Hole, a: number, b: number, offset: number, top: number,
   // Keep the legacy small-leaf fallback for doors without a usable grid.
   if (!layout?.horizontal && !layout?.vertical
     && (b - a <= 2 * stile + MIN_PANE_MM || top - h.lo <= bottomRail + stile + MIN_PANE_MM)) {
-    out.push(box(h, a, b, l0, l1, h.lo, top));
+    out.push(box(h, a, b, l0, l1, h.lo, top, "closure"));
     return;
   }
-  out.push(box(h, a, a + stile, l0, l1, h.lo, top));
-  out.push(box(h, b - stile, b, l0, l1, h.lo, top));
-  out.push(box(h, a + stile, b - stile, l0, l1, h.lo, h.lo + bottomRail));
-  out.push(box(h, a + stile, b - stile, l0, l1, top - stile, top));
+  out.push(box(h, a, a + stile, l0, l1, h.lo, top, "closure"));
+  out.push(box(h, b - stile, b, l0, l1, h.lo, top, "closure"));
+  out.push(box(h, a + stile, b - stile, l0, l1, h.lo, h.lo + bottomRail, "closure"));
+  out.push(box(h, a + stile, b - stile, l0, l1, top - stile, top, "closure"));
   const left = a + stile, right = b - stile, low = h.lo + bottomRail, high = top - stile;
   // Run verticals continuously. Each horizontal stops at the next vertical,
   // so neither glass nor opaque members overlap at the intersections.
@@ -53,7 +53,7 @@ function glazedPanel(h: Hole, a: number, b: number, offset: number, top: number,
     for (const fraction of layout?.horizontal ?? []) {
       const centre = low + fraction * (high - low);
       out.push(box(h, x0, x1, offset - GLASS_MM / 2, offset + GLASS_MM / 2, z, centre - DIVIDER_MM / 2, "glazing"));
-      out.push(box(h, x0, x1, l0, l1, centre - DIVIDER_MM / 2, centre + DIVIDER_MM / 2));
+      out.push(box(h, x0, x1, l0, l1, centre - DIVIDER_MM / 2, centre + DIVIDER_MM / 2, "closure"));
       z = centre + DIVIDER_MM / 2;
     }
     out.push(box(h, x0, x1, offset - GLASS_MM / 2, offset + GLASS_MM / 2, z, high, "glazing"));
@@ -62,7 +62,7 @@ function glazedPanel(h: Hole, a: number, b: number, offset: number, top: number,
   for (const fraction of layout?.vertical ?? []) {
     const centre = left + fraction * (right - left);
     column(x, centre - DIVIDER_MM / 2);
-    out.push(box(h, centre - DIVIDER_MM / 2, centre + DIVIDER_MM / 2, l0, l1, low, high));
+    out.push(box(h, centre - DIVIDER_MM / 2, centre + DIVIDER_MM / 2, l0, l1, low, high, "closure"));
     x = centre + DIVIDER_MM / 2;
   }
   column(x, right);
@@ -118,7 +118,7 @@ export const DOOR_BODY: ClassSolidsRow = {
     const leaf = (a: number, b: number, motion?: OpenMotion, layout?: GlazingDividers | null) => {
       const start = out.length;
       if (glazed) glazedPanel(h, a, b, (d0 + d1) / 2, top, rail, out, layout);
-      else out.push(box(h, a, b, d0, d1, h.lo, top));
+      else out.push(box(h, a, b, d0, d1, h.lo, top, "closure"));
       if (motion) move(start, motion);
     };
     if ((op === "SINGLE_SWING_LEFT" || op === "SINGLE_SWING_RIGHT") && glazed) {
@@ -133,10 +133,10 @@ export const DOOR_BODY: ClassSolidsRow = {
       const right = op === "SLIDING_TO_RIGHT";
       if (isPocketDoor(el, ctx.elements)) {
         if (pair) {
-          out.push({ ...box(h, s0, mid - LEAF_GAP_MM / 2, d0, d1, h.lo, top), openMotion: slide(s0 - mid) });
-          out.push({ ...box(h, mid + LEAF_GAP_MM / 2, s1, d0, d1, h.lo, top), openMotion: slide(s1 - mid) });
+          leaf(s0, mid - LEAF_GAP_MM / 2, slide(s0 - mid));
+          leaf(mid + LEAF_GAP_MM / 2, s1, slide(s1 - mid));
         } else {
-          out.push({ ...box(h, s0, s1, d0, d1, h.lo, top), openMotion: slide(right ? s1 - s0 : s0 - s1) });
+          leaf(s0, s1, slide(right ? s1 - s0 : s0 - s1));
         }
       } else {
         glazedPanel(h, s0, mid + 20, -LEAF_MM * 0.45, top, rail, out);
@@ -155,13 +155,13 @@ export const DOOR_BODY: ClassSolidsRow = {
         const z1 = z0 + panelH - panelGapMm;
         if (i === panels - 1 && panelH > 300) {
           const stile = 120;
-          out.push(box(h, s0, s0 + stile, d0, d1, z0, z1));
-          out.push(box(h, s1 - stile, s1, d0, d1, z0, z1));
-          out.push(box(h, s0 + stile, s1 - stile, d0, d1, z0, z0 + 70));
-          out.push(box(h, s0 + stile, s1 - stile, d0, d1, z1 - 70, z1));
+          out.push(box(h, s0, s0 + stile, d0, d1, z0, z1, "closure"));
+          out.push(box(h, s1 - stile, s1, d0, d1, z0, z1, "closure"));
+          out.push(box(h, s0 + stile, s1 - stile, d0, d1, z0, z0 + 70, "closure"));
+          out.push(box(h, s0 + stile, s1 - stile, d0, d1, z1 - 70, z1, "closure"));
           out.push(box(h, s0 + stile, s1 - stile, (d0 + d1) / 2 - GLASS_MM / 2, (d0 + d1) / 2 + GLASS_MM / 2, z0 + 70, z1 - 70, "glazing"));
         } else {
-          out.push(box(h, s0, s1, d0, d1, z0, z1));
+          out.push(box(h, s0, s1, d0, d1, z0, z1, "closure"));
         }
       }
       // The bottom hinge rises to the top of the last panel, below the header.
@@ -182,7 +182,7 @@ export const DOOR_BODY: ClassSolidsRow = {
           angleDeg: sign * h.side * (sliding ? -82 : 82),
           ...(sliding ? { foldTowardMm: pivot(anchor) } : {}),
         };
-        out.push({ ...box(h, a, b, d0, d1, h.lo, top), openMotion });
+        out.push({ ...box(h, a, b, d0, d1, h.lo, top, "closure"), openMotion });
       }
     } else if (op === "REVOLVING") {
       // Revolving door: center hub shaft + crossed wings spanning the vestibule

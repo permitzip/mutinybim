@@ -168,8 +168,9 @@ it.each([
   ["DOUBLE_DOOR_SLIDING", false], ["FOLDING_TO_LEFT", false], ["FOLDING_TO_RIGHT", false],
   ["DOUBLE_DOOR_FOLDING", false], ["ROLLINGUP", false],
 ] as const)("clears the centre of %s and can target the empty opening (pocket %s)", (op, pocket) => {
-  const { use, press, through } = fixture(op, false, pocket);
+  const { use, press, through, solids } = fixture(op, false, pocket);
   try {
+    expect(solids.some(s => s.group === "closure" && s.mesh?.travel?.length)).toBe(true);
     expect(through()).toBeGreaterThan(-2);
     press();
     expect(through()).toBeCloseTo(-3);
@@ -252,7 +253,7 @@ it("shares closed buffers but opens only the addressed instance", () => {
       g.setIndex(new THREE.BufferAttribute(data.indices, 1));
       return g;
     });
-    return { geometry, outline: shared.outline(geometry), solids };
+    return { geometry, outline: shared.outline(geometry, data), solids };
   };
   const left = make("door-1200"), right = make("door-3600");
   expect(left.geometry).toBe(right.geometry);
