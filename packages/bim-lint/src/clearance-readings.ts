@@ -143,6 +143,7 @@ export function clearanceReadings(elements: Elements, id: string, options: Clear
     pieces = own.shape.pieces();
     if (!pieces.length || partShapeBasis(pieces) === "features") return { readings: [], unread: isTangentJoint(elements, own.el) ? [] : [id] };
   } catch {
+    // not skipped: the subject is the unread body, so its schedule cannot report a clear gap.
     return { readings: [], unread: [id] };
   }
   const reach: Aabb = growAabb(own.shape.box, Math.max(soft, structure) + facetDepthMm(pieces));
@@ -161,6 +162,7 @@ export function clearanceReadings(elements: Elements, id: string, options: Clear
         continue;
       }
     } catch {
+      // not skipped: flag this neighbor as unread while retaining measurements for the others.
       unread.push(other.el.id);
       continue;
     }
