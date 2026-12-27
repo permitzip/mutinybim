@@ -1983,6 +1983,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
   },
   {
+    name: "ceiling-crossings",
+    title: "Cut the ceiling opening a roof ladder needs",
+    builds: "Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8\" x 0'-2 1/2\", and leaves a 4 in. post alone because a cover plate hides that joint. Cutting the opening with 2 in. to spare all round clears it.",
+    topics: ["ceiling opening", "through the ceiling", "ladder through ceiling", "roof ladder", "ceiling-no-opening", "ceiling hatch", "part through ceiling", "ceiling penetration", "ceiling cutout", "lay-in ceiling", "hard clash", "clash", "checks.clashReport", "edit_ceiling", "cover_up_to_in"],
+  },
+  {
     name: "shell-crossings",
     title: "Ceilings and framing that come out of the building",
     builds: "Draws a 24 x 16 ft room under a shed roof with three mistakes: a flat ceiling that comes out of the low side of the roof, a truss drawn as a part that runs 1'-8\" out past the brick, and a tray through the high end of a wall whose top follows the roof. The hard clash check reports all three (ceiling-through-roof and clash-hard); ending the ceiling at the slope, moving the truss inside the brick and sliding the tray over the wall's low end clears them.",
