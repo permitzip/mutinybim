@@ -25,6 +25,7 @@ import { EXCLUDE_CHASE_GAME } from "./showcase-chase-game";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
 import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
+import { HUNG_PANELS_GROUP } from "./showcase-hung-panels";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { CEILING_PLAN_HEADERS_GROUP } from "./showcase-ceiling-plan-headers";
 import { FURNITURE_PLANS_GROUP } from "./showcase-furniture-plans";
@@ -33,6 +34,7 @@ import { EXCLUDE_RISER_DATUM } from "./showcase-riser-datum";
 import { EXCLUDE_FOOTING_BODIES } from "./showcase-footing-bodies";
 import { EXCLUDE_RENOVATION_PHASES } from "./showcase-renovation-phases";
 import { EXCLUDE_STOREFRONT } from "./showcase-storefront";
+import { WALL_TYPE_THICKNESS_GROUP } from "./showcase-wall-type-thickness";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
 import { EXCLUDE_STRUCTURAL_ANNOTATION } from "./showcase-structural-annotation";
 import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
@@ -60,6 +62,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     FURNITURE_PLANS_GROUP,
     CEILING_PLAN_HEADERS_GROUP,
     CEILING_CLEARANCE_GROUP,
+    HUNG_PANELS_GROUP,
     POWERED_ROOM_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
@@ -71,6 +74,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_GENERIC_IMPORT_STUDY.value,
     EXCLUDE_RENOVATION_PHASES.value,
     EXCLUDE_STOREFRONT.value,
+    WALL_TYPE_THICKNESS_GROUP,
     EXCLUDE_PLAYABLE_PARTS.value,
     EXCLUDE_AVATARS.value,
     EXCLUDE_WALK_GAME.value,

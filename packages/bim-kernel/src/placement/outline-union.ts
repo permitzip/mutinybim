@@ -10,6 +10,24 @@ export const SNAP_MM = 0.01;
 /** Area under this, mm², is no area at all. */
 export const MIN_AREA_MM2 = 1;
 
+/** Stored [x, y] corners. Bound work before reading entries, including missing ones.
+ * Call outlineProblem on the points for the polygon's geometric checks. */
+export function isPlanOutlineCorners(value: unknown): value is readonly (readonly [number, number])[] {
+  if (!Array.isArray(value) || value.length < OUTLINE_MIN_VERTICES || value.length > OUTLINE_MAX_VERTICES) return false;
+  for (const pair of value) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1])) return false;
+  }
+  return true;
+}
+/** The same, where a corner may have a third number: the bulge of the edge that leaves it, a half circle at most. */
+export function isBentOutlineCorners(value: unknown): value is readonly (readonly [x: number, y: number, bulge?: number])[] {
+  if (!Array.isArray(value) || value.length < OUTLINE_MIN_VERTICES || value.length > OUTLINE_MAX_VERTICES) return false;
+  for (const c of value) {
+    if (!Array.isArray(c) || (c.length !== 2 && c.length !== 3) || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) return false;
+    if (c.length === 3 && !(Number.isFinite(c[2]) && Math.abs(c[2]) <= 1)) return false;
+  }
+  return true;
+}
 /** A corner, and the bulge of the edge from it to the next. */
 export interface OutlineCorner { readonly x: number; readonly y: number; readonly bulge?: number }
 /** Corners with their curved edges in chords, each at most 1 mm off its arc (coarser only past 80 to an edge). */
@@ -23,6 +41,7 @@ export function outlineChords(corners: readonly OutlineCorner[]): Pt[] {
     return Array.from({ length: n }, (_, k) => { if (k === 0) return from; const a = arc.startAngle + (arc.sweep * k) / n; return { x: arc.center.x + arc.radiusMm * Math.cos(a), y: arc.center.y + arc.radiusMm * Math.sin(a) }; });
   });
 }
+
 /** Indexed neighbors must exist in the validated ring. A sparse or
  * incomplete outline must never produce a partial union. */
 function corner(points: readonly Pt[], index: number): Pt {

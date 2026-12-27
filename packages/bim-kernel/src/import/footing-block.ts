@@ -1,5 +1,5 @@
 import { signedPolygonArea } from "../placement/area-pieces";
-import { outlineChords, outlineProblem, OUTLINE_MAX_VERTICES, samePlanBoundary } from "../placement/outline-union";
+import { isBentOutlineCorners, outlineChords, outlineProblem, OUTLINE_MIN_VERTICES, OUTLINE_MAX_VERTICES, samePlanBoundary } from "../placement/outline-union";
 import { boxFromEvidence, matchesPartBox, type EvidenceBox } from "./box-evidence";
 import type { ImportPoint, ImportProduct } from "./types";
 
@@ -52,12 +52,6 @@ export interface FootingOutlineBlock {
   readonly bottomZ: number;
   readonly depthMm: number;
 }
-/** A corner as [x, y], or as [x, y, bulge]. */
-function isStatedCorner(c: unknown): c is [number, number, number?] {
-  if (!Array.isArray(c) || (c.length !== 2 && c.length !== 3)) return false;
-  const numbers: readonly unknown[] = c;
-  return numbers.every((n) => typeof n === "number" && Number.isFinite(n)) && Math.abs(Number(numbers[2] ?? 0)) <= 1;
-}
 
 export type FootingOutlineRead = { readonly block: FootingOutlineBlock } | { readonly reason: string };
 
@@ -74,8 +68,8 @@ export function statedOutlineBlock(p: ImportProduct, stated: unknown, upright: (
   } catch {
     return { reason: "the outline it states is not valid JSON" };
   }
-  if (!Array.isArray(parsed) || parsed.length < 3 || parsed.length > OUTLINE_MAX_VERTICES || !parsed.every(isStatedCorner)) {
-    return { reason: "the outline it states is not a list of 3 to 200 [x, y] corners, each with at most a bulge" };
+  if (!isBentOutlineCorners(parsed)) {
+    return { reason: `the outline it states is not a list of ${OUTLINE_MIN_VERTICES} to ${OUTLINE_MAX_VERTICES} [x, y] corners, each with at most a bulge` };
   }
   // A corner's third number is the bulge of the edge that leaves it. The body is drawn with that edge in chords, so it is checked in chords.
   const want = outlineChords(parsed.map(([x, y, bulge]) => ({ x, y, ...(bulge ? { bulge } : {}) })));

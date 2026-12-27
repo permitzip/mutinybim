@@ -2,7 +2,7 @@
 import { z } from "zod";
 import type { CalcOutput } from "@permitzip/bim-pack/runtime";
 import { fmt, passes, ratio, round, type CalcIssue, type CalcStep, type CalcValue, type Check } from "../aci-concrete";
-import { nds } from "../wood-beam";
+import { CD_PERMANENT, nds } from "../wood-beam";
 
 /**
  * A prefabricated wood I-joist as a simply supported floor member, by the
@@ -39,7 +39,7 @@ export const iJoistInputSchema = z.strictObject({
   design_value_source: z.string(needed("the maker's evaluation report or literature, its date and the joist's series")).trim().min(3).max(300),
   compression_edge: z.enum(["continuously_braced"], { error: "The compression flange must be held along its whole length: an unbraced I-joist flange is designed as a column from flange properties this calc does not take (7.3.5.3)" }),
   service: z.enum(["dry"], { error: "I-joists are for dry service unless their maker permits more (7.1.4)" }),
-  /** Holes in the web, with the maker's shear for that hole. A flange is never cut. */
+  /** Holes in the web, with the maker's reference shear for that hole before CD. A flange is never cut. */
   web_holes: z.array(z.strictObject({
     center_ft: z.number().finite().positive().max(60),
     width_in: z.number().finite().positive().max(36),
@@ -64,10 +64,10 @@ const CREEP = 1.5;
 export function iJoist(i: IJoistParsed): IJoistResult {
   const L = i.span_ft;
   const cases = [
-    { name: "D + L", w: i.dead_plf + i.live_plf, cd: i.load_duration_factor },
-    ...(i.dead_plf > 0 && i.load_duration_factor > 0.9 ? [{ name: "D alone", w: i.dead_plf, cd: 0.9 }] : []),
+    { name: "D + L", w: i.dead_plf + i.live_plf, live: i.live_plf, cd: i.load_duration_factor },
+    ...(i.dead_plf > 0 && i.load_duration_factor > CD_PERMANENT ? [{ name: "D alone", w: i.dead_plf, live: 0, cd: CD_PERMANENT }] : []),
   ];
-  // Demand and resistance grow in step with the case, so the case with the most load for its duration governs every check.
+  // Demand and resistance grow in step with the case, so the case with the most load for its duration governs the full-span checks.
   const worst = cases.reduce((a, c) => (c.w / c.cd > a.w / a.cd ? c : a));
   const moment = (worst.w * L ** 2) / 8;
   const reaction = (worst.w * L) / 2;
@@ -82,12 +82,22 @@ export function iJoist(i: IJoistParsed): IJoistResult {
     const half = h.shape === "round" ? 0 : h.width_in / 24;
     const near = h.center_ft - half;
     const far = h.center_ft + half;
-    // Live load from one bearing to the far edge of the hole, from each side (7.4.3).
-    const shear = Math.max(
-      Math.abs(i.dead_plf * (L / 2 - near)) + (i.live_plf * (L - near) ** 2) / (2 * L),
-      Math.abs(i.dead_plf * (L / 2 - far)) + (i.live_plf * far ** 2) / (2 * L),
-    );
-    checks.push({ key: `web_hole_${k + 1}`, label: `Shear at web hole ${k + 1}`, utilisation: shear / (h.shear_resistance_lb * i.load_duration_factor), words: `${lb(shear)} with live load to the hole vs ${lb(h.shear_resistance_lb * i.load_duration_factor)}`, cite: [nds("7.4.3", "critical shear at a web hole under partial span loading")] });
+    // Partial loading changes which duration governs. Apply CD once to
+    // the maker's reference shear for this opening, independently of the span.
+    const controlling = cases.map(({ name, live, cd }) => {
+      const shear = Math.max(
+        Math.abs(i.dead_plf * (L / 2 - near)) + (live * (L - near) ** 2) / (2 * L),
+        Math.abs(i.dead_plf * (L / 2 - far)) + (live * far ** 2) / (2 * L),
+      );
+      const limit = h.shear_resistance_lb * cd;
+      return { name, cd, shear, limit, utilisation: shear / limit };
+    }).reduce((a, b) => a.utilisation > b.utilisation ? a : b);
+    const { name, cd, shear, limit, utilisation } = controlling;
+    checks.push({
+      key: `web_hole_${k + 1}`, label: `Shear at web hole ${k + 1}`, utilisation,
+      words: `${lb(shear)} vs ${fmt(limit, 2)} lb (${name}, reference ${fmt(h.shear_resistance_lb, 2)} lb × CD ${cd})`,
+      cite: [nds("7.4.3", "critical shear at a web hole under partial span loading"), nds("2.3.2", "load duration")],
+    });
   });
   const deflect = (plf: number) => {
     const w = plf / 12;
