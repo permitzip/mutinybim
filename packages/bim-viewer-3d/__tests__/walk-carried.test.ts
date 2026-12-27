@@ -12,7 +12,7 @@ import type { WalkPlayHost } from "../src/walk-play";
 function carried(boxes: readonly (readonly [at: readonly [number, number, number], size: readonly [number, number, number]])[], interactions: readonly PartInteraction[] = [], file?: WalkPlayHost["file"]) {
   const host = {
     file,
-    part: () => ({ part: { values: {} }, definition: { interactions, typeParams: [], instanceParams: [] } }),
+    part: () => ({ part: { values: {} }, definition: { interactions, geometry: [], typeParams: [], instanceParams: [] } }),
     solids: () => boxes,
     mesh: ([at, size]: (typeof boxes)[number]) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size).translate(...at));
@@ -58,6 +58,44 @@ test("hands go under a platter's rim and under what is too wide for them, and on
   const key = carried([[[0, 0.006, 0], [0.12, 0.012, 0.04]]]);
   key.lift();
   expect(key.hands()).toEqual([null, { at: [0.2, 1.44, 0.36], out: [0, -1, 0] }]);
+});
+
+test("one hand closes round a handle over the middle, on the side of the arm that has it, and both when it takes two", () => {
+  const bag: Parameters<typeof carried>[0] = [[[0, 0.12, 0], [0.44, 0.24, 0.23]], [[-0.13, 0.285, 0], [0.03, 0.09, 0.03]], [[0.13, 0.285, 0], [0.03, 0.09, 0.03]], [[0, 0.345, 0], [0.29, 0.03, 0.03]]];
+  const { lift, hands, thing, root } = carried(bag);
+  // Whichever way they came to it, it goes lengthwise beside them.
+  for (const yaw of [0, 1.4, 3]) {
+    lift(yaw);
+    expect(hands(0.3)).toEqual([null, { at: [0.2, 1.33, 0.56], out: [0, 1, 0] }]);
+  }
+  const pose = { x: 0, y: 0, z: 0, yaw: 0, eyeHeight: 1.65 };
+  const [left, right] = thing.carry(pose, -1);
+  expect([left?.grip, right]).toMatchObject([{ kind: "bar", radius: expect.closeTo(0.015), depth: expect.closeTo(0.015) }, null]);
+  thing.lift(root, 0, true);
+  expect(thing.carry(pose).map((hand) => hand?.grip.kind)).toEqual(["carry", "carry"]);
+});
+
+test("a hand is on the handle of a part drawn in plain solids, each standing at its own middle, however the part is turned", () => {
+  const boxes = [[[0, 0, 120], [440, 230, 240]], [[-130, 0, 285], [30, 30, 90]], [[130, 0, 285], [30, 30, 90]], [[0, 0, 345], [290, 30, 30]]] as const;
+  const definition = { interactions: [], typeParams: [], instanceParams: [], geometry: boxes.map(([center, size]) => ({ kind: "box", center, size })) };
+  const placed = new THREE.Matrix4().makeRotationY(0.7).setPosition(12, 0.9, -7);
+  const meshes: THREE.Mesh[] = [];
+  const host = {
+    part: () => ({ part: { values: {} }, definition }), solids: () => boxes, placed: () => placed, hide: () => [() => {}], settled: () => {},
+    mesh: ([[x, y, z], [w, d, h]]: (typeof boxes)[number]) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w / 1000, h / 1000, d / 1000));
+      new THREE.Matrix4().multiplyMatrices(placed, new THREE.Matrix4().makeTranslation(x / 1000, z / 1000, -y / 1000)).decompose(mesh.position, mesh.quaternion, mesh.scale);
+      meshes.push(mesh);
+      return mesh;
+    },
+  } as unknown as WalkPlayHost;
+  const thing = new CarriedPart(host, "bag");
+  thing.lift(new THREE.Group(), 0.4);
+  const [, right] = thing.carry({ x: 3, y: 0, z: 2, yaw: 1, eyeHeight: 1.65 });
+  thing.group.updateMatrixWorld(true);
+  const handle = meshes[3];
+  if (!right || !handle) throw new Error("a hand should have the handle");
+  expect(right.grip.at.clone().applyMatrix4(right.frame.matrixWorld).distanceTo(new THREE.Vector3().setFromMatrixPosition(handle.matrixWorld))).toBeLessThan(1e-6);
 });
 
 test("a part's own word on how it is carried comes first", () => {
