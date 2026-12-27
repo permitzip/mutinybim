@@ -22588,6 +22588,47 @@ export default defineScript({
 });
 ```
 
+## Curbs on a vehicle path on C-111
+
+Checks two fire apparatus paths against everything modelled there. One crosses a curb drawn as a sweep and conflicts, the other crosses the same band set flush and passes. Reports what each was compared with, by kind and count.
+
+Run it: `npm run example -- civil-swept-solids --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-swept-solids.ts`](../../packages/bim-script/examples/civil-swept-solids.ts).
+
+```ts
+// Run with npm run example -- civil-swept-solids --showcase.
+// Checks two fire apparatus paths on C-111 against everything modelled there.
+// A crosses a curb drawn as a sweep. B crosses the same band set flush.
+// `calc` in `reads` brings the whole model, so nothing in the way is left out.
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.swept_path"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Check two vehicle paths for curbs and other raised solids on C-111");
+    for (const featureLineId of ["fl-c111-a", "fl-c111-b"]) {
+      if (!ctx.model.find(featureLineId)) {
+        ctx.report(featureLineId, "Path missing. Open Showcase C-111 to run this check.");
+        continue;
+      }
+      const result = civil.sweptPath(ctx, { vehicle: "fire_apparatus", featureLineId });
+      if (!result.ok) throw new Error(result.reason);
+      const { values, issues } = result.run;
+      const value = (key: string) => values.find((row) => row.key === key)?.value ?? null;
+      // A PASS covers only what was compared. Read the counts and the notes with it.
+      ctx.report(featureLineId, {
+        status: value("status"),
+        curbLines: value("checked_curb_lines"),
+        raisedSolids: value("raised_solids"),
+        conflicts: issues.filter((issue) => issue.severity === "error").map((issue) => issue.message),
+        compared: issues.filter((issue) => issue.severity !== "error").map((issue) => issue.message),
+      });
+    }
+  },
+});
+```
+
 ## See which zoning limits are set and which are built-in
 
 Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.
