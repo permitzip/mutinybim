@@ -155,7 +155,7 @@ export type ApprovalDecision = { readonly approved: true; readonly by: string } 
  * and a later yes lands nothing. A caller that waits for the save must
  * outlast this (`applyAndWait` in examples.ts).
  */
-export const APPROVAL_ANSWER_MS = 10 * 60_000;
+export const APPROVAL_ANSWER_MS = 30 * 60_000;
 /**
  * The same during a call that can't answer `pending` (saving part types, an
  * edit from a pack tool): the caller's client gives up on it after about 60 s,

@@ -10,7 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema, type ElicitResult } from "@modelcontextprotocol/sdk/types.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { APPROVAL_BOX_MS, ELICITATION_UNANSWERED, LOCAL_PROJECT_ID, LOCAL_SCHEMAS, createBimToolServer } from "../src";
+import { APPROVAL_ANSWER_MS, elicitationTimedOut, LOCAL_PROJECT_ID, LOCAL_SCHEMAS, createBimToolServer } from "../src";
 import { runConnectedScript } from "../src/examples";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "../src/local";
 
@@ -62,7 +62,7 @@ async function pass(ms: number) {
 }
 
 function start() {
-  const run = runConnectedScript(client, { model_id: "demo", project_id: LOCAL_PROJECT_ID }, SOURCE, { apply: true, approvalWaitMs: APPROVAL_BOX_MS });
+  const run = runConnectedScript(client, { model_id: "demo", project_id: LOCAL_PROJECT_ID }, SOURCE, { apply: true });
   let ended = false;
   void run.finally(() => { ended = true; });
   /** Moves the clock until `done`, however many steps real work takes. */
@@ -86,9 +86,9 @@ it("a yes after ten minutes still lands", async () => {
 it("after half an hour the box closes, says nobody answered, and a later yes lands nothing", async () => {
   const { run, opened, finished } = start();
   await opened();
-  await pass(APPROVAL_BOX_MS);
+  await pass(APPROVAL_ANSWER_MS);
   await finished();
-  expect(await run).toMatchObject({ ok: false, applied: { status: "not_approved", message: ELICITATION_UNANSWERED, nothing_changed: true } });
+  expect(await run).toMatchObject({ ok: false, applied: { status: "not_approved", message: elicitationTimedOut(APPROVAL_ANSWER_MS), nothing_changed: true } });
   answer(YES);
   await pass(5_000);
   expect((await models.head("demo"))?.elements["level-909"]).toBeUndefined();

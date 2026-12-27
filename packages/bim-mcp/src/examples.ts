@@ -125,7 +125,8 @@ async function applyAndWait(client: Client, args: Body): Promise<Body> {
     try {
       result = await callCore(client, "bim_apply_output", args, remaining);
     } catch (error) {
-      if (error instanceof McpError && error.code === ErrorCode.RequestTimeout) return unconfirmed();
+      // The answer was late or its connection closed. Either way the save may have landed.
+      if (error instanceof McpError && (error.code === ErrorCode.RequestTimeout || error.code === ErrorCode.ConnectionClosed)) return unconfirmed();
       throw error;
     }
     if (result.status !== "pending" && result.status !== "saved") return result;

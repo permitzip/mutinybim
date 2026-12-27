@@ -85,7 +85,7 @@ describe("how long a person has to answer", () => {
     return { server, client, answered, ignored };
   }
 
-  it("takes a yes just before an apply's 10 minutes end", async () => {
+  it("takes a yes just before an apply's 30 minutes end", async () => {
     const { server } = await personAnswersAfter(APPROVAL_ANSWER_MS - 1_000);
     const decision = elicitationApproval().decide({}, PROPOSAL, approvalIo(server, APPROVAL_ANSWER_MS));
     await jest.advanceTimersByTimeAsync(APPROVAL_ANSWER_MS);
@@ -102,7 +102,7 @@ describe("how long a person has to answer", () => {
     await jest.advanceTimersByTimeAsync(1);
     const refused = { approved: false, message: elicitationTimedOut(APPROVAL_ANSWER_MS) };
     expect(await decision).toEqual(refused);
-    expect(refused.message).toContain("10 minutes at most");
+    expect(refused.message).toContain("30 minutes at most");
     expect(refused.message).not.toMatch(/MCP|-32001|Request timed out/);
 
     await jest.advanceTimersByTimeAsync(1_000);

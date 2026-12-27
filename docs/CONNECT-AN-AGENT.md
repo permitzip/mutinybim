@@ -232,7 +232,7 @@ models, so use the script there.
 
 Every change asks you before it lands. The server asks through your
 assistant (MCP elicitation): you see what will land and approve or decline;
-the assistant cannot answer for you. You have 10 minutes to answer a change to
+the assistant cannot answer for you. You have 30 minutes to answer a change to
 the model, and one minute to answer a part type save. If the box closes before
 you answer, nothing lands and nothing is declined, and a later answer does
 nothing: ask your assistant to send the same request again. If your assistant

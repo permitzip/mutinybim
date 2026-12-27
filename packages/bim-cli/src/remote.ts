@@ -117,10 +117,11 @@ export async function runRemote(command: string, p: Parsed, io: MutinyIo, print:
   }
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-  const { APPROVAL_BOX_MS, LOCAL_PROJECT_ID } = await import("@permitzip/bim-mcp");
+  const { fetchWithClosedAnswers } = await import("./answer-stream");
+  const { LOCAL_PROJECT_ID } = await import("@permitzip/bim-mcp");
   const { callCore, runConnectedScript } = await import("@permitzip/bim-mcp/examples");
   const client = new Client({ name: "mutiny-cli", version: "1" }, { capabilities: native ? { elicitation: {} } : {} });
-  const transport = standalone ? null : new StreamableHTTPClientTransport(new URL("/mcp", origin), { fetch: (await import("./answer-stream")).fetchAnswer, requestInit: { headers, redirect: "error" } });
+  const transport = standalone ? null : new StreamableHTTPClientTransport(new URL("/mcp", origin), { fetch: fetchWithClosedAnswers, requestInit: { headers, redirect: "error" } });
   const args = { project_id: native ? LOCAL_PROJECT_ID : account.project_id, model_id: target };
   // Read the script before connecting, so no connection waits while it loads.
   const script = prepared ?? (command === "run" ? await readScript() : undefined);
@@ -131,7 +132,7 @@ export async function runRemote(command: string, p: Parsed, io: MutinyIo, print:
     if (script) {
       const { source, values, apply } = script;
       const run = await runConnectedScript(client, args, source, {
-        values, apply, acceptReports: true, approvalWaitMs: native ? APPROVAL_BOX_MS : 0,
+        values, apply, acceptReports: true,
         beforeApply: () => { if (!native) io.stderr("Review the proposed change at " + origin + "/approvals"); },
       });
       print(run.applied ?? run.preview ?? run.checked);

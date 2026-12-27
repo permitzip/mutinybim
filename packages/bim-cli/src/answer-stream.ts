@@ -1,39 +1,68 @@
 // SPDX-License-Identifier: Apache-2.0
-import { z } from "zod";
-
-const call = z.looseObject({ id: z.union([z.string(), z.number()]), method: z.string() });
-
-/** The JSON-RPC id of the call a request carries, if it carries one. */
-function callId(init: RequestInit | undefined): string | number | undefined {
-  if (init?.method !== "POST" || typeof init.body !== "string") return undefined;
-  return call.safeParse(JSON.parse(init.body)).data?.id;
-}
+import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { ErrorCode, isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse } from "@modelcontextprotocol/sdk/types.js";
+import { createParser } from "eventsource-parser";
 
 /**
- * `fetch` for the tool client. The server answers a call with an event stream.
- * If that stream drops, the client doesn't fail the call: it waits out the
- * call's whole timeout, then blames a slow server. So this ends every such
- * stream with "connection closed" (-32000) for its call. After a real answer
- * the client no longer knows that id and ignores it.
+ * `fetch` for the tool client, so that a call whose answer stream ends early fails.
  *
- * Nothing is sent again: a change may have been saved before the drop. The
- * server gives its events no ids, so a dropped stream could not be resumed.
+ * The server answers a call's POST with an event stream. When that stream ends
+ * before the answer, the SDK's transport reports it to `onerror` only, and the
+ * call waits out its whole timeout. Here such a stream ends with the protocol's
+ * own "connection closed" error for that call, so only that call fails, at once.
+ * Nothing is sent again: the server may have done what the call asked.
+ *
+ * Two streams are left alone, because the transport reconnects them itself: the
+ * GET stream for server messages, and an answer stream with an event ID to resume from.
  */
-export async function fetchAnswer(url: string | URL, init?: RequestInit): Promise<Response> {
-  const id = callId(init);
+export const fetchWithClosedAnswers: FetchLike = async (url, init) => {
   const response = await fetch(url, init);
-  if (id === undefined || !response.ok || !response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) return response;
-  const closed = JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: "Connection closed" } });
+  if (init?.method !== "POST" || typeof init.body !== "string" || !response.body ||
+      !/^text\/event-stream\b/i.test(response.headers.get("content-type") ?? "")) return response;
+  const request: unknown = JSON.parse(init.body);
+  if (!isJSONRPCRequest(request)) return response;
+  const { id } = request;
+
+  let settled = false;
+  let atLineStart = true;
+  const events = createParser({
+    onEvent: (event) => {
+      // The SDK resumes after any event ID but only processes message events as replies.
+      settled ||= Boolean(event.id) || ((!event.event || event.event === "message") && answers(event.data, id));
+    },
+  });
+  const decoder = new TextDecoder();
   const reader = response.body.getReader();
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const next = await reader.read().catch(() => null);
-      if (next?.value) return controller.enqueue(next.value);
-      // The blank line first ends an event that was cut off partway.
-      controller.enqueue(new TextEncoder().encode(`\n\nevent: message\ndata: ${closed}\n\n`));
+      // A cut stream rejects and a closed one is done. Either way no more of the answer is coming.
+      const { value } = await reader.read().catch(() => ({ value: undefined }));
+      if (value) {
+        events.feed(decoder.decode(value, { stream: true }));
+        if (value.length) atLineStart = value.at(-1) === 10 || value.at(-1) === 13;
+        controller.enqueue(value);
+        return;
+      }
+      if (!settled) {
+        const closed = { jsonrpc: "2.0", id, error: { code: ErrorCode.ConnectionClosed, message: "Connection closed" } };
+        // Terminating a partial event with a blank line can turn a cut save into a
+        // success. Clear its ID and mark it as a non-message before closing it.
+        controller.enqueue(new TextEncoder().encode(`${atLineStart ? "" : "\n"}id:\nevent: incomplete\n\ndata: ${JSON.stringify(closed)}\n\n`));
+      }
       controller.close();
     },
     cancel: (reason) => reader.cancel(reason),
   });
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+};
+
+/** Whether an event holds the answer to this call. An unreadable event is not one. */
+function answers(data: string, id: string | number): boolean {
+  let message: unknown;
+  try {
+    message = JSON.parse(data);
+  } catch {
+    return false;
+  }
+  return (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) && message.id === id;
 }

@@ -107,6 +107,10 @@ test("the terminal question takes a yes or no, and closes once nobody waits for 
   const open = new AbortController();
   expect(await ask(open.signal, "y\n")).toEqual({ action: "accept", content: { approve: true } });
   expect(await ask(open.signal, "\n")).toEqual({ action: "decline" });
+  const disconnected = new PassThrough();
+  const closing = askInTerminal("Apply? [y/N] ", open.signal, disconnected, new PassThrough());
+  disconnected.end();
+  expect(await closing).toEqual({ action: "cancel" });
   const waiting = ask(open.signal);
   open.abort();
   expect(await waiting).toEqual({ action: "cancel" });
