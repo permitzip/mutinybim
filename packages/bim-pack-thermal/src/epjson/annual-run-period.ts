@@ -37,7 +37,7 @@ export interface AnnualRunPeriodOptions {
   readonly endMonth?: number;
   readonly endDay?: number;
   readonly dayOfWeekForStartDay?: string;
-  /** Monthly meter names. Defaults include district steam and propane when used by the model. */
+  /** Monthly meter names. Defaults include district steam and additional fuels when used by the model. */
   readonly meters?: readonly string[];
   /** `Output:Table:SummaryReports` report names (defaults to `DEFAULT_ANNUAL_SUMMARY_REPORTS`). */
   readonly summaryReports?: readonly string[];
@@ -68,6 +68,13 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+// EnergyPlus 26.1 fuel types with a facility meter outside the default list.
+// Match input case-insensitively but write the canonical meter names.
+const OPTIONAL_FUEL_METERS = new Map([
+  "DistrictHeatingSteam", "Propane", "Diesel", "Gasoline", "Coal",
+  "FuelOilNo1", "FuelOilNo2", "OtherFuel1", "OtherFuel2",
+].map((fuel) => [fuel.toLowerCase(), `${fuel}:Facility`]));
+
 // EnergyPlus warns about requests for fuels the model does not use.
 // Check equipment fuel fields, not object names, tariffs or custom meters.
 function optionalFuelMeters(doc: Readonly<Record<string, unknown>>): Set<string> {
@@ -90,9 +97,8 @@ function optionalFuelMeters(doc: Readonly<Record<string, unknown>>): Set<string>
       if (!isPlainRecord(load)) continue;
       for (const [key, value] of Object.entries(load)) {
         if (typeof value !== "string" || !/(?:^|_)fuel_(?:use_)?type$/.test(key)) continue;
-        const fuel = value.toLowerCase();
-        if (fuel === "districtheatingsteam") meters.add("DistrictHeatingSteam:Facility");
-        if (fuel === "propane") meters.add("Propane:Facility");
+        const meter = OPTIONAL_FUEL_METERS.get(value.toLowerCase());
+        if (meter) meters.add(meter);
       }
     }
   }
