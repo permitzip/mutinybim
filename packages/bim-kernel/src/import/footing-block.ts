@@ -79,8 +79,21 @@ export function statedOutlineBlock(p: ImportProduct, stated: unknown, upright: (
   const g = p.geometry;
   if (g.unread) return { reason: `its shape is ${g.unread}, and a footing with a stated outline is one upright extruded polygon` };
   if ((p.openings ?? 0) > 0) return { reason: "the file cuts openings in it separately, and a footing here is one solid" };
-  if (!g.bounds || g.pieces?.length || g.meshes?.length || g.mesh || g.sweptDisks?.length) return { reason: "its body is not made of extruded polygons" };
-  const top = g.bounds.max.z;
+  if (!g.extrusions.length || g.pieces?.length || g.meshes?.length || g.mesh || g.sweptDisks?.length) return { reason: "its body is not made of extruded polygons" };
+  // Bounds are optional. Use the actual layer heights even for a downward extrusion.
+  let top = -Infinity;
+  let bottomZ = Infinity;
+  for (const piece of g.extrusions) {
+    const start = piece.base[0]?.z;
+    if (start === undefined || !Number.isFinite(start) || !Number.isFinite(start + piece.along.z)) {
+      return { reason: "its extrusion has no measurable height" };
+    }
+    top = Math.max(top, start, start + piece.along.z);
+    bottomZ = Math.min(bottomZ, start, start + piece.along.z);
+  }
+  if (g.bounds && (Math.abs(top - g.bounds.max.z) > 0.01 || Math.abs(bottomZ - g.bounds.min.z) > 0.01)) {
+    return { reason: "its layer heights disagree with the bounds of its body" };
+  }
   const x = g.extrusions.find((piece) => {
     const vertex = piece.base[0];
     return vertex && Math.abs(vertex.z + Math.max(0, piece.along.z) - top) <= 0.01;
@@ -90,7 +103,7 @@ export function statedOutlineBlock(p: ImportProduct, stated: unknown, upright: (
   if (Math.abs(x.along.x) > 0.01 || Math.abs(x.along.y) > 0.01) return { reason: "its extrusion leans out of level, and a footing here is level" };
   const turn = upright(p);
   if (turn === null || !p.placement) return { reason: "it is not upright in a placement the importer can read" };
-  const depthMm = top - g.bounds.min.z;
+  const depthMm = top - bottomZ;
   if (!(depthMm >= FLAT_MM)) return { reason: "it has no depth in the file, so it has no body to draw" };
   const first = x.base[0];
   const last = x.base[x.base.length - 1];
@@ -108,7 +121,7 @@ export function statedOutlineBlock(p: ImportProduct, stated: unknown, upright: (
   const drawn = Math.abs(signedPolygonArea(local));
   const said = Math.abs(signedPolygonArea(want));
   if (Math.abs(drawn - said) > Math.max(1, OUTLINE_AREA_FRACTION * drawn)) return { reason: "the areas differ beyond rounding, so the statement and the body disagree" };
-  return { block: { origin: { x: o.x, y: o.y, z: baseZ }, rotationDeg: ((turn % 360) + 360) % 360, outline: want, bottomZ: g.bounds.min.z, depthMm } };
+  return { block: { origin: { x: o.x, y: o.y, z: baseZ }, rotationDeg: ((turn % 360) + 360) % 360, outline: want, bottomZ, depthMm } };
 }
 
 /**
