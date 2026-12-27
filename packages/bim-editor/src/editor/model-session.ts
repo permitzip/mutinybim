@@ -1787,7 +1787,8 @@ export class ModelSession {
     if (viewer && view && !this.is2dDrawingActive) {
       const cancelled = () => this.disposed || this.viewer !== viewer || this.view !== view || this.is2dDrawingActive
       await this.shapesAhead(viewer, view, cancelled)
-      if (cancelled()) return
+      // An edit that came meanwhile has shown them. A sheet opened meanwhile still has to hear of them.
+      if (this.view !== view) return
     }
     if (!this.disposed) this.redraw()
   }

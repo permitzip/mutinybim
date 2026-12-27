@@ -22,7 +22,7 @@ function connected() {
   const events = { onModel: jest.fn(), onPhase: jest.fn(), onUndoState: jest.fn() }
   const session = Object.assign(new ModelSession(document.createElement('div'), { kind: 'human', id: 'p1', name: 'Editor' }, events as unknown as ConstructorParameters<typeof ModelSession>[2], async () => null), {
     kernel, viewer, openSocket: async () => {}, askStarterLevel: jest.fn(),
-  }) as unknown as { client: object | null; connect(sync: object, authority: object): void; closeLine(): void; set2dDrawingActive(active: boolean): void }
+  }) as unknown as { client: object | null; connect(sync: object, authority: object): void; closeLine(): void; redrawShaped(): Promise<void>; set2dDrawingActive(active: boolean): void }
   session.connect(sync, { url: 'ws://127.0.0.1/sync', modelId: 'hall' })
   return {
     session, viewer, events,
@@ -110,4 +110,25 @@ it('shows the latest model immediately if a sheet opens while the shapes are bei
   expect(viewer.shapesAhead).toHaveBeenCalledTimes(1)
   session.set2dDrawingActive(false)
   expect(drawn()).toEqual([2])
+})
+
+it('tells a sheet opened meanwhile that shapes have come, without drawing the building under it', async () => {
+  const { session, comes, worked, drawn, events } = opened
+  comes(1)
+  await worked()
+  void session.redrawShaped()
+  session.set2dDrawingActive(true)
+  await worked()
+  expect(events.onModel).toHaveBeenCalledTimes(2)
+  expect(drawn()).toEqual([1])
+})
+
+it('draws once when an edit comes while new shapes are worked out', async () => {
+  const { session, comes, worked, drawn } = opened
+  comes(1)
+  await worked()
+  void session.redrawShaped()
+  comes(2)
+  await worked()
+  expect(drawn()).toEqual([1, 2])
 })
