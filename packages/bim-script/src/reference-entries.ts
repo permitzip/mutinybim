@@ -452,6 +452,13 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.caseworkRuns",
+    summary: "Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order. Base cabinets on the floor and uppers above it are separate runs with separate totals. Rotated runs work. Gaps up to gapsUpTo (default 1 m) are reported, not bridged. Corners, steps in depth or height, pieces that face opposite ways and overlaps are listed under joints. A piece with no height of its own is listed under notMeasured. It names no product, price, fabrication or countertop. Needs reads: { all: true }. Changes nothing.",
+    signature: "caseworkRuns(ctx: ScriptContext, spec?: CaseworkRunsSpec): CaseworkRuns",
+    topics: ["casework", "cabinet run", "cabinets", "base cabinets", "upper cabinets", "wall cabinets", "millwork", "linear feet", "cabinet length", "quantity takeoff", "filler gap", "kitchen"],
+    example: kitExampleSource("casework-runs"),
+  },
+  {
     name: "cost.layerTakeoff",
     summary: "Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds. A layer listed twice in its set counts twice. `space` says whether a layer is solid, framed (studs with space between) or an air-gap cavity. solidVolumeM3 is given for solid layers only; nominalVolumeM3 of a framed layer or cavity is the space, not framing or insulation material. Layers that miss the element's thickness by more than 10 mm or 2 % keep their areas, lose their volumes and are listed in thicknessMismatch. notMeasured names each element left out and why. Needs reads: { all: true }. Reads only, and overlaps cost.takeoff, so never add the two. Ceilings are not included.",
     signature: "layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff",
@@ -6354,6 +6361,14 @@ export default defineScript({
     example: kitExampleSource("dwelling-ventilation"),
     topics: ["mechanical", "hvac", "ventilation", "dwelling", "apartment", "house", "studio", "bedrooms", "whole-house fan", "outdoor air", "fresh air", "residential", "ASHRAE 62.2", "mech.dwelling_ventilation"],
     searchPhrases: ["how much fresh air does an apartment need", "whole-house ventilation rate"],
+  },
+  {
+    name: "mechanical.dryerExhaustLength",
+    summary: "Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions. Name the route's two ends, the dryer (or the first duct after its transition duct) and the outlet terminal, or give the duct as `pieces`. You give the allowed length, the diameter it is for and each elbow's allowance with their source: none is built in, because they differ. Straight duct is measured between fitting faces, and an elbow's allowance stands for the whole elbow. On ok, run.values has straight_ft, elbows, fitting_allowance_ft, transition_duct_ft, developed_ft, allowable_ft, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. An open joint, a branch, a size change, a fan the basis isn't for, an elbow with no allowance or anything left unsaid gives `Not verified` with the reason in run.issues. Say 0 for no transition duct and no duct inside the terminal. Compared before rounding. Edits nothing, never looks for dryers, and doesn't check material, joints, where the duct ends, makeup air or airflow. Put `mech.dryer_exhaust_length` in reads.calc.",
+    signature: "dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult",
+    example: kitExampleSource("dryer-exhaust-length"),
+    topics: ["mechanical", "hvac", "clothes dryer", "dryer vent", "dryer duct", "dryer exhaust length", "developed length", "equivalent length", "elbow allowance", "transition duct", "power ventilator", "laundry", "mech.dryer_exhaust_length"],
+    searchPhrases: ["is the dryer vent too long", "how long can a dryer duct be"],
   },
   {
     name: "mechanical.ductAcoustics",
