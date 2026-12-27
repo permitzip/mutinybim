@@ -22,7 +22,7 @@ export function lumberOrderSheet(model: ModelState, request: CalcSheetBuildReque
   const wood = (g: (typeof read.groups)[number]) => print([g.material.species, g.material.grade, g.material.treatment].filter(Boolean).join(", "));
   const share = (g: (typeof read.groups)[number]) => `${((g.offcutMm / g.boughtMm) * 100).toFixed(1)}%`;
   const patterns = read.groups.flatMap((g) => g.patterns.map((p) => [`${g.size} ${print(g.material.id)}`, String(p.count), len(p.stockMm), p.cuts.map((c) => `${c.count} at ${len(c.lengthMm)}`).join(", "), len(p.offcutMm)]));
-  const total = read.groups.reduce((n, g) => n + g.orderedBoardFeet, 0);
+  const total = read.groups.reduce((n, g) => n + (g.orderedBoardFeet ?? 0), 0);
   const c = read.count;
   return {
     template: LUMBER_ORDER_SHEET_ID,
@@ -35,7 +35,7 @@ export function lumberOrderSheet(model: ModelState, request: CalcSheetBuildReque
       { section: "Not covered", note: LUMBER_ORDER_NOT_COVERED },
     ],
     sections: [
-      { title: "To buy", headers: ["Size", "Wood", "Lengths", "Spare", "Bd ft"], rows: read.groups.length ? read.groups.map((g) => [g.size, wood(g), g.buy.map((b) => `${b.count + b.spare} at ${len(b.stockMm)}`).join(", "), String(g.buy.reduce((n, b) => n + b.spare, 0)), g.orderedBoardFeet.toFixed(0)]) : [["-", "-", "none", "-", "-"]] },
+      { title: "To buy", headers: ["Size", "Wood", "Lengths", "Spare", "Bd ft"], rows: read.groups.length ? read.groups.map((g) => [g.size, wood(g), g.buy.map((b) => `${b.count + b.spare} at ${len(b.stockMm)}`).join(", "), String(g.buy.reduce((n, b) => n + b.spare, 0)), g.orderedBoardFeet?.toFixed(0) ?? "-"]) : [["-", "-", "none", "-", "-"]] },
       { title: "Net and bought", headers: ["Size", "Wood", "No.", "Net", "Cuts", "Left", "Bought", "Left %", "Least?"], rows: read.groups.map((g) => [g.size, print(g.material.id), String(g.pieces.length), len(g.netMm), len(g.kerfMm), len(g.offcutMm), len(g.boughtMm), share(g), g.least ? "least" : `not under ${len(g.boundMm)}`]) },
       { title: "Count", headers: ["Members in the framing", "Cut whole", "Joined from parts", "Left out"], rows: [[String(c.framing), String(c.whole), String(c.joined), String(c.leftOut)]] },
       { title: "Cutting plan", headers: ["Stock", "No.", "Length", "Cut from each", "Left"], rows: [...patterns.slice(0, PATTERN_ROWS), ...(patterns.length > PATTERN_ROWS ? [["...", "", "", `${patterns.length - PATTERN_ROWS} more ways to cut: structural.lumberOrderOf gives them all`, ""]] : [])] },
