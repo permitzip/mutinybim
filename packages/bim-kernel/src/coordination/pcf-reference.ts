@@ -235,6 +235,19 @@ export function pcfUnderlayFrame(
   if (underlay.kind !== "drawing_underlay") return { refused: `${underlayId} is not a linked drawing.` };
   const cal = underlay.calibration;
   if (!cal) return { refused: `Linked drawing ${underlayId} isn't calibrated yet, so it has no frame. Calibrate it first.` };
+  // The drawing renderer can fall back to zero for a level it cannot see.
+  // Reference coordinates must instead fail closed on an incomplete read.
+  const placement = underlay.placement;
+  const plane = placement?.kind === "reference_plane" ? elements[placement.referencePlaneId] : undefined;
+  const inherited = placement?.kind === "reference_plane" && placement.baseElevationMm == null && plane?.kind === "reference_plane"
+    ? plane.levelId : undefined;
+  const requiredLevel = placement?.kind === "level" ? placement.levelId : placement ? inherited : underlay.levelId;
+  if (requiredLevel !== undefined) {
+    const level = elements[requiredLevel];
+    if (level?.kind !== "level" || ("deleted" in level && level.deleted) || !Number.isFinite(level.elevationMm)) {
+      return { refused: `Linked drawing ${underlayId}'s host level can't be read. Read the level before placing the pipes.`, hostMissing: true };
+    }
+  }
   const frame = resolveUnderlayFrame(elements, underlay);
   if (!frame) return { refused: `Linked drawing ${underlayId}'s host (level, plane or view) can't be found.`, hostMissing: true };
   const ox = cal.sourceOrigin.x * cal.mmPerUnit;
@@ -251,7 +264,7 @@ export function pcfUnderlayFrame(
         z: frame.origin.z + frame.uAxis.z * du + frame.vAxis.z * dv + frame.normal.z * p.z,
       };
     },
-    dependsOn: hostId ? [underlay.id, asElementId(hostId)] : [underlay.id],
+    dependsOn: hostId ? [underlay.id, asElementId(hostId), ...(inherited ? [asElementId(inherited)] : [])] : [underlay.id],
   };
 }
 

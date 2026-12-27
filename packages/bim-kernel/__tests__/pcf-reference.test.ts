@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { PCF_MAX_CHARS, PCF_MAX_LISTED, PCF_MAX_PIPES, PcfReadError, readPcfLinework, renderPcfLineworkBlock } from "../src/coordination/pcf-reference";
+import { PCF_MAX_CHARS, PCF_MAX_LISTED, PCF_MAX_PIPES, PcfReadError, pcfUnderlayFrame, readPcfLinework, renderPcfLineworkBlock } from "../src/coordination/pcf-reference";
 import { blockTableInputSchema, blockTableProblem, blockTableSpec, PCF_BLOCK_MAX_CHARS } from "../src/blocks/table-spec";
 import { renderTableBlock } from "../src/blocks/table-block";
 import type { BimElement } from "../src/types";
@@ -121,6 +121,27 @@ describe("pcf_linework sheet block", () => {
     placement: { kind: "level", levelId: "L1" },
     calibration: { sourceOrigin: { x: 0, y: 0 }, modelOrigin: { x: dx, y: 0 }, mmPerUnit: 1, rotationDeg: 0, method: "cad_units" },
   }) as unknown as BimElement;
+
+  test("a partial read cannot place an elevated pipe at zero by omitting the host level", () => {
+    const read = (underlay: BimElement, extra: Record<string, BimElement> = {}) =>
+      pcfUnderlayFrame({ ...extra, "dwg-1": underlay }, "dwg-1");
+    const refused = { hostMissing: true };
+    expect(read(drawing(0))).toMatchObject(refused);
+    expect(read({ ...drawing(0), placement: undefined } as BimElement)).toMatchObject(refused);
+    const plane = { kind: "reference_plane", id: "rp", levelId: "L1", start: { x: 0, y: 0 }, end: { x: 100, y: 0 } } as unknown as BimElement;
+    const onPlane = (baseElevationMm?: number) => ({
+      ...drawing(0), placement: { kind: "reference_plane", referencePlaneId: "rp", baseElevationMm },
+    }) as unknown as BimElement;
+    expect(read(onPlane(), { rp: plane })).toMatchObject(refused);
+    const inherited = read(onPlane(), { rp: plane, L1: level });
+    expect(inherited).toMatchObject({ dependsOn: ["dwg-1", "rp", "L1"] });
+    const explicit = read(onPlane(3500), { rp: plane });
+    expect(explicit).toMatchObject({ dependsOn: ["dwg-1", "rp"] });
+    for (const [result, z] of [[inherited, 3000], [explicit, 3500]] as const) {
+      if ("refused" in result) throw new Error(result.refused);
+      expect(result.toModel({ x: 0, y: 0, z: 0 }).z).toBe(z);
+    }
+  });
 
   test("the schema takes it strictly and caps the stored text", () => {
     const ok = blockTableInputSchema.parse({ kind: "pcf_linework", title: "P", text: TEXT, underlayId: "dwg-1" });
