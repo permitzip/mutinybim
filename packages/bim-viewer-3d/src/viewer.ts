@@ -1198,7 +1198,9 @@ export class ModelViewer3D {
       if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.gameRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
-      if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
+      if (this.together?.ordersHistory() && !this.walkPlay.play.orderingAvailable()) this.together.stopOrderedHistory();
+      if (this.together?.step(this.gameWalk, this.perspective, delta, performance.now(),
+        this.planarReflectionController.activePlaneCount() > 0 || this.renderer.xr?.enabled === true)) this.renderDirty = true;
       this.followWithShadows(delta, moved);
       if (this.marks.step(this.perspective)) this.renderDirty = true;
       if (this.walkLighting?.step(delta)) this.renderDirty = true;
@@ -3969,7 +3971,7 @@ export class ModelViewer3D {
 
   /** A view's own exposure counts where the picture is meant to look real. A plain 3D view keeps its even light. */
   private ownExposure(): number {
-    return this.gameWalkOn || this.visualStyle === "realistic" ? this.litBy().exposureOffset : 0;
+    return this.walkOn || this.gameWalkOn || this.visualStyle === "realistic" ? this.litBy().exposureOffset : 0;
   }
 
   /** After a change of what `ownExposure` goes by. */
@@ -4174,6 +4176,7 @@ export class ModelViewer3D {
   private finishWalk(): void {
     if (!this.walkOn) return;
     this.walkOn = false;
+    this.syncExposure();
     this.releaseWalkMode = null;
     this.controls.walking = false;
     this.walk.releaseAll();
@@ -4196,6 +4199,7 @@ export class ModelViewer3D {
       if (this.projection !== "perspective") return;
       this.releaseWalkMode = this.claimCameraMode("walk", () => this.finishWalk());
       this.walkOn = true;
+      this.syncExposure();
       this.controls.walking = true;
       for (const listener of this.walkListeners) listener(true);
       return;
@@ -4320,7 +4324,9 @@ export class ModelViewer3D {
     }, report, {
       get play() { return walkPlay.play; },
       facing: () => this.gameRun?.facing() ?? (this.gameRun ? this.gameRun.prompted(this.walkPlay.current()) : this.walkPlay.current()),
-      use: (delta) => (delta ? null : this.gameRun?.use()) ?? this.walkPlay.use(this.gameWalk, this.perspective, delta),
+      use: (delta, order) => (delta ? null : this.gameRun?.use()) ?? this.walkPlay.use(this.gameWalk, this.perspective, delta, this.gameRun ? undefined : order),
+      ordered: () => !this.gameRun && (this.together?.ordersHistory() ?? true),
+      historyReady: () => this.together?.historyReady() ?? true,
       driving: () => this.walkPlay.driving(),
       moved: (id) => this.walkPlay.drove(id) || (this.gameRun?.moved(id) ?? false),
       locked: (id, useId, tried) => this.gameRun?.locked(id, useId, tried) ?? false,
@@ -4329,10 +4335,12 @@ export class ModelViewer3D {
         this.climbHeld = busy ? null : climbing.holding(this.gameWalk);
         return busy ?? this.climbHeld;
       },
-      receive: (id, interactionId, state, eye, reached, connection) => this.walkPlay.receive(id, interactionId, state, eye, reached, connection),
+      receive: (id, interactionId, state, eye, reached, connection, order) => this.walkPlay.receive(id, interactionId, state, eye, reached, connection, order),
       links: this.walkEffects,
     }, actorId);
     this.walkUse = use;
+    if (this.gameRun) use.disableOrdered();
+    if (!walkPlay.play.orderingAvailable() || this.together?.ordersHistory() === false) use.fallbackOrdered();
     use.hands.wear(this.avatars.hands());
     this.sunCsm?.setupMaterial(use.hands.material);
     this.refreshWalkTargets();
@@ -4521,6 +4529,9 @@ export class ModelViewer3D {
   startWalkGame(game: WalkGame, report: (view: WalkGameView | null) => void, id?: string): WalkGameControls | undefined {
     if (!this.gameWalkOn) return;
     this.gameRun?.dispose();
+    this.walkUse?.disableOrdered();
+    this.walkPlay.play.stopOrdering();
+    this.together?.stopOrderedHistory();
     const run = new WalkGameRun({
       scene: this.scene,
       drawing: { ...this.walkPlayHost, solids: (part) => (this.lastAuthored ? partCarriedSolids(part, this.elevations, this.lastAuthored.view) : []) },
@@ -4531,7 +4542,9 @@ export class ModelViewer3D {
       hear: (listener) => this.onWalkUse(listener),
       resetParts: () => {
         this.walkPlay.restart(this.gameWalk);
+        this.walkPlay.play.stopOrdering();
         this.walkUse?.startOver();
+        this.together?.resetHistory();
       },
       stand: (feet, yaw) => this.gameWalk.standAt(feet, yaw),
       pose: () => this.gameWalk.pose(),
@@ -4582,7 +4595,7 @@ export class ModelViewer3D {
     if (!this.gameWalkOn) return;
     this.walksAsGuest = guest;
     const walk = new WalkTogether(this.scene, publish, count,
-      () => this.walkUse?.pending, (action, pose, from) => {
+      () => this.walkUse?.takePending(), (action, pose, from) => {
         const receive = () => this.walkUse?.receive(action, pose, from);
         if (this.gameRun) this.gameRun.by(from, receive);
         else receive();
@@ -4601,8 +4614,15 @@ export class ModelViewer3D {
           else if (runs || (this.gameId === undefined && walk.isGuest(from) && asksToPlay(said))) for (const listener of this.roundListeners) listener(id);
         },
         left: (from) => this.gameRun?.left(from),
-      },
-      () => this.climbHeld);
+      }, () => this.climbHeld, !this.gameRun && this.walkPlay.play.orderingAvailable() ? {
+        canOrder: (id) => this.walkPlayHost.part(id) ? this.walkPlay.play.canOrder(id) : undefined,
+        read: () => this.walkUse?.history() ?? [],
+        receive: (actions) => this.walkUse?.joinHistory(actions),
+        fallback: () => {
+          this.walkPlay.play.stopOrdering();
+          this.walkUse?.fallbackOrdered();
+        },
+      } : undefined);
     this.together = walk;
     return () => { if (this.together === walk) this.endSharedWalk(); };
   }
@@ -6243,6 +6263,8 @@ function shownInScene(object: THREE.Object3D): boolean {
 
 /** What only reads the viewer, or runs inside every frame. A call to anything else draws the picture again. */
 export const READS: ReadonlySet<string> = new Set([
+  // The shared walk decides during step whether a received pose changes the picture.
+  "updateWalker", "hearWalker",
   "requestRedraw", "tick", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineBatches", "aimLights", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
