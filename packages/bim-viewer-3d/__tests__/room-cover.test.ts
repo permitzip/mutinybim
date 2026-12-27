@@ -138,7 +138,7 @@ test("nothing is worked out again while nothing changes, and rooms far away wait
   // Going about looks at the rooms, never at all the shapes of the model again.
   const shapes = [TABLE];
   let read = 0;
-  shapes[Symbol.iterator] = function* () { read++; yield TABLE; };
+  shapes[Symbol.iterator] = () => { read++; return [TABLE][Symbol.iterator](); };
   set(shapes);
   for (const x of [2, 7, 12, 30]) {
     look(x, 2);
