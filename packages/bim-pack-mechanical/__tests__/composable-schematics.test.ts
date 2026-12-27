@@ -44,6 +44,7 @@ import {
   HYDRONIC_SCHEMATIC_KIND,
   HYDRONIC_SCHEMATIC_LAYOUT_ROW,
   hydronicSchematicGraph,
+  layoutHydronicSchematic,
 } from "../src/diagrams/hydronic-schematic";
 import {
   HVAC_SYSTEM_SCHEMATIC_GRAPH_ROW,
@@ -701,6 +702,41 @@ describe("Track A1: Composable HVAC & hydronic schematics, glyphs, and couplings
         }, "imperial"
       );
       expect(evalAgain!.items).toEqual(evalFull!.items);
+    });
+  });
+
+  it.each(["right", "left"] as const)("routes a return outside the equipment with a %s-facing outlet", (side) => {
+    const elements: Record<string, BimElement> = {};
+    const unit = makePartType("unit", {
+      ...modularAhuDef(),
+      schematic: { mode: "auto", widthMm: 24, heightMm: 32, ports: [
+        { connectorId: "chw_out", side, at: [side === "right" ? 12 : -12, 0], label: "CWR" },
+      ] },
+    });
+    const link = makeMechLink("return", "ahu", "chw_out", "ch", "chw_in", "Return", { kind: "return", service: "chilled_water_return", gpm: 40 });
+    for (const part of [unit, makePartType("plant", chillerDef()), makePart("ch", "plant", "CH-1"), makePart("ahu", "unit", "AHU-1"), link]) {
+      elements[part.id] = part;
+    }
+    withPackSet(testPackSet(), () => {
+      const graph = hydronicSchematicGraph(elements);
+      const { items } = layoutHydronicSchematic({ elements, graph, roots: graph.roots, hints: { showInternalSections: false } });
+      const [pipe, arrow] = items.filter((i) => i.shape === "polyline" && i.nodeId === `piece:${graph.edges?.[0]?.id}`);
+      if (pipe?.shape !== "polyline" || arrow?.shape !== "polyline") throw new Error("Missing return or arrow");
+      const [start, drop, laneStart, laneEnd, rise, end] = pipe.points;
+      expect(pipe.dashed).toBe(true);
+      expect(start!.x).toBeGreaterThan(end!.x);
+      expect(drop!.x > start!.x).toBe(side === "right");
+      expect(rise!.x).toBeLessThan(end!.x);
+      expect(laneStart!.x).toBe(drop!.x);
+      expect(laneEnd!.x).toBe(rise!.x);
+      expect(arrow.points[1]!.x).toBeLessThan(arrow.points[0]!.x);
+      for (const text of items) {
+        if (text.shape !== "text") continue;
+        if (text.nodeId === "ch") expect(rise!.x).toBeLessThan(text.at.x);
+        if (text.nodeId !== "ahu") continue;
+        if (side === "right") expect(drop!.x).toBeGreaterThan(text.at.x + text.widthMm);
+        else expect(drop!.x).toBeLessThan(text.at.x);
+      }
     });
   });
 
