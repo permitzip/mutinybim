@@ -82,7 +82,7 @@ export const mechanicalAdapter: TradeAdapter = {
   sourcePort(elements, source, port, design) {
     const def = typeOf(elements, source);
     const outlet = def && resolveConnectors(def, source.values, port)[0];
-    if (outlet?.domain !== "pipe" || !isHydronicSystemKind(outlet.systemKind)) return null;
+    if (outlet?.domain !== "pipe" || (!isHydronicSystemKind(outlet.systemKind) && outlet.systemKind !== "condensate")) return null;
     const service = outlet.systemKind;
     const specified = design && typeof design === "object" && "service" in design ? design.service : undefined;
     const refusal = outlet.flowDirection !== "out"

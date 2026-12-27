@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel. The
+ * Showcase S-634 to S-638, S-640 and S-656: floors and roofs framed in cold-formed steel. The
  * members follow the floor, roof and walls, every check is worked out, wood
  * can't frame the same floor, and a guest gets the drawn steel and no more.
  */
@@ -10,7 +10,7 @@ import { commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy,
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { cfsDeckOf, cfsDeckValues, type CfsFloorSettingsInput } from "@permitzip/bim-pack-structural";
 import { GUEST_STUDY, guestStudy } from "../testing/showcase";
-import { STEEL_DECKS, STEEL_DECKS_GROUP, STEEL_DECK_SETTINGS, STEEL_DECK_SHEETS } from "../src/seed/showcase-steel-decks";
+import { STEEL_DECKS, STEEL_DECKS_GROUP, STEEL_DECK_SETTINGS, STEEL_DECK_SHEETS, STEEL_TRUSSES } from "../src/seed/showcase-steel-decks";
 
 const model = guestStudy("showcase-s635", STEEL_DECKS_GROUP);
 type Key = keyof typeof STEEL_DECKS;
@@ -24,11 +24,12 @@ const run = (m: ModelState, ...cmds: Command[]): ModelState => withUpgradePolicy
 const deck = (m: ModelState, key: Key) => withModelStatePacks(m, () => cfsDeckOf(m.elements, el(m, STEEL_DECKS[key].set), "imperial")!);
 const lint = (m: ModelState) => {
   const mine = new Set<string>(Object.values(STEEL_DECKS).flatMap((d) => [d.host, d.set, ...d.supports]));
+  for (const id of STEEL_TRUSSES) mine.add(id);
   return withModelStatePacks(m, () => { const e = new LintEngine(); e.build(m, []); return e.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.elementIds.some((id) => mine.has(id))); });
 };
 const without = (id: string) => run(model, { type: "delete_elements", ids: [id], policy: "disconnect" } as Command);
 
-describe("Showcase S-635, S-636, S-637 and S-638", () => {
+describe("Showcase S-634 to S-638, S-640 and S-656", () => {
   it.each(KEYS)("frames the %s completely, with every member and connection checked", (key) => {
     const r = deck(model, key);
     expect(r).toMatchObject({ complete: true, engineering: "complete", unresolved: [] });
@@ -42,6 +43,11 @@ describe("Showcase S-635, S-636, S-637 and S-638", () => {
     for (const r of ["rafter", "ridge_beam", "post"]) expect([...roles("gable")]).toContain(r);
     for (const r of ["hip_rafter", "jack_rafter", "ridge_beam"]) expect([...roles("hip")]).toContain(r);
     for (const r of ["tail_rafter", "header", "trimmer"]) expect([...roles("shed")]).toContain(r);
+    for (const r of ["valley_rafter", "jack_rafter", "ridge_beam"]) expect([...roles("cross")]).toContain(r);
+    expect(deck(model, "lean").members.some((m) => m.skew)).toBe(true);
+    for (const r of ["rafter_tie", "ridge_board"]) expect([...roles("tied")]).toContain(r);
+    // Supplier's trusses, and nothing framed in their place.
+    expect([deck(model, "truss").trusses?.length, deck(model, "truss").members.length]).toEqual([11, 0]);
   });
 
   it("raises no error in the model check", () => {
@@ -86,6 +92,16 @@ describe("Showcase S-635, S-636, S-637 and S-638", () => {
     const sets = JSON.stringify(KEYS.map((k) => el(guest, STEEL_DECKS[k].set)));
     expect(sets).not.toMatch(/SECRET|Synthetic|fyKsi|fuKsi|Psf|availableLb|upliftLb|loadSource|G60/);
     expect(JSON.stringify(guest)).not.toMatch(/SECRET/);
+  });
+
+  it("reports and prints both the angled floor and valley roof bracing gaps in the model units", () => {
+    const metric = run(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    for (const key of ["lean", "cross"] as const) {
+      const read = withModelStatePacks(metric, () => cfsDeckOf(metric.elements, el(metric, STEEL_DECKS[key].set), "metric")!);
+      const gap = read.findings.find((f) => f.code === "bracing-not-drawn")?.message;
+      expect(gap).toMatch(/every [\d .]+ mm along the (joists|rafters)\..*up to [\d ]+ mm\./);
+    }
+    expect(sheetProof(metric, STEEL_DECK_SHEETS.cross, { projectName: "Showcase" }).findings).toEqual([]);
   });
 
   it("prints each sheet with nothing overlapping or cut off", () => {
