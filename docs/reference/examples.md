@@ -9369,6 +9369,77 @@ export default defineScript({
 });
 ```
 
+## Grouped schedule row with a locked item
+
+Sets the zone note on a grouped (itemize: false) schedule row of three markers, one of them locked. documents.editScheduleCells changes the two unlocked markers, leaves the locked one as it is, and returns the confirm text "Changes 2 of 3 items on this row. 1 is locked and stays as it is." On Showcase it edits sheet G-466's schedule; on a new model it builds the markers first.
+
+Run it: `npm run example -- grouped-row-locked-item`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/grouped-row-locked-item.ts`](../../packages/bim-script/examples/grouped-row-locked-item.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Edit a grouped schedule row when one of its items is locked (#2317).
+ *
+ * A schedule with `itemize: false` lists several elements on one row, and an
+ * edit to that row changes every item on it. A locked item used to make the
+ * whole edit fail when it was saved. Now `documents.editScheduleCells` leaves
+ * the locked items out before anything is sent:
+ *
+ * - `affectedElementIds` lists only the items it changes.
+ * - `confirm` says what the editor asks first: "Changes 2 of 3 items on this
+ *   row. 1 is locked and stays as it is."
+ * - If every item on the row is locked, it refuses with "Unlock them first."
+ * - A one-item row keeps the usual lock refusal.
+ *
+ * On Showcase it edits the ZONE cell of sheet G-466's one-row schedule, where
+ * ZM-2 is locked. On a new model it first places three markers, locks the
+ * second, and lists them on one row.
+ * Run it: `npm run example -- grouped-row-locked-item --showcase`.
+ */
+import { building, defineScript, documents, parts, units } from "@permitzip/bim-script";
+
+const SHOWCASE_SCHEDULE = "view-sched-g466-zone-markers";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Set the zone note on a grouped schedule row; locked markers stay as they are." });
+    let schedule = SHOWCASE_SCHEDULE;
+    if (!ctx.model.find(SHOWCASE_SCHEDULE)) {
+      // A new model: three proof markers with a zone note, the second one locked.
+      const marker = parts.part("Grouped row lock marker", { type: "Zone marker", category: "generic" });
+      marker.box({ length: units.mm(600), width: units.mm(600), height: units.mm(200) });
+      marker.instanceParam("zone_note", { label: "Zone note", kind: "text", default: "Open office" });
+      const typeId = "example.grouped-row.zone-marker";
+      ctx.edit({ type: "save_part_types", label: "Zone marker", types: [{ typeId, definition: marker.build() }] });
+      const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      const ids = ["zm-1", "zm-2", "zm-3"];
+      ids.forEach((partId, i) => ctx.edit({
+        type: "place_part", partId, typeId, levelId: level,
+        // Kernel commands take plain millimetres.
+        position: { x: 3_000 + i * 3_000, y: 3_000 }, mark: partId.toUpperCase(),
+        values: { zone_note: ["North", "South", "East"][i] ?? "" },
+      }));
+      ctx.edit({ type: "set_element_locks", ids: ["zm-2"], locked: true });
+      schedule = documents.schedule(ctx, {
+        id: "sched-grouped-row-zone-markers", name: "Zone Markers (One Row)",
+        classes: ["gen.generic_model"], columns: ["type_name", "count", "zone_note"],
+        filters: [{ path: "type_name", op: "equals", value: "Zone marker" }],
+        groups: [{ path: "type_name", header: false, footer: false }], itemize: false,
+      });
+    }
+    const row = documents.scheduleRows(ctx, schedule).rows[0];
+    if (!row) throw new Error("The zone marker schedule has no row.");
+    const result = documents.editScheduleCells(ctx, schedule, [{ row: row.key, column: "zone_note", value: "West" }]);
+    ctx.report("Changed", result.affectedElementIds);
+    ctx.report("Asks first", result.confirm);
+    ctx.label("Zone note West on the unlocked markers of the grouped row");
+  },
+});
+```
+
 ## Schedule of picked values
 
 Two schedules from one filter each: the stacks whose number is in a list, and the stacks whose number is not in it. The same `in` and `not_in` conditions work on any schedule field, in place of a formula, several schedules or a stack of not_equals filters.
@@ -18264,12 +18335,16 @@ Run it: `npm run example -- asset-register`, or paste it to an assistant connect
  *
  * The script draws a plant room and places three units in it: a water heater
  * with a product, a pump whose warranty starts on its own day, and a panel
- * with no model yet. It stores each type's warranty, expected life and
+ * with no model yet. It adds a switchboard and a transformer fed from it by a
+ * served-from feeder. It stores each type's warranty, expected life and
  * maintenance tasks as type values, gives the pump its own start date, then
  * reads the register and makes a live schedule of it.
  *
  * Each value says where it came from: `type` (the part type), `instance` (the
- * unit itself), `inferred` (the space found by location) or `missing`. The
+ * unit itself), `inferred` (the space found by location, the system read from
+ * joined runs or up the served-from feeders) or `missing`. The transformer's
+ * system is the feeder chain above it ("Power: MDP-2,4,6"); the switchboard is
+ * fed by nothing in the model, so its system is missing, not guessed. The
  * panel's model is missing on purpose, so the register counts it and says
  * what share of rows lack it. Nothing is guessed.
  *
@@ -18281,11 +18356,12 @@ Run it: `npm run example -- asset-register`, or paste it to an assistant connect
  */
 import { building, defineScript, documents, equipment, parts, schedule, units } from "@permitzip/bim-script";
 
-const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+// Keep this demonstration room separate from the occupied rooms in Showcase.
+const at = (x: number, y: number) => ({ x: units.mm(680_000 + x), y: units.mm(620_000 + y) });
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "part", "part_type", "space", "room", "run_segment", "run_fitting", "mep_system"] },
+  reads: { levels: true, kinds: ["level", "part", "part_type", "space", "room", "run_segment", "run_fitting", "mep_system", "service_link"] },
   parameters: {},
   notes: { publicNote: "Worked example: an asset register with each value's basis and the missing counts, and a live schedule of it." },
   run(ctx) {
@@ -18304,29 +18380,37 @@ export default defineScript({
     panel.box({ length: units.mm(500), width: units.mm(150), height: units.mm(1200) });
     // No model yet: the register says so instead of printing a blank.
     panel.param("manufacturer", { label: "Manufacturer", value: "Example Electric" });
+    const heaterType = ctx.id("example-water-heater");
+    const pumpType = ctx.id("example-pump");
+    const panelType = ctx.id("example-panel");
     ctx.edit({ type: "save_part_types", types: [
-      { typeId: "example.water-heater", definition: heater.build() },
-      { typeId: "example.pump", definition: pump.build() },
-      { typeId: "example.panel", definition: panel.build() },
+      { typeId: heaterType, definition: heater.build() },
+      { typeId: pumpType, definition: pump.build() },
+      { typeId: panelType, definition: panel.build() },
     ] });
 
-    equipment.place(ctx, { level, type: "example.water-heater", at: at(1000, 1000), mark: "WH-1" });
-    equipment.place(ctx, { level, type: "example.pump", at: at(3000, 1000), mark: "P-1" });
-    equipment.place(ctx, { level, type: "example.panel", at: at(6000, 5500), mark: "LP-1" });
+    equipment.place(ctx, { level, type: heaterType, at: at(1000, 1000), mark: "WH-1" });
+    const placedPump = equipment.place(ctx, { level, type: pumpType, at: at(3000, 1000), mark: "P-1" });
+    equipment.place(ctx, { level, type: panelType, at: at(6000, 5500), mark: "LP-1" });
+    // A switchboard feeding a transformer from slots 2, 4 and 6: the register reads the transformer's system up that feeder.
+    const mdp = equipment.place(ctx, { level, type: "builtin:switchboard-800-480@3", at: at(1500, 4500), mark: "MDP" });
+    const xfmr = equipment.place(ctx, { level, type: "builtin:transformer-75kva@1", at: at(4000, 4500), mark: "T-1" });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("fdr-t1"), sourceId: mdp.id, positions: [2, 4, 6], members: [{ elementId: xfmr.id }], electrical: { ratingA: 125 }, description: "Feeder to T-1" });
 
     // Type values: every unit of the type shares them.
-    parts.setAssetCare(ctx, "example.water-heater", {
+    parts.setAssetCare(ctx, heaterType, {
       warrantyStart: "2027-06-01", warrantyYears: 3, expectedLifeYears: 12,
       maintenance: [{ task: "Flush tank", intervalMonths: 12, reference: "O&M section 3 (illustrative)" }],
     });
     // The pump's warranty starts when each unit is started up: an instance value.
-    parts.setAssetCare(ctx, "example.pump", { warrantyStartPerUnit: true, warrantyYears: 1.5, expectedLifeYears: 15 });
-    parts.setWarrantyStart(ctx, "P-1", "2027-07-15");
-    parts.setAssetCare(ctx, "example.panel", { expectedLifeYears: 30 });
+    parts.setAssetCare(ctx, pumpType, { warrantyStartPerUnit: true, warrantyYears: 1.5, expectedLifeYears: 15 });
+    parts.setWarrantyStart(ctx, placedPump.id, "2027-07-15");
+    parts.setAssetCare(ctx, panelType, { expectedLifeYears: 30 });
 
     const reg = schedule.assetRegister(ctx, { spaces: [plant] });
     ctx.report("Asset register", reg.rows.map((r) => ({
       mark: r.mark, type: r.type.label, space: r.space.value?.number ?? null,
+      system: r.system.value ? `${r.system.value.map((s) => s.name).join(", ")} (${r.system.basis})` : "MISSING",
       manufacturer: `${r.manufacturer.value ?? "MISSING"} (${r.manufacturer.basis})`,
       model: `${r.model.value ?? "MISSING"} (${r.model.basis})`,
       warrantyEnd: `${r.warrantyEnd.value ?? "MISSING"} (${r.warrantyEnd.basis})`,
@@ -21011,6 +21095,11 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  *   { elementId: "sample-b", choose: "theirs" },
  * ] });
  * This keeps the parent's first element and this branch's second element.
+ *
+ * The answer can also list `not_deleted`: records the source deleted that the
+ * target still has, where the history can't show the target got them from the
+ * source. The merge leaves those. Look at each one on the target and delete it
+ * there if it should go.
  *
  * Step "canopy" uses includeIds to bring only the G-708 canopy wall across.
  * A later full merge still considers the pinned storefront. Leave the source
@@ -23722,7 +23811,9 @@ Run it: `npm run example -- structural-load-path`, or paste it to an assistant c
  * unfactored): check it before relying on it.
  *
  * Set `showcase` to true to read the Showcase frame instead (sheet S-301's
- * Beam Schedule shows the same deflections); it changes nothing.
+ * Beam Schedule shows the same deflections). The overview identifies each
+ * footing by ID. Turn on `footingDetails` to see its mark beside its load
+ * in a separate report. Both views leave the Showcase unchanged.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- structural-load-path`.
@@ -23750,23 +23841,33 @@ export default defineScript({
   // The load path reads every level, member, deck, footing (a component) and equipment part, and the types
   // (element_type, part_type) members take their section, E and weight from.
   reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization"] },
-  parameters: { showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false } },
-  run(ctx, { showcase }) {
+  parameters: {
+    showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false },
+    footingDetails: { type: "boolean", label: "Showcase footing marks and loads without beam rows", default: false },
+  },
+  run(ctx, { showcase, footingDetails }) {
     ctx.note({ publicNote: showcase ? "Read the gravity load path of the existing frame. Nothing changes." : "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
     if (!showcase) buildBay(ctx);
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
-    ctx.report("Beam reactions (kips)", lp.beams.map((b) => ({
-      beam: b.label,
-      id: b.id,
-      start: b.loadCounted ? kips(b.startReaction.total) : null,
-      end: b.loadCounted ? kips(b.endReaction.total) : null,
-      ...(b.maxDeflection === undefined ? {} : { maxDeflectionIn: Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 }),
-    })));
-    // "Live incomplete": the deflection covers only the loads that are known.
-    ctx.report("Beams with incomplete live load", lp.beams.filter((b) => b.deflectionInputStatus === "Live incomplete").map((b) => ({ beam: b.label, id: b.id })));
-    ctx.report("Footing loads (kips)", lp.footings.flatMap((f) => f.load === null ? [] : [{ footing: f.label, id: f.id, total: kips(f.load.total) }]));
+    if (!showcase || !footingDetails) {
+      ctx.report("Beam reactions (kips)", lp.beams.map((b) => ({
+        beam: b.label,
+        id: b.id,
+        start: b.loadCounted ? kips(b.startReaction.total) : null,
+        end: b.loadCounted ? kips(b.endReaction.total) : null,
+        ...(b.maxDeflection === undefined ? {} : { maxDeflectionIn: Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 }),
+      })));
+      // "Live incomplete": the deflection covers only the loads that are known.
+      ctx.report("Beams with incomplete live load", lp.beams.filter((b) => b.deflectionInputStatus === "Live incomplete").map((b) => ({ beam: b.label, id: b.id })));
+    }
+    // Keep every load and stable ID within the shared 16 KB budget. Marks can repeat.
+    ctx.report("Footing loads (kips)", lp.footings.flatMap((f) => f.load === null ? [] : [{
+      ...(!showcase || footingDetails ? { footing: f.label } : {}),
+      id: f.id,
+      total: kips(f.load.total),
+    }]));
     // One run's reports share 16 KB and those past it are left out, so list these once by id and show only the first problems.
     const unloaded = lp.footings.filter((f) => f.load === null);
     ctx.report("Footings with no load to report", {
@@ -38369,7 +38470,7 @@ export default defineScript({
 
 ## Wall thickness against its type
 
-Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.
+Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. At a bend, two 6 in. walls meet opposite faces of a 6 in. return. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.
 
 Run it: `npm run example -- wall-type-thickness`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-type-thickness.ts`](../../packages/bim-script/examples/wall-type-thickness.ts).
 
@@ -38383,7 +38484,7 @@ Run it: `npm run example -- wall-type-thickness`, or paste it to an assistant co
 // the type, both thicknesses and the difference. Walls with no type, and types with no thickness, are not checked.
 // The check reports only; `fix` puts the wall back on its type's thickness with `building.setType`.
 //
-// Showcase sheet A-1108 shows the same tee. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
+// Showcase sheet A-1108 shows both tees. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
 import { building, checks, defineScript, units } from "@permitzip/bim-script";
 
 const { ft } = units;
@@ -38411,6 +38512,11 @@ export default defineScript({
     // Draw all three ends to the same point. The thicker wall spans the return and the thinner wall stops there.
     const returnId = building.wall(ctx, { level, from: at(6, 0), to: at(6, 6), thickness: inch(4), height: ft(9) });
 
+    // At a shallow bend, three equal walls also meet on their axes.
+    // The two arms stop on opposite faces of the 6 in. return.
+    const bendIds = [at(16, 6.5), at(28, 6.5), at(22, 0)].map(from =>
+      building.wall(ctx, { level, from, to: at(22, 6), typeId: TYPE, height: ft(9) }));
+
     const rule = checks.rules(ctx, { ids: [RULE] })[0];
     const found = checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" });
     if (found.length !== 1 || !found[0]!.elementIds.includes(differsId) || found.some((f) => f.elementIds.includes(matchesId) || f.elementIds.includes(returnId))) {
@@ -38425,11 +38531,12 @@ export default defineScript({
     const after = fix ? checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" }) : found;
 
     ctx.report("Wall thickness against its type", {
+      bendIds,
       rule: rule ? { id: rule.id, title: rule.title, severity: rule.severity, pack: rule.pack } : null,
       findings: found.map((f) => ({ severity: f.severity, elements: f.elementIds, message: f.message })),
       afterFix: fix ? after.map((f) => f.message) : null,
     });
-    ctx.note({ publicNote: "Check two walls of one 6 in. partition type, one drawn 4 1/2 in. thick, against their type's thickness." });
+    ctx.note({ publicNote: "Compare a straight partition tee with a shallow bend. Only the 4 1/2 in. wall differs from its type." });
     ctx.label(fix ? `Thinner wall set to its type: ${after.length} finding(s) left` : "1 wall differs from its type: 4 1/2 in. wall, 6 in. type (the report has the message)");
   },
 });

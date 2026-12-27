@@ -186,7 +186,8 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
   };
   if (pt.kind === "member_end") { limit(pt.skewDeg, p.limits?.skewDeg, "skew"); limit(pt.slopeDeg, p.limits?.slopeDeg, "slope"); }
   if (p.limits?.service) {
-    if (!c.service) add("service-unstated", "warning", `is limited to ${p.limits.service.join(", ")} service, and the connection's is not stated`);
+    if (p.limits.service.length === 0) add("installation", "error", "lists no permitted service conditions. Check the source before selecting this connector");
+    else if (!c.service) add("service-unstated", "warning", `is limited to ${p.limits.service.join(", ")} service, and the connection's is not stated`);
     else if (!p.limits.service.some((s) => s.toLowerCase() === c.service?.toLowerCase())) add("installation", "error", `is limited to ${p.limits.service.join(", ")} service, not ${c.service}`);
   }
 

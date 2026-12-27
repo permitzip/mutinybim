@@ -172,8 +172,11 @@ describe("the sheets", () => {
     expect([...sections("governing_capacity"), ...sections("check_details")]).toEqual(sections("governing"));
     const metric = run(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" } as Command);
     for (const m of [model, metric]) {
-      const { itemBounds } = buildSheetBaseScene(m, HOUSE_SHEETS.lists, { projectName: "Showcase" });
+      const { itemBounds, textBlocks } = buildSheetBaseScene(m, HOUSE_SHEETS.lists, { projectName: "Showcase" });
       const columns = ["bracing", "lumber", "checks", "details"].map((key) => itemBounds![`calc-s615-${key}`]!);
+      const note = textBlocks!.find(b => b.itemId === "note-s615-lists")!;
+      for (const box of columns.slice(0, 2)) expect(box.y + box.h).toBeLessThan(note.origin.y);
+      expect(sheetProof(m, HOUSE_SHEETS.lists).findings.filter(f => f.ids.includes(note.itemId))).toEqual([]);
       for (const [i, box] of columns.entries()) {
         expect(box.h).toBeGreaterThan(0);
         expect(box.y + box.h).toBeLessThan(597);

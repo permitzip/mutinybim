@@ -6,6 +6,7 @@ import {
   MergeSelectionError,
   mergeIntoConflictWords,
   mergeResolutionWords,
+  notDeletedWords,
   asElementId,
   branchAcceptsEdits,
   branchApprovalsOf,
@@ -14,6 +15,8 @@ import {
   forkSteps,
   mergeIntoPlanHasWrites,
   parseBranchModelId,
+  sha256HexOf,
+  startStillNamed,
   summarizeChangeset,
   type BranchApprovals,
   type BranchBase,
@@ -28,7 +31,7 @@ import { BRANCH_EDIT_REQUIRED, type BranchClientMessage, type BranchServerMessag
 import { answerUndoHistory } from "./undo-history";
 import { idsChangedBetween, idsChangedMainVsBranch, type HistoryReader } from "./history";
 import { BranchRefusal, type BranchRegistry } from "./registry";
-import { computeBranchMergeInto, type BranchMergeIntoHost } from "./merge-into";
+import { computeBranchMergeInto, MAX_CARRYING_BRANCHES, type BranchMergeIntoHost, type CarryingBranch } from "./merge-into";
 import { createChildLineage } from "../lineages/registry";
 import type { PrincipalLineage } from "../authorization";
 import { lineageAsBranchRef } from "../lineages/protocol";
@@ -85,6 +88,17 @@ const REQUEST_FAILED = "The model server couldn't do that just now; see its log.
 const startIn = (rows: readonly LineageRow[], id: string): string | undefined => {
   const parent = rows.find((r) => r.lineage.id === id)?.lineage.parent;
   return parent ? `${parent.lineageId}@${parent.revision}` : undefined;
+};
+/** Where every branch on a line starts, nearest first. A closed branch keeps its own start when the one it came from is rebased. */
+const lineStartIn = (rows: readonly LineageRow[], id: string): string => {
+  const starts: string[] = [];
+  for (let at: string | undefined = id; at !== undefined && starts.length < rows.length;) {
+    const start = startIn(rows, at);
+    if (start === undefined) break;
+    starts.push(start);
+    at = rows.find((r) => r.lineage.id === at)?.lineage.parent?.lineageId;
+  }
+  return starts.join(" ");
 };
 const NO_SUCH_COPY = "That copy no longer exists. Pick another from the list.";
 /** #1339 words. */
@@ -539,19 +553,43 @@ export class BranchService {
     } else if (!who.canWrite) {
       throw new BranchRefusal(BRANCH_EDIT_REQUIRED);
     }
-    const ancestor = commonAncestor(lineageLookup(rows.map((r) => r.lineage)), source.branchId, target.branchId);
+    const lookup = lineageLookup(rows.map((r) => r.lineage));
+    const ancestor = commonAncestor(lookup, source.branchId, target.branchId);
     const decided = () => Promise.all([host.decided(source.branchId), host.decided(target.branchId)]);
     await decided();
     const [sourceLine, targetLine, upgradePolicy] = await Promise.all([host.line(source.branchId), host.line(target.branchId), host.upgradePolicy?.(target.branchId)]);
-    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, upgradePolicy, ...(msg.includeIds ? { includeIds: msg.includeIds.map(asElementId) } : {}), ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
+    // Branches that brought work to the target are read for what they had of the source. Their names never reach the answer: the caller may not be able to open them.
+    const followed: string[] = [];
+    const named = (id: string) => startStillNamed(lineageChain(lookup, id));
+    const carrying = async (modelId: string): Promise<CarryingBranch | null> => {
+      const row = rows.find((r) => lineageModelId(this.baseModelId, r.lineage) === modelId);
+      if (!row?.lineage.parent || !named(row.lineage.id)) return null;
+      const { id, parent } = row.lineage;
+      await host.decided(id);
+      const line = await host.line(id);
+      followed.push(id);
+      return {
+        start: { baseRevision: parent.revision, ...(rows.find((r) => r.lineage.id === parent.lineageId)?.lineage.parent ? { parentBranchId: parent.lineageId } : {}) },
+        sharedRevision: commonAncestor(lookup, source.branchId, id).revision,
+        history: line.history,
+      };
+    };
+    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, upgradePolicy, ...(named(source.branchId) && named(target.branchId) ? { carrying } : {}), ...(msg.includeIds ? { includeIds: msg.includeIds.map(asElementId) } : {}), ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
     // The ancestor came from `rows`. A rebase since then would pair it, or a record, with other work.
     const rebased = async (...ids: readonly string[]) => {
       const now = await registry.rows(this.baseModelId);
-      return ids.some((id) => startIn(now, id) !== startIn(rows, id));
+      return ids.some((id) => lineStartIn(now, id) !== lineStartIn(rows, id));
     };
-    await decided();
-    if (await rebased(source.branchId, target.branchId)) throw new BranchRefusal(msg.preview ? MERGE_INTO_REBASED : MERGE_INTO_STALE);
-    const starts = { sourceStart: startIn(rows, source.branchId), targetStart: startIn(rows, target.branchId) };
+    await Promise.all([decided(), ...followed.map((id) => host.decided(id))]);
+    if (await rebased(source.branchId, target.branchId, ...followed)) throw new BranchRefusal(msg.preview ? MERGE_INTO_REBASED : MERGE_INTO_STALE);
+    // A rebase between preview and apply can change which deletions the target inherited
+    // without moving either endpoint. Bind its start token to the lines actually read.
+    // A caller with access to both endpoints needn't have access to the branches between.
+    const targetStart = startIn(rows, target.branchId);
+    const starts = {
+      sourceStart: startIn(rows, source.branchId),
+      targetStart: followed.length === 0 ? targetStart : sha256HexOf(JSON.stringify([targetStart, followed.slice().sort().map((id) => [id, lineStartIn(rows, id)])])),
+    };
     const { expect } = msg;
     if (!msg.preview && expect && (expect.sourceHead !== computed.sourceHead || expect.targetHead !== computed.targetHead ||
         (expect.sourceStart ?? starts.sourceStart) !== starts.sourceStart || (expect.targetStart ?? starts.targetStart) !== starts.targetStart)) {
@@ -581,16 +619,23 @@ export class BranchService {
       ...(connectionCounts ? { connectionCounts } : {}),
       conflicts: plan.conflicts,
       ...(plan.resolutions.length > 0 ? { resolutions: plan.resolutions } : {}),
+      ...(plan.notDeleted.length > 0 ? { notDeleted: plan.notDeleted } : {}),
+      ...(computed.cutShort ? { checkCutShort: true } : {}),
     };
     // What the supplied resolutions did: applied, not applied, or naming nothing in this merge.
-    const resolved = plan.resolutions.length > 0 ? ` ${mergeResolutionWords(plan.resolutions)}` : "";
+    const settled = plan.resolutions.length > 0 ? ` ${mergeResolutionWords(plan.resolutions)}` : "";
+    // Then what this merge can't settle, in every answer.
+    const left = notDeletedWords(plan.notDeleted, `"${source.name}"`, `"${target.name}"`);
+    const cut = computed.cutShort ? ` Work reached "${target.name}" through more than ${MAX_CARRYING_BRANCHES} other branches, so the check of where its records came from stopped early.` : "";
+    const resolved = `${settled}${left ? ` ${left}` : ""}${cut}`;
     if (plan.conflicts.length > 0) {
       return { ...answer, status: "conflict", message: `Merging ${where} has ${plan.conflicts.length} conflict${plan.conflicts.length === 1 ? "" : "s"}. Nothing was changed. ${mergeIntoConflictWords(plan.conflicts, target.name, source.name)}${resolved}` };
     }
     if (!mergeIntoPlanHasWrites(plan)) {
       const why = plan.resolutions.some((r) => r.outcome === "applied")
         ? "The selected resolutions leave no changes to merge."
-        : msg.includeIds ? "The selected elements have no changes to merge." : `"${target.name}" already has everything from "${source.name}". Nothing to merge.`;
+        : msg.includeIds ? "The selected elements have no changes to merge."
+        : left || cut ? `"${source.name}" has nothing this merge would change on "${target.name}".` : `"${target.name}" already has everything from "${source.name}". Nothing to merge.`;
       return { ...answer, status: "up_to_date", message: why + resolved };
     }
     if (msg.preview) {
@@ -598,7 +643,7 @@ export class BranchService {
     }
     const actor = { id: who.actorId, name: who.actorId, kind: who.actorId.startsWith("agent:") ? ("agent" as const) : ("human" as const) };
     const label = `Merge ${msg.includeIds ? "selection from Rev " + computed.sourceHead + " of " : ""}"${source.name}" into "${target.name}"${msg.summary ? `: ${msg.summary}` : ""}`.slice(0, 160);
-    const landed = await host.land({ target, source, actor, plan, ...(msg.includeIds ? {} : { sourceRevision: computed.sourceHead }), targetHead: computed.targetHead, label, recheck: async () => ((await rebased(target.branchId)) ? MERGE_INTO_STALE : null) });
+    const landed = await host.land({ target, source, actor, plan, ...(msg.includeIds ? {} : { sourceRevision: computed.sourceHead }), targetHead: computed.targetHead, label, recheck: async () => ((await rebased(target.branchId, ...followed)) ? MERGE_INTO_STALE : null) });
     if (!landed.ok) throw new BranchRefusal(landed.message);
     // The target is already durable. Never report a refused merge if only the optional close failed.
     let sourceClosed = false;

@@ -1,7 +1,8 @@
-import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type LinkedStraightBody, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2 } from "@permitzip/bim-kernel";
+import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type LinkedStraightBody, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2, partGeometryEpoch, partShapeSources } from "@permitzip/bim-kernel";
+import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { clearanceReach } from "./clearance-reach";
 import { aabbOfPoints, boxConvex, p3, prismConvex, type Aabb, type Convex, type PairMeasure } from "./geometry/convex";
-import { convexHull2, elementName, elementShape, hasFlatSides, usesFittingRings, levelElevation, linkedStraightSolid, placedFloor, type BodyRole } from "./shapes";
+import { convexHull2, elementName, elementShape, hasFlatSides, usesFittingRings, levelElevation, linkedStraightSolid, placedFloor, type BodyRole, partBodyRole, type ElementShape } from "./shapes";
 import { UniformGrid } from "./spatial/grid";
 import { finish, type Steps } from "./turns";
 import type { LinkedElement, LinkedKind, LinkedModelIndex, LinkedRef } from "./types";
@@ -203,6 +204,12 @@ export function pointInPolygon(x: number, y: number, poly: ReadonlyArray<{ reado
 /** Elements indexed between two pauses of `buildSteps`: a few milliseconds of ordinary parts. */
 const ELEMENTS_PER_STEP = 32;
 
+/** An index just built on a model, and every record the next model changes, adds or drops against it. */
+export interface IndexedBefore {
+  readonly state: IndexState;
+  readonly changedIds: ReadonlySet<string>;
+}
+
 export class IndexState {
   readonly grid = new UniformGrid();
   readonly surfaceGrid = new UniformGrid(3048);
@@ -256,6 +263,8 @@ export class IndexState {
   private readonly pairs = new Map<string, PairMeasure>();
   private readonly pairsOf = new Map<string, Set<string>>();
   private bulkDepth = 0;
+  /** The add-ons, geometry engine and shape files every part body here was read with. Null: not known to be the same for all. */
+  private partsReadWith: { readonly packs: unknown; readonly geometry: string; readonly sources: ReadonlyMap<string, string | null> } | null = null;
 
   constructor(private elements: Elements) {}
 
@@ -400,7 +409,8 @@ export class IndexState {
     const { grid, ids } = this.componentPlan;
     const out: Component[] = [];
     for (const slot of grid.query({ min: p3(min.x, min.y, 0), max: p3(max.x, max.y, 0) })) {
-      const c = this.elements[ids[slot]!];
+      const id = ids[slot];
+      const c = id === undefined ? undefined : this.elements[id];
       if (c?.kind === "component") out.push(c);
     }
     return out;
@@ -535,17 +545,48 @@ export class IndexState {
     finish(this.buildSteps());
   }
 
-  /** `buildAll`, then the linked models, in small steps. Nothing may read the index before the last one. */
-  *buildSteps(linked: readonly LinkedModelIndex[] = []): Steps<void> {
+  /**
+   * `buildAll`, then the linked models, in small steps. Nothing may read the index before the last one.
+   * `before`: a part that did not change keeps the body it had there. Every other body is read again,
+   * because it can depend on records its own does not name (a framed wall, a fitting's runs).
+   */
+  *buildSteps(linked: readonly LinkedModelIndex[] = [], before?: IndexedBefore): Steps<void> {
     this.beginBulk();
     try {
       this.levelElevations = this.elevationsIn(this.elements);
+      const sources = new Map<string, string | null>();
+      const readWith = { packs: activePackSet(), geometry: partGeometryEpoch(), sources };
+      const stillReadWith = (then: IndexState["partsReadWith"]) => then?.packs === activePackSet() && then.geometry === partGeometryEpoch();
+      let from = before && stillReadWith(before.state.partsReadWith) ? before : undefined;
       let n = 0;
       for (const el of elementValues(this.elements)) {
-        if (++n % ELEMENTS_PER_STEP === 0) yield;
+        if (++n % ELEMENTS_PER_STEP === 0) {
+          yield;
+          // A shape file can load while others have their turn.
+          if (from && !stillReadWith(from.state.partsReadWith)) from = undefined;
+        }
         this.indexEndAttachments(el, true);
-        this.put(el);
+        // A vendor file can become available to this model alone without advancing the global epoch.
+        // Record the source when we read the box. A type seen with two sources cannot be reused.
+        let prior = from;
+        if (el.kind === "part") {
+          const type = this.elements[el.typeId];
+          if (type?.kind === "part_type" && type.definition?.model) {
+            let key: string | null;
+            try {
+              key = partShapeSources(type.definition.model);
+            } catch {
+              // not skipped: disable reuse so the ordinary shape reader reports the invalid body.
+              key = null;
+            }
+            const seen = sources.get(el.typeId);
+            sources.set(el.typeId, seen === undefined || seen === key ? key : null);
+            if (key === null || from?.state.partsReadWith?.sources.get(el.typeId) !== key) prior = undefined;
+          }
+        }
+        this.put(el, prior);
       }
+      if (stillReadWith(readWith)) this.partsReadWith = readWith;
       if (linked.length > 0) {
         yield;
         this.setLinked(linked);
@@ -593,6 +634,7 @@ export class IndexState {
 
   /** The model moved to `next` with only `changedIds` changed or removed. */
   apply(next: Elements, changedIds: Iterable<string>): void {
+    this.partsReadWith = null;
     const prev = this.elements;
     const ids = this.withBodyDependents([...changedIds], prev, next);
     const kindChanged = (kind: BimElement["kind"]) => ids.some((id) => prev[id]?.kind === kind || next[id]?.kind === kind);
@@ -744,7 +786,19 @@ export class IndexState {
     return this.byTypeId.get(typeId) ?? EMPTY_ID_SET;
   }
 
-  private put(el: BimElement): void {
+  /**
+   * The box of a part that is the same here and in `next`: it is read from the part, its type and its level, and none
+   * of them is in `changedIds`. Its role also depends on the classes in force, so that is read again.
+   */
+  private unchangedPart(next: Elements, el: BimElement, changedIds: ReadonlySet<string>): Pick<ElementShape, "role" | "layer" | "box"> | undefined {
+    if (el.kind !== "part" || changedIds.has(el.id) || changedIds.has(el.typeId) || changedIds.has(el.levelId)) return undefined;
+    const slot = this.slotOf.get(el.id);
+    const box = slot === undefined ? undefined : this.grid.box(slot);
+    const type = next[el.typeId];
+    return box && type?.kind === "part_type" ? { role: partBodyRole(next, el, type), box } : undefined;
+  }
+
+  private put(el: BimElement, before?: IndexedBefore): void {
     const id = el.id as string;
     this.putReach(el);
     this.trackSystem(el);
@@ -755,7 +809,8 @@ export class IndexState {
     if (isCeiling(el) && !isOpenToStructure(el)) this.ceilingPanels.add(id);
     else this.ceilingPanels.delete(id);
     this.unread.delete(id);
-    const shape = elementShape(this.elements, el, (n) => this.elevationOfLevel(n), (err) => this.unread.set(id, err));
+    const shape = before?.state.unchangedPart(this.elements, el, before.changedIds)
+      ?? elementShape(this.elements, el, (n) => this.elevationOfLevel(n), (err) => this.unread.set(id, err));
     if (!shape) {
       this.dropBody(id);
       return;
