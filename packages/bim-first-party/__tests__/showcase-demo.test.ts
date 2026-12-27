@@ -73,6 +73,18 @@ describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
 
+  it("starts the D101 walkthrough on the floor facing a door in reach", () => {
+    const view = model.elements["view-3d-walkthrough-door"];
+    const slab = model.elements["slab-l1-main"];
+    const door = model.elements["d-101"];
+    const camera = view?.kind === "view" && view.props?.camera3d;
+    if (!camera || slab?.kind !== "slab" || door?.kind !== "opening") throw new Error("Missing D101 walkthrough");
+    const { eye, target } = camera;
+    expect(pointInPolygon(eye, slab.outline)).toBe(true);
+    expect(Math.hypot(eye.x - door.position.x, eye.y - door.position.y, eye.z - door.height / 2)).toBeLessThan(2400);
+    expect(Math.hypot(target.x - door.position.x, target.y - door.position.y)).toBeLessThan(1);
+  });
+
   it("holds only part types that a script or a command could save", () => {
     const refused = active.flatMap((el) => {
       if (el.kind !== "part_type") return [];
@@ -1315,6 +1327,7 @@ describe("createShowcaseDemoModel", () => {
       "A-203",
       "A-204",
       "A-205",
+      "A-206",
       "A-301",
       "A-302",
       "A-501",
@@ -1385,7 +1398,9 @@ describe("createShowcaseDemoModel", () => {
       "G-450",
       "G-451",
       "G-452",
+      "G-453",
       "G-456",
+      "G-457",
       "G-700",
       "G-704",
       "G-705",
@@ -1725,6 +1740,10 @@ describe("createShowcaseDemoModel", () => {
         expect(run.isRunning(flag)).toBe(true);
         play.use(panel, "main");
         expect([...lit(), run.isRunning(fan)]).toEqual([false, false, false]);
+      } else if (sh.number === "G-457") {
+        // Two boards in their boxes, one turned around. bim-script's equipment-interface-registration test runs the check.
+        const svg = sceneToSvg(scene);
+        for (const said of ["BOARD-A", "BOARD-B", "BOX-A", "BOX-B", "NETWORK", "72.1", "FRONT OF BOX-A", "FRONT OF BOX-B"]) expect(svg).toContain(said);
       } else if (sh.number === "G-450") {
         // One spot with two looks. Each is on its view, and the sheet says what it is set to.
         const lookOf = (id: string) => { const view = model.elements[id]; return view?.kind === "view" ? view.props?.atmosphere : undefined; };
@@ -1751,6 +1770,12 @@ describe("createShowcaseDemoModel", () => {
         // The same truck through the same gate, empty and loaded. bim-script's showcase-carry test asks Moves for the stop, and bim-viewer-3d's walk-load drives one.
         const svg = sceneToSvg(scene);
         for (const mark of ["FORKLIFT-3", "LOWBEAM-2", "CRATE-1", "CRATE-4", "DROP-1", "13,000 mm", "7,170 mm"]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-453") {
+        // The keys and the stops come from the digger itself. bim-script's showcase-digger test asks Moves for the stops.
+        const svg = sceneToSvg(scene);
+        for (const said of ["DIGGER-1", "BARRIER-1", "I, K", "-135 to -40", "4,313 mm", "6,358 mm", "4,004"]) expect(svg).toContain(said);
+        // The arm's own test works these out by hand: the boom and the stick far out, and the lift rams' push.
+        for (const said of ["NOT A RATING", "Not a rating.", "355 MPa", "76", "79", "678", "-244"]) expect(svg.replace(/\u00a0/g, " ")).toContain(said);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {

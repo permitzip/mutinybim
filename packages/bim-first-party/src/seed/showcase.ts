@@ -208,12 +208,14 @@ import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-p
 import { showcaseAvatarsSheet } from "./showcase-avatars";
 import { showcaseChaseGameSheet } from "./showcase-chase-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
+import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseSkinsSheet } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseYardSheet } from "./showcase-yard";
+import { showcaseDiggerSheet } from "./showcase-digger";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -247,6 +249,7 @@ import { showcaseShellCrossings } from "./showcase-shell-crossings";
 import { showcaseStudSpace } from "./showcase-stud-space";
 import { EXCLUDE_INDOOR_DECKS, showcaseIndoorDecks } from "./showcase-indoor-decks";
 import { CEILING_CLEARANCE_SYSTEM, showcaseCeilingClearance } from "./showcase-ceiling-clearance";
+import { showcaseCeilingCrossings } from "./showcase-ceiling-crossings";
 import { EQUIPMENT_AIR_UNITS, showcaseEquipmentAir } from "./showcase-equipment-air";
 import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
@@ -1444,7 +1447,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element", elementId: "col-l1-4c", levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_ALL, D_ALL) }, size: { widthMm: 203, depthMm: 203 }, topLevelId: "L2", topOffsetMm: -Math.round(4 * IN), values: { mark: "C4C" } },
     // Explicit fixed-height exterior balcony columns supporting L2 South Terrace (11'-4" clear underside)
     { type: "create_element", elementId: "col-l1-2s", levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_WEST, -4.5 * FT) }, size: { widthMm: 203, depthMm: 203, heightMm: H1 - Math.round(8 * IN) }, values: { mark: "C2S" } },
-    { type: "create_element", elementId: "col-l1-3s", levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_MAIN, -4.5 * FT) }, size: { widthMm: 203, depthMm: 203, heightMm: H1 - Math.round(8 * IN) }, values: { mark: "C3S" } },
+    // C3S is stored at its nominal 8 in. (203.2 mm), the other W8×31 columns at the catalogue's rounded 203 mm. Both print 0'-8" on S-301.
+    { type: "create_element", elementId: "col-l1-3s", levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_MAIN, -4.5 * FT) }, size: { widthMm: 203.2, depthMm: 203.2, heightMm: H1 - Math.round(8 * IN) }, values: { mark: "C3S" } },
 
     // Level 2 West Wing steel columns (spliced above L2 floor, top tied to ROOF underside)
     { type: "create_element", elementId: "col-l2-1a", levelId: "L2", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(0, 0) }, size: { widthMm: 203, depthMm: 203 }, topLevelId: "ROOF", topOffsetMm: -Math.round(4 * IN), values: { mark: "C1A-2" } },
@@ -3681,6 +3685,20 @@ function buildShowcase(modelId: string): ModelState {
     },
     {
       type: "create_3d_view",
+      viewId: "view-3d-walkthrough-door",
+      name: "3D Walkthrough — D101",
+      projection: "perspective",
+      camera: {
+        // Stand on the slab so Walk keeps the saved position instead of picking a room.
+        eye: { x: Math.round(9 * FT), y: 1750, z: 1650 },
+        target: { x: Math.round(9 * FT), y: 0, z: 1300 },
+        up: { x: 0, y: 0, z: 1 },
+        fovDeg: 70,
+        orthoHeightMm: 3000,
+      },
+    },
+    {
+      type: "create_3d_view",
       viewId: "view-3d-walkthrough-reception",
       name: "3D Walkthrough — Reception & Lounge (Realistic Eye-Level)",
       projection: "perspective",
@@ -4101,7 +4119,8 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "create_text_note", itemId: "note-a103-resize", ownerId: "sheet-a103",
       at: { x: 125, y: 581 }, width: 215, textSize: 2.5,
-      paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] }],
+      paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] },
+        { runs: [{ text: "Open 3D Walkthrough — D101. Face the doorway and press E to open or close both leaves. Esc ends the walk." }] }],
     },
     { type: "place_viewport", viewportId: "vp-sched-windows", sheetId: "sheet-a103", viewId: "view-sched-windows", center: { x: 605, y: 175 } },
     { type: "place_viewport", viewportId: "vp-sched-walls", sheetId: "sheet-a103", viewId: "view-sched-walls", center: { x: 605, y: 408 } },
@@ -4335,6 +4354,7 @@ function buildShowcase(modelId: string): ModelState {
     // Piece schedule by section (itemize off, grouped): QTY counts each section's pieces and TOTAL LENGTH,
     // a total column, shows the sum of their lengths on the grouped row; HEIGHT has no total, so it reads <varies>
     // where the pieces differ.
+    // WIDTH: C3S is stored 203.2 mm wide and the other W8×31 pieces 203 mm. All print 0'-8", so the row prints 0'-8".
     {
       type: "create_view",
       viewId: "view-sched-column-pieces",
@@ -4355,6 +4375,7 @@ function buildShowcase(modelId: string): ModelState {
             { id: "section", kind: "field", path: "section", heading: "SECTION" },
             { id: "grade", kind: "field", path: "grade", heading: "GRADE" },
             { id: "count", kind: "field", path: "count", heading: "QTY", total: true },
+            { id: "width", kind: "field", path: "width", heading: "WIDTH" },
             { id: "height", kind: "field", path: "height", heading: "HEIGHT" },
             { id: "total_length", kind: "field", path: "qto.length", heading: "TOTAL LENGTH", total: true },
           ],
@@ -8720,8 +8741,13 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseMovesSheet());
   // G-452: forklifts and dumpers to race round a yard whose short way goes under a low beam.
   m = runCmds(m, showcaseYardSheet());
+  // G-453: a digger to drive in a walk: boom, stick, bucket and slew on keys, rams that stay on their pins, and a test weight that hangs plumb.
+  m = runCmds(m, showcaseDiggerSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
+  // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
+  m = runCmds(m, showcasePlugCheckParts());
+  m = runCmds(m, showcasePlugCheckSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   // Every view title on the set prints in this text type: edit it once (Annotate › Text styles) and all of them follow.
@@ -8793,6 +8819,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseIndoorDecks());
   // M-316: ducts under a sloped ceiling, one with an opening in it and a stepped one, checked along their whole length.
   m = runCmds(m, showcaseCeilingClearance());
+  // A-206: roof ladders and a post through a lay-in ceiling, for the check that says which opening each one needs.
+  m = runCmds(m, showcaseCeilingCrossings());
   // M-318: ceiling panels on their own wires, the space above them measured from the housing.
   m = runCmds(m, showcaseHungPanels());
   m = runCmds(m, showcaseBuildingCodeGarage());
