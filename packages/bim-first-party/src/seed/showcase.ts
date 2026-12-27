@@ -161,6 +161,7 @@ import { audienceDatesShowcaseCommands } from "./audience-dates-showcase";
 import { showcaseProjectTemplatePlate } from "./showcase-project-templates";
 import { showcaseIntakeBriefs } from "./showcase-project-intake";
 import { actionReviewShowcaseCommands } from "./action-review-showcase";
+import { assistantChangeReviewShowcaseCommands } from "./assistant-change-review-showcase";
 import { approvalConsequencesShowcaseCommands } from "./approval-consequences-showcase";
 import { branchCloseShowcaseCommands } from "./branch-close-showcase";
 import { branchMergeIntoShowcaseCommands } from "./branch-merge-into-showcase";
@@ -288,6 +289,7 @@ import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elem
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
+import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
 import { showcasePathOfTravel, showcaseStudioBase } from "./showcase-path-of-travel";
@@ -8611,6 +8613,7 @@ function buildShowcase(modelId: string): ModelState {
     ...sourceIntakeShowcaseCommands(),
     ...showcaseDeliverableMatrix(m),
     ...actionReviewShowcaseCommands(),
+    ...assistantChangeReviewShowcaseCommands(),
     ...approvalConsequencesShowcaseCommands(),
     ...branchCloseShowcaseCommands(),
     ...branchMergeIntoShowcaseCommands(),
@@ -10110,6 +10113,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseUnitEnergy(m));
   // Sheet G-945: Level 1 grid intersections and sleeves named and in site coordinates, as the layout point file has them.
   m = runCmds(m, showcaseLayoutPointsSheet());
+  m = runCmds(m, showcaseFocusedLayout(m));
   m = runCmds(m, showcaseStagedUnit(m));
   m = runCmds(m, showcaseCo2Control(m));
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
