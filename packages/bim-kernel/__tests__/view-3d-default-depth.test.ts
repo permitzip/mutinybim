@@ -15,12 +15,15 @@
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import {
   boxAabb,
+  buildViewScene,
   commandSchema,
   executeCommand,
   insideBox,
   isKind,
   modelAabb,
   viewCropBox3d,
+  view3dShows,
+  view3dShownElements,
   withUpgradePolicy,
   type Aabb3,
   type CropBox3d,
@@ -28,7 +31,7 @@ import {
   type Vec2,
 } from "../src";
 import { PackSet, withPackSet } from "../src/packs";
-import { twoLevels, type Log } from "./a13a-fixtures";
+import { element, twoLevels, type Log } from "./a13a-fixtures";
 
 const ARCH = PackSet.create([ARCHITECTURE_PACK]);
 const arch = (fn: () => void) => () => withPackSet(ARCH, fn);
@@ -146,4 +149,33 @@ describe("the default 3D crop box reaches the model's geometry", () => {
     m.ok({ type: "delete_elements", ids: ["pool-floor"], policy: "refuse" });
     expectZ(modelAabb(m.head), TODAY_BOTTOM, TODAY_TOP);
   }));
+});
+
+describe("saved 3D close-ups clip bodies at their actual heights", () => {
+  for (const z of [-8000, 25000]) {
+    test(`a wall offset ${z} mm from its storey is drawn and available to tags`, arch(() => {
+      const m = twoLevels("offset-wall-" + z);
+      const x = 670000;
+      const y = -335000;
+      const wall = { type: "create_element", kind: "wall", classId: "arch.wall", levelId: "L1",
+        placement: { kind: "line", start: { x: x - 240, y }, end: { x: x + 240, y } },
+        size: { heightMm: 420, thicknessMm: 120 } } as const;
+      m.ok({ ...wall, elementId: "target", baseOffsetMm: z });
+      m.ok({ ...wall, elementId: "outside" });
+      const cropBox = { center: { x, y, z: z + 210 }, halfSize: { x: 350, y: 330, z: 250 }, rotationDeg: 33 };
+      m.ok({ type: "create_3d_view", viewId: "close", name: "Close", cropBox, lookFrom: "south_east" });
+      const { view } = view3d(m.head, "close");
+      const target = element(m.head, "target");
+      expect(target.partition?.level).toBe("Level 1");
+      expect(buildViewScene(m.head, view.id).scene.primitives.length).toBeGreaterThan(0);
+      expect(view3dShows(m.head, view)(target)).toBe(true);
+      expect(view3dShownElements(m.head, view).map(el => el.id)).toEqual(["target"]);
+
+      const limited = { ...view, props: { ...view.props, level: "Level 2" } };
+      expect(view3dShows(m.head, limited)(target)).toBe(false);
+      m.ok({ type: "set_view_properties", viewId: "close", props: { hiddenElementIds: ["target"] } });
+      expect(view3dShownElements(m.head, view3d(m.head, "close").view)).toEqual([]);
+      expect(buildViewScene(m.head, view.id).scene.primitives).toEqual([]);
+    }));
+  }
 });
