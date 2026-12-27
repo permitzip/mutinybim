@@ -13,6 +13,7 @@ import { LAYOUT_POINTS_FORM } from "./layout-points-form";
 import { STARTER_TRACE_FORM } from "./building-starters";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { CONSTRUCTABILITY_SHEET } from "./constructability-sheet";
+import { RATING_SWAP_SHEET } from "./rating-swap-sheet";
 import { SIMILAR_SPACES_FORM } from "./similar-spaces-form";
 import { BCF_TOPICS_FORM } from "./bcf-topics-form";
 import { BCF_IMPORTED_FORM } from "./bcf-imported-form";
@@ -88,7 +89,7 @@ export const ARCHITECTURE_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(MATERIAL_LAYER_SET_POINT, ARCHITECTURE_LAYER_SETS),
   contribute(USABLE_SOURCE_POINT, [ARCHITECTURE_USABLES]),
   contribute(PLAY_VALUES_POINT, [ARCHITECTURE_PLAY_VALUES]),
-  contribute(CALC_SHEET_POINT, [CONSTRUCTABILITY_SHEET]),
+  contribute(CALC_SHEET_POINT, [CONSTRUCTABILITY_SHEET, RATING_SWAP_SHEET]),
 ];
 
 export const ARCHITECTURE_PACK: Pack = definePack(ARCHITECTURE_MANIFEST, ARCHITECTURE_CONTRIBUTIONS);
