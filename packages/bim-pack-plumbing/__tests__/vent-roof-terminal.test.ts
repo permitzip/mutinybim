@@ -235,6 +235,16 @@ describe("with air admittance valves on the same vent", () => {
     expect(all(b.head, RULE)).toEqual([]);
   });
 
+  it("a pipe handed off above the roof cannot establish an outdoor path for a valve", () => {
+    const b = withValve();
+    lavWithVent(b, "lav-2", 15 * FT, "open");
+    roof(b, "low", 14 * FT, 16 * FT, 8 * FT - ROOF_THICKNESS);
+    expect(all(b.head, "air-admittance-valve-check")).not.toContain("aav_open_air_unverified");
+    b.ok({ type: "create_load_point", points: [{ hostId: "lav-2-v-s3", port: "end", connectionType: "", mark: "By others" }] } as Command);
+    expect(all(b.head, "air-admittance-valve-check")).toContain("aav_open_air_unverified");
+    expect(all(b.head, RULE)).not.toContain("vent_pipe_open_below_roof");
+  });
+
   it("a proven outdoor path on the same drain cannot hide a separate outlet with no roof", () => {
     const b = withValve();
     lavWithVent(b, "lav-2", 15 * FT, "vtr");

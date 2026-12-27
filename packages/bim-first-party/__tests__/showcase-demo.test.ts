@@ -974,7 +974,7 @@ describe("createShowcaseDemoModel", () => {
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four, plus the steel gable, hip and shed of S-637 and S-638,
-    // and the flat roof over the P-117 vents.
+    // and the flat roof over the P-118 vents.
     expect(count("architecture.roof")).toBe(34);
     // The building's own, S-623's framed bay and A-1118's measured stair.
     expect(count("architecture.stair")).toBe(3);
@@ -1436,6 +1436,7 @@ describe("createShowcaseDemoModel", () => {
       "E-206",
       "E-207",
       "E-208",
+      "E-209",
       "G-011",
       "G-023",
       "G-024",
@@ -1520,6 +1521,7 @@ describe("createShowcaseDemoModel", () => {
       "G-931",
       "G-935",
       "G-937",
+      "G-938",
       "G-940",
       "G-945",
       "G-946",
@@ -1530,6 +1532,7 @@ describe("createShowcaseDemoModel", () => {
       "G-970",
       "G-975",
       "G-980",
+      "G-988",
       "M-101",
       "M-152",
       "M-153",
@@ -1586,6 +1589,7 @@ describe("createShowcaseDemoModel", () => {
       "M-409",
       "M-501",
       "M-701",
+      "M-730",
       "P-001",
       "P-101",
       "P-102",
@@ -1603,7 +1607,7 @@ describe("createShowcaseDemoModel", () => {
       "P-114",
       "P-115",
       "P-116",
-      "P-117",
+      "P-118",
       "P-501",
       "Q-001",
       "Q-005",
@@ -2168,6 +2172,10 @@ describe("createShowcaseDemoModel", () => {
         // A plan of the imported ducts and an elevation of the supply trunk, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DUCT FITTINGS FROM AN IFC FILE THAT LEAVES THEIR KIND UNSAID (mm)");
+      } else if (sh.number === "G-938") {
+        // A plan and an elevation of the imported manhole, reducer and drain, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(30);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("A REDUCER PITCHED INTO A MANHOLE'S LEVEL INLET, BACK FROM IFC (mm)");
       } else if (sh.number === "G-916") {
         // One table of imported rooms' heights and floor offsets, plus the note with the import's notes: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(30);
@@ -2388,6 +2396,11 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: room 101's asset register (showcase-asset-register.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g970-asset-register")).toBe(true);
+      } else if (sh.number === "G-988") {
+        // One live block: installed progress against the 4D plan (showcase-install-progress.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("BY STAGE");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-975") {
         // One live block: design options side by side, with every column it can't compare named (showcase-design-options.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(120);
@@ -2405,16 +2418,22 @@ describe("createShowcaseDemoModel", () => {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "E-209") {
+        // One live block: the lighting sheet check, drawn from E-203 (showcase-lighting-sheet-check.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PLANS WITH NORMAL PHOTOMETRICS");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-e209-lighting-sheet-check")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-033") {
         // One bar chart, also on G-032, and a note (showcase-live-charts.test.ts compares the two).
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Room area by use");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g033-charts")).toBe(true);
-      } else if (sh.number === "P-117") {
+      } else if (sh.number === "P-118") {
         // One elevation of four vents, each labeled where it ends, and what the check says (showcase-vent-open-ends.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["A: THROUGH ROOF", "B: OPEN IN ATTIC", "C: OPEN IN ROOM", "D: CAPPED"]) expect(printed).toContain(text);
-        expect(scene.textBlocks?.some((block) => block.itemId === "note-p117-vent-ends")).toBe(true);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p118-vent-ends")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);

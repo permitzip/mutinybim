@@ -68,6 +68,27 @@ it("adds only matching receiving ports, even on a member with ducts and several 
   expect(air.elements.mixed).toMatchObject({ served: { intake: "branch", inlet: "water-link" } });
 });
 
+it("checks both ends of planned links when library definitions change in place", () => {
+  const heater = model.elements["example.heater"];
+  const coil = model.elements["example.coil"];
+  if (heater?.kind !== "part_type" || coil?.kind !== "part_type") throw new Error("Missing types");
+  const originalName = heater.definition.typeName;
+  const save = { type: "save_part_types" as const, label: "Refresh equipment" };
+  const renamed = { typeId: heater.id, definition: { ...heater.definition, typeName: "Updated" } };
+  const withoutOutlet = { ...renamed, definition: { ...renamed.definition, connectors: heater.definition.connectors.filter(c => c.id !== "water") } };
+  const cold = { typeId: coil.id, definition: {
+    ...coil.definition, connectors: coil.definition.connectors.map(c => ({ ...c, systemKind: "chilled_water_supply" as const })),
+  } };
+  for (const types of [[withoutOutlet], [renamed, cold], [cold, renamed]]) {
+    expect(apply(model, { ...save, types })).toMatchObject({ ok: false, error: { code: "has_dependents" } });
+  }
+  expect(model.elements[heater.id]).toMatchObject({ definition: { typeName: originalName } });
+  const updated = edit(model, { ...save, types: [renamed] });
+  expect(updated.elements[heater.id]).toMatchObject({ definition: { typeName: "Updated" } });
+  expect(updated.elements["water-link"]).toEqual(model.elements["water-link"]);
+  expect(validateModel(updated)).toEqual([]);
+});
+
 it("keeps an outlet when the source is retyped and refuses incompatible replacements at either end", () => {
   const src = model.elements["example.heater"];
   if (src?.kind !== "part_type") throw new Error("Missing heater");
