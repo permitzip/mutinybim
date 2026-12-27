@@ -8311,7 +8311,7 @@ export default defineScript({
 
 ## Pipe plan offset
 
-Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.
+Draws a level domestic-water offset with a continuous 45 degree PEX field bend at 8 times the outside diameter and a tangent diagram on P-904. Set rise to use a jointed elbow and try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.
 
 Run it: `npm run example -- pipe-plan-offset`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pipe-plan-offset.ts`](../../packages/bim-script/examples/pipe-plan-offset.ts).
 
@@ -8343,6 +8343,10 @@ export default defineScript({
     ctx.note({ publicNote: "Demonstrate the two-leg plan offset for a 41 degree domestic-water run." });
     const pipe = routes.along(ctx, { id: "offset-demo", level, domain: "pipe", size: routes.pipe(units.in(1), "pex"),
       system: { id: "offset-demo-water", kind: "domestic_cold_water", name: "Offset sample water" },
+      // Continuous PEX field bend. Check the tubing instructions, coil direction and straight lengths.
+      // At 8 times the 1-1/8 in outside diameter, the 9 in radius takes 9 tan(22.5°) in off each leg.
+      // The 100 mm lead before the optional rise fits a jointed elbow but not both the bend and the rise elbow.
+      fittings: rise ? undefined : { pipe_elbow_45: { family: "pipe.water.pex_bend_45", params: { r_over_d: 8 } } },
       height: units.ft(9), points: off_angle ? [first, last] : [first, turn, last] });
     if (rise) {
       ctx.edit({ type: "offset_run", segmentId: pipe.segment(2), idPrefix: "offset-rise",
@@ -8355,7 +8359,8 @@ export default defineScript({
     drafting.line(ctx, { view: detail, from: a, to: b, lineStyle: "wide", colour: "#1d4ed8" });
     drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide", colour: "#1d4ed8" });
     drafting.note(ctx, { view: detail, at: point(0, dy + 700),
-      text: "DASHED: REFUSED DIRECT LEG. SOLID: LEVEL PLAN OFFSET WITH A 45 DEGREE ELBOW." });
+      text: rise ? "DASHED DIRECT LEG REFUSED. SOLID PLAN OFFSET WITH A 45 DEGREE ELBOW."
+        : "DASHED DIRECT LEG REFUSED. SOLID TANGENTS TO A 45 DEGREE PEX FIELD BEND, 9 IN RADIUS." });
     if (rise) drafting.note(ctx, { view: detail, at: point(0, dy + 950),
       text: "127 MM RISE 100 MM AFTER THE TURN. CHECK THE SPACE TAKEN BY BOTH ELBOWS." });
     drafting.fitCrop(ctx, detail);
@@ -13487,7 +13492,7 @@ export default defineScript({
     const part = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(8, 8), mark: "KEYNOTE-DEMO" });
     const tableId = "synthetic-cross-sheet-keynotes";
     const key = "KS1";
-    const sheetIds = ["G-940", "G-941"].map((number, i) => {
+    const sheetIds = ["G-946", "G-947"].map((number, i) => {
       const plan = documents.planView(ctx, { level, name: number + " Keynote Review", scale: 48, discipline: "mechanical" });
       const sheet = documents.sheet(ctx, { number, name: "Synthetic Keynote Review " + (i + 1), discipline: "mechanical" });
       documents.keynoteTag(ctx, { view: plan, element: part.id, key, at: at(11, 10) });
@@ -14336,28 +14341,48 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type"] },
-  parameters: {},
-  run(ctx) {
-    const level = building.level(ctx, { name: "Asset generation example", elevation: units.mm(0) });
-    const status = [greenhouse, distribution].map((basis) => {
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  parameters: {
+    initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
+    regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
+    tryLocked: { type: "boolean", label: "Control: try to move a held frame leg", default: false },
+  },
+  run(ctx, { initialOnly, regenerateOnly, tryLocked }) {
+    if (initialOnly && regenerateOnly) throw new Error("Choose either initial placement or a saved-candidate regeneration.");
+    if (tryLocked && !regenerateOnly) throw new Error("The held-frame control runs only on a saved candidate.");
+    const levelId = "asset-generation-sample-level";
+    const level = regenerateOnly ? levelId : building.level(ctx, { id: levelId, name: "Asset generation example", elevation: units.mm(0) });
+    const status = regenerateOnly ? [] : [greenhouse, distribution].map((basis) => {
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
+    if (!initialOnly) {
+      // Regrade the stated member only. The leg and annex are explicitly held.
+      const regraded: Basis = { ...greenhouse, revision: "basis-regraded", members: greenhouse.members.map((m) =>
+        m.id === "grade" ? { ...m, b: { ...m.b, height: 2.9 } } :
+        tryLocked && m.id === "leg" ? { ...m, b: { ...m.b, height: 3.12 } } : m) };
+      const regenerated = building.placeAssetBasis(ctx, regraded, { level, reviewedSha256: building.previewAssetBasis(regraded).sha256,
+        previous: greenhouse, locked: ["sample-growing-hall-zone-service", "sample-growing-hall-member-leg"] });
+      ctx.report("Native regeneration", { regenerated: regenerated.regenerated, retained: regenerated.retained, locked: regenerated.locked });
+      status.push(`regraded ${regenerated.regenerated.length} member, kept ${regenerated.retained.length} unchanged`);
+    }
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    // Leave 10 ft around the outermost grid lines for their labels.
-    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
-    const plan = documents.planView(ctx, {
-      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
-      crop: { from: corner(-10, -10), to: corner(125, 62) },
-    });
-    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
-    documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
-    ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+    if (!regenerateOnly) {
+      // Leave 10 ft around the outermost grid lines for their labels.
+      const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+      const plan = documents.planView(ctx, {
+        level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+        crop: { from: corner(-10, -10), to: corner(125, 62) },
+      });
+      const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
+      documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
+    }
+    ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
+      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -16837,6 +16862,58 @@ export default defineScript({
     ];
     drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(100) }, width: units.mm(445), textHeight: units.mm(4),
       text: ["SYNTHETIC SOURCE INTAKE / REVIEW ONLY", ...lines].join("\n") });
+  },
+});
+```
+
+## Waste and full boxes on a wall's face area
+
+A 5 m wall with a door, then cost.areaAllowance: 15 m² gross, 2 m² deducted, 13 m² net, 14.3 m² after 10 % waste and 5 boxes of 2.88 m².
+
+Run it: `npm run example -- quantity-allowance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/quantity-allowance.ts`](../../packages/bim-script/examples/quantity-allowance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Waste and full packages on a wall's face area, from the model's own gross
+ * and net takeoff.
+ *
+ * A 5 m wall, 3 m tall, with a 1 x 2 m door: 15 m² gross, 2 m² of opening
+ * deducted, 13 m² net. With 10 % waste that needs 14.3 m², and in boxes of
+ * 2.88 m² that is 5 full boxes (14.4 m²), 0.1 m² of rounding.
+ * `cost.areaAllowance` returns one row per gross/net pair; the script picks
+ * the row its own wall is in. That row also holds any other wall of the same
+ * kind and type, so in a model that already has untyped walls its totals are
+ * larger than this wall's. Model quantities are not changed.
+ *
+ * On Showcase, sheet G-931 shows the same allowance for the acoustic partitions. The
+ * editor's quantity handoff (Schedules › Quantity handoff) has the same preview.
+ * Run it: `npm run example -- quantity-allowance`.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Allowance example", elevation: units.mm(0) });
+    // Well clear of anything else in the model.
+    const at = (x: number) => ({ x: units.mm(-420_000 + x), y: units.mm(-420_000) });
+    const wall = building.wall(ctx, { level, from: at(0), to: at(5000), thickness: units.mm(200), height: units.mm(3000) });
+    building.door(ctx, { wall, along: units.mm(2500), width: units.mm(1000), height: units.mm(2000), mark: "QA-1" });
+
+    const rows = cost.areaAllowance(ctx, { waste: units.of("ratio", 10, "%"), packageArea: units.of("area", 2.88, "m2") });
+    const mine = rows.find((row) => row.basis.contributors.some((c) => c.elementId === wall));
+    if (!mine) throw new Error("The new wall has no gross/net face-area pair.");
+    const own = mine.basis.contributors.find((c) => c.elementId === wall)!;
+    ctx.report("Wall face allowance", {
+      row: mine.basis.modelKey, wallGrossM2: own.grossM2, wallNetM2: own.netM2,
+      rowNetM2: mine.basis.net.value, wasteM2: mine.wasteArea.value, requiredM2: mine.requiredArea.value,
+      boxes: mine.packaging?.packageCount, orderM2: mine.packaging?.orderArea.value,
+    });
+    ctx.note({ publicNote: "Example wall and door to show a waste and full-box plan on their net face area." });
+    ctx.label("Plan waste and full boxes on a wall's net face area");
   },
 });
 ```
@@ -22506,6 +22583,47 @@ export default defineScript({
       });
     } else {
       ctx.report(featureLineId, "Route missing. Open Showcase C-108 to compare terrain sampling.");
+    }
+  },
+});
+```
+
+## Curbs on a vehicle path on C-111
+
+Checks two fire apparatus paths against everything modelled there. One crosses a curb drawn as a sweep and conflicts, the other crosses the same band set flush and passes. Reports what each was compared with, by kind and count.
+
+Run it: `npm run example -- civil-swept-solids --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-swept-solids.ts`](../../packages/bim-script/examples/civil-swept-solids.ts).
+
+```ts
+// Run with npm run example -- civil-swept-solids --showcase.
+// Checks two fire apparatus paths on C-111 against everything modelled there.
+// A crosses a curb drawn as a sweep. B crosses the same band set flush.
+// `calc` in `reads` brings the whole model, so nothing in the way is left out.
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.swept_path"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Check two vehicle paths for curbs and other raised solids on C-111");
+    for (const featureLineId of ["fl-c111-a", "fl-c111-b"]) {
+      if (!ctx.model.find(featureLineId)) {
+        ctx.report(featureLineId, "Path missing. Open Showcase C-111 to run this check.");
+        continue;
+      }
+      const result = civil.sweptPath(ctx, { vehicle: "fire_apparatus", featureLineId });
+      if (!result.ok) throw new Error(result.reason);
+      const { values, issues } = result.run;
+      const value = (key: string) => values.find((row) => row.key === key)?.value ?? null;
+      // A PASS covers only what was compared. Read the counts and the notes with it.
+      ctx.report(featureLineId, {
+        status: value("status"),
+        curbLines: value("checked_curb_lines"),
+        raisedSolids: value("raised_solids"),
+        conflicts: issues.filter((issue) => issue.severity === "error").map((issue) => issue.message),
+        compared: issues.filter((issue) => issue.severity !== "error").map((issue) => issue.message),
+      });
     }
   },
 });
@@ -30138,6 +30256,101 @@ export default defineScript({
 });
 ```
 
+## Wall section filled by material
+
+One cut through a stud wall, a slab on grade and a sloped roof, printed in one grey and again with each layer filled by its own material (documents.setView with cutFill), at 1 1/2 in. and 3 in. to the foot.
+
+Run it: `npm run example -- section-material-fills`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/section-material-fills.ts`](../../packages/bim-script/examples/section-material-fills.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Tell a wall's, slab's and roof's layers apart in a wall section.
+ *
+ * `documents.setView(ctx, section, { cutFill: "material" })` fills each layer
+ * of a cut wall, slab or roof by its own material: the shade of its
+ * `planCutFill` (else of its surface colour) and a drafting hatch from its
+ * `planCutHatch` (else from its `pattern`: concrete, wood, gypsum, insulation,
+ * brick, metal, earth or stone); behind a hatch the shade prints lighter.
+ * `"solid"`, the default, prints them all in one grey. An element with no
+ * layers draws its own material.
+ *
+ * It draws where the joints between a wall's layers do: fine detail at 1:50
+ * or larger. A wall needs `exteriorSide` to say which face its first layer is
+ * on, and layers that don't add up to the element's thickness stay grey.
+ *
+ * Run it: `npm run example -- section-material-fills`.
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const { ft, in: inch, mm } = units;
+/** Far from anything else in the model. */
+const at = (x: number, y: number) => ({ x: ft(-400 + x), y: ft(-300 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "One wall section printed twice: one grey cut fill, and each layer filled by its material." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    const plaster = rendering.defineMaterial(ctx, { id: "project.sample_plaster", name: "Sample cement plaster", color: "#cfcac0", planCutFill: 0.72 });
+    const plywood = rendering.defineMaterial(ctx, { id: "project.sample_plywood", name: "Sample plywood", color: "#c9a878", pattern: "wood" });
+    const studs = rendering.defineMaterial(ctx, { id: "project.sample_studs", name: "Sample 2x6 studs with batts", category: "framing", color: "#ead9a8", pattern: "insulation", planCutFill: 0.96 });
+    const board = rendering.defineMaterial(ctx, { id: "project.sample_board", name: "Sample gypsum board", color: "#ebe8e1", pattern: "gypsum" });
+    const concrete = rendering.defineMaterial(ctx, { id: "project.sample_concrete", name: "Sample concrete", color: "#c5c3bc", pattern: "concrete" });
+    const gravel = rendering.defineMaterial(ctx, { id: "project.sample_base", name: "Sample compacted base", color: "#b9a68c", pattern: "earth" });
+    const foam = rendering.defineMaterial(ctx, { id: "project.sample_foam", name: "Sample rigid insulation", color: "#f0e6c0", pattern: "insulation", planCutFill: 0.96 });
+    const membrane = rendering.defineMaterial(ctx, { id: "project.sample_membrane", name: "Sample roof membrane", color: "#333333" });
+
+    // Exterior or top layer first. The layers add up to the wall's, slab's and roof's thickness.
+    const wallSet = rendering.defineLayerSet(ctx, { id: "project.sample_stud_wall", name: "Sample 2x6 wall", layers: [
+      { material: plaster, thickness: inch(0.875), function: "finish" },
+      { material: plywood, thickness: inch(0.5), function: "substrate" },
+      { material: studs, thickness: inch(5.5), function: "structure", studSpace: true },
+      { material: board, thickness: inch(0.625), function: "finish" },
+    ] });
+    const slabSet = rendering.defineLayerSet(ctx, { id: "project.sample_slab", name: "Sample slab on grade", layers: [
+      { material: concrete, thickness: inch(4), function: "structure" },
+      { material: gravel, thickness: inch(4), function: "substrate" },
+    ] });
+    const roofSet = rendering.defineLayerSet(ctx, { id: "project.sample_roof", name: "Sample roof", layers: [
+      { material: membrane, thickness: inch(0.25), function: "membrane" },
+      { material: foam, thickness: inch(3), function: "insulation" },
+      { material: plywood, thickness: inch(0.75), function: "structure" },
+    ] });
+
+    // The wall runs east, so its outside is north, on its left.
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(10, 0), height: ft(3), thickness: inch(7.5) });
+    rendering.setFaceMaterials(ctx, wall, { exteriorSide: "left" });
+    const slab = building.floor(ctx, { level, points: [at(0, -6), at(10, -6), at(10, -0.3125), at(0, -0.3125)], thickness: inch(8) });
+    const roof = building.roof(ctx, { level, points: [at(0, -6), at(10, -6), at(10, 1), at(0, 1)], form: "shed", slopeRise: 2 / 12, slopeDirectionDeg: 270, baseOffset: ft(3), thickness: inch(4) });
+    rendering.setLayerSet(ctx, wall, wallSet);
+    rendering.setLayerSet(ctx, slab, slabSet);
+    rendering.setLayerSet(ctx, roof, roofSet);
+
+    // The same cut at 1 1/2" = 1'-0", in one grey and by material.
+    const sheet = documents.sheet(ctx, { number: "A-953", name: "Section fills by material" });
+    const section = (name: string, cutFill: "solid" | "material", scale: number, x: number, crop: { low: number; high: number }) => {
+      const view = documents.sectionView(ctx, {
+        name, from: at(5, -2.5), to: at(5, 1.5), direction: 1, depth: ft(1), scale,
+        crop: { from: { x: ft(1.5), y: ft(crop.low) }, to: { x: ft(3.75), y: ft(crop.high) } },
+      });
+      documents.setView(ctx, view, { detailLevel: "fine", cutFill });
+      documents.place(ctx, sheet, view, { x: mm(x), y: mm(330) });
+      return view;
+    };
+    section("Wall section, solid", "solid", 8, 170, { low: -1, high: 4.25 });
+    const filled = section("Wall section, by material", "material", 8, 370, { low: -1, high: 4.25 });
+    section("Wall base, by material", "material", 4, 640, { low: -0.9, high: 1.1 });
+
+    ctx.report("Cut fill", { cutFill: documents.viewSettings(ctx, filled).cutFill });
+    ctx.label("One wall section in one grey and by material");
+  },
+});
+```
+
 ## Hide a level in one elevation
 
 Two elevations of one wall. The first draws every level; the second hides the joist bearing level with documents.setView and hideElements, so its line and head are gone from that view alone.
@@ -33192,6 +33405,82 @@ export default defineScript({
 });
 ```
 
+## Find rooftop equipment with no room kept for its air
+
+Places a rooftop unit with one service zone inside a closed screen 2 in. off its outdoor air hood. The clearance check has nothing to measure there, so `equipment-air-clearance-missing` names the faces with no zone. Adds `mechanical.airflow` zones to the type and checks again: now the screen is a `clearance-intrusion`.
+
+Run it: `npm run example -- equipment-air-clearance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/equipment-air-clearance.ts`](../../packages/bim-script/examples/equipment-air-clearance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Find rooftop equipment that keeps no space clear for its air, then check it
+ * against the screen round it.
+ *
+ * The clearance check measures only the zones a part type declares. This unit
+ * declares one service zone, so a closed screen 2 in. off its outdoor air hood
+ * passes. `equipment-air-clearance-missing` names the faces with no zone. Once
+ * the type declares them, the same screen is a clearance finding.
+ *
+ * Zone depths here are samples: use the manufacturer's.
+ *
+ * Run it: `npm run example -- equipment-air-clearance`.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (x: number, y: number) => ({ x: ft(2600 + x), y: ft(1800 + y) });
+const TYPE = "example.equipment-air-unit";
+const RULES = ["equipment-air-clearance-missing", "clearance-intrusion"];
+
+function rooftopUnit(withAirZones: boolean) {
+  const unit = parts.part("Packaged rooftop unit", {
+    type: "Economizer, downflow", category: "mechanical_equipment",
+    // The air path says there is a DX coil. With an open hood and no refrigerant pipe, the unit rejects its own heat.
+    assembly: parts.unitAirPath({ fan: "draw_through", economizer: true, connectors: { supply: "sa", return: "ra", outdoor: "oa" } }),
+  });
+  unit.box({ length: inch(75), width: inch(47), height: inch(42) });
+  unit.box({ length: inch(12), width: inch(36), height: inch(18) }, { x: inch(43.5), base: inch(18) });
+  const opening = { domain: "duct", shape: "rect", width: inch(26), height: inch(8), widthAxis: [1, 0, 0], facing: "bottom", endType: "mechanical.flanged" } as const;
+  unit.connectorAt({ ...opening, id: "sa", label: "Supply", systemKind: "supply_air", flowDirection: "out", at: [inch(-18), inch(0), inch(0)] });
+  unit.connectorAt({ ...opening, id: "ra", label: "Return", systemKind: "return_air", flowDirection: "in", at: [inch(15), inch(0), inch(0)] });
+  // The hood opens downward past the front of the cabinet: open as designed, so nothing is ducted to it.
+  unit.connectorAt({ ...opening, id: "oa", label: "Outdoor air hood", systemKind: "outside_air", flowDirection: "in", width: inch(10), height: inch(34), at: [inch(43.5), inch(0), inch(18)], openAsDesigned: true, endType: "mechanical.atmosphere" });
+  unit.clearance({ id: "service", name: "Service side", purpose: "service_access", face: "right", depth: inch(36) });
+  if (withAirZones) {
+    unit.clearance({ id: "hood", name: "Outdoor air hood", purpose: "mechanical.airflow", face: "front", depth: inch(36) });
+    unit.clearance({ id: "coil", name: "Condenser coil", purpose: "mechanical.airflow", face: "back", depth: inch(36) });
+    unit.clearance({ id: "fan", name: "Condenser fan", purpose: "mechanical.airflow", face: "top", depth: inch(72) });
+  }
+  return unit.build();
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "Check whether a screened rooftop unit keeps space clear for its air." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "equipment-air-roof", name: "Equipment air roof", elevation: ft(14) });
+    const save = (withAirZones: boolean) => ctx.edit({ type: "save_part_types", label: "Rooftop unit", types: [{ typeId: TYPE, definition: rooftopUnit(withAirZones) }] });
+    save(false);
+    const unit = equipment.place(ctx, { level, type: TYPE, at: at(0, 0), mark: "AIR-1" });
+    // A closed ring: its east side stands 2 in. from the hood's outer face.
+    const east = 52.5 / 12;
+    building.walls(ctx, { level, points: [at(-10, -8), at(east, -8), at(east, 8), at(-10, 8)], closed: true, thickness: inch(2), height: ft(6) });
+
+    const check = () => {
+      const report = checks.clashReport(ctx, { scope: "all", ids: [unit.id], onlyRules: RULES, detail: "compact" });
+      return { findings: report.findings?.map((f) => `${f.rule}: ${f.message}`) ?? [], notChecked: report.not_checked ?? [] };
+    };
+    ctx.report("One service zone", check());
+    save(true);
+    ctx.report("Air zones declared", check());
+    ctx.label("Check a screened rooftop unit's air");
+  },
+});
+```
+
 ## Check clashes near new pipes
 
 Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.
@@ -35171,6 +35460,145 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "M-615", name: "RTU-K1 COOLING CAPACITY TABLES", discipline: "mechanical" });
     documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
     ctx.label(`RTU-K1: ${tables.length} capacity tables, ${tables.reduce((n, t) => n + t.extrapolated.length, 0)} estimated cells`);
+  },
+});
+```
+
+## A rooftop unit run in whole compressor stages in EnergyPlus
+
+A meeting room and an office on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
+
+Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/staged-unit-run.ts`](../../packages/bim-script/examples/staged-unit-run.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run a rooftop unit in EnergyPlus the way its controls do.
+ *
+ * An ordinary run meets the load exactly: it gives a room a share of each
+ * compressor stage, and dries it only while it calls for cooling. A real unit
+ * runs whole stages. With `stagedUnits`, so does the run:
+ *
+ * - each compressor stage is on or off, at its own airflow, and stays on and
+ *   off for its minimum times;
+ * - free cooling comes first, and the compressors wait for it;
+ * - on a cooling call in a humid room the unit runs subcooling. With no cooling
+ *   call it dries the room in hot gas reheat, which adds heat;
+ * - outdoor air stays at its stated minimum at every stage.
+ *
+ * Everything comes from `thermal.unitOperatingModel`: the unit's data, its
+ * published tables and its sequence of operation. A setting nobody states stops
+ * the run, and the message names it. Nothing is filled in.
+ *
+ * With `writeback: true`, `thermal.stagedRunResult` reads the run back: hours
+ * in each mode, starts per hour, room temperature and humidity, unmet hours,
+ * and outdoor air against the need. `thermal.placeStagedRunChart` draws it.
+ *
+ * Every number for the unit is made up. Use the submitted unit's own tables.
+ * A screening check: compare it with the manufacturer's selection or trend data.
+ *
+ * Run it: `npm run example -- staged-unit-run`.
+ */
+import { building, controls, defineScript, documents, equipment, mechanical, parts, routes, sequence, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const degF = (v: number) => units.of("temperature", v, "degF");
+const range = (v: number) => units.of("temperature_delta", v, "delta_degF");
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(3400 + x), y: ft(1400 + y) });
+
+/** Made-up stages: airflow, and gross capacity at 80/67 °F entering and 95 °F outdoors. */
+const STAGES = [{ cfm: 1300, btuh: 38_000 }, { cfm: 1900, btuh: 60_000 }];
+
+/** Made-up table rows. `share` of the cooling comes back from the reheat coil as heat. */
+const rows = ({ cfm, btuh }: (typeof STAGES)[number], share = 0) =>
+  [0.85, 1.15].flatMap((flow) => [57, 62, 67, 72, 77].flatMap((ewbF) => [65, 70, 75, 80, 85, 90].filter((edbF) => edbF >= ewbF).flatMap((edbF) => [65, 75, 85, 95, 105].map((odbF) => {
+    const total = btuh * (1 + 0.012 * (ewbF - 67)) * (1 - 0.006 * (odbF - 95)) * (0.9 + 0.1 * flow);
+    const sensible = Math.min(total, Math.max(0.3 * total, total * (0.72 + 0.03 * (edbF - 80) - 0.035 * (ewbF - 67))));
+    const hundred = (v: number) => Math.round(v / 100) * 100;
+    return { airflowCfm: Math.round(cfm * flow), ewbF, edbF, odbF, totalBtuh: hundred(total * (1 - 0.95 * share)), sensibleBtuh: hundred(sensible - share * total) };
+  }))));
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "A meeting room and an office on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
+  reads: { all: true },
+  parameters: {
+    humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
+    minimum_on: { type: "number", label: "Least time a compressor runs, s", default: 240 },
+    minimum_off: { type: "number", label: "Least time a compressor stays off, s", default: 300 },
+  },
+  run(ctx, { humidity_setpoint, minimum_on, minimum_off }) {
+    // A model with no weather yet gets a made-up site; one with its own keeps it.
+    if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
+      building.setSiteLocation(ctx, {
+        location: { latitudeDeg: 37.5, longitudeDeg: -77.3, elevation: ft(160), timeZoneOffsetHours: -5, label: "Made-up site" },
+        climate: { climateZone: "4A" },
+        designConditions: [
+          { id: "summer", label: "Summer", season: "summer", basis: "cooling_dry_bulb", dryBulb: degF(95), wetBulb: degF(76), dailyRange: range(20), month: 7, day: 21 },
+          { id: "humid", label: "Mild and humid", season: "summer", basis: "cooling_dry_bulb", dryBulb: degF(78), wetBulb: degF(75), dailyRange: range(8), month: 9, day: 21 },
+          { id: "dry", label: "Cool and dry", season: "summer", basis: "cooling_dry_bulb", dryBulb: degF(62), wetBulb: degF(50), dailyRange: range(10), month: 4, day: 21 },
+          { id: "winter", label: "Winter", season: "winter", basis: "heating_dry_bulb", dryBulb: degF(18), month: 1, day: 21 },
+        ],
+      });
+    }
+
+    // 1. The unit: two stages, an economizer, a reheat coil and its published tables.
+    const air = parts.unitAirPath({ fan: "draw_through", economizer: true, economizerHighLimitF: 65, reheat: "hot_gas", heat: "electric", coolingStages: 2 });
+    const rtu = parts.part("Rooftop unit", { type: "Two-stage with reheat, run in stages (made up)", category: "mechanical_equipment", assembly: { ...air, sections: air.sections.map((s) => (s.role === "heating_coil" ? { ...s, params: { ...s.params, stages: 1 } } : s)) } });
+    rtu.box({ length: inch(90), width: inch(54), height: inch(42) });
+    rtu.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
+    rtu.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
+    rtu.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 320, seer2: 14 });
+    rtu.coolingCapacityTables({
+      basis: "gross",
+      source: "Made-up table STAGED-EXAMPLE, not a manufacturer's data",
+      stages: STAGES.map((stage) => ({ airflowCfm: stage.cfm, rows: rows(stage), subcooling: { rows: rows(stage, 0.25) }, hotGasReheat: { rows: rows(stage, 0.8) } })),
+    });
+    ctx.edit({ type: "save_part_types", label: "Two-stage rooftop unit with reheat", types: [{ typeId: "example.staged-rtu", definition: rtu.build() }] });
+
+    // 2. Its rooms.
+    const level = building.level(ctx, { name: "Staged unit demo", elevation: ft(0) });
+    const outline = [at(0, 0), at(64, 0), at(64, 30), at(0, 30)];
+    building.walls(ctx, { level, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    building.wall(ctx, { level, from: at(20, 0), to: at(20, 30), thickness: inch(5), height: ft(12) });
+    const meeting = building.spaceInWalls(ctx, { level, inside: at(10, 15), number: "S101", name: "Meeting room", use: "conference_meeting" });
+    const office = building.spaceInWalls(ctx, { level, inside: at(47, 15), number: "S102", name: "Office", use: "office_space" });
+    building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
+    const workday = thermal.upsertSchedule(ctx, {
+      id: "staged_workday", name: "Workday", valueType: "fraction",
+      rules: [{ dayTypes: ["all_days"], periods: [{ untilHour: 7, value: 0.05 }, { untilHour: 12, value: 1 }, { untilHour: 13, value: 0.5 }, { untilHour: 18, value: 1 }, { untilHour: 24, value: 0.05 }] }],
+    });
+    thermal.roomGainSchedule(ctx, { rooms: [meeting, office], schedule: workday.key });
+    const unit = equipment.place(ctx, { level, type: "example.staged-rtu", at: at(5, 9), height: ft(13), mark: "RTU-S1" });
+    const diffusers = ([[6, 500], [15, 500], [34, 450], [52, 450]] as const).map(([x, airflow], i) => equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(x, 6), height: ft(9), mark: `SS-${i + 1}`, values: { airflow } }));
+    const main = routes.along(ctx, { id: "rtus1-sa", level, domain: "duct", size: routes.rect(inch(20), inch(14)), system: { id: "rtus1-supply", kind: "supply_air", name: "RTU-S1 supply" }, height: ft(10.5), from: unit.connector("sa"), points: [at(3, 9), at(58, 9)] });
+    mechanical.connectDiffusers(ctx, { from: diffusers, into: main.segment(2) });
+    ctx.edit({ type: "create_zone", zoneId: "zone-staged-unit", name: "Rooms S101 and S102", purpose: "thermal", spaceIds: [meeting, office], servedBy: unit.id });
+
+    // 3. Its sequence of operation: every time and differential the run needs.
+    controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
+    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300" } });
+
+    // 4. The energy model in whole stages. It throws, and says what is missing, if a setting isn't stated.
+    const stagedUnits = ["RTU-S1"];
+    const { summary } = thermal.compileEpJson(ctx, { hvacMode: "auto", stagedUnits, includeEpJson: false });
+    const [staged] = summary.stagedUnits?.units ?? [];
+    if (!summary.valid || !staged) throw new Error(`RTU-S1 isn't staged in the energy model: ${JSON.stringify(summary.validationErrors)}`);
+    ctx.report("Settings used", staged.controls.map((c) => ({ setting: c.label, value: c.text, from: c.from })));
+    ctx.report("Not stated, and what the run did", staged.gaps);
+    ctx.report("What the simulation leaves out", staged.limits);
+
+    // 5. Runs on a host with an EnergyPlus worker: in whole stages, and the ordinary way to compare.
+    thermal.runEnergyPlus(ctx, { label: "RTU-S1 in whole stages", hvacMode: "auto", stagedUnits, writeback: false });
+    thermal.runEnergyPlus(ctx, { label: "RTU-S1, load met exactly", hvacMode: "auto", writeback: false });
+
+    // 6. Charts that fill in when a run is saved, and say so until then.
+    const sheet = documents.sheet(ctx, { number: "M-616", name: "RTU-S1 IN WHOLE STAGES", discipline: "mechanical" });
+    for (const [i, show] of (["modes", "temperature", "humidity"] as const).entries()) thermal.placeStagedRunChart(ctx, sheet, { x: units.mm(40), y: units.mm(30 + i * 160), width: units.mm(360), height: units.mm(150) }, { unit, show });
+    ctx.report("Saved run", thermal.stagedRunResult(ctx, unit).status);
+    ctx.label(`RTU-S1: ${staged.stages} whole stages, on at least ${staged.minimumOnMinutes} min and off at least ${staged.minimumOffMinutes} min`);
   },
 });
 ```
