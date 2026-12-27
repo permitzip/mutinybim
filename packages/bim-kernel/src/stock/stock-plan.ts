@@ -222,6 +222,22 @@ function manyCuts(sizes: readonly number[], bySize: ReadonlyMap<number, Cut[]>, 
   return boards;
 }
 
+/** Cut a requested length into the fewest end-to-end pieces, reserving the
+ * minimum for every remaining piece before filling the next stock length.
+ * The caller decides whether joining is allowed. An empty plan is infeasible. */
+export function splitStockLength(lengthMm: number, longestMm: number, leastMm: number): readonly number[] {
+  const [length, longest, least] = [nm(lengthMm), nm(longestMm), nm(leastMm)] as const;
+  if (![length, longest, least].every((v) => Number.isSafeInteger(v) && v > 0)) return [];
+  const n = Math.ceil(length / longest);
+  if (length < n * least || n > 1_000_000) return [];
+  let remaining = length;
+  return Array.from({ length: n }, (_, i) => {
+    const size = Math.min(longest, remaining - (n - i - 1) * least);
+    remaining -= size;
+    return size / NM;
+  });
+}
+
 /** A single profile at a time, in millimetres. Callers retain material and usage rules. */
 export function planStock(input: StockInput): StockPlan {
   if (!Number.isFinite(input.kerfMm) || input.kerfMm < 0) throw new RangeError("Saw kerf must be finite and nonnegative");

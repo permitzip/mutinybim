@@ -4,7 +4,7 @@
  * Cutting pieces from bought lengths, against plans worked by hand and
  * against a plain search of every plan. Whole pieces only.
  */
-import { planStock, type StockPiece, type StockPlan } from "../src/stock/stock-plan";
+import { planStock, splitStockLength, type StockPiece, type StockPlan } from "../src/stock/stock-plan";
 
 const IN = 25.4;
 const FT = 304.8;
@@ -146,4 +146,11 @@ it("packs a large pipe cutting list without a dense size matrix, preserves every
 
 it("refuses nonfinite or partial quantities before expanding a material list", () => {
   for (const count of [Infinity, 1.5, -1, NaN]) expect(() => plan(pcs([42, count]), [8])).toThrow(/whole/);
+});
+
+it("reserves the minimum even across several joined stock lengths", () => {
+  const split = (length: number, max: number, min: number) => splitStockLength(length * IN, max * IN, min * IN).map((n) => Math.round(n / IN));
+  expect(split(288, 192, 120)).toEqual([168, 120]);
+  expect(split(288, 120, 96)).toEqual([96, 96, 96]);
+  expect(split(288, 192, 145)).toEqual([]);
 });
