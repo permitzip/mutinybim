@@ -1,22 +1,15 @@
 /**
  * @jest-environment node
  *
- * Adding an element checks the whole model, and a part type that moves is solved in each of its positions to be
- * checked. A stored type is solved once, however many elements are added, and again when anything beside its record
- * that the answer came from changes: the units, the add-ons in force, the shape files loaded.
+ * Adding a door checks the whole model, and to be checked a part type that moves is solved in each of its positions.
+ * A stored type is solved once, however many doors are added, and again when anything beside its record that the
+ * answer came from changes: the units, the add-ons in force, the shape files loaded.
  */
 import type { TriangleMesh } from "@permitzip/bim-geometry";
 import { z } from "zod";
 import * as kernel from "../src";
 import { contribute, definePack, modelInForce, PACK_CONTRACT_VERSION, PackSet, withModelInForce, withPackSet } from "../src/packs";
 import { twoLevels } from "./a13a-fixtures";
-
-type Parts = typeof import("../src/parts");
-const mockChecked: unknown[] = [];
-jest.mock("../src/parts", () => {
-  const real = jest.requireActual<Parts>("../src/parts");
-  return { ...real, partTypeIssues: (...args: Parameters<Parts["partTypeIssues"]>) => (mockChecked.push(args[0]), real.partTypeIssues(...args)) };
-});
 
 type Definition = kernel.PartTypeDefinition;
 
@@ -31,22 +24,31 @@ function holding(definition: Definition, modelId = "types-once", unitSystem: ker
 
 const said = (model: kernel.ModelState): string[] => kernel.validateModel(model).map((issue) => issue.message);
 
+const addOn = (id: string, issues: NonNullable<kernel.PartBehaviorRow<{ kind: string }>["issues"]>) =>
+  PackSet.create([definePack({ id, name: `${id} (test)`, version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
+    contribute(kernel.PART_BEHAVIOR_POINT, [{ kind: `${id}.says`, label: "Test", schema: z.looseObject({ kind: z.string() }), issues }]),
+  ])]);
+
 // An add-on that says how far across the part is: the answer needs the units, the add-on and any shape file.
-const SPAN: kernel.PartBehaviorRow<{ kind: string }> = {
-  kind: "zzspan.says", label: "Span", schema: z.looseObject({ kind: z.string() }),
-  issues: (_stored, part) => [{ field: "", message: `it is ${part.length(part.spanMm() ?? 0)} across` }],
-};
-const SPAN_SET = PackSet.create([definePack({ id: "zzspan", name: "Span (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(kernel.PART_BEHAVIOR_POINT, [SPAN])])]);
+const SPAN_SET = addOn("zzspan", (_stored, part) => [{ field: "", message: `it is ${part.length(part.spanMm() ?? 0)} across` }]);
 const measured = (more: Partial<Definition> = {}) => leaves({ behaviors: [{ kind: "zzspan.says" }], ...more });
 
-it("solves each stored part type once, however many elements are added", () => {
-  const m = twoLevels();
+it("solves each stored part type once, however many doors are added", () => {
+  // A check of a type asks each of its behaviours once.
+  let checks = 0;
+  const counting = addOn("zzcount", () => (checks++, []));
   const types = 4;
-  for (let i = 0; i < types; i++) m.ok({ type: "place_part", partId: `fp-${i}`, typeId: `leaves-${i}`, partType: leaves({ typeName: `Pair ${i}` }), levelId: "L1", position: { x: i * 5000, y: 0 }, mark: `FP-${i}` });
-  mockChecked.length = 0;
-  for (let i = 0; i < 25; i++) m.ok({ type: "create_level", levelId: `up-${i}`, name: `Up ${i}`, elevationMm: 8000 + i * 4000 });
-  // Every level added checked every type again: 100.
-  expect(mockChecked.length).toBeLessThanOrEqual(types);
+  const doors = 10;
+  withPackSet(counting, () => {
+    const m = twoLevels();
+    for (let i = 0; i < types; i++) m.ok({ type: "place_part", partId: `fp-${i}`, typeId: `leaves-${i}`, partType: leaves({ typeName: `Pair ${i}`, behaviors: [{ kind: "zzcount.says" }] }), levelId: "L1", position: { x: i * 5000, y: 0 }, mark: `FP-${i}` });
+    m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 9000 }, end: { x: 30_000, y: 9000 } } });
+    expect(checks).toBeGreaterThanOrEqual(types);
+    checks = 0;
+    for (let i = 0; i < doors; i++) m.ok({ type: "create_hosted", elementId: `d-${i}`, kind: "opening", openingType: "door", hostId: "w", s: 1500 + i * 2500, side: 1, size: { widthMm: 900 } });
+  });
+  // Every door checked every type again: 40.
+  expect(checks).toBeLessThanOrEqual(types);
 });
 
 it("checks a changed type, and one whose own material was taken away after it checked clean", () => {

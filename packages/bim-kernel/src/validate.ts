@@ -105,7 +105,7 @@ const typeChecks = new WeakMap<PartTypeDefinition, TypeCheck>();
 
 /**
  * The first thing wrong with a stored part type, worked out once for each record. Checking a type that moves solves
- * its sketches and stands it in each of its positions, and most new elements check every type in the model again.
+ * its sketches and stands it in each of its positions, and adding a door or window checks the whole model again.
  *
  * `partTypeIssues` is given the definition and the units and no other element, and a definition in a model is never
  * changed in place. The rest of what it reads is compared here. A check that reads anything more belongs in this key,
