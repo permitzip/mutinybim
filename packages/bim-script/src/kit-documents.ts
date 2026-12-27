@@ -323,7 +323,7 @@ import {
   listStandardNoteSets,
   type FormatStandardNoteOptions,
 } from "./standard-notes";
-import { drafting, type DetailViewSpec } from "./kit-drafting";
+import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextSpec } from "./kit-drafting";
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
@@ -344,6 +344,7 @@ import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingSchedule
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
 import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
+import { assetRegisterSchedule } from "./kit-asset-register";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -552,6 +553,8 @@ export interface AutoDimensionSpec {
   readonly overall?: boolean;
   /** Distance between the two strings on paper when overall is true (default 3/8"). */
   readonly overallSpacing?: Measure;
+  /** An opaque background under every dimension's text. */
+  readonly mask?: boolean;
   /** Leave out what this view already dimensions the same way (a saved dimension of the same kind and direction on the same element ends), so running the script again adds nothing. Needs "drawing_item" in reads.kinds. Default false. */
   readonly skipExisting?: boolean;
 }
@@ -834,7 +837,7 @@ export interface SpotElevationSpec {
   readonly label?: { readonly view: string; readonly head: { readonly x: Measure; readonly y: Measure }; readonly id?: string };
 }
 
-export interface DimensionInViewSpec {
+export interface DimensionInViewSpec extends DimensionTextSpec {
   /** The view (plan or detail) it is drawn in. */
   readonly view: string;
   /** The two ends, on plan. */
@@ -856,7 +859,7 @@ export interface DimensionInViewSpec {
  * camera makes of it on paper. Give the two ends (`from`, `to`), or `along`
  * for one edge of an element's body.
  */
-export interface Dimension3dSpec {
+export interface Dimension3dSpec extends DimensionTextSpec {
   /** The locked saved 3D view it is drawn in. */
   readonly view: string;
   /** The two ends: model points, or points on elements (they then follow the element). */
@@ -2321,6 +2324,7 @@ const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ numbe
 const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
 const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
 const TEMPLATE_OPTIONS = knownOptionKeys<TemplateScheduleSpec>({ template: true, name: true, filters: true, id: true });
+const DIMENSION_TEXT_CHANGE_OPTIONS = knownOptionKeys<Parameters<typeof documents.updateDimensionText>[2]>({ textMove: true, mask: true });
 
 function templateDefinition(spec: TemplateScheduleSpec): ScheduleDefinitionV2 {
   assertKnownOptions(spec, TEMPLATE_OPTIONS, "documents.schedule (template form)");
@@ -3289,6 +3293,8 @@ export const documents = {
   },
   /** Creates a live bill of materials schedule: one row per part type, linked cut sheets, LONG LEAD against `longLeadOver`. */
   billOfMaterialsSchedule,
+  /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
+  assetRegisterSchedule,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");
@@ -5024,6 +5030,7 @@ export const documents = {
         ...(spec.at ? { at: { x: mm(spec.at.x, "Dimension line x"), y: mm(spec.at.y, "Dimension line y") } } : {}),
         ...(spec.overall ? { overall: true } : {}),
         ...(spec.overallSpacing ? { overallSpacingMm: mm(spec.overallSpacing, "Overall spacing") } : {}),
+        ...(spec.mask !== undefined ? { mask: spec.mask } : {}),
         idPrefix: ctx.id("adim"),
         skipExisting: spec.skipExisting ?? false,
       });
@@ -5460,7 +5467,7 @@ export const documents = {
     });
     if (in3d) {
       const axis = (spec as Dimension3dSpec).axis;
-      ctx.edit({ type: "add_drawing_item", itemId, ownerId: spec.view, shape: "dimension", points: in3d.points, dim: { kind: "aligned", offsetMm: in3d.offsetMm, anchors3d: in3d.anchors3d, ...(axis ? { axis3d: axis } : {}) } });
+      ctx.edit({ type: "add_drawing_item", itemId, ownerId: spec.view, shape: "dimension", points: in3d.points, dim: { kind: "aligned", offsetMm: in3d.offsetMm, anchors3d: in3d.anchors3d, ...(axis ? { axis3d: axis } : {}), ...dimensionTextFields(spec, "documents.dimension") } });
       return itemId;
     }
     if (!("from" in spec) || !spec.from || !spec.to || isModel3dTarget(spec.from) || isModel3dTarget(spec.to) || "along" in spec) {
@@ -5476,9 +5483,28 @@ export const documents = {
         { x: mm(flat.from.x, "Dimension start x"), y: mm(flat.from.y, "Dimension start y") },
         { x: mm(flat.to.x, "Dimension end x"), y: mm(flat.to.y, "Dimension end y") },
       ],
-      dim: { kind: flat.kind ?? "aligned", offsetMm: flat.offset ? mm(flat.offset, "Dimension offset") : -8, ...(flat.direction ? { direction: flat.direction } : {}), ...(flat.refs ? { refs: flat.refs } : {}) },
+      dim: { kind: flat.kind ?? "aligned", offsetMm: flat.offset ? mm(flat.offset, "Dimension offset") : -8, ...(flat.direction ? { direction: flat.direction } : {}), ...(flat.refs ? { refs: flat.refs } : {}), ...dimensionTextFields(flat, "documents.dimension") },
     });
     return itemId;
+  },
+  /**
+   * Moves an existing dimension's text or gives it an opaque background. `textMove` replaces every move the
+   * dimension stores, and null puts all its text back where it prints by itself; `mask: null` makes it see-through.
+   */
+  updateDimensionText(ctx: ScriptContext, dimensionId: string, changes: { readonly textMove?: DimensionTextSpec["textMove"] | null; readonly mask?: boolean | null }): void {
+    assertKnownOptions(changes, DIMENSION_TEXT_CHANGE_OPTIONS, "documents.updateDimensionText");
+    const dim = onWorking(ctx, "documents.updateDimensionText", (m) => {
+      const el = m.elements[dimensionId];
+      if (el?.kind !== "drawing_item" || el.deleted || !el.dim) throw new ScriptRunError(`No dimension "${dimensionId}" on this model. Give its id, and add "drawing_item" to reads.kinds.`);
+      return el.dim;
+    });
+    const { textMoves, mask, ...rest } = dim;
+    const next = dimensionTextFields({ ...(changes.textMove ? { textMove: changes.textMove } : {}), ...(typeof changes.mask === "boolean" ? { mask: changes.mask } : {}) }, "documents.updateDimensionText");
+    ctx.edit({
+      type: "update_drawing_item",
+      itemId: dimensionId,
+      dim: { ...rest, ...(changes.textMove === undefined && textMoves ? { textMoves } : {}), ...(changes.mask === undefined && mask !== undefined ? { mask } : {}), ...next },
+    });
   },
   /**
    * Where a place in the model is in a saved 3D view's picture: the frame its notes' and tags' text is
