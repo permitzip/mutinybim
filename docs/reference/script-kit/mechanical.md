@@ -2787,13 +2787,13 @@ export default defineScript({
 
 ## mechanical.envelopeSchedule
 
-Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (`assemblies` with U-factor, R-eff, SHGC, `thermalMassMode`, `heatCapacityJPerM2K`, EnergyPlus construction names, `byOrientation` and per-surface `surfaces` separating `planNorthLabel` from `trueAzimuthDeg` / `trueCardinal`, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, EPD, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest). `spaceAssumptions[].gainHours` gives the hours each room's people, lights and equipment run on a cooling design day and whether the room, its unit or nothing set them; see the `load-assumptions` example. `spaceAssumptions[].use` names the built-in use a room's defaults follow, or in `problem` why none matched; see `library-use-loads`. Pass `codeBasis: "iecc_2021"` with `occupancy: "group_r"` to check against IECC 2021 Tables C402.1.4 and C402.4 (mass walls found from the assembly, glass walls counted as fenestration, WWR 30 %); `simulationBasis.codeLimits` names the tables and `simulationBasis.climateZoneSource` says whether the zone was authored, overridden, taken from a weather station, estimated from the nearest reference station, or assumed (with a warning).
+Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (`assemblies` with U-factor, R-eff, SHGC, `thermalMassMode`, `heatCapacityJPerM2K`, EnergyPlus construction names, `byOrientation` and per-surface `surfaces` separating `planNorthLabel` from `trueAzimuthDeg` / `trueCardinal`, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, EPD, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest). `spaceAssumptions[].gainHours` gives the hours each room's people, lights and equipment run on a cooling design day and whether the room, its unit or nothing set them; see the `load-assumptions` example. `spaceAssumptions[].use` names the built-in use a room's defaults follow, or in `problem` why none matched; see `library-use-loads`. Pass `codeBasis: "iecc_2021"` with `occupancy: "group_r"` to check against IECC 2021 Tables C402.1.4 and C402.4 (mass walls found from the assembly, glass walls counted as fenestration, WWR 30 %); `simulationBasis.codeLimits` names the tables and `simulationBasis.climateZoneSource` says whether the zone was authored, overridden, taken from a weather station, estimated from the nearest reference station, or assumed (with a warning). `compilerWarnings` says where the EnergyPlus input rests on defaults for the rooms covered: surfaces on a category default construction or an unused layer set (and why), and door and window instances on the default U-factor or SHGC or left off adiabatic or ground surfaces; one line per reason with a count and at most five element ids. See the `envelope-compiler-notes` example; sheet M-303 prints how many notes there are.
 
 ```ts
 envelopeSchedule(ctx: ScriptContext, spec?: BuildingEnvelopeScheduleSpec): BuildingEnvelopeScheduleResult
 ```
 
-Topics: mechanical, hvac, envelope, iecc, iecc 2021, c402, code basis, climate zone, group r, multifamily, curtain wall, ashrae 90.1, ashrae 183, wwr, u-factor, r-value, shgc, thermal mass, thermalMassMode, heatCapacityJPerM2K, plan north, true north, trueAzimuthDeg, surfaces, energyplus, load assumptions, infiltration, lpd, epd, plug load, occupancy hours, gain hours
+Topics: mechanical, hvac, envelope, iecc, iecc 2021, c402, code basis, climate zone, group r, multifamily, curtain wall, ashrae 90.1, ashrae 183, wwr, u-factor, r-value, shgc, thermal mass, thermalMassMode, heatCapacityJPerM2K, plan north, true north, trueAzimuthDeg, surfaces, energyplus, load assumptions, infiltration, lpd, epd, plug load, occupancy hours, gain hours, compilerWarnings, compiler notes, default construction, default U-factor, default SHGC
 
 <details><summary>Example script</summary>
 
@@ -2805,7 +2805,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const env = mechanical.envelopeSchedule(ctx);
-    ctx.report("Envelope & EnergyPlus basis", { wwrPct: env.overallWwrPct, uaBtuhF: env.totalUaBtuhPerF, assemblies: env.assemblies.length });
+    ctx.report("Envelope & EnergyPlus basis", { wwrPct: env.overallWwrPct, uaBtuhF: env.totalUaBtuhPerF, assemblies: env.assemblies.length, compilerWarnings: env.compilerWarnings });
   },
 });
 ```

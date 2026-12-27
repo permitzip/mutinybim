@@ -130,11 +130,11 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
       ...VENT_LAYOUT_RULES,
     ]);
     const plumbingHits = findings.filter((f) => plumbingRuleIds.has(f.rule));
-    // Only P-118's two are intended: vents drawn open below their roof to show the check. The P-001 air admittance
+    // Only P-119's two are intended: vents drawn open below their roof to show the check. The P-001 air admittance
     // valve detail drains to a stack whose stack vent goes through a roof to the open air (IPC 918.7); any other finding is a regression.
     expect(plumbingHits.map((f) => [f.rule, f.severity, f.subject, f.elementIds])).toEqual([
-      ["vent-roof-terminal", "warning", "vent_pipe_open_below_roof", [`${VENT_END_ATTIC}-s1`]],
-      ["vent-roof-terminal", "warning", "vent_pipe_open_below_roof", [`${VENT_END_ROOM}-s1`]],
+      ["vent-roof-review", "warning", "vent_pipe_open_below_roof", [`${VENT_END_ATTIC}-s1`]],
+      ["vent-roof-review", "warning", "vent_pipe_open_below_roof", [`${VENT_END_ROOM}-s1`]],
     ]);
     // Every one of those rules ran: none is missing from the rule set the check used.
     const ran = new Set(activeLintRules().map((r) => r.id));
@@ -307,7 +307,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
         excludeSystemIds: [
           "sys-s627-water", "sys-s649-water", "sys-s649-water-b", "sys-s650-flange", "sys-s650-small",
           "sys-s650-large", "sys-s649-drain", "sys-s649-drain-b",
-          "imp.showcase-ifc-pitched-reducer.showcase-ifc-pitched-reducer-sanitary",
+          "imp.showcase-ifc-pitched-reducer.showcase-ifc-pitched-reducer-sanitary", "sys-p117-sanitary",
           VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM,
         ],
       });
@@ -531,10 +531,10 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     const ventNote = model.elements["note-p102-venting-check"];
     const ventNoteText = ventNote?.kind === "drawing_item" ? JSON.stringify(ventNote) : "";
     expect(ventNoteText).toContain("VENTING CHECK (IPC CHAPTER 9)");
-    expect(ventNoteText).toContain("9 fixtures, 11 venting layout rules, no findings.");
+    expect(ventNoteText).toContain("9 fixtures, 12 venting layout rules, no findings.");
     expect(ventNoteText).toMatch(/Horizontal wet vent \(912\): WC-1, WC-2, WC-3, WC-4/);
     const venting = analyzeVentLayout(model);
-    // Only the two vents P-118 draws open below their roof. The P-001 valve detail has none: its drain has a stack vent to the open air (IPC 918.7).
+    // Only the two vents P-119 draws open below their roof. The P-001 valve detail has none: its drain has a stack vent to the open air (IPC 918.7).
     expect(venting.findings.map((f) => [f.code, f.anchorId, f.systemId])).toEqual([
       ["vent_pipe_open_below_roof", `${VENT_END_ATTIC}-s1`, VENT_OPEN_ENDS_SYSTEM],
       ["vent_pipe_open_below_roof", `${VENT_END_ROOM}-s1`, VENT_OPEN_ENDS_SYSTEM],

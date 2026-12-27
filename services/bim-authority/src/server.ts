@@ -27,6 +27,8 @@ import {
   kernelScheduleEvaluator,
   mergeSessionHandler,
   sequencerLander,
+  receivedReader,
+  type ReceivedReader,
   type BranchMergeIntoHost,
   type HistoryReader,
   type MainLander,
@@ -335,6 +337,7 @@ function mergeHandler(input: {
   readonly mainHistory: HistoryReader;
   readonly conns: ReadonlyMap<string, LiveConn>;
   readonly source: MergeApprovalSource;
+  readonly received?: ReceivedReader;
 }) {
   return mergeSessionHandler({
     source: input.source,
@@ -343,6 +346,7 @@ function mergeHandler(input: {
       mainHistory: input.mainHistory,
       branchHistory: branchHistory(() => input.service.current()?.baseRevision ?? input.branchRef.baseRevision, input.store, input.mainHistory),
       branchHead: await input.sequencer.head(),
+      ...(input.received ? { received: input.received } : {}),
     }),
     who: (connectionId, principal) => {
       const conn = input.conns.get(connectionId);
@@ -487,6 +491,11 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
       });
     },
   };
+  const parentLineageId = chain?.[1]?.lineage.id ?? null;
+  // What the parent got of this branch's work through other branches: for merging into it and for updating from it.
+  const received = parentLineageId && branchRef
+    ? receivedReader({ baseModelId, rows: () => pgLineages.rows(baseModelId), line: mergeInto.line, decided: mergeInto.decided }, branchRef.branchId, () => parentLineageId)
+    : undefined;
   branchService = new BranchService({
     modelId,
     registry: branchRegistry,
@@ -515,6 +524,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
                 branchHeadModel,
                 mainHistory,
                 branchHistory: ownHistory,
+                ...(received ? { received } : {}),
                 upgradePolicy: sequencer.upgradePolicy(),
                 ...(chain?.[1] && chain[1].lineage.parent !== null ? { ontoName: `"${chain[1].lineage.name}"` } : {}),
                 ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
@@ -556,6 +566,8 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
                 autoMergedIds: computed.autoMergedIds,
                 conflicts: [],
                 ...(computed.warnings ? { warnings: computed.warnings } : {}),
+                ...(computed.notDeleted ? { notDeleted: computed.notDeleted } : {}),
+                ...(computed.checkCutShort ? { checkCutShort: true } : {}),
                 message: computed.message,
               };
             }),
@@ -608,8 +620,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
       })
       .catch((err: unknown) => console.error("[bim-authority] reading the head after a commit failed", { modelId, err }));
   });
-  const parentLineageId = chain?.[1]?.lineage.id ?? null;
-  const merge = mergeApprovals && branchRef && mainHistory && parentModelId && parentLineageId ? mergeHandler({ modelId, branchRef, parentModelId, parentLineageId, service, sequencer, store, mainHistory, conns, source: mergeApprovals }) : null;
+  const merge = mergeApprovals && branchRef && mainHistory && parentModelId && parentLineageId ? mergeHandler({ modelId, branchRef, parentModelId, parentLineageId, service, sequencer, store, mainHistory, conns, source: mergeApprovals, ...(received ? { received } : {}) }) : null;
   const lineages = new LineageService({
     baseModelId,
     lineageId: chain?.[0]?.lineage.id ?? (await pgLineages.rows(baseModelId))[0]?.lineage.id ?? "",

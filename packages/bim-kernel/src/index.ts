@@ -259,7 +259,7 @@ export { PLAY_MODEL_ID, makePlayCopy, playCopy, playStartView, updatePlayCopy, t
 export * from "./use/settings";
 export * from "./use/ride-schema";
 export * from "./use/ride";
-export { notingReads, ReadIndex, readingKinds, withElementReads, type ElementReads } from "./elements/reads";
+export { directReadsInPass, notingReads, ReadIndex, readingKinds, withElementReads, type ElementReads } from "./elements/reads";
 export * from "./part-model/avatar";
 export * from "./part-model/avatar-gait";
 export { avatarSteps } from "./part-model/avatar-cycle";
@@ -312,6 +312,7 @@ export * from "./qto";
 export * from "./drawing/issue-variants";
 export * from "./drawing/deliverable-matrix";
 export * from "./drawing/deliverable-approval";
+export * from "./drawing/record-set";
 export * from "./drawing/phase-readiness";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
