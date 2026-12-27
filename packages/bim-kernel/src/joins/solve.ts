@@ -78,6 +78,20 @@ interface Layer {
  */
 class LookedUp {
   private readonly index = new ReadIndex();
+  private readonly cuts = new Map<string, Set<string>>();
+
+  /** A mixed-width continuation can depend on the other end of its neighbor. */
+  watchCut(arm: string, reader: string): void {
+    const readers = this.cuts.get(arm);
+    if (readers) readers.add(reader);
+    else this.cuts.set(arm, new Set([reader]));
+  }
+
+  staleCuts(stale: Set<string>): void {
+    if (!this.cuts.size) return;
+    // Only direct reads: the opposite-end probe itself never probes again.
+    for (const id of [...stale]) for (const reader of this.cuts.get(id) ?? NONE) stale.add(reader);
+  }
 
   /** What `work` finds out about a line, noting the records it reads. */
   note<T>(id: string, elements: Elements, work: (elements: Elements) => T): T {
@@ -245,8 +259,9 @@ function derive(base: Layer, from: Elements, to: Elements, changedIds: readonly 
     lines.set(id, now);
   }
   if (stale.size === 0) return base;
-  // An end is solved from the lines in its own cell, so only lines in a changed line's cells can be answered differently.
+  // Invalidate the local ends, then any arms that read those ends to agree on a shared cut.
   for (const key of near) for (const list of [lookupCell(base, key), cells.get(key) ?? NONE]) for (const id of list) stale.add(id);
+  looked.staleCuts(stale);
   const next: Layer = { parent: base, lines, cells, depth: base.depth + 1, phases, stale, looked, ...unsolved() };
   return next.depth > MAX_DEPTH ? fold(next) : next;
 }
@@ -506,7 +521,7 @@ function mostAcross(me: Frame, meets: readonly Meeting[]): Frame | null {
   return across;
 }
 
-function solveEnd(ctx: Ctx, me: Frame, end: End): EndSolve {
+function solveEnd(ctx: Ctx, me: Frame, end: End, checkOpposite = true): EndSolve {
   const at = end === "start" ? 0 : me.length;
   const free: EndSolve = { style: "free", with: [], left: at, right: at };
   if (instanceTrue(ctx.elements[me.line.id], DISALLOW_JOIN_KEYS[end])) return free;
@@ -594,7 +609,15 @@ function solveEnd(ctx: Ctx, me: Frame, end: End): EndSolve {
     if (l === null || r === null) return false;
     const station = joint === "start" ? 0 : arm.length;
     if (Math.abs(l - station) > reach || Math.abs(r - station) > reach) return false;
-    return joint === "start" ? Math.max(l, r) < arm.length : Math.min(l, r) > 0;
+    const start = joint === "start";
+    if (start ? Math.max(l, r) >= arm.length : Math.min(l, r) <= 0) return false;
+    // Two tees can each fit against the authored endpoints while together
+    // inverting a face. Compare with the other end's independent proposal.
+    // Both neighbors reach the same decision without recursing down the run.
+    if (!checkOpposite || (start ? Math.max(l, r) <= 0 : Math.min(l, r) >= arm.length)) return true;
+    if (arm !== me) ctx.layer.looked.watchCut(arm.line.id, me.line.id);
+    const opposite = solveEnd(ctx, arm, start ? "end" : "start", false);
+    return start ? l < opposite.left && r < opposite.right : l > opposite.left && r > opposite.right;
   };
   for (const other of meets) {
     if (!other.end || !inLine(top, other.frame)) continue;

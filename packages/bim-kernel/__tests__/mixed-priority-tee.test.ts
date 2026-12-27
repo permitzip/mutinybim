@@ -86,3 +86,21 @@ describe("a partition meeting two walls end to end", () => {
     expect(junction(100, 150, 100, false, 500).bounds()).toEqual({ leftEnd: 0, rightStart: 0, stemEnd: -75 });
   });
 });
+
+it.each([false, true])("keeps positive faces and shared cuts when both ends trim the same short arm (reversed: %s)", reversed => {
+  for (const length of [160, 200, 240]) {
+    const { m, wall, outline } = junction(200, 300, 200, reversed, 0, 0, length);
+    wall("outer", -3000, 0, -length, 0, 300);
+    expect(Math.min(...outline("right").map(p => p.x))).toBe(-100);
+    wall("up", -length, 0, -length, 2000, 200);
+    const [a, b] = length > 200 ? [-length + 100, -100] : [-length, 0];
+    for (const [id, low, high] of [["outer", -3000, a], ["left", a, b], ["right", b, 3000]] as const) {
+      const { faces } = lineJoinsOf(m.head.elements, id)!;
+      expect(faces.endLeft).toBeGreaterThan(faces.startLeft);
+      expect(faces.endRight).toBeGreaterThan(faces.startRight);
+      const xs = outline(id).map(p => p.x);
+      expect([Math.min(...xs), Math.max(...xs)]).toEqual([low, high]);
+      expect(hostSolidBlocks(m.head.elements, m.head.elements[id]!, 2700)).toEqual([{ outline: outline(id), z0: 0, z1: 2700 }]);
+    }
+  }
+});
