@@ -4561,14 +4561,14 @@ export function sheetViewportOverlaps(model: ModelState, sheetId: string): Viewp
   return out;
 }
 
-/** The elements a tag names and a dimension's points follow. They can stand on a level the view doesn't show. */
+/** The elements a tag names, and what a dimension's points and a note's leaders follow. They can stand on a level the view doesn't show, and a detail shows none. */
 function followedBy(item: DrawingItem): string[] {
-  return [item.tag, ...(item.dim?.refs ?? []), ...(item.dim?.anchors3d ?? [])].flatMap((ref) => ref?.elementId ?? []);
+  return [item.tag, ...(item.dim?.refs ?? []), ...(item.dim?.anchors3d ?? []), ...leadersOf(item.note).flatMap((l) => [l.ref, l.anchor])].flatMap((ref) => ref?.elementId ?? []);
 }
 
 /**
  * What a printed sheet depends on: the sheet, its viewports, its views and
- * their drawing items, what their tags and dimensions follow, and the model
+ * their drawing items, what their tags, dimensions and note leaders follow, and the model
  * elements on the levels its views show or can draw work from (every model
  * element when a placed view has no level, or a project-wide calculation
  * block is on it). Print and issue check

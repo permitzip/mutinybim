@@ -8,6 +8,7 @@
 import {
   analyzeAnnotationConflicts,
   annotationReferenceProblems,
+  buildSheetSceneFor,
   buildViewScene,
   checkDetailView,
   commandSchema,
@@ -22,6 +23,8 @@ import {
   layoutNote,
   resolveReference,
   sheetAnnotationReferenceProblems,
+  sheetBaseSceneStats,
+  sheetDependsOn,
   UNRESOLVED_LEADER_COLOR,
   type DrawingItem,
   type ModelState,
@@ -451,5 +454,47 @@ describe("older writers: no write of a followed note reaches a peer that would d
     expect(first(m.head, "N")?.ref).toBeUndefined();
     m.ok({ type: "move_text_note", itemId: "N", at: P(2700, 1500) }, OLDER);
     m.ok({ type: "delete_text_note", itemId: "N" }, OLDER);
+  });
+});
+
+describe("a sheet showing a detail whose note points at the model", () => {
+  /** A sheet with only a detail on it, which shows no level: just the leaders say what it follows. */
+  const placed = (leaders: readonly object[]): Log => {
+    const m = detail();
+    for (const [id, y] of [["W1", 0], ["W2", 2000], ["W3", 5000]] as const) m.ok({ type: "create_element", kind: "wall", elementId: id, levelId: "L1", placement: { kind: "line", start: P(0, y), end: P(3000, y) } });
+    m.ok(NOTE("N", leaders));
+    m.ok({ type: "create_sheet", sheetId: "sh", number: "A-501", name: "Details" });
+    m.ok({ type: "place_viewport", viewportId: "vp", sheetId: "sh", viewId: "det", center: P(300, 250), scale: 8 });
+    return m;
+  };
+  const to = (id: string) => ({ to: P(0), ref: { elementId: id, anchor: "end" } });
+  const stretch = (m: Log, id: string) => m.ok({ type: "move_wall", wallId: id, delta: P(600) });
+  const drawn = (m: ModelState) => JSON.stringify(buildSheetSceneFor(m, "sh", { projectName: "T" }).primitives);
+  /** The same model with nothing kept from an earlier drawing. */
+  const fresh = (m: ModelState) => drawn({ ...m, elements: { ...m.elements } });
+
+  it.each([
+    ["its first leader", [to("W1")], ["W1"]],
+    ["another leader", [to("W1"), to("W2")], ["W1", "W2"]],
+  ] as const)("is drawn again, and counts as changed, when the target of %s moves", (_name, leaders, followed) => {
+    for (const id of ["W1", "W2"]) {
+      if (!(followed as readonly string[]).includes(id)) continue;
+      const m = placed(leaders), before = drawn(m.head), depends = sheetDependsOn(m.head, "sh");
+      stretch(m, id);
+      expect(drawn(m.head)).toBe(fresh(m.head));
+      expect(drawn(m.head)).not.toBe(before);
+      // The print panel counts its unsaved edits with the same rule.
+      expect(depends(id, m.head.elements[id])).toBe(true);
+    }
+  });
+
+  it("is left alone when a wall no leader points at moves", () => {
+    const m = placed([to("W1"), to("W2")]);
+    drawn(m.head);
+    const { builds } = sheetBaseSceneStats(), depends = sheetDependsOn(m.head, "sh");
+    stretch(m, "W3");
+    drawn(m.head);
+    expect(sheetBaseSceneStats().builds).toBe(builds);
+    expect(depends("W3", m.head.elements.W3)).toBe(false);
   });
 });
