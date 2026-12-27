@@ -4,7 +4,7 @@ import { recordsOfKinds, type ModelState } from "@permitzip/bim-kernel";
 import { aabbOverlap, elementShape } from "@permitzip/bim-lint";
 import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { BARRIER_READS } from "./rules";
-import { barriersOf, mayPassThrough, PASSING_KINDS, penetrationFinding, type BarrierFinding } from "./solve";
+import { barriersOf, mayPassThrough, PASSING_KINDS, penetrationFindings, type BarrierFinding } from "./solve";
 
 /** What `barriers.review` returns: the answer the checks report from, as plain numbers in millimetres. */
 
@@ -16,7 +16,7 @@ function penetrations(model: ModelState): BarrierFinding[] {
   return recordsOfKinds(model.elements, PASSING_KINDS).flatMap((el) => {
     const near = solution.pieces.filter((p) => p.panels.length > 0 && mayPassThrough(solution, p, el));
     const shape = near.length > 0 ? elementShape(model.elements, el, (name) => levels.get(name) ?? null) : null;
-    return shape ? near.flatMap((p) => (p.panels.some((panel) => aabbOverlap(panel.box, shape.box)) ? (penetrationFinding(model, solution, p, el, shape.pieces()) ?? []) : [])) : [];
+    return shape ? near.flatMap((p) => (p.panels.some((panel) => aabbOverlap(panel.box, shape.box)) ? penetrationFindings(model, solution, p, el, shape.pieces()) : [])) : [];
   });
 }
 

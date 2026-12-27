@@ -55,7 +55,7 @@ export {
 export { memberFrame, stationRange, frameBox, framePoint, frameStations, engagedInterval, engagedEdge, deepestOverlap, type MemberFrame, type Ranges as MemberRanges, type Axis as MemberAxis } from "./geometry/member";
 export { wallHeightsAt } from "./shapes";
 export { UniformGrid } from "./spatial/grid";
-export { aabbOfPoints, aabbOverlap } from "./geometry/convex";
+export { aabbOfPoints, aabbOverlap, visitConvexEdges } from "./geometry/convex";
 export { p3 } from "./geometry/convex";
 export { classSolidConvexes, measuredOnOutline, partPieces, partPrimitives, placedFloor } from "./shapes";
 export { elementShape, elementName, convexHull2 } from "./shapes";

@@ -2,7 +2,7 @@
 import type { BimElement } from "@permitzip/bim-kernel";
 import { clip, feet, growAabb, type LintElementKind, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { BARRIER_KINDS, BARRIER_LAP_KIND, BARRIER_PIECE_KIND, readBarrierLap } from "./records";
-import { barriersOf, CONTACT_MM, mayPassThrough, PASSING_KINDS, penetrationFinding, type BarrierFinding, type BarrierRule } from "./solve";
+import { barriersOf, CONTACT_MM, mayPassThrough, PASSING_KINDS, penetrationFindings, type BarrierFinding, type BarrierRule } from "./solve";
 
 /**
  * Checks on what keeps water and air out. They report what `solve.ts`
@@ -65,8 +65,7 @@ export const BARRIER_RULES: readonly RuleDef[] = [
           const other = body.elementId ? ctx.model.elements[body.elementId] : undefined;
           if (!other || seen.has(other.id) || !mayPassThrough(solution, piece, other) || !ctx.coexists(piece.element.id, other.id)) continue;
           seen.add(other.id);
-          const f = penetrationFinding(ctx.model, solution, piece, other, body.pieces());
-          if (f) report(ctx, f);
+          for (const f of penetrationFindings(ctx.model, solution, piece, other, body.pieces())) report(ctx, f);
         }
       }
     },

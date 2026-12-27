@@ -443,13 +443,14 @@ const meanOf = (points: readonly P3[]): P3 => {
   return p3(sum.x / points.length, sum.y / points.length, sum.z / points.length);
 };
 
-/** Where a body goes through a piece, or null: it stands on both sides of one of its panels, and its middle line meets the sheet inside its outline. */
-export function passesThrough(piece: PieceShape, bodies: readonly Convex[]): P3 | null {
+/** Each location where a body goes through a piece: it stands on both sides of one of its panels, and its middle line meets the sheet inside its outline. */
+function* crossings(piece: PieceShape, bodies: readonly Convex[]) {
   for (const panel of piece.panels) {
     const { normal: n, centre: c } = panel;
     const depth = (p: P3) => (p.x - c.x) * n.x + (p.y - c.y) * n.y + (p.z - c.z) * n.z;
     const clear = panel.thicknessMm / 2 + CONTACT_MM;
-    for (const { points } of bodies) {
+    for (const body of bodies) {
+      const { points } = body;
       const front = points.filter((p) => depth(p) > clear), back = points.filter((p) => depth(p) < -clear);
       if (front.length === 0 || back.length === 0) continue;
       const a = meanOf(front), b = meanOf(back);
@@ -460,18 +461,17 @@ export function passesThrough(piece: PieceShape, bodies: readonly Convex[]): P3 
         const spread = panel.solid.points.map(along);
         return along(at) >= Math.min(...spread) - CONTACT_MM && along(at) <= Math.max(...spread) + CONTACT_MM;
       });
-      if (within) return at;
+      if (within) yield { at, body, panel: panel.solid };
     }
   }
-  return null;
 }
 
 /** What a piece controls that no stated neighbour carries on round what passes through it: a boot, a collar or a bead has to touch both. */
-export function openRound(solution: BarrierSolution, piece: PieceShape, through: readonly Convex[]): readonly string[] {
+function openRound(solution: BarrierSolution, piece: PieceShape, through: Convex, panel: Convex): readonly string[] {
   const neighbours = [
     ...solution.laps.flatMap((l) => (l.over === piece ? [l.under] : l.under === piece ? [l.over] : [])),
     ...solution.ends.flatMap((e) => (e.piece === piece.piece.id && e.to !== undefined ? (solution.byId.get(e.to) ?? []) : e.to === piece.piece.id ? (solution.byId.get(e.piece) ?? []) : [])),
-  ].filter((n) => gapBetween(n.bodies, through) <= CONTACT_MM);
+  ].filter((n) => n.bodies.some((seal) => distance(seal, through) <= CONTACT_MM && distance(seal, panel) <= CONTACT_MM));
   return ["water", "air", "vapor"].filter((what) => controls(piece, what) && !neighbours.some((n) => controls(n, what)));
 }
 
@@ -483,14 +483,21 @@ export function mayPassThrough(solution: BarrierSolution, piece: PieceShape, el:
   return (PASSING_KINDS as readonly string[]).includes(el.kind) && el.id !== piece.piece.elementId && el.id !== piece.piece.substrateId && !solution.pieces.some((p) => p.piece.elementId === el.id);
 }
 
-/** What goes through a piece with nothing round it, or null. The model check finds its candidates in the clash index, and `barriers.review` by their boxes. */
-export function penetrationFinding(model: ModelState, solution: BarrierSolution, piece: PieceShape, el: BimElement, bodies: readonly Convex[]): BarrierFinding | null {
-  const at = piece.element ? passesThrough(piece, bodies) : null;
-  const open = at ? openRound(solution, piece, bodies) : [];
-  if (!at || open.length === 0) return null;
-  return {
-    rule: "barrier-gap", severity: "error", recordId: piece.piece.id, elementIds: [...elementsOf(piece), el.id], at,
-    message: `${elementName(model.elements, el)} goes through ${piece.label}, and nothing stated carries the ${open.join(" and ")} control round it`,
-    hint: "add the boot, collar or sealant that touches both, make it a barrier piece and state its lap or end",
-  };
+/** Check each local penetration against its own seal. Both lint and the script use the same crossing locations. */
+export function penetrationFindings(model: ModelState, solution: BarrierSolution, piece: PieceShape, el: BimElement, bodies: readonly Convex[]): BarrierFinding[] {
+  if (!piece.element) return [];
+  const gaps = new Map<string, BarrierFinding>();
+  for (const { at, body, panel } of crossings(piece, bodies)) {
+    const open = openRound(solution, piece, body, panel);
+    if (open.length === 0) continue;
+    // Adjacent sheet panels can meet on the same crossing. Keep separate
+    // openings on a single part independently reportable and reviewable.
+    const subject = `crossing:${[at.x, at.y, at.z].map((mm) => Math.round(mm * 1000)).join(",")}:${open.join(",")}`;
+    gaps.set(subject, {
+      rule: "barrier-gap", severity: "error", recordId: piece.piece.id, elementIds: [...elementsOf(piece), el.id], at, subject,
+      message: `${elementName(model.elements, el)} goes through ${piece.label}, and nothing stated carries the ${open.join(" and ")} control round it`,
+      hint: "add the boot, collar or sealant that touches both, make it a barrier piece and state its lap or end",
+    });
+  }
+  return [...gaps.values()];
 }

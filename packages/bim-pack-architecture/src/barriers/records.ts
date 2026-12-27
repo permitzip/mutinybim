@@ -54,30 +54,33 @@ export const END = { piece: key("piece"), edges: key("edges"), opening: key("at_
 const text = (k: string, label: string, classes: readonly string[], description: string, maxLength = 200): PackParameter =>
   ({ key: k, label, classes: [...classes], valueType: "text", maxLength, group: "Barrier", description });
 
+const BARRIER_END_CLASS = "arch.barrier_end";
+const BARRIER_LAP_CLASS = "arch.barrier_lap";
+const BARRIER_PIECE_CLASS = "arch.barrier_piece";
 /** The values a person edits. Which element a record is about is a reference, set by script, and nobody types an id into a cell. */
 export const BARRIER_PARAMETER_SET: PackParameterSet = {
   id: "architecture.barriers",
   label: "Water, air, vapor and thermal control",
   parameters: [
-    text(PIECE.name, "Barrier piece", [BARRIER_PIECE_KIND], "What the piece is called (Sill pan, Head flashing).", 80),
-    text(PIECE.controls, "Controls", [BARRIER_PIECE_KIND], "What it keeps out or in: water, air, vapor, thermal, with a space between them.", 40),
-    { key: LAP.required, label: "Required lap", classes: [BARRIER_LAP_KIND], valueType: "quantity", kind: "length", unit: "mm", group: "Barrier", description: "The shortest lap somebody requires. The lap itself is measured from the two pieces." },
-    text(LAP.basis, "Lap required by", [BARRIER_LAP_KIND], "Where the required lap comes from (a product data sheet, a detail, a code section)."),
-    { key: LAP.bond, label: "Bond", classes: [BARRIER_LAP_KIND], valueType: "choice", choices: [...BARRIER_BONDS], group: "Barrier", description: "How the lap is held. A loose or fastened lap sheds water but does not stop air." },
-    { key: LAP.foldedBack, label: "Folded back, closed later", classes: [BARRIER_LAP_KIND], valueType: "boolean", group: "Barrier", description: "The upper piece is left loose and laid down after the lower one is in, as a wall sheet is over a head flashing." },
-    { key: LAP.compatible, label: "Materials compatible", classes: [BARRIER_LAP_KIND], valueType: "boolean", group: "Barrier", description: "Whether the two materials may touch, as somebody states it. Never worked out." },
-    text(LAP.compatibleBasis, "Compatibility stated by", [BARRIER_LAP_KIND], "Where that comes from (a compatibility chart, a letter)."),
-    text(END.edges, "Edges", [BARRIER_END_KIND], `The edges it is about, with a space between them: ${BARRIER_EDGES.join(", ")}.`, 80),
-    { key: END.how, label: "Edge ends", classes: [BARRIER_END_KIND], valueType: "choice", choices: [...BARRIER_ENDS], group: "Barrier", description: "How the edge stops." },
-    text(END.basis, "End detail by", [BARRIER_END_KIND], "Where the end detail comes from."),
+    text(PIECE.name, "Barrier piece", [BARRIER_PIECE_CLASS], "What the piece is called (Sill pan, Head flashing).", 80),
+    text(PIECE.controls, "Controls", [BARRIER_PIECE_CLASS], "What it keeps out or in: water, air, vapor, thermal, with a space between them.", 40),
+    { key: LAP.required, label: "Required lap", classes: [BARRIER_LAP_CLASS], valueType: "quantity", kind: "length", unit: "mm", group: "Barrier", description: "The shortest lap somebody requires. The lap itself is measured from the two pieces." },
+    text(LAP.basis, "Lap required by", [BARRIER_LAP_CLASS], "Where the required lap comes from (a product data sheet, a detail, a code section)."),
+    { key: LAP.bond, label: "Bond", classes: [BARRIER_LAP_CLASS], valueType: "choice", choices: [...BARRIER_BONDS], group: "Barrier", description: "How the lap is held. A loose or fastened lap sheds water but does not stop air." },
+    { key: LAP.foldedBack, label: "Folded back, closed later", classes: [BARRIER_LAP_CLASS], valueType: "boolean", group: "Barrier", description: "The upper piece is left loose and laid down after the lower one is in, as a wall sheet is over a head flashing." },
+    { key: LAP.compatible, label: "Materials compatible", classes: [BARRIER_LAP_CLASS], valueType: "boolean", group: "Barrier", description: "Whether the two materials may touch, as somebody states it. Never worked out." },
+    text(LAP.compatibleBasis, "Compatibility stated by", [BARRIER_LAP_CLASS], "Where that comes from (a compatibility chart, a letter)."),
+    text(END.edges, "Edges", [BARRIER_END_CLASS], `The edges it is about, with a space between them: ${BARRIER_EDGES.join(", ")}.`, 80),
+    { key: END.how, label: "Edge ends", classes: [BARRIER_END_CLASS], valueType: "choice", choices: [...BARRIER_ENDS], group: "Barrier", description: "How the edge stops." },
+    text(END.basis, "End detail by", [BARRIER_END_CLASS], "Where the end detail comes from."),
   ],
 };
 
-const barrierClass = (id: string, label: string, description: string): PackClass => ({ id, label, discipline: "architecture", recognize: { elementKinds: [id] }, description });
+const barrierClass = (id: string, kind: string, label: string, description: string): PackClass => ({ id, label, discipline: "architecture", recognize: { elementKinds: [kind] }, description });
 export const BARRIER_CLASSES: readonly PackClass[] = [
-  barrierClass(BARRIER_PIECE_KIND, "Barrier pieces", "An element, a layer of one or some bodies of a part that keeps water, air, vapor or heat out or in"),
-  barrierClass(BARRIER_LAP_KIND, "Barrier laps", "Which of two barrier pieces goes over the other, the lap required and how it is held"),
-  barrierClass(BARRIER_END_KIND, "Barrier edge ends", "How some edges of a barrier piece stop"),
+  barrierClass(BARRIER_PIECE_CLASS, BARRIER_PIECE_KIND, "Barrier pieces", "An element, a layer of one or some bodies of a part that keeps water, air, vapor or heat out or in"),
+  barrierClass(BARRIER_LAP_CLASS, BARRIER_LAP_KIND, "Barrier laps", "Which of two barrier pieces goes over the other, the lap required and how it is held"),
+  barrierClass(BARRIER_END_CLASS, BARRIER_END_KIND, "Barrier edge ends", "How some edges of a barrier piece stop"),
 ];
 
 export interface BarrierPiece {

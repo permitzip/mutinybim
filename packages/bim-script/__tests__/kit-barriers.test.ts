@@ -255,24 +255,28 @@ describe("edges, gaps and what goes through", () => {
   });
 
   it("finds a post through the sheet until a collar that touches both is stated", async () => {
-    const through = (collar: "none" | "stated" | "unstated") => script((ctx) => {
+    const through = (collar: "none" | "stated" | "unstated", second: "absent" | "sealed" | "open" = "absent") => script((ctx) => {
       const s = site(ctx);
       const wrb = barriers.piece(ctx, { element: s.wall, layer: 1, controls: ["water", "air"], name: "Wall sheet" });
       barred(ctx, wrb);
       const post = parts.part("post", { type: "Post", category: "generic" });
       post.box({ length: inch(4), width: inch(20), height: inch(4) });
+      if (second !== "absent") post.box({ length: inch(4), width: inch(20), height: inch(4) }, { x: inch(24), id: "second" });
       const ring = parts.part("collar", { type: "Collar", category: "generic" });
       ring.box({ length: inch(12), width: inch(SHEET), height: inch(4) }, { base: inch(4), id: "over" }).box({ length: inch(12), width: inch(SHEET), height: inch(4) }, { base: inch(-4), id: "below" })
         .box({ length: inch(4), width: inch(SHEET), height: inch(4) }, { x: inch(4), id: "right" }).box({ length: inch(4), width: inch(SHEET), height: inch(4) }, { x: inch(-4), id: "left" });
       ctx.edit({ type: "save_part_types", label: "post", types: [{ typeId: "t.post", definition: post.build() }, { typeId: "t.collar", definition: ring.build() }] });
       equipment.place(ctx, { level: s.level, type: "t.post", at: { x: inch(120), y: inch(0) }, height: inch(40), mark: "P1" });
       if (collar === "none") return;
-      const placed = equipment.place(ctx, { level: s.level, type: "t.collar", at: { x: inch(120), y: inch(-(6 + SHEET) / 2 - SHEET / 2) }, height: inch(40), mark: "C1" }).id;
-      if (collar === "unstated") return;
-      const piece = barriers.piece(ctx, { element: placed, controls: ["water", "air"], substrate: s.wall, name: "Collar" });
-      barriers.lap(ctx, { over: piece, under: wrb, bond: "adhered" });
-      barred(ctx, piece);
+      for (const x of second === "sealed" ? [120, 144] : [120]) {
+        const placed = equipment.place(ctx, { level: s.level, type: "t.collar", at: { x: inch(x), y: inch(-(6 + SHEET) / 2 - SHEET / 2) }, height: inch(40), mark: x === 120 ? "C1" : "C2" }).id;
+        if (collar === "unstated") return;
+        const piece = barriers.piece(ctx, { element: placed, controls: ["water", "air"], substrate: s.wall, name: "Collar" });
+        barriers.lap(ctx, { over: piece, under: wrb, bond: "adhered" });
+        barred(ctx, piece);
+      }
       const review = barriers.review(ctx);
+      ctx.report("Open along wall", review.findings.filter((f) => f.rule === "barrier-gap").map((f) => f.at.x));
       ctx.report("Gaps", review.findings.filter((f) => f.rule === "barrier-gap").map((f) => f.message));
     });
     const open = checked((await run(through("none"))).model).filter((f) => f.rule === "barrier-gap");
@@ -281,6 +285,15 @@ describe("edges, gaps and what goes through", () => {
     const closed = await run(through("stated"));
     expect(rulesOf(closed.model)).not.toContain("barrier-gap");
     expect(closed.report("Gaps")).toEqual([]);
+    // The second crossing is 12 ft (3657.6 mm) from the origin.
+    const pair = await run(through("stated", "open"));
+    expect(pair.report("Open along wall")).toEqual([expect.closeTo(3657.6)]);
+    const engine = new LintEngine(BARRIER_RULES);
+    engine.build(pair.model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "barrier-gap").map((f) => f.at.x_ft)).toEqual([12]);
+    const both = await run(through("stated", "sealed"));
+    expect(both.report("Gaps")).toEqual([]);
+    expect(rulesOf(both.model)).not.toContain("barrier-gap");
   });
 
   it("finds an opening nothing flashes", async () => {
