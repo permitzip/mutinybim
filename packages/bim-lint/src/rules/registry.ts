@@ -123,6 +123,12 @@ export interface RuleDef {
    * the general rules. Answer false for a pair it can't read.
    */
   settles?(ctx: RuleContext, obstacle: BimElement, el: BimElement, measure: PairMeasure): boolean;
+  /**
+   * The rule whose softer claims these are. They have an id of their own, so accepting one never hides the harder claim
+   * about the same elements. It runs whenever that rule does, or is named in `onlyRules`: a check for the harder claim
+   * never reads as clear because only a softer one was found.
+   */
+  readonly softens?: string;
   /** A cheap element rule to run on touched parts during script preview, even without a requested clash report. */
   readonly previewOnPlacement?: boolean;
   readonly severity: Severity;

@@ -580,6 +580,7 @@ export const SAVE_WOOD_DESIGN_COMMAND: PackCommandDef = {
       const geometry: Record<string, unknown> = { ...now };
       const onSlope = c.member === "sloped_member" ? statedOnSlope(c.input) : null;
       const differs = (c.member === "path_member" || c.member === "sloped_member" ? Object.keys(geometry).filter((k) => k !== SIDE_WIDTH) : GEOMETRY_KEYS[c.member]).filter((k) => JSON.stringify(onSlope ? onSlope[k] : c.member === "path_member" ? statedOnPath(c.input, k) : c.input[k]) !== JSON.stringify(geometry[k]));
+      if (c.member === "path_member" && !("axial_windows" in geometry) && c.input.axial_windows !== undefined) differs.push("axial_windows");
       if (differs.length > 0) refuse("invalid_value", `The design's ${differs.join(", ")} differ from the framing (${differs.map((k) => `${k} ${JSON.stringify(geometry[k])}`).join(", ")}). Design again from the framing as it is.`);
       const code = ndsCodeOfRecord(model.elements);
       if (!code.ok) return refuse("invalid_value", code.reason);

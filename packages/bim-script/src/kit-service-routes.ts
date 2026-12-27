@@ -3,7 +3,7 @@ import {
   canonicalJson, convexHull2D, elementsOfKind, evaluateRoutingZones, executeCommand, fineLengthText, fittingBody, isGravity, isPumpedSegment, levelOf, linksOf, orthogonalPaths, reachesPlanBox, sha256HexOf, unitSystemOf,
   type BimElement, type Command, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";
-import { aabbOfPoints, aabbOverlap, bodiesNear, elementShape, isNotChecked, measurePair, pointsInBand, type Aabb, type Convex, type NearbyBody } from "@permitzip/bim-lint";
+import { aabbOfPoints, aabbOverlap, bodiesNear, elementShape, isNotChecked, isTangentJoint, measurePair, pointsInBand, type Aabb, type Convex, type NearbyBody } from "@permitzip/bim-lint";
 import { boxSolid, CONTACT_LABELS, cutBoxesOf, isContactHost, isWoodFramingSet, isWoodTruss, savedFramingMember, serviceBodyOf, serviceContactsOf, trussPiecesOf, type FramingService, type HoleRule } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -148,7 +148,6 @@ export function bendRoom(model: ModelState, run: Run, drain: boolean): number | 
 export interface Around {
   readonly hosts: readonly string[];
   /** Services whose holes count toward the spacing between holes. */
-  readonly services: readonly FramingService[];
   readonly bodies: readonly NearbyBody[];
   readonly unread: readonly { readonly id: string; readonly name: string; readonly why: string }[];
   /** What the run goes through now that isn't a service: any other way between the same ends may have to as well. */
@@ -179,7 +178,6 @@ export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly B
     hosts: hosts.map((h) => h.id), bodies: found.bodies,
     // A tee or tap on a pipe is drawn with its pipe, which is measured.
     unread: found.unread.filter((u) => !hosted(elements[u.id])),
-    services: Object.values(elements).filter((e): e is FramingService => isService(e) && !skip.has(e.id) && within(e)),
     through: new Set(found.bodies.filter((b) => PASSED_THROUGH.has(elements[b.id]?.kind ?? "") && meets(b)).map((b) => b.id)),
     unreadLinks: ctx.model.linkedModels().filter((l) => !loaded.has(l.id)).map((l) => l.name),
   };
@@ -192,32 +190,33 @@ export function readBuilt(built: { readonly model: ModelState; readonly ids: rea
   const { model, ids } = built;
   const units = unitSystemOf(model);
   const pieces = ids.flatMap((id) => { const e = model.elements[id]; return isService(e) ? [e] : []; });
-  const read = serviceContactsOf(model.elements, around.hosts, units, { services: [...around.services.flatMap((e) => { const now = model.elements[e.id]; return isService(now) ? [now] : []; }), ...pieces], clearanceMm: clearMm, ...(rules ? { holeRules: rules } : {}) });
-  const contacts = read.contacts.filter((c) => ids.includes(c.serviceId));
+  const read = serviceContactsOf(model.elements, around.hosts, units, { services: pieces, clearanceMm: clearMm, ...(rules ? { holeRules: rules } : {}) });
+  const contacts = read.contacts;
   const found: BuiltConflict[] = contacts.filter((c) => c.class !== "permitted" && c.class !== "intended").map((c) => ({ ids: [c.serviceId], key: `${c.hostId}|${c.member}`, framing: true, text: `${CONTACT_LABELS[c.class]}, ${c.role.replace(/_/g, " ")}: ${c.why}` }));
   const notes = new Set<string>();
   // Round a joint, a piece and the next two along its own line touch or nearly do.
   const next = (from: readonly string[]) => from.flatMap((id) => { const e = model.elements[id]; return e ? linksOf(e).map(([, ref]) => ref.elementId as string) : []; });
-  const shapes = pieces.map((p) => ({ id: p.id as string, joined: new Set<string>([...next([p.id]), ...next(next([p.id]))]), pieces: elementShape(model.elements, p, () => null)?.pieces() ?? [] }));
+  const shapes = pieces.map((p) => ({ id: p.id as string, piece: p, joined: new Set<string>([...next([p.id]), ...next(next([p.id]))]), pieces: elementShape(model.elements, p, () => null)?.pieces() ?? [] }));
   const other = (ids: readonly string[], key: string, text: string) => found.push({ ids, key, framing: false, text });
   // A tee or tap on a pipe is drawn with its pipe, which is measured.
-  for (const s of shapes) if (s.pieces.length === 0 && !hosted(model.elements[s.id])) other([s.id], `shape|${s.id}`, "not known: part of the route has no shape that can be measured");
+  for (const s of shapes) if (s.pieces.length === 0 && !hosted(s.piece) && !isTangentJoint(model.elements, s.piece)) other([s.id], `shape|${s.id}`, "not known: part of the route has no shape that can be measured");
   for (const body of around.bodies) {
     let gap = Infinity;
     const near: string[] = [];
     for (const s of shapes) {
       if (s.joined.has(body.id)) continue;
-      const m = measurePair(s.pieces, body.pieces, clearMm + 1);
+      const m = measurePair(s.pieces, body.pieces, clearMm + 1, "intersection", 0);
       const mine = m.kind === "overlap" ? 0 : m.gapMm;
-      if (mine < clearMm - 0.1) near.push(s.id);
+      if (mine <= 0 || mine < clearMm - 1e-6) near.push(s.id);
       gap = Math.min(gap, mine);
     }
-    if (gap >= clearMm - 0.1) continue;
+    if (gap > 0 && gap >= clearMm - 1e-6) continue;
     if (around.through.has(body.id)) notes.add(`It meets ${body.name}, as the run does now.`);
     else other(near, `body|${body.id}`, body.outer ? `not known: only a shape round ${body.name} is known, and the route is near it` : gap <= 0 ? `it runs into ${body.name}` : `${fineLengthText(gap, units)} from ${body.name}: ${fineLengthText(clearMm, units)} is the clearance stated`);
   }
-  const points = shapes.flatMap((s) => s.pieces.flatMap((p) => p.points)), xs = points.map((p) => p.x), ys = points.map((p) => p.y);
-  const plan = { minX: Math.min(...xs) - clearMm, minY: Math.min(...ys) - clearMm, maxX: Math.max(...xs) + clearMm, maxY: Math.max(...ys) + clearMm };
+  const points = shapes.flatMap((s) => s.pieces.flatMap((p) => p.points));
+  const { min, max } = aabbOfPoints(points);
+  const plan = { minX: min.x - clearMm, minY: min.y - clearMm, maxX: max.x + clearMm, maxY: max.y + clearMm };
   for (const u of around.unread) if (points.length === 0 || reachesPlanBox(model, model.elements[u.id] as BimElement, plan) !== false) other(ids, `unread|${u.id}`, `not known: ${u.name} is near and can't be measured (${u.why})`);
   // The project's own rules see what a gap can't, such as the working space in front of a panel. They are read last, and only for a route clear of the rest: they cost the most.
   if (found.length === 0 || always) {

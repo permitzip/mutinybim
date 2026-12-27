@@ -24,7 +24,7 @@ describe("Showcase S-623: concealed spaces", () => {
   it("closes every space it states, each with its own kind of closure", () => {
     const r = read(model);
     expect(r.findings.filter((f) => f.severity !== "info").map((f) => f.message)).toEqual([]);
-    expect(r.places.filter((p) => p.status === "blocked").map((p) => [p.kind, p.closure, p.spaces]).sort()).toEqual([["chase", "fireblocking", 1], ["chimney", "noncombustible", 1], ["soffit", "fireblocking", 8], ["stairs", "fireblocking", 4]]);
+    expect(r.places.filter((p) => p.status === "blocked").map((p) => [p.kind, p.closure, p.spaces]).sort()).toEqual([["chase", "fireblocking", 1], ["chimney", "noncombustible", 1], ["soffit", "fireblocking", 8], ["stairs", "fireblocking", 6]]);
     // 28 in. square opening less a 24 in. square chimney: 208 sq in.
     expect(r.chimneyRings.map((c) => Math.round(c.areaMm2 / 645.16))).toEqual([208]);
     expect(lint(model)).toEqual([]);
@@ -56,7 +56,7 @@ describe("Showcase S-623: concealed spaces", () => {
     expect(r.complete).toBe(false);
     // Outlined from x = 10 ft: the closet's side wall starts 2.25 in. before 14 ft, so 3 ft 9 3/4 in. of the south side and all of the west end are open.
     const gaps = r.underStairs[0]!.regions.flatMap((x) => x.gaps);
-    expect(gaps.map((g) => [g.kind, g.side, Math.round(g.lengthMm / 25.4 * 100) / 100])).toEqual([["no_wall", "south", 45.75], ["no_wall", "west", 36]]);
+    expect(gaps.map((g) => [g.kind, g.side, Math.round(g.lengthMm / 25.4 * 100) / 100])).toEqual([["no_wall", "south", 45.75], ["no_wall", "west", 48]]);
     expect(said("under_stair").text).toMatch(/3\/8" .* thick, under the 1\/2".*16" .* apart, over the 12"/);
     expect(r.findings.find((f) => f.code === "input-chase")?.message).toMatch(/ran out on 2026-06-30, before 2026-12-26/);
     const svg = withModelStatePacks(model, () => sceneToSvg(buildSheetSceneFor(model, CONCEALED_SPACES_SHEET, { projectName: "Showcase" })));
@@ -71,7 +71,7 @@ describe("Showcase S-623: concealed spaces", () => {
     expect(JSON.stringify(guest)).not.toMatch(/26 gauge sheet steel|under_stair|SYNTHETIC 000/);
     // The guest still sees the blocks, and a refreshed copy follows the stair.
     const drawn = (m: ModelState) => JSON.parse(String((m.elements[ids.fireBlocking] as { values?: Record<string, unknown> }).values?.["struct.fire_blocks_drawn"] ?? "[]")) as number[][];
-    expect(drawn(guest)).toHaveLength(12);
+    expect(drawn(guest)).toHaveLength(14);
     const taller = run(model, { type: "set_element_values", elementIds: [ids.stair], values: { "architecture.risers": 20 } } as Command);
     expect(drawn(playCopy(taller).model)).not.toEqual(drawn(guest));
   });
