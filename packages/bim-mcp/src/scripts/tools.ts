@@ -138,7 +138,7 @@ import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, gr
 import { savedEarlier } from "./saved-earlier";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, pinApplyAccess, pinApplyLines, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
@@ -1353,7 +1353,9 @@ async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { 
 
 async function readPullRequests(host: ScriptToolHost, modelId: string, selection: true | string) {
   try {
-    if (host.pullRequests) return await host.pullRequests.read(modelId, selection);
+    const { pullRequests } = host;
+    // One request is read with the checks of its latest revisions. A list only carries the checks it has.
+    if (pullRequests) return await (selection === true ? pullRequests.read(modelId, selection) : duringBranchChecks(() => pullRequests.read(modelId, selection)));
   } catch {
     // A missing request and one outside the caller's current scope are indistinguishable.
   }
@@ -1984,7 +1986,12 @@ async function planBranchProposal(helpers: ScriptToolHelpers, extra: unknown, pr
   const actions = await helpers.branches?.(extra as never, projectId);
   const plan = actions?.planProposal?.bind(actions);
   if (!plan) return null;
-  return helpers.withModel(extra, target, (session) => plan({ session }));
+  const planned = await duringBranchChecks(() => helpers.withModel(extra, target, (session) => plan({ session })));
+  if (planned.status === "planned") {
+    const { branchHead } = planned.plan;
+    pinRunFreshness((reader) => helpers.withModel(reader, target, async (session) => session.model().revision === branchHead));
+  }
+  return planned;
 }
 
 /** Parts and conflicts a proposal preview lists before it counts the rest. */
