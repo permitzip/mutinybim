@@ -9,7 +9,7 @@ import { perpBearingLb, plateBearing, plateRouteSchema, plateWasherFault, solePl
 const WASHER: PlateWasher = { widthIn: 3, lengthIn: 3, thicknessIn: 0.229, holeIn: 0.6875 };
 // A 2x4 plate: the bolt is 1.75 in from each edge, so a 3 in washer stops 0.25 in short.
 const BOLT: SolePlateBolt = { diameterIn: 0.625, washer: WASHER, toEdgesIn: [1.75, 1.75], spacingIn: 48, plateEndIn: Infinity, upliftLb: 500 };
-const wall = (nominalPlf: number[]) => plateRouteSchema.parse({ by: "shear_wall", nominalPlf, source: "synthetic" });
+const wall = (nominalPlf: number[], from: object = { upliftFrom: "shear" }) => plateRouteSchema.parse({ by: "shear_wall", nominalPlf, source: "synthetic", ...from });
 const bend = (b: Partial<SolePlateBolt>, route?: ReturnType<typeof wall>) => solePlateDetailing({ ...BOLT, ...b }, route).find((i) => i.key === "plate_bending");
 
 describe("plate bending across its grain", () => {
@@ -29,6 +29,14 @@ describe("plate bending across its grain", () => {
     // Sheathing on both faces: the far edge counts too.
     expect(bend({ toEdgesIn: [1.75, 3.75] }, wall([730]))?.status).toBe("met");
     expect(bend({ toEdgesIn: [1.75, 3.75] }, wall([730, 730]))?.status).toBe("over");
+  });
+  it("takes plate washers for the wall's own uplift, never for wind on the roof", () => {
+    expect(bend({}, wall([730], {}))).toMatchObject({ status: "not_checked", why: expect.stringContaining("upliftFrom") });
+    expect(bend({}, wall([730], { upliftFrom: "roof_wind" }))).toMatchObject({ status: "not_checked", clause: "SDPWS 2021 4.4.1" });
+    // Nothing lifts the plate: there is nothing to say.
+    expect(bend({ upliftLb: 0 }, wall([730], {}))?.status).toBe("met");
+    // A bad washer still fails first.
+    expect(bend({ washer: undefined }, wall([730], { upliftFrom: "roof_wind" }))?.status).toBe("over");
   });
   it("asks for the standard's washer", () => {
     expect(plateWasherFault(WASHER, 0.625)).toBeNull();

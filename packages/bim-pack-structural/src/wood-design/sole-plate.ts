@@ -48,6 +48,11 @@ export const plateRouteSchema = z.union([
     by: z.literal("shear_wall"),
     /** Nominal unit shear capacity of the sheathing on each face that has any, lb/ft, as the engineer reads it from the standard. */
     nominalPlf: z.array(pos.max(10_000)).min(1).max(2), source: words,
+    /**
+     * What lifts the plate: the wall's own shear, as between the ends of a perforated wall (4.3.6.4.2.1), or wind
+     * on the roof. Plate washers answer the first. The second is 4.4's, or a strap's.
+     */
+    upliftFrom: z.enum(["shear", "roof_wind"]).optional(),
     /** Cut washers in place of plate washers, with what the exception asks to be shown. */
     cutWashers: z.strictObject({
       /** Segmented by 4.3.2.1, with its ends anchored for uplift worked out without any dead load. */
@@ -100,6 +105,12 @@ export function solePlateDetailing(b: SolePlateBolt, route: PlateRoute | undefin
       dimension("washer_edge", "Washer to the plate's sheathed edge", PLATE_WASHER.edgeIn, Math.max(0, gap), clause, `Sheathing on this face has a nominal unit shear of ${Math.round(route.nominalPlf[k] ?? 0)} lb/ft, over 400, so its washer edge must be within 1/2 in.`);
       if (gap > PLATE_WASHER.edgeIn + TOL) ok = false;
     });
+    if (ok && b.upliftLb > 0 && route.upliftFrom !== "shear") {
+      out.push(item("not_checked", route.upliftFrom ? "SDPWS 2021 4.4.1" : clause, route.upliftFrom
+        ? `Not resolved. Plate washers by 4.3.6.4.3 are for the wall's own shear, not wind uplift from the roof. Detail the sheathing for uplift by 4.4.1, or carry it by a strap. ${CROSS}.`
+        : `Not resolved. The bolts carry uplift: state upliftFrom, the wall's own shear or wind on the roof. ${CROSS}.`));
+      return out;
+    }
     out.push(item(ok ? "met" : "over", clause, ok ? `Plate washers of the size asked for${near.some(Boolean) ? ", within 1/2 in of the sheathed edge" : ""} (${route.source}). No strength is claimed for the plate across its grain.` : `Not resolved: ${fault ?? "the washer stops short of the sheathed edge"}. ${CROSS}.`));
     return out;
   }

@@ -117,7 +117,9 @@ describe("a plate lifted through its sheathing", () => {
     expect(bare.info.bolts.every((b) => b.strength === "not_checked")).toBe(true);
     expect(bare.info.complete).toBe(false);
     // A 4-1/2 in washer on a 5-1/2 in plate stops 1/2 in short of its edge.
-    const met = await plan({ by: "shear_wall", nominalPlf: [730], source: "synthetic" });
+    const met = await plan({ by: "shear_wall", nominalPlf: [730], source: "synthetic", upliftFrom: "shear" });
+    const roof = await plan({ by: "shear_wall", nominalPlf: [730], source: "synthetic", upliftFrom: "roof_wind" });
+    expect(roof.info.complete).toBe(false);
     expect(met.info.bolts.flatMap((b) => b.checks.filter((c) => c.status !== "met")).map((c) => `${c.key} ${c.status}`)).toEqual([]);
     expect(met.info.complete).toBe(true);
     const spaced = await plan({ by: "sheathing_uplift", boltSpacingIn: 16, panelIn: 0.4375, windOnly: true, source: "synthetic" });
