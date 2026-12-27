@@ -16,11 +16,15 @@ it('shows the same member VA in Needs, the load field and E-001 as the circuit c
     if (!result.ok) throw new Error(result.error.message)
     model = result.model
   }
-  const properties = (m: ModelState) => (
-    <ElectricalProperties model={m} target={electricalTarget(m, [id])} addBlocked={null} editBlocked={null}
+  const properties = (m: ModelState, selected = id) => (
+    <ElectricalProperties model={m} target={electricalTarget(m, [selected])} addBlocked={null} editBlocked={null}
       onAdd={jest.fn()} onEdit={jest.fn()} onPanelView={jest.fn()} onFeed={jest.fn()} onManageTypes={jest.fn()} onManageProfiles={jest.fn()} submit={() => null} />
   )
-  const view = render(properties(model))
+  const view = render(properties(model, 'gallery-head-1'))
+  expect(screen.getByTestId('electrical-props-circuit')).toHaveTextContent(/23.*via TR-1/)
+  expect(screen.getByTestId('electrical-props-needs')).toHaveTextContent('50 VA')
+  expect(screen.getByTestId('electrical-props-add')).toHaveTextContent('Add to a direct circuit')
+  expect(screen.queryByText('Edit circuit')).toBeNull()
   const engine = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY)
   const check = (expected: number) => withModelStatePacks(model, () => {
     const link = engine.report(model, 'lp-1')?.links.find((l) => l.linkId === 'ckt-lp-rec')
