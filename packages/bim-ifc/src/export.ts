@@ -70,6 +70,7 @@ import {
   pipeMaterialOf,
   placementOf,
   portWidthAxis,
+  gridArcOf,
   primaryQuantityKeyOf,
   rawRegistryWords,
   resolveConnectors,
@@ -142,7 +143,7 @@ import { putParameterKey } from "./parameter-keys";
 import { baseQuantities } from "./base-quantities";
 import { CONNECTOR_KIND, CONNECTOR_SET, ParameterHomes, PropertyBag, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, keptSetWithoutSizes, keptValuesLeftOut, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, glassLabel, glassLayerCount, glazingEntity, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "./glazing-pset";
-import { ownAttributes, predefinedTypes, statedEnumMembers, turnedOperation, type StatedEnumAttribute } from "./schema-ifc4x3";
+import { isElementEntity, isFeatureElementEntity, ownAttributes, predefinedTypes, statedEnumMembers, turnedOperation, type StatedEnumAttribute } from "./schema-ifc4x3";
 import { str255 } from "./labels";
 import { IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal, assertIfc4ArchitectureGraph, assertIfc4ArchitectureSource } from "./schema-ifc4-architecture";
 import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepValueError, type StepRef, type StepValue } from "./step";
@@ -201,8 +202,14 @@ export interface IfcExportCounts {
   readonly zones: number;
   readonly systems: number;
   readonly circuits: number;
-  /** Building elements (not spaces, zones, systems or ports). */
+  /**
+   * Every IfcElement in the file except feature elements (openings, voids) and the typical-layout assemblies counted in
+   * `assemblies`: model records and the parts written for them alike (a roof's body slab, a stair's flights, a run's
+   * insulation covering). Spaces, zones, systems and ports are not elements.
+   */
   readonly elements: number;
+  /** Every IfcOpeningElement: openings nothing fills, written as the hole, and the voids behind doors and windows. */
+  readonly openings: number;
   readonly planned: number;
   readonly ports: number;
   readonly types: number;
@@ -214,7 +221,7 @@ export interface IfcExportCounts {
 export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
   readonly schema: Schema;
   readonly counts: IfcExportCounts;
-  /** Building elements by IFC entity. */
+  /** What the file holds by IFC entity: elements, their parts and openings, grids, annotations and the relationships the model's rows ask for. */
   readonly byEntity: Readonly<Record<string, number>>;
   /** Records not written as building elements (drawings, views, types, decisions, intents, kinds no row names), by kind. */
   readonly skipped: Readonly<Record<string, number>>;
@@ -810,7 +817,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const els = model.elements;
   const skipped: Record<string, number> = {};
   const byEntity: Record<string, number> = {};
-  const counts = { storeys: 0, spaces: 0, zones: 0, systems: 0, circuits: 0, elements: 0, planned: 0, ports: 0, types: 0, assemblies: 0, propertySets: 0, quantitySets: 0 };
+  const counts = { storeys: 0, spaces: 0, zones: 0, systems: 0, circuits: 0, elements: 0, openings: 0, planned: 0, ports: 0, types: 0, assemblies: 0, propertySets: 0, quantitySets: 0 };
 
   // ---------------------------------------------------------------- one record at a time
   // A store can hold a record no command would write (an older file, a script, a peer on another release). Each
@@ -1334,7 +1341,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         : [str(guid), $, opt(name), $, opt(cls.objectType), placement ?? $, body ?? $, tag === null ? $ : str255(tag), ...tail];
     const ref = g.add(cls.entity.toUpperCase(), attrs);
     tally(cls.entity);
-    counts.elements++;
+    // An opening written as the hole itself is a feature element, not an element: it counts with the openings.
+    if (cls.entity === "IfcOpeningElement") counts.openings++;
+    else if (!isFeatureElementEntity(cls.entity)) counts.elements++;
     let missingClass: string | null = null;
     if (cls.entity === PROXY && cls.classId === BUILDING_FALLBACK_CLASS_ID && "classId" in el && el.classId && !registry.getClass(el.classId)) {
       missingClass = el.classId;
@@ -2308,6 +2317,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         }
         synthetic.set(o.key, { ref, guid });
         tally(o.entity);
+        // A part (a roof's body slab, a stair's flight) is an element of the file like its owner; a void is an opening.
+        if (o.entity === "IfcOpeningElement") counts.openings++;
+        else if (isElementEntity(o.entity) && !isFeatureElementEntity(o.entity)) counts.elements++;
       }
       for (const r of out.relations) {
         const relating = endOf(r.relating);
@@ -2386,7 +2398,14 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   // ---------------------------------------------------------------- grids: one IfcGrid, U and V axes with their tags
   if (grids.length > 0) {
     const point = (p: { readonly x: number; readonly y: number }): StepRef => g.add("IFCCARTESIANPOINT", [list([real(p.x), real(p.y)])]);
-    const axis = (gl: GridLine): StepRef => g.add("IFCGRIDAXIS", [str255(gl.label.trim() || gl.id), g.add("IFCPOLYLINE", [list([point(gl.start), point(gl.end)])]), bool(true)]);
+    // An arc grid line is its circle, trimmed to the sweep it is drawn over (by points, so no reader has to know the file's angle unit).
+    const curveOf = (gl: GridLine): StepRef => {
+      const arc = gridArcOf(gl);
+      if (!arc) return g.add("IFCPOLYLINE", [list([point(gl.start), point(gl.end)])]);
+      const circle = g.add("IFCCIRCLE", [g.add("IFCAXIS2PLACEMENT2D", [point(arc.center), $]), real(arc.radiusMm)]);
+      return arc.full ? circle : g.add("IFCTRIMMEDCURVE", [circle, list([point(arc.start)]), list([point(arc.end)]), bool(arc.sweep > 0), en("CARTESIAN")]);
+    };
+    const axis = (gl: GridLine): StepRef => g.add("IFCGRIDAXIS", [str255(gl.label.trim() || gl.id), curveOf(gl), bool(true)]);
     // Validate each grid line under `guarded` so a malformed one is left out with a warning before sorting axes.
     const soundGrids: GridLine[] = [];
     for (const gl of grids) {
@@ -2395,6 +2414,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         real(line.start.y);
         real(line.end.x);
         real(line.end.y);
+        real(gridArcOf(line)?.radiusMm ?? 0);
         str255(line.label.trim() || line.id);
         soundGrids.push(line);
       });
@@ -2406,7 +2426,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const u = sorted.u.map(axis);
       const v = sorted.v.map(axis);
       const guid = guids.derived("grid");
-      const ref = g.add("IFCGRID", [str(guid), $, str("Grid"), $, $, geo.placement(frameOf(lowest), geo.axis({ x: 0, y: 0, z: 0 })), $, list(u), list(v), $, en(sorted.rectangular ? "RECTANGULAR" : "IRREGULAR")]);
+      const ref = g.add("IFCGRID", [str(guid), $, str("Grid"), $, $, geo.placement(frameOf(lowest), geo.axis({ x: 0, y: 0, z: 0 })), $, list(u), list(v), $, en(sorted.rectangular ? "RECTANGULAR" : sorted.radial ? "RADIAL" : "IRREGULAR")]);
       byEntity.IfcGrid = (byEntity.IfcGrid ?? 0) + 1;
       byEntity.IfcGridAxis = (byEntity.IfcGridAxis ?? 0) + u.length + v.length;
       containIn(lowest, null, ref);
@@ -2416,7 +2436,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const written: GridLine[] = [];
       for (const gl of oneWay) {
         guarded(gl, (line) => {
-          const curve = g.add("IFCPOLYLINE", [list([point(line.start), point(line.end)])]);
+          const curve = curveOf(line);
           const shape = g.add("IFCPRODUCTDEFINITIONSHAPE", [$, $, list([g.add("IFCSHAPEREPRESENTATION", [context, str("Annotation"), str("Curve2D"), list([curve])])])]);
           const ref = g.add("IFCANNOTATION", [str(guids.record(line)), $, str255(`Grid ${line.label.trim() || line.id}`), $, str("Grid line"), geo.placement(frameOf(lowest), geo.axis({ x: 0, y: 0, z: 0 })), shape, en("USERDEFINED")]);
           tally("IfcAnnotation");
@@ -2425,6 +2445,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         });
       }
       if (written.length === 1) warn(`${written[0]?.id}: it is the only grid line, and an IFC grid needs lines in two directions, so it is written as a named reference line (IfcAnnotation). Add a grid line across it to export a grid`);
+      else if (written.length > 1 && written.every((line) => gridArcOf(line))) warn(`The ${written.length} grid lines are all arcs, and an IFC grid needs lines crossing them, so they are written as named reference lines (IfcAnnotation) with their labels. Add a straight grid line across them to export a grid`);
       else if (written.length > 1) warn(`The ${written.length} grid lines all run the same way, and an IFC grid needs lines in two directions, so they are written as named reference lines (IfcAnnotation) with their labels. Add a grid line across them to export a grid`);
     }
   }
@@ -2464,6 +2485,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     }
     g.add("IFCRELDEFINESBYTYPE", [str(guids.rel("IfcRelDefinesByType", [typeGuid])), $, $, $, list(instances), assemblyType]);
     counts.assemblies += instances.length;
+    for (let i = 0; i < instances.length; i++) tally("IfcElementAssembly");
     for (const inst of instances) containIn(t.levelId, null, inst);
   };
   for (const [groupId, t] of [...typicalMembers].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
