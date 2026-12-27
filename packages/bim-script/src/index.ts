@@ -8,6 +8,7 @@ export {
   SLICE_FORMAT,
   MAX_SLICE_LIBRARY_PARTS,
   MAX_SLICE_UNDO_CHANGESETS,
+  MAX_SLICE_VERSION_DELTA_LINES,
   RECENT_UNDO_CHANGESETS,
   modelAddOns,
   modelSliceSchema,
@@ -33,6 +34,8 @@ export {
   type SliceModelOptions,
   type SliceReader,
   type ScriptUndoHistory,
+  type ScriptVersionDelta,
+  type ScriptSavedVersion,
 } from "./slice";
 export * from "./output";
 export * from "./consequences";
@@ -55,7 +58,7 @@ export type { ConduitRouteCandidate, ConduitRouteEnd, ConduitRouteNeighbour, Con
 export * from "./kit-building";
 export type { PlaceWoodTrussesSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type { FitWallsSpec, ScanDeviationReport, ScanDeviationSpec, ScanLinkRead, ScanSlice, WallCandidate } from "./kit-scan";
-export type { HollowMetalFrameInfo, HollowMetalFramePiece, HollowMetalFramePrep, HollowMetalFrameSpec } from "./kit-hollow-metal";
+export type { HollowMetalFrameInfo, HollowMetalFramePiece, HollowMetalFramePrep, HollowMetalFrameSpec, HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 export type { AnchorSpec, AnchorRead } from "./kit-foundation-anchors";
 export type { StoreyWallFacePartCopyBasis, StoreyWallFacePartCopySpec, StoreyWallFacePartCopyReview } from "./storey-wall-face-part-copy";
 export type { PathOfTravelFrom, PathOfTravelKeepOut, PathOfTravelNarrowest, PathOfTravelPlace, PathOfTravelResult, PathOfTravelRoute, PathOfTravelSpec } from "./kit-path-of-travel";

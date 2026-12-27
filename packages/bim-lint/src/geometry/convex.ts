@@ -25,7 +25,15 @@ export interface P3 {
   readonly z: number;
 }
 
+interface Cylinder {
+  readonly from: P3;
+  readonly to: P3;
+  readonly radiusMm: number;
+}
+
 export interface Convex {
+  /** Exact round section when this loft represents a straight cylinder. */
+  readonly cylinder?: Cylinder;
   readonly points: readonly P3[];
   /** Unit face normals (one per distinct face direction is enough). */
   readonly normals: readonly P3[];
@@ -660,6 +668,43 @@ export function distance(a: Convex, b: Convex): number {
 
 /** `atLeast`: the bodies are proved to be this deep, and may be deeper. */
 export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number; readonly atLeast?: true } | { readonly kind: "gap"; readonly gapMm: number };
+
+/** Two finite straight cylinders, after any end cuts. Keep using the sampled
+ * pieces for positive clearances, skew axes and crossings near both ends. */
+export function cylinderOverlap(a: Cylinder, b: Cylinder): PairMeasure | undefined {
+  const u = sub(a.to, a.from), v = sub(b.to, b.from), offset = sub(b.from, a.from);
+  const x = unit(u), y = unit(v);
+  if (!x || !y) return;
+  const alongA = dot(offset, x);
+  let depth: number;
+  // Subtracting translated endpoints can perturb a right angle. Only accept
+  // roundoff when the resulting displacement stays below a nanometre.
+  const angularNoise = Math.min(64 * Number.EPSILON, 1e-6 / Math.max(len(u), len(v)));
+  if (len(cross(x, y)) <= angularNoise) {
+    // Intersect the *finite* ranges even when the two axes run opposite ways.
+    const end = alongA + dot(v, x);
+    const axial = Math.min(len(u), Math.max(alongA, end)) - Math.max(0, Math.min(alongA, end));
+    const radial = a.radiusMm + b.radiusMm - len(cross(offset, x));
+    depth = Math.min(axial, radial, 2 * a.radiusMm, 2 * b.radiusMm);
+  } else if (Math.abs(dot(x, y)) <= angularNoise) {
+    // Looking down a cylinder spanning the other one's diameter, we see a
+    // disk and a rectangle. The rectangle reaches its full width at the
+    // centre plane. Its ends are square, so count the distance past each end.
+    const alongB = -dot(offset, y);
+    const apart = Math.abs(dot(offset, cross(x, y)));
+    const atSide = (disk: Cylinder, side: Cylinder, at: number, station: number) => {
+      if (at < side.radiusMm || at > len(sub(disk.to, disk.from)) - side.radiusMm) return;
+      const length = len(sub(side.to, side.from));
+      const offEnd = Math.max(0, -station, station - length);
+      const distance = Math.hypot(offEnd, Math.max(0, apart - side.radiusMm));
+      return distance > 0 ? Math.min(disk.radiusMm - distance, 2 * side.radiusMm, length) : undefined;
+    };
+    const through = atSide(a, b, alongA, alongB) ?? atSide(b, a, alongB, alongA);
+    if (through === undefined) return;
+    depth = through;
+  } else return;
+  return depth >= 0 ? { kind: "overlap", depthMm: depth } : undefined;
+}
 
 /** The largest ball round the middle of a piece that stays inside it: the piece is at least twice as thick. */
 function innerRadius(piece: Convex): number {
