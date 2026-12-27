@@ -26,10 +26,10 @@ function roofed(): Model {
 }
 
 /** A part `x`, `y` ft from the roof's low west corner, its zero `up` mm over the roof's level. */
-function place(m: Model, geometry: PartTypeDefinition["geometry"], [x, y, up]: readonly [number, number, number], { category = "generic", typeValues = {}, values = {} }: { category?: PartTypeDefinition["category"]; typeValues?: Values; values?: Values } = {}): readonly string[] {
+function place(m: Model, geometry: PartTypeDefinition["geometry"], [x, y, up]: readonly [number, number, number], { category = "generic", hosting, typeValues = {}, values = {} }: { category?: PartTypeDefinition["category"]; hosting?: PartTypeDefinition["hosting"]; typeValues?: Values; values?: Values } = {}): readonly string[] {
   withUpgradePolicy(() => true, () => m.ok({
     type: "place_part", partId: "p", typeId: "test:p", levelId: "lvl-roof", position: { x: x * FT, y: y * FT }, offsetMm: up, mark: "P-1", values,
-    partType: { familyName: "Part", typeName: "Test", category, typeParams: params(typeValues), typeValues, instanceParams: params(values), connectors: [], tagFields: ["mark"], geometry, symbol: [{ kind: "rect", center: [0, 0], size: [100, 100] }], source: { kind: "builtin", libraryVersion: "test" } },
+    partType: { familyName: "Part", typeName: "Test", category, ...(hosting ? { hosting } : {}), typeParams: params(typeValues), typeValues, instanceParams: params(values), connectors: [], tagFields: ["mark"], geometry, symbol: [{ kind: "rect", center: [0, 0], size: [100, 100] }], source: { kind: "builtin", libraryVersion: "test" } },
   }));
   return engineFor(m.head).check({ config: config({ ruleset: "issue" }), onlyRules: ["outside-building", "floating-equipment", "clash-hard"] }).filter((f) => f.elementIds.some((id) => id === "p")).map((f) => `${f.rule}: ${f.message} | ${f.fix?.hint ?? ""}`);
 }
@@ -44,6 +44,13 @@ describe("a part at a roof's edge", () => {
   it("is held up by the roof when it touches it: rake trim, and a closure at the eave", () => {
     expect(place(roofed(), RAKE, [0, 0, 0])).toEqual([]);
     expect(place(roofed(), boxes([[0, -0.5 * IN, 4 * IN], [12 * IN, 1 * IN, 8 * IN]]), [10, 0, 0])).toEqual([]);
+  });
+
+  it("is still outside the building when it is made for a ceiling: neither an edge nor a facade carries a diffuser", () => {
+    const closure = boxes([[0, -0.5 * IN, 4 * IN], [12 * IN, 1 * IN, 8 * IN]]);
+    expect(place(roofed(), closure, [10, 0, 0], { category: "air_terminal" })).toEqual([expect.stringMatching(OUTSIDE)]);
+    expect(place(roofed(), closure, [10, 0, 0], { category: "lighting_fixture", hosting: "ceiling" })).toEqual([expect.stringMatching(OUTSIDE)]);
+    expect(place(roofed(), closure, [10, 0, 0], { category: "lighting_fixture" })).toEqual([]);
   });
 
   it("is outside the building when it only comes near, or passes under or over the edge", () => {
