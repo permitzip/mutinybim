@@ -233,7 +233,7 @@ import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
 import { captureAssistantSelection, sameAssistantTarget } from './connect-agent/selection-context'
-import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, type AssistantSelectionContext } from '@permitzip/bim-kernel'
+import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { sheetCategoryCommandFields } from './views-sheets/sheet-category'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
@@ -4196,6 +4196,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     placeHeightTyped.current = next.typed
     setPlaceHeightFt(next.heightFt)
   }
+  const placeFromLibrary = (entry: CatalogEntry) => {
+    if (viewerError && placementTarget?.item?.kind === 'model') {
+      toast.error('Create a floor plan or retry the 3D view before placing a part.')
+      return
+    }
+    openPlacementTarget()
+    chooseTool('place')
+    pickPart(entry)
+    setLibraryOpen(false)
+  }
   const editCatalogPart = (entry: CatalogEntry) => {
     if (!entry.definition.model) setShapeEditor({ entry })
     else if (entry.inModel) editProjectPart(entry.definition)
@@ -4530,16 +4540,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onNew={() => setPartEditor({ definition: null })}
             onOpenSketch={(definition, sketchAction) => setPartEditor({ definition, freshCopy: true, sketchAction })}
             onEdit={editCatalogPart}
-            onPlace={entry => {
-              if (viewerError && placementTarget?.item?.kind === 'model') {
-                toast.error('Create a floor plan or retry the 3D view before placing a part.')
-                return
-              }
-              openPlacementTarget()
-              chooseTool('place')
-              pickPart(entry)
-              setLibraryOpen(false)
-            }}
+            onPlace={placeFromLibrary}
           >
             {librarySection !== 'parts' && model && (() => {
               const selectedSingle = selection?.kind === 'authored' ? selection.element : null
@@ -4584,8 +4585,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     if (err) toast.error(err)
                     else toast.success(`Applied ${layerSet.name}.`)
                   }}
+                  onPlaceVisualAsset={(asset) => {
+                    const entry = catalog.find((e) => e.typeId === asset.partTypeId)
+                    if (entry) placeFromLibrary(entry)
+                    else toast.error(`${asset.name} isn't in this model's parts. Turn on the add-on it comes from.`)
+                  }}
                   onAttachVisualAsset={(asset) => {
                     if (!canEdit || !selectedPartType) return
+                    // A model drawn from the part's own sizes goes on only a part that has them.
+                    const drawn = asset.partVisualId ? withPartVisual(selectedPartType.definition, asset.partVisualId) : null
+                    if (drawn && !drawn.ok) {
+                      toast.error(drawn.problem)
+                      return
+                    }
                     const label = `Attach visual asset ${asset.name} to ${selectedPartType.definition.typeName}`
                     const err = submitWithUndo(
                       {
@@ -4594,7 +4606,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                         types: [
                           {
                             typeId: selectedPartType.id,
-                            definition: {
+                            definition: drawn ? drawn.definition : {
                               ...selectedPartType.definition,
                               visualAsset: { format: asset.format ?? 'glb', uri: asset.uri },
                             },

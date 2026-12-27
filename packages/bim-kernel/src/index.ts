@@ -30,6 +30,7 @@ export * from "./part-model";
 export * from "./part-mount";
 export * from "./part-lying";
 export * from "./part-placed";
+export * from "./part-visual";
 export * from "./part-model/intake-hood";
 export * from "./mounting-plane";
 export * from "./routing/flex";

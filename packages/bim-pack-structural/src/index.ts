@@ -196,3 +196,6 @@ export { FOOTING_SURFACE_FACE_ROW, STEM_WALL_SUPPORT_RULE_ID, stemWallSupportRul
 export { FOOTING_STEP_RULE_ID, footingStepLimits, footingStepRule } from "./footing-step-rule";
 export { FOOTING_STEP_LIMITS, findFootingSteps, footingStepProblems, planFootingStep, riseOnCourse, type BottomDrop, type FootingStepFound, type FootingStepLimits, type FootingStepPlan, type FootingStepPlanResult, type FootingStepProblem, type FootingStepProfile } from "./footing-step";
 export * from "./house-framing";
+export {
+  STRUCTURAL_PART_VISUALS, STRUCTURAL_VISUAL_ASSETS, STRUCTURAL_VISUAL_PART_TYPES, STRUCTURAL_VISUAL_PIECES, structuralPartTypeId, structuralVisualId,
+} from "./visual-assets";
