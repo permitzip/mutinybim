@@ -215,7 +215,7 @@ test("shutdown waits for a disconnected HTTP handler and releases the bundle onc
   await current.settled();
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  const summaryOf = current.models.summaryOf.bind(current.models);
+  const summaryOf = current.models.summaryOf!.bind(current.models);
   jest.spyOn(current.models, "summaryOf").mockImplementationOnce(async (id) => {
     entered.resolve();
     await release.promise;
