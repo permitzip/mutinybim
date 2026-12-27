@@ -5,6 +5,12 @@ import { unfinishedProposalChecks, type MergeProposalChecks, type ProposalCheckR
 import { proposalChecksApart, RenderJobError, ShortOfMemoryError } from "@permitzip/bim-mcp";
 import { MergeRefusal } from "./hosted-pull-access";
 
+/** Reading a pull request saves nothing, so checks saved with it stay as they are until someone asks for them again. */
+const again = (waitMs: number) => {
+  const minutes = waitMs / 60_000;
+  return `To check the branch again, wait ${minutes} ${minutes === 1 ? "minute" : "minutes"}. Then choose Recheck revisions, or Submit current revisions for review, on the pull request. With no pull request yet, run the proposal again.`;
+};
+
 /** An open pull request asks every few seconds. Checks that crashed or ran out of time or memory don't start again for the same branch head before this. */
 export const CHECKS_RETRY_MS = 5 * 60_000;
 /** Checks that gave way because the machine was short of memory can go through sooner. */
@@ -40,7 +46,7 @@ export function hostedChecks(runApart: ProposalCheckRunner = proposalChecksApart
         // A RenderJobError's words are the server's own. Any other error can hold paths or parts of the model.
         const why = err instanceof RenderJobError ? err.message : "The process that runs them failed.";
         console.error("[mutinybim-web] the checks of a branch could not finish", { modelId: model.modelId, revision: model.revision, why });
-        const checks = unfinishedProposalChecks(model, wait === SHORT_RETRY_MS ? why : `${why} The server tries again after ${wait / 60_000} minutes, or as soon as the branch changes.`);
+        const checks = unfinishedProposalChecks(model, `${why} ${again(wait)}`);
         failed.set(model, { until: now() + wait, input: asked, checks });
         return checks;
       }

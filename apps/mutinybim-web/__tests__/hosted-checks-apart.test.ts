@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Command, ModelState } from "@permitzip/bim-kernel";
 import { mergeProposalChecks, type ProposalCheckRunner } from "@permitzip/bim-lint";
-import { RenderJobError, ShortOfMemoryError } from "@permitzip/bim-mcp";
+import { proposalChecksApart, RenderJobError, ShortOfMemoryError } from "@permitzip/bim-mcp";
 import type { PullRequestAction, PullRequestResult } from "@permitzip/bim-sync";
 import { openDb } from "../src/db";
 import { CHECKS_RETRY_MS, hostedChecks, SHORT_RETRY_MS } from "../src/hosted-checks";
@@ -32,7 +32,8 @@ describe("checks that could not finish", () => {
     const checks = hostedChecks(run, () => now);
     const first = await checks.run(model, { changedIds: ["a"] });
     expect(first).toMatchObject({ complete: false, revision: 3, checks: { clash: { ran: false }, validation: { ran: false }, sheet: { ran: false } } });
-    expect(first.words).toMatch(/^The checks could not finish\. Checking the branch ran out of memory/);
+    expect(first.words).toBe("The checks could not finish. Checking the branch ran out of memory and was stopped. To check the branch again, wait 5 minutes. " +
+      "Then choose Recheck revisions, or Submit current revisions for review, on the pull request. With no pull request yet, run the proposal again.");
     now = CHECKS_RETRY_MS - 1;
     expect(await checks.run(model, { changedIds: ["a"] })).toBe(first);
     expect(run).toHaveBeenCalledTimes(1);
@@ -46,12 +47,12 @@ describe("checks that could not finish", () => {
   test("say to try again when the machine was short of memory, and can a minute later", async () => {
     let now = 0;
     const run = jest.fn<ReturnType<ProposalCheckRunner>, Parameters<ProposalCheckRunner>>()
-      .mockRejectedValueOnce(new ShortOfMemoryError("The server is short of memory, so it couldn't check the branch. Try again in a minute."))
+      .mockRejectedValueOnce(new ShortOfMemoryError("The server is short of memory, so it couldn't check the branch."))
       .mockImplementation(here);
     const checks = hostedChecks(run, () => now);
     const refused = await checks.run(model, { changedIds: ["a"] });
     expect(refused).toMatchObject({ complete: false, total: 0, checks: { clash: { ran: false }, validation: { ran: false }, sheet: { ran: false } } });
-    expect(refused.words).toBe("The checks could not finish. The server is short of memory, so it couldn't check the branch. Try again in a minute.");
+    expect(refused.words).toMatch(/^The checks could not finish\. The server is short of memory, so it couldn't check the branch\. To check the branch again, wait 1 minute\. Then choose Recheck revisions/);
     now = SHORT_RETRY_MS;
     expect((await checks.run(model, { changedIds: ["a"] })).complete).toBe(true);
   });
@@ -71,7 +72,8 @@ test("a branch is checked once for everyone waiting, blocks a merge until checks
   const projectId = "m-checks-apart";
   let act: ProposalCheckRunner = here;
   const run = jest.fn<ReturnType<ProposalCheckRunner>, Parameters<ProposalCheckRunner>>((...args) => act(...args));
-  const checks = hostedChecks(run);
+  let now = 0;
+  const checks = hostedChecks(run, () => now);
   const store = new ModelStore(dir, undefined, undefined, db, true, checks.run);
   try {
     const userId = randomUUID(), tokenHash = randomUUID();
@@ -126,6 +128,34 @@ test("a branch is checked once for everyone waiting, blocks a merge until checks
     expect(pull.checks!.words).toContain("could not finish");
     expect(pull.canMerge).toBe(false);
     expect(pull.blockers.join(" ")).toMatch(/checks/i);
+
+    // Nothing checks an unchanged pull request again by itself, so its words send the person to the button.
+    // Asked too early, the same answer still holds.
+    const byHand = /To check the branch again, wait 5 minutes\. Then choose Recheck revisions/;
+    const live = async () => (await send({ action: "pullGet", id: pull.id, live: true })).pull!;
+    const refresh = async () => (await send({ action: "pullTransition", event: "refresh", id: pull.id, version: (await live()).version })).pull!;
+    act = here;
+    const runs = run.mock.calls.length;
+    now = CHECKS_RETRY_MS - 1;
+    const early = await refresh();
+    expect(early).toMatchObject({ canMerge: false, checks: { complete: false, words: expect.stringMatching(byHand) } });
+    expect(early.blockers.join(" ")).toMatch(/checks/i);
+    now = CHECKS_RETRY_MS;
+    const read = await live();
+    expect(read).toMatchObject({ canMerge: false, checks: { complete: false, words: expect.stringMatching(byHand) } });
+    expect(read.checks!.words).not.toMatch(/tries again|automatic/i);
+    expect(run).toHaveBeenCalledTimes(runs);
+    const rechecked = await refresh();
+    // Only the approval is left, which no check gives.
+    expect(rechecked).toMatchObject({ blockers: ["The model owner must approve the changes."], checks: { complete: true, revision: branchHead } });
+    expect(run).toHaveBeenCalledTimes(runs + 1);
+
+    // A machine short of memory blocks the merge too, without starting a process.
+    act = (model, input, signal) => proposalChecksApart(model, input, signal, () => 2_000);
+    await edit({ type: "update_level", levelId: "roof", elevationMm: 9350 });
+    const short = await refresh();
+    expect(short).toMatchObject({ canMerge: false, checks: { complete: false, words: expect.stringMatching(/short of memory.*wait 1 minute\. Then choose Recheck revisions/) } });
+    expect(short.blockers.join(" ")).toMatch(/checks/i);
 
     // The server goes down mid-run: whoever waits is told, and nothing is recorded.
     started = Promise.withResolvers<void>();

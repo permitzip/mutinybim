@@ -89,6 +89,12 @@ export interface RenderViewsOptions extends RenderScriptRequestsOptions {
   readonly onNote?: (words: string) => void;
 }
 
+export interface ProposalChecksOptions {
+  readonly signal?: AbortSignal | undefined;
+  /** Reads the machine's free memory, MB, before and while they run (a test stands in for it). */
+  readonly available?: (() => number | null) | undefined;
+}
+
 /** Elements sent in one message: a few milliseconds of the server's thread, then it answers others. */
 const PIECE = 500;
 const MEMORY_WATCH_MS = 250;
@@ -157,7 +163,7 @@ const SET_CHECK = printWords("Checking how the sheets draw now", FEWER_SHEETS, S
 const SET_ISSUE = printWords("Drawing the set to issue", FEWER_SHEETS, "Drawing the set to issue was stopped. Nothing was written.", "Nothing was written.");
 
 /** Nothing about the branch was found out, so this never reads as a pass (`unfinishedProposalChecks`). */
-const SHORT_OF_MEMORY = "The server is short of memory, so it couldn't check the branch. Try again in a minute.";
+const SHORT_OF_MEMORY = "The server is short of memory, so it couldn't check the branch.";
 const CHECKS: JobWords = {
   drawing: "Checking the branch",
   smaller: "Propose the branch in smaller parts.",
@@ -190,6 +196,7 @@ interface Turn {
   readonly approved?: boolean;
   /** Gives way to everything else on the machine (`spareMb`), and nothing its renderer prints reaches the log: its words can name parts of a model. */
   readonly checks?: boolean;
+  readonly available?: ProposalChecksOptions["available"];
 }
 
 /** What a renderer is sent or may ask for besides the model. */
@@ -347,9 +354,9 @@ export class ViewRenderers implements SavedDrawings {
    * The automated checks of a merge proposal (`mergeProposalChecks`). Their time starts with their turn, however long
    * they wait for one. Rejects in words when they can't finish: that is never a pass.
    */
-  async proposalChecks(model: ModelState, checks: ProposalCheckInput, opts: { readonly signal?: AbortSignal | undefined } = {}): Promise<MergeProposalChecks> {
-    return this.inTurn({ printing: true, timeoutMs: this.limits.checkTimeoutMs, words: CHECKS, signal: opts.signal, approved: true, checks: true }, async (turn) => {
-      if (this.shortOf(this.limits.memoryMb + this.limits.spareMb)) throw new ShortOfMemoryError(SHORT_OF_MEMORY);
+  async proposalChecks(model: ModelState, checks: ProposalCheckInput, opts: ProposalChecksOptions = {}): Promise<MergeProposalChecks> {
+    return this.inTurn({ printing: true, timeoutMs: this.limits.checkTimeoutMs, words: CHECKS, signal: opts.signal, approved: true, checks: true, available: opts.available }, async (turn) => {
+      if (this.shortOf(this.limits.memoryMb + this.limits.spareMb, opts.available)) throw new ShortOfMemoryError(SHORT_OF_MEMORY);
       const [answered] = await this.drawAll<unknown>(model, { checks }, 1, turn, (answer) => "checks" in answer ? answer.checks : undefined).catch((err: unknown) => {
         throw err instanceof RenderJobError && err.message === SHORT_OF_MEMORY ? new ShortOfMemoryError(SHORT_OF_MEMORY) : err;
       });
@@ -359,8 +366,8 @@ export class ViewRenderers implements SavedDrawings {
     });
   }
 
-  private shortOf(mb: number): boolean {
-    return (this.available() ?? Infinity) < mb;
+  private shortOf(mb: number, available = this.available): boolean {
+    return (available() ?? Infinity) < mb;
   }
 
   /** How long a set of this many sheets may take. */
@@ -464,7 +471,7 @@ export class ViewRenderers implements SavedDrawings {
   }
 
   /** Sends one task to a renderer and passes on each part it answers. Resolves with why it ended early, or null when it went through them all. */
-  private async draw(model: ModelState, task: RenderTask, { deadline, late, signal, words, checks = false }: Admitted, onPart: (answer: PartAnswer) => void, { linked = [], images }: Beside = {}): Promise<string | null> {
+  private async draw(model: ModelState, task: RenderTask, { deadline, late, signal, words, checks = false, available }: Admitted, onPart: (answer: PartAnswer) => void, { linked = [], images }: Beside = {}): Promise<string | null> {
     const renderer = this.take();
     const { child } = renderer;
     renderer.stderr.quiet(checks);
@@ -484,7 +491,8 @@ export class ViewRenderers implements SavedDrawings {
       // An exit can precede the last bytes on stderr. Close waits for the pipes too.
       const onClose = (code: number | null, by: NodeJS.Signals | null) => {
         if (renderer.stderr.exhausted) return finish(`${words.drawing} ran out of memory and was stopped. ${words.smaller}`);
-        if (by === "SIGKILL") return finish(`The system stopped the view renderer (SIGKILL), possibly because of memory pressure. ${words.smaller}`);
+        // Linux ends this process first when the machine runs out. For checks that is the machine's shortage, not the branch's size.
+        if (by === "SIGKILL") return finish(checks ? SHORT_OF_MEMORY : `The system stopped the view renderer (SIGKILL), possibly because of memory pressure. ${words.smaller}`);
         finish(`The view renderer stopped early (${by ?? `exit ${code}`}).${words.nothing}`);
       };
       const onMessage = (message: ViewRenderAnswer) => {
@@ -497,7 +505,7 @@ export class ViewRenderers implements SavedDrawings {
       };
       const timer = setTimeout(() => finish(late), Math.max(0, deadline - Date.now()));
       const memory = setInterval(() => {
-        if (checks && this.shortOf(this.limits.spareMb)) return finish(SHORT_OF_MEMORY);
+        if (checks && this.shortOf(this.limits.spareMb, available)) return finish(SHORT_OF_MEMORY);
         if ((residentMb(child.pid) ?? 0) > this.limits.memoryMb) finish(`${words.drawing} used more than ${this.limits.memoryMb.toLocaleString("en-US")} MB of memory and was stopped. ${words.smaller}`);
       }, MEMORY_WATCH_MS);
       child.on("message", onMessage).on("close", onClose).on("error", onError);
@@ -651,6 +659,6 @@ export const savedDrawingsApart: SavedDrawings = {
 };
 
 /** `mergeProposalChecks` in a process apart, with the same limits and renderers as `renderViewsApart`. */
-export function proposalChecksApart(model: ModelState, checks: ProposalCheckInput, signal?: AbortSignal): Promise<MergeProposalChecks> {
-  return (shared ??= new ViewRenderers()).proposalChecks(model, checks, { signal });
+export function proposalChecksApart(model: ModelState, checks: ProposalCheckInput, signal?: AbortSignal, available?: ProposalChecksOptions["available"]): Promise<MergeProposalChecks> {
+  return (shared ??= new ViewRenderers()).proposalChecks(model, checks, { signal, available });
 }

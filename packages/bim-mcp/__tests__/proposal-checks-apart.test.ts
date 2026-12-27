@@ -52,7 +52,8 @@ describe("with a stand-in for the process", () => {
 
   it("rejects in words when the process crashes, is killed or runs late", async () => {
     await expect(pool("process.exit(3)").proposalChecks(small, input)).rejects.toThrow("stopped early (exit 3)");
-    await expect(pool('process.kill(process.pid, "SIGKILL")').proposalChecks(small, input)).rejects.toThrow("SIGKILL");
+    // Linux ends this process first when the machine runs out of memory.
+    await expect(pool('process.kill(process.pid, "SIGKILL")').proposalChecks(small, input)).rejects.toThrow(ShortOfMemoryError);
     await expect(pool("", { checkTimeoutMs: 700 }).proposalChecks(small, input)).rejects.toThrow("Checking the branch ran past 0.7 s and was stopped");
   });
 

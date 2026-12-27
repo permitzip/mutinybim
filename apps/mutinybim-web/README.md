@@ -1134,7 +1134,7 @@ the web process's own work, and holds it for up to 3 s on a branch that size.
   branch takes 0.9 to 1.2 GB. They also give way: they don't start unless the machine has
   3 GB free (2 GB for them and 1 GB to spare), and stop if less than 1 GB is
   left, whatever took it. The answer is then "The server is short of memory,
-  so it couldn't check the branch. Try again in a minute."
+  so it couldn't check the branch."
 - **Time.** 10 minutes for one run (`checkTimeoutMs`), not counting its wait
   for a turn. People who ask about the same branch head share one run. A PDF
   asked for behind a very long check can run out of time waiting, as it can
@@ -1142,7 +1142,9 @@ the web process's own work, and holds it for up to 3 s on a branch that size.
 - **When they can't finish** (short of memory, a crash, a limit, add-ons that
   differ from the server's) the answer says "The checks could not finish" and
   why. It never counts as passed. They can run again after a minute if memory
-  was short, otherwise after 5, or as soon as the branch changes.
+  was short, otherwise after 5, or as soon as the branch changes. Nothing runs
+  them again by itself for a pull request that already holds the answer: its
+  author or owner chooses **Recheck revisions**, as the answer says.
 - **A save on the branch** stops the run and starts one for the new head. **A
   restart** stops it as well. Nothing is saved, and whoever waits loses the
   connection, so they ask again once the server is back.
