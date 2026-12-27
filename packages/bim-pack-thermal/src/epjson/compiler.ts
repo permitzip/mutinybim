@@ -22,9 +22,11 @@ import {
   type AnalyticalBoundaryOptions,
   type AnalyticalSubSurface,
   type AnalyticalSurface,
+  type RoofedOpening,
   type ElementId,
   type MaterialLayerSet,
   type ModelAnalyticalBoundaries,
+  type ShadingOmission,
   type ModelState,
   type ParsedThermalValue,
   type SiteDesignCondition,
@@ -90,10 +92,12 @@ import {
 } from "./ideal-loads-report";
 import { hvacReportOutputVariables, type HvacReportSystem } from "./hvac-report";
 import { mergeEpJsonFragments } from "./curves-and-schedules";
+import { resolveRoomCapacitance, roomCapacitanceNotes, roomCapacitanceObjects, type CompiledRoomCapacitance, type RoomCapacitanceRunOptions } from "./room-capacitance";
+import { applyStagedUnits, stagedUnitWarnings, type CompiledStagedUnits, type StagedUnitRunOptions } from "./staged-unit-export";
 import { applyVentilation, type CompiledVentilation, type VentilationRunOptions } from "./ventilation-export";
 import { plenumGeometry, type ReturnPlenumInput } from "./return-plenum";
 import { glazedWallFenestration, storefrontFenestration, unfilledOpeningWarnings, type GlazedWallFenestration } from "./glazed-wall";
-import { fitSubSurfaceToBase, type SubSurfaceFit } from "./fenestration-fit";
+import { fitSubSurfaceToBase, offBaseEdges, type SubSurfaceFit } from "./fenestration-fit";
 import { resolveSiteClimate, type ResolvedSiteClimate } from "../climate";
 
 export { canonicalizeEpJson } from "./canonicalize";
@@ -192,6 +196,20 @@ export interface EpJsonCompileOptions {
    * Omit it and the document is the same as without this option.
    */
   readonly ventilation?: VentilationRunOptions;
+  /**
+   * Packaged units to run the way their controls do, by mark or id: whole
+   * compressor stages in one-minute steps, from their operating model and
+   * published tables (`summary.stagedUnits`). Design-day runs only. A unit
+   * with a control setting missing is refused by name.
+   */
+  readonly stagedUnits?: StagedUnitRunOptions;
+  /**
+   * How much heat and moisture a room holds at once, as multiples of what its
+   * air alone holds (`ZoneCapacitanceMultiplier:ResearchSpecial`), for every
+   * room and by room. Omit it and an ordinary document is the same as without
+   * this option. A staged run then assumes `ASSUMED_ROOM_CAPACITANCE` and says so.
+   */
+  readonly roomCapacitance?: RoomCapacitanceRunOptions;
 }
 
 export interface EpJsonCompileCounts {
@@ -299,6 +317,10 @@ export interface EpJsonCompileResult {
   readonly hvacReport: readonly HvacReportSystem[];
   /** CO2 and outdoor airflow control, when the run asked for them (`ventilation`). */
   readonly ventilation?: CompiledVentilation;
+  /** The units run in whole stages, when the run asked for them (`stagedUnits`). Their coils, and the standard report of every other unit, are not in `hvacReport`. */
+  readonly stagedUnits?: CompiledStagedUnits;
+  /** What each room holds against bare air, when the run stated it or runs units in stages. */
+  readonly roomCapacitance?: CompiledRoomCapacitance;
 }
 
 /** Fallback design days when a site has no authored `designConditions`. */
@@ -650,6 +672,36 @@ function reversedConstruction(reg: MaterialRegistry, name: string): string {
   return reversed;
 }
 
+function elementWords(model: ModelState, id: string): string {
+  const el = model.elements[id];
+  const mark = el && "mark" in el && typeof el.mark === "string" ? el.mark.trim() : "";
+  const type = el && "typeId" in el && typeof el.typeId === "string" ? model.elements[el.typeId] : undefined;
+  const name = type?.kind === "part_type" ? type.definition.typeName : "";
+  return [mark || id, name ? `(${name})` : ""].filter(Boolean).join(" ");
+}
+
+/** One line for each thing in a roof opening that left it, or some of it, counted as roof. */
+function roofedOpeningNotices(model: ModelState, surfaces: readonly AnalyticalSurface[]): string[] {
+  const areas = new Map<string, RoofedOpening>();
+  for (const o of surfaces.flatMap((s) => s.roofedOpenings ?? [])) {
+    if (o.reason === "empty") continue; // `unfilledOpeningWarnings` names it.
+    const key = `${o.elementId}::${o.reason}`;
+    areas.set(key, { ...o, areaM2: o.areaM2 + (areas.get(key)?.areaM2 ?? 0) });
+  }
+  return [...areas.values()].sort((a, b) => byLex(a.elementId, b.elementId) || byLex(a.reason, b.reason)).map((o) => {
+    const who = elementWords(model, o.elementId);
+    const area = `${roundN(o.areaM2, 2)} m²`;
+    const roof = elementWords(model, o.hostElementId);
+    if (o.reason === "ceiling") return `${area} of opening in ${roof} is over ceiling ${who}, which closes the room off from it, so it is counted as roof. Cut the ceiling there if the room is open to it.`;
+    if (o.reason === "unresolved") return `${who} overlaps another part in its opening in ${roof}, and what is left of it can't be worked out, so ${area} of the opening is counted as roof. Move or resize the parts so they don't overlap.`;
+    if (o.reason === "partly") return `${who} takes only part of its opening in ${roof}. The other ${area} is counted as roof.`;
+    const sun = model.elements[o.elementId]?.kind === "part"
+      ? " Any sun through it is left out: if it is a skylight, state its SHGC (shgc) and U-value (u_value, W/(m²·K)) on its part type. If it is an insulated hatch, state only its U-value."
+      : "";
+    return `${who} is in an opening in ${roof}, so that ${area} is counted as roof.${sun}`;
+  });
+}
+
 function resolveSubSurfaceConstruction(
   reg: MaterialRegistry,
   sub: AnalyticalSubSurface,
@@ -849,6 +901,7 @@ function collectWatchedElementIds(
         ids.add(sub.elementId);
         if (sub.inOpeningId) ids.add(sub.inOpeningId);
       }
+      for (const o of s.roofedOpenings ?? []) ids.add(o.elementId);
     }
   }
   for (const sh of shadingSurfaces) {
@@ -863,6 +916,21 @@ function collectWatchedElementIds(
     for (const id of extraWatchedIds) ids.add(id);
   }
   return [...ids].sort(byLex).map(asElementId);
+}
+
+/** What the document leaves out of the building's shade, one warning per reason. */
+function shadingOmissionWarnings(omissions: readonly ShadingOmission[]): string[] {
+  const named = (reason: ShadingOmission["reason"]): string | null => {
+    const ids = omissions.filter((o) => o.reason === reason).map((o) => o.elementId).sort(byLex);
+    if (ids.length === 0) return null;
+    return `${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more` : ""}`;
+  };
+  const walls = named("freestanding_wall");
+  const roofs = named("unreadable_height");
+  return [
+    ...(walls ? [`Walls that bound no room are not in this export and cast no shade: ${walls}. Roofs, slabs and canopies past the rooms still shade the building. If one of these walls stands close enough to shade a window, the cooling load here is on the high side.`] : []),
+    ...(roofs ? [`Roofs or slabs whose height can't be read cast no shade in this export: ${roofs}. Put each on a level, then export again.`] : []),
+  ];
 }
 
 /**
@@ -884,6 +952,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     ...(opts.materialLayerSets ? { materialLayerSets: opts.materialLayerSets } : {}),
     ...(opts.linked ? { linked: opts.linked } : {}),
   });
+  // First, so a caller that keeps only the first warnings still shows what the shade leaves out.
+  warnings.push(...shadingOmissionWarnings(rawBoundaries.shadingOmissions));
 
   // A plenum sits on a ceiling level of its own, over the rooms of the level asked for.
   const plenums = plenumGeometry(model, rawBoundaries);
@@ -907,11 +977,12 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     );
   }
 
-  if (!site.location) {
-    warnings.push("Site has no authored geographic location; using default Site:Location coordinates (39.7392, -104.9903).");
-  }
   const lat = site.location?.latitudeDeg ?? 39.7392;
   const lon = site.location?.longitudeDeg ?? -104.9903;
+  // Keep the original order for hashed design-day receipts. Later interzone
+  // warnings can move to the front, so a saved array offset would go stale.
+  const defaultLocationWarning = `Site has no authored geographic location; using default Site:Location coordinates (${lat}, ${lon}).`;
+  if (!site.location) warnings.push(defaultLocationWarning);
   const tz = site.location?.timeZoneOffsetHours ?? Math.max(-12, Math.min(14, Math.round(lon / 15)));
   const elevM = roundN((site.location?.elevationMm ?? 0) / 1000, 3);
   const locName = sanitizeEpName(site.location?.label?.trim() || "Default Site");
@@ -1592,11 +1663,12 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       const whole = lowerLeftFirst(fit && fit.kind !== "outside" ? fit.verticesMm : sub.verticesMm);
       const middle = centroidMm(whole);
       const fitted = scale === 1 ? whole : whole.map((v): Vec3 => [middle[0] + (v[0] - middle[0]) * scale, middle[1] + (v[1] - middle[1]) * scale, middle[2] + (v[2] - middle[2]) * scale]);
+      const placed = surfaceTypeOf(surface.category) === "Roof" ? offBaseEdges(surface.verticesMm, fitted) : fitted;
       written += 1;
       if (fit) recordOpeningFit(ps, sub, fit, fenName, scale);
-      const maxVerts = Math.min(fitted.length, 4);
+      const maxVerts = Math.min(placed.length, 4);
       for (let i = 0; i < maxVerts; i++) {
-        const v = fitted[i]!;
+        const v = placed[i]!;
         fenEntry[`vertex_${i + 1}_x_coordinate`] = roundN(v[0] / 1000, 4);
         fenEntry[`vertex_${i + 1}_y_coordinate`] = roundN(v[1] / 1000, 4);
         fenEntry[`vertex_${i + 1}_z_coordinate`] = roundN(v[2] / 1000, 4);
@@ -1604,7 +1676,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       fenestrationsObj[fenName] = fenEntry;
     }
     if (scale < 1 && written > 0) {
-      warnings.push(`The openings on wall surface ${ps.name} leave no wall, and EnergyPlus stops without some. Each is written at ${roundN(scale * 100, 1)}% of its width and height.`);
+      const what = surfaceTypeOf(surface.category) === "Wall" ? "wall" : "roof";
+      warnings.push(`The openings on ${what} surface ${ps.name} leave no ${what}, and EnergyPlus stops without some. Each is written at ${roundN(scale * 100, 1)}% of its width and height.`);
     }
 
     if (ps.glazedWindow && outsideBoundaryCondition === "Outdoors") {
@@ -1624,6 +1697,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       subSurfaceConstructionNames.set(`${surface.id}:glazing`, ps.glazedWindow.constructionName);
     }
   }
+
+  warnings.push(...roofedOpeningNotices(model, pendingSurfaces.map((ps) => ps.surface)));
 
   // Emit Shading:Building:Detailed
   const sortedShadings = [...rawBoundaries.shadingSurfaces].sort((a, b) => byLex(a.id, b.id));
@@ -1652,9 +1727,19 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         ...(opts.levelId !== undefined ? { levelId: opts.levelId } : {}),
         returnPlenums,
         ...(opts.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: opts.indoorRelativeHumidity } : {}),
+        // Anything else is refused by name when the stages are applied.
+        ...(Array.isArray(opts.stagedUnits) ? { stagedUnits: opts.stagedUnits } : {}),
       })
     : undefined;
+  let nothingToSize = false;
   if (hvacCompiled) {
+    // Nothing conditions a room that is only exhausted. EnergyPlus stops on a thermostat there, and can't size it.
+    for (const { zoneName, equipmentKind } of hvacCompiled.summary.zoneEquipments) {
+      if (equipmentKind !== "exhaust_only") continue;
+      delete thermostatObj[`Thermostat_${zoneName}`];
+      delete sizingZoneObj[`SizingZone_${zoneName}`];
+      nothingToSize = Object.keys(sizingZoneObj).length === 0;
+    }
     // IdealLoads reads the zone's own DSOA even when other rooms have real equipment.
     // Put this ahead of per-surface notices so a capped script report retains the warning.
     if (hvacCompiled.summary.mode === "hybrid") {
@@ -1674,8 +1759,9 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         );
       }
     }
-    warnings.push(...hvacCompiled.warnings.filter((w) => !hvacCompiled.estimateWarnings.includes(w)));
-    warnings.unshift(...hvacCompiled.estimateWarnings);
+    const first = [...hvacCompiled.estimateWarnings, ...hvacCompiled.exhaustOnlyWarnings];
+    warnings.push(...hvacCompiled.warnings.filter((w) => !first.includes(w)));
+    warnings.unshift(...first);
     for (const unit of hvacCompiled.summary.airLoops) {
       if (unit.scheduleName === "AlwaysOn") continue;
       const full = unit.servedZoneNames.filter((z) => { const id = zoneNameToSpaceId.get(z); return id !== undefined && [roomGains.people, roomGains.lighting, roomGains.equipment].some((g) => !g.bySpace.has(id) && !g.stated.has(id)); });
@@ -1713,7 +1799,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     },
     SimulationControl: {
       "SimulationControl 1": {
-        do_zone_sizing_calculation: simCtrlOverrides?.do_zone_sizing_calculation ?? "Yes",
+        // A level with only exhaust-only rooms has no conditioned zones for EnergyPlus to size.
+        do_zone_sizing_calculation: nothingToSize ? "No" : simCtrlOverrides?.do_zone_sizing_calculation ?? "Yes",
         do_system_sizing_calculation: simCtrlOverrides?.do_system_sizing_calculation ?? "No",
         do_plant_sizing_calculation: simCtrlOverrides?.do_plant_sizing_calculation ?? "No",
         run_simulation_for_sizing_periods: "Yes",
@@ -1857,14 +1944,36 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         model,
         options: opts.ventilation,
         zoneNameToSpaceId,
-        weatherFileRun: opts.annual !== undefined || opts.runWeatherFilePeriod === true,
+        weatherFileRun,
         ...(hvacCompiled ? { topology: hvacCompiled.summary } : {}),
         ...(opts.timestepsPerHour !== undefined ? { timestepsPerHour: opts.timestepsPerHour } : {}),
       })
     : undefined;
   for (const [note, rooms] of assumedPeople) warnings.push(`People in ${rooms.join(", ")}: ${note}`);
   if (ventilation) warnings.push(...ventilation.warnings);
-  const docWithHvac = ventilation?.doc ?? docWithoutVentilation;
+  const runRooms = new Map([...zoneNameToSpaceId].map(([zoneName, spaceId]) => {
+    const space = model.elements[spaceId];
+    return [zoneName, { spaceId, label: space?.kind === "space" ? spaceLabel(space) : zoneName, outdoorAirM3PerS: designOutdoorAir.get(spaceId)?.m3PerS ?? null }] as const;
+  }));
+  const roomCapacitance = resolveRoomCapacitance(opts.roomCapacitance, { model, rooms: runRooms, staged: opts.stagedUnits !== undefined });
+  const staged = opts.stagedUnits !== undefined && roomCapacitance
+    ? applyStagedUnits({
+        doc: ventilation?.doc ?? docWithoutVentilation,
+        model,
+        options: opts.stagedUnits,
+        rooms: runRooms,
+        roomCapacitance,
+        elevationM: elevM,
+        weatherFileRun,
+        withVentilation: opts.ventilation !== undefined,
+        ...(hvacCompiled ? { topology: hvacCompiled.summary } : {}),
+        ...(opts.timestepsPerHour !== undefined ? { timestepsPerHour: opts.timestepsPerHour } : {}),
+        ...(opts.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: opts.indoorRelativeHumidity } : {}),
+      })
+    : undefined;
+  if (staged) warnings.push(...stagedUnitWarnings(staged.report));
+  if (roomCapacitance) warnings.unshift(...roomCapacitanceNotes(roomCapacitance));
+  const docWithHvac = { ...(staged?.doc ?? ventilation?.doc ?? docWithoutVentilation), ...(roomCapacitance ? roomCapacitanceObjects(roomCapacitance, runRooms) : {}) };
 
   let epJson: Record<string, unknown>;
   let jsonText: string;
@@ -1872,6 +1981,10 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   let annualRunPeriod: (AnnualRunPeriodResult["runPeriod"] & { readonly epwDigest?: string }) | undefined;
   if (opts.annual) {
     const appliedAnnual = applyAnnualRunPeriodToEpJson(docWithHvac, opts.annual);
+    if (!site.location && appliedAnnual.locationApplied) {
+      const index = warnings.indexOf(defaultLocationWarning);
+      if (index >= 0) warnings.splice(index, 1);
+    }
     epJson = appliedAnnual.epJson;
     jsonText = appliedAnnual.jsonText;
     // Same "sha256:<hex>" form as the design-day path; it covers the annual RunPeriod and the weather's Site:Location.
@@ -1900,7 +2013,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     model,
     sortedSpaces,
     sortedShadings,
-    [...(hvacCompiled?.watchedElementIds ?? []), ...splitRooms.map((r) => r.spaceId), ...roomGains.watchedElementIds, ...(ventilation?.watchedElementIds ?? [])],
+    [...(hvacCompiled?.watchedElementIds ?? []), ...splitRooms.map((r) => r.spaceId), ...roomGains.watchedElementIds, ...(ventilation?.watchedElementIds ?? []), ...(staged?.watchedElementIds ?? [])],
   );
 
   const counts: EpJsonCompileCounts = {
@@ -1932,7 +2045,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     invalidGlazingConstructions: matReg.invalidGlazingConstructions,
     solarDistribution,
     buildingNorthAxisDeg,
-    ...(hvacCompiled ? { hvacTopology: hvacCompiled.summary } : {}),
+    ...(hvacCompiled ? { hvacTopology: staged?.topology ?? hvacCompiled.summary } : {}),
     ...(annualRunPeriod ? { annualRunPeriod } : {}),
     climate,
     defaultDesignDays,
@@ -1940,8 +2053,10 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     designOutdoorAir,
     indoorRelativeHumidity,
     coilLoadReport,
-    hvacReport,
+    hvacReport: staged ? [] : hvacReport,
     ...(ventilation ? { ventilation: ventilation.report } : {}),
+    ...(staged ? { stagedUnits: staged.report } : {}),
+    ...(roomCapacitance ? { roomCapacitance } : {}),
   };
 }
 
@@ -1990,6 +2105,9 @@ export function resolveEpJsonCompileOptions(input: ExportTargetInput): EpJsonCom
   // Checked where it is compiled, so a missing input is refused in words.
   const ventilation = typeof opts.ventilation === "object" && opts.ventilation !== null ? (opts.ventilation as VentilationRunOptions) : undefined;
 
+  const stagedUnits = opts.stagedUnits as StagedUnitRunOptions | undefined;
+  const roomCapacitance = opts.roomCapacitance as RoomCapacitanceRunOptions | undefined;
+
   return {
     ...(opts.infiltrationAch !== undefined ? { infiltrationAch: opts.infiltrationAch } : {}),
     ...(opts.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: opts.indoorRelativeHumidity } : {}),
@@ -2004,6 +2122,8 @@ export function resolveEpJsonCompileOptions(input: ExportTargetInput): EpJsonCom
     ...(hvacOptions !== undefined ? { hvacOptions } : {}),
     ...(annual !== undefined ? { annual } : {}),
     ...(ventilation !== undefined ? { ventilation } : {}),
+    ...(stagedUnits !== undefined ? { stagedUnits } : {}),
+    ...(roomCapacitance !== undefined ? { roomCapacitance } : {}),
   };
 }
 

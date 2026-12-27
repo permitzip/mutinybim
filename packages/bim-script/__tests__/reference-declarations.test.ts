@@ -21,6 +21,10 @@ it("requires a runnable source for each named reference example", () => {
 });
 
 const NEEDS_MODEL_CONTENT = new Set([
+  // These read a linked point cloud, which only a host sends (#2272): the scan-to-walls example runs them.
+  "building.scanSlice",
+  "building.fitWalls",
+  "building.scanDeviation",
   "routes.atConnector",
   "routes.connectInto",
   "equipment.place",
@@ -91,6 +95,24 @@ describe("kit reference declarations and examples", () => {
         const units: string = model.ofKind("vendor.device")[0].units;
         // @ts-expect-error different literal kinds are distinct
         const wrong: "service_link" = model.ofKind("service_catalog")[0].kind;
+      `],
+    ]);
+    expect(typeCheck(files)).toEqual([]);
+  }, 120_000);
+
+  it("declares moves on a part and the values the working door example reads", () => {
+    const files = new Map<string, string>([
+      ["/kit/bim-script.d.ts", kitDeclarations()],
+      ["/ex/work-door-hardware.ts", kitExampleSource("work-door-hardware")],
+      ["/ex/moves.ts", `
+        import type { PartBuilder, UseOutcome } from "@permitzip/bim-script";
+        declare const builder: PartBuilder, result: UseOutcome;
+        builder.interaction({ id: "lever", name: "Lever", trigger: "use", moves: ["leaf"] });
+        const angle: number | string | boolean = result.values["door"]["leaf_turn"];
+        // @ts-expect-error each target is an interaction id
+        builder.interaction({ id: "lever", name: "Lever", trigger: "use", moves: [1] });
+        // @ts-expect-error parameter values are read-only
+        result.values["door"]["leaf_turn"] = 90;
       `],
     ]);
     expect(typeCheck(files)).toEqual([]);
