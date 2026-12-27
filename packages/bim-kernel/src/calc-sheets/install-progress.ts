@@ -22,7 +22,7 @@ import type { CalcSheetSpec } from "./types";
 
 export const INSTALL_PROGRESS_SHEET_ID = "kernel.install_progress";
 
-/** What an installed progress block reads. Block options are flat: stages is one comma-separated string. */
+/** What an installed progress block reads. Block options are flat. Stage ids with commas use a JSON list in the same string. */
 export interface InstallProgressBlockInput {
   readonly on: string;
   readonly stageIds?: readonly string[];
@@ -34,9 +34,12 @@ const LATE_ROWS = 12;
 
 /** A block's flat options for `input`. */
 export function installProgressSheetOptions(input: InstallProgressBlockInput): Readonly<Record<string, string | number>> {
+  const ids = input.stageIds;
+  // One id such as "west,east" must never turn into two other stages on paper.
+  const stages = ids?.some(id => id.includes(",") || id.startsWith("[")) ? JSON.stringify(ids) : ids?.join(",");
   return {
     on: input.on,
-    ...(input.stageIds !== undefined ? { stages: input.stageIds.join(",") } : {}),
+    ...(stages !== undefined ? { stages } : {}),
     ...(input.disagreeOver !== undefined ? { disagreeOver: input.disagreeOver } : {}),
   };
 }
@@ -49,7 +52,18 @@ export function installProgressInputFromOptions(options: Readonly<Record<string,
   if (typeof o.on !== "string" || o.on.trim() === "") return { refused: "An installed progress block names the day it reads (option on, YYYY-MM-DD)." };
   if (o.stages !== undefined && typeof o.stages !== "string") return { refused: "An installed progress block's stages are stage ids separated by commas." };
   if (o.disagreeOver !== undefined && typeof o.disagreeOver !== "number") return { refused: "disagreeOver is a number of percentage points." };
-  const stageIds = o.stages === undefined ? undefined : [...new Set(o.stages.split(",").map((s) => s.trim()).filter((s) => s !== ""))];
+  let stageIds: string[] | undefined;
+  if (o.stages !== undefined) {
+    const text = o.stages.trim();
+    if (text.startsWith("[")) {
+      let ids: unknown;
+      try { ids = JSON.parse(text); } catch { ids = null; }
+      if (!Array.isArray(ids) || !ids.every((id: unknown): id is string => typeof id === "string" && !!id.trim())) return { refused: "Use a JSON list of stage ids when a stage id contains a comma." };
+      stageIds = [...new Set(ids)];
+    } else {
+      stageIds = [...new Set(text.split(",").map(s => s.trim()).filter(Boolean))];
+    }
+  }
   return { on: o.on.trim(), ...(stageIds !== undefined ? { stageIds } : {}), ...(o.disagreeOver !== undefined ? { disagreeOver: o.disagreeOver } : {}) };
 }
 

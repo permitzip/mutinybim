@@ -6,7 +6,7 @@ import { elementValues } from "../store";
 import type { BimElement } from "../types";
 import { readInstallRecord, installStatusOn } from "./install-status";
 import { constructionStages, stageMembersOf } from "./members";
-import { isPlannedDate, type PlannedStageState } from "./planned-progress";
+import { datesOf, isPlannedDate, stateAt, type PlannedStageState } from "./stage-dates";
 
 /**
  * Progress against the 4D plan on a day (#2291): per construction stage, what
@@ -146,10 +146,8 @@ export function installProgress(elements: Elements, on: string, options: Install
   for (const stage of constructionStages(elements)) {
     if (wanted && !wanted.has(String(stage.id))) continue;
     const kind = stage.stage.kind ?? "task";
-    const start = stage.stage.plannedStart?.slice(0, 10) ?? null;
-    const finish = kind === "milestone" ? start : (stage.stage.plannedFinish?.slice(0, 10) ?? null);
-    const dated = start !== null && finish !== null && isPlannedDate(start) && isPlannedDate(finish) && start <= finish;
-    const plannedState: StageInstallProgress["plannedState"] = !dated ? "undated" : on < start ? "not-started" : on < finish ? "in-progress" : "complete";
+    const dates = datesOf(stage);
+    const plannedState = dates ? stateAt(dates.start, dates.finish, on) : "undated";
     const present = [...(members.byStage.get(stage.id) ?? [])].sort().flatMap((id) => { const el = elements[id]; return el ? [{ id, el }] : []; });
     const ids = present.map((p) => p.id);
     let installed = 0;
@@ -190,10 +188,10 @@ export function installProgress(elements: Elements, on: string, options: Install
       stageId: String(stage.id),
       name: stage.stage.name,
       kind,
-      plannedStart: dated ? start : null,
-      plannedFinish: dated ? finish : null,
+      plannedStart: dates?.start ?? null,
+      plannedFinish: dates?.finish ?? null,
       plannedState,
-      plannedPercent: dated ? plannedPercentOf(start, finish, on) : null,
+      plannedPercent: dates ? plannedPercentOf(dates.start, dates.finish, on) : null,
       elementCount: ids.length,
       installed,
       inspected,

@@ -15,6 +15,8 @@ import {
   INSTALL_STATUS_FEATURE,
   installProgress,
   installProgressOptionsProblem,
+  planCommit,
+  plannedProgressAt,
   readInstallRecord,
   threeWayMerge,
   withUpgradePolicy,
@@ -60,6 +62,31 @@ describe("#2291 set_install_status", () => {
     const { installStatus: _s, version: _v, authoredRev: _r, ...rest } = b.elements["W-11"] as Wall & { installStatus?: unknown };
     const { version: _v0, authoredRev: _r0, ...restBefore } = before.elements["W-11"] as Wall;
     expect(canonicalJson(rest)).toBe(canonicalJson(restBefore));
+  });
+
+  it("refuses a stale correction when another crew recorded an inspection", () => {
+    const base = commit(planned(), set(["W-11"], { status: "installed", on: "2027-01-10" }));
+    const checked = tryCommit(base, set(["W-11"], { status: "inspected", on: "2027-01-11" }));
+    if (!checked.ok) throw new Error(checked.message);
+    const result = withUpgradePolicy(() => true, () => planCommit(checked.model, [checked.changeset], {
+      actor: { id: "crew-b", name: "Crew B", kind: "human" }, baseRevision: base.revision,
+      command: { type: "set_install_status", elementIds: ["W-11"], status: "not_started", replace: true },
+      idempotencyKey: "stale-clear",
+    }, () => "2027-01-12T12:00:00Z"));
+    expect(result).toMatchObject({ ok: false, error: { code: "conflict" } });
+    expect(status(checked.model, "W-11")?.inspected?.on).toBe("2027-01-11");
+  });
+
+  it("matches 4D playback on start, finish, milestone and undated days", () => {
+    const model = commit(planned(), { type: "add_construction_stage", stageId: "handoff", name: "Handoff", kind: "milestone", plannedStart: "2027-01-29" });
+    for (const on of ["2027-01-03", "2027-01-04", "2027-01-28", "2027-01-29", "2027-02-26"]) {
+      const playback = plannedProgressAt(model.elements, on);
+      const stages = installProgress(model.elements, on).stages;
+      for (const stage of playback.stages) expect(stages.find((s) => s.stageId === stage.id)).toMatchObject({
+        plannedState: stage.state, plannedStart: stage.plannedStart, plannedFinish: stage.plannedFinish, elementCount: stage.elementIds.length,
+      });
+      expect(stages.filter((s) => s.plannedState === "undated").map((s) => s.stageId)).toEqual(playback.undatedStageIds);
+    }
   });
 
   it("refuses to overwrite a step already recorded unless replace, and repeats are no-ops", () => {
@@ -220,6 +247,9 @@ describe("#2291 live progress block (kernel.install_progress)", () => {
   it("is a kernel template whose block options round-trip, empty stages reading none", () => {
     expect(calcSheetTemplate(INSTALL_PROGRESS_SHEET_ID)?.readsWholeModel).toBe(true);
     expect(installProgressInputFromOptions(installProgressSheetOptions({ on: "2027-01-31", stageIds: ["st-a", "st-b"], disagreeOver: 5 }))).toEqual({ on: "2027-01-31", stageIds: ["st-a", "st-b"], disagreeOver: 5 });
+    const special = { on: "2027-01-31", stageIds: ["st-a,st-b", "[handoff]"] };
+    expect(installProgressInputFromOptions(installProgressSheetOptions(special))).toEqual(special);
+    expect(installProgressInputFromOptions({ on: special.on, stages: "[1]" })).toHaveProperty("refused");
     expect(installProgressInputFromOptions({ on: "2027-01-31", stages: "" })).toEqual({ on: "2027-01-31", stageIds: [] });
     expect(installProgressInputFromOptions({ on: "2027-01-31" })).toEqual({ on: "2027-01-31" });
     expect(installProgressInputFromOptions({})).toMatchObject({ refused: expect.stringMatching(/names the day/) });

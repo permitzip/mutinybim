@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, InstallStatusRecord, InstallStepRecord } from "../types";
-import { isPlannedDate } from "./planned-progress";
+import { isPlannedDate } from "./stage-dates";
 
 /**
  * An element's installed status (#2291): what site recorded about it, kept
@@ -117,6 +117,7 @@ export function nextInstallRecord(prior: InstallStatusRecord | null, write: Inst
 /** The same record with only `installStatus` changed (null removes it). */
 export function withInstallRecord<T extends BimElement>(el: T, record: InstallStatusRecord | null): T {
   if (record !== null) return { ...el, installStatus: record };
+  if (!("installStatus" in el)) return el;
   const next = { ...el } as T & { installStatus?: InstallStatusRecord };
   delete next.installStatus;
   return next;

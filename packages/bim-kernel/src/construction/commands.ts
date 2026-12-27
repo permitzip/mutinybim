@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
-import { elementName, isClassifiedElement, isCoreElement } from "../elements/feature";
+import { elementName, isClassifiedElement, isCoreElement, peerReads } from "../elements/feature";
 import { TrackedReader } from "../model";
 import { organizationOf } from "../organization/model";
 import { GLOBAL_PARTITION } from "../partition";
@@ -14,8 +14,7 @@ import type { ConstructionStageBody, ConstructionStageElement } from "../qto/typ
 import { constructionStages, isConstructionStage, stageMembersOf } from "./members";
 import { nativeStageDateRebaseInput, nativeStageDateReviewDigest, reviewNativeStageDateRebase } from "./date-rebase";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
-import { peerReads } from "../elements/feature";
-import { isPlannedDate } from "./planned-progress";
+import { isPlannedDate } from "./stage-dates";
 import { INSTALL_BY_MAX_LENGTH, INSTALL_STATUSES, INSTALL_STATUS_FEATURE, nextInstallRecord, readInstallRecord, withInstallRecord } from "./install-status";
 
 /**
