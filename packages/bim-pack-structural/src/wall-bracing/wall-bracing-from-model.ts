@@ -4,7 +4,8 @@ import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-recor
 import { feetIn } from "../feet-text";
 import { lateralSystemOf, lateralSystems } from "../lateral/lateral-from-model";
 import { fullHeightPieces } from "../lateral/lateral-geometry";
-import { framingSetsByWall, openingsOf, wallFramingOf } from "../wood-framing/wall-framing-from-model";
+import { framingSetsByWall } from "../wall-material";
+import { openingsOf, wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { headerOf, type FramingOpeningInput } from "../wood-framing/wall-framing-members";
 import { alternatePanel, isAlternate, isContinuous, type AlternatePanel } from "./alternate-panels";
 import { crippleFactors, isSdcD, isTownhouseC, MAX_BETWEEN_PANELS_FT, MAX_FROM_END_FT, MAX_OFFSET_FT, MAX_WIND_MPH, MIN_TOTAL_IN, panelCredit, seismicFactors, seismicTableApplies, spacingLimit, veneerRule, windFactors, type Factor } from "./bracing-rules";
