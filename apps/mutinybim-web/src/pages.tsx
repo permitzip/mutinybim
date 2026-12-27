@@ -525,16 +525,16 @@ function ModelEmpty({ title, children }: { title: string; children: ReactNode })
   );
 }
 
-/** A row button that opens one name field and its submit. */
+/** Anchor the form to the full row so wrapped buttons cannot push the input off screen. */
 function NamePopover({ label, action, submit, field, variant = "ghost", children }: {
   label: string; action: string; submit: string; field: ComponentProps<typeof Input>; variant?: "ghost" | "default"; children?: ReactNode;
 }) {
   return (
-    <details className="group relative">
+    <details name="model-name" className="group">
       <summary data-slot="button" className={cn(buttonVariants({ variant, size: "sm" }), "cursor-pointer list-none")}>
         {label}
       </summary>
-      <form method="post" action={action} className="absolute right-0 z-10 mt-1 flex w-72 gap-1.5 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-panel) p-2 shadow-md">
+      <form method="post" action={action} className="absolute right-0 top-full z-10 mt-1 flex w-72 max-w-full gap-1.5 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-panel) p-2 shadow-md">
         {children}
         <Input name="name" required maxLength={120} className="h-8" {...field} />
         <Button type="submit" size="sm">
@@ -547,8 +547,8 @@ function NamePopover({ label, action, submit, field, variant = "ghost", children
 
 function OwnTemplate({ m, canStart }: { m: ModelRow; canStart: boolean }) {
   return (
-    <li className="flex flex-wrap items-center gap-3 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-field) px-3 py-2.5">
-      <div className="flex min-w-0 flex-1 flex-col">
+    <li className="relative flex flex-wrap items-center gap-3 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-field) px-3 py-2.5">
+      <div className="flex min-w-0 basis-36 grow flex-col">
         <a href={`/m/${m.id}?view=plan`} className="truncate font-semibold">
           {m.name}
         </a>
@@ -633,8 +633,8 @@ function TemplatesCard({ templates, models, canMake }: { templates: readonly Mod
 
 function OwnModel({ m }: { m: ModelRow }) {
   return (
-    <li className="flex flex-wrap items-center gap-3 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-field) px-3 py-2.5">
-      <div className="flex min-w-0 flex-1 flex-col">
+    <li className="relative flex flex-wrap items-center gap-3 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-field) px-3 py-2.5">
+      <div className="flex min-w-0 basis-36 grow flex-col">
         <a href={`/m/${m.id}?view=plan`} className="truncate font-semibold">
           {m.name}
         </a>
