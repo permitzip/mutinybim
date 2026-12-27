@@ -59,7 +59,7 @@ export interface StarterRule {
 export const STARTER_FIELDS = {
   /** A wall's length along its line. */
   length: { kind: "length", read: (el: BimElement) => (el.kind === "wall" ? Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) : null) },
-  /** A wall's, column's or opening's height. A column tied to a level has none of its own. */
+  /** A wall’s nominal maximum, or the column or opening height. This does not measure clear space below the roof. */
   height: { kind: "length", read: (el: BimElement) => (el.kind === "wall" || el.kind === "opening" ? el.height : el.kind === "column" ? (el.height ?? null) : null) },
   thickness: { kind: "length", read: (el: BimElement) => (el.kind === "wall" ? el.thickness : null) },
   /** An opening's width, or a column's size across. */
@@ -92,10 +92,10 @@ export interface StarterStamp {
 }
 
 const id = z.string().regex(STARTER_ID_PATTERN).max(80);
-const stampSchema = z.strictObject({
+const stampSchema = z.looseObject({
   v: z.literal(STARTER_TRACE_VERSION),
   starter: id,
-  fields: z.array(z.strictObject({
+  fields: z.array(z.looseObject({
     field: z.enum(STARTER_FIELD_NAMES as [StarterField, ...StarterField[]]),
     key: id,
     from: z.enum(["given", "rule"]),
@@ -161,6 +161,26 @@ export function readStarterStamp(el: BimElement): StarterStamp | null | { readon
     return { problem: typeof v === "number" && v !== STARTER_TRACE_VERSION ? `its starter trace is version ${v}, which this release doesn't read` : `its starter trace can't be read (${parsed.error.issues[0]?.message ?? "bad shape"})` };
   }
   return parsed.data;
+}
+
+/** Extend a trace without discarding earlier provenance or newer metadata. */
+export function extendStarterStamp(element: BimElement, next: StarterStamp): string {
+  const prior = readStarterStamp(element);
+  if (!prior) return encodeStarterStamp(next);
+  if ("problem" in prior) throw new Error(prior.problem);
+  if (prior.starter !== next.starter) throw new Error(`This element already has a trace from ${prior.starter}. Keep that starter's trace.`);
+  const updates = new Map(next.fields.map((field) => [field.field, field]));
+  const fields = prior.fields.map((field) => {
+    const replacement = updates.get(field.field);
+    if (!replacement) return field;
+    updates.delete(field.field);
+    const { source: _source, cite: _cite, ...retained } = field;
+    return { ...retained, ...replacement };
+  });
+  const merged = { ...prior, fields: [...fields, ...updates.values()] };
+  const parsed = stampSchema.safeParse(merged);
+  if (!parsed.success) throw new Error("The combined starter trace is invalid.");
+  return JSON.stringify(parsed.data);
 }
 
 /** The value basis a traced value would carry: a person's value is selected; a firm or code rule a rule of thumb; a bare rule of thumb assumed. */
@@ -256,7 +276,7 @@ export function readStarterTrace(elements: Readonly<Record<string, BimElement>>,
   }
   const groups = new Map<string, { row: Omit<StarterTraceRow, "fields" | "elementIds" | "set" | "asWritten" | "changed" | "unreadable">; fields: string[]; ids: Set<string>; n: Record<StarterTraceStatus, number> }>();
   for (const e of entries) {
-    const from = e.from === "given" ? "given" : "rule";
+    const from = e.source === "given" ? "given" : "rule";
     const k = JSON.stringify([e.starter, e.key, from, e.source, e.cite ?? null, e.written, STARTER_FIELDS[e.field].kind]);
     let g = groups.get(k);
     if (!g) {

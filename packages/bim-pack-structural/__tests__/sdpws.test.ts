@@ -58,7 +58,7 @@ describe("shear wall capacity", () => {
     expect(wallCapacity(wall({ blocked: false }), { basis: "asd", kind: "wind", aspect: 2.1, sharesLine: false }).ok).toBe(false);
   });
   it("a line shares its force by capacity, the narrow wall reduced by 2b/h", () => {
-    const seg = (id: string, ft: number) => ({ id, typeId: "SW", counted: true, lengthMm: ft * 304.8, aspect: 10 / ft }) as never;
+    const seg = (id: string, ft: number) => ({ id, typeId: "SW", counted: true, lengthMm: ft * 304.8, effectiveMm: ft * 304.8, aspect: 10 / ft }) as never;
     const line = { segments: [seg("a", 4), seg("b", 9)], countedLengthMm: 13 * 304.8 };
     const by = lineShares(line, () => ({ sdpws: wall() }), true);
     // 0.8 x 4 = 3.2 against 9: 3.2 / 12.2 of the 6,325 lb line force is 1,659 lb.

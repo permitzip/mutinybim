@@ -15,6 +15,13 @@ const wall = (id: string, heightMm: number, values: Record<string, unknown> = {}
 const tall = (id: string, nowMm: number) => wall(id, nowMm, { [STARTER_TRACE_KEY]: stamp([{ field: "height", key: "bay.clear_height", from: "rule", source: "firm", value: 3000 }]) });
 
 describe("readStarterTrace", () => {
+  it("keeps a firm rule named given distinct from a person and reads additional stamp metadata", () => {
+    const stored = { v: 1, starter: "sample", extra: true, fields: [{ field: "height", key: "given", from: "rule", source: "firm", value: 3000, newer: 7 }] };
+    const a = wall("a", 3000, { [STARTER_TRACE_KEY]: JSON.stringify(stored) });
+    expect(readStarterStamp(a)).toMatchObject(stored);
+    expect(readStarterTrace({ a }).rows).toEqual([expect.objectContaining({ key: "given", from: "rule", source: "firm", asWritten: 1 })]);
+  });
+
   it("counts a height within 0.5 mm of the value written as written, and 0.6 mm off as changed", () => {
     expect(STARTER_SAME_WITHIN_MM).toBe(0.5);
     const read = readStarterTrace({ a: tall("a", 3000), b: tall("b", 3000.5), c: tall("c", 2999.5), d: tall("d", 3000.6), e: tall("e", 2999.4) });

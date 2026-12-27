@@ -5,10 +5,10 @@
  * came from, the person's values over the rules, and a trace of which one set
  * each value written. The warehouse example is the first starter.
  */
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, type Wall } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, evaluateFormSchedule, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, type Wall } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { BUILDING_STARTER_BAYS, BUILDING_STARTER_CLEAR_HEIGHT_FT, BUILDING_STARTER_ORIGIN_FT, BUILDING_STARTER_PREFIX, showcaseBuildingStarter } from "@permitzip/bim-first-party/seed";
-import { STARTER_TRACE_KEY } from "@permitzip/bim-pack-architecture";
+import { STARTER_TRACE_KEY, STARTER_TRACE_FORM } from "@permitzip/bim-pack-architecture";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { building, defineScript, resolveValues, runScript, sliceModel, starters, units, type ScriptContext, type ScriptDefinition } from "../src";
 import warehouse from "../examples/warehouse-bay-starter";
@@ -120,6 +120,21 @@ describe("starters.begin", () => {
     s.set(wall, "height", "wall.height");
     after(ctx, s, wall);
     ctx.report("trace", s.finish().trace.map((t) => [t.field, t.from, t.text]));
+  });
+
+  it("preserves the first session in both the script and the live schedule", async () => {
+    const first = (await run(wallAnd({}), EMPTY)).model;
+    const addThickness = (starter: string) => layout((ctx) => {
+      const session = starters.begin(ctx, { starter, rules: starters.rules([{ id: "given", value: units.mm(200), source: "firm" }]) });
+      session.set("w", "thickness", "given");
+      session.finish();
+      ctx.report("fields", starters.read(ctx).entries.map((e) => e.field).sort());
+    }, { all: true });
+    await expect(run(addThickness("another"), first)).rejects.toThrow(/already has a trace/);
+    const second = await run(addThickness("test_starter"), first);
+    expect(second.report("fields")).toEqual(["height", "thickness"]);
+    const form = evaluateFormSchedule(second.model, { kind: STARTER_TRACE_FORM.kind, template: STARTER_TRACE_FORM.template });
+    expect(form.grid.rows.map((row) => row.slice(0, 2))).toEqual([["given", "FIRM"], ["wall.height", "FIRM"]]);
   });
 
   it("an omitted or undefined given value uses the rule; an empty or zero one is refused, not read as omitted", async () => {

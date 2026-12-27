@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  encodeStarterStamp, readStarterTrace, STARTER_FIELDS, STARTER_ID_PATTERN, STARTER_RULE_SOURCES, STARTER_SAME_WITHIN_MM, STARTER_TRACE_KEY, STARTER_TRACE_VERSION,
+  extendStarterStamp, readStarterTrace, STARTER_FIELDS, STARTER_ID_PATTERN, STARTER_RULE_SOURCES, STARTER_SAME_WITHIN_MM, STARTER_TRACE_KEY, STARTER_TRACE_VERSION,
   starterRuleProblems, starterValueBasis, starterValueText,
   type StarterField, type StarterRule, type StarterRuleSource, type StarterStampField, type StarterTraceRead, type StarterValueKind,
 } from "@permitzip/bim-pack-architecture";
@@ -224,22 +224,29 @@ export const starters = {
         notFinished("finish");
         if (stamps.size === 0) throw new ScriptRunError("starters finish: nothing was traced. Record each value the starter wrote with set(elementId, field, id).");
         const ids = [...stamps.keys()].sort();
+        const writes: { elementId: string; value: string }[] = [];
         onWorking(ctx, "starters finish", (model) => {
           for (const elementId of ids) {
             const el = model.elements[elementId];
             if (!el) throw new ScriptRunError(`starters finish: ${elementId} isn't in the model. Trace an element after the script places it.`);
-            for (const f of stamps.get(elementId) ?? []) {
+            const fields = stamps.get(elementId) ?? [];
+            for (const f of fields) {
               const now = STARTER_FIELDS[f.field].read(el);
               const kind = STARTER_FIELDS[f.field].kind;
               if (now === null) throw new ScriptRunError(`starters finish: ${elementId} is a ${el.kind}, which has no ${f.field} a starter can read. Trace a field this element has.`);
               const same = typeof now === "number" && typeof f.value === "number" ? (kind === "length" ? Math.abs(now - f.value) <= STARTER_SAME_WITHIN_MM : now === f.value) : now === f.value;
               if (!same) throw new ScriptRunError(`starters finish: ${elementId}'s ${f.field} is ${starterValueText(now, kind, units)} in the model, but the trace says ${f.key} set it to ${starterValueText(f.value, kind, units)}. Build it with the value s.value("${f.key}") gives.`);
             }
+            try {
+              writes.push({ elementId, value: extendStarterStamp(el, { v: STARTER_TRACE_VERSION, starter, fields }) });
+            } catch (error) {
+              throw new ScriptRunError(`starters finish: ${elementId}: ${error instanceof Error ? error.message : String(error)}`);
+            }
           }
         });
         withWorkingEdits(ctx, "starters finish", () => {
-          for (const elementId of ids) {
-            ctx.edit({ type: "set_element_values", elementIds: [elementId], values: { [STARTER_TRACE_KEY]: encodeStarterStamp({ v: STARTER_TRACE_VERSION, starter, fields: stamps.get(elementId) ?? [] }) } });
+          for (const { elementId, value } of writes) {
+            ctx.edit({ type: "set_element_values", elementIds: [elementId], values: { [STARTER_TRACE_KEY]: value } });
           }
         });
         finished = true;

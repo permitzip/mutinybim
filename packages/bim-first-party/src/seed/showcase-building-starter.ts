@@ -147,21 +147,21 @@ export function showcaseBuildingStarterSheet(ids: readonly string[]): readonly C
     {
       type: "create_view", viewId: BUILDING_STARTER_PLAN, name: "Warehouse starter: Level 1", viewType: "floor_plan",
       crop: { min: { x: X0 - 6000, y: Y0 - 6000 }, max: { x: X0 + span + 6000, y: Y0 + depth + 6000 } },
-      props: { level: "Level 1", discipline: "architecture", scale: 384, groupDisplay: { [GROUP]: "show" } },
+      props: { level: "Level 1", discipline: "architecture", scale: 576, groupDisplay: { [GROUP]: "show" } },
     },
     {
       type: "create_view", viewId: BUILDING_STARTER_SCHEDULE, name: "Warehouse starter: rule trace", viewType: "schedule",
       props: { discipline: "architecture", formSchedule: { kind, template: builtinFormTemplate(kind), textSizeMm: 1.6 } },
     },
     { type: "create_sheet", sheetId: SHEET, number: "A-1120", name: "WAREHOUSE STARTER RULE TRACE", discipline: "architecture", group: "Architectural", sortOrder: 1120, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-a1120-plan", sheetId: SHEET, viewId: BUILDING_STARTER_PLAN, center: { x: 95, y: 150 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1120-plan", sheetId: SHEET, viewId: BUILDING_STARTER_PLAN, center: { x: 74, y: 150 }, title: "none" },
     { type: "place_viewport", viewportId: "vp-a1120-trace", sheetId: SHEET, viewId: BUILDING_STARTER_SCHEDULE, center: { x: 270, y: 150 }, title: "none" },
     {
       type: "create_text_note", itemId: "note-a1120-starter", ownerId: SHEET, at: { x: 19, y: 21 }, width: 330, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: A WAREHOUSE FROM A STARTER, AND WHERE EACH VALUE CAME FROM", bold: true }] },
-        { runs: [{ text: "Four bays built by the warehouse starter script from a rule table: each rule says its source (the firm's standard, a code with its citation, or a rule of thumb). The person gave one value, a 34 ft clear height, and it beats the firm's 32 ft rule: its row reads GIVEN BY THE PERSON." }] },
-        { runs: [{ text: "The office is drawn here without its room, so the campus energy model and room schedule don't count a demo room. Run on its own, the example also traces the room with the office use and its code citation (a CODE row)." }] },
+        { runs: [{ text: "Four bays built by the warehouse starter script from a rule table: each rule says its source (the firm's standard, a code with its citation, or a rule of thumb). The person gave one value, a 34 ft nominal maximum wall and column height, and it beats the firm's 32 ft rule: its row reads GIVEN BY THE PERSON." }] },
+        { runs: [{ text: "The office is drawn here without its room, so the campus energy model and room schedule don't count a demo room. Run on its own, the example also traces the office use chosen by the firm. The wall height is a maximum and does not establish clear space under the roof." }] },
         { runs: [{ text: "The trace is read from each element's stamp and the element as it is now, every time the sheet is drawn: change a wall's height and it moves from AS WRITTEN to CHANGED. Basis is the value basis each value would carry; the model doesn't store it yet. The firm values here are demo values, and nothing here claims code compliance." }] },
         { runs: [{ text: "Run it: the warehouse-bay-starter example (starters.rules, starters.begin, s.finish); starters.read gives the same rows." }] },
       ],
