@@ -49,13 +49,26 @@ describe("Showcase S-623: concealed spaces", () => {
     expect(read(big).findings.filter((f) => f.severity !== "info").map((f) => f.code)).toEqual(["chimney-clearance"]);
     expect(lint(big).map((f) => [f.rule, f.severity])).toEqual([["struct.fire_blocking_review", "warning"]]);
   });
+  it("states the same bay wrong beside it, and passes none of it", () => {
+    const r = withModelStatePacks(model, () => fireBlockingOf(model.elements, model.elements[ids.wrong]!)!);
+    const said = (kind: string) => r.places.find((p) => p.kind === kind)!;
+    expect(["under_stair_enclosure", "under_stair", "chase"].map((k) => said(k).status)).toEqual(["input", "input", "input"]);
+    expect(r.complete).toBe(false);
+    // Outlined from x = 10 ft: the closet's side wall starts 2.25 in. before 14 ft, so 3 ft 9 3/4 in. of the south side and all of the west end are open.
+    const gaps = r.underStairs[0]!.regions.flatMap((x) => x.gaps);
+    expect(gaps.map((g) => [g.kind, g.side, Math.round(g.lengthMm / 25.4 * 100) / 100])).toEqual([["no_wall", "south", 45.75], ["no_wall", "west", 36]]);
+    expect(said("under_stair").text).toMatch(/3\/8" .* thick, under the 1\/2".*16" .* apart, over the 12"/);
+    expect(r.findings.find((f) => f.code === "input-chase")?.message).toMatch(/ran out on 2026-06-30, before 2026-12-26/);
+    const svg = withModelStatePacks(model, () => sceneToSvg(buildSheetSceneFor(model, CONCEALED_SPACES_SHEET, { projectName: "Showcase" })));
+    expect(["GAP 1", "GAP 2", "LINING TO DECIDE"].map((t) => svg.split(`>${t}<`).length - 1)).toEqual([1, 1, 1]);
+  });
   it("prints clean on its sheet, and a guest's copy holds no statement", () => {
     expect(sheetProof(model, CONCEALED_SPACES_SHEET, { projectName: "Showcase" }).findings.map((f) => f.message)).toEqual([]);
     // No column is so narrow that its heading breaks inside a word.
     const svg = withModelStatePacks(model, () => sceneToSvg(buildSheetSceneFor(model, CONCEALED_SPACES_SHEET, { projectName: "Showcase" })));
     for (const head of ["PLACE", "SECTION", "CLOSED BY", "STATUS", "SPACES", "SURFACE", "WHERE", "COVERED BY"]) expect(svg).toContain(`>${head}<`);
     const guest = playCopy(model).model;
-    expect(JSON.stringify(guest)).not.toMatch(/26 gauge sheet steel|under_stair/);
+    expect(JSON.stringify(guest)).not.toMatch(/26 gauge sheet steel|under_stair|SYNTHETIC 000/);
     // The guest still sees the blocks, and a refreshed copy follows the stair.
     const drawn = (m: ModelState) => JSON.parse(String((m.elements[ids.fireBlocking] as { values?: Record<string, unknown> }).values?.["struct.fire_blocks_drawn"] ?? "[]")) as number[][];
     expect(drawn(guest)).toHaveLength(12);
