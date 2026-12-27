@@ -29,7 +29,16 @@ export interface UpActions {
   readonly deflectionEI: number;
   /** It runs on over supports between its ends: `overhangMoment` is then the greatest the other way, over one of them or at a tail. */
   readonly continuous?: true;
+  /** A continuous member's rise bay by bay, each with the length its own limit is measured by: a tail's is twice its length (IBC 2018 Table 1604.3, note i). */
+  readonly bays?: readonly UpBay[];
 }
+export interface UpBay { readonly spanIn: number; readonly deflectionEI: number; readonly tail?: true }
+
+/** The bay that rises most for its length. A short bay beside a long one can pass the long one's limit and not its own. */
+function governingBay(a: UpActions, spanIn: number): UpBay {
+  return (a.bays ?? []).reduce<UpBay | null>((m, b) => (!m || b.deflectionEI / b.spanIn > m.deflectionEI / m.spanIn ? b : m), null) ?? { spanIn, deflectionEI: a.deflectionEI };
+}
+const bayText = (a: UpActions, b: UpBay): string => (!a.bays ? "" : b.tail ? ", at a tail, on twice its length" : `, in its ${b.spanIn.toFixed(1)} in. bay`);
 
 /** A member over three or more supports, or cantilevered past one, along its slope from its first support: loads up positive, some of them past an end. */
 export interface UpRun {
@@ -46,7 +55,16 @@ export function upContinuous(r: UpRun): UpActions | null {
     const got = analyseBeam(geometry, [loads])[0];
     if (!got) return null;
     const nodes = beamNodes(geometry, loads), most = (f: (x: number, side: -1 | 1) => number) => Math.max(0, ...nodes.slice(1).map((b, i) => { const a = nodes[i] ?? 0; return Math.max(f(a, 1), f(b, -1), largestBetween((x) => f(x, x >= b ? -1 : 1), a, b).value); }));
-    return { moment: most((x, s) => got.at(x, s).m), overhangMoment: most((x, s) => -got.at(x, s).m), shear: most((x, s) => Math.abs(got.at(x, s).v)), deflectionEI: most((x, s) => got.at(x, s).y), continuous: true };
+    const stops = [...new Set([0, ...geometry.supports.map((s) => s.atIn).sort((a, b) => a - b), hi - lo])];
+    const first = Math.min(...geometry.supports.map((s) => s.atIn)), last = Math.max(...geometry.supports.map((s) => s.atIn));
+    const bays = stops.slice(1).flatMap((to, i): UpBay[] => {
+      const from = stops[i] ?? 0, tail = to <= first || from >= last;
+      if (to - from <= 1e-6) return [];
+      const inside = [from, ...nodes.filter((x) => x > from + 1e-6 && x < to - 1e-6), to], rise = (x: number) => got.at(x).y;
+      const deflectionEI = Math.max(0, ...inside.slice(1).map((b, k) => largestBetween(rise, inside[k] ?? from, b).value));
+      return [{ spanIn: (to - from) * (tail ? 2 : 1), deflectionEI, ...(tail ? { tail: true as const } : {}) }];
+    });
+    return { bays, moment: most((x, s) => got.at(x, s).m), overhangMoment: most((x, s) => -got.at(x, s).m), shear: most((x, s) => Math.abs(got.at(x, s).v)), deflectionEI: most((x, s) => got.at(x, s).y), continuous: true };
   } catch (e) {
     if (e instanceof BeamAnalysisError) return null;
     throw e;
@@ -99,7 +117,7 @@ export function upStability(sec: UpSection, braceIn: number, spanIn: number, emi
 
 /** Bending up, shear and deflection of a member on edge. `limit` 240 means L/240. */
 export function upBending(a: UpActions, spanIn: number, sec: UpSection, v: UpValues, braceIn: number | undefined, limit: number | undefined): UpCheck[] {
-  const b = sec.thicknessIn * sec.plies, d = sec.depthIn, sx = (b * d * d) / 6, other = v.other ?? 1, out: UpCheck[] = [];
+  const b = sec.thicknessIn * sec.plies, d = sec.depthIn, sx = (b * d * d) / 6, other = v.other ?? 1, out: UpCheck[] = [], bay = governingBay(a, spanIn);
   const bend = "NDS 2018 3.3, bottom edge in compression";
   if (v.fb === undefined) out.push(missing("bending_up", "Bending up", bend, "state Fb"));
   else if (braceIn === undefined) out.push(missing("bending_up", "Bending up", bend, "state how the bottom edge is braced: sheathing on top does not hold it"));
@@ -116,7 +134,7 @@ export function upBending(a: UpActions, spanIn: number, sec: UpSection, v: UpVal
     }
   }
   out.push(v.fv === undefined ? missing("shear", "Shear", "NDS 2018 3.4", "state Fv") : made("shear", "Shear", (1.5 * a.shear) / (b * d), v.fv * v.cd * other, "psi", "NDS 2018 3.4, at the support"));
-  if (limit !== undefined) out.push(v.e === undefined ? missing("deflection_up", "Deflection up", "NDS 2018 3.5", "state E") : made("deflection_up", "Deflection up", a.deflectionEI / (v.e * other * ((b * d ** 3) / 12)), spanIn / limit, "in", `NDS 2018 3.5, against L/${limit} as stated`));
+  if (limit !== undefined) out.push(v.e === undefined ? missing("deflection_up", "Deflection up", "NDS 2018 3.5", "state E") : made("deflection_up", "Deflection up", bay.deflectionEI / (v.e * other * ((b * d ** 3) / 12)), bay.spanIn / limit, "in", `NDS 2018 3.5, against L/${limit} as stated${bayText(a, bay)}`));
   return out;
 }
 
@@ -162,13 +180,13 @@ export interface ReversedRating { readonly momentLbFt: number; readonly shearLb:
 export function upJoist(a: UpActions, endLb: number, spanIn: number, r: ReversedRating | undefined, braceIn: number | undefined, limit: number | undefined): UpCheck[] {
   const how = "NDS 2018 7.4: the maker's value upside down";
   if (!r) return [missing("bending_up", "Bending up", how, "state its maker's values for load that lifts it: they are not its ordinary ones")];
-  const by = `${how} (${r.source})`, free = Math.min(braceIn ?? spanIn, spanIn) / 12;
+  const by = `${how} (${r.source})`, bay = governingBay(a, spanIn), free = Math.min(braceIn ?? spanIn, spanIn) / 12;
   return [
     made("bending_up", "Bending up", Math.max(a.moment, a.overhangMoment) / 12, r.momentLbFt, "lb-ft", by),
     made("shear", "Shear", a.shear, r.shearLb, "lb", by),
     made("reaction", "Held down at its end", endLb, r.reactionLb, "lb", `${by}, web stiffeners ${r.webStiffeners === "fitted" ? "fitted" : "not needed, by its maker"}`),
     braceIn === undefined ? missing("brace", "Bottom flange held", by, "state how the bottom flange is braced: sheathing on top does not hold it") : made("brace", "Bottom flange held", free, r.unbracedFt, "ft", by),
-    ...(limit === undefined ? [] : [r.eiLbIn2 === undefined ? missing("deflection_up", "Deflection up", by, "state its EI") : made("deflection_up", "Deflection up", a.deflectionEI / r.eiLbIn2, spanIn / limit, "in", `${by}, against L/${limit} as stated, shear deflection not in it`)]),
+    ...(limit === undefined ? [] : [r.eiLbIn2 === undefined ? missing("deflection_up", "Deflection up", by, "state its EI") : made("deflection_up", "Deflection up", bay.deflectionEI / r.eiLbIn2, bay.spanIn / limit, "in", `${by}, against L/${limit} as stated${bayText(a, bay)}, shear deflection not in it`)]),
   ];
 }
 

@@ -3,7 +3,7 @@
  *
  * Wind pressure and members bent up, each against arithmetic worked out here.
  */
-import { upActions, upBending, upContinuous, upPlate, upPlies, upStability, upTension, windEdgeWidth, windKe, windKz, windUplift, type WindSite } from "../src/roof-uplift";
+import { upActions, upBending, upContinuous, upJoist, upPlate, upPlies, upStability, upTension, windEdgeWidth, windKe, windKz, windUplift, type WindSite } from "../src/roof-uplift";
 
 const site: WindSite = { speedMph: 115, exposure: "C", meanRoofHeightFt: 15, leastWidthFt: 24, enclosure: "enclosed", kzt: 1 };
 
@@ -86,6 +86,39 @@ describe("bent up", () => {
     // Pushed down it bends the other way, and two supports in one place can't be solved.
     expect(upContinuous({ supportsIn: [0, 100], lines: [{ fromIn: 0, toIn: 100, pli: -2 }], points: [] })!.moment).toBeCloseTo(0, 6);
     expect(upContinuous({ supportsIn: [0, 100, 100], lines: [{ fromIn: 0, toIn: 100, pli: 2 }], points: [] })).toBeNull();
+  });
+  it("holds each bay of a continuous member to its own length, not the longest one's", () => {
+    // Supports at 0, 100 and 300 in, 1,000 lb up in the short bay. By three moments 6,250 lb-in stands over the middle
+    // support, and the short bay rises (1000 x 100^3/48 - 6250 x 100^2/16)/EI = 0.564 in at midspan, over 100/240.
+    const ei = 30_000_000, sec2 = { thicknessIn: 1.5, depthIn: 6, plies: 1 }, v = { fb: 2000, fv: 200, e: ei / 27, emin: 580_000, cd: 1.6 };
+    const rise = (supportsIn: number[], atIn: number, spanIn: number) => {
+      const a = upContinuous({ supportsIn, lines: [], points: [{ atIn, lb: 1000 }] })!;
+      const joist = upJoist(a, 0, spanIn, { momentLbFt: 9999, shearLb: 9999, reactionLb: 9999, unbracedFt: 99, webStiffeners: "fitted", eiLbIn2: ei, source: "t" }, 0, 240);
+      return [upBending(a, spanIn, sec2, v, 0, 240), joist].map((cs) => cs.find((c) => c.what === "deflection_up")!);
+    };
+    const mid = (1000 * 100 ** 3 / 48 - 6250 * 100 ** 2 / 16) / ei;
+    expect(mid).toBeCloseTo(0.564, 3);
+    const [near, far] = [rise([0, 100, 300], 50, 200), rise([0, 200, 300], 250, 200)];
+    for (const c of [...near, ...far]) {
+      expect(c.capacity).toBeCloseTo(100 / 240, 9);
+      // The peak is a little off midspan, so no less than the hand sum there.
+      expect(c.demand).toBeGreaterThanOrEqual(mid - 1e-9);
+      expect(c.demand).toBeLessThan(mid * 1.02);
+      expect(c.ratio).toBeGreaterThan(1.35);
+      expect(c.basis).toContain("in its 100.0 in. bay");
+    }
+    expect(far[0]!.ratio).toBeCloseTo(near[0]!.ratio!, 6);
+    // Equal bays: the one length there is.
+    const even = upContinuous({ supportsIn: [0, 100, 200], lines: [{ fromIn: 0, toIn: 200, pli: 2 }], points: [] })!;
+    expect(even.bays!.map((b) => b.spanIn)).toEqual([100, 100]);
+    const c = upBending(even, 100, sec2, v, 0, 240).find((x) => x.what === "deflection_up")!;
+    expect(c.capacity).toBeCloseTo(100 / 240, 9);
+    expect(c.demand).toBeCloseTo(even.deflectionEI / ei, 9);
+    // A tail is measured by twice its length.
+    const tail = upContinuous({ supportsIn: [0, 100], lines: [{ fromIn: -24, toIn: 0, pli: 10 }], points: [] })!;
+    expect(tail.bays!.map((b) => [b.spanIn, b.tail ?? false])).toEqual([[48, true], [100, false]]);
+    // wa^4/8 + (wa^2/2)La/3 at its end.
+    expect(tail.bays![0]!.deflectionEI / ((10 * 24 ** 4) / 8 + ((10 * 24 ** 2) / 2) * 100 * 24 / 3)).toBeCloseTo(1, 6);
   });
   it("needs the bottom edge braced: sheathing on the top does not help", () => {
     const v = { fb: 900, fv: 180, e: 1_600_000, emin: 580_000, cd: 1.6, cf: 1.2, cr: 1.15 }, a = upActions({ lengthIn: 144, pli: 2, points: [] });
