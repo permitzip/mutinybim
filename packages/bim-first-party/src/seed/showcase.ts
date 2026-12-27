@@ -302,6 +302,7 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
+import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
 import { showcaseIfcChosenSheet } from "./showcase-ifc-chosen";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
 import { showcasePathOfTravel, showcaseStudioBase } from "./showcase-path-of-travel";
@@ -512,6 +513,7 @@ const STANDALONE_AIR_SYSTEMS = [
   ...CURB_DROP_SCHEMATIC_HIDDEN,
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
+  IFC_FITTINGS_SYSTEM_ID,
   FITTING_FINISH_DUCT_SYSTEM,
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
   ...REGISTER_DETAIL_IDS,
@@ -10067,6 +10069,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLinkedStairsSheet(m));
   // Sheet G-926: an IFC file of chosen slabs and run segments, one per campus building, written by the campus-ifc example.
   m = runCmds(m, showcaseIfcChosenSheet());
+  // Sheet G-937: duct end caps and off-centre takeoffs from a synthetic IFC file that leaves their kind unsaid come in as caps and taps.
+  m = showcaseIfcFittings(m);
+  m = runCmds(m, showcaseIfcFittingsSheet(m));
   // Sheet G-914: a wall and a slab from an IFC file whose openings nothing fills, landed as the importer lands them:
   // the wall's openings are its own, the slab's are holes in it.
   m = showcaseIfcHoles(m);
