@@ -1,6 +1,7 @@
 import { p3 } from "../routing/geometry";
 import type { RunPoint } from "../routing/types";
 import { seenCut } from "../section-cut";
+import type { DetailLevel } from "../documents";
 import type { Vec2 } from "../types";
 import { evenOddStrips, meshCutLoops, meshCutSegments, triangleSurface, vertex, worldTriNormal, type WorldMesh } from "./mesh-projection";
 import { pieceEdgeStretches } from "./piece-seams";
@@ -29,6 +30,8 @@ export interface ProjPoint {
 }
 
 export interface Projector {
+  /** Minimum visible length in the projection plane, in model millimetres. */
+  readonly minEdgeMm?: number;
   /** Unit vector from the model toward the viewer. */
   readonly toViewer: RunPoint;
   readonly nearMin: number;
@@ -268,7 +271,17 @@ export function pieceFaces(piece: Piece): RunPoint[][] {
 }
 
 /** Projected edges shorter than this (drawing frame mm) are dropped. */
-const MIN_EDGE_MM = 3;
+export const MIN_EDGE_MM = 3;
+
+/**
+ * Fine close-ups can resolve strokes smaller than the normal 3 mm cutoff.
+ * Preserve segments as short as a 0.2 mm printed stroke, including fragments
+ * exposed by hidden-line removal. Keep the usual budget at building scales.
+ */
+export function atDrawingScale(projector: Projector, scale: number, detail: DetailLevel): Projector {
+  const minEdgeMm = 0.2 * scale;
+  return detail === "fine" && minEdgeMm > 0 && minEdgeMm < MIN_EDGE_MM ? { ...projector, minEdgeMm } : projector;
+}
 
 /** A face from a projected polygon (turned counter-clockwise); null when it has no area or no plane. */
 function faceOf(owner: string, piece: number, points: readonly ProjPoint[], light: number): Face | null {
@@ -492,7 +505,7 @@ export function projectSolid(solid: ElementSolid, proj: Projector): ProjectedSol
       for (const [t0, t1] of stretches(pi, slot)) {
         const c = clipEdge(lerp(a, b, t0), lerp(a, b, t1), lo, hi);
         // A lengthwise edge seen end-on projects to a point: nothing to draw.
-        if (!c || Math.hypot(c[1].u - c[0].u, c[1].v - c[0].v) < MIN_EDGE_MM) continue;
+        if (!c || Math.hypot(c[1].u - c[0].u, c[1].v - c[0].v) < (proj.minEdgeMm ?? MIN_EDGE_MM)) continue;
         edges.push({ a: c[0], b: c[1], owner: solid.owner, piece: pi });
         nearest = Math.max(nearest, c[0].near, c[1].near);
         farthest = Math.min(farthest, c[0].near, c[1].near);
@@ -582,7 +595,7 @@ function projectMesh(owner: string, mesh: WorldMesh, proj: Projector, faces: Fac
     if (!e.sharp && !silhouette) continue;
     // A crease between two faces both turned away is hidden by the mesh itself; leave it to hidden-line removal.
     const c = clipEdge(projected[e.a] as ProjPoint, projected[e.b] as ProjPoint, lo, hi);
-    if (!c || Math.hypot(c[1].u - c[0].u, c[1].v - c[0].v) < MIN_EDGE_MM) continue;
+    if (!c || Math.hypot(c[1].u - c[0].u, c[1].v - c[0].v) < (proj.minEdgeMm ?? MIN_EDGE_MM)) continue;
     edges.push({ a: c[0], b: c[1], owner, piece: -2 });
     nearest = Math.max(nearest, c[0].near, c[1].near);
     farthest = Math.min(farthest, c[0].near, c[1].near);
@@ -869,7 +882,7 @@ const DEPTH_EPS_MM = 1;
  * the top of its element); it must be linear along the edge. `ignore` skips
  * faces that cannot hide this edge (its own convex piece, for a front edge).
  */
-export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNear?: (t: number) => number, ignore?: (f: Face) => boolean): { visible: Array<[ProjPoint, ProjPoint]>; hidden: Array<[ProjPoint, ProjPoint]> } {
+export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNear?: (t: number) => number, ignore?: (f: Face) => boolean, minEdgeMm = MIN_EDGE_MM): { visible: Array<[ProjPoint, ProjPoint]>; hidden: Array<[ProjPoint, ProjPoint]> } {
   const du = b.u - a.u;
   const dv = b.v - a.v;
   const nearAt = edgeNear ?? ((t: number) => a.near + (b.near - a.near) * t);
@@ -942,7 +955,7 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
       coveredTo = end;
     }
   }
-  const minT = MIN_EDGE_MM / (Math.hypot(du, dv) || 1);
+  const minT = minEdgeMm / (Math.hypot(du, dv) || 1);
   let cursor = 0;
   for (const [s, e] of merged) {
     if (s - cursor > minT) visible.push([at(cursor), at(s)]);

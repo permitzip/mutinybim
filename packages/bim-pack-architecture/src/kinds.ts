@@ -1,4 +1,4 @@
-import { recordsOfKinds, type PlanGraphicsContext, areaConvexPieces, elementsOfKind, isConvexRing, lengthText, nextStoryLevel, planHostHoles, planRings, pointInOutline, segmentSpansInOutline, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type PlanGraphic, type SectionGraphic, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
+import { recordsOfKinds, type PlanGraphicsContext, areaConvexPieces, asElementId, elementsOfKind, isConvexRing, lengthText, nextStoryLevel, planHostHoles, planRings, pointInOutline, segmentSpansInOutline, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type ParamValue, type PlanGraphic, type SectionGraphic, type StoredAddOnElement, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
 import { creationOnlyValueRefusal } from "./creation-only";
 import { slopeMark } from "./roof-slope-mark";
 import { SLOPE_ZONE_KEY_PREFIX, isSlopeZoneKey, parseSlopeZones, slopeZoneValues, storedZones, translatedZones, zoneBlocks, zonedRiseAt, zonePlane, type RoofSlopeZone } from "./roof-zones";
@@ -110,6 +110,13 @@ export interface StairRecord {
   readonly treadMm?: number;
   /** Open stairwell gap between parallel switchback flights (U-shape), mm. Default: 150 mm. */
   readonly wellGapMm?: number;
+}
+
+declare module "@permitzip/bim-kernel/types" {
+  interface AddOnElementTypes {
+    "architecture.roof": StoredAddOnElement<RoofRecord>;
+    "architecture.stair": StoredAddOnElement<StairRecord>;
+  }
 }
 
 export interface StairFlightLayout {
@@ -703,23 +710,24 @@ export const ROOF_KIND_ROW: ElementKindItem = {
       const levelName = lvl?.kind === "level" ? lvl.name : input.levelId;
       return {
         ...roof,
+        id: asElementId(roof.id),
         ...(input.typeId ? { typeId: input.typeId } : {}),
         ...(values && Object.keys(values).length > 0 ? { values } : {}),
         partition: { level: levelName, zone: "*", discipline: "architecture" },
         version: 0,
         authoredRev: {},
-      } as unknown as BimElement;
+      };
     },
     // A same-level move: the saved roof on a new outline. Its thickness, base offset, form and slope stay as stored.
     relocate(saved, placement) {
       if (placement.kind !== "area") return { refused: "A roof moves as an area: give its corners" };
       const roof = asRoof(saved);
-      if (!roof) return { refused: "This roof's record is missing its outline or thickness, so it can't be moved; draw it again" };
+      if (saved.kind !== ROOF_KIND || !roof) return { refused: "This roof's record is missing its outline or thickness, so it can't be moved; draw it again" };
       if (placement.outline.length < 3) return { refused: "A roof needs at least 3 corners" };
       // Slope zones follow a roof that slides; a reshaped outline no longer matches them.
       const zones = roof.zones ? translatedZones(roof.outline, placement.outline, roof.zones) : undefined;
       if (zones === null) return { refused: "This roof falls to its drains in slope zones, which only follow a move that keeps its shape. Slide it without reshaping it, or delete it and make it again with new zones" };
-      return { ...saved, outline: placement.outline, ...(placement.holes.length || roof.holes ? { holes: placement.holes } : {}), ...(zones ? { zones } : {}) } as unknown as BimElement;
+      return { ...saved, outline: placement.outline, ...(placement.holes.length || roof.holes ? { holes: placement.holes } : {}), ...(zones ? { zones } : {}) };
     },
   },
   planGraphics(el, ctx) {
@@ -1201,13 +1209,13 @@ export const STAIR_KIND_ROW: ElementKindItem = {
     if (inFlight1 !== undefined && inFlight1 !== null && (typeof inFlight1 !== "number" || !Number.isFinite(inFlight1) || !Number.isInteger(inFlight1) || inFlight1 < 2)) {
       return "architecture.flight1_risers must be a whole number of at least 2";
     }
-    const raw = el as BimElement & { readonly values?: Readonly<Record<string, unknown>> };
-    const merged: Record<string, unknown> = { ...(raw.values ?? {}) };
+    const raw = el as BimElement & { readonly values?: Readonly<Record<string, ParamValue>> };
+    const merged: Record<string, ParamValue> = { ...(raw.values ?? {}) };
     for (const [k, v] of Object.entries(incoming)) {
       if (v === null) delete merged[k];
       else merged[k] = v;
     }
-    const next = asStair({ ...el, values: merged } as unknown as BimElement);
+    const next = el.kind === STAIR_KIND ? asStair({ ...el, values: merged }) : null;
     if (!next) return null;
     const sizes = sizeEditProblem(next, elements, incoming);
     if (sizes) return sizes;
@@ -1281,7 +1289,7 @@ export const STAIR_KIND_ROW: ElementKindItem = {
       const values = { ...asked, ...(tread !== undefined && (treadMm !== null || !defaultsDraw(stair, tread)) ? { [STAIR_TREAD_KEY]: tread } : {}) };
       const lvl = elements[input.levelId];
       const levelName = lvl?.kind === "level" ? lvl.name : input.levelId;
-      return { ...stair, ...(Object.keys(values).length > 0 ? { values } : {}), partition: { level: levelName, zone: "*", discipline: "architecture" }, version: 0, authoredRev: {} } as unknown as BimElement;
+      return { ...stair, id: asElementId(stair.id), ...(Object.keys(values).length > 0 ? { values } : {}), partition: { level: levelName, zone: "*", discipline: "architecture" }, version: 0, authoredRev: {} };
     },
     // A same-level move: the saved stair, whatever it keeps (risers, landing, form, an import's own fields), on a new run,
     // checked by the same rules as a new stair. Only its foot and top change; a stair drawn at its given sizes also
@@ -1289,7 +1297,7 @@ export const STAIR_KIND_ROW: ElementKindItem = {
     relocate(saved, placement, elements, trackRead) {
       if (placement.kind !== "line") return { refused: "A stair moves as a run: give its foot, then its top" };
       const s = asStair(saved);
-      if (!s) return { refused: "This stair's record is missing its run or width, so it can't be moved; draw it again" };
+      if (saved.kind !== STAIR_KIND || !s) return { refused: "This stair's record is missing its run or width, so it can't be moved; draw it again" };
       const { treadMm, ...rest } = s;
       const previous = treadMm !== undefined ? stairGeometry(s, elements)?.runMm : undefined;
       // With automatic risers the shape handles have no level context. After a tread or level edit their
@@ -1300,8 +1308,7 @@ export const STAIR_KIND_ROW: ElementKindItem = {
       const moved: StairRecord = { ...rest, start: placement.start, end: placement.end, ...(treadMm !== undefined && sameRun ? { treadMm } : {}) };
       const stair = checkedStairRun(moved, treadMm !== undefined, elements, trackRead);
       if ("refused" in stair) return stair;
-      const kept = (saved as BimElement & { readonly values?: Readonly<Record<string, unknown>> }).values;
-      return { ...saved, start: stair.start, end: stair.end, ...(stair.treadMm !== undefined ? { values: { ...kept, [STAIR_TREAD_KEY]: stair.treadMm } } : {}) } as unknown as BimElement;
+      return { ...saved, start: stair.start, end: stair.end, ...(stair.treadMm !== undefined ? { values: { ...saved.values, [STAIR_TREAD_KEY]: stair.treadMm } } : {}) };
     },
   },
   planGraphics(el, ctx) {
