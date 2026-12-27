@@ -36671,7 +36671,7 @@ export default defineScript({
 
 ## Wall thickness against its type
 
-Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.
+Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. At a bend, two 6 in. walls meet opposite faces of a 6 in. return. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.
 
 Run it: `npm run example -- wall-type-thickness`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-type-thickness.ts`](../../packages/bim-script/examples/wall-type-thickness.ts).
 
@@ -36685,7 +36685,7 @@ Run it: `npm run example -- wall-type-thickness`, or paste it to an assistant co
 // the type, both thicknesses and the difference. Walls with no type, and types with no thickness, are not checked.
 // The check reports only; `fix` puts the wall back on its type's thickness with `building.setType`.
 //
-// Showcase sheet A-1108 shows the same tee. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
+// Showcase sheet A-1108 shows both tees. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
 import { building, checks, defineScript, units } from "@permitzip/bim-script";
 
 const { ft } = units;
@@ -36713,6 +36713,11 @@ export default defineScript({
     // Draw all three ends to the same point. The thicker wall spans the return and the thinner wall stops there.
     const returnId = building.wall(ctx, { level, from: at(6, 0), to: at(6, 6), thickness: inch(4), height: ft(9) });
 
+    // At a shallow bend, three equal walls also meet on their axes.
+    // The two arms stop on opposite faces of the 6 in. return.
+    const bendIds = [at(16, 6.5), at(28, 6.5), at(22, 0)].map(from =>
+      building.wall(ctx, { level, from, to: at(22, 6), typeId: TYPE, height: ft(9) }));
+
     const rule = checks.rules(ctx, { ids: [RULE] })[0];
     const found = checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" });
     if (found.length !== 1 || !found[0]!.elementIds.includes(differsId) || found.some((f) => f.elementIds.includes(matchesId) || f.elementIds.includes(returnId))) {
@@ -36727,11 +36732,12 @@ export default defineScript({
     const after = fix ? checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" }) : found;
 
     ctx.report("Wall thickness against its type", {
+      bendIds,
       rule: rule ? { id: rule.id, title: rule.title, severity: rule.severity, pack: rule.pack } : null,
       findings: found.map((f) => ({ severity: f.severity, elements: f.elementIds, message: f.message })),
       afterFix: fix ? after.map((f) => f.message) : null,
     });
-    ctx.note({ publicNote: "Check two walls of one 6 in. partition type, one drawn 4 1/2 in. thick, against their type's thickness." });
+    ctx.note({ publicNote: "Compare a straight partition tee with a shallow bend. Only the 4 1/2 in. wall differs from its type." });
     ctx.label(fix ? `Thinner wall set to its type: ${after.length} finding(s) left` : "1 wall differs from its type: 4 1/2 in. wall, 6 in. type (the report has the message)");
   },
 });

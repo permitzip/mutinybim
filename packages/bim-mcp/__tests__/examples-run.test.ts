@@ -3585,7 +3585,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
   }, 120_000);
 
   it("wall-type-thickness: warns on the wall drawn thinner than its type, names both thicknesses, and clears once the wall takes its type", async () => {
-    type Out = { rule?: { id: string; severity: string; pack: string } | null; findings?: { severity: string; elements: string[]; message: string }[]; afterFix?: string[] | null };
+    type Out = { bendIds?: string[]; rule?: { id: string; severity: string; pack: string } | null; findings?: { severity: string; elements: string[]; message: string }[]; afterFix?: string[] | null };
     const r = await run("wall-type-thickness");
     const out = (r.report?.find((x) => x.label === "Wall thickness against its type")?.value ?? {}) as Out;
     expect(out.rule).toMatchObject({ id: "wall-thickness-differs-from-type", severity: "warning", pack: "coordination" });
@@ -3595,11 +3595,14 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(out.findings?.[0]?.message).toMatch(/is 4\.5" thick, but its type Partition P6 is 6" \(1\.5" thinner\)/);
     expect(r.label).toBe("1 wall differs from its type: 4 1/2 in. wall, 6 in. type (the report has the message)");
     const walls = ofKind(r.model, "wall").filter((w) => field<string>(w, "typeId") === "example-partition-p6");
-    expect(walls.map((w) => field<number>(w, "thickness")).sort()).toEqual([114.3, 152.4]);
+    const atBend = walls.filter(w => out.bendIds?.includes(w.id));
+    expect(atBend.map(w => field<number>(w, "thickness"))).toEqual([152.4, 152.4, 152.4]);
+    const straight = walls.filter(w => !out.bendIds?.includes(w.id));
+    expect(straight.map(w => field<number>(w, "thickness")).sort()).toEqual([114.3, 152.4]);
     // With fix, building.setType puts the thinner wall on its type's 6 in. and the warning clears.
     const fixed = await runExample((KIT_EXAMPLE_SOURCES["wall-type-thickness"] ?? "").replace("default: false", "default: true"), { repoRoot: REPO_ROOT, modelId: "wall-type-thickness-fix" });
     expect(fixed.label).toBe("Thinner wall set to its type: 0 finding(s) left");
-    expect(ofKind(fixed.model, "wall").filter((w) => field<string>(w, "typeId") === "example-partition-p6").map((w) => field<number>(w, "thickness"))).toEqual([152.4, 152.4]);
+    expect(ofKind(fixed.model, "wall").filter((w) => field<string>(w, "typeId") === "example-partition-p6").map((w) => field<number>(w, "thickness"))).toEqual([152.4, 152.4, 152.4, 152.4, 152.4]);
   }, 120_000);
 
   it("title-block-fit: long values wrap to fit and pass Print Proof; a value too long for any slot and a plan under the title block are reported", async () => {
