@@ -710,6 +710,7 @@ games.lean :: lean(ctx: ScriptContext, spec: GameLeanSpec): GameLeanAnswer
 games.list :: list(ctx: ScriptContext): readonly GameInfo[]
 games.reuse :: reuse(ctx: ScriptContext, spec: GameReuseSpec): string
 games.save :: save(ctx: ScriptContext, spec: GameSpec): string
+games.serviceCall :: serviceCall(ctx: ScriptContext, spec: ServiceCallSpec): Promise<ServiceCall>
 games.simulate :: simulate(ctx: ScriptContext, view: string, options?: { readonly maxSeconds?: number; readonly gentle?: boolean; readonly people?: Readonly<Record<string, readonly GameActivity[]>> }): WalkGameSimulation
 games.trips :: trips(ctx: ScriptContext, spec: GameTripsSpec): GameTripsAnswer
 ifc.fittings :: fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead
@@ -1306,6 +1307,7 @@ set_3d_crop_box (kernel)
 set_3d_view_camera (kernel)
 set_active_group (kernel)
 set_active_phase (kernel)
+set_beam_depth (kernel)
 set_branch_approvals (kernel)
 set_classification (kernel)
 set_construction_stage (kernel)

@@ -5238,7 +5238,9 @@ Run it: `npm run example -- plumbing-venting-check`, or paste it to an assistant
 // (IPC Table 909.1): set `floorDrainArm` past 8 ft and `trap-arm-length` reports it.
 //
 // The lavatory's vent ends open above a small roof. Set `ventTop` below 10 ft and `vent-roof-review`
-// reports a vent pipe that ends open below the roof modeled over it.
+// reports a vent pipe that ends open below the roof modeled over it. A linked model's roof counts too:
+// the check takes the highest roof over the vent. Where only the linked roof's bounds were read, it asks
+// for a look by hand, and it says when linked models were not fully read.
 //
 // `checks.rules` lists the rule ids; `onlyRules` runs those rules and no others, so the check
 // costs what the venting rules cost, on a model of any size.
@@ -12760,7 +12762,9 @@ Run it: `npm run example -- ladder-and-trips`, or paste it to an assistant conne
  *
  * The ladder's type says that it leans: carry it to the wall, look up at the
  * edge and press E to stand it there, then walk into it to climb. The bag and
- * the motor go one in each hand, on a second trip.
+ * the motor go one in each hand by their handles, on a second trip. The bag's
+ * type says where its handle is and that it is flat, so the fingers close on
+ * its sides. The motor's says nothing, and its handle is found by its shape.
  *
  * It asks both questions without a walk too: does the ladder get someone up
  * there, and how many trips is it.
@@ -12787,13 +12791,22 @@ function box(name: string, [long, deep, high]: readonly [number, number, number]
   return made;
 }
 
+/** A box with a handle over the middle of it. */
+function withHandle(name: string, size: readonly [number, number, number], color: string): PartBuilder {
+  const made = box(name, size, color), half = size[0] * 0.3, top = size[2];
+  for (const [i, x] of [-half, half].entries()) made.box({ length: mm(20), width: mm(20), height: mm(70) }, { x: mm(x), base: mm(top), id: `post_${i}`, material: "#24272b" });
+  return made.box({ length: mm(2 * half + 20), width: mm(34), height: mm(18) }, { base: mm(top + 70), id: "handle", material: "#24272b" });
+}
+
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Made a roof to get a tool bag and a fan motor up to, two ladders and a game of doing it." },
   reads: { levels: true, kinds: ["slab"] },
   parameters: { roofFt: { type: "number", default: 12, min: 8, max: 20, label: "Roof height, ft" } },
   run(ctx, { roofFt }) {
-    const types = { "ladder-20": ladder(20), "ladder-10": ladder(10), bag: box("Tool bag", [450, 230, 260], "#8a5a2b"), motor: box("Fan motor", [330, 200, 250], "#2f5f8f"), compressor: box("Compressor", [360, 360, 480], "#24272b") };
+    // The middle of the handle, the side the palm goes on, the way it runs, and its section: 34 mm wide and 18 mm deep.
+    const bagType = withHandle("Tool bag", [450, 230, 260], "#8a5a2b").interaction({ id: "carry", name: "Handle", trigger: "carry", grip: { kind: "bar", at: [mm(0), mm(0), mm(339)], out: [0, 0, 1], along: [1, 0, 0], thickness: mm(34), depth: mm(18) } });
+    const types = { "ladder-20": ladder(20), "ladder-10": ladder(10), bag: bagType, motor: withHandle("Fan motor", [330, 200, 250], "#2f5f8f"), compressor: box("Compressor", [360, 360, 480], "#24272b") };
     ctx.edit({ type: "save_part_types", types: Object.entries(types).map(([name, part]) => ({ typeId: `example.trips-${name}`, definition: part.build() })) });
 
     // North of the floors already here, so it never lands in a building.
@@ -12910,6 +12923,127 @@ export default defineScript({
     const [person] = await checks.uses(ctx, [{ part: placed[0] ?? "", use: "panel", person: { at: { x: inches(20), y: mm(500) } } }]);
     ctx.report("Standing at RTU-1", { reaches: person?.person?.reaches ?? null, standsIn: [...person?.person?.standsIn ?? []], opensOntoThemAt: person?.person?.meetsAt ?? null });
     ctx.label("Room to open two rooftop units behind a screen");
+  },
+});
+```
+
+## Send someone to service two rooftop units, and list what stops them
+
+A small building with two rooftop units behind one screen, and a game for each: someone starts at their truck with a ladder, a tool bag and a spare motor, carries what one person can, climbs up and opens the unit. The first unit's fault also shows on a control inside, so the end compares the two in trips and minutes. The second is 14 in. from the screen, and the script reports what is in the way, by how much and by element id.
+
+Run it: `npm run example -- service-call`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/service-call.ts`](../../packages/bim-script/examples/service-call.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two rooftop units behind one screen, and someone who has to service them.
+ *
+ * They start at their truck with a ladder, a tool bag and a spare motor, carry
+ * what one person can, get up on the roof and open the unit. The first unit
+ * has room, and its fault also shows on a control by the back door, so the end
+ * of the game compares a trip up the ladder with a look inside. The second
+ * stands 14 in. from the screen: whoever tries it finds out, and the script
+ * already says so, with what is in the way.
+ *
+ * Open the view "Service RTU-1", start a walk, and play. In your own model,
+ * keep only the calls of games.serviceCall, with your equipment's ids: run them
+ * again after the design has changed, and the same games come up to date.
+ * Run it: `npm run example -- service-call`.
+ */
+import { building, defineScript, equipment, games, parts, units, type ServiceStep } from "@permitzip/bim-script";
+
+const { mm, ft } = units, inches = units.in;
+
+/** 84 in. long, 48 in. deep, 42 in. high, with its access panel on hinges on the long south side. */
+function rooftopUnit() {
+  const unit = parts.part("Rooftop unit", { type: "Side access, one panel", category: "mechanical_equipment" });
+  unit.instanceParam("panel", { label: "Access panel angle", kind: "angle", min: 0, max: 120, default: 0 });
+  unit.box({ length: inches(84), width: inches(47), height: inches(42) }, { y: inches(0.5), id: "case" });
+  unit.box({ length: inches(30), width: inches(1), height: inches(36) }, { x: inches(-22), y: inches(-23.5), base: inches(3), id: "panel" });
+  unit.mechanism({
+    bodies: [{ id: "panel", name: "Access panel", features: ["panel"] }],
+    joints: [{ kind: "revolute", id: "hinge", name: "Panel hinge", parent: "ground", child: "panel", axis: { at: { x: -37 * 25.4, y: -24 * 25.4, z: 0 }, along: "z" }, value: { formula: "-panel" } }],
+    closures: [],
+  });
+  unit.interaction({ id: "panel", name: "The access panel", trigger: "use", body: "panel", seconds: 0.8, states: [{ name: "Shut", action: "Shut", values: { panel: 0 } }, { name: "Open", action: "Open", values: { panel: 90 } }] });
+  return unit;
+}
+
+/** A small display whose cover flips up. */
+function control() {
+  const box = parts.part("Unit control", { type: "Inside, with fault display", category: "generic" });
+  box.instanceParam("cover", { label: "Cover angle", kind: "angle", min: 0, max: 110, default: 0 });
+  box.box({ length: mm(200), width: mm(40), height: mm(140) }, { id: "case" });
+  box.box({ length: mm(190), width: mm(8), height: mm(130) }, { y: mm(-24), base: mm(5), id: "cover" });
+  box.mechanism({
+    bodies: [{ id: "cover", name: "Cover", features: ["cover"] }],
+    joints: [{ kind: "revolute", id: "hinge", name: "Cover hinge", parent: "ground", child: "cover", axis: { at: { x: 0, y: -20, z: 135 }, along: "x" }, value: { formula: "-cover" } }],
+    closures: [],
+  });
+  box.interaction({ id: "cover", name: "The control's cover", trigger: "use", body: "cover", seconds: 0.4, states: [{ name: "Shut", action: "Shut", values: { cover: 0 } }, { name: "Open", action: "Open", values: { cover: 100 } }] });
+  return box;
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Made two games of servicing the rooftop units behind the screen, and listed what keeps the second one from being serviced." },
+  // Anything in the model could be in the way.
+  reads: { all: true },
+  parameters: { gap: { type: "number", default: 14, min: 0, max: 60, label: "RTU-2 to the screen, in." } },
+  async run(ctx, { gap }) {
+    const yard = building.level(ctx, { name: "Service yard", elevation: ft(0) }), roof = building.level(ctx, { name: "Service roof", elevation: ft(12) });
+    // North of whatever is on the ground, so it never lands in a building.
+    const north = 100_000, at = (x: number, y: number) => ({ x: inches(x), y: mm(north + y * 25.4) });
+    const shell = [at(0, 0), at(300, 0), at(300, 200), at(0, 200)] as const;
+    building.floor(ctx, { level: yard, points: [at(-300, -300), at(500, -300), at(500, 300), at(-300, 300)], thickness: mm(100) });
+    shell.forEach((from, i) => building.wall(ctx, { level: yard, from, to: shell[(i + 1) % shell.length] ?? from, thickness: inches(8), height: ft(11) }));
+    building.floor(ctx, { level: roof, points: [...shell], thickness: inches(8) });
+
+    const screen = parts.part("Roof screen", { type: "20 ft x 6 ft", category: "generic" });
+    screen.box({ length: ft(20), width: inches(4), height: ft(6) });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.call-unit", definition: rooftopUnit().build() }, { typeId: "example.call-screen", definition: screen.build() }, { typeId: "example.call-control", definition: control().build() },
+    ] });
+    // The screen's near face is 40 in. in from the south edge.
+    equipment.place(ctx, { level: roof, type: "example.call-screen", mark: "the screen", at: at(150, 38) });
+    const [first, second] = ([["RTU-1", 80, 40], ["RTU-2", 220, gap]] as const).map(([mark, x, off]) =>
+      equipment.place(ctx, { level: roof, type: "example.call-unit", mark, at: at(x, 40 + off + 24) }));
+    const inside = equipment.place(ctx, { level: yard, type: "example.call-control", mark: "TC-1", at: at(-30, 4), height: mm(1350) });
+    if (!first || !second) return;
+
+    // The same question wherever the fault shows.
+    const decide = (x: number, y: number, level: string): ServiceStep => ({
+      label: "Decide what is wrong", at: { ...at(x, y), level },
+      decide: [
+        { says: "Low on refrigerant", because: "The pressures read normal. Look at what isn't turning." },
+        { says: "The fan motor has failed", right: true, because: "The fan is called for, has power and isn't turning." },
+        { says: "The filter is dirty", because: "It is clean. That would slow the air, not stop the fan." },
+      ],
+    });
+    const things = [{ name: "Extension ladder", ladder: ft(20) }, { name: "Tool bag", kg: 8 }, { name: "Spare fan motor", kg: 12 }];
+    const from = { ...at(-160, -160), level: yard };
+    const one = await games.serviceCall(ctx, {
+      name: "Service RTU-1", intro: "RTU-1 isn't cooling. Find out why, on the roof or at the control by the back door.", from, things,
+      ways: [
+        { label: "On the roof", needs: ["Extension ladder", "Tool bag"], steps: [
+          // `needs` only counts the trips. This step is what makes them bring the bag.
+          { label: "Bring the tool bag up to RTU-1", bring: "Tool bag", to: { ...at(25, 115), level: roof } },
+          { label: "Open RTU-1", open: first, use: "panel" }, decide(140, 90, roof),
+        ] },
+        { label: "At the control by the back door", needs: [], steps: [{ label: "Look at the control by the back door", open: inside, use: "cover" }, decide(-60, -10, yard)] },
+      ],
+    });
+    const two = await games.serviceCall(ctx, {
+      name: "Service RTU-2", intro: "Put a new fan motor in RTU-2.", from, things,
+      ways: [{ label: "On the roof", needs: things.map((t) => t.name), steps: [{ label: "Open RTU-2", open: second, use: "panel" }, { label: "Bring the motor to it", bring: "Spare fan motor", to: { ...at(150, 80), level: roof } }] }],
+    });
+    for (const [name, call] of [["RTU-1", one], ["RTU-2", two]] as const) {
+      ctx.report(`${name} ways`, call.ways.map(({ label, possible, trips }) => ({ label, possible, trips: trips.length })));
+      // The list to fix the design from: what it needs, what there is, and what is in the way.
+      ctx.report(`${name} stopped by`, call.stops.map(({ says, needsMm, hasMm, elementIds, steps }) => ({ says, needsMm: Math.round(needsMm ?? 0), hasMm: Math.round(hasMm ?? 0), elementIds: [...elementIds], steps: [...steps] })));
+      ctx.report(`${name} not checked`, call.notChecked.map(({ says }) => says));
+    }
+    ctx.label("Two rooftop units to service, and what is in the way");
   },
 });
 ```
@@ -34780,10 +34914,10 @@ export default defineScript({
   reads: { all: true, calc: ["mech.thermal_design_day_loads", "mech.unit_selection"] },
   parameters: {
     design_rh: { type: "number", label: "Room design humidity, %", default: 50 },
-    accepted_rh: { type: "number", label: "Highest accepted room humidity, %", default: 60 },
+    rh_limit: { type: "number", label: "Room humidity limit, %", default: 60 },
     reheat_setpoint: { type: "number", label: "Humidity that calls for reheat, %", default: 55 },
   },
-  run(ctx, { design_rh, accepted_rh, reheat_setpoint }) {
+  run(ctx, { design_rh, rh_limit, reheat_setpoint }) {
     // A model with no weather yet gets a synthetic site; one with its own keeps it.
     if (thermal.compileEpJson(ctx).summary.defaultDesignDays) {
       building.setSiteLocation(ctx, {
@@ -34836,7 +34970,7 @@ export default defineScript({
     // 4. The selection, at the site's design conditions. It passes only when the published tables cover the coil's real entering air.
     const selection = mechanical.selectUnit(ctx, {
       unit: unit.id,
-      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: accepted_rh, humiditySetpointPct: reheat_setpoint },
+      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: rh_limit, maxRelativeHumiditySource: "example value", humiditySetpointPct: reheat_setpoint },
       outdoorAir: 250,
       roomLoad: { sensible, latent },
       fan: { watts: 900, position: "blow_through", stageWatts: [{ stage: 1, watts: 350 }] },
@@ -36547,9 +36681,10 @@ export default defineScript({
 
     // Open one view per person on the same branch, then Walk. You see each other.
     // This one starts from behind you, so guests see who they are first. Press 2 for your own eyes.
+    // `wear` sets the crew: whoever chose no avatar is one of these, people the host offers by name.
     const partnerWalk = rendering.walkthroughPreset(ctx, {
       id: "guest-start", roomId: deck, name: "Walkthrough - Deck partner", startOffset: [units.m(-4), units.m(0)], lookDirectionDeg: 0,
-      walkProfile: { startBehind: true },
+      walkProfile: { startBehind: true, wear: ["people.construction-woman", "people.construction-man"] },
       course: {
         radius: units.m(0.8),
         guide: { name: "Deck guide", speedMps: 1.4 },
@@ -44741,7 +44876,7 @@ export default defineScript({
 
 ## A rooftop unit's cooling tables as the maker prints them, with estimated cells marked
 
-Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.
+Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Stage 1 runs 1.8% under its table's lowest airflow, so the table is held there and marked not verified. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.
 
 Run it: `npm run example -- published-cooling-tables`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/published-cooling-tables.ts`](../../packages/bim-script/examples/published-cooling-tables.ts).
 
@@ -44761,6 +44896,11 @@ Run it: `npm run example -- published-cooling-tables`, or paste it to an assista
  * - one row here prints a sensible capacity above the total, which can't be
  *   right. It is left out, and `extrapolateMissing` works it out from the rows
  *   beside it. It stays marked as an estimate wherever it is read.
+ *
+ * Stage 1 runs at 1,080 cfm, 1.8% under the lowest airflow printed for it. A
+ * table is held at its nearest printed airflow up to 3% outside, never carried
+ * past it, and the result is marked as not verified. Farther out, the unit is
+ * refused until its airflow is corrected or the maker's rows are added.
  *
  * `coolingTableReport()` says what in the tables isn't the maker's own. So do
  * `mechanical.selectUnit`, the load calculation report, the warnings of
@@ -44784,11 +44924,11 @@ const at = (x: number, y: number) => ({ x: ft(2600 + x), y: ft(1500 + y) });
 
 const WET_BULB = [62, 67, 72, 77];
 const OUTDOOR = [85, 95, 105];
-/** Two compressor stages. The bypass factor is the share of the air that passes the coil untouched. */
-interface Stage { readonly airflowCfm: number; readonly btuh: number; readonly bypassFactors: Readonly<Record<number, number>> }
+/** Two compressor stages: the middle airflow of each table, and the one the unit runs at. The bypass factor is the share of the air that passes the coil untouched. */
+interface Stage { readonly airflowCfm: number; readonly runsAtCfm: number; readonly btuh: number; readonly bypassFactors: Readonly<Record<number, number>> }
 const STAGES: readonly Stage[] = [
-  { airflowCfm: 1300, btuh: 38_000, bypassFactors: { 1100: 0.05, 1300: 0.06, 1500: 0.08 } },
-  { airflowCfm: 1900, btuh: 60_000, bypassFactors: { 1600: 0.06, 1900: 0.08, 2200: 0.11 } },
+  { airflowCfm: 1300, runsAtCfm: 1080, btuh: 38_000, bypassFactors: { 1100: 0.05, 1300: 0.06, 1500: 0.08 } },
+  { airflowCfm: 1900, runsAtCfm: 1900, btuh: 60_000, bypassFactors: { 1600: 0.06, 1900: 0.08, 2200: 0.11 } },
 ];
 
 /** Made-up rows at the dry bulbs a table is printed at, in hundreds of Btu/h. `share` of the cooling comes back from the reheat coil as heat. */
@@ -44813,7 +44953,7 @@ function rooftopUnit() {
     basis: "gross",
     source: "Made-up catalog table CAT-EXAMPLE, not a manufacturer's data",
     stages: STAGES.map((stage) => ({
-      airflowCfm: stage.airflowCfm,
+      airflowCfm: stage.runsAtCfm,
       rows: printed(stage, [75, 80, 85]),
       subcooling: { rows: printed(stage, [80], 0.25), dryBulbCorrection: { tableDryBulbF: 80, bypassFactors: stage.bypassFactors } },
       hotGasReheat: {
@@ -44938,7 +45078,7 @@ export default defineScript({
 
 ## A rooftop unit run in whole compressor stages in EnergyPlus
 
-A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
+A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first and only below an outdoor dry bulb and an outdoor enthalpy limit, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
 
 Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/staged-unit-run.ts`](../../packages/bim-script/examples/staged-unit-run.ts).
 
@@ -44959,6 +45099,10 @@ Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connec
  *   publishes subcooling only at stage 2 runs both compressors for it: give
  *   the tables for the stages it dries with, and no others;
  * - outdoor air stays at its stated minimum at every stage.
+ *
+ * Free cooling closes above the unit's outdoor dry bulb limit. Cool air can
+ * still be wetter than the room, so the sequence adds an outdoor enthalpy limit
+ * (`ehh`). Both print in the economizer step, and the run uses both.
  *
  * Everything comes from `thermal.unitOperatingModel`: the unit's data, its
  * published tables and its sequence of operation. A setting nobody states stops
@@ -45011,12 +45155,13 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
+    enthalpy_limit: { type: "number", label: "Outdoor enthalpy free cooling stops above, Btu/lb", default: 28 },
     minimum_on: { type: "number", label: "Least time a compressor runs, s", default: 240 },
     room_heat: { type: "number", label: "Heat a room holds, times its air's", default: 3 },
     room_moisture: { type: "number", label: "Moisture a room holds, times its air's", default: 10 },
     minimum_off: { type: "number", label: "Least time a compressor stays off, s", default: 300 },
   },
-  run(ctx, { humidity_setpoint, minimum_on, minimum_off, room_heat, room_moisture }) {
+  run(ctx, { humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture }) {
     // A model with no weather yet gets a made-up site; one with its own keeps it.
     if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
       building.setSiteLocation(ctx, {
@@ -45068,7 +45213,8 @@ export default defineScript({
 
     // 3. Its sequence of operation: every time and differential the run needs.
     controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
-    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300" } });
+    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300", ehh: String(enthalpy_limit) } });
+    ctx.report("Free cooling", sequence.review(ctx, unit).steps.find((s) => s.starter === "economizer")?.text);
 
     // 4. The energy model in whole stages. It throws, and says what is missing, if a setting isn't stated.
     const stagedUnits = ["RTU-S1"];

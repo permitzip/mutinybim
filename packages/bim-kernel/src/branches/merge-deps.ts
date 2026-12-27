@@ -12,6 +12,7 @@
  * names and its connections; never a model scan.
  */
 import { catalogRecordUses } from "../catalog/record-uses";
+import { sameCanonicalJson } from "../canonical";
 import { serviceNeighbours } from "../connections/links";
 import { projectAssetRecordRefs } from "../materials/record-refs";
 import { networkOf } from "../network";
@@ -198,6 +199,22 @@ function changedPorts(before: BimElement, after: BimElement, bind: (other: Eleme
   }
 }
 
+/**
+ * The wall a part is mounted on, when the branch moved both. A wall that lands
+ * alone carries the part from its old station and pulls on the runs joined to
+ * it, though the branch may have kept the part exactly where it was.
+ */
+function movedWallOf(before: BimElement, after: BimElement, records: ReadonlyMap<ElementId, BimElement | null>, targetOf: (id: ElementId) => BimElement | null): ElementId | null {
+  if (before.kind !== "part" || after.kind !== "part") return null;
+  if (before.host?.kind !== "wall_face" || after.host?.kind !== "wall_face" || before.host.elementId !== after.host.elementId) return null;
+  if (sameCanonicalJson([before.host, before.position], [after.host, after.position])) return null;
+  const wallId = asElementId(after.host.elementId);
+  const was = liveOrNull(targetOf(wallId));
+  const now = liveOrNull(records.get(wallId));
+  if (was?.kind !== "wall" || now?.kind !== "wall") return null;
+  return sameCanonicalJson([was.start, was.end, was.thickness], [now.start, now.end, now.thickness]) ? null : wallId;
+}
+
 const liveOrNull = (el: BimElement | null | undefined): BimElement | null => (el && isLiveElement(el) ? el : null);
 
 /**
@@ -211,7 +228,8 @@ const liveOrNull = (el: BimElement | null | undefined): BimElement | null => (el
  * and no longer does on the branch: landing the removal first would strand
  * that record. A joint stored on both ends that the branch made or cut binds
  * both ends. A joint both sides already have binds nothing new, so either
- * end can still land alone.
+ * end can still land alone. A wall and a part mounted on it bind both ways
+ * when the branch moved both.
  */
 export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | null>, ctx: DependencyContext): Map<ElementId, ElementId[]> {
   const deps = new Map<ElementId, Set<ElementId>>();
@@ -263,6 +281,8 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     for (const other of was) if (!now.has(other)) bind(other);
     for (const other of now) if (!was.has(other)) bind(other);
     if (target && record && was.size && now.size) changedPorts(target, record, bind);
+    const wall = target && record ? movedWallOf(target, record, records, ctx.targetOf) : null;
+    if (wall) bind(wall);
   }
   if (ctx.targetOf) {
     placementDependencies(records, ctx.targetOf, add);
