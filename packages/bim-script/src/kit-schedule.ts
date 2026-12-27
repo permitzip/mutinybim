@@ -104,6 +104,14 @@ export interface GanttScheduleAnalysis extends Omit<KernelGanttScheduleAnalysis,
  */
 const PLACEHOLDER_DATA_DATE = "2000-01-01";
 
+/** The kit is callable from untyped scripts. A hole also counts as a missing id. */
+function isStageIdList(value: unknown): value is readonly string[] {
+  if (!Array.isArray(value)) return false;
+  const ids: readonly unknown[] = value;
+  for (const id of ids) if (typeof id !== "string") return false;
+  return true;
+}
+
 /**
  * 4D Construction Schedule & Gantt kit: stages, zero-day milestones, FS/SS/FF/SF dependencies with
  * lag/lead, baseline slippage, split work segments, WBS phase rollups, CPM critical path, and
@@ -289,7 +297,7 @@ export const schedule = {
     const declared = slice?.reads.stageAt;
     const at = spec.at;
     if (at === undefined || (typeof at !== "string" && typeof at !== "number")) throw new ScriptRunError(`${helper}: pass at, a saved version's id or exact name, or a revision number.`);
-    if (spec.ids !== undefined && (!Array.isArray(spec.ids) || spec.ids.some((id) => typeof id !== "string"))) throw new ScriptRunError(`${helper}: ids must be a list of element ids.`);
+    if (spec.ids !== undefined && !isStageIdList(spec.ids)) throw new ScriptRunError(`${helper}: ids must be a list of element ids.`);
     const declare = (ids: readonly string[], revisions: readonly (string | number)[]) =>
       `declare reads: { stageAt: { ids: ${JSON.stringify(ids)}, at: ${JSON.stringify(revisions)} } } so the host reads them from the model's history before the script runs.`;
     if (!declared) throw new ScriptRunError(`${helper}: ${declare(spec.ids ?? ["<element id>"], [at])}`);
@@ -327,7 +335,7 @@ export const schedule = {
    */
   stageNow(ctx: ScriptContext, ids: readonly string[]): StageNowResult {
     const helper = "schedule.stageNow";
-    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new ScriptRunError(`${helper}(ctx, ids) takes a list of element ids.`);
+    if (!isStageIdList(ids)) throw new ScriptRunError(`${helper}(ctx, ids) takes a list of element ids.`);
     return onWorking(ctx, helper, (model) => {
       // A run that loaded part of the model can't tell a missing element from one it didn't load.
       const slice = sliceOf(ctx);
@@ -346,7 +354,7 @@ export const schedule = {
    */
   stageBlock(ids: readonly string[]): { readonly template: string; readonly options: Readonly<Record<string, string>> } {
     const helper = "schedule.stageBlock";
-    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new ScriptRunError(`${helper}(ids) takes a list of element ids.`);
+    if (!isStageIdList(ids)) throw new ScriptRunError(`${helper}(ids) takes a list of element ids.`);
     if (ids.some((id) => id.includes(","))) throw new ScriptRunError(`${helper}: an element id can't contain a comma.`);
     const options = stageMembershipSheetOptions(ids);
     const checked = stageMembershipIdsFromOptions(options);
