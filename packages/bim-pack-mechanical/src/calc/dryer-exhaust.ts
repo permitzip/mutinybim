@@ -108,6 +108,7 @@ interface Findings {
   readonly unsupported: string[];
 }
 interface ModelRoute {
+  readonly equipmentConfirmed: boolean;
   readonly pieces: DryerExhaustPiece[];
   readonly transitionMm: number | null;
   readonly sizes: readonly RunSize[];
@@ -151,6 +152,7 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
   const sizes: RunSize[] = [];
   let transitionMm: number | null = null;
   let rigidSeen = false;
+  let equipmentConfirmed = true;
   const crossed = new Set<string>();
   for (const [i, node] of path.entries()) {
     const el = elements[runNodeElementId(node)];
@@ -161,6 +163,7 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
       if (el?.kind === "part" && other?.id === el.id) {
         // A linked through connector is a continuation even when the part was named as an endpoint.
         if (ends.has(el.id) && runNeighbours(elements, next).some((n) => runNodeElementId(n) !== el.id)) {
+          equipmentConfirmed = false;
           out.unsupported.push(`${named(el, node)} is in line with more duct. Name the two ends of the entire route.`);
         }
         continue;
@@ -176,6 +179,7 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
       if (crossed.has(el.id)) continue;
       crossed.add(el.id);
       if (el.id !== route.power_ventilator_id) {
+        equipmentConfirmed = false;
         out.unsupported.push(`${named(el, node)} is in the duct. A fan needs the power ventilator maker's basis and its id in power_ventilator_id. Nothing else can be checked in line.`);
         continue;
       }
@@ -221,9 +225,12 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
     });
   }
   if (!sizes.length) out.missing.push("a modeled duct with a known diameter between the two ends");
-  if (route.power_ventilator_id !== undefined && !crossed.has(route.power_ventilator_id)) out.missing.push(`route.power_ventilator_id: ${route.power_ventilator_id} isn't between the two ends`);
+  if (route.power_ventilator_id !== undefined && !crossed.has(route.power_ventilator_id)) {
+    equipmentConfirmed = false;
+    out.missing.push(`route.power_ventilator_id: ${route.power_ventilator_id} isn't between the two ends`);
+  }
   if (route.terminal_duct_ft) pieces.push({ kind: "straight", label: `Inside ${partLabelOf(elements, terminal)}`, elementId: terminal.id, lengthFt: route.terminal_duct_ft, countedFt: route.terminal_duct_ft });
-  return { pieces, transitionMm, sizes };
+  return { pieces, transitionMm, sizes, equipmentConfirmed };
 }
 
 const elbowText = (p: Pick<DryerExhaustPiece, "angleDeg" | "construction" | "radiusIn">): string =>
@@ -293,12 +300,15 @@ export function dryerExhaust(input: DryerExhaustInput, model: ModelState | null)
   const complete = !out.missing.some((m) => m !== "basis.max_length_ft") && !out.unsupported.length;
   // Never on rounded numbers. A billionth covers lengths converted from millimeters.
   const exceeds = (length: number, limit: number | undefined) => limit !== undefined && length > limit * (1 + 1e-9);
-  const over = (!wrongSize && !wrongBasis && exceeds(countedFt, basis.max_length_ft)) || exceeds(transitionFt ?? 0, basis.max_transition_ft);
+  // A known lower bound can exceed a valid limit even with missing fittings.
+  // An unidentified through-part can change whose instructions govern both limits.
+  const applicable = !wrongBasis && (!input.route || read?.equipmentConfirmed === true);
+  const over = applicable && ((!wrongSize && exceeds(countedFt, basis.max_length_ft)) || exceeds(transitionFt ?? 0, basis.max_transition_ft));
   return {
     status: over ? "over_limit" : complete && basis.max_length_ft !== undefined ? "within_limit" : "unverified",
     pieces, straightFt, fittingAllowanceFt, transitionFt, countedFt,
     developedFt: complete ? countedFt : null,
-    allowableFt: basis.max_length_ft ?? null,
+    allowableFt: applicable ? basis.max_length_ft ?? null : null,
     missing: out.missing, unsupported: out.unsupported,
   };
 }

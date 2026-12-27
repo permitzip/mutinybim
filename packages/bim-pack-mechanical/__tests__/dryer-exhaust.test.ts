@@ -161,6 +161,15 @@ describe("a fan in the duct", () => {
     });
   });
 
+  it("does not use dryer limits when an unnamed inline part could require its own instructions", () => {
+    const short = { ...basis, max_length_ft: 5, max_transition_ft: 1 };
+    const result = ask({ basis: short, transition_duct_ft: 2 }, boosted);
+    expect(result.straightFt).toBeGreaterThan(5);
+    expect(result).toMatchObject({ status: "unverified", allowableFt: null, developedFt: null });
+    expect(ask({ basis: short, route: { ...route, start_id: "fan" } }, boosted).status).toBe("unverified");
+    expect(ask({ basis: short }).status).toBe("over_limit");
+  });
+
   it("needs its maker's basis and its name, and then counts the distance through it", () => {
     expect(ask({}, boosted)).toMatchObject({ status: "unverified", unsupported: [expect.stringContaining("power_ventilator_id")] });
     expect(ask({ route: { ...route, power_ventilator_id: "fan" } }, boosted)).toMatchObject({ status: "unverified", unsupported: [expect.stringContaining("ventilator maker's instructions")] });
