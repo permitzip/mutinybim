@@ -256,6 +256,7 @@ import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
 import { showcaseServiceSpace } from "./showcase-service-space";
+import { showcaseBarrierLaps } from "./showcase-barrier-laps";
 import { showcaseStudSpace } from "./showcase-stud-space";
 import { EXCLUDE_INDOOR_DECKS, showcaseIndoorDecks } from "./showcase-indoor-decks";
 import { CEILING_CLEARANCE_SYSTEM, showcaseCeilingClearance } from "./showcase-ceiling-clearance";
@@ -8905,6 +8906,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseShellCrossings());
   // A-204: a post, a header, pipes and boxes that fit in a stud wall, beside ones that don't.
   m = runCmds(m, showcaseStudSpace());
+  // A-207: two flashed window openings from real pieces, one with its sill flashing behind the wall sheet.
+  m = runCmds(m, showcaseBarrierLaps());
   // A-205: a deck and doors inside a tall hall, an attic floor and a roof deck under a canopy, for the envelope check.
   m = runCmds(m, showcaseIndoorDecks());
   // M-316: ducts under a sloped ceiling, one with an opening in it and a stepped one, checked along their whole length.

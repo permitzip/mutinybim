@@ -6,6 +6,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 
 | Read | What it returns |
 | --- | --- |
+| `architecture.barriers` | Barrier pieces, laps, install order and quantities |
 | `bim_plumbing_catalog` | Pipe types, pipe systems' looks and sizing |
 | `bim_propose_links_from_text` | Circuits proposed from typed circuit numbers |
 | `bim_read_panel` | A panel's slots |

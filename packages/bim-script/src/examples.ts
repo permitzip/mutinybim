@@ -2412,6 +2412,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "precast", "prestressed", "pretensioned", "double tee", "12DT34", "inverted tee", "parking garage", "strand", "camber", "transfer stress", "ACI 318", "PCI", "flexural strength", "phi Mn", "calc block", "struct.prestressed_member"],
   },
   {
+    name: "barrier-laps",
+    title: "Window flashing laps",
+    builds: "Flashes a sample window with real sill, jamb and head pieces, says which goes over which, measures every lap, works out the install order and names a lap that would lead water in.",
+    topics: ["barriers", "waterproofing", "flashing", "window flashing", "air barrier", "water-resistive barrier", "vapor retarder", "control layer", "lap", "reverse lap", "sill pan", "head flashing", "membrane", "installation sequence", "building enclosure"],
+  },
+  {
     name: "control-points",
     title: "Control points: tags on the schematic and a points list, from the same records",
     builds: "Two rooftop units with their own controllers, a relay panel, a shared exhaust fan that starts on either supply fan's proof and a toilet fan started by a ceiling occupancy sensor. Each unit gets starter points from the sections it has (controls.starterPoints, controls.addPoints), the devices are wired with controls.link, and sheet M-702 shows the tagged HVAC system schematic beside a live points list of only its own points (controls.pointsList with a group).",
