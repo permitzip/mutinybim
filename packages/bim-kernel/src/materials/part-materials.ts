@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { skinWears } from "../part-model/schema-2";
 import type { PartTypeDefinition } from "../parts";
 import type { MaterialDef } from "./contract";
 import { MATERIAL_FIELDS } from "./material-fields";
-import { contentKey, PAINT_LAYERS, PAINT_LIMITS, paintingCost, paintPictures, texturesWithoutPictures } from "./painting";
+import { contentKey, PAINT_LAYERS, PAINT_LIMITS, paintingCost, paintPictures, texturesWithoutPictures, type PictureKept, type PictureRef } from "./painting";
 
 /**
  * Materials a part type brings with it. A saved part, and one a person wears,
@@ -74,18 +75,33 @@ export function partOwnMaterial(definition: OwnsMaterials, ref: string | undefin
 /**
  * The part type as a library may keep it, and how many pictures stayed
  * behind. A picture file is read by the people of the project that keeps it,
- * so a library's copy never names one. What was drawn goes. Everything that
- * writes a part type into a library passes it through here first.
+ * so a library's copy never names one: only the library's own copies, which
+ * `keptBy` knows. What was drawn goes. Everything that writes a part type into
+ * a library passes it through here first.
  */
-export function partWithoutPictures<T extends OwnsMaterials>(definition: T): { readonly definition: T; readonly pictures: number } {
+export function partWithoutPictures<T extends OwnsMaterials>(definition: T, keptBy: PictureKept = () => null): { readonly definition: T; readonly pictures: number } {
   let pictures = 0;
+  let changed = false;
   const materials = definition.materials?.map((m) => {
-    const held = m.textures?.paint ? paintPictures(m.textures.paint).length : 0;
-    if (!m.textures?.paint || held === 0) return m;
-    pictures += held;
-    return { ...m, textures: texturesWithoutPictures(m.textures) };
+    const named = m.textures?.paint ? paintPictures(m.textures.paint) : [];
+    if (!m.textures?.paint || named.length === 0) return m;
+    changed = true;
+    pictures += named.filter((picture) => keptBy(picture) === null).length;
+    return { ...m, textures: texturesWithoutPictures(m.textures, keptBy) };
   });
-  return pictures > 0 ? { definition: { ...definition, materials }, pictures } : { definition, pictures };
+  return changed ? { definition: { ...definition, materials }, pictures } : { definition, pictures };
+}
+
+/** Every picture file the part type's own materials name, each file once. */
+export function partPictures(definition: OwnsMaterials): PictureRef[] {
+  const all = (definition.materials ?? []).flatMap((m) => (m.textures?.paint ? paintPictures(m.textures.paint) : []));
+  return [...new Map(all.map((picture) => [`${picture.fileId} ${picture.contentHash}`, picture])).values()];
+}
+
+/** What a save says about the pictures the library copies for itself; empty when there are none. */
+export function picturesCopiedWords(pictures: number): string {
+  if (pictures === 0) return "";
+  return pictures === 1 ? " The library keeps its own copy of the picture on it." : ` The library keeps its own copies of the ${pictures} pictures on it.`;
 }
 
 /** What a save to a library says about the pictures it leaves behind; empty when it leaves none. */
@@ -103,11 +119,7 @@ export function partBodyMaterials({ geometry, model }: Pick<PartTypeDefinition, 
   geometry.forEach(wears);
   for (const f of model?.features ?? []) {
     wears(f);
-    if (f.kind !== "skin") continue;
-    for (const patch of f.patches) {
-      wears(patch);
-      patch.materials?.forEach(wears);
-    }
+    if (f.kind === "skin") for (const m of skinWears(f)) if (m !== undefined) names.add(m);
   }
   return [...names];
 }
@@ -153,7 +165,8 @@ export function paintPart(definition: PartTypeDefinition, material: PartMaterial
   const features = model?.features.map((f) => {
     if (!("operation" in f) || f.operation !== "join" || (within && !within.has(f.id))) return f;
     if (f.kind !== "skin") return worn(f);
-    return worn({ ...f, patches: f.patches.map((p) => named({ ...p, ...(p.materials ? { materials: p.materials.map(named) } : {}) })) });
+    const surface = f.surface && { ...f.surface, ...(f.surface.materials ? { materials: f.surface.materials.map((m) => (takes(m) ? material.id : m)) } : {}) };
+    return worn({ ...f, ...(surface ? { surface } : {}), patches: f.patches.map((p) => named({ ...p, ...(p.materials ? { materials: p.materials.map(named) } : {}) })) });
   });
   const geometry = definition.geometry.map((solid) => (!within && takes(solid.material) ? { ...solid, material: material.id } : solid));
   if (found === 0) return null;
