@@ -97,12 +97,14 @@ function runsOf(node: JSONContent): NoteRun[] {
     }
     runs.push(run)
   }
-  // A hard break takes the style of the run before it, so it merges into that run.
+  // A break inherits the preceding style but must stay outside a measured value.
   const merged: NoteRun[] = []
   for (const r of runs) {
     const last = merged[merged.length - 1]
-    if (r.text === LINE_BREAK && last) merged[merged.length - 1] = { ...last, text: last.text + LINE_BREAK }
-    else merged.push(r)
+    if (r.text === LINE_BREAK && last) {
+      const { lengthLabel: _label, ...style } = last
+      merged.push({ ...style, text: LINE_BREAK })
+    } else merged.push(r)
   }
   return merged
 }
