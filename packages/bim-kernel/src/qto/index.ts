@@ -23,6 +23,8 @@ export * from "../construction/members";
 export * from "../construction/commands";
 export * from "../construction/gantt-cpm";
 export * from "../construction/planned-progress";
+export * from "../construction/install-status";
+export * from "../construction/install-progress";
 export * from "../cost/sources";
 export { phasesWithWork } from "../cost/phase-work";
 export { priceTakeoff, priceTakeoffWithScope, pricingCoverage } from "../cost/price";
