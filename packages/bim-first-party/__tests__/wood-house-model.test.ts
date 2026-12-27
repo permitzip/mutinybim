@@ -7,8 +7,8 @@
  */
 import type { BimElement } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { buildSheetBaseScene, DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, elementsOfKind, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, GRAPH_DETERMINATIONS_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { framingSetsByWall, HOUSE_STAGES, lumberOrderOf, lumberOrders, woodDesignRecords, woodHouseStatus, woodTakeoffOf, WOOD_HOUSE_STATUS_SHEET_ID, woodHouseStatusSheet, woodTakeoffSheet } from "@permitzip/bim-pack-structural";
+import { buildSheetBaseScene, DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, elementsOfKind, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, GRAPH_DETERMINATIONS_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { cutBoxesOf, framingSetsByWall, HOUSE_STAGES, lumberOrderOf, lumberOrders, woodDesignRecords, woodHouseStatus, woodTakeoffOf, WOOD_HOUSE_STATUS_SHEET_ID, woodHouseStatusSheet, woodTakeoffSheet } from "@permitzip/bim-pack-structural";
 import { defineScript, runScript, sliceModel, type ScriptContext } from "@permitzip/bim-script";
 import example from "../../bim-script/examples/wood-house-status";
 import designExample from "../../bim-script/examples/wood-header-stud-design";
@@ -35,6 +35,24 @@ let room: Ran;
 beforeAll(async () => { room = await runOn(empty, example); }, 90_000);
 
 describe("a wood house's status", () => {
+  it("reports a box through a stud without any runs", () => {
+    const m = room.model;
+    expect(elementsOfKind(m.elements, "run_segment")).toHaveLength(0);
+    const set = setsIn(m)[0]!;
+    const stud = cutBoxesOf(m.elements, m.elements[set]!).boxes.find((b) => b.role === "stud")!;
+    const center = (axis: "x" | "y" | "z") => Math.round(stud.corner[axis] + (stud.l[axis] * stud.length + stud.d[axis] * stud.depth + stud.t[axis] * stud.thickness) / 2);
+    const type = { type: "save_part_types", label: "box", types: [{ typeId: "t-box", definition: { familyName: "Box", typeName: "4 in box", category: "electrical_equipment", hosting: "free", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [{ kind: "box", center: [0, 0, 50], size: [100, 100, 100] }], symbol: [{ kind: "rect", center: [0, 0], size: [100, 100], pen: "thin" }], tagFields: ["type_mark"], source: { kind: "script" } } }] } as unknown as Command;
+    const place = { type: "place_part", partId: "electrical-box", typeId: "t-box", levelId: elementsOfKind(m.elements, "level")[0]!.id, position: { x: center("x"), y: center("y") }, rotationDeg: 0, offsetMm: center("z") } as Command;
+    const placed = withUpgradePolicy(() => true, () => [type, place].reduce((model, cmd) => {
+      const result = executeCommand(model, cmd);
+      if (!result.ok) throw new Error(result.error.message);
+      return result.model;
+    }, m));
+    const status = woodHouseStatus(placed.elements, [set]);
+    expect(status.rows.find((r) => r.stage === "services")).toMatchObject({ state: "fail", reasons: [expect.stringContaining("electrical-box")] });
+    expect(status.dependsOn).toContain("electrical-box");
+  });
+
   it("gives every stage a row with a reason, and a stage nobody started is not a pass", () => {
     const bare: ModelState = { ...room.model, elements: Object.fromEntries(Object.entries(room.model.elements).filter(([id]) => id !== lumberOrders(room.model.elements)[0]!.id)) };
     const s = woodHouseStatus(bare.elements, setsIn(bare));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, planStock, type StockPlan, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
+import { lengthText, planStock, splitStockLength, type StockPlan, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { fireBlockingOf } from "../fire-blocking/fire-blocking-from-model";
 import { isFireBlocking } from "../fire-blocking/fire-blocking-settings";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
@@ -92,14 +92,6 @@ function plan(pieces: readonly { readonly key: string; readonly lengthMm: number
   return made;
 }
 
-/** A member longer than anything sold, as parts end to end: full lengths, and a last one no shorter than the least allowed. */
-function parts(lengthMm: number, longestMm: number, leastMm: number): readonly number[] {
-  const n = Math.ceil(lengthMm / longestMm - 1e-9);
-  const last = lengthMm - (n - 1) * longestMm;
-  const short = Math.max(0, leastMm - last);
-  return Array.from({ length: n }, (_, i) => (i === n - 1 ? last + short : i === n - 2 ? longestMm - short : longestMm));
-}
-
 interface Source { readonly members: readonly OrderPiece[]; readonly dependsOn: readonly string[]; readonly errors: boolean; readonly duplicateOf: string | null; readonly stale: boolean; readonly trusses: number }
 function sourceOf(elements: Elements, id: string, units: UnitSystem): Source | null {
   const el = elements[id];
@@ -162,8 +154,8 @@ function readOrder(elements: Elements, el: BimElement, units: UnitSystem, only?:
     if (p.lengthMm <= longest + 1e-6) { pool.pieces.push(p); whole++; }
     else {
       const least = (s.joined?.minPieceIn ?? 0) * IN;
-      if (!s.joined?.roles.includes(p.role) || least > longest / 2) { leftOut.push({ why: "too_long", piece: p }); continue; }
-      const cut = parts(p.lengthMm, longest, least);
+      const cut = s.joined?.roles.includes(p.role) ? splitStockLength(p.lengthMm, longest, least) : [];
+      if (!cut.length) { leftOut.push({ why: "too_long", piece: p }); continue; }
       cut.forEach((lengthMm, i) => pool.pieces.push({ ...p, lengthMm, part: `${i + 1} of ${cut.length}` }));
       joined++;
     }
