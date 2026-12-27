@@ -3,13 +3,15 @@
  *
  * #2263: the asset register reads an electrical system from served-from
  * links. A panel, transformer or switchboard has no joined run: its system is
- * the feeder chain above it, read up its served-from links to a source nothing
+ * the supply chain above it, read up its served-from links to a source nothing
  * feeds. A device on a circuit gets it too, beside any joined-run systems. A
  * link the model doesn't hold, or that doesn't list the part back, is
  * reported and gives nothing; a chain that stops early says so and why.
  */
 import {
   ASSET_FEED_CHAIN_MAX,
+  SERVICE_POINT,
+  serviceById,
   DEFAULT_SETTINGS,
   assetRegister,
   assetRegisterScheduleDefinition,
@@ -17,6 +19,7 @@ import {
   type PartTypeDefinition,
   type Revision,
 } from "../src";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "../src/packs";
 import { openScheduleWithFallback } from "../src/schedules/engine";
 
 const typeOf = (familyName: string, category: PartTypeDefinition["category"]): PartTypeDefinition => ({
@@ -131,7 +134,7 @@ describe("asset register: electrical systems from served-from links (#2263)", ()
     expect(row(gone, "rec-1").system).toEqual({ value: null, basis: "missing", problem: "connector power is served from c-gone, which isn't in the model, so no system is read from it" });
     expect(problems(gone, "rec-1")).toEqual(["R-1: connector power is served from c-gone, which isn't in the model, so no system is read from it"]);
     const wrong = model([], { "rec-1": { served: { power: "L1" } } });
-    expect(problems(wrong, "rec-1")).toEqual(["R-1: connector power is served from L1, which is a level, not a circuit or feeder, so no system is read from it"]);
+    expect(problems(wrong, "rec-1")).toEqual(["R-1: connector power is served from L1, which is a level, not a service link, so no system is read from it"]);
     const blank = model([], { "rec-1": { served: { power: "" } } });
     expect(problems(blank, "rec-1")).toEqual(["R-1: connector power is served from a blank link id, which isn't in the model, so no system is read from it"]);
   });
@@ -164,14 +167,14 @@ describe("asset register: electrical systems from served-from links (#2263)", ()
     const m = model([link("f-back", "t-1", [["swbd", "line"]])], { swbd: { served: { line: "f-back" }, feeds: ["f-t1"] } });
     const lp = row(m, "lp-1");
     expect(lp.system.value).toEqual([expect.objectContaining({ complete: false })]);
-    expect(problems(m, "lp-1")).toEqual(["LP-1: the feeder chain loops back to T-1 at T-1 to SWBD, so it stops there"]);
+    expect(problems(m, "lp-1")).toEqual(["LP-1: the supply chain loops back to T-1 at T-1 to SWBD, so it stops there"]);
   });
 
-  it("follows the first feed of a source fed twice, and says which it followed", () => {
+  it("keeps both supply names in the diagnostic without inventing a unique upstream path", () => {
     const m = model([part("gen", "GEN", "t.swbd", { feeds: ["f-alt"] }), link("f-alt", "gen", [["t-1", "alt"]])], { "t-1": { served: { primary: "f-t1", alt: "f-alt" }, feeds: ["f-lp1"] } });
     const lp = row(m, "lp-1");
-    expect(lp.system.value?.[0]).toMatchObject({ name: "Power: GEN to T-1 > T-1 to LP-1", complete: true });
-    expect(problems(m, "lp-1")).toEqual(["LP-1: T-1 is fed by more than one link (GEN to T-1, SWBD-2,4,6); the chain follows GEN to T-1"]);
+    expect(lp.system.value?.[0]).toMatchObject({ name: "Power: T-1 to LP-1", complete: false });
+    expect(problems(m, "lp-1")).toEqual(["LP-1: T-1 is fed by more than one link (GEN to T-1, SWBD-2,4,6), so the chain stops there"]);
   });
 
   it("stops a chain longer than the limit and says so", () => {
@@ -185,7 +188,7 @@ describe("asset register: electrical systems from served-from links (#2263)", ()
     const power = last.system.value?.[0];
     expect(power?.chain).toHaveLength(ASSET_FEED_CHAIN_MAX);
     expect(power?.complete).toBe(false);
-    expect(problems(model(chain), `p${n - 1}`)).toEqual([`P${n - 1}: the feeder chain is longer than ${ASSET_FEED_CHAIN_MAX} links, so it stops at P${n - 1 - ASSET_FEED_CHAIN_MAX}`]);
+    expect(problems(model(chain), `p${n - 1}`)).toEqual([`P${n - 1}: the supply chain is longer than ${ASSET_FEED_CHAIN_MAX} links, so it stops at P${n - 1 - ASSET_FEED_CHAIN_MAX}`]);
     // A chain exactly at the limit reaches its top.
     expect(row(model(chain), `p${ASSET_FEED_CHAIN_MAX}`).system.value?.[0]).toMatchObject({ complete: true });
   });
@@ -198,6 +201,30 @@ describe("asset register: electrical systems from served-from links (#2263)", ()
     ], { "rec-1": { served: { in: "slc", water: "pl-1" } } });
     expect(row(m, "rec-1").system).toEqual({ value: null, basis: "missing" });
     expect(problems(m, "rec-1")).toEqual([]);
+  });
+
+  it("an add-on can trace another supply without changing the same model in other pack scopes", () => {
+    const base = serviceById("domestic_cold_water");
+    if (!base) throw new Error("Missing reference service");
+    const adapter = "zzasset.utility";
+    const service = { ...base, id: "zzasset.water", adapter, label: "Utility", assetSupplyBasis: "the utility supply links" };
+    const addOn = definePack({ id: "zzasset", name: "Test supply", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
+      contribute(SERVICE_POINT, [service]),
+    ]);
+    const m = model([], { "f-lp1": { adapter } });
+    expect(row(m, "lp-1").system.basis).toBe("missing");
+    withPackSet(PackSet.create([addOn]), () => {
+      expect(row(m, "lp-1").system).toMatchObject({
+        from: service.assetSupplyBasis, value: [{ name: "Utility: T-1 to LP-1", complete: true }],
+      });
+    });
+    expect(row(m, "lp-1").system.basis).toBe("missing");
+  });
+
+  it("a broken parallel supply cannot silently select the one remaining feed", () => {
+    const m = model([], { "t-1": { served: { primary: "f-t1", alt: "gone" } } });
+    expect(row(m, "lp-1").system.value?.[0]).toMatchObject({ name: "Power: T-1 to LP-1", complete: false });
+    expect(problems(m, "lp-1").join(" ")).toContain("gone");
   });
 
   it("names a source with no mark by its id", () => {

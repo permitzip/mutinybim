@@ -18,7 +18,7 @@ const asset = {
   deps: { elementKinds: ["part_type", "room", "space", "level", "run_segment", "run_fitting", "mep_system"] },
   writer: locked(EDIT_TYPE),
 } as const;
-/** Fields that read the system: also the served-from links and the parts up the feeder chain (their marks name it). */
+/** Fields that read the system: also the served-from links and the parts up the supply chain (their marks name it). */
 const withLinks = { deps: { elementKinds: [...asset.deps.elementKinds, "service_link", "part"], connections: true, sources: true } } as const;
 
 const read = (f: (v: AssetValues) => string | number | null): FieldReader => (el, ctx) => {
@@ -31,7 +31,7 @@ export const ASSET_FIELD_PROVIDER: FieldProvider = {
   id: "asset",
   fields: [
     { ...asset, path: "asset_space_id", label: "Asset space ID", valueType: "text", description: "The space whose outline holds the part's plan point (inferred).", read: read((v) => v.space.value?.id ?? null) },
-    { ...asset, ...withLinks, path: "asset_system", label: "Asset systems", valueType: "text", description: "The systems of the runs joined to its connectors, and the power feeder chain its served-from circuit gives it (\"Power: MDP-2,4,6 > T-1\"), inferred.", read: read((v) => v.system.value?.map((s) => s.name).join(", ") ?? null) },
+    { ...asset, ...withLinks, path: "asset_system", label: "Asset systems", valueType: "text", description: "The systems of the runs joined to its connectors, and the upstream links serving the asset, inferred.", read: read((v) => v.system.value?.map((s) => s.name).join(", ") ?? null) },
     { ...asset, path: "asset_manufacturer", label: "Asset manufacturer", valueType: "text", description: "Its own value if the type declares one per unit, else the type's.", read: read((v) => v.manufacturer.value) },
     { ...asset, path: "asset_model", label: "Asset model", valueType: "text", description: "model_number, else a model that isn't \"generic\": its own, else the type's.", read: read((v) => v.model.value) },
     { ...asset, path: "asset_warranty_end", label: "Warranty end", valueType: "text", description: "Warranty start plus its years, in calendar months (YYYY-MM-DD).", read: read((v) => v.warrantyEnd.value) },

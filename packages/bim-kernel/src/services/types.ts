@@ -79,6 +79,8 @@ export interface ServiceDef {
   readonly routeProfile?: "open" | "enclosed";
   /** Absent: no network adapter yet (the service is listed, not walked). */
   readonly adapter?: ServiceAdapterId;
+  /** Opt this adapter into asset supply tracing. One service per adapter provides the name and provenance. */
+  readonly assetSupplyBasis?: string;
   /** Parameter keys that aggregate along it (`load.va`, `load.dfu`, `load.wsfu`, `load.cfm`, `load.mbh`). */
   readonly quantities: readonly string[];
   /** A drawn system (an `mep_system`, a connector) can carry it: it is in the system kind view. */
