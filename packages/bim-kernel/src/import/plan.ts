@@ -706,7 +706,12 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
       }
     }
     if (!result.ok) {
-      stay(cls.id, cls.id, cls.label, result.reason);
+      // A subclass can inherit the parent’s IFC home and win the rule lookup on depth alone.
+      // With no native record to recognize, report the inherited home unless the file proves
+      // the more specific class.
+      const parent = !cls.ifc && cls.parent ? registry.getClass(cls.parent) : undefined;
+      const reported = parent && !parent.abstract && ctx.saysClass?.(product, parent.id) === false ? parent : cls;
+      stay(reported.id, reported.id, reported.label, result.reason);
       linkedEvidence(product, result.reason);
       continue;
     }
