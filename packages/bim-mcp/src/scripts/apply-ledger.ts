@@ -45,6 +45,8 @@ export const APPLY_ANSWER_MS = 40_000;
 /** Applies one tool server tracks at once (a running one may be waiting up to the host's approval window). */
 export const MAX_RUNNING_APPLIES = 256;
 const MAX_ENDED = 256;
+/** A poll waits at least this long to learn whether a run's ending still holds. Every poll asks again, so one that never waited for the answer would never show the ending. */
+const HOLDS_MS = 5_000;
 /** How long a run goes on with nobody waiting: a client that gave up often sends the same call again, and joins it. */
 export const ABANDONED_AFTER_MS = 30_000;
 /** How long an ended apply that answered pending can still be read. */
@@ -546,8 +548,9 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
           console.error(`[mcp:${tool}] settling a call that answered pending failed`, err);
         }
       });
-      const result = await await_(call, entry, initialWaitMs, true);
-      return before ? shown(call, entry.access, result, entry.id, APPLY_ANSWER_MS - initialWaitMs) : result;
+      if (!before) return await_(call, entry, initialWaitMs, true);
+      const result = await await_(call, entry, Math.max(initialWaitMs, HOLDS_MS), true);
+      return shown(call, entry.access, result, entry.id, APPLY_ANSWER_MS - initialWaitMs);
     },
   };
 }

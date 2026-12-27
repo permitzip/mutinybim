@@ -2514,6 +2514,40 @@ test("a proposal whose checks outlast the call answers pending, and the same cal
   } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
 }, 180_000);
 
+test("a review read by id answers pending while its checks run, and a poll after a newer save gives that revision's findings", async () => {
+  await app?.close();
+  await start(60_000, 1);
+  const { baseId, branchId, branch, merges, client, viewerClient } = await proposalFixture();
+  const level = (elevationMm: number, key: string) => branch.edit({ type: "create_level", levelId: key, name: `Level ${key}`, elevationMm }, { idempotencyKey: key });
+  try {
+    expect(await level(3600, "annex-level")).toMatchObject({ status: "saved" });
+    const { id } = (await merges({ action: "pullCreate", branchId, title: "Add a level", body: "", draft: true, reviewerIds: [],
+      branchHead: (await app!.models.headFor(baseId, branch.model().modelId))!.revision, mainHead: (await app!.models.head(baseId)).revision })).pull as { id: string };
+    const read = () => call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: baseId, script: { source:
+      `import { defineScript, pullRequests } from "@permitzip/bim-script"; export default defineScript({ kind: "layout", reads: { pullRequests: "${id}" }, parameters: {}, run(ctx) {
+        ctx.report("Checked", pullRequests.get(ctx)?.checks?.revision); } });` } });
+    const ended = async () => {
+      for (;;) {
+        const answer = await read();
+        if (answer.status !== "pending") return answer;
+        await new Promise((later) => setTimeout(later, 200));
+      }
+    };
+    let saved = await level(7200, "attic-level");
+    if (saved.status !== "saved") throw new Error("Not saved");
+    const pending = await read();
+    expect(pending).toMatchObject({ status: "pending", waiting_for: "branch_checks", run_id: expect.any(String) });
+    expect(await ended()).toMatchObject({ status: "reported", run_id: pending.run_id, report: [{ value: saved.revision }] });
+
+    expect(await read()).toMatchObject({ status: "pending" });
+    // Long enough for this small branch's run to end unread.
+    await new Promise((later) => setTimeout(later, 5_000));
+    saved = await level(10_800, "roof-level");
+    if (saved.status !== "saved") throw new Error("Not saved");
+    expect(await ended()).toMatchObject({ status: "reported", report: [{ value: saved.revision }] });
+  } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
+}, 180_000);
+
 test("an approved script saves the editor's merge proposal for the person, and only after approval each time", async () => {
   const { author, principal, baseId, branchId, branch, modelId, merges, listed, client, viewerClient } = await proposalFixture();
   const script = (body: string) => ({ reads: {}, source: `import { defineScript, branches } from "@permitzip/bim-script";

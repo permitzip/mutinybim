@@ -101,3 +101,20 @@ it("shares a slow freshness check across pending polls and verifies the reader",
   expect(await send()).toMatchObject({ status: "reported", revision: 7, run_id: first.run_id });
   expect(work).toHaveBeenCalledTimes(1);
 });
+
+it("reads an ending that still holds in one poll, however short this host's wait is", async () => {
+  // Asking takes longer than the wait. Each poll would ask again, answer pending and never show the ending.
+  const ledger = createApplyLedger({ tool: "bim_run_script", answerMs: 1 });
+  const ready = Promise.withResolvers<void>();
+  const work = jest.fn(async () => {
+    await duringBranchChecks(() => ready.promise);
+    pinRunFreshness(() => new Promise((asked) => setTimeout(() => asked(true), 100)));
+    return text({ status: "previewed" });
+  });
+  const send = () => body(ledger.answer({ key: "propose", callerId: "owner", modelId: "demo", extra: {}, work, stillAllowed: async () => true }));
+  expect(await send()).toMatchObject({ status: "pending" });
+  ready.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(await send()).toMatchObject({ status: "previewed" });
+  expect(work).toHaveBeenCalledTimes(1);
+});
