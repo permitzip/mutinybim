@@ -2,7 +2,7 @@ import { asCeiling, ceilingsAt, ceilingThicknessMm, elementsOfKind, hostState, i
 import { growAabb } from "../../geometry/convex";
 import { surfaceHoldsUp, type Surface } from "../../index-state";
 import { clip, feet } from "../format";
-import { bearsOnWall, containmentByWalls, outsideFootprint, standsOn, surfacesInBand } from "./footprint";
+import { bearsOnShell, containmentByWalls, outsideFootprint, standsOn, surfacesInBand } from "./footprint";
 import { slabOpeningRules } from "./slab-openings";
 import { hostFinding } from "./spatial";
 
@@ -31,8 +31,17 @@ import type { RuleContext, RuleDef } from "../registry";
  * solid touches or overlaps the wall's solid within `tolerance_in` (default
  * 1/2 in.), measured on the wall's own rotated body (centreline, thickness
  * and direction, from its base to its top), never on axis-aligned boxes.
- * A part only near a wall, farther off than that, or touching no wall, is
- * still outside the building (`bearsOnWall`, in `footprint.ts`).
+ * A part that touches a roof's edge the same way (rake trim, a gutter, an end
+ * closure) is held up by the roof. A part only near one, farther off than
+ * that, or touching neither, is still outside the building (`bearsOnShell`,
+ * in `footprint.ts`). So is one made for a ceiling (`partHosting`), even where
+ * it touches: a diffuser or a troffer there landed outside by mistake. Any
+ * other indoor part that happens to touch is read as held up. Its `room` value
+ * can't tell: a louver or a condenser outside names the room it serves.
+ *
+ * What belongs outdoors and touches nothing (a site light, a downspout past
+ * the eave) says so itself: its type has a `site` parameter set to true, or
+ * one each part sets (`isSite`).
  */
 
 const MM_PER_IN = 25.4;
@@ -74,6 +83,7 @@ const onWall = (part: PartInstance): boolean => part.host?.kind === "wall_face" 
 /** Categories whose parts mount on something and are small enough to lose: the ones worth counting when their type doesn't say what they mount on. */
 const HOSTED_DEVICES: ReadonlySet<string> = new Set(["lighting_fixture", "electrical_device", "air_terminal"]);
 
+/** Whether the part, or its type, says it belongs outdoors: `site` true (or "yes"), or `location` "site". */
 function isSite(part: PartInstance, type: PartTypeElement): boolean {
   const flag = (v: unknown) => v === true || (typeof v === "string" && /^(site|true|yes)$/i.test(v));
   return flag(part.values.site) || flag(type.definition.typeValues.site) || flag(part.values.location);
@@ -171,7 +181,7 @@ function hostUnder(ctx: RuleContext, p: Placed): Surface | "lower" | null {
 export const placementRules: readonly RuleDef[] = [
   {
     id: "outside-building",
-    version: 6,
+    version: 7,
     pack: "placement",
     severity: "error",
     title: "Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building",
@@ -186,8 +196,9 @@ export const placementRules: readonly RuleDef[] = [
       // Inside the footprint: over (or under) any slab, roof, space or room of the building at this point, on any level.
       // A rooftop unit over our own roof, or over the floors below it with no roof drawn, is inside; the site's slabs are not the building.
       if (!outsideFootprint(ctx, p.part.id, p.cx, p.cy)) return;
-      // Bolted to the outside face of a wall (an eave bracket row, a pergola's ledger, a sunshade): the wall holds it up.
-      if (bearsOnWall(ctx, p.part)) return;
+      // Bolted to the outside face of a wall (an eave bracket row, a pergola's ledger, a sunshade) or to a roof's edge (rake trim): that holds it up.
+      // Not a part made for a ceiling (a diffuser, a troffer): neither carries that, so it landed outside by mistake.
+      if (partHosting(p.type.id, p.type.definition, p.part.mount)?.mode !== "ceiling" && bearsOnShell(ctx, p.part)) return;
       // Slabs and traced rooms can both be partial. Their nearest edge measures
       // the gap in modeled coverage, not the distance to a safe placement.
       const roomsOnly = band.every((s) => s.kind === "room" || s.kind === "space");
@@ -221,13 +232,13 @@ export const placementRules: readonly RuleDef[] = [
         message: clip(text),
         fix: unconfirmed
           ? { tool: "bim_move_elements", hint: unconfirmed.why === "gap" ? "Close the gap in the walls round it, or trace the room it stands in, then recheck." : "Trace the room it stands in (Room from walls), or tie its walls to the building, then recheck." }
-          : { tool: "bim_move_elements", hint: "Verify model coverage and alignment on this level before moving the equipment." },
+          : { tool: "bim_move_elements", hint: "Verify model coverage and alignment on this level before moving it. If it belongs outdoors (a site light, a downspout), give its type a `site` parameter set to true." },
       });
     },
   },
   {
     id: "floating-equipment",
-    version: 4,
+    version: 5,
     pack: "placement",
     constructability: "unsupported",
     severity: "warning",
@@ -245,8 +256,8 @@ export const placementRules: readonly RuleDef[] = [
       if (!p || isSite(p.part, p.type) || mountingOf(p.part, p.type) !== "standing") return;
       if (bandSurfacesNear(ctx, p).length === 0) return;
       const tol = ctx.config.tolerance_in * MM_PER_IN;
-      // Outside the footprint and bearing on a wall's outside face: the wall holds it up, as outside-building reads it.
-      if (outsideFootprint(ctx, p.part.id, p.cx, p.cy) && bearsOnWall(ctx, p.part)) return;
+      // Outside the footprint and bearing on a wall's outside face or a roof's edge: that holds it up, as outside-building reads it.
+      if (outsideFootprint(ctx, p.part.id, p.cx, p.cy) && bearsOnShell(ctx, p.part)) return;
       const host = hostUnder(ctx, p);
       if (host === "lower") return;
       const name = ctx.name(el.id);
