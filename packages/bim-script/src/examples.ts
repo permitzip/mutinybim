@@ -302,8 +302,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "On G-911, saves the pergola frame type with its beam 300 mm lower. checks.clashes with scope \"touched\" reads both placed frames, not only the type, and finds PG-1's beam in cornice CR-1.",
     topics: ["type edit", "edit part type", "save_part_types", "placed parts", "instances", "redraw", "clash scope", "touched", "scope touched", "type change clash", "introduced", "resolved", "verification", "G-911"] },
   { name: "native-ceiling-hosts", title: "Check diffusers and sensors against modeled ceilings", fixture: "showcase",
-    builds: "Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage. Then checks two ceiling occupancy sensors: each is on its own ceiling, so neither is found. Also reports how many lights and electrical devices were not checked because their types don't say what they mount on.",
-    topics: ["air terminal host", "diffuser without a ceiling", "no-host", "not_checked", "sensor without a ceiling", "device above the ceiling", "ceiling openings", "M-101", "M-701", "A-104", "checks.clashReport"] },
+    builds: "Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage. Then checks two ceiling occupancy sensors: each is on its own ceiling, so neither is found. Reads that the E-102 pendants are suspended and the M-101 VAV box goes above the ceiling. Also reports how many lights and electrical devices were not checked because their types don't say what they mount on.",
+    topics: ["air terminal host", "diffuser without a ceiling", "no-host", "suspended", "pendant mounting", "ceiling_space", "above the ceiling", "parts.hosting", "not_checked", "sensor without a ceiling", "device above the ceiling", "ceiling openings", "M-101", "M-701", "A-104", "checks.clashReport"] },
   { name: "native-roof-clash", title: "Check a duct crossing a native roof", fixture: "showcase",
     builds: "Preview two trial ducts at the wing roof on M-212. Only the duct crossing the roof material should clash. Discard the preview.",
     topics: ["roof clash", "native roof", "roof penetration", "duct through roof", "roof clearance", "sloped roof", "M-212", "checks.clashReport"] },
@@ -1711,6 +1711,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "notch", "bore", "stud", "joist", "pipe", "duct", "IRC 2021", "R602.6", "R502.8"],
   },
   {
+    name: "wood-service-coordination",
+    title: "Services through wood framing: each contact, hole rules and another way",
+    builds: "Frames a 2x10 floor and an I-joist floor, runs a pipe through each and one that cuts the 2x10s' bottom edge, and sorts every contact with structural.serviceContacts. States the I-joist maker's hole row with structural.holeRules and reads again. Then asks structural.suggestServiceRoutes for ways round for the pipe that cuts, which changes nothing, and puts one in the preview when use_route names its rank. Hole row and code record are SAMPLE values.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "I-joist", "engineered wood", "hole chart", "route", "reroute", "suggest", "pipe", "joist", "IRC 2021", "R502.8"],
+  },
+  {
     name: "residential-wall-bracing",
     title: "Prescriptive wall bracing of a two-story house (IRC 2021 R602.10)",
     builds: "Builds a 30 ft x 24 ft two-story wood house with doors and windows and checks its braced wall lines with structural.wallBracing: four lines a story, WSP panels between the openings, table lengths stated with their source. Reads back each line's spacing, factors, length needed and provided; then cuts in a 12 ft garage door that leaves the last panel too far from the corner, and shows the finding with its clause. Table lengths are SAMPLE numbers; read your own.",
@@ -1757,6 +1763,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Reinforced masonry walls on footings",
     builds: "A small masonry garage on strip footings: concrete block in running bond with interlocked corners, grouted lintels and one precast, bond beams carried round the corners by bent bars, grouted cells, bars and dowels, a low wall with a wood-framed wall bolted on top, and a wall with a movement joint, joint reinforcement, brick veneer and a short wall tied to it. Reads units, mortar, grout and bar quantities, checks the walls, the strips beside openings, a shear wall segment, the lintels, the bolts, the dowels in their footing and the junction to TMS 402-16, by strength and by allowable stress, from stated SAMPLE loads, and records an acceptance with the reason it was given while something was open.",
     topics: ["structural", "masonry", "CMU", "concrete block", "TMS 402", "running bond", "lintel", "bond beam", "rebar", "footing", "shear wall", "anchor bolt", "movement joint", "brick veneer", "joint reinforcement", "takeoff", "residential", "commercial"],
+  },
+  {
+    name: "masonry-wall-supports",
+    title: "What masonry walls stand on and what holds their tops",
+    builds: "A concrete block wall whose base steps up 16 in on two strip footings, and a block wall standing on another with brick outside. Each length is checked at its own height, its dowels in its own footing, and the strips' bending and soil bearing by the wall footing calculation. The upper wall's dowels are developed and lapped in the lower one, which is checked against the load it receives. Anchor bolts, the plate and the top connection are compared with the strengths their sources state. A plain opening has a lintel with stirrups, the brick has edge ties, flashing, end dams and weeps, and each wall's seismic design category and possible arching are reported. Every value is a sample.",
+    topics: ["structural", "masonry", "CMU", "TMS 402", "stepped footing", "strip footing", "dowel", "stacked wall", "anchor bolt", "plate", "diaphragm", "connection", "stirrup", "lintel", "brick veneer", "flashing", "weep", "tie", "seismic", "arching"],
   },
   {
     name: "steel-stud-systems",
@@ -2170,8 +2182,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-type-thickness",
     title: "Wall thickness against its type",
-    builds: "Draws two walls of one 6 in. partition type, one at the type's thickness and one 4 1/2 in. thick, and runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.",
-    topics: ["wall type", "wall thickness", "type thickness", "thickness differs from type", "wall-thickness-differs-from-type", "wall drawn at its own size", "ifc export", "type mismatch", "coordination", "onlyRules", "lint", "building.setType"],
+    builds: "Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.",
+    topics: ["wall type", "wall thickness", "wall junction", "T junction", "mixed wall thickness", "join walls", "type thickness", "thickness differs from type", "wall-thickness-differs-from-type", "wall drawn at its own size", "ifc export", "type mismatch", "coordination", "onlyRules", "lint", "building.setType"],
   },
   {
     name: "ceiling-thickness",
