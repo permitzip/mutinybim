@@ -78,6 +78,7 @@ import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits } from "./working";
 import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
+import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
 import { ductCutList, exportDuctBlanks, saveDuctCutList, type DuctCutListReport, type DuctCutListSettings, type ExportDuctBlanksSpec, type SavedDuctCutList } from "./kit-duct-blanks";
 import { fabricDuct, fabricDuctOutlets, type FabricDuctOutletsResult, type FabricDuctOutletsSpec, type FabricDuctResult, type FabricDuctSpec } from "./kit-fabric-duct";
@@ -2548,6 +2549,15 @@ export const mechanical = {
     if (problem) throw new ScriptRunError(`mechanical.saveEnergyCode: ${problem}`);
     ctx.edit({ type: "save_catalog_entry", entry: { type: "energy_code", name: code.id, set: code } });
     return code.id;
+  },
+
+  /**
+   * The continuous outdoor airflow ASHRAE 62.2-2022 Section 4.1.1 asks of one
+   * dwelling unit, before any credit. Edits nothing. Needs
+   * `mech.dwelling_ventilation` in reads.calc.
+   */
+  dwellingVentilation(ctx: ScriptContext, spec: DwellingVentilationSpec): RunResult {
+    return dwellingVentilation(ctx, spec);
   },
 
   /**

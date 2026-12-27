@@ -1,3 +1,4 @@
+import { dwellingVentilationCalc } from "../dwelling-ventilation";
 import { dryerExhaustCalc } from "../dryer-exhaust";
 import { heatPumpElectrical, spaceHeating } from "./heating-duty";
 import { DUCT_MATERIALS, type RunSize } from "@permitzip/bim-kernel";
@@ -139,4 +140,4 @@ export const ductSystemPressureCalc = defineCalc({
   },
 });
 
-export const MECHANICAL_CALCS = [ductFrictionCalc, ductSystemPressureCalc, heatPumpElectrical, spaceHeating, dryerExhaustCalc] as const;
+export const MECHANICAL_CALCS = [ductFrictionCalc, ductSystemPressureCalc, heatPumpElectrical, spaceHeating, dwellingVentilationCalc, dryerExhaustCalc] as const;
