@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { asElementId } from "@permitzip/bim-kernel";
+import { SunCsmController } from "../src/csm-shadows";
 import { linePull, roundsCoarsely } from "../src/depth-ties";
 import type { RenderGroup, Solid } from "../src/native-geometry";
 import { nearLimit } from "../src/near-limit";
@@ -199,6 +200,23 @@ describe("a slab built to finished grade", () => {
     expect(raised).toBeGreaterThan(100);
     expect(bare).toBeGreaterThan(raised! + around! - 20);
     expect(new Set(heights)).toEqual(new Set([0]));
+  });
+});
+
+describe("the sun's shadow cascades", () => {
+  const sync = { camera: new THREE.PerspectiveCamera(), sunDirection: new THREE.Vector3(1, 2, 1), sunColorHex: 0xffffff, sunIntensity: 3, cascades: 3, maxFarM: 120, shadowMapSize: 1024 };
+
+  it("leave a software-drawn material its true depth, while they are on and after", () => {
+    const scene = new THREE.Scene(), sun = new SunCsmController(), material = viewerMaterial("slab", SOFTWARE);
+    const setBack = trueSetBack(material);
+    expect(setBack).toBeGreaterThan(0);
+    sun.sync({ ...sync, scene, enabled: true });
+    sun.setupMaterial(material);
+    expect(material.defines?.USE_CSM).toBe(1);
+    expect(trueSetBack(material)).toBe(setBack);
+    sun.sync({ ...sync, scene, enabled: false });
+    expect(material.defines?.USE_CSM).toBeUndefined();
+    expect(trueSetBack(material)).toBe(setBack);
   });
 });
 

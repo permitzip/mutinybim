@@ -63,6 +63,8 @@ export async function drawShots(shots: readonly Shot[], drawing: (shot: number) 
       const { group } = body, id = asElementId(`b${i}`);
       const material = inside.material(group);
       material.map = null;
+      // A see-through body still draws last and writes no depth. Only its color is made plain enough to count.
+      material.opacity = 1;
       material.color.set(0);
       material.emissive.set(i === 0 ? 0xff0000 : 0x00ff00);
       material.needsUpdate = true;

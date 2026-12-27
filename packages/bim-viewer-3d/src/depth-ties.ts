@@ -59,7 +59,11 @@ export function drawAtTrueDepth(material: THREE.MeshStandardMaterial, group: Ren
   const size = { value: new THREE.Vector2(1, 1) }, unproject = { value: new THREE.Matrix4() }, setBack = { value: (TRUE_DEPTH_STEPS[group] ?? 0) * STEP_BACK_M };
   const { onBeforeCompile, onBeforeRender } = material;
   const key = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
+  // The sun's cascades set their own hook on the material, run its class's hook first, and delete theirs when they go.
+  // So this one belongs to a class of the material's own.
+  const itsClass = Object.create(Object.getPrototypeOf(material) as object) as THREE.MeshStandardMaterial;
+  Object.setPrototypeOf(material, itsClass);
+  itsClass.onBeforeCompile = (shader, renderer) => {
     onBeforeCompile.call(material, shader, renderer);
     Object.assign(shader.uniforms, { trueSize: size, trueUnproject: unproject, trueSetBack: setBack });
     shader.vertexShader = shader.vertexShader

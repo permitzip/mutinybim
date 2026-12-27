@@ -108,6 +108,7 @@ const FLUSH = [
   { name: "a wall's outside face over a floor's edge", front: wall, back: floor, at: [6000, 0, 1000] as const },
   { name: "a wall's outside face over a flush beam", front: wall, back: { ...floor, group: "structure" } as Body, at: [6000, 0, 1000] as const },
   { name: "a column's face over a floor's edge", front: { group: "structure", block: { outline: rect(3000, 0, 5600, 600), z0: -290, z1: 3000 } } as Body, back: floor, at: [6000, 0, 1000] as const },
+  { name: "a see-through envelope over a floor of the same height", front: { group: "translucent", block: { outline: rect(2100, 1300, 9700, 6100), z0: -10, z1: 0 } } as Body, back: floor, at: [6000, 4000, 0] as const },
 ].flatMap((faces) => [true, false].flatMap((closeBy) => [[10, 30], [25, 30], [10, 3], [25, 3], [10, 8]].map(([elevationDeg, distanceM]) => ({ ...faces, closeBy, elevationDeg: elevationDeg!, distanceM: distanceM! }))));
 const GRADED = [["flat", 0], ["sloped", 0.05]].flatMap(([ground, pitch]) => [true, false].flatMap((closeBy) => [8, 25, 50, 90].flatMap((elevationDeg) => [4, 8, 60].map((distanceM) => ({ ground: String(ground), pitch: Number(pitch), closeBy, elevationDeg, distanceM })))));
 const drawn = ({ group, center, mesh }: Solid): Drawn => ({ group, center, positions: [...mesh!.positions], indices: [...mesh!.indices] });
