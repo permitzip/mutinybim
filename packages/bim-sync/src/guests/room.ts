@@ -10,7 +10,7 @@ import { GUEST_NOT_UNDERSTOOD, GUEST_OUT, GUEST_UNAVAILABLE, nameForGuests, read
 /** What guests share with everyone else on the model: the walk and the meeting. Nothing else of the hub is within reach here. */
 export interface GuestRoomPort extends Pick<PlayCopiesPort, "head"> {
   readonly protocol: Protocol;
-  walk(id: string, presence: Presence): void;
+  walk(id: string, presence: Presence): void | Promise<void>;
   meet(id: string, act: GuestAct): void;
   meetingStatus(): MeetingServerMessage;
   /** How long the link that let them in has left. */
@@ -159,7 +159,7 @@ export class GuestRoom {
     this.catchUp(guest, now);
     const read = readGuestMessage(raw);
     if (read.ok && read.message.type === "presence") {
-      if (guest.greeted && guest.spent.poses.take(now)) this.port.walk(conn.id, { ...read.message.presence, actor: guest.actor });
+      if (guest.greeted && guest.spent.poses.take(now)) return this.port.walk(conn.id, { ...read.message.presence, actor: guest.actor });
       return;
     }
     if (!guest.spent.others.take(now)) return;

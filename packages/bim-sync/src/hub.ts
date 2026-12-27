@@ -67,6 +67,8 @@ export interface HubConnection {
   readonly confirmSavedSnapshot?: (revision: number) => Promise<boolean>;
   /** Bytes written and not yet taken by the network, where the host's socket can say. */
   readonly waitingBytes?: () => number;
+  /** Give other sockets a turn on walk entry. Only for hosts that queue leave after all accepted messages. */
+  readonly yieldAfterWalkJoin?: boolean;
 }
 
 export interface HubMetrics {
@@ -570,14 +572,15 @@ export class SyncHub {
   }
 
   /** Where someone in the walk is, and what they do there. Everyone walking hears it; nobody else does, and nothing is written to the model. */
-  private walk(id: string, presence: Presence): void {
+  private walk(id: string, presence: Presence): void | Promise<void> {
     const { activity, actor } = presence;
     if (activity.kind !== "idle" || !activity.walk) return this.stopWalking(id);
     const guest = this.guests.has(id);
     if (actor.kind !== "human") return;
     // A hub serves one model copy. Never replay a stale location in the
     // welcome roster or send positions to ordinary editors and scripts.
-    if (!this.walkers.has(id)) {
+    const joining = !this.walkers.has(id);
+    if (joining) {
       if (!guest) {
         const idle: Presence = { actor, activity: { kind: "idle" } };
         this.presence.set(id, idle);
@@ -592,6 +595,15 @@ export class SyncHub {
     const message = { type: "presence" as const, presence: this.pointsWithin(id, this.roundWithin(id, passed)), connectionId: id, ...(guest ? { guest: true as const } : {}) };
     this.broadcast(message, id, this.walkers);
     for (const to of this.guests.ids()) if (to !== id && this.walkers.has(to)) this.guests.pass(to, message);
+    // The first pose has gone out. Before the host drains this socket's
+    // remaining messages, let other ready sockets register too. Two Node
+    // check phases give I/O one poll even if this read ended the last poll.
+    if (!joining) return;
+    const conn = guest ? this.guests.connection(id) : this.connections.get(id);
+    if (conn?.yieldAfterWalkJoin && typeof setImmediate === "function") {
+      return new Promise<void>(resolve => { setImmediate(() => setImmediate(resolve)); });
+    }
+    return;
   }
 
   /** The same presence, without the spot it points at when this person points too often. Their walk goes on. */
@@ -993,8 +1005,8 @@ export class SyncHub {
             return;
           }
         }
-        this.walk(conn.id, presence);
-        if (presence.activity.kind === "idle" && presence.activity.walk) return;
+        const turn = this.walk(conn.id, presence);
+        if (presence.activity.kind === "idle" && presence.activity.walk) return turn;
         this.presence.set(conn.id, presence);
         this.broadcast({ type: "presence", presence, connectionId: conn.id }, conn.id);
         return;

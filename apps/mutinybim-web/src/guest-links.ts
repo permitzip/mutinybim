@@ -132,8 +132,8 @@ export class GuestLinks {
     if (before && (before.owner !== owner || before.hub !== hub)) this.end(before, "ended");
     const startViewId = asked.data.startViewId ?? null;
     let link = this.links.get(model);
-    // A link and the guests already on it belong to the view the owner shared.
-    if (link && link.startViewId !== startViewId) {
+    // A link and the guests already on it belong to the view the owner shared. With no 3D view open, the owner asks for that link again.
+    if (link && startViewId !== null && link.startViewId !== startViewId) {
       return { status: 409, error: "The current guest link opens a different view. End it before sharing this view." };
     }
     if (!link) {
@@ -147,7 +147,7 @@ export class GuestLinks {
       open.key = randomToken();
       open.expires = 0;
       open.ready = hub.openToGuests({
-        startViewId,
+        startViewId: open.startViewId,
         removed: (connectionId) => this.removed(open, connectionId),
         closed: () => this.end(open, "ended"),
         endsInMs: () => Math.max(0, open.expires - this.now()),

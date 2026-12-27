@@ -281,6 +281,36 @@ test("a guest who floods the line before it is read is cut off, deleting the mod
   expect(other.closed()).toEqual({ code: GUEST_CLOSED, reason: GUEST_OUT.ended });
 }, 60_000);
 
+test("copying again with no 3D view open gives the same link, which never opens on more than it did", async () => {
+  const opened: { startViewId: string | null; removed(id: string): void }[] = [];
+  const hub = {
+    join: jest.fn(), handle: jest.fn(async () => {}), leave: jest.fn(async () => {}), putOut: jest.fn(), inMeeting: () => true, closeToGuests: jest.fn(),
+    openToGuests: jest.fn(async (guests: (typeof opened)[number]) => { opened.push(guests); }),
+    leftOutForGuests: async () => ({ kinds: {}, fileParts: 0, pictures: 0, sounds: 0, lamps: 0 }), guestsKept: jest.fn(), membersHere: () => true,
+  };
+  const links = new GuestLinks({ modelById: async () => ({ owner_id: "host" }) as never }, { hubFor: async () => hub as never });
+  const copy = async (startViewId?: string) => links.copy({ base: "m", model: "m", owner: "host", hub: hub as never, body: { startViewId } });
+  const keyOf = (made: Awaited<ReturnType<typeof copy>>) => "active" in made ? made.active?.key : undefined;
+  try {
+    const key = keyOf(await copy("narrow"));
+    expect(key).toBeTruthy();
+    // From a plan or a sheet.
+    expect(keyOf(await copy())).toBe(key);
+    expect(await copy("another")).toMatchObject({ status: 409 });
+    const joined = await links.join({ key: key ?? "", name: "Sam" });
+    if (!("session" in joined) || !joined.session) throw new Error("not let in");
+    await (await links.admit(joined.session))?.arrive({ id: "sam", send: () => {} }, () => {});
+    // Taking someone out ends the key. The next one is for the same view.
+    opened[0]?.removed("sam");
+    const next = keyOf(await copy());
+    expect(next).toBeTruthy();
+    expect(next).not.toBe(key);
+    expect(opened.map(({ startViewId }) => startViewId)).toEqual(["narrow", "narrow"]);
+  } finally {
+    links.close();
+  }
+});
+
 test("a link ends when its owner no longer has the model, holds so many people, and gives one person one place", async () => {
   jest.useFakeTimers({ now: 0 });
   try {
