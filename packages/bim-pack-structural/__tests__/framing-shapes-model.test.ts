@@ -153,6 +153,38 @@ describe("a sloped floor", () => {
     expect(lb(p.result.equilibrium.applied.roof_live)).toBe(0);
   });
 
+  it.each(["shed", "ramp"])("keeps live and snow on their own joined planes with %s first", async (first) => {
+    const model = await run((ctx) => {
+      const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      const points = (y: number) => [at(0, y), at(192, y), at(192, y + 156), at(0, y + 156)];
+      building.wall(ctx, { id: "wLo", level, from: at(0, 1.75), to: at(192, 1.75), thickness: inch(3.5), height: inch(96) });
+      building.wall(ctx, { id: "wHi", level, from: at(0, 286.25), to: at(192, 286.25), thickness: inch(3.5), height: inch(96) });
+      building.roof(ctx, { id: "shed", level, points: points(-12), form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(0.5), baseOffset: inch(BASE) });
+      building.floor(ctx, { id: "ramp", level, points: points(144), thickness: inch(0.75), baseOffset: inch(BASE + 0.75), slope: { directionDeg: 270, pitch: 0.25 } });
+      structural.frameRoof(ctx, { roof: first, ridge: { kind: "board", size: "2x10" }, joined: { roofs: [first === "shed" ? "ramp" : "shed"], valley: "rafters", valleySize: "2-2x10" }, rafterSize: "2x10", spacing: inch(16), supports: ["wLo-1", "wHi-1"], id: "RFF" });
+      structural.saveRoofFraming(ctx, "RFF");
+      transfer(ctx, { framing: ["RFF"], floorLoads: { live: { psf: 40, source: "test" } }, roofLoads: { snow: { psf: 25, source: "test" } } });
+    });
+    const path = pathOf(model);
+    const framing = roofFramingOf(model.elements, model.elements.RFF!)!;
+    expect(bad(framing.findings)).toEqual([]);
+    expect(path.findings.filter(f => f.code === "no-loads")).toEqual([]);
+    // Each surface has 16 x 13 square feet. Check the saved model, not the input specification.
+    expect(lb(path.result.equilibrium.applied.floor_live)).toBeCloseTo(8320, -1);
+    expect(lb(path.result.equilibrium.applied.snow)).toBeCloseTo(5200, -1);
+    expect(framing.saved).toBe(true);
+    for (const member of path.nodes) {
+      if (member.kind !== "span" || !(member.ownLoad.snow || member.ownLoad.floor_live)) continue;
+      const ramp = (member.a.y + member.b.y) / 2 > 144 * IN;
+      expect(member.loadIds).toEqual([ramp ? "floor.floor_live" : "roof.snow"]);
+      expect(ramp ? member.ownLoad.snow : member.ownLoad.floor_live).toBe(0);
+    }
+    const reopened = JSON.parse(JSON.stringify(model)) as ModelState;
+    expect(pathOf(reopened).result.equilibrium.applied).toEqual(path.result.equilibrium.applied);
+    const guest = playCopy(model).model;
+    expect(roofFramingOf(guest.elements, guest.elements.RFF!)?.members).toEqual(framing.members);
+  });
+
   it("is refused by the level floor framing, which says how to frame it", async () => {
     const m = await plane("floor", { floorLoads: { live: { psf: 40, source: "test: stated" } } }, (ctx) => structural.frameFloor(ctx, { floor: "RF", joistSize: "2x10", spacing: inch(16), direction: 90, supports: ["wLo-1", "wHi-1"], id: "FF" }));
     expect(bad(floorOf(m).findings).join(" ")).toContain("structural.frameRoof");
