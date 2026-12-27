@@ -100,6 +100,7 @@ export type { CompareOptionsSpec, PlaceOptionComparisonSpec, DesignOptionCompari
 export * from "./kit-schedule";
 export type { BillBasis, BillLeadTime, BillOfMaterials, BillOfMaterialsProblem, BillOfMaterialsReadOptions, BillOfMaterialsRow, BillSubmittal, LeadTimeInput } from "./kit-bill-of-materials";
 export type { AssetBasis, AssetCareInput, AssetRegister, AssetRegisterField, AssetRegisterProblem, AssetRegisterReadOptions, AssetRegisterRow, AssetSpace, AssetSystem, AssetValue, MaintenanceTask } from "./kit-asset-register";
+export type { InstallProgress, InstallProgressProblem, InstallQuantity, InstallStatus, InstallStatusRead, InstallStatusRow, ProgressBlock, ScheduleProgressOptions, SetInstallStatusSpec, StageInstallProgress } from "./kit-install-status";
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";
