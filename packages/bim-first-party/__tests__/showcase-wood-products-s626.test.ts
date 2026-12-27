@@ -47,7 +47,9 @@ describe("Showcase S-626: wood products and connections", () => {
     const spec = (a: typeof ab1, o: object) => ({ ...a!, anchorage: { ...a!.anchorage, ...o } });
     const encoded = connectorSettingValues({ ...settings, anchorages: [
       spec(ab1, { anchors: { ...(ab1!.anchorage.anchors as object), embedment_in: 2.5 } }),
-      { ...spec(ab2, { seismic: { sdc: "D", source: "test" } }), demands: ab2!.demands!.map((d) => ({ ...d, kind: "seismic" as const })) },
+      // Keep the independent wind and seismic envelopes. Changing both to seismic
+      // drops the wind case before the category check can run.
+      spec(ab2, { seismic: { sdc: "D", source: "test" } }),
     ] });
     if ("refused" in encoded) throw new Error(encoded.refused);
     const anchorages = Object.fromEntries(Object.entries(encoded.values).filter(([k]) => k.startsWith("struct.connector_anchorages")));
