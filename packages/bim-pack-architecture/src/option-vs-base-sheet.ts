@@ -50,7 +50,7 @@ const list = (ids: readonly string[]): string => (ids.length ? ids.join(", ") : 
 /** How a reviewed element reads on the print: its id with its mark, number or name as the model has it now. */
 function labelOf(el: BimElement | undefined): string {
   if (!el) return "not in the model";
-  const words = ["mark", "number", "name"].map((k) => Reflect.get(el, k)).filter((v): v is string => typeof v === "string" && v.trim() !== "");
+  const words = ["mark", "number", "name"].map((k): unknown => Reflect.get(el, k)).filter((v): v is string => typeof v === "string" && v.trim() !== "");
   return cell(`${el.kind}${words.length ? ` ${[...new Set(words)].join(" ")}` : ""}`);
 }
 

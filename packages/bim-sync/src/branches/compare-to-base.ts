@@ -32,7 +32,7 @@ const project = ({ lineageId, versionId, revision }: CompareToBasePin): CompareT
 export function compareToBaseSpecProblem(spec: CompareToBaseSpec): string | null {
   if (!spec || !validId(spec.modelId)) return "The model could not be identified.";
   if (!validPin(spec.base)) return "Name the saved base: its line (\"main\" or a branch id), saved version id and revision.";
-  if (!Array.isArray(spec.options) || spec.options.length < 1 || spec.options.length > COMPARE_TO_BASE_MAX_OPTIONS) {
+  if (!Array.isArray(spec.options as unknown) || spec.options.length < 1 || spec.options.length > COMPARE_TO_BASE_MAX_OPTIONS) {
     return `Name one to ${COMPARE_TO_BASE_MAX_OPTIONS} options.`;
   }
   const ids = new Set<string>();

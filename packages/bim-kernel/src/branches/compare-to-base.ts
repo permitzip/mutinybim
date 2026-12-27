@@ -78,8 +78,8 @@ export function changedCategories(before: BimElement, after: BimElement): Compar
   const found = new Set<CompareToBaseCategory>();
   for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (SKIPPED.has(name)) continue;
-    const left = Object.hasOwn(a, name) ? Reflect.get(a, name) : undefined;
-    const right = Object.hasOwn(b, name) ? Reflect.get(b, name) : undefined;
+    const left: unknown = Object.hasOwn(a, name) ? Reflect.get(a, name) : undefined;
+    const right: unknown = Object.hasOwn(b, name) ? Reflect.get(b, name) : undefined;
     if (canonicalJson(left ?? null) !== canonicalJson(right ?? null)) found.add(GROUP_OF.get(name) ?? "other");
   }
   return COMPARE_TO_BASE_CATEGORIES.filter((c) => found.has(c));
