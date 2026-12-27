@@ -288,6 +288,7 @@ import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseGivenStair, showcaseGivenStairSheet } from "./showcase-stair-given-sizes";
 import { showcaseConstructabilitySheet } from "./showcase-constructability";
+import { showcaseRatingSwap } from "./showcase-rating-swap";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseFallHazardSheet } from "./showcase-fall-hazards";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
@@ -1323,7 +1324,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element_type", typeId: "type-wall-curtain", name: "Storefront Curtain Wall — Dark Bronze + Low-E Glass", forKinds: ["wall"], values: { "material.id": "architecture.curtain_wall_glass", "architecture.wall_function": "CURTAIN", "architecture.mullion_material": "architecture.bronze_mullion", "architecture.thermal_transmittance": 1.6, "architecture.shgc": 0.34 } },
     { type: "create_element_type", typeId: "type-wall-cmu", name: 'Core Wall — 8" 2-Hr Reinforced CMU', forKinds: ["wall"], values: { "material.id": "architecture.cmu_concrete", "architecture.wall_function": "SHEAR", "arch.fire_resistance": 2 } },
     { type: "create_element_type", typeId: "type-wall-wet", name: 'Interior Wet Chase — 8" Double-Stud Plumbing Wall', forKinds: ["wall"], values: { "material.layer_set": "architecture.int_partition_gypsum", "material.id": "architecture.gypsum_partition", "architecture.wall_function": "INTERIOR" } },
-    { type: "create_element_type", typeId: "type-wall-interior", name: 'Interior Partition — 5" Acoustic Gypsum', forKinds: ["wall"], values: { "material.layer_set": "architecture.int_partition_gypsum", "material.id": "architecture.gypsum_partition", "architecture.wall_function": "INTERIOR" } },
+    { type: "create_element_type", typeId: "type-wall-interior", name: 'Interior Partition — 5" Acoustic Gypsum', forKinds: ["wall"], values: { "material.layer_set": "architecture.int_partition_gypsum", "material.id": "architecture.gypsum_partition", "architecture.wall_function": "INTERIOR", "architecture.acoustic_rating": "STC 45" } },
     { type: "create_element_type", typeId: "type-wall-stall", name: 'Commercial Restroom Stall Partition — 2" Powder-Coat', forKinds: ["wall"], values: { "material.id": "architecture.bronze_fixture", "architecture.wall_function": "INTERIOR" } },
     { type: "create_element_type", typeId: "type-slab-terrazzo", name: 'Ground Floor Slab — Honed Terrazzo (R-10 Perim.)', forKinds: ["slab"], values: { "material.layer_set": "architecture.floor_terrazzo_on_concrete", "material.id": "architecture.terrazzo", "material.top_id": "architecture.terrazzo", "material.bottom_id": "architecture.concrete_slab", "architecture.thermal_transmittance": 0.42, "architecture.r_value": 1.76 } },
     { type: "create_element_type", typeId: "type-slab-concrete", name: 'Elevated Concrete Floor Slab — 8"', forKinds: ["slab"], values: { "material.id": "architecture.concrete_slab" } },
@@ -9459,6 +9460,8 @@ function buildShowcase(modelId: string): ModelState {
   }
   // G-955: the constructability rule set over the whole model, drawn live by level and category.
   m = runCmds(m, showcaseConstructabilitySheet());
+  // A-1140 (#2324): a door type swap read live against every rating; the fire-only type would drop the door's STC.
+  m = runCmds(m, showcaseRatingSwap());
   // G-962 (#2261): a duct through a beam, the RFI on both, the determination answering it and the clash accepted citing the RFI, printed as live log blocks.
   m = runCmds(m, showcaseFindingTrace());
   m = runCmds(m, showcaseFindingTraceSheet());

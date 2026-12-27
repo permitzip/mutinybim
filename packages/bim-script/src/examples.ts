@@ -1071,6 +1071,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["walls", "wall type", "retype", "type swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
+    name: "door-type-ratings",
+    title: "Check a door type swap against every rating",
+    builds: "Draws a 1-hour STC 50 partition with two 45-minute STC 46 doors. building.ratings shows a fire-only replacement type would drop the STC, so that door is kept; the other is retyped to a 60-minute STC 46 type that keeps both. Reports the wall's ratings, the loss and the retyped door.",
+    topics: ["door type", "retype", "type swap", "rating", "fire rating", "sound", "acoustic", "stc", "barrier", "architecture"],
+  },
+  {
     name: "action-receipt-review",
     title: "Exact model action review",
     builds: "Stages a synthetic notes sheet using an exact action receipt. The file request is listed as excluded, and no model revision changes until ordinary approval. A report-only option avoids edits entirely.",

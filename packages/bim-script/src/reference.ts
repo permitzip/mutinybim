@@ -6179,6 +6179,10 @@ export type WallGapRepairPreview =
       readonly command: Extract<EditCommand, { type: "move_line_end" }>;
     }
   | { readonly ok: false; readonly message: string };
+/** One assembly rating an element carries (fire, smoke, sound or an add-on's), read from the element, then its type. */
+export interface ElementRating { readonly kind: string; readonly label: string; readonly value: number | null; readonly text: string | null; readonly after?: number | null; readonly afterText?: string | null; readonly lost?: boolean; readonly lowered?: boolean }
+/** building.ratings: every rating now and, with typeId, after a retype and what it loses or lowers. Never writes. */
+export interface ElementRatingsReport { readonly elementId: string; readonly typeId?: string | null; readonly ratings: readonly ElementRating[]; readonly losses: readonly string[] }
 export interface FittingFamily { readonly id: string; readonly name: string; readonly domain: string; readonly fittingTypes: readonly string[]; readonly shapes: readonly string[]; readonly description: string }
 /** Read-only review of the eligible subset for a group assignment. */
 export type GroupAssignmentReview =
