@@ -2141,7 +2141,7 @@ function proposalPlanWords(p: BranchProposalPlan): string {
 
 type PlannedProposal = Extract<BranchProposalPlanResult, { status: "planned" }>;
 
-function proposalPlanFields({ plan: p, checkResults }: PlannedProposal) {
+function proposalPlanFields({ plan: p, checkResults, left }: PlannedProposal) {
   return {
     proposal: {
       branch: { id: p.branchId, name: p.branchName },
@@ -2153,6 +2153,9 @@ function proposalPlanFields({ plan: p, checkResults }: PlannedProposal) {
       ...(p.parts.length > PROPOSAL_ITEMS_SHOWN ? { parts_count: p.parts.length } : {}),
       conflicts: p.conflicts.slice(0, PROPOSAL_ITEMS_SHOWN),
       ...(p.conflicts.length > PROPOSAL_ITEMS_SHOWN ? { conflicts_count: p.conflicts.length } : {}),
+      // Records the branch deleted that merging leaves, because the history can't show where the target got them.
+      ...(left?.notDeleted?.length ? { not_deleted: left.notDeleted, ...(left.notDeletedCount ? { not_deleted_count: left.notDeletedCount } : {}) } : {}),
+      ...(left?.checkCutShort ? { check_cut_short: true } : {}),
       ...(p.refreshes ? { refreshes: p.refreshes } : {}),
       ...(p.pull ? { pull_version: p.pull.version } : {}),
       ...(p.checksWords ? { checks: p.checksWords } : {}),
@@ -4646,6 +4649,12 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               main_head: branchResult.mainHead,
               auto_merged_ids: branchResult.autoMergedIds,
               ...(branchResult.warnings ? { warnings: branchResult.warnings.map((w) => ({ element_ids: w.elementIds, words: w.words })) } : {}),
+              // Records this branch had deleted that the update brought back.
+              ...(branchResult.notDeleted ? {
+                not_deleted: branchResult.notDeleted.slice(0, MERGE_INTO_IDS_SHOWN),
+                ...(branchResult.notDeleted.length > MERGE_INTO_IDS_SHOWN ? { not_deleted_count: branchResult.notDeleted.length } : {}),
+              } : {}),
+              ...(branchResult.checkCutShort ? { check_cut_short: true } : {}),
               message: branchResult.message,
               ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
             });

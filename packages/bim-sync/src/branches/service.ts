@@ -6,6 +6,7 @@ import {
   MergeSelectionError,
   mergeIntoConflictWords,
   mergeResolutionWords,
+  carryingCutShortWords,
   notDeletedWords,
   asElementId,
   branchAcceptsEdits,
@@ -31,7 +32,7 @@ import { answerUndoHistory } from "./undo-history";
 import { idsChangedBetween, idsChangedMainVsBranch, type HistoryReader } from "./history";
 import { BranchRefusal, type BranchRegistry } from "./registry";
 import { computeBranchMergeInto, type BranchMergeIntoHost } from "./merge-into";
-import { carryingBranches, carryingCutShortWords, lineStartIn, startIn } from "./received";
+import { carryingBranches, lineStartIn, startIn } from "./received";
 import { createChildLineage } from "../lineages/registry";
 import type { PrincipalLineage } from "../authorization";
 import { lineageAsBranchRef } from "../lineages/protocol";

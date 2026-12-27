@@ -21,11 +21,6 @@ export interface CarryingBranch {
 /** How many branches' histories one merge follows to find where the target's records came from. */
 export const MAX_CARRYING_BRANCHES = 8;
 
-/** Says the check of where `on`'s records came from stopped at the limit. */
-export function carryingCutShortWords(on: string): string {
-  return `Work reached ${on} through more than ${MAX_CARRYING_BRANCHES} other branches, so the check of where its records came from stopped early.`;
-}
-
 /** The two sides of a merge, as `receivedThrough` reads them. */
 export type ReceivingSides = Pick<ReceivedThroughInput, "source" | "target">;
 
@@ -66,6 +61,14 @@ export const startIn = (rows: readonly LineageRow[], id: string): string | undef
   return parent ? `${parent.lineageId}@${parent.revision}` : undefined;
 };
 
+/** The start a merge from this branch records: its parent is named unless that is Main. */
+function recordedStart(rows: readonly LineageRow[], id: string): BranchStart | null {
+  const parent = rows.find((r) => r.lineage.id === id)?.lineage.parent;
+  if (!parent) return null;
+  const nested = rows.some((r) => r.lineage.id === parent.lineageId && r.lineage.parent !== null);
+  return { baseRevision: parent.revision, ...(nested ? { parentBranchId: parent.lineageId } : {}) };
+}
+
 /** Where every branch on a line starts, nearest first. A closed branch keeps its own start when the one it came from is rebased. */
 export const lineStartIn = (rows: readonly LineageRow[], id: string): string => {
   const starts: string[] = [];
@@ -96,13 +99,14 @@ export function carryingBranches(host: CarryingHost, rows: readonly LineageRow[]
     followed,
     carrying: async (modelId) => {
       const row = rows.find((r) => lineageModelId(host.baseModelId, r.lineage) === modelId);
-      if (!row?.lineage.parent || !named(row.lineage.id)) return null;
-      const { id, parent } = row.lineage;
+      const start = row && recordedStart(rows, row.lineage.id);
+      if (!start || !named(row.lineage.id)) return null;
+      const { id } = row.lineage;
       await host.decided(id);
       const { history } = await host.line(id);
       followed.push(id);
       return {
-        start: { baseRevision: parent.revision, ...(lookup(parent.lineageId)?.parent ? { parentBranchId: parent.lineageId } : {}) },
+        start,
         sharedRevision: commonAncestor(lookup, sourceId, id).revision,
         history,
       };
@@ -140,9 +144,11 @@ export function receivedReader(host: CarryingHost & { readonly rows: () => Promi
     const rows = await host.rows();
     const settled = (id: string) => within(BUSY_WAIT_MS, host.decided(id));
     const { named, followed, carrying } = carryingBranches({ ...host, decided: settled }, rows, sourceId);
-    if (!named(sourceId) || !named(target) || rows.find((r) => r.lineage.id === sourceId)?.lineage.parent?.revision !== sides.source.start.baseRevision) return NOTHING;
+    // A branch's own reference doesn't name the branch it started from. The rows do, as its landings did.
+    const start = recordedStart(rows, sourceId);
+    if (!named(sourceId) || !named(target) || start?.baseRevision !== sides.source.start.baseRevision) return NOTHING;
     try {
-      const out = await receivedByTarget(sides, carrying);
+      const out = await receivedByTarget({ ...sides, source: { ...sides.source, start } }, carrying);
       await Promise.all(followed.map(settled));
       const now = await host.rows();
       return [sourceId, target, ...followed].every((id) => lineStartIn(now, id) === lineStartIn(rows, id)) ? out : NOTHING;

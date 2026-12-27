@@ -4605,6 +4605,8 @@ export interface ScriptPullRequest {
   submitted?: { branchHead: number; mainHead: number }; outdated?: boolean;
   /** pullRequests.get only, draft or open: what conflicts with the target at branchHead and mainHead (up to 25; conflictsCount: the total when more). Absent: none. */
   conflicts?: ScriptPullConflict[]; conflictsCount?: number;
+  /** pullRequests.get only: records the branch deleted that the target still has, where the history doesn't show the target got them from the branch (up to 25; notDeletedCount: the total when more). Merging leaves them. checkCutShort: too many branches to follow, so there may be more. Absent: none, or the revisions moved. */
+  notDeleted?: { elementId: string; name: string }[]; notDeletedCount?: number; checkCutShort?: boolean;
   /** pullRequests.get only: up to 200 recent commits on the branch. earlierCommits: older ones were left out. */
   commits?: { revision: number; actorName: string; actorKind: "agent" | "human" | "system"; committedAt: string; summary: string; elementCount: number }[];
   earlierCommits?: boolean;

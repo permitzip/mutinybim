@@ -214,3 +214,50 @@ it("X merged one part into Main itself: its later change and deletion there are 
   expect(answer).toMatchObject({ status: "conflict", deletes: [] });
   expect(answer.conflicts.map((c) => c.elementId).filter((id) => id !== MODEL_SETTINGS_MERGE_ID).sort()).toEqual(["101", "102"]);
 });
+
+it.each(["Main", "P"])("after the parent P merged into Main, work that came through A, started from %s", async (startedFrom) => {
+  const p = await project();
+  const parent = await p.fork("P");
+  await p.send(parent.at, room("301"));
+  const [x, y] = [await p.fork("X", parent.at), await p.fork("Y", parent.at)];
+  const a = await p.fork("A", startedFrom === "P" ? parent.at : undefined);
+  await p.send(x.at, room("101"));
+  await p.send(y.at, room("201"));
+  await p.merge(x, a);
+  await p.merge(y, a);
+  await p.toMain(parent);
+  await p.toMain(a);
+  await p.send(x.at, remove("101"));
+  await p.send(y.at, remove("201"));
+  const updated = expectAnswer(await y.at.client.request({ type: "branch_rebase" }), "branch_rebase_result");
+  expect(updated.status).toBe("rebased");
+  const seen = await p.shown(x);
+  if (startedFrom === "P") {
+    // A is closed, so P could have been rebased since: A's start proves nothing. Both are listed, none is deleted.
+    expect(updated.notDeleted).toEqual([{ elementId: "201", name: "Office" }]);
+    expect(seen).toMatchObject({ parts: [], notDeleted: [{ elementId: "101", name: "Office" }] });
+    return;
+  }
+  expect(updated).not.toHaveProperty("notDeleted");
+  expect(await y.record("201")).toBeUndefined();
+  expect(seen.parts.flatMap((part) => part.elementIds)).toEqual(["101"]);
+  await p.toMain(x);
+  expect([await p.onMain("101"), await p.onMain("201"), await p.onMain("301")].map(Boolean)).toEqual([false, true, true]);
+});
+
+it("a branch started from another one deletes there what came through a third, and gets nothing back when it updates", async () => {
+  const p = await project();
+  const parent = await p.fork("P");
+  const [x, y, a] = [await p.fork("X", parent.at), await p.fork("Y", parent.at), await p.fork("A")];
+  await p.send(x.at, room("101"));
+  await p.send(y.at, room("201"));
+  await p.merge(x, a);
+  await p.merge(y, a);
+  await p.merge(a, parent);
+  await p.send(x.at, remove("101"));
+  await p.send(y.at, remove("201"));
+  expect(expectAnswer(await y.at.client.request({ type: "branch_rebase" }), "branch_rebase_result")).not.toHaveProperty("notDeleted");
+  expect(await y.record("201")).toBeUndefined();
+  await p.toMain(x);
+  expect([await parent.record("101"), await parent.record("201")].map(Boolean)).toEqual([false, true]);
+});

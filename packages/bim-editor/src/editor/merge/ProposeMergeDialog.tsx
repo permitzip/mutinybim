@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { GitMerge, Hand, RefreshCw } from 'lucide-react'
-import { MODEL_SETTINGS_DISCIPLINE, disciplineLabel, notDeletedWords, type ModelState } from '@permitzip/bim-kernel'
+import { MODEL_SETTINGS_DISCIPLINE, carryingCutShortWords, disciplineLabel, notDeletedWords, type ModelState } from '@permitzip/bim-kernel'
 import type { LandedPart, MergePreview, WaitingPart } from '@permitzip/bim-sync'
 import type { BranchChannel } from '../branches/useBranches'
 import { useProposalComparison } from './useProposalComparison'
@@ -264,6 +264,7 @@ export function ProposeMergeDialog({ open, onOpenChange, model, projectId, branc
             </AlertDescription>
           </Alert>
         ) : null}
+        {ready?.preview.checkCutShort && !result?.allLanded ? <p className="text-sm text-muted-foreground" data-testid="propose-merge-check-cut-short">{carryingCutShortWords(targetName)}</p> : null}
         {result ? (
           <Alert data-testid="propose-merge-result">
             <AlertTitle>{result.allLanded ? `Merged into ${targetName}` : result.landed.length > 0 ? `Some parts merged into ${targetName}` : 'Nothing landed yet'}</AlertTitle>

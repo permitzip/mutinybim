@@ -5,10 +5,12 @@
  * deletes, connections, merges, undos and rebases over five branches. The model carries,
  * for every branch and record, each version that ever reached it. The rule may
  * prove less than that. It must never say a branch received a version it
- * didn't. Seeded: a failure names its seed.
+ * didn't. Merging into the line a branch came from, Main included, and updating
+ * from it must never replace a version the other side didn't have.
+ * Seeded: a failure names its seed.
  */
-import { asElementId, receivedThrough, startStillNamed, type BimElement, type BranchStart, type CarryingLine, type Changeset, type ElementId } from "@permitzip/bim-kernel";
-import { commonAncestor, lineageChain, lineageLookup, type Lineage } from "@permitzip/bim-kernel/lineages";
+import { asElementId, receivedThrough, sinceLandings, startStillNamed, type BimElement, type BranchStart, type CarryingLine, type Changeset, type ElementId, type ModelSettings, type ReceivedThrough, type ReceivedThroughInput } from "@permitzip/bim-kernel";
+import { commonAncestor, lineageChain, lineageLookup, netConnectionChanges, type Lineage } from "@permitzip/bim-kernel/lineages";
 
 const IDS = ["r1", "r2", "r3", "r4"].map(asElementId);
 /** Connections: made or cut. */
@@ -45,6 +47,8 @@ interface Branch {
   now: Map<ElementId, Version>;
   /** The truth: every version that reached this branch, by record. */
   reached: Reached;
+  /** Every version it ever had, taken back since or not. */
+  seen: Reached;
   /** What it was before each change, for undoing it. */
   readonly before: Map<number, { readonly now: Map<ElementId, Version>; readonly reached: Reached }>;
 }
@@ -67,7 +71,9 @@ function world(seed: number) {
   let marks = 0;
   /** What each version of a record says. */
   const content = new Map<number, string>();
-  const all = new Map<string, Branch>([[MAIN, { name: MAIN, parent: null, state: "open", own: [], now: new Map(), reached: new Map(), before: new Map() }]]);
+  /** The versions that joined a connection. */
+  const joined = new Set<number>();
+  const all = new Map<string, Branch>([[MAIN, { name: MAIN, parent: null, state: "open", own: [], now: new Map(), reached: new Map(), seen: new Map(), before: new Map() }]]);
   const get = (name: string): Branch => {
     const hit = all.get(name);
     if (!hit) throw new Error(`no branch ${name}`);
@@ -98,14 +104,16 @@ function world(seed: number) {
     const mark = ++marks;
     // A few marks repeat, as when someone puts an earlier value back.
     const record = isJoint(id) ? (was ? null : ({ id } as unknown as BimElement)) : was && chance(0.4) ? null : ({ id, kind: "part", version: mark, authoredRev: {}, typeId: "pt", values: {}, mark: chance(0.15) ? "again" : `${mark}` } as unknown as BimElement);
+    if (record && isJoint(id)) joined.add(mark);
     if (record && !isJoint(id)) content.set(mark, (record as unknown as { mark: string }).mark);
     const kept = { now: new Map(b.now), reached: b.reached };
     write(b, { type: "set_parameters" }, new Map([[id, { mark, record }]]));
     b.before.set(head(b), kept);
     b.reached = also(b.reached, [[id, [mark]]]);
+    b.seen = also(b.seen, b.reached);
   };
   const fork = (name: string, from: Branch) => {
-    all.set(name, { name, parent: { name: from.name, revision: head(from) }, state: "open", own: [], now: new Map(from.now), reached: from.reached, before: new Map() });
+    all.set(name, { name, parent: { name: from.name, revision: head(from) }, state: "open", own: [], now: new Map(from.now), reached: from.reached, seen: from.seen, before: new Map() });
   };
   /** What a merge would write: the source's version of a record the target never saw. A person sometimes keeps the target's instead. */
   const incoming = (from: Branch, to: Branch, ids: readonly ElementId[]) => new Map(ids.flatMap((id): [ElementId, Version][] => {
@@ -130,6 +138,7 @@ function world(seed: number) {
     to.before.set(head(to), kept);
     // A merge of the whole branch brings everything it ever had. One of picked records brings those.
     to.reached = also(to.reached, partOnly ? [...wrote].map(([id]) => [id, from.reached.get(id) ?? []] as const) : from.reached);
+    to.seen = also(to.seen, to.reached);
   };
   const undo = (b: Branch) => {
     const last = b.own.at(-1);
@@ -139,6 +148,7 @@ function world(seed: number) {
     const back = new Map([...last.wrote.keys()].map((id): [ElementId, Version] => [id, was.now.get(id) ?? { mark: ++marks, record: null }]));
     write(b, { type: "undo", revision: last.cs.revision }, back);
     b.reached = also(was.reached, [...back].map(([id, v]) => [id, [v.mark]] as const));
+    b.seen = also(b.seen, b.reached);
   };
   const rebase = (b: Branch) => {
     if (!b.parent || [...all.values()].some((c) => c.parent?.name === b.name && c.state === "open")) return;
@@ -152,6 +162,7 @@ function world(seed: number) {
     b.now = new Map(parent.now);
     if (keep.size > 0) write(b, { type: "merge_branch_part", branchModelId: modelOf(b.name), discipline: "rebase", label: "Rebase" }, keep);
     b.reached = also(b.reached, parent.reached);
+    b.seen = also(b.seen, b.reached);
   };
 
   for (let step = 0; step < 45; step++) {
@@ -171,13 +182,49 @@ function world(seed: number) {
 
   const lineages = [...all.values()].map((b) => ({ id: b.name, parent: b.parent && { lineageId: b.parent.name, revision: b.parent.revision }, state: b.state }) as unknown as Lineage);
   const lookup = lineageLookup(lineages);
-  return { all, get, head, line, startOf, lookup, content };
+  return { all, get, head, line, startOf, lookup, content, joined };
+}
+
+/**
+ * What a branch merging into the line it came from (Main or another branch), or updating from it, settles without asking.
+ * Where the carried work decides, one side's version replaces the other's only when that side had received it. Answers how many it decided.
+ */
+function checkQuiet(where: string, w: ReturnType<typeof world>, x: Branch, b: Branch, input: Omit<ReceivedThroughInput, "lines">, received: ReceivedThrough): number {
+  const settings = {} as unknown as ModelSettings;
+  const base = {
+    branchModelId: input.source.modelId, baseRevision: input.source.from, base: input.source.base, baseSettings: settings,
+    branchChanges: input.source.changes, targetChanges: input.target.changes,
+    connections: { branch: netConnectionChanges(input.source.changes, input.source.from, w.head(x)), main: netConnectionChanges(input.target.changes, input.source.from, w.head(b)) },
+  };
+  const [since, without] = [sinceLandings({ ...base, received }), sinceLandings(base)];
+  const says = (el: BimElement | null) => (el as { mark?: string } | null)?.mark ?? null;
+  // The same value written twice is one version. A record deleted twice is gone once, so putting it back loses nothing. A connection is joined or it isn't.
+  const same = (mark: number, was: number) => mark === was || (w.content.get(mark) === w.content.get(was) && w.joined.has(mark) === w.joined.has(was));
+  const had = (side: Branch, id: ElementId, version: Version | undefined) => !version || [...(side.seen.get(id) ?? [])].some((mark) => same(mark, version.mark));
+  let decided = 0;
+  for (const id of IDS) {
+    const [ours, theirs, agreed] = [input.source.now(id), input.target.now(id), since.base(id)].map((el) => says(el ?? null));
+    if (ours === theirs || since.base.uncertainLandings?.has(id)) continue;
+    // What the branch's own landings decide is `since-landings`' own test.
+    if (agreed === says(without.base(id))) continue;
+    decided++;
+    if (agreed === theirs && !had(x, id, b.now.get(id))) throw new Error(`${where}: merging replaces ${id}, which ${x.name} never had`);
+    if (agreed === ours && !had(b, id, x.now.get(id))) throw new Error(`${where}: updating replaces ${id}, which ${b.name} never had`);
+  }
+  for (const id of JOINTS) {
+    const cut = (list: readonly { readonly id: string }[]) => list.some((c) => c.id === id);
+    if (cut(since.connections.branch.removed) === cut(without.connections.branch.removed) && cut(since.connections.main.removed) === cut(without.connections.main.removed)) continue;
+    decided++;
+    if (cut(since.connections.branch.removed) && input.source.now(id) === null && b.now.get(id)?.record && !had(x, id, b.now.get(id))) throw new Error(`${where}: merging cuts ${id}, which ${x.name} never had`);
+    if (cut(since.connections.main.removed) && x.now.get(id)?.record && !had(b, id, x.now.get(id))) throw new Error(`${where}: updating cuts ${id}, which ${b.name} never had`);
+  }
+  return decided;
 }
 
 /** Checks every merge the host could be asked for as it stands. Answers how much was proven. */
-function check(seed: number): { readonly proven: number; readonly deletions: number; readonly joints: number } {
+function check(seed: number): { readonly proven: number; readonly deletions: number; readonly joints: number; readonly quiet: number } {
   const w = world(seed);
-  let proven = 0, deletions = 0, joints = 0;
+  let proven = 0, deletions = 0, joints = 0, quiet = 0;
   const open = [...w.all.values()].filter((b) => b.state === "open");
   const named = (b: Branch) => startStillNamed(lineageChain(w.lookup, b.name));
   for (const x of open) for (const b of open) {
@@ -202,6 +249,7 @@ function check(seed: number): { readonly proven: number; readonly deletions: num
       }
       out = receivedThrough(input);
     }
+    if (x.parent?.name === b.name) quiet += checkQuiet(`seed ${seed}: ${x.name} and ${b.name}`, w, x, b, input, out);
     for (const [id, revision] of [...out.revisions, ...[...out.connectionRevisions].map(([id, at]) => [asElementId(id), at] as const)]) {
       const claimed = versionAt(id, revision);
       if (!claimed) continue;
@@ -219,19 +267,21 @@ function check(seed: number): { readonly proven: number; readonly deletions: num
       if (out.settled.has(id) && !arrived(x.now.get(id)?.mark ?? -1)) throw new Error(`${where} isn't settled`);
     }
   }
-  return { proven, deletions, joints };
+  return { proven, deletions, joints, quiet };
 }
 
-it("never claims a version a branch didn't receive", () => {
-  let proven = 0, deletions = 0, joints = 0;
+it("never claims a version a branch didn't receive, and never replaces one the other side didn't have", () => {
+  let proven = 0, deletions = 0, joints = 0, quiet = 0;
   for (let seed = 1; seed <= 3000; seed++) {
     const seen = check(seed);
     proven += seen.proven;
     deletions += seen.deletions;
     joints += seen.joints;
+    quiet += seen.quiet;
   }
   // Enough was proven for the check to mean something.
   expect(proven).toBeGreaterThan(500);
   expect(deletions).toBeGreaterThan(50);
   expect(joints).toBeGreaterThan(50);
+  expect(quiet).toBeGreaterThan(50);
 });

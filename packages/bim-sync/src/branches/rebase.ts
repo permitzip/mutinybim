@@ -17,6 +17,7 @@ import {
   settingsAt,
   sinceLandings,
   stateAt,
+  carryingCutShortWords,
   notDeletedWords,
   recordsNotDeleted,
   threeWayMerge,
@@ -39,7 +40,7 @@ import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
 import { thisServerReads } from "../upgrade-policy";
 import { targetSinceFork, type HistoryReader, type MergeFork } from "./history";
-import { carryingCutShortWords, type ReceivedReader } from "./received";
+import type { ReceivedReader } from "./received";
 import { BranchRefusal } from "./registry";
 
 /**
