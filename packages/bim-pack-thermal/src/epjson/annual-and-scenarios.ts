@@ -774,7 +774,12 @@ export function parseAnnualEnergyResults(
           if (!months.size) continue;
           const column = candidates.find((j) => names[j] === names[i] && intervals?.complete.has(j));
           if (column === undefined) {
-            for (const month of months) partialMeterMonths.add(month);
+            for (const month of months) {
+              // A validated electricity bill already fills this gap in an all-electric
+              // profile. It cannot establish the total for a multi-fuel month.
+              if (meters.length === 1 && i === elecIdx && tabularMonths.has(month) && tabularElectricity.has(month)) continue;
+              partialMeterMonths.add(month);
+            }
             warnings.push(`Missing readings in ${headers[i]}. Supply a complete monthly, daily or hourly series for this meter.`);
           } else {
             fallback.set(i, { column, months });

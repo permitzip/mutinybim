@@ -57,6 +57,13 @@ describe("annual facility meters with more than one reporting frequency", () => 
     expect(filled.endUses.electricityTotalKwh).toBe(1200);
     expect(filled.incompleteYear).toBeUndefined();
 
+    const blank = meterCsv.replace("-100", "");
+    const replaced = parseAnnualEnergyResults({ meterCsv: blank, tabularCsv }, 100);
+    expect(replaced.incompleteYear).toBeUndefined();
+    expect(replaced.totalSiteKwh).toBe(1200);
+    expect(replaced.endUses.electricityTotalKwh).toBe(1200);
+    expect(parseAnnualEnergyResults({ meterCsv: blank }, 100).incompleteYear).toBe(true);
+
     const zero = parseAnnualEnergyResults({ meterCsv: meterCsv.replace("-100", "0"), tabularCsv }, 100);
     expect(zero.monthlyKwh[1]).toBe(0);
     expect(zero.totalSiteKwh).toBe(1100);
