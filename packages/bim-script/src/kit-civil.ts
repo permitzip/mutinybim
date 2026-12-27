@@ -3,11 +3,12 @@ import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpec } from "./kit-building";
+import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { levelOf } from "./levels";
+import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
-import { sliceHoldsAll } from "./slice";
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -201,10 +202,18 @@ export interface CivilGroundcoverSpec {
 }
 
 const SITE_PLACEMENT_KEYS = { level: true, at: true, rotationDeg: true, onSlab: true, mark: true, id: true } as const;
+const STORM_DEPTH_OPTIONS = knownOptionKeys<NonNullable<CivilDesignStormSpec["depths"]>[number]>({ durationMin: true, depth: true });
+const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
 const PLANT_OPTIONS = knownOptionKeys<CivilPlantSpec>({ ...SITE_PLACEMENT_KEYS, species: true, trunkHeight: true, frondLength: true, plantHeight: true, length: true, width: true });
 const AMENITY_OPTIONS = knownOptionKeys<CivilAmenitySpec>({ ...SITE_PLACEMENT_KEYS, item: true, open: true });
 const FIGURE_OPTIONS = knownOptionKeys<CivilScaleFigureSpec>({ ...SITE_PLACEMENT_KEYS, pose: true });
 const LIGHT_OPTIONS = knownOptionKeys<CivilSiteLightSpec>({ ...SITE_PLACEMENT_KEYS, item: true, onWall: true, height: true, span: true, hangHeight: true, sag: true });
+const BUCKET_CUT_OPTIONS = knownOptionKeys<CivilBucketCutSpec>({ surfaceId: true, at: true, width: true, length: true, depth: true, label: true, phaseId: true, haul: true });
+const BUCKET_HAUL_OPTIONS = knownOptionKeys<CivilBucketCutSpec["haul"]>({ swellLow: true, swellHigh: true, bankKgPerM3: true, payloadKg: true, bodyM3: true });
+const BUCKET_POINT_OPTIONS = knownOptionKeys<PlanPoint>({ x: true, y: true });
+const STORM_LAYOUT_OPTIONS = knownOptionKeys<CivilStormLayoutSpec>({ name: true, level: true, idPrefix: true, structures: true, pipes: true });
+const STORM_STRUCTURE_OPTIONS = knownOptionKeys<CivilStormLayoutSpec["structures"][number]>({ name: true, kind: true, x: true, y: true, rim: true, width: true, length: true, sump: true, orificeDiameter: true });
+const STORM_PIPE_OPTIONS = knownOptionKeys<CivilStormLayoutSpec["pipes"][number]>({ name: true, from: true, to: true, diameter: true, startInvert: true, endInvert: true });
 const GROUNDCOVER_OPTIONS = knownOptionKeys<CivilGroundcoverSpec>({ level: true, points: true, holes: true, depth: true, top: true, species: true, mark: true, id: true });
 
 /** The Civil add-on's landscape library ids (`landscape-library.ts`). Stored in models: never renamed. */
@@ -252,6 +261,26 @@ function sizeValues(helper: string, pairs: readonly (readonly [string, Measure |
   const out: Record<string, number> = {};
   for (const [param, value, label] of pairs) if (value !== undefined) out[param] = lengthMm(value, `${helper} ${label}`);
   return out;
+}
+
+const PLANT_SPECIES: readonly CivilPlantSpecies[] = ["royal_palm", "sabal_palm", "foxtail_palm", "date_palm", "clipped_hedge", "ornamental_grass", "tropical_shrub"];
+
+/** The plant's type id, or a refusal of an option it doesn't take. */
+function plantType(helper: string, spec: Omit<CivilPlantSpec, "at">): string {
+  assertKnownOptions(spec, PLANT_OPTIONS, helper);
+  const type = siteType(helper, "species", spec.species, PLANT_SPECIES);
+  const palm = spec.species.endsWith("_palm");
+  const notTaken: readonly Exclude<keyof CivilPlantSpec, "at">[] = palm ? ["plantHeight", "length", "width"] : spec.species === "clipped_hedge" ? ["trunkHeight", "frondLength"] : ["trunkHeight", "frondLength", "length", "width"];
+  const wrong = notTaken.filter((k) => spec[k] !== undefined);
+  if (wrong.length > 0) throw new ScriptRunError(`${helper}: a ${spec.species.replace(/_/g, " ")} doesn't take ${wrong.join(" or ")}. Palms take trunkHeight and frondLength; shrubs take plantHeight; the hedge also takes length and width.`);
+  return type;
+}
+
+function placePlant(ctx: ScriptContext, helper: string, spec: CivilPlantSpec, height?: Measure): PlacedPart {
+  return placeSitePart(ctx, plantType(helper, spec), { ...spec, ...(height ? { height } : {}) }, sizeValues(helper, [
+    ["trunk_height", spec.trunkHeight, "trunkHeight"], ["frond_length", spec.frondLength, "frondLength"],
+    ["plant_height", spec.plantHeight, "plantHeight"], ["length", spec.length, "length"], ["width", spec.width, "width"],
+  ]));
 }
 
 export interface CivilLandscapeSpec {
@@ -383,6 +412,34 @@ export interface CivilSpotElevationSpec {
   /** Printed code. Absent: FG, ME or TC by role. */
   readonly label?: string;
   readonly level?: string;
+}
+
+export interface CivilBucketCutSpec {
+  /** A grading surface with the role `proposed`. */
+  readonly surfaceId: string;
+  /** Centre of the bite. */
+  readonly at: PlanPoint;
+  /** Along model x. */
+  readonly width: Measure | number;
+  /** Along model y. */
+  readonly length: Measure | number;
+  /** At the centre, tapering to zero at the rim. */
+  readonly depth: Measure | number;
+  /** Your name for this work. Haul totals are grouped by it. */
+  readonly label: string;
+  /** Leave it out only while New construction is the active phase. */
+  readonly phaseId?: string;
+  /** Your site's figures. None are assumed. */
+  readonly haul: {
+    /** Loose volume per in-place volume, 1 to 2. */
+    readonly swellLow: number;
+    readonly swellHigh: number;
+    /** Density in place. */
+    readonly bankKgPerM3: number;
+    /** What one truck carries, by weight and by volume. */
+    readonly payloadKg: number;
+    readonly bodyM3: number;
+  };
 }
 
 export interface CivilBuildGradingSurfaceSpec {
@@ -792,6 +849,9 @@ interface SiteYieldReadResult extends Omit<CivilYieldStudy, "parcelArea" | "buil
   readonly netAreaMm2: number | null;
 }
 
+const YIELD_BLOCK_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof civil.placeYieldStudy>[5]>>({ id: true, title: true, textSize: true });
+const YIELD_CONTROLS = knownOptionKeys<NonNullable<CivilYieldStudySpec["controls"]>>({ maxHeight: true, maxFar: true, maxCoveragePct: true });
+const YIELD_FLOORS = knownOptionKeys<NonNullable<CivilYieldStudySpec["floorToFloor"]>>({ ground: true, typical: true });
 const YIELD_OPTIONS = knownOptionKeys<CivilYieldStudySpec>({ display: true, controls: true, floorToFloor: true, efficiency: true, unitSize: true, parkingPerUnit: true, buildableZone: true, basis: true });
 
 function yieldLength(value: Measure, what: string, fn = "civil.yieldStudy"): number {
@@ -823,6 +883,8 @@ interface YieldReadInput {
 function yieldReadInput(parcelId: string, spec: CivilYieldStudySpec, fn: string): YieldReadInput {
   assertKnownOptions(spec, YIELD_OPTIONS, fn);
   const c = spec.controls;
+  if (c) assertKnownOptions(c, YIELD_CONTROLS, `${fn} controls`);
+  if (spec.floorToFloor) assertKnownOptions(spec.floorToFloor, YIELD_FLOORS, `${fn} floorToFloor`);
   const height = c?.maxHeight;
   const length = (value: Measure, what: string) => yieldLength(value, what, fn);
   const unitSize = spec.unitSize;
@@ -903,6 +965,9 @@ function siteConstraintIn(rule: CivilSiteConstraint) {
 export const civil = {
   /** Lay out straight RCP reaches at surveyed coordinates. Elevations use the model datum, bare lengths are mm. */
   layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void {
+    assertKnownOptions(spec, STORM_LAYOUT_OPTIONS, "civil.layoutStorm");
+    for (const s of spec.structures) assertKnownOptions(s, STORM_STRUCTURE_OPTIONS, "civil.layoutStorm structure");
+    for (const p of spec.pipes) assertKnownOptions(p, STORM_PIPE_OPTIONS, "civil.layoutStorm pipe");
     ctx.edit({
       type: "civil.layout_storm",
       name: spec.name,
@@ -981,6 +1046,27 @@ export const civil = {
       ...(levelId !== undefined ? { levelId } : {}),
     } as unknown as Command);
     return id;
+  },
+
+  /** Cuts one bucket bite out of a proposed grading surface (`civil.bucket_cut`). Refused over missing ground, a pipe, a pipe fitting or a part that takes a pipe. */
+  bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void {
+    assertKnownOptions(spec, BUCKET_CUT_OPTIONS, "civil.bucketCut");
+    if (spec.at) assertKnownOptions(spec.at, BUCKET_POINT_OPTIONS, "civil.bucketCut at");
+    if (spec.haul) assertKnownOptions(spec.haul, BUCKET_HAUL_OPTIONS, "civil.bucketCut haul");
+    const slice = sliceOf(ctx);
+    if (slice?.areaOnly) throw new ScriptReadError("civil.bucketCut stops at pipes, and only one level or zone was read. Run the script again without a level or zone.");
+    const unread = slice ? ["run_segment", "run_fitting", "part"].filter((kind) => !sliceHoldsAll(slice, kind)) : [];
+    if (unread.length > 0) throw new ScriptReadError(`civil.bucketCut stops at pipes, and this script doesn't read them all. Add ${unread.map((kind) => `"${kind}"`).join(", ")} to reads.kinds.`);
+    const ground = onWorking(ctx, "civil.bucketCut", (model) => model.elements[spec.surfaceId]);
+    if (!ground) throw new ScriptRunError(`There's no grading surface ${spec.surfaceId} in what this script reads.`);
+    ctx.edit({
+      type: "civil.bucket_cut",
+      surfaceId: spec.surfaceId, expectedVersion: ground.version, label: spec.label,
+      ...(spec.phaseId !== undefined ? { phaseId: spec.phaseId } : {}),
+      eastMm: lengthMm(spec.at.x, "Bucket cut x"), northMm: lengthMm(spec.at.y, "Bucket cut y"),
+      widthMm: lengthMm(spec.width, "Bucket cut width"), lengthMm: lengthMm(spec.length, "Bucket cut length"), depthMm: lengthMm(spec.depth, "Bucket cut depth"),
+      haul: spec.haul,
+    });
   },
 
   /** Names the terrain expected at one face of a wall, between two plan points along it. */
@@ -1162,6 +1248,8 @@ export const civil = {
    * shorter duration inside it holds its published depth. `total_depth_in` is the rainfall for `civil.detentionRouting`.
    */
   designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult {
+    assertKnownOptions(spec, DESIGN_STORM_OPTIONS, "civil.designStorm");
+    for (const d of spec.depths ?? []) assertKnownOptions(d, STORM_DEPTH_OPTIONS, "civil.designStorm rainfall depth");
     return ctx.calc({
       calc: "civil.design_storm",
       inputs: {
@@ -1243,6 +1331,7 @@ export const civil = {
     spec: CivilYieldStudySpec,
     options: { readonly id?: string; readonly title?: string; readonly textSize?: Measure } = {},
   ): string {
+    assertKnownOptions(options, YIELD_BLOCK_OPTIONS, "civil.placeYieldStudy");
     const input = yieldReadInput(parcelId, spec, "civil.placeYieldStudy");
     return documents.placeCalcBlock(ctx, sheet, "civil.site_yield_study", at, {
       subjectId: parcelId,
@@ -1534,17 +1623,21 @@ export const civil = {
    * tropical broadleaf shrub (`plantHeight`). True-size plan symbol; stands on the level or `onSlab`.
    */
   plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart {
-    const helper = "civil.plant";
-    assertKnownOptions(spec, PLANT_OPTIONS, helper);
-    const type = siteType(helper, "species", spec.species, ["royal_palm", "sabal_palm", "foxtail_palm", "date_palm", "clipped_hedge", "ornamental_grass", "tropical_shrub"]);
-    const palm = spec.species.endsWith("_palm");
-    const notTaken: readonly (keyof CivilPlantSpec)[] = palm ? ["plantHeight", "length", "width"] : spec.species === "clipped_hedge" ? ["trunkHeight", "frondLength"] : ["trunkHeight", "frondLength", "length", "width"];
-    const wrong = notTaken.filter((k) => spec[k] !== undefined);
-    if (wrong.length > 0) throw new ScriptRunError(`${helper}: a ${spec.species.replace(/_/g, " ")} doesn't take ${wrong.join(" or ")}. Palms take trunkHeight and frondLength; shrubs take plantHeight; the hedge also takes length and width.`);
-    return placeSitePart(ctx, type, spec, sizeValues(helper, [
-      ["trunk_height", spec.trunkHeight, "trunkHeight"], ["frond_length", spec.frondLength, "frondLength"],
-      ["plant_height", spec.plantHeight, "plantHeight"], ["length", spec.length, "length"], ["width", spec.width, "width"],
-    ]));
+    return placePlant(ctx, "civil.plant", spec);
+  },
+
+  /**
+   * Fills one bed (a landscape bed zone, or a slab such as `groundcover`) with one plant at a set spacing, on a
+   * square or triangular pattern, clear of the bed's edge, its holes and any `exclusions`. By default it only
+   * returns the places; `create: true` places them with `plant` and adds them to the plant schedule. Running it
+   * again places nothing twice: a place with a plant closer than one spacing is reported as taken.
+   */
+  plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout {
+    return plantingLayout(ctx, spec, {
+      typeId: (plant) => plantType("civil.plantingLayout", plant),
+      plantTypes: new Set(PLANT_SPECIES.map((s) => SITE_PART_TYPE[s])),
+      plant: (plant, height) => placePlant(ctx, "civil.plantingLayout", plant, height),
+    });
   },
 
   /** Places a built-in amenity: a sling chaise lounge, a 9 ft market umbrella (`open: false` furls it), a 10 ft freestanding cabana, or a round fire pit inside a curved bench (open toward −Y; its fire glows). */

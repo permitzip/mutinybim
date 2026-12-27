@@ -30,6 +30,14 @@ describe("faces stacked one behind another, as a row of like trusses seen from i
     expect(read).toBe(1);
   });
 
+  it("still finds every face of a stack that lies over a box", () => {
+    const index = new FaceIndex();
+    for (let i = 0; i < 50; i++) index.add(board(`t${i}`, 0, 0, i * 600));
+    const found = new Set<string>();
+    index.over({ minU: 10, minV: 10, maxU: 20, maxV: 20 }, -Infinity, (f) => { found.add(f.owner); return false; });
+    expect(found.size).toBe(50);
+  });
+
   it("hides the same stretches as reading every face, whatever the order, tilt or face left out", () => {
     let seed = 7;
     const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
