@@ -1058,7 +1058,8 @@ export default defineScript({
     const block = cost.bidPackagesBlock(packages, options);
     const sheet = documents.sheet(ctx, { number: "G-991", name: "BID PACKAGE COVERAGE (LIVE)" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: "BID PACKAGE COVERAGE", options: block.options, textSize: units.mm(2.4) });
-    ctx.label(`${split.packages.length} bid packages: ${split.unassigned.length} lines in no package, ${split.doubleAssigned.length} elements in two or more; live check on G-991`);
+    const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    ctx.label(`${plural(split.packages.length, "bid package")}: ${plural(split.unassigned.length, "line")} in no package, ${plural(split.doubleAssigned.length, "element")} in two or more; live check on G-991`);
   },
 });
 ```
@@ -1136,7 +1137,8 @@ export default defineScript({
     const block = cost.bidPackagesBlock(packages, options);
     const sheet = documents.sheet(ctx, { number: "G-991", name: "BID PACKAGE COVERAGE (LIVE)" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: "BID PACKAGE COVERAGE", options: block.options, textSize: units.mm(2.4) });
-    ctx.label(`${split.packages.length} bid packages: ${split.unassigned.length} lines in no package, ${split.doubleAssigned.length} elements in two or more; live check on G-991`);
+    const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    ctx.label(`${plural(split.packages.length, "bid package")}: ${plural(split.unassigned.length, "line")} in no package, ${plural(split.doubleAssigned.length, "element")} in two or more; live check on G-991`);
   },
 });
 ```
