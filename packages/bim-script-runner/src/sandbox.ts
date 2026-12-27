@@ -67,6 +67,8 @@ export interface ScriptSandboxOptions {
   readonly maxRunning?: number;
   /** Runs one person may have waiting behind their current one (default 2). */
   readonly maxWaitingPerPerson?: number;
+  /** Waits for the memory one box takes and answers what gives it back, for a server that shares it with other processes. A rejection's message refuses the script. */
+  readonly holdMemory?: () => Promise<() => void>;
   /** Runs one script instead of the box (the queue's own test). */
   readonly runOne?: (request: ScriptRunRequest) => Promise<ScriptRunResult>;
 }
@@ -346,6 +348,20 @@ export class ScriptSandbox {
     const ms = () => Math.round(performance.now() - started);
     const ready = await this.availability();
     if (!ready.ok) return { ok: false, code: "runner_error", message: ready.reason, ms: ms() };
+    let release = () => {};
+    try {
+      if (this.options.holdMemory) release = await this.options.holdMemory();
+    } catch (err) {
+      return { ok: false, code: "runner_error", message: err instanceof Error ? err.message : String(err), ms: ms() };
+    }
+    try {
+      return await this.runBoxed(request, ms);
+    } finally {
+      release();
+    }
+  }
+
+  private async runBoxed(request: ScriptRunRequest | DiscoveryRequest, ms: () => number): Promise<ScriptRunResult> {
     const requestFile = this.requestFile("run");
     const file = requestFileFor(request, this.limits);
     writeFileSync(requestFile, JSON.stringify(file), { mode: 0o600 });

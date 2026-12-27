@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
@@ -9,11 +8,11 @@ import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { z } from "zod";
 import { ifcOccurrenceKind, type LinkedSurfaceElement, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import type { LinkedPointSample } from "@permitzip/bim-script";
+import { CHILD_SHARES, execNodeWithin } from "../child-memory";
 import type { Column, Probe } from "./elevations";
 
 type Index = { elements: LinkedSurfaceElement[]; skipped: number; columns?: Column[] };
@@ -53,9 +52,9 @@ export function fragmentReader(files: FragmentFiles): Read {
         if ((await stat(input)).size !== bytes) throw new Error("Incomplete reference.");
         const probes = join(folder, "probes.json");
         if (points) await writeFile(probes, JSON.stringify(points), { flag: "wx", mode: 0o600 });
-        const { stdout } = await promisify(execFile)(process.execPath,
+        const { stdout } = await execNodeWithin(CHILD_SHARES.linkedSurfaces,
           ["--max-old-space-size=1024", "--import", "tsx", worker, input, ...[x, y, z, rotationDeg].map(String), ...(points ? [probes] : [])], {
-            timeout: 30000, killSignal: "SIGKILL", maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
+            timeout: 30000, maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
           });
         // Keep the fragment worker independent of the full model runtime.
         const raw = workerAnswerSchema.parse(JSON.parse(stdout));

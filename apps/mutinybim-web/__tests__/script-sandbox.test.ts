@@ -76,6 +76,30 @@ describe("script-sandbox", () => {
     await Promise.all([a2, b1]);
   });
 
+  it("holds memory for each run, gives it back however the run ends, and refuses in words when there is none", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "mutinybim-box-"));
+    try {
+      let held = 0, runs = 0;
+      const request = { source: "", scriptHash: "sha256:box", values: {}, slice: EMPTY };
+      const box = (holdMemory: () => Promise<() => void>) => {
+        const made = new ScriptSandbox({ runnerDir: dir, workDir: path.join(dir, "requests"), shellPath: "/bin/false", holdMemory });
+        made.availability = () => Promise.resolve({ ok: true });
+        return made;
+      };
+      const failed = await box(() => {
+        held += 1;
+        runs += 1;
+        return Promise.resolve(() => { held -= 1; });
+      }).run("sam", request);
+      expect(failed).toMatchObject({ ok: false, code: "runner_error" });
+      expect([runs, held]).toEqual([1, 0]);
+      expect(await box(() => Promise.reject(new Error("The server is short of memory."))).run("sam", request))
+        .toMatchObject({ ok: false, code: "runner_error", message: "The server is short of memory." });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   const linuxBox = process.platform === "linux" && existsSync("/usr/bin/bwrap") && existsSync("/usr/bin/prlimit") && process.execPath.startsWith("/usr/");
   (linuxBox ? it : it.skip)("on Linux with bubblewrap: the box is sealed and runs a part script", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "mutinybim-box-"));
