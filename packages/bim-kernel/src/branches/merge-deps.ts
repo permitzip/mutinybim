@@ -14,6 +14,7 @@
 import { serviceNeighbours } from "../connections/links";
 import { projectAssetRecordRefs } from "../materials/record-refs";
 import { networkOf } from "../network";
+import { setupIdsNeeded, turnsOnSetup } from "../organization/setup";
 import { linksOf } from "../routing/geometry";
 import { routingNeighbours } from "../routing/validate";
 import { isLiveElement } from "../store";
@@ -21,7 +22,7 @@ import { storedSliderParentRef } from "../straight-slider";
 import type { BimElement, Connection, ElementId, ModelState } from "../types";
 import { asElementId } from "../types";
 import type { Viewport } from "../documents";
-import { MODEL_SETTINGS_DISCIPLINE, type LandingGroup, type LandingPlan, type MergeConflict, type MergePart, type PartVerdict, type PartWait } from "./merge-types";
+import { MODEL_SETTINGS_DISCIPLINE, MODEL_SETTINGS_MERGE_ID, type LandingGroup, type LandingPlan, type MergeConflict, type MergePart, type PartVerdict, type PartWait } from "./merge-types";
 
 export interface DependencyContext {
   /** Connections of an element on the branch head (the topology index). */
@@ -31,6 +32,8 @@ export interface DependencyContext {
    * Absent: only what the branch's records need is ordered, not what a removal would strand.
    */
   targetOf?(id: ElementId): BimElement | null;
+  /** Add-ons the merge's model settings turn on, by the id their switch would have (`addonsPinnedBy`). */
+  readonly addonsInSettings?: readonly string[];
   /** A pack's own references, beyond the generic ones. */
   extraRefsOf?(el: BimElement): readonly ElementId[];
 }
@@ -208,6 +211,12 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     // Require the same physical supports that a removal would otherwise strand.
     const needs = new Set(record ? [...recordRefs(record), ...mergeReferencedIds(record), ...(ctx.extraRefsOf?.(record) ?? [])] : []);
     for (const ref of needs) if (!inPlace(ref)) add(id, ref);
+    // A discipline or an add-on the same merge turns on goes first: the receiving side refuses what it doesn't know yet.
+    for (const name of record ? setupIdsNeeded(record) : []) {
+      const setup = asElementId(name);
+      if (ctx.addonsInSettings?.includes(name)) deps.set(id, (deps.get(id) ?? new Set()).add(MODEL_SETTINGS_MERGE_ID));
+      if (turnsOnSetup(records.get(setup)) && !turnsOnSetup(ctx.targetOf?.(setup))) add(id, setup);
+    }
     for (const c of ctx.connectionsOf(id)) {
       const other = c.a.elementId === id ? c.b.elementId : c.a.elementId;
       add(id, other);

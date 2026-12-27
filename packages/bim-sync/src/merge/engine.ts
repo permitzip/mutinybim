@@ -1,5 +1,6 @@
 import {
   ForkHistoryError,
+  addonsPinnedBy,
   MODEL_SETTINGS_DISCIPLINE,
   MODEL_SETTINGS_MERGE_ID,
   approvalEvaluator,
@@ -305,7 +306,10 @@ function mergeOf(sides: MergeSides, snapshot: ApprovalSnapshot, held: {
     }
   }
   const records = new Map<ElementId, BimElement | null>(merged.writes.map((w) => [w.elementId, w.record]));
-  const deps = mergeDependencies(records, { connectionsOf: topologyConnections(sides.branchHead), targetOf: read(atMain) });
+  const deps = mergeDependencies(records, {
+    connectionsOf: topologyConnections(sides.branchHead), targetOf: read(atMain),
+    addonsInSettings: settingsMerged.nextSettings ? addonsPinnedBy(mainSettings, settingsMerged.nextSettings) : [],
+  });
   return {
     preview: {
       branchId: sides.branch.branchId,
