@@ -8,7 +8,7 @@
  * the paper is the same, every kind of finding is still found, and no screen
  * or print is ever handed the shorter drawing.
  */
-import { buildSheetSceneFor, exampleFloorDrain, isKind, pointInView3d, sheetProof, type ModelState, type SheetProofKind, type SheetProofResult, type SheetScene } from "../src";
+import { DEFAULT_SETTINGS, buildSheetSceneFor, exampleFloorDrain, isKind, pointInView3d, sheetProof, type ModelState, type SheetProofKind, type SheetProofResult, type SheetScene } from "../src";
 import * as projection from "../src/drawing/projection";
 import { withoutHiddenLines } from "../src/drawing/proof-viewports";
 import * as views from "../src/drawing/views";
@@ -49,15 +49,31 @@ function busySheet(): ModelState {
   add(tag("touch-2", "v-plan", "fd-3", { x: 24 * FT + 7.25 * 96, y: -14 * FT }));
   add(tag("no-mark", "v-plan", "fd-4", { x: 34 * FT, y: -14 * FT }));
   add({ type: "add_drawing_item", itemId: "off-host", ownerId: "v-plan", shape: "tag", points: [{ x: 34 * FT, y: 14 * FT }], tag: { elementId: "hall", template: "auto", leader: false } });
-  // In the 3D view a tag prints only while its element is drawn there: the drain is, the space has no body.
+  // In the 3D view a tag prints only while its element is drawn there.
   const v = m.elements["v-3d"];
   if (!v || !isKind(v, "view")) throw new Error("no 3D view");
   const seen = pointInView3d(v, { x: 24 * FT, y: 0, z: 0 });
   if (!seen) throw new Error("no camera");
   add(tag("seen-3d", "v-3d", "fd-2", { x: seen.x, y: seen.y - 1500 }));
+  // Tagged there and then hidden there: this one stops printing.
+  add(tag("hidden-3d", "v-3d", "fd-3", { x: seen.x + 4000, y: seen.y - 1500 }));
+  add({ type: "set_view_properties", viewId: "v-3d", props: { hiddenElementIds: ["fd-3"] } });
   add(note("typed-feet", 60, 60, "Length 10 ft"));
   add(note("off-paper", 640, 555, "THIS NOTE RUNS PAST THE BORDER AND INTO WHATEVER IS PRINTED BESIDE IT ON THE PAPER"));
   add({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+  return m;
+}
+
+/** A cold water main under a wide duct for half its length. Its line code is left off where the duct covers it. */
+function mainUnderDuct(covered: boolean): ModelState {
+  let m: ModelState = { modelId: "codes", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const add = (c: Raw) => (m = commit(m, c));
+  add({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+  add({ type: "route_run", idPrefix: "cw", levelId: "lvl-1", domain: "pipe", size: { shape: "pipe", nominalMm: 2 * 25.4, material: "copper" }, elevationMm: 6 * FT, system: { id: "sys-cw", kind: "domestic_cold_water", name: "DCW-1" }, points: [{ x: 0, y: 0 }, { x: 60 * FT, y: 0 }] });
+  if (covered) add({ type: "route_run", idPrefix: "sa", levelId: "lvl-1", domain: "duct", size: { shape: "rect", width: 5 * FT, height: FT }, elevationMm: 10 * FT, system: { id: "sys-sa", kind: "supply_air", name: "SA-1" }, points: [{ x: 30 * FT, y: 0 }, { x: 62 * FT, y: 0 }] });
+  add({ type: "create_view", viewId: "v-plan", name: "Level 1", viewType: "floor_plan", props: { level: "Level 1", scale: 48, detailLevel: "medium" }, crop: { min: { x: -4 * FT, y: -8 * FT }, max: { x: 64 * FT, y: 8 * FT } } });
+  add({ type: "create_sheet", sheetId: SHEET, number: "P-101", name: "Plan" });
+  add({ type: "place_viewport", viewportId: "vp-1", sheetId: SHEET, viewId: "v-plan", center: { x: 350, y: 250 } });
   return m;
 }
 
@@ -65,6 +81,7 @@ const EVERY_KIND: readonly SheetProofKind[] = ["collision", "tight", "label_off_
 /** The same model with nothing drawn yet: a sheet's drawing is kept per element record. */
 const fresh = (m: ModelState): ModelState => ({ ...m, elements: { ...m.elements } });
 const but = (s: SheetScene) => ({ ...s, primitives: s.primitives.filter((p) => p.kind !== "line") });
+const printed = (s: SheetScene, text: string) => s.primitives.filter((p) => p.kind === "text" && p.text === text).length;
 const lines = (s: SheetScene) => s.primitives.length - but(s).primitives.length;
 
 /** The proof read from the drawing a person gets, hidden lines worked out and all. */
@@ -99,6 +116,27 @@ describe("Print Proof without hidden-line work", () => {
       expect(tested.mock.calls.length).toBeGreaterThan(100);
     } finally {
       tested.mockRestore();
+    }
+  });
+
+  it("still drops a plan's line code where a duct covers the pipe", () => {
+    const drawn = (m: ModelState, short: boolean) => buildSheetSceneFor(fresh(m), SHEET, { projectName: "Proof", [withoutHiddenLines]: short });
+    const [open, covered] = [mainUnderDuct(false), mainUnderDuct(true)];
+    expect(printed(drawn(covered, true), "CW")).toBeGreaterThan(0);
+    expect(printed(drawn(covered, true), "CW")).toBeLessThan(printed(drawn(open, true), "CW"));
+    expect(but(drawn(covered, true))).toEqual(but(drawn(covered, false)));
+  });
+
+  it("prints a 3D view's tag only while its element is drawn there", () => {
+    const view = model.elements["v-3d"];
+    if (!view || !isKind(view, "view")) throw new Error("no 3D view");
+    const { hiddenElementIds: _, ...props } = view.props ?? {};
+    const shown: ModelState = { ...model, elements: { ...model.elements, "v-3d": { ...view, props } } };
+    // The plan prints FD-3 too.
+    for (const short of [true, false]) {
+      const count = (m: ModelState) => ["FD-2", "FD-3"].map((mark) => printed(buildSheetSceneFor(fresh(m), SHEET, { projectName: "Proof", [withoutHiddenLines]: short }), mark));
+      const [seen, hidden] = [count(shown), count(model)];
+      expect(hidden).toEqual([seen[0], (seen[1] ?? 0) - 1]);
     }
   });
 
