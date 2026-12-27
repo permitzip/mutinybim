@@ -2,6 +2,7 @@
 import { takeoffScheduleDefinition } from "@permitzip/bim-kernel";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
+import { DEFAULT_CROP_GROUP } from "./showcase-default-crops";
 import { WOOD_TRUSS_GROUP } from "./showcase-wood-trusses";
 import { WALL_FRAMING_GROUP } from "./showcase-wall-framing";
 import { WOOD_DESIGN_GROUP } from "./showcase-wood-design";
@@ -26,6 +27,7 @@ import { WOOD_ENGINEERING_GROUP } from "./showcase-wood-engineering";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
+import { BARRIER_GROUP } from "./showcase-barrier-laps";
 import { STUD_SPACE_GROUP } from "./showcase-stud-space";
 import { INDOOR_DECKS_GROUP } from "./showcase-indoor-decks";
 import { EXCLUDE_AVATARS } from "./showcase-avatars";
@@ -38,6 +40,7 @@ import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { EXCLUDE_CHASE_GAME } from "./showcase-chase-game";
+import { EXCLUDE_FINDING_GAME } from "./showcase-finding-game";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
 import { PLUG_CHECK_GROUP } from "./showcase-plug-check";
@@ -70,7 +73,7 @@ export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 export const EXCLUDE_FRAMING_STUDIES = {
   path: "group_id",
   op: "not_in",
-  value: [WOOD_TRUSS_GROUP, WALL_FRAMING_GROUP, WOOD_DESIGN_GROUP, FLOOR_FRAMING_GROUP, ROOF_FRAMING_GROUP, GRAVITY_TRANSFER_GROUP, LATERAL_SHOWCASE_GROUP, RESIDENTIAL_DESIGN_GROUP, HOUSE_GROUP, PORTAL_FRAMES_GROUP, CONCEALED_SPACES_GROUP, LOAD_PATH_GROUP, LUMBER_ORDER_GROUP, WOOD_PANELS_GROUP, WOOD_ENGINEERING_GROUP, ...COMPLEX_FRAMING_GROUPS, HOUSE_SETUP_GROUP, HOUSE_SETUP_LOADS_GROUP, FLOOR_OPENINGS_GROUP, WOOD_PRODUCTS_GROUP, SERVICE_COORDINATION_GROUP, SERVICE_NETWORKS_GROUP, SHELL_CROSSINGS_GROUP, STUD_SPACE_GROUP, INDOOR_DECKS_GROUP, EXCLUDE_STRUCTURAL_ANNOTATION.value, OWN_SECTION_GROUP, SHOWCASE_STEEL_GROUP, EXCLUDE_SECONDARY_GIRDER.value, STEEL_FRAMING_GROUP, MASONRY_GROUP, CONDUIT_ROUTES_GROUP],
+  value: [WOOD_TRUSS_GROUP, WALL_FRAMING_GROUP, WOOD_DESIGN_GROUP, FLOOR_FRAMING_GROUP, ROOF_FRAMING_GROUP, GRAVITY_TRANSFER_GROUP, LATERAL_SHOWCASE_GROUP, RESIDENTIAL_DESIGN_GROUP, HOUSE_GROUP, PORTAL_FRAMES_GROUP, CONCEALED_SPACES_GROUP, LOAD_PATH_GROUP, LUMBER_ORDER_GROUP, WOOD_PANELS_GROUP, WOOD_ENGINEERING_GROUP, ...COMPLEX_FRAMING_GROUPS, HOUSE_SETUP_GROUP, HOUSE_SETUP_LOADS_GROUP, FLOOR_OPENINGS_GROUP, WOOD_PRODUCTS_GROUP, SERVICE_COORDINATION_GROUP, SERVICE_NETWORKS_GROUP, SHELL_CROSSINGS_GROUP, STUD_SPACE_GROUP, BARRIER_GROUP, INDOOR_DECKS_GROUP, EXCLUDE_STRUCTURAL_ANNOTATION.value, OWN_SECTION_GROUP, SHOWCASE_STEEL_GROUP, EXCLUDE_SECONDARY_GIRDER.value, STEEL_FRAMING_GROUP, MASONRY_GROUP, CONDUIT_ROUTES_GROUP],
 } as const;
 
 /** The same isolated examples stay out of CAD, wall inventory and both quantity schedules.
@@ -81,6 +84,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
   value: [
     WALL_DEVICE_TRIAL_GROUP,
     PONDING_GROUP,
+    DEFAULT_CROP_GROUP,
     FURNITURE_PLANS_GROUP,
     CEILING_PLAN_HEADERS_GROUP,
     CEILING_CLEARANCE_GROUP,
@@ -106,6 +110,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_AVATARS.value,
     EXCLUDE_WALK_GAME.value,
     EXCLUDE_CHASE_GAME.value,
+    EXCLUDE_FINDING_GAME.value,
     EXCLUDE_DRIVABLE_PARTS.value,
     BIG_MOVERS_GROUP,
     MOVES_GROUP,
