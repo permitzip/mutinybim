@@ -160,7 +160,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Route constraints | 3 |
 | Schematic role glyphs | 33 |
 | Service inline codes | 8 |
-| Services | 16 |
+| Services | 18 |
 | Sheet chart kinds | 2 |
 | Space-use rate values | 26 |
 | Space-use rates | 2 |
@@ -200,7 +200,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Calculation sheets | 1 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
-| Element classes | 18 |
+| Element classes | 19 |
 | Element kinds | 8 |
 | Field providers | 1 |
 | Form schedules | 4 |
