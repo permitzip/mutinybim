@@ -20352,6 +20352,72 @@ export default defineScript({
 });
 ```
 
+## Finish schedule joined to rooms
+
+Three rooms (101, 102, 103), then a four-row finish schedule read from a linked synthetic vector PDF and joined to them by room number with building.matchSchedule: three rows match, row 105 names no room, and the report reconciles the counts both ways.
+
+Run it: `npm run example -- finish-schedule-join`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/finish-schedule-join.ts`](../../packages/bim-script/examples/finish-schedule-join.ts).
+
+```ts
+/**
+ * Read four finish rows from a linked synthetic vector specification page.
+ * Match the three new rooms only. Row 105 has no room in this set.
+ * Check incomplete source rows before relying on any join.
+ */
+import { building, documents, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const room = (x: number) => [
+  { x: ft(x), y: ft(0) }, { x: ft(x + 14), y: ft(0) },
+  { x: ft(x + 14), y: ft(12) }, { x: ft(x), y: ft(12) },
+];
+
+/** Section 09 06 00 finish schedule, as printed (synthetic). */
+const FINISH_SCHEDULE = [
+  { room: "101", name: "Apparatus bay", floor: "Sealed concrete", base: "None", walls: "Painted CMU" },
+  { room: "102", name: "Day room", floor: "Resilient sheet", base: "Rubber", walls: "Painted gypsum board" },
+  { room: "103", name: "Bunk room", floor: "Carpet tile", base: "Rubber", walls: "Painted gypsum board" },
+  { room: "105", name: "Decon", floor: "Epoxy", base: "Integral cove", walls: "Epoxy paint" },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["room", "drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Spec exercise", elevation: ft(100) });
+    const bay = building.room(ctx, { level, number: "101", name: "Apparatus bay", outline: room(0) });
+    const day = building.room(ctx, { level, number: "102", name: "Day room", outline: room(14) });
+    const bunk = building.room(ctx, { level, number: "103", name: "Bunk room", outline: room(28) });
+
+    const page = documents.linkCad(ctx, {
+      name: "Section 09 06 00.pdf", format: "pdf", page: 1, host: { kind: "level", level },
+      paperScale: "1:50", modelAt: { x: ft(50), y: ft(0) },
+      vectors: {
+        layers: [{ name: "FINISH" }],
+        segments: [{ x1: 0, y1: 0, x2: 600, y2: 0, layer: "FINISH" }],
+        texts: FINISH_SCHEDULE.flatMap((r, i) => [r.room, r.name, r.floor, r.base, r.walls].map((text, col) =>
+          ({ x: 10 + col * 120, y: 80 - i * 20, height: 6, text, layer: "FINISH" }))),
+      },
+    });
+    const read = documents.readDrawingSchedule(ctx, page, {
+      edges: [0, 120, 240, 360, 480, 600], minY: 10, maxY: 90, rowTolerance: 1,
+    });
+    if (read.notes.length) throw new Error(read.notes.join(" "));
+    const rows = read.rows.map(({ cells }) => ({ room: cells[0], floor: cells[2] }));
+    const join = building.matchSchedule(ctx, { rows, key: "room", to: "room", elementIds: [bay, day, bunk] });
+    ctx.note({ publicNote: "Reconcile a linked finish specification with its rooms." });
+    ctx.report("Finish schedule against the rooms", {
+      page, summary: join.summary,
+      matched: join.matched.map((m) => ({ row: m.row, room: m.mark, floor: rows[m.row - 1]?.floor })),
+      unmatchedRows: join.unmatchedRows,
+      unscheduled: join.unscheduled,
+    });
+    ctx.label(`finish schedule: ${join.matched.length} of ${join.rowCount} rows match a room, ${join.unmatchedRows.length} unmatched`);
+  },
+});
+```
+
 ## Undo a deletion in a different group and phase
 
 On Showcase E-001, prepare and inspect an isolated review wall, delete it in another active group and phase, then undo your own delete. Check the implicit defaults and explicitly authored membership.
@@ -32911,7 +32977,7 @@ function report(ctx: ScriptContext): void {
 
 ## Printed 3D views of floors, roofs and ceilings
 
-Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.
+Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole and a pipe chase in line with it, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The floor prints as one body, with no line between its two openings. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.
 
 Run it: `npm run example -- printed-3d-floors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/printed-3d-floors.ts`](../../packages/bim-script/examples/printed-3d-floors.ts).
 
@@ -32921,13 +32987,14 @@ Run it: `npm run example -- printed-3d-floors`, or paste it to an assistant conn
  * print as solids. Their edges print, and they hide what is behind them, as
  * the live 3D view shows them.
  *
- * The Level 2 floor overhangs the walls by 1 ft and has a stair hole; a gable
- * roof overhangs 2 ft; Level 1 has a ceiling and two partitions, one under
- * the floor and one under the stair hole. The script saves two 3D views and
- * renders both: the building from the south-west, and Level 2 cut 4 ft above
- * its floor, seen from above. In the cut, the floor and its stair hole print,
- * the partition under the hole shows through it, and the partition under the
- * floor and the ceiling are hidden.
+ * The Level 2 floor overhangs the walls by 1 ft and has a stair hole and a
+ * pipe chase in line with it; a gable roof overhangs 2 ft; Level 1 has a
+ * ceiling and two partitions, one under the floor and one under the stair
+ * hole. The script saves two 3D views and renders both: the building from the
+ * south-west, and Level 2 cut 4 ft above its floor, seen from above. In the
+ * cut, the floor and both openings print with no line between them, the
+ * partition under the stair hole shows through it, and the partition under
+ * the floor and the ceiling are hidden.
  *
  * The Level 2 walls run up to the roof, and the south wall has a door and a
  * window. Each wall face prints as one: the openings' outlines show, with no
@@ -32958,8 +33025,8 @@ export default defineScript({
     building.door(ctx, { wall: level1.element(1), along: ft(13), width: inch(36), height: inch(84), id: "entry-door" });
     building.window(ctx, { wall: level1.element(1), along: ft(25), width: ft(4), height: ft(4), sill: ft(3), id: "south-window" });
 
-    // The Level 2 floor, 1 ft past the walls, with an 8 x 8 ft stair hole.
-    const floor = building.floor(ctx, { level: l2, points: rect(-1, -1, 33, 25), holes: [rect(21, 13, 29, 21)], thickness: inch(10), id: "floor-l2" });
+    // The Level 2 floor, 1 ft past the walls, with an 8 x 8 ft stair hole and a 2 x 2 ft pipe chase south of it.
+    const floor = building.floor(ctx, { level: l2, points: rect(-1, -1, 33, 25), holes: [rect(21, 13, 29, 21), rect(21, 4, 23, 6)], thickness: inch(10), id: "floor-l2" });
     // A gable roof overhanging 2 ft, its ridge running east-west.
     const roof = building.roof(ctx, { level: roofLevel, points: rect(-2, -2, 34, 26), form: "gable", slopeDirectionDeg: 90, slopeRise: 0.25, thickness: inch(10), id: "roof" });
     building.walls(ctx, { level: l2, points: outline, closed: true, thickness: inch(8), top: { to: "roof", elementId: roof } });
