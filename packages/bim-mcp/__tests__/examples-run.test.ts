@@ -3598,6 +3598,11 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(far.label).toBe("Bathroom group on a wet vent: 2 venting finding(s)");
     expect(value(far).byRule).toEqual({ "trap-arm-length": 1, "trap-arm-fall": 1 });
     expect(value(far).messages?.join(" | ")).toMatch(/VC-FD1 .*2 in\. trap allows 8 ft \(IPC Table 909\.1\)/);
+
+    // The same script with the lavatory's vent left open at 9 ft, under the roof that starts at 10 ft.
+    const low = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("default: ft(12)", "default: ft(9)"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-low" });
+    expect(value(low).byRule).toEqual({ "vent-roof-terminal": 1 });
+    expect(value(low).messages?.join(" | ")).toMatch(/ends open .* below the top of the roof modeled over it/);
   }, 120_000);
 
   it("door-clearance-mep: a drain stack in front of an exterior door is an error; a pipe above the head and a sink beside it are clear", async () => {
