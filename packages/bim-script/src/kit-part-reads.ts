@@ -1,4 +1,4 @@
-import { connectorFit, levelElevationOf, partConnector, partHosting, planHeadingDeg, resolveConnectors, worldConnector, type ConnectorFacing, type ModelState, type PartHosting, type PartHostingMode, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { connectorFit, levelElevationOf, partConnector, partHosting, planHeadingDeg, worldConnector, type ConnectorFacing, type ModelState, type PartHosting, type PartHostingMode, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
