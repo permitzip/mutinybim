@@ -53,6 +53,11 @@ describe("Showcase M-212: rooftop equipment and the modeled footprint", () => {
     expect(hostState(m, unit).label).toBe(`Stands on roof ${ROOFTOP_FOOTPRINT_IDS.roof} on Roof on a 1'-2" curb`);
   });
 
+  it("the trim at the roof's edge and the light that belongs outdoors have no finding", () => {
+    expect(on(ROOFTOP_FOOTPRINT_IDS.rakeTrim)).toEqual([]);
+    expect(on(ROOFTOP_FOOTPRINT_IDS.siteLight)).toEqual([]);
+  });
+
   it("the Showcase's own rooftop equipment is inside the footprint", () => {
     for (const id of ["rtu-1", "gv-1", "vtr-1", "rd-1"]) expect(on(id).filter((f) => f.rule === "outside-building")).toEqual([]);
   });
@@ -72,7 +77,7 @@ describe("Showcase M-212: rooftop equipment and the modeled footprint", () => {
     expect(viewports.map((v) => (v as { viewId?: string }).viewId)).toEqual([ROOFTOP_FOOTPRINT_VIEW]);
     const { scene } = buildViewScene(m, ROOFTOP_FOOTPRINT_VIEW);
     const texts = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
-    for (const mark of ["M212-1", "M212-2", "M212-3"]) expect(texts.some((t) => t.includes(mark))).toBe(true);
+    for (const mark of ["M212-1", "M212-2", "M212-3", "M212-4", "M212-5"]) expect(texts.some((t) => t.includes(mark))).toBe(true);
     expect(validateModel(m).filter((i) => i.elementIds?.some((id) => rooftopIds.has(id)))).toEqual([]);
   });
 
