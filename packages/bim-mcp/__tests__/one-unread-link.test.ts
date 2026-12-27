@@ -9,6 +9,7 @@ import { DEFAULT_SETTINGS, type LinkedSurfaceElement, type ModelState } from "@p
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import { LOCAL_SCHEMAS, createBimToolServer } from "../src";
 import { hostedSurfaces } from "../src/linked-ifc";
+import { LINKED_READS_BUSY, ReadersBusy } from "../src/linked-ifc/busy";
 import { createLocalHost, startInMemoryModelServer } from "../src/local";
 
 /** A duct through the architect's wall, checked by the script itself; `clashes` asks the host to check it too. */
@@ -28,6 +29,8 @@ const link = (id: string, label: string): IfcReference => ({ id, label, currentV
 const wall: LinkedSurfaceElement = { globalId: "W1", name: "Lobby wall", kind: "wall", ifcClass: "IFCWALL", box: [3000, -2000, 0, 3200, 2000, 3500] };
 
 let broken: string[] = [];
+let busy = false;
+const links = [link("arch", "Architect"), link("struct", "Structure")];
 let client: Client;
 let close: () => Promise<void>;
 
@@ -36,7 +39,8 @@ beforeAll(async () => {
   const store = startInMemoryModelServer();
   const model: ModelState = { modelId: "links", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   await store.seed(model);
-  const load = hostedSurfaces(async () => [link("arch", "Architect"), link("struct", "Structure")], async (version) => {
+  const load = hostedSurfaces(async () => links, async (version) => {
+    if (busy) throw new ReadersBusy();
     if (broken.includes(version)) throw new Error("no file");
     return { elements: version === "arch-v1" ? [wall] : [], skipped: 0 };
   });
@@ -83,4 +87,15 @@ it("names them all when none was read", async () => {
   const own = (await run()).report?.[0]?.value;
   expect(own).toMatchObject({ total: 0, linked_models: 0, linked_unread: ["Architect", "Structure"] });
   expect(own?.warning).toContain('"Architect", "Structure". Nothing was checked against them.');
+}, 60_000);
+
+it("says the server is busy, and blames no link", async () => {
+  broken = [];
+  busy = true;
+  try {
+    const got = await run();
+    expect(got.linked_note).toBe(LINKED_READS_BUSY);
+    expect(got.report?.[0]?.value).toMatchObject({ total: 0, linked_models: 0 });
+    expect(JSON.stringify(got)).not.toMatch(/Architect|Structure/);
+  } finally { busy = false; }
 }, 60_000);

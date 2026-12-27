@@ -142,6 +142,7 @@ import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, gr
 import { savedEarlier } from "./saved-earlier";
 import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
+import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
@@ -1285,7 +1286,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     }
     if (pins && !verifyLinks) {
       // Only a host that admitted the caller says what the registration is now.
-      if (!currentRevisions) throw new ScriptToolRefusal(`Unable to verify all linked revisions on this copy. ${linkedUnread.length ? `${linkedNote} Pins need every linked model read.` : "Check access and read the current host revisions on Main."}`, "linked_revisions_unverified");
+      if (!currentRevisions) throw new ScriptToolRefusal(`Unable to verify all linked revisions on this copy. ${linkedUnread.length ? `${linkedNote} Pins need every linked model read.` : linkedNote === LINKED_READS_BUSY ? linkedNote : "Check access and read the current host revisions on Main."}`, "linked_revisions_unverified");
       throw new ScriptToolRefusal(currentRevisions.length
         ? `The linked models changed since reads.linkedRevisions was read. Main now registers ${revisionWords(currentRevisions)}. Preview again with reads.linkedRevisions set to exactly that, or with reads: { linked: true } to read what is current.`
         : "Main registers no linked model now. Remove reads.linkedRevisions and preview again.", "stale_linked_revisions");

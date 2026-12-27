@@ -67,8 +67,8 @@ const readerWithout = (...broken: string[]) => async (version: string) => {
 test.each<[string, IfcReference, Parameters<typeof hostedSurfaces>[1], RegExp]>([
   ["its file can't be read", labelled("b", "Structure"), readerWithout("b-active"), /^Linked IFC not read: "Structure" couldn't be read\. Clashes with it are unverified\. /],
   ["it is still converting", labelled("b", "Structure", { currentVersionId: "b-new" }), readerWithout(), /"Structure" has no converted file to read/],
-  ["its converted file is over the limit", labelled("b", "Structure", { versions: fixture("b").versions.map(v => ({ ...v, fragBytes: 129 * 1024 ** 2 })) }), readerWithout(), /"Structure" is more than one read takes/],
-  ["it has too many elements", labelled("b", "Structure"), async id => ({ elements: id === "b-active" ? Array.from({ length: 50_001 }, () => wall("w")) : [wall(id)], skipped: 0 }), /"Structure" is more than one read takes/],
+  ["its converted file is over the limit", labelled("b", "Structure", { versions: fixture("b").versions.map(v => ({ ...v, fragBytes: 129 * 1024 ** 2 })) }), readerWithout(), /"Structure" is too large to read/],
+  ["it has too many elements", labelled("b", "Structure"), async id => ({ elements: id === "b-active" ? Array.from({ length: 50_001 }, () => wall("w")) : [wall(id)], skipped: 0 }), /"Structure" is too large to read/],
 ])("one link that isn't read leaves the others in, and is named: %s", async (_why, bad, read, words) => {
   const load = hostedSurfaces(async () => [labelled("a", "Architect"), bad, labelled("c", "Ductwork")], read);
   const got = await load("m-1", allow);
@@ -90,6 +90,106 @@ test("every link is named when none is read, and a long list is counted", async 
   const nine = await hostedSurfaces(async () => Array.from({ length: 9 }, (_, i) => labelled(`l${i}`, `Link ${i}`)), readerWithout())("m-1", allow);
   expect(nine.sources).toHaveLength(8);
   expect(nine.unread?.map(l => l.label)).toEqual(["Link 8"]);
+});
+
+/** A host whose two read slots are both taken by files that never arrive. Its third read is refused. */
+function busyReader(): { read: ReturnType<typeof fragmentReader>; free: () => void } {
+  const held = new AbortController();
+  const read = fragmentReader({ open: () => new Promise(() => {}) });
+  const at = fixture("x").adjustment;
+  for (const id of ["one", "two"]) void read(id, 2, at, undefined, held.signal).catch(() => {});
+  return { read, free: () => held.abort() };
+}
+
+test.each([[0], [1]])("a busy server is said of the server, not of a link (after %i links were read)", async readFirst => {
+  const { read: busy, free } = busyReader();
+  let reads = 0;
+  const load = hostedSurfaces(async () => [labelled("a", "Architect"), labelled("b", "Structure"), labelled("c", "Ductwork")],
+    async (...args) => ++reads <= readFirst ? { elements: [wall("w")], skipped: 0 } : busy(...args));
+  const got = await load("m-1", allow);
+  expect(got).toEqual({ sources: [], note: "The server is busy reading other linked models, so none were read here. Linked clashes are unverified. Run it again in a minute." });
+  expect(reads).toBe(readFirst + 1);
+  free();
+});
+
+test("a read stopped by its run gives its slot back, even while its file never arrives", async () => {
+  const { read, free } = busyReader();
+  const at = fixture("x").adjustment;
+  await expect(read("three", 2, at)).rejects.toThrow("busy");
+  free();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const stop = new AbortController();
+  const next = read("four", 2, at, undefined, stop.signal);
+  stop.abort();
+  await expect(next).rejects.not.toThrow("busy");
+});
+
+test("one run starts eight reads at most, whatever their result", async () => {
+  const refs = Array.from({ length: 30 }, (_, i) => labelled(`l${i}`, `Link ${i}`));
+  const fail = jest.fn(async () => { throw new Error("private"); });
+  const none = await hostedSurfaces(async () => refs, fail)("m-1", allow);
+  expect(fail).toHaveBeenCalledTimes(8);
+  expect(none.unread).toHaveLength(30);
+  // The ninth reads well, but eight reads were spent. A link with nothing to read spends none.
+  const ninth = jest.fn(readerWithout(...refs.slice(0, 8).map(r => `${r.id}-active`)));
+  const after = await hostedSurfaces(async () => refs.slice(0, 9), ninth)("m-1", allow);
+  expect(ninth).toHaveBeenCalledTimes(8);
+  expect(after.sources).toEqual([]);
+  expect(after.unread?.map(l => l.label)).toEqual(refs.slice(0, 9).map(r => r.label));
+  const waiting = labelled("w", "Waiting", { currentVersionId: "none" });
+  const last = await hostedSurfaces(async () => [waiting, ...refs.slice(0, 8)], readerWithout())("m-1", allow);
+  expect(last.sources).toHaveLength(8);
+  const past = await hostedSurfaces(async () => refs.slice(0, 9), readerWithout())("m-1", allow);
+  expect(past.note).toContain(`"Link 8" is past the 8 links one run tries`);
+});
+
+test("a file's bytes count once its read starts, and a full read starts no more", async () => {
+  const sized = (id: string, mb: number) => labelled(id, id.toUpperCase(), { versions: fixture(id).versions.map(v => ({ ...v, fragBytes: mb * 1024 ** 2 })) });
+  const read = jest.fn(readerWithout("b-active"));
+  const spent = await hostedSurfaces(async () => [sized("a", 64), sized("b", 64), sized("c", 64)], read)("m-1", allow);
+  expect(read.mock.calls.map(([id]) => id)).toEqual(["a-active", "b-active"]);
+  expect(spent.sources.map(s => s.label)).toEqual(["A"]);
+  expect(spent.unread?.map(l => l.label)).toEqual(["B", "C"]);
+  expect(spent.note).toContain(`"B" couldn't be read, "C" was left out because this run reached its size limit.`);
+  // A read that turns out too large keeps its charge too.
+  const large = jest.fn(async (id: string) => ({ elements: id === "b-active" ? Array.from({ length: 50_001 }, () => wall("w")) : [wall(id)], skipped: 0 }));
+  expect((await hostedSurfaces(async () => [sized("a", 64), sized("b", 64), sized("c", 64)], large)("m-1", allow)).unread?.map(l => l.label)).toEqual(["B", "C"]);
+  expect(large).toHaveBeenCalledTimes(2);
+  // A link skipped before its read starts uses nothing, so a later one that fits is read.
+  const waiting = sized("w", 100);
+  const fits = await hostedSurfaces(async () => [{ ...waiting, currentVersionId: "none" }, sized("a", 100), sized("b", 100), sized("c", 20)], readerWithout())("m-1", allow);
+  expect(fits.sources.map(s => s.label)).toEqual(["A", "C"]);
+  const full = jest.fn(async () => ({ elements: Array.from({ length: 50_000 }, () => wall("w")), skipped: 0 }));
+  const kept = await hostedSurfaces(async () => [labelled("a", "A"), labelled("b", "B"), labelled("c", "C")], full)("m-1", allow);
+  expect(full).toHaveBeenCalledTimes(1);
+  expect(kept.sources.map(s => s.label)).toEqual(["A"]);
+});
+
+test("a hung link stops at the run's own time limit and costs none already read", async () => {
+  jest.useFakeTimers();
+  try {
+    const signals: (AbortSignal | undefined)[] = [];
+    const read = jest.fn(async (id: string, _bytes: number, _at: unknown, _points: unknown, signal?: AbortSignal) => {
+      signals.push(signal);
+      if (id === "b-active") await new Promise(() => {});
+      await new Promise(resolve => setTimeout(resolve, 20_000));
+      return { elements: [wall(id)], skipped: 0 };
+    });
+    const load = hostedSurfaces(async () => [labelled("a", "Architect"), labelled("b", "Structure"), labelled("c", "Ductwork")], read);
+    let got: Awaited<ReturnType<typeof load>> | undefined;
+    void load("m-1", allow).then(answer => { got = answer; });
+    // The first took 20 s, so the hung one gets the 10 s left, not 30 more.
+    await jest.advanceTimersByTimeAsync(29_900);
+    expect(got).toBeUndefined();
+    expect(signals.map(s => s?.aborted)).toEqual([false, false]);
+    await jest.advanceTimersByTimeAsync(200);
+    expect(got?.sources.map(s => s.label)).toEqual(["Architect"]);
+    expect(got?.unread?.map(l => l.label)).toEqual(["Structure", "Ductwork"]);
+    expect(got?.note).toContain(`"Structure" wasn't finished in time, "Ductwork" wasn't reached in time. Clashes with them are unverified.`);
+    expect(signals.map(s => s?.aborted)).toEqual([true, true]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally { jest.useRealTimers(); }
 });
 
 test("one unread link keeps a pinned read empty, and a copy's recheck covers the unread one", async () => {
