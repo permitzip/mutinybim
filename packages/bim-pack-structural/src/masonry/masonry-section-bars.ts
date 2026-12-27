@@ -38,8 +38,9 @@ export function masonrySectionBars(ctx: SectionGraphicsContext, el: BimElement):
   if (!lengthwise && Math.abs(turned) < Math.cos(Math.PI / 180)) return [];
   const put = (u: number, v: number) => { const p = read.toPlan(u, v), x = p.x - ctx.cutStart.x, y = p.y - ctx.cutStart.y; return [x * ctx.axis.x + y * ctx.axis.y, x * ctx.look.x + y * ctx.look.y] as const; };
   const see = (b: MasonryBox): Seen => {
-    const [a, c] = [put(b.u0, b.v0), put(b.u1, b.v1)];
-    const pair = (i: 0 | 1): readonly [number, number] => [Math.min(a[i], c[i]), Math.max(a[i], c[i])];
+    // Near-parallel cuts can have both opposite corners on the same side.
+    const a = put(b.u0, b.v0), c = put(b.u1, b.v1), d = put(b.u1, b.v0), e = put(b.u0, b.v1);
+    const pair = (i: 0 | 1): readonly [number, number] => [Math.min(a[i], c[i], d[i], e[i]), Math.max(a[i], c[i], d[i], e[i])];
     const z = ctx.floorMm + read.baseMm;
     return { along: pair(0), deep: pair(1), up: [z + b.z0, z + b.z1] };
   };
