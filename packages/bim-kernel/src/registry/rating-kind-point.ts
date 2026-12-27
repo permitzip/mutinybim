@@ -1,4 +1,5 @@
 import { defineExtensionPoint } from "../packs/contract";
+import { draftElements } from "../store";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { elementValueSource } from "../elements/types";
@@ -152,7 +153,14 @@ export function elementRatings(
   }
   if (!swap) return { ratings: rows.map((row) => { const value = read(row, elements, el); return { kind: row.id, label: row.label, value, text: words(row, value) }; }), losses: [] };
   const type = swap.type;
-  const swapped = type ? { ...elements, [type.id]: type } : elements;
+  // Existing types need no overlay. A starter not yet in the model must
+  // only be visible to this comparison, never written into the original.
+  let swapped = elements;
+  if (type && elements[type.id] !== type) {
+    const overlay = draftElements(elements);
+    overlay[type.id] = type;
+    swapped = overlay;
+  }
   const retyped = { ...el, typeId: type ? type.id : undefined } as BimElement;
   const name = type ? `"${swap.name ?? ("name" in type && typeof type.name === "string" ? type.name : type.id)}"` : "no type";
   const losses: string[] = [];

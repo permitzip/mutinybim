@@ -109,6 +109,18 @@ describe("building.ratings", () => {
     expect(reports.typeAfter).toBe("dt-45-stc46");
   });
 
+  it("does not substitute a starter for a saved type outside a partial read", async () => {
+    const m = twoLevels("ratings-unread-swap");
+    const proposed = "architecture.type.door_single_flush_3070";
+    m.ok({ type: "create_element_type", typeId: proposed, name: "Saved door", forKinds: ["opening"], values: { "arch.fire_rating": "60 min" } });
+    m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } });
+    m.ok({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "w", s: 1500, side: 1, size: { widthMm: 900 }, mark: "D1" });
+    const script = defineScript({ kind: "layout", reads: { levels: true, kinds: ["opening", "wall"] }, parameters: {}, run(ctx) {
+      building.ratings(ctx, "d", { typeId: proposed });
+    } });
+    await expect(runScript(script, { slice: sliceModel(m.head, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "sha256:ratings-missing-swap" })).rejects.toThrow(/outside this read/);
+  });
+
   it("refuses, rather than reads as unrated, an element whose type the read left out", async () => {
     const m = twoLevels("ratings-partial");
     m.ok({ type: "create_element_type", typeId: "stc50", name: "Partition STC 50", forKinds: ["wall"], values: { "architecture.acoustic_rating": "STC 50" } });

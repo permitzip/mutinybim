@@ -28,12 +28,14 @@ const H1 = 3658; // 12 ft, as Level 1's walls.
 
 export function showcaseRatingSwap(): readonly Command[] {
   return [
+    // The example states an acoustic rating for this assembly alone.
+    { type: "create_element_type", typeId: "type-rating-swap-partition", name: 'Interior Partition — 5" Acoustic Gypsum, STC 45', forKinds: ["wall"], values: { "material.layer_set": "architecture.int_partition_gypsum", "material.id": "architecture.gypsum_partition", "architecture.wall_function": "INTERIOR", "architecture.acoustic_rating": "STC 45" } },
     { type: "create_element_type", typeId: RATING_SWAP_DOOR_TYPE, name: "HM Door 3070, 45 min, STC 45", forKinds: ["opening"], values: { "arch.fire_rating": "45 min", "architecture.acoustic_rating": "STC 45" } },
     { type: "create_element_type", typeId: RATING_SWAP_PROPOSED_TYPE, name: "HM Door 3070, 45 min", forKinds: ["opening"], values: { "arch.fire_rating": "45 min" } },
     // Isolated, hidden and demolished before New Construction, like the A-103 type-swap fixtures beside it.
     { type: "create_group", groupId: RATING_SWAP_GROUP, name: "A-1140 Rating swap", defaultVisibility: "hide" },
     {
-      type: "create_element", elementId: RATING_SWAP_WALL, levelId: "L1", kind: "wall", typeId: "type-wall-interior",
+      type: "create_element", elementId: RATING_SWAP_WALL, levelId: "L1", kind: "wall", typeId: "type-rating-swap-partition",
       placement: { kind: "line", start: { x: -22000, y: 22500 }, end: { x: -18000, y: 22500 } }, size: { heightMm: H1 },
     },
     {

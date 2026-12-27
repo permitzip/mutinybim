@@ -44,6 +44,9 @@ export function ratingSwapSheetSpec(model: ModelState, request: CalcSheetBuildRe
     const type = saved?.kind === "element_type" ? saved : starter ? starterTypeRecord(starter) : null;
     if (!type) return { refused: `No element type ${o.typeId} in the model or the starter types.` };
     if (type.forKinds && !type.forKinds.includes(el.kind)) return { refused: `${type.name} is a type for ${type.forKinds.map((k) => `${k}s`).join(" and ")}; ${nameOf(el)} is a ${el.kind.replace(/_/g, " ")}.` };
+    if (starter?.variant !== undefined && el.kind === "opening" && el.openingType !== starter.variant) {
+      return { refused: `${type.name} is for a ${starter.variant}; ${nameOf(el)} is a ${el.openingType}.` };
+    }
     const read = elementRatings(model.elements, el, { type, name: type.name });
     swap = { name: type.name, rows: read.ratings, losses: read.losses };
   }
@@ -90,5 +93,6 @@ export const RATING_SWAP_SHEET: CalcSheetTemplateRow = {
   id: RATING_SWAP_SHEET_ID,
   label: "Type swap: every rating it keeps, loses or lowers",
   discipline: "architecture",
+  subjectKinds: ["wall", "opening", "slab", "ceiling"],
   build: (model, request) => ratingSwapSheetSpec(model, request),
 };

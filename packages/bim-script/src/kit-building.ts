@@ -4155,6 +4155,10 @@ export const building = {
       const own = model.elements[typeId];
       if (own && own.kind !== "element_type") throw new ScriptRunError(`"${typeId}" is a ${own.kind.replace(/_/g, " ")}, not an element type.`);
       const starter = own ? null : starterElementType(typeId);
+      const slice = sliceOf(ctx);
+      if (starter && slice && !sliceHoldsAll(slice, "element_type") && !slice.reads.ids?.includes(typeId)) {
+        throw new ScriptReadError(`Cannot distinguish starter defaults from a saved type "${typeId}" outside this read. Include "element_type" in reads.kinds or the proposed type in reads.ids.`);
+      }
       const type = own?.kind === "element_type" ? own : starter ? starterTypeRecord(starter) : null;
       if (!type) throw new ScriptRunError(`No element type "${typeId}" in the model or the add-ons' starter types. Pass a type id the model has (include "element_type" in reads.kinds), a starter type id, or null for no type.`);
       // The same lines set_element_type holds, so a swap read here is one building.setType can make.

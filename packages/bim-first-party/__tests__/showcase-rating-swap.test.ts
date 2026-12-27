@@ -48,7 +48,9 @@ describe("A-1140 door type swap against every rating", () => {
     expect(text).toContain("Fire resistance | 45-minute | 45-minute | kept");
     expect(text).toContain("Sound transmission class | STC 45 | not rated | LOST");
     expect(text).toContain('1 | Sound transmission class: STC 45 now, none with "HM Door 3070, 45 min".');
-    // The host is the Showcase's interior partition type, STC 45 since #2324.
+    // Only this sample host uses the declared STC 45 assembly.
+    expect(model.elements[RATING_SWAP_WALL]).toMatchObject({ typeId: "type-rating-swap-partition" });
+    expect(model.elements["type-wall-interior"]).not.toMatchObject({ values: { "architecture.acoustic_rating": "STC 45" } });
     expect(text).toContain("Sound transmission class | STC 45");
     const svg = print(model);
     for (const words of ["DOOR RS1", "LOST", "STC 45"]) expect(svg).toContain(words);
