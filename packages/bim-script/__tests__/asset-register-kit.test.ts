@@ -89,6 +89,16 @@ describe("asset register in the kit (#2263)", () => {
       .rejects.toThrow(/parts\.setAssetCare option "expectedLifeYear" .*did you mean "expectedLifeYears"/);
   });
 
+  it("requires the placed ID when two units share a mark", async () => {
+    await expect(run((ctx) => {
+      place(ctx);
+      parts.setAssetCare(ctx, "t.pump", { warrantyStartPerUnit: true });
+      const pump = equipment.place(ctx, { level: "L1", type: "t.pump", at: at(3500, 1000), mark: "P-1" });
+      expect(parts.setWarrantyStart(ctx, pump.id, "2027-01-01")).toEqual({ partId: pump.id });
+      parts.setWarrantyStart(ctx, "P-1", "2027-06-01");
+    })).rejects.toThrow(/more than one placed part has mark/);
+  });
+
   it("refuses bad input in words", async () => {
     await expect(run((ctx) => { place(ctx); parts.setAssetCare(ctx, "t.pump", { warrantyStart: "soon" }); })).rejects.toThrow(/parts\.setAssetCare: Pump Inline: "soon" isn't a date written YYYY-MM-DD/);
     await expect(run((ctx) => { place(ctx); parts.setWarrantyStart(ctx, "P-1", "2027-01-01"); })).rejects.toThrow(/keeps one warranty start for every unit/);
@@ -99,7 +109,29 @@ describe("asset register in the kit (#2263)", () => {
   it("refuses to read the register from a slice that would make spaces or systems read missing", async () => {
     await expect(run((ctx) => {
       schedule.assetRegister(ctx);
-    }, { kinds: ["part", "part_type"] })).rejects.toThrow(/add "level", "space", "room", "run_segment", "run_fitting", "mep_system" to reads\.kinds/);
+    }, { kinds: ["part", "part_type"] })).rejects.toThrow(/add "level", "space", "room", "run_segment", "run_fitting", "mep_system", "service_link" to reads\.kinds/);
+  });
+
+  it("refuses a level or zone slice even when it holds every kind", async () => {
+    const reads = { all: true } as const;
+    const script = defineScript({ kind: "layout", reads, parameters: {}, run: (ctx) => { schedule.assetRegister(ctx); } });
+    const slice = sliceModel(baseModel(), reads, [], FEATURES, {}, { areaOnly: true });
+    await expect(runScript(script, { slice, values: {}, scriptHash: "sha256:asset-register-area" })).rejects.toThrow(/without a level or zone/);
+  });
+
+  it("reads a transformer's system up its served-from feeder", async () => {
+    let reg: AssetRegister | undefined;
+    await run((ctx) => {
+      building.space(ctx, { level: "L1", number: "P-01", name: "Plant room", outline: [at(0, 0), at(8000, 0), at(8000, 6000), at(0, 6000)], id: "sp-plant" });
+      const mdp = equipment.place(ctx, { level: "L1", type: "builtin:switchboard-800-480@3", at: at(1500, 4500), mark: "MDP" });
+      const t1 = equipment.place(ctx, { level: "L1", type: "builtin:transformer-75kva@1", at: at(4000, 4500), mark: "T-1" });
+      ctx.edit({ type: "create_service_link", linkId: "fdr-t1", sourceId: mdp.id, positions: [2, 4, 6], members: [{ elementId: t1.id }], electrical: { ratingA: 125 } });
+      reg = schedule.assetRegister(ctx, { categories: ["electrical_equipment"] });
+    });
+    const t1 = reg!.rows.find((r) => r.mark === "T-1")!;
+    expect(t1.system).toMatchObject({ basis: "inferred", value: [{ id: "fdr-t1", name: "Power: MDP-2,4,6", via: "served_from", complete: true }] });
+    expect(reg!.rows.find((r) => r.mark === "MDP")!.system.basis).toBe("missing");
+    expect(reg!.problems).toEqual([]);
   });
 
   it("is in the reference and the declarations", () => {

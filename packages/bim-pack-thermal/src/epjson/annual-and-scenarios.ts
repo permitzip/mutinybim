@@ -136,6 +136,11 @@ function finiteNum(v: unknown, fallback = 0): number {
   return fallback;
 }
 
+// The selected facility meters report consumption. Signed net export is a different meter.
+function isConsumption(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
+}
+
 function reportedPower(value: unknown): number | null {
   const power = finiteNum(value, Number.NaN);
   return power >= 0 ? power : null;
@@ -274,7 +279,7 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
         row--;
         for (const i of complete) {
           if (hourly && hour !== 24 && dailyMeters.includes(i)) continue;
-          if (!Number.isFinite(finiteNum(cells[i], Number.NaN))) complete.delete(i);
+          if (!isConsumption(finiteNum(cells[i], Number.NaN))) complete.delete(i);
         }
       }
     }
@@ -668,7 +673,7 @@ export function parseAnnualEnergyResults(
             const kwh = finiteNum(cells[c], NaN) * unitScaleToKwh(h);
             if (!Number.isFinite(kwh)) continue;
             if (/^electricity(?::facility)?\s*\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]$/i.test(h)) {
-              if (tabularElectricity.has(mIdx)) continue;
+              if (!isConsumption(kwh) || tabularElectricity.has(mIdx)) continue;
               tabularElectricity.set(mIdx, kwh);
             }
             sumMonth = (sumMonth ?? 0) + kwh;
@@ -755,19 +760,26 @@ export function parseAnnualEnergyResults(
           ? `Skipped ${headers[i]} because readings are missing. Check the full weather year.`
           : `Could not verify a full weather year for ${headers[i]}. Check for missing or repeated dates.`);
       }
-      if (intervals) {
+      // Monthly-only files also identify the twelve reporting rows. A table
+      // for one fuel must not conceal a blank in another facility meter.
+      if (year) {
         for (const i of monthlyMeters) {
           const months = new Set<number>();
-          for (const row of intervals.monthEnds) {
+          for (const row of year) {
             const cells = splitCsvLine(lines[row] ?? "");
-            if (Number.isFinite(finiteNum(cells[i], Number.NaN))) continue;
+            if (isConsumption(finiteNum(cells[i], Number.NaN))) continue;
             const month = parseMonthIndexFromLabel(cells[0] ?? "");
             if (month !== null) months.add(month);
           }
           if (!months.size) continue;
-          const column = candidates.find((j) => names[j] === names[i] && intervals.complete.has(j));
+          const column = candidates.find((j) => names[j] === names[i] && intervals?.complete.has(j));
           if (column === undefined) {
-            for (const month of months) partialMeterMonths.add(month);
+            for (const month of months) {
+              // A validated electricity bill already fills this gap in an all-electric
+              // profile. It cannot establish the total for a multi-fuel month.
+              if (meters.length === 1 && i === elecIdx && tabularMonths.has(month) && tabularElectricity.has(month)) continue;
+              partialMeterMonths.add(month);
+            }
             warnings.push(`Missing readings in ${headers[i]}. Supply a complete monthly, daily or hourly series for this meter.`);
           } else {
             fallback.set(i, { column, months });
@@ -806,10 +818,12 @@ export function parseAnnualEnergyResults(
             use = intervalRow && intervals.complete.has(i) && intervals.dayEnds.has(r);
           }
           if (!use) continue;
-          const value = kwh(cells, i);
+          const reading = kwh(cells, i);
+          const value = isConsumption(reading) ? reading : Number.NaN;
           // Missing readings in a verified interval year have already been
-          // flagged. Keep independent fuels. Partial CSV rows still need all cells.
-          if (intervals && !Number.isFinite(value)) continue;
+          // flagged, as have blanks in a verified monthly file. Keep the
+          // other fuels in those rows. Partial CSV rows still need all cells.
+          if (year && !Number.isFinite(value)) continue;
           mTotal = (mTotal ?? 0) + value;
           if (meter === elecIdx) eVal = value;
           if (meter === gasIdx) gVal = value;
@@ -838,7 +852,21 @@ export function parseAnnualEnergyResults(
       if (meterMonthly.size < 12) {
         warnings.push(`Incomplete facility meter data (${meterMonthly.size} of 12 months). Check the missing months before using this profile.`);
       }
-      if (hasMeterElectricity) electricityTotalKwh ??= mtrElec;
+      if (hasMeterElectricity && electricityTotalKwh === undefined) {
+        // A complete all-electric year may include replacement bills. Count
+        // only months that actually supplied the profile from the table.
+        if (meters.length === 1 && monthlyMeters.includes(elecIdx) && meterMonthly.size < 12) {
+          let replacements = 0;
+          let count = meterMonthly.size;
+          for (const [month, kwh] of tabularElectricity) {
+            if (meterMonthly.has(month) || !tabularMonths.has(month)) continue;
+            replacements += kwh;
+            count++;
+          }
+          if (count === 12) mtrElec += replacements;
+        }
+        electricityTotalKwh = mtrElec;
+      }
       if (fuelTotalKwh === 0 && mtrGas > 0) fuelTotalKwh = mtrGas;
     }
   }
