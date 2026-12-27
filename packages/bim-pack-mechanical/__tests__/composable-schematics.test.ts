@@ -8,6 +8,7 @@
 import {
   asElementId,
   composePartSchematic,
+  connectorRoleOf,
   deriveRuns,
   DIAGRAM_GRAPH_POINT,
   DIAGRAM_LAYOUT_POINT,
@@ -119,7 +120,7 @@ function makePipeSegment(
   systemId: string,
   nominalMm: number,
   startLink: { readonly elementId: ElementId; readonly port: string },
-  endLink: { readonly elementId: ElementId; readonly port: string },
+  endLink?: { readonly elementId: ElementId; readonly port: string },
   flow = 0,
 ): RunSegment {
   return {
@@ -133,7 +134,7 @@ function makePipeSegment(
     start: { x: 0, y: 0, z: 3000 },
     end: { x: 4000, y: 0, z: 3000 },
     size: { shape: "pipe", nominalMm, material: "steel" },
-    links: { start: startLink, end: endLink },
+    links: { start: startLink, ...(endLink ? { end: endLink } : {}) },
     branches: [],
     flow,
   };
@@ -540,6 +541,57 @@ describe("Track A1: Composable HVAC & hydronic schematics, glyphs, and couplings
       expect(fallback.sectionBoxes).toHaveLength(1);
       expect(fallback.items.some((it) => it.shape === "text" && it.lines.some((l) => l.text.includes("Desiccant")))).toBe(true);
     });
+  });
+
+  it.each([
+    { coilGpm: 0, coupled: true, condenserGpm: 200 },
+    { coilGpm: 60, coupled: true, condenserGpm: 60 },
+    { coilGpm: 60, coupled: false, condenserGpm: 200 },
+  ])("counts coil demand without counting valve ratings ($coilGpm GPM, coupled: $coupled)", ({ coilGpm, coupled, condenserGpm }) => {
+    const elements: Record<string, BimElement> = {};
+    const add = (el: BimElement) => { elements[el.id] = el; };
+    const ref = (id: string, port: string) => ({ elementId: asElementId(id), port });
+    const def = chillerDef();
+    const ports = def.connectors.map(c => ({ ...c, flow: c.systemKind.startsWith("chilled_water_") ? 80 : 200 }));
+    add(makePartType("chiller", {
+      ...def, connectors: ports,
+      typeParams: coupled ? [] : [{ name: "network_coupling", label: "Couple circuits", kind: "boolean" }],
+      typeValues: coupled ? {} : { network_coupling: false },
+    }));
+    const unit = makePart("unit", "chiller", "Unit", {},
+      Object.fromEntries(ports.map(c => [c.id, ref(c.id, "start")])));
+    add(unit);
+    if (coilGpm) {
+      add(makePartType("pt-ahu", modularAhuDef()));
+      add(makePart("ahu", "pt-ahu", "AHU", { cooling_tons: 25 }, { chw_in: ref("stub-chw_out", "end") }));
+    }
+    // A valve on each leg. All far ends are open except the optional 25 ton, 10°F ΔT coil (60 GPM).
+    for (const c of ports) {
+      add(makeSystem(c.systemKind, c.systemKind, "pipe", c.systemKind));
+      const valve = "valve-" + c.id, stub = "stub-" + c.id;
+      const near = c.flowDirection === "out" ? "in" : "out";
+      const far = near === "in" ? "out" : "in";
+      add(makePartType("pt-" + valve, {
+        ...def, familyName: "Valve", typeName: "Inline", category: "pipe_accessory",
+        typeParams: [], typeValues: {}, instanceParams: [], sections: [], sectionLinks: [],
+        connectors: [{ ...c, id: "in", flowDirection: "in" }, { ...c, id: "out", flowDirection: "out" }],
+      }));
+      add(makePart(valve, "pt-" + valve, valve, {}, { [near]: ref(c.id, "end"), [far]: ref(stub, "start") }));
+      add(makePipeSegment(c.id, c.systemKind, 100, ref(unit.id, c.id), ref(valve, near)));
+      const end = coilGpm && c.id === "chw_out" ? ref("ahu", "chw_in") : undefined;
+      add(makePipeSegment(stub, c.systemKind, 100, ref(valve, far), end));
+    }
+    withPackSet(testPackSet(), () => {
+      expect(connectorRoleOf(elements, unit, "chw_in")).toBe("source");
+      expect(connectorRoleOf(elements, unit, "cw_in")).toBe("load");
+      expect(connectorRoleOf(elements, elements["valve-chw_out"] as PartInstance, "in")).toBe("passthrough");
+      deriveRuns(elements, ports.map(c => asElementId(c.id)));
+    });
+    const flows = (port: string) => [port, "stub-" + port].map(id => (elements[id] as RunSegment).flow);
+    expect(flows("cw_in")).toEqual([condenserGpm, condenserGpm]);
+    expect(flows("cw_out")).toEqual([200, 200]);
+    expect(flows("chw_in")).toEqual([0, 0]);
+    expect(flows("chw_out")).toEqual([coilGpm, coilGpm]);
   });
 
   it("propagates derived CHW GPM and condenser GPM through AIR_HYDRONIC_COUPLING and HYDRONIC_PLANT_COUPLING in deriveRuns", () => {
