@@ -4096,6 +4096,13 @@ export default defineScript({
     topics: ["photometric overlay", "iso-contours", "footcandle grid", "egress plan", "life safety plan"],
   },
   {
+    name: "electrical.boxFill",
+    summary: "Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition). You give the box volume and its contents; nothing is read from the model or assumed. Each device strap takes two allowances for each gang by the largest conductor connected to it, all internal clamps take one by the largest conductor in the box, studs and hickeys one for each kind, grounds one for the first four and a quarter for each more, and terminal blocks one each from 2023. On ok, run.values has the volume of each part, required_in3, available_in3, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. Anything left out, a conductor over 6 AWG, or a terminal block under NEC 2020 gives `Not verified` with the reason in run.issues, so say 0 or [] for none. Compared before rounding. Doesn't cover conduit bodies, pull boxes (314.28), box depth (314.24) or the canopy exception, and doesn't choose a box.",
+    signature: "boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult",
+    example: kitExampleSource("box-fill"),
+    topics: ["box fill", "junction box size", "outlet box volume", "device box", "cubic inches", "too many wires in a box", "NEC 314.16", "volume allowance", "nec.box_fill"],
+  },
+  {
     name: "electrical.supplyFromHost",
     summary: "Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`). They are then on the circuit feeding the part they hang on, appear as supplied when the head has one power input and the host has a single branch circuit, and their load counts on that circuit and panel (`ctx.read(\"electrical.loads\")` lists them with `throughHost`). A head with a circuit of its own counts there instead. Circuit multi-input devices directly. For a passive rail, declare load_va as zero to distinguish it from a missing load. `on: false` clears it.",
     signature: "supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]",
@@ -5192,7 +5199,7 @@ export default defineScript({
   },
   {
     name: "checks.findingLedger",
-    summary: "The finding ledger for some elements, read-only (#2261): each finding about them (clashes checked near them, the model's own sources such as blocking open questions and requirements, and every decision on file that names them), where it stands on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version` for a decision on an older check version, `lapsed`), who decided, when and why, a `retracted` field when the latest decision took an earlier one back (the finding reads open again), and the questions and determinations it links to: an RFI its decision's reason cites by number or id (whole word), one linked by a typed link to `{ kind: \"finding\", id }`, and a determination linked to a cited question. `found` is true when a source reported it this run, false when its source was read and didn't, null when its source wasn't read. `sources` picks source ids (`\"lint_rule\"` is the clash check; an unknown id is refused); `open: true` keeps only those still needing someone. Omit `elementIds` for every finding; an empty list is refused. Asked ids the model lacks are listed in `missingElementIds`; decisions this release can't read are counted in `unreadableDecisions`. A person records a decision (`record_finding_disposition`); a script never does. Needs the whole model (`reads: { all: true }`). See the finding-trace example.",
+    summary: "The finding ledger for some elements, read-only (#2261): each finding about them (clashes checked near them, the model's own sources such as blocking open questions and requirements, and every decision on file that names them), where it stands on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version` for a decision on an older check version, `lapsed`), who decided, when and why, a `retracted` field when the latest decision took an earlier one back (the finding reads open again), and the questions and determinations it links to: an RFI its decision's reason cites by number or id (whole word), one linked by a typed link to `{ kind: \"finding\", id }`, and a determination linked to a cited question. `found` is true when a source reported it this run, false when its source was read and didn't, null when its source wasn't read. `sources` picks source ids (`\"lint_rule\"` is the clash check; an unknown id is refused); `open: true` keeps only those still needing someone. Omit `elementIds` for every finding; an empty list is refused. Asked ids the model lacks are listed in `missingElementIds`; decisions this release can't read are counted in `unreadableDecisions`. A person records a decision (`record_finding_disposition`); a script never does. Needs the whole model (`reads: { all: true }`). See the finding-trace example. With linked reads, clashes sharing a finding ID across files appear on one row. Its `linkedOccurrences` lists each message and its model and GlobalId.",
     signature: "findingLedger(ctx: ScriptContext, spec?: FindingLedgerSpec): FindingTrace",
     example: route(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    const beam = building.beam(ctx, { level, from: at(10, 0), to: at(10, 20), width: units.in(8), depth: units.in(18), baseOffset: units.ft(10) });\n    const duct = routes.along(ctx, { level, domain: "duct", size: routes.rect(units.in(12), units.in(8)), system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(0, 10), at(20, 10)] }).segment(1);\n    const ledger = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });\n    ctx.report("Finding ledger", ledger.entries.map((e) => ({ finding: e.findingId, standing: e.standingWords, decidedBy: e.decision?.decidedBy ?? null, rfis: e.links.questions.map((q) => q.label) })));`, "{ all: true }"),
     topics: ["finding ledger", "clash decisions", "accepted clash", "waived", "deferred", "retracted", "who decided", "why is this duct here", "feedback log", "rfi link", "traceability", "standing", "disposition"],
@@ -5341,7 +5348,7 @@ export default defineScript({
   },
   {
     name: "documents.coordinationTrace",
-    summary: "Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`, and the findings about them (#2261): each with its standing on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, a `retracted` field when the decision was taken back, and the questions and determinations it links to (as `checks.findingLedger` gives them). Decisions on clashes are listed always; `{ clashes: true }` also runs the clash check near the elements so open clashes join. On a partial read the findings are empty and `findingsNotRead` says why.",
+    summary: "Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`, and the findings about them (#2261): each with its standing on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, a `retracted` field when the decision was taken back, and the questions and determinations it links to (as `checks.findingLedger` gives them). Decisions on clashes are listed always; `{ clashes: true }` also runs the clash check near the elements so open clashes join. On a partial read the findings are empty and `findingsNotRead` says why. With linked reads, clashes sharing a finding ID across files appear on one row. Its `linkedOccurrences` lists each message and its model and GlobalId.",
     signature: "coordinationTrace(ctx: ScriptContext, elementIds: readonly string[], options?: CoordinationTraceOptions): CoordinationTraceWithFindings",
     example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);\n    const trace = documents.coordinationTrace(ctx, ids);\n    ctx.report("Trace", { sheets: trace.sheets.length, questions: trace.questions.length, submittals: trace.submittals.length, findings: trace.findings.map((f) => [f.findingId, f.standingWords]) });`, "{ all: true }"),
     topics: ["coordination", "rfi", "submittal", "divergence", "storybook", "sheets", "traceability", "findings", "clash decisions", "why is this here"],
@@ -7282,6 +7289,36 @@ export default defineScript({
     example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const mirrorWallId = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(4), y: units.m(0) }, height: units.m(3), thickness: units.mm(150) });\n    rendering.setMaterialPlanarReflection(ctx, mirrorWallId, { enabled: true, opacity: 0.85 });`, "{ levels: true }"),
     topics: ["rendering", "material", "reflection", "mirror", "water", "planar"],
   },
+  {
+    name: "starters.rules",
+    summary: "A building-type starter's rule table, checked: each rule has an id (lower case words joined by dots or underscores, such as bay.clear_height), a value (a length as a measure, a plain number, or words such as a space use id) and a source: firm (the firm's standard), code (give cite: the table and edition, such as the ventilationCite building.spaceUses gives) or rule_of_thumb. A rule with no source or an unknown one, a code rule with no citation, a repeated id or a length of zero stops the script, naming the rule. Pass the table to starters.begin.",
+    signature: "rules(list: readonly StarterRuleSpec[]): StarterRules",
+    example: kitExampleSource("warehouse-bay-starter"),
+    searchPhrases: ["rule table with sources", "defaults that say where they came from"],
+    topics: ["starter", "building type", "rule table", "rules", "defaults", "firm standard", "rule of thumb", "code citation", "source", "warehouse", "warehouse bay", "housing unit", "classroom", "repeated building"],
+  },
+  {
+    name: "starters.begin",
+    summary: "Start a building-type starter: the rule table, the values the person gave (by rule id; a given value always wins over the rule; leave an id out or pass undefined to use the rule, while an empty text or a zero length is refused) and a trace. value(id) is the value to build with; set(elementId, field, id) records that the starter set that element's field (length, height, thickness, width, depth or use) from it, once per field; finish() checks every recorded value against the model (a wall built at another height stops the script) and stamps each element with its trace under architecture.starter_trace, and returns the trace (element, field, value, from: given or the rule id, source, the value basis it would carry) and each rule's use (how many fields it set, and the rule's own value where the person overrode it). The basis is reported, not stored: the model's value bases have no writer yet.",
+    signature: "begin(ctx: ScriptContext, spec: StarterBeginSpec): StarterSession",
+    example: kitExampleSource("warehouse-bay-starter"),
+    searchPhrases: ["rule trace", "which rule set this value", "given value beats the rule"],
+    topics: ["starter", "building type", "rule trace", "trace", "given value", "override", "provenance", "value basis", "where values came from", "warehouse", "dock door", "clear height", "bay width", "office"],
+  },
+  {
+    name: "starters.read",
+    summary: "The starter traces stamped in the model, each value compared with the element as it is now: as_written (within 0.5 mm for a length), changed, or unreadable (a field the element no longer has). rows groups them by the rule or given value that set them with how many it set, how many still hold it and how many changed; problems lists stamps that can't be read, by element, and totals counts everything. starter keeps one starter's traces (an empty name is refused rather than read as all). Reads every element, so the script needs reads: { all: true }; a partial read is refused. The Showcase's live rule trace schedule (architecture.starter_trace form) prints the same rows.",
+    signature: "read(ctx: ScriptContext, opts?: { starter?: string }): StarterRead",
+    example: `import { defineScript, starters } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const trace = starters.read(ctx, { starter: "warehouse_bay" });\n    ctx.report("Rule trace", trace.rows.map((r) => ({ rule: r.key, from: r.source, set: r.set, changed: r.changed })));\n    ctx.report("Unreadable", trace.problems);\n  },\n});\n`,
+    topics: ["starter", "rule trace", "read trace", "changed since", "as written", "audit defaults", "which values changed"],
+  },
+  {
+    name: "starters.sources",
+    summary: "The sources a starter rule can name: firm, code and rule_of_thumb.",
+    signature: "sources(): readonly StarterRuleSource[]",
+    example: `import { defineScript, starters } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    ctx.report("Rule sources", starters.sources());\n  },\n});\n`,
+    topics: ["starter", "rule source", "firm", "code", "rule of thumb"],
+  },
 ];
 
 export const KIT_ENTRIES: readonly KitEntry[] = KIT_ENTRIES_ALL;
@@ -7866,6 +7903,21 @@ const authoredRecipes = defineRecipes([
     uses: ["parts.pieceAlong", "equipment.place", "checks.clashes"],
     topics: ["railing", "stair railing", "handrail", "balustrade", "baluster", "post", "sloped rail", "raked baluster", "several solids", "many pieces", "oriented_extrusion", "pushed along", "IfcRailing", "IFC railing", "linked railing", "bounding box", "clash"],
     example: kitExampleSource("railing-pieces"),
+  },
+  {
+    name: "A building-type starter with a rule trace",
+    task: "building type starter",
+    summary: "Build a repeated building type (a single-storey warehouse of bays with a dock door each and an office) from a rule table whose every default says where it came from, take the person's values over the rules, and report and stamp which one set each value written.",
+    steps: [
+      "starters.rules([{ id, value, source, cite? }]): firm, code (with the citation building.spaceUses gives) or rule_of_thumb.",
+      "starters.begin(ctx, { starter, rules, given }): given values by rule id win; a quantity parameter left at 0 maps to undefined, so the rule answers.",
+      "Build with s.value(id) and record each written field with s.set(elementId, field, id). Give stable ids so the same values build the same model.",
+      "s.finish() checks each value against the model, stamps each element (architecture.starter_trace) and returns the trace and each rule's use for ctx.report.",
+      "Later: starters.read(ctx) (reads: { all: true }) says which traced values someone has changed since; a schedule view with formSchedule kind architecture.starter_trace prints the same live.",
+    ],
+    uses: ["starters.rules", "starters.begin", "building.spaceUses", "building.wall", "building.door", "building.column", "building.spaceInWalls", "starters.read"],
+    topics: ["starter", "building type", "warehouse", "warehouse bay", "dock door", "rule table", "rule trace", "defaults", "firm standard", "rule of thumb", "given value"],
+    example: kitExampleSource("warehouse-bay-starter"),
   },
   {
     name: "Precast concrete framing and its concrete volume",
