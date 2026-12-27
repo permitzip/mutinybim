@@ -100,6 +100,20 @@ it("keeps what is framed, changed by hand or not, and proposes it no more", asyn
   expect(late.model.elements).toEqual(changed.elements);
 });
 
+it("keeps a steel wall added after the wood preview in the same script", async () => {
+  const wallId = "wS1-1";
+  const spec = { walls: WALLS, only: [wallId] };
+  const { model } = await run(await box(false), (ctx) => {
+    const before = structural.proposeHouseFraming(ctx, spec);
+    expect(before).toMatchObject([{ action: "frame" }]);
+    const id = structural.steelWall(ctx, { wallId, id: "SW", layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 406.4, bearing: "bearing" } });
+    expect(structural.applyHouseFraming(ctx, before)).toEqual({});
+    expect(structural.steelWallOf(ctx, id).members.length).toBeGreaterThan(0);
+    expect(structural.proposeHouseFraming(ctx, spec)).toMatchObject([{ action: "keep", framingId: id }]);
+  });
+  expect(Object.values(model.elements).filter(isWallFraming)).toEqual([]);
+});
+
 it("puts girders under a floor no wall divides, and says what they need", async () => {
   const none = await propose(await box(false), { floors: FLOORS });
   expect(of(none.items, "floor:FL")).toMatchObject({ action: "manual" });
