@@ -101,6 +101,6 @@ export function showcaseGivenStairSheet(model: ModelState): readonly Command[] {
         ...failed.map((i) => ({ runs: [{ text: `FAIL ${i.message}` }] })),
       ],
     },
-    { type: "place_viewport", viewportId: "vp-a1118-existing-stair", sheetId: SHEET, viewId: VIEW, center: { x: 181, y: 151 }, scale: 24, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1118-existing-stair", sheetId: SHEET, viewId: VIEW, center: { x: 181, y: 151 }, scale: 24, title: "none", northArrowOffsetMm: { x: -8, y: -37 } },
   ];
 }
