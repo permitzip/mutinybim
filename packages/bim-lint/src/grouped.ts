@@ -213,14 +213,14 @@ const rowOf = (f: Finding): LintFindingRow => ({ id: f.id, rule: f.rule, level: 
  * element ids. A page stops before a row that would not fit, and a single row too
  * large for any page is named instead of being stepped over in silence.
  */
-function findingPage(findings: readonly Finding[], request: LintFindingPageRequest, revision: number): LintFindingPage {
+function findingPage(findings: readonly Finding[], request: LintFindingPageRequest, revision: number, modelId: string): LintFindingPage {
   const group = request.group;
   const rows = group ? findings.filter((f) => f.rule === group.rule && f.at.level === group.level) : findings;
   const after = request.after;
   // Multiple rule sets can produce different results at the same revision.
   // Only hash when issuing or checking a cursor, and at most once per page.
   let digest: string | undefined;
-  const listDigest = () => digest ??= sha256HexOf(JSON.stringify([group?.rule, group?.level, rows.map((f) => f.id)]));
+  const listDigest = () => digest ??= sha256HexOf(JSON.stringify([modelId, group?.rule, group?.level, rows.map((f) => f.id)]));
   if (after) {
     if (after.revision !== revision) return { status: "stale_cursor", reason: "model_changed", revision };
     if (after.offset > rows.length || rows[after.offset - 1]?.id !== after.lastId || after.listDigest !== listDigest()) return { status: "stale_cursor", reason: "list_changed", revision };
@@ -332,7 +332,12 @@ export function evaluateGroupedLint(model: ModelState, options: GroupedLintOptio
   const wrongLevel = !timedOut && group ? levelProblem(model, findings, group.level) : null;
   if (wrongLevel) throw new GroupedLintOptionsError(wrongLevel);
   const summary = timedOut ? { total: null, groups: [], omittedGroups: 0, omittedFindings: 0 } : groupFindings(findings);
-  const page = options.page && (timedOut ? { status: "time_budget_exceeded" as const } : findingPage(findings, options.page, model.revision));
+  // Printed names are the group keys. Resolve an id only if it is not
+  // itself a displayed group, so copying a reported group always works.
+  const level = group && !timedOut && !findings.some(f => f.rule === group.rule && f.at.level === group.level)
+    ? elementsOfKind(model.elements, "level").find(l => l.id === group.level)?.name : undefined;
+  const selection = options.page && group && level ? { ...options.page, group: { ...group, level } } : options.page;
+  const page = selection && (timedOut ? { status: "time_budget_exceeded" as const } : findingPage(findings, selection, model.revision, model.modelId));
   const failed = new Map<string, number>();
   for (const f of findings) if (isNotChecked(f)) failed.set(f.rule, (failed.get(f.rule) ?? 0) + 1);
 

@@ -202,6 +202,18 @@ describe("a page of one group's findings (#2351)", () => {
     return report.page;
   };
 
+  it("pins a page to its model and accepts an exact level id", () => {
+    const rules = many(3);
+    const group = { rule: "many", level: "Ground" };
+    const first = pageOf(evaluateGroupedLint(model, { page: { group, limit: 2 } }, true, rules));
+    const level = Object.values(model.elements).find(e => e.kind === "level" && e.name === "Ground");
+    if (!level || !first.next) throw new Error("Missing level or page");
+    expect(pageOf(evaluateGroupedLint(model, { page: { group: { ...group, level: level.id }, limit: 2 } }, true, rules))).toEqual(first);
+    const page = { group, after: first.next };
+    expect(pageOf(evaluateGroupedLint({ ...model }, { page }, true, rules)).offset).toBe(2);
+    expect(evaluateGroupedLint({ ...model, modelId: model.modelId + "-copy" }, { page }, true, rules).page).toMatchObject({ status: "stale_cursor" });
+  });
+
   it("reads every finding once, in the engine's order, page after page, and the last page has no next", () => {
     const rules = many(15);
     const whole = evaluateGroupedLint(model, {}, true, rules);
