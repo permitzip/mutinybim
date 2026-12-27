@@ -61,7 +61,7 @@ whole.setAttribute("uv", new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2)
 
 /** The same for `passes`, which are laid over a finished picture. */
 export function buildPassShaders(renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, passes: readonly object[]): void {
-  const materials = passes.flatMap((pass) => Object.values(pass).flat()).filter((value): value is THREE.ShaderMaterial => value instanceof THREE.ShaderMaterial);
+  const materials = passes.flatMap((pass): unknown[] => Object.values(pass).flat()).filter((value): value is THREE.ShaderMaterial => value instanceof THREE.ShaderMaterial);
   compile(renderer, target, listed([...new Set(materials)].map((material) => new THREE.Mesh(whole, material))), camera);
 }
 
