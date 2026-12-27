@@ -7,7 +7,7 @@
  * The section runs west to east along y = 0 and looks north, 600 mm deep. A 125 mm slab (top at 0) is cast on a 1500 mm
  * footing 475 mm thick, so the two touch at -125.
  */
-import { buildViewPickIndex, buildViewScene, elementsAabb, measureElement, paperToModel, pickAt, resolveViewProps, tagLeaderTarget, VIEW_EMBEDDED_BEYOND_FEATURE, type BimElement, type ModelState, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { buildViewPickIndex, buildViewScene, elementsAabb, measureElement, paperToModel, pickAt, resolveViewProps, tagLeaderTarget, VIEW_EMBEDDED_BEYOND_FEATURE, type BimElement, type ModelState, type Vec2, type ViewElement, type ViewPickIndex } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { exportIfc } from "@permitzip/bim-ifc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -51,6 +51,8 @@ function model(commands: readonly object[], props: object = {}): Log {
   m.ok({ type: "create_view", viewId: "cut", name: "Cut", viewType: "section", crop: { min: { x: 0, y: -900 }, max: { x: 4000, y: 600 } }, props: { scale: 16, detailLevel: "medium", section: { start: { x: -2000, y: 0 }, end: { x: 2000, y: 0 }, direction: 1, depthMm: 600 }, ...props } });
   return m;
 }
+
+const beyond = { embeddedBeyond: true };
 
 interface Range { readonly x: readonly [number, number]; readonly z: readonly [number, number] }
 /** What a reader sees of one element: its solid black cuts and the lines no later fill covers, in mm along the cut from x = 0 and above Level 1. */
@@ -112,7 +114,7 @@ describe("steel the cut goes through", () => {
 });
 
 describe("steel past the cut", () => {
-  const beyond = { embeddedBeyond: true };
+
 
   it("is outlined inside the concrete only when the view asks", () => {
     const commands = [bar("b", 0, 200, -500)];
@@ -228,8 +230,10 @@ describe("everything else reads it as before", () => {
     expect(await clashesOf(dowel(CAST_IN_PART_CLASS_ID), ["d"])).toEqual([]);
   });
 
+  const index = (m: Log, previous?: ViewPickIndex) => withModelStatePacks(m.head, () => buildViewPickIndex(m.head, m.head.elements.cut as ViewElement, previous));
+  const first = (m: Log, x: number, y: number, from = index(m)) => withModelStatePacks(m.head, () => pickAt(from, { x: x + 2000, y }, 2)[0]);
+
   it("picks steel first where the section shows it, and the concrete round it elsewhere", () => {
-    const first = (m: Log, x: number, y: number) => withModelStatePacks(m.head, () => pickAt(buildViewPickIndex(m.head, m.head.elements.cut as ViewElement), { x: x + 2000, y }, 2)[0]);
     const cut = [bar("b", 300, 0, -500, true)];
     expect(first(model(cut), 300, -500)).toBe("b");
     expect(first(model(cut), 200, -500)).toBe("ftg");
@@ -240,5 +244,48 @@ describe("everything else reads it as before", () => {
     const past = [bar("b", 0, 200, -500)];
     expect(first(model(past), 0, -500)).toBe("ftg");
     expect(first(model(past, { embeddedBeyond: true }), 0, -500)).toBe("b");
+  });
+
+  it("picks past the cut only what the drawing outlines there", () => {
+    const wall = (id: string, y: number) => ({ type: "create_elements", idPrefix: id, kind: "wall", levelId: "L1", points: [{ x: -1500, y }, { x: 1500, y }], closed: false, size: { thicknessMm: 200, heightMm: 500 } });
+    const at = (...commands: readonly object[]) => {
+      const m = model(commands, beyond);
+      return m.head.elements[first(m, 0, 250) ?? ""]?.kind;
+    };
+    // In the open behind the wall, and in a second wall past a gap, the drawing leaves the bar out.
+    expect(at(wall("w", 0), bar("b", 0, 300, 250))).toBe("wall");
+    expect(at(wall("w", 0), wall("far", 400), bar("b", 0, 400, 250))).toBe("wall");
+    expect(at(wall("w", 0), bar("b", 0, 50, 250))).toBe("component");
+    // Behind nearer steel, the steel in front is what is there.
+    const m = model([...part("front", 0, 100, CAST_IN_PART_CLASS_ID, EMBED), bar("back", 0, 200, -500)], beyond);
+    expect(first(m, 0, -500)).toBe("front");
+  });
+
+  it("leaves a cut bar that is in no concrete where it was", () => {
+    // Above the slab, in a long part the cut also goes through.
+    const sleeve = { ...TIE, familyName: "Sleeve", typeName: "200", geometry: [box([0, 0, 400], [200, 3000, 200])] };
+    const m = model([bar("b", 0, 0, 400, true), ...part("s", 0, 0, null, sleeve)]);
+    const plain = model([bar("b", 0, 0, 400, true), ...part("s", 0, 0, null, sleeve)], { scale: 48 });
+    expect(first(m, 0, 400)).toBe(first(plain, 0, 400));
+  });
+
+  it("reads a reused index as a fresh one after its template, or the concrete, changes", () => {
+    const m = model([bar("b", 0, 200, -500)]);
+    m.ok({ type: "create_view_template", viewTemplateId: "t", name: "Details", locks: ["detail_level"], props: { embeddedBeyond: true } });
+    m.ok({ type: "set_view_properties", viewId: "cut", props: { viewTemplateId: "t" } });
+    const shown = index(m);
+    expect(first(m, 0, -500, shown)).toBe("b");
+    m.ok({ type: "update_view_template", viewTemplateId: "t", props: { embeddedBeyond: false } });
+    const off = index(m, shown);
+    expect(first(m, 0, -500, off)).toBe("ftg");
+    expect(first(m, 0, -500)).toBe("ftg");
+    m.ok({ type: "update_view_template", viewTemplateId: "t", props: { embeddedBeyond: true } });
+    const on = index(m, off);
+    expect(first(m, 0, -500, on)).toBe("b");
+    // The footing moves toward the reader, so it ends short of the bar and the drawing no longer shows the bar.
+    m.ok({ type: "move_elements", ids: ["ftg"], delta: { x: 0, y: -650 } });
+    expect(drawn(m, "b").lines).toEqual([]);
+    expect(first(m, 0, -500, index(m, on))).toBe(first(m, 0, -500));
+    expect(first(m, 0, -500)).toBe("ftg");
   });
 });

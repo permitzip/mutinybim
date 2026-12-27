@@ -3,13 +3,11 @@ import { ceilingsOfSpace } from "../ceilings/ceiling-index";
 import { ceilingInSection } from "../drawing/section-cuts";
 import { otherLevelElementsInRange, planViewRangeExcludes, viewCropAndWindow } from "../drawing/views";
 import { planGraphicsContext, planGraphicsOf } from "../drawing/plan-graphics";
-import { resolveViewElement, resolveViewProps } from "../documents";
-import { ownFloor } from "../drawing/view-visibility";
-import { drawsEmbedded } from "../drawing/embedded";
-import { projectSolid, sectionProjector, type Projector } from "../drawing/projection";
+import { resolveViewProps } from "../documents";
+import { drawnOverAt } from "../drawing/section-covered";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { partPlanOutline } from "../drawing/runs";
-import { elementSolid, hull2 } from "../drawing/solids";
+import { hull2 } from "../drawing/solids";
 import { openingDirection } from "../hosting/rows";
 import { projectSolidOutline } from "./body";
 import { spaceOutlines, outlineAreaMm2 } from "../spaces/space-geometry";
@@ -22,7 +20,7 @@ import { DEFAULT_PARTITION, type BimElement, type ModelState, type Vec2, type Vi
 import { viewMapping, type ViewMapping } from "./mapping";
 import { elementEntries, elementsOfKind } from "../store";
 import { surfaceFaceRow } from "../surfaces/faces";
-import { elementIsEmbedded, elementLook } from "../categories/element";
+import { elementLook } from "../categories/element";
 import { kindRowOf } from "../kinds/rows";
 import { gridArcOf, gridCurvePoints } from "../datums/grid-curve";
 
@@ -84,8 +82,6 @@ export interface Footprint {
   /** Farthest point (sections keep what reaches the strip between the cut and the far clip). */
   readonly far: number;
   readonly background: boolean;
-  /** Set inside others and drawn over them (`ObjectClass.embedded`): it picks before the body it is in. */
-  readonly over?: boolean;
 }
 
 export interface ViewPickIndex {
@@ -181,33 +177,9 @@ interface Build {
   readonly view: ViewElement;
   readonly mapping: ViewMapping;
   readonly levelZ: ReadonlyMap<string, number>;
-  /** A section that draws embedded bodies inside what it cuts: its view with its template filled in, and how it looks at them. */
-  readonly embedded: { readonly view: ViewElement; readonly projector: Projector } | null;
 }
 
-/** How a view draws embedded bodies inside others, or null where it is no section or too small a scale for them. */
-function embeddedBuild(model: ModelState, view: ViewElement): Build["embedded"] {
-  const resolved = resolveViewElement(model.elements, view);
-  const cut = resolved.viewType === "section" ? resolved.props?.section : undefined;
-  if (!cut || !drawsEmbedded(resolved.props?.scale ?? 48, "fine")) return null;
-  return { view: resolved, projector: sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm) };
-}
-
-/** An element's footprint. An embedded body the section draws inside another picks where it draws, before the body round it. */
 function footprintOf(b: Build, el: BimElement): Footprint | null {
-  const f = plainFootprint(b, el);
-  if (!f || !b.embedded || !elementIsEmbedded(b.model.elements, el)) return f;
-  const { view, projector } = b.embedded;
-  const props = view.props ?? {};
-  const detail = elementLook(b.model, view, el).detailLevel ?? props.detailLevel ?? "medium";
-  if (!drawsEmbedded(props.scale ?? 48, detail) || (f.depth <= 0 && props.embeddedBeyond !== true)) return f;
-  const solid = elementSolid(b.model, el, ownFloor(b.model, el, b.mapping.floorMm), "display", undefined, detail);
-  const seen = solid && projectSolid(solid, projector);
-  const parts = seen ? [...seen.cuts, ...seen.cutFills, ...(props.embeddedBeyond === true ? seen.faces.map((face) => face.poly) : [])].map((shape) => shape.map((q) => ({ x: q.u, y: q.v }))) : [];
-  return parts.length > 0 ? { ...f, parts, over: true } : f;
-}
-
-function plainFootprint(b: Build, el: BimElement): Footprint | null {
   const { mapping } = b;
   const section = mapping.kind === "section";
   if (section && PLAN_ONLY.has(el.kind)) return null;
@@ -577,7 +549,7 @@ export function buildViewPickIndex(model: ModelState, view: ViewElement, previou
       }
       const footprints = previous.footprints;
       const grid = { cells: previous.cells, big: previous.big };
-      const build: Build = { model, view, mapping: previous.mapping, levelZ: previous.levelZ, embedded: embeddedBuild(model, view) };
+      const build: Build = { model, view, mapping: previous.mapping, levelZ: previous.levelZ };
       for (const id of withLegs) {
         indexSpaceRooms(roomToSpaces, previous.model.elements[id], false);
         const old = footprints.get(id);
@@ -603,7 +575,7 @@ export function buildViewPickIndex(model: ModelState, view: ViewElement, previou
   const empty = { viewId: view.id, view, model, mapping, window, levelZ, cropOn };
   if (mapping.kind !== "plan" && mapping.kind !== "section") return { ...empty, shown: () => false, footprints: new Map(), cells: new Map(), big: new Set(), roomToSpaces: new Map() };
   const shown = shownFilter(model, view);
-  const build: Build = { model, view, mapping, levelZ, embedded: embeddedBuild(model, view) };
+  const build: Build = { model, view, mapping, levelZ };
   const footprints = new Map<string, Footprint>();
   const grid = { cells: new Map<string, Set<string>>(), big: new Set<string>() };
   const roomToSpaces = new Map<string, Set<string>>();
@@ -675,7 +647,11 @@ function area(poly: readonly Vec2[]): number {
  * `toleranceMm` is in drawing units (screen pixels times the view's mm per pixel).
  */
 export function pickAt(index: ViewPickIndex, p: Vec2, toleranceMm: number): string[] {
-  const hits: Array<{ f: Footprint; d: number }> = [];
+  const hits: Array<{ f: Footprint; d: number; over: boolean }> = [];
+  const over = (id: string) => {
+    const el = index.mapping.kind === "section" ? index.model.elements[id] : undefined;
+    return el !== undefined && drawnOverAt(index.model, index.view, el, p);
+  };
   const seen = new Set<string>();
   const consider = (id: string) => {
     if (seen.has(id)) return;
@@ -684,7 +660,7 @@ export function pickAt(index: ViewPickIndex, p: Vec2, toleranceMm: number): stri
     if (!f) return;
     if (p.x < f.min.x - toleranceMm || p.x > f.max.x + toleranceMm || p.y < f.min.y - toleranceMm || p.y > f.max.y + toleranceMm) return;
     const d = footprintDistance(f, p);
-    if (d <= toleranceMm) hits.push({ f, d });
+    if (d <= toleranceMm) hits.push({ f, d, over: d === 0 && over(id) });
   };
   const i0 = Math.floor((p.x - toleranceMm) / CELL_MM);
   const i1 = Math.floor((p.x + toleranceMm) / CELL_MM);
@@ -692,7 +668,7 @@ export function pickAt(index: ViewPickIndex, p: Vec2, toleranceMm: number): stri
   const j1 = Math.floor((p.y + toleranceMm) / CELL_MM);
   for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const id of index.cells.get(cellKey(i, j)) ?? []) consider(id);
   for (const id of index.big) consider(id);
-  hits.sort((a, b) => Number(a.f.background) - Number(b.f.background) || Number(a.d > 0) - Number(b.d > 0) || Number(b.f.over === true) - Number(a.f.over === true) || b.f.depth - a.f.depth || area(a.f.poly) - area(b.f.poly) || a.d - b.d);
+  hits.sort((a, b) => Number(a.f.background) - Number(b.f.background) || Number(a.d > 0) - Number(b.d > 0) || Number(b.over) - Number(a.over) || b.f.depth - a.f.depth || area(a.f.poly) - area(b.f.poly) || a.d - b.d);
   return hits.map((h) => h.f.id);
 }
 

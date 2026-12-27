@@ -3,20 +3,21 @@ import { activeCategoryRegistry } from "../categories/registry";
 import { elementIsEmbedded, elementLook } from "../categories/element";
 import { documentIndex, viewContentItems } from "../commands/views";
 import { effectiveCrop } from "../crop";
+import { resolveViewElement } from "../documents";
 import { add, scale, sub, unit } from "../geometry";
 import { kindRowOf } from "../kinds";
-import { activePackSet } from "../packs/scope";
+import { activePackSet, withDefaultModelStatePacks } from "../packs/scope";
 import { isLiveElement } from "../store";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { resolveElementMaterial } from "../materials";
 import { reachesPlanBox } from "./plan-bounds";
-import { clipSegmentToPolygon } from "./polygon-clip";
-import { CutBodies, drawsEmbedded } from "./embedded";
+import { clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
+import { CutBodies, drawsEmbedded, embeddedCut } from "./embedded";
 import { cutOutlineFaces, cutShapeFaces, FaceIndex, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjPoint } from "./projection";
 import { seenCut } from "../section-cut";
 import { drawsCentreline } from "./runs";
 import { ceilingInSection, slabSectionCuts } from "./section-cuts";
-import { BUILDING_ROLE, elementSolid, viewSolid3d } from "./solids";
+import { BUILDING_ROLE, elementSolid, viewSolid3d, type ElementSolid } from "./solids";
 import { levelElements, organizationStanding, ownFloor, viewFloor, visibleViewLevelElements } from "./view-visibility";
 
 /** Showing by less than this, mm, is not showing. */
@@ -35,6 +36,7 @@ interface Body {
   readonly lines: readonly Segment[];
 }
 
+const flat = (shape: readonly ProjPoint[]): Vec2[] => shape.map((q) => ({ x: q.u, y: q.v }));
 const nearOn = (f: Face, u: number, v: number) => f.a * u + f.b * v + f.c;
 
 /** Where a convex face crosses a height, left to right. */
@@ -79,7 +81,7 @@ function crossingHeights(f: readonly Pick<ProjPoint, "u" | "v">[], g: readonly P
  * The elements in front are read once, at the first answer, and only as far as the candidates reach.
  */
 export function coveredInSection(model: ModelState, view: ViewElement, candidates: readonly BimElement[]): (el: BimElement) => boolean {
-  return shownInSection(model, view, candidates)?.covered ?? (() => false);
+  return (candidates.length > 0 ? shownInSection(model, view, candidates)?.covered : undefined) ?? (() => false);
 }
 
 /** What a section or elevation shows of some elements. */
@@ -90,12 +92,14 @@ interface ShownInSection {
   nearest(el: BimElement, toward: Vec2): Vec2 | null | undefined;
   /** Whether any of the element is inside the view, behind others or not. Undefined: the view draws no body for it. */
   inside(el: BimElement): boolean | undefined;
+  /** Whether the section draws the element at this place over the cut bodies it is set inside (`drawnOverAt`). */
+  overAt(el: BimElement, at: Vec2): boolean;
 }
 
 function shownInSection(model: ModelState, view: ViewElement, candidates: readonly BimElement[], drawn?: FaceIndex): ShownInSection | null {
   const stored = view.viewType === "section" || view.viewType === "elevation" ? view.props?.section : undefined;
   const props = view.props ?? {};
-  if (!stored || candidates.length === 0) return null;
+  if (!stored) return null;
   const hidesNothing = props.visualStyle === "wireframe" || props.showHiddenLines === true;
   const dashed = new Set<string | null>(props.hiddenLineCategories ?? []);
   const cut = seenCut(stored);
@@ -271,12 +275,40 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
 
   const detailOf = (el: BimElement) => elementLook(model, view, el).detailLevel ?? props.detailLevel ?? "medium";
   const solidOf = (el: BimElement) => elementSolid(model, el, ownFloor(model, el, floor), "display", standing, detailOf(el));
+  /** Whether a view at this scale and detail draws an element inside what it cuts. */
+  const embeds = (el: BimElement) => drawsEmbedded(props.scale ?? 48, detailOf(el)) && elementIsEmbedded(model.elements, el);
+  /** What stands round an embedded body: a cut body's cut and whole solid, or the faces of anything else. Read once each. */
+  const roundRead = new Map<string, { readonly cuts: readonly (readonly Vec2[])[]; readonly solid: () => ElementSolid | null } | { readonly faces: readonly Face[] }>();
+  const readRound = (x: BimElement) => {
+    if (x.kind === "slab") {
+      const z = ownFloor(model, x, floor);
+      let whole: ElementSolid | null | undefined;
+      return { cuts: resolveElementMaterial(model, x)?.pattern === "water" ? [] : slabSectionCuts(x, cut, z), solid: () => (whole === undefined ? (whole = viewSolid3d(model, x, z, standing)) : whole) };
+    }
+    const solid = x.kind === "ceiling" ? null : solidOf(x);
+    const seen = solid?.role === BUILDING_ROLE && !elementIsEmbedded(model.elements, x) ? projectSolid(solid, projector) : null;
+    const cuts = seen ? [...seen.cuts, ...seen.cutFills].map(flat) : [];
+    return cuts.length > 0 ? { cuts, solid: () => solid } : { faces: bodyOf(x, true)?.faces ?? [] };
+  };
+  /** The bodies cut near a strip from `u0` to `u1` along the cut, `far` deep, and the faces of everything else there. */
+  const cutAround = (u0: number, u1: number, far: number): { readonly bodies: CutBodies; readonly faces: readonly Face[] } => {
+    const bodies = new CutBodies(projector);
+    const faces: Face[] = [];
+    for (const x of nearStrip(u0, u1, far)) {
+      let round = roundRead.get(x.id);
+      if (!round) roundRead.set(x.id, (round = readRound(x)));
+      if ("cuts" in round) {
+        if (round.cuts.length > 0) bodies.add(x.id, round.cuts, round.solid);
+      } else for (const f of round.faces) if (f.maxU > u0 && f.minU < u1) faces.push(f);
+    }
+    return { bodies, faces };
+  };
   /** The embedded candidates a view outlines past the cut, inside what it cuts (`embeddedBeyond`), where every other body leaves some of them in sight. */
   const readInside = (): ReadonlySet<BimElement> => {
     const edges = new Map<BimElement, readonly Segment[]>();
     if (props.embeddedBeyond === true) {
       for (const el of candidates) {
-        if (!drawsEmbedded(props.scale ?? 48, detailOf(el)) || !elementIsEmbedded(model.elements, el)) continue;
+        if (!embeds(el)) continue;
         const solid = solidOf(el);
         const lines = solid ? projectSolid(solid, projector).edges.map((e) => [e.a, e.b] as const) : [];
         if (lines.length > 0) edges.set(el, lines);
@@ -291,21 +323,31 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
       u1 = Math.max(u1, q.u);
       far = Math.max(far, -q.near);
     }
-    const bodies = new CutBodies(projector);
+    const { bodies, faces } = cutAround(u0, u1, far);
     const others = new FaceIndex();
-    for (const x of nearStrip(u0, u1, far)) {
-      if (x.kind === "slab") {
-        const cuts = resolveElementMaterial(model, x)?.pattern === "water" ? [] : slabSectionCuts(x, cut, ownFloor(model, x, floor));
-        if (cuts.length > 0) bodies.add(x.id, cuts, () => viewSolid3d(model, x, ownFloor(model, x, floor), standing));
-        continue;
-      }
-      const solid = x.kind === "ceiling" ? null : solidOf(x);
-      const seen = solid?.role === BUILDING_ROLE && !elementIsEmbedded(model.elements, x) ? projectSolid(solid, projector) : null;
-      const cuts = seen ? [...seen.cuts, ...seen.cutFills].map((shape) => shape.map((q) => ({ x: q.u, y: q.v }))) : [];
-      if (solid && cuts.length > 0) bodies.add(x.id, cuts, () => solid);
-      else for (const f of bodyOf(x, true)?.faces ?? []) others.add(f);
-    }
+    for (const f of faces) others.add(f);
     return new Set([...edges].filter(([, lines]) => lines.some(([a, b]) => bodies.split(a, b).inside.some((line) => lineShows(line, others)))).map(([el]) => el));
+  };
+
+  /** What `overAt` reads of one element: its cut, its faces past the cut, and, once a place is on one of them, what is round it. */
+  const overRead = new Map<string, { readonly cuts: readonly (readonly Vec2[])[]; readonly past: readonly Face[]; readonly round: () => ReturnType<typeof cutAround> & { readonly inside: readonly (readonly Vec2[])[] } } | null>();
+  const readOver = (el: BimElement) => {
+    const solid = embeds(el) ? solidOf(el) : null;
+    if (!solid) return null;
+    const seen = projectSolid(solid, projector);
+    const past = props.embeddedBeyond === true ? seen.faces : [];
+    const shapes = [...seen.cuts, ...seen.cutFills];
+    const points = [...shapes, ...past.map((f) => f.poly)].flat();
+    let round: (ReturnType<typeof cutAround> & { readonly inside: readonly (readonly Vec2[])[] }) | undefined;
+    return {
+      past, cuts: shapes.map(flat),
+      round: () => {
+        if (round) return round;
+        const around = cutAround(Math.min(...points.map((q) => q.u)), Math.max(...points.map((q) => q.u)), Math.max(0, ...points.map((q) => -q.near)));
+        const cutInside = embeddedCut(seen, around.bodies, [])?.solid;
+        return (round = { ...around, inside: cutInside ? [...cutInside.cuts, ...cutInside.cutFills].map(flat) : [] });
+      },
+    };
   };
 
   let insideShown: ReadonlySet<BimElement> | undefined;
@@ -330,7 +372,41 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
       const body = ownBodies().get(el.id);
       return body ? nearestOn(body, new FaceIndex(), min) !== null : undefined;
     },
+    overAt(el, at) {
+      let own = overRead.get(el.id);
+      if (own === undefined) overRead.set(el.id, (own = readOver(el)));
+      if (!own) return false;
+      const here = (shape: readonly Vec2[]) => pointInPolygon(at, shape);
+      if (own.cuts.some(here) && own.round().inside.some(here)) return true;
+      const on = (f: Face) => at.x >= f.minU && at.x <= f.maxU && at.y >= f.minV && at.y <= f.maxV && here(flat(f.poly));
+      const near = Math.max(...own.past.filter(on).map((f) => nearOn(f, at.x, at.y)));
+      if (!Number.isFinite(near) || !own.round().bodies.contains({ u: at.x, v: at.y, near })) return false;
+      return !own.round().faces.some((f) => f.owner !== el.id && on(f) && nearOn(f, at.x, at.y) > near + SLIVER_MM);
+    },
   };
+}
+
+interface OverView {
+  readonly view: ViewElement;
+  readonly shown: ShownInSection | null;
+}
+/** Per model revision: what each section draws over the bodies it cuts, read an element at a time as it is asked about. */
+const overViews = new WeakMap<object, Map<string, OverView>>();
+
+/**
+ * Whether a section draws an embedded element (`ObjectClass.embedded`) at a place over the cut bodies it is inside: its
+ * cut there, or what `embeddedBeyond` outlines past the cut. `at` is on the cut, as `CutBodies` reads it. Picking asks
+ * this, so a click finds what the drawing shows. Read from the model as it stands, so nothing keeps an old answer.
+ */
+export function drawnOverAt(model: ModelState, view: ViewElement, el: BimElement, at: Vec2): boolean {
+  return withDefaultModelStatePacks(model, () => {
+    if (view.viewType !== "section" || !elementIsEmbedded(model.elements, el)) return false;
+    let byView = overViews.get(model.elements);
+    if (!byView) overViews.set(model.elements, (byView = new Map<string, OverView>()));
+    let hit = byView.get(view.id);
+    if (hit?.view !== view) byView.set(view.id, (hit = { view, shown: shownInSection(model, resolveViewElement(model.elements, view), []) }));
+    return hit.shown?.overAt(el, at) ?? false;
+  });
 }
 
 interface TagTargets {
@@ -363,7 +439,7 @@ function tagTargetsOf(model: ModelState, view: ViewElement, elementId?: string, 
   const ids = new Set<string>(elementId === undefined ? [] : [elementId]);
   for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) if (item.tag) ids.add(item.tag.elementId);
   const els = [...ids].map((id) => model.elements[id]).filter(isLiveElement).filter(landsOnBody);
-  const next: TagTargets = { view, packs, categories, connections: model.connections, ids, shown: shownInSection(model, view, els, drawn) };
+  const next: TagTargets = { view, packs, categories, connections: model.connections, ids, shown: els.length > 0 ? shownInSection(model, view, els, drawn) : null };
   byView.set(view.id, next);
   return next;
 }

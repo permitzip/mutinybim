@@ -54,8 +54,18 @@ function shellOf(convex: boolean, triangles: readonly Triangle[]): Shell {
   return { convex, ...boxOf(triangles.flat()), triangles: triangles.map((at) => ({ at, ...boxOf(at) })) };
 }
 
-/** A solid's pieces and mesh as shells. */
-function shellsOf(solid: ElementSolid, projector: Projector): Shell[] {
+const shellsRead = new WeakMap<Projector, WeakMap<ElementSolid, readonly Shell[]>>();
+
+/** A solid's pieces and mesh as shells, worked out once for each way of looking at it. */
+function shellsOf(solid: ElementSolid, projector: Projector): readonly Shell[] {
+  let read = shellsRead.get(projector);
+  if (!read) shellsRead.set(projector, (read = new WeakMap<ElementSolid, readonly Shell[]>()));
+  let shells = read.get(solid);
+  if (!shells) read.set(solid, (shells = readShells(solid, projector)));
+  return shells;
+}
+
+function readShells(solid: ElementSolid, projector: Projector): Shell[] {
   const fan = (ring: readonly ProjPoint[]): Triangle[] => ring.slice(2).flatMap((c, i) => {
     const [a, b] = [ring[0], ring[i + 1]];
     return a && b ? [[a, b, c] as const] : [];
@@ -135,11 +145,25 @@ export class CutBodies {
     return to < plane ? to : null;
   }
 
+  private allShells(): readonly Shell[] {
+    return (this.shells ??= this.solids.flatMap((read) => { const solid = read(); return solid ? shellsOf(solid, this.projector) : []; }));
+  }
+
+  /** How far inside a point past the cut is: at least 0 where they fill the whole way to it. Null where none is cut. */
+  private depthOf(shells: readonly Shell[], { u, v, near }: ProjPoint): number | null {
+    const to = this.filledTo(shells, u + OFF_U, v + OFF_V);
+    return to === null ? null : near - to + TOUCH_MM / 2;
+  }
+
+  /** Whether a point past the cut lies inside them. */
+  contains(point: ProjPoint): boolean {
+    return (this.depthOf(this.allShells(), point) ?? -1) >= 0;
+  }
+
   /** The stretches of a straight edge past the cut that lie inside them, and the rest of it. */
   split(a: ProjPoint, b: ProjPoint): { readonly inside: Stretch[]; readonly outside: Stretch[] } {
-    this.shells ??= this.solids.flatMap((read) => { const solid = read(); return solid ? shellsOf(solid, this.projector) : []; });
     const box = boxOf([a, b]);
-    const shells = this.shells.filter((s) => meets(s, box, OFF_V)).map((s) => ({ ...s, triangles: s.triangles.filter((t) => meets(t, box, OFF_V)) }));
+    const shells = this.allShells().filter((s) => meets(s, box, OFF_V)).map((s) => ({ ...s, triangles: s.triangles.filter((t) => meets(t, box, OFF_V)) }));
     const [du, dv] = [b.u - a.u, b.v - a.v];
     if (shells.length === 0 || Math.hypot(du, dv) < 1e-6) return { inside: [], outside: [[a, b]] };
     // How far the bodies reach changes evenly between two places where the edge crosses the outline of a triangle.
@@ -157,12 +181,7 @@ export class CutBodies {
       }
     }
     stops.sort((x, y) => x - y);
-    /** How far inside the edge is at `t`: at least 0 where the bodies hide it. */
-    const depth = (t: number): number | null => {
-      const p = lerp(a, b, t);
-      const to = this.filledTo(shells, p.u + OFF_U, p.v + OFF_V);
-      return to === null ? null : p.near - to + TOUCH_MM / 2;
-    };
+    const depth = (t: number) => this.depthOf(shells, lerp(a, b, t));
     const kinds: { from: number; to: number; inside: boolean }[] = [];
     const push = (from: number, to: number, inside: boolean) => {
       const last = kinds.at(-1);
