@@ -94,6 +94,7 @@ export * from "./drawing/title-block-fit";
 export * from "./project-parameters";
 export * from "./project-publication";
 export * from "./construction/calendar-review";
+export * from "./construction/stage-at";
 export * from "./annotation/keynotes";
 export * from "./annotation/keynote-consistency";
 export * from "./drawing/insulation";
