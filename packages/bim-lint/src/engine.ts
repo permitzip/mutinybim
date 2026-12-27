@@ -97,6 +97,8 @@ export interface LintRunOptions {
   readonly config: LintConfig;
   /** What the host knows of linked models it didn't give `build`: it couldn't read them whole, or the caller left them out. */
   readonly linkedGap?: LinkedGap;
+  /** Names of linked models the host couldn't read, where it knows them. */
+  readonly linkedUnread?: readonly string[];
   /** A scoped caller can flag dependencies it could not load for a subject. */
   readonly readIssue?: (element: BimElement) => string | undefined;
   /** The model before the edit, for edit-scope rules (crop jumps, a person's view changed). */
@@ -254,9 +256,10 @@ export class LintEngine {
     return config.include_linked ? this.linkedModels : [];
   }
 
-  private linkedGapFor({ config, linkedGap }: LintRunOptions): LinkedGap {
-    if (!config.include_linked && this.linkedModels.length > 0) return "left_out";
-    return linkedGap ?? (this.linkedModels.some((m) => m.partlyRead) ? "not_read" : null);
+  private linkedReadFor({ config, linkedGap, linkedUnread }: LintRunOptions): Pick<RuleContext, "linkedGap" | "linkedUnread"> {
+    if (!config.include_linked && this.linkedModels.length > 0) return { linkedGap: "left_out", linkedUnread: [] };
+    const names = [...(linkedUnread ?? []), ...this.linkedModels.filter((m) => m.partlyRead).map((m) => m.label)];
+    return { linkedGap: linkedGap ?? (names.length > 0 ? "not_read" : null), linkedUnread: names };
   }
 
   /** Index every element (cold). */
@@ -889,7 +892,7 @@ export class LintEngine {
       config: opts.config,
       readIssue: opts.readIssue,
       linked: this.linkedFor(opts.config),
-      linkedGap: this.linkedGapFor(opts),
+      ...this.linkedReadFor(opts),
       previous: opts.previous ?? null,
       changed,
       ...(changedKinds ? { changedKinds } : {}),

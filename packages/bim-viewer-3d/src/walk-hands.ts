@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { graspFor, openHand, POSE_SIZE, REST_POSE, seat, shapeFor, slantBy, slantedPose, slantFor, type Grasp, type GripNow, type HandHold, type Held, type HandPose, type HandShapeKind } from "./walk-grip";
+import { graspFor, onEdge, openHand, POSE_SIZE, REST_POSE, seat, shapeFor, slantBy, slantedPose, slantFor, type Grasp, type GripNow, type HandHold, type Held, type HandPose, type HandShapeKind } from "./walk-grip";
 import { walkerAccent } from "./walk-colors";
 import { avatarColors, gloveColors, HandMesh, MAX_WRIST_BEND, relaxedForearm, type HandBones, type HandColors } from "./walk-hand-rig";
 
@@ -83,6 +83,9 @@ class Hand {
   private hold: HandHold | null = null;
   private shape: HandShapeKind = "push";
   private grasp: Grasp | null = null;
+  /** Which side of a flat bar the palm is on, for as long as it is held. Undefined for a round one: the hand goes round it with the arm. */
+  private edge: boolean | undefined;
+  private section: readonly [along: number, deep: number] = [0, 0];
   private elapsed = 0;
   /** When it lets go. */
   private until = 0;
@@ -140,7 +143,11 @@ class Hand {
     this.locate(hold);
     this.toward();
     this.shape = shapeFor(hold.grip.kind, now, forearm, up);
-    this.grasp = graspFor(this.shape, hold.grip.radius);
+    const { radius, depth } = hold.grip;
+    this.edge = depth === undefined || (this.shape !== "bar" && this.shape !== "lever") ? undefined : onEdge(now, forearm, up, this.side);
+    // Half of what it measures along the hand, and into the palm.
+    this.section = depth === undefined || this.edge === undefined ? [radius, radius] : this.edge ? [depth, radius] : [radius, depth];
+    this.grasp = graspFor(this.shape, ...this.section);
     this.reduced = reduced;
     this.contact = reduced ? REDUCED.contact : hold.contact ?? CONTACT_SECONDS;
     this.elapsed = 0;
@@ -179,7 +186,7 @@ class Hand {
     if (!hold) return this.letGo();
     this.locate(hold);
     // What is carried goes with the walker, wherever they look.
-    if (hold.grip.kind === "carry" || (now.at.z < -0.16 && now.at.length() < LET_GO_M && !turnedAway(-0.1))) this.take(hold, reduced);
+    if (hold.carried || (now.at.z < -0.16 && now.at.length() < LET_GO_M && !turnedAway(-0.1))) this.take(hold, reduced);
   }
 
   /** Closed round something it keeps, and that is where it was before the eye: there is nothing to pose. */
@@ -266,8 +273,8 @@ class Hand {
 
   /** Whether it has gone where a hand would let go: behind the walker, out of reach, or turned away from them. */
   private lost(contact: number): boolean {
-    // What is carried goes with the walker, held by its sides, until it is put down.
-    if (this.shape === "carry") return false;
+    // What is carried goes with the walker, until it is put down.
+    if (this.hold?.carried) return false;
     const distance = now.at.length();
     if (this.elapsed <= contact) this.near = distance;
     if (now.at.z > -0.1) return true;
@@ -318,7 +325,7 @@ class Hand {
   /** Where the wrist goes to hold it, with the hand a little off it while the fingers are open. */
   private aim({ grip, hanging }: HandHold, grasp: Grasp, side: 1 | -1, left: number, contact: number, release: number, dt: number): void {
     this.toward();
-    seat(goalTurn, this.shape, now, forearm, up, side);
+    seat(goalTurn, this.shape, now, forearm, up, side, this.edge);
     if (!this.keeps()) {
       if (this.away !== Infinity) goalTurn.copy(this.seated.rotateTowards(goalTurn, GO_ROUND * dt));
       this.seated.copy(goalTurn);
@@ -332,7 +339,7 @@ class Hand {
       relaxedForearm(forearm, goal, shoulder, side);
       // Poses are the right hand's, and the left is its mirror.
       this.lean = hanging || !this.keeps() ? 0 : side * slantFor(goalTurn, this.shape, forearm, MAX_WRIST_BEND);
-      this.slanted = this.lean === 0 ? null : slantedPose(this.shape, grip.radius, this.lean);
+      this.slanted = this.lean === 0 ? null : slantedPose(this.shape, this.section[0], this.lean, this.section[1]);
     }
     if (this.slanted) {
       slantBy(goalTurn, side * this.lean);
