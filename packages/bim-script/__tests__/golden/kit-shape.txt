@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1113: name :: signature)
+## Kit functions (name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -1116,7 +1116,7 @@ use.set :: set(ctx: ScriptContext, target: UseTarget, change: UseChange): void
 workcells.checkSavedSlide :: checkSavedSlide(ctx: ScriptContext, childId: string): Promise<SavedSliderRead>
 workcells.inspectSavedSlide :: inspectSavedSlide(ctx: ScriptContext, childId: string): SavedSliderStatus
 
-## Edit commands (272: type (from))
+## Edit commands (type (from))
 accept_derived_zone (kernel)
 add_architecture (kernel)
 add_construction_stage (kernel)
