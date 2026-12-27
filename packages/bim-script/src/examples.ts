@@ -30,6 +30,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "generic-import-category", title: "Generic imported geometry visibility",
     builds: "Places synthetic generic IFC-proxy geometry beside explicitly categorized equipment. A Structural 3D view hides Equipment while keeping the generic proxy; a second view hides it through the gen.generic_model category override. No structural member is inferred.",
     topics: ["generic models", "imported geometry", "IFC", "category visibility", "equipment", "structural 3D", "categoryOverrides"] },
+  { name: "central-european-letters", title: "Czech, Polish and Hungarian text on a sheet",
+    builds: "Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-920. The names and the note keep every letter in the printed PDF.",
+    topics: ["letters", "Central European letters", "diacritics", "accented letters", "special characters", "Latin Extended-A", "language", "Czech letters", "Polish letters", "Hungarian letters", "letters on a sheet", "text note", "sheet note", "Czech sheet note", "room name", "print", "pdf", "G-920"] },
   { name: "walk-doors", title: "Open and close doors in Walk",
     builds: "Reports both hinge pivots and rotations of the D101 pair in Showcase, or creates a sample pair on an empty model.",
     topics: ["doorTravel", "open door", "close door", "walk mode", "walkthrough", "D101"] },
@@ -452,6 +455,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "walk-game", title: "A game to play in the building", builds: "A small kitchen and dining room with a dinner service to play in it: a chef roasts and plates a turkey, a server takes it to the table, and both race a clock. Also plays it through with NPCs and reports how far each one walked.", topics: ["game", "play", "npc", "role", "score", "timer", "kitchen", "restaurant", "chef", "server", "training", "simulation", "walk", "soft opening"] },
   { name: "haunted-gym", title: "Haunted gym: chasers, hiding places and a floor that gives way", builds: "An old trampoline hall and a spooky game in it: find a key, get the power back on and get out before the mascots tag you. The chasers see you, chase you and lose you; two trampolines creak and let go; wardrobes hide you; a music box makes them stop. Never gory, with a gentle setting. Name another gym's parts and places to play it there, and other avatars to change who chases you. Plays itself through to prove it can be won.", topics: ["game", "haunted", "spooky", "scary", "horror", "jump scare", "chase", "hide", "npc", "monster", "mascot", "ghost", "trampoline", "gym", "falling", "key", "locked door", "lights", "dark", "flashlight", "escape", "walk", "avatar"] },
   { name: "hide-and-seek", title: "Hide and seek", builds: "A small garden of hedges and a seeker that counts to ten, walks round and runs after whoever it sees. Get back to the tree unseen to win. Made of the same words as the haunted gym, with nothing scary in it.", topics: ["game", "hide and seek", "tag", "chase", "npc", "guard", "patrol", "sight", "line of sight", "garden", "hedge", "maze", "walk", "play"] },
+  { name: "find-the-mistakes", title: "Find the mistakes: a game from the model's own findings", builds: "Stands beside things the clash and clearance check finds, and beside a few it doesn't. Walk round, call the ones that are wrong, and a right call says what the matter is. Name a level to play it in your own building, or start with a small plant room full of mistakes. Run it again when the design has changed: what was fixed drops out and new findings come in.", topics: ["game", "clash", "clearance", "coordination", "findings", "mistakes", "design review", "walk", "training", "qc", "hunt", "play"] },
+  { name: "find-the-mistakes-questions", title: "Ask about what people found on a walk", builds: "Takes the numbers called in Find the mistakes and asks one question for each, pinned to the elements. It asks nothing twice, and says which have been fixed since.", topics: ["game", "question", "rfi", "findings", "clash", "coordination", "walk", "field walk", "punch list"] },
   { name: "wired-room", title: "A room that works as it is wired", builds: "A panel with a circuit for two switched lights and one for a power door. In a walk the switch works the lights and the door needs its circuit, and effects reports the same without a viewer.", topics: ["effects", "power", "breaker", "circuit", "switch", "switch leg", "lights", "power door", "walk", "interactive parts"] },
   { name: "saved-straight-slider", title: "Saved straight slider and travel",
     builds: "A synthetic shuttle saves its named Rail and Shoe alignment, Home and Transfer poses, and checks a post that blocks only mid-travel.",
@@ -526,6 +531,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
     topics: ["discipline", "intake board", "portable brief", "evidence", "missing items"],
   },
+  { name: "keep-some-changes", title: "Keep some of a proposal's changes", fixture: "showcase",
+    builds: "Stages the Showcase phone room proposal in memory: keeping door D108 without its new partition is refused, naming the partition; keeping three independent edits passes; keeping all is the same as applying it. Saves nothing.",
+    topics: ["review", "proposal", "keep", "drop", "partial apply", "partialApplyPlan", "dependency", "hosted door", "assistant changes"] },
   {
     name: "blocking-input",
     title: "Ask for the input every option waits on",
@@ -725,6 +733,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Mount a reader on a site bollard",
     builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
     topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
+  },
+  {
+    name: "shared-only-draft",
+    title: "Draft from the shared view only",
+    builds: "A report-only draft for an outside reader: public-note excerpts by page, and a count of the private notes it could not see. Showcase G-925 shows it for RPZ-1.",
+    topics: ["sharedOnly", "shared view", "private notes", "outside reader", "owner", "permit reviewer", "draft", "privacy"],
   },
   {
     name: "duct-dogleg",
@@ -1426,6 +1440,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
   },
   {
+    name: "plant-spread",
+    title: "Find plants whose mature spreads overlap or cross the parcel line",
+    builds: "A parcel with five trees: two whose spreads overlap, two that just touch, one that reaches over the property line, and a palm with no stored spread, reported as unassessed.",
+    topics: ["landscape", "planting", "plant spread", "canopy", "mature spread", "overlap", "parcel boundary", "property line", "civil.plantSpread"],
+  },
+  {
     name: "planting-layout",
     title: "Fill a planting bed at a set spacing",
     builds: "An L-shaped groundcover bed with a hole and a palm, a preview of ornamental grass at 3 ft triangular spacing with an 18 in. edge setback and a path kept clear, then the plants themselves with their plant schedule values, and a second run that places nothing.",
@@ -2054,6 +2074,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
   },
   {
+    name: "perpendicular-tag",
+    title: "Snap a straight tag leader perpendicular to a cabinet face",
+    builds: "Move a cabinet tag onto the normal through the middle of its right face, removing a 6 mm offset without drawing a guide.",
+    topics: ["perpendicular tag", "straight leader", "equipment tag", "face normal", "documents.moveTag"],
+  },
+  {
     name: "structural-tag-styles",
     title: "Structural tag styles: beam section and camber",
     builds: "Draws two steel beams, one with a 3/4 in. camber, starts a tag style from the structural preset \"Beam size and camber\", and tags both beams with it. The cambered beam reads W14X22 C=3/4\"; the other reads W16X26, with no gap or dash where the camber would be. Only these two tags take the style.",
@@ -2470,6 +2496,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "precast", "prestressed", "pretensioned", "double tee", "12DT34", "inverted tee", "parking garage", "strand", "camber", "transfer stress", "ACI 318", "PCI", "flexural strength", "phi Mn", "calc block", "struct.prestressed_member"],
   },
   {
+    name: "barrier-laps",
+    title: "Window flashing laps",
+    builds: "Flashes a sample window with real sill, jamb and head pieces, says which goes over which, measures every lap, works out the install order and names a lap that would lead water in.",
+    topics: ["barriers", "waterproofing", "flashing", "window flashing", "air barrier", "water-resistive barrier", "vapor retarder", "control layer", "lap", "reverse lap", "sill pan", "head flashing", "membrane", "installation sequence", "building enclosure"],
+  },
+  {
     name: "control-points",
     title: "Control points: tags on the schematic and a points list, from the same records",
     builds: "Two rooftop units with their own controllers, a relay panel, a shared exhaust fan that starts on either supply fan's proof and a toilet fan started by a ceiling occupancy sensor. Each unit gets starter points from the sections it has (controls.starterPoints, controls.addPoints), the devices are wired with controls.link, and sheet M-702 shows the tagged HVAC system schematic beside a live points list of only its own points (controls.pointsList with a group).",
@@ -2528,6 +2560,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Typed roof with a courtyard and a curb opening",
     builds: "Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb and an L-shaped chase with building.roofOpening, closes a wrong cut with building.removeOpening, and changes the roof's assembly from R1 to R2. The three openings stay.",
     topics: ["roof opening", "roof holes", "roof penetration", "duct through roof", "pipe through roof", "curb through roof", "skylight", "roof hatch", "gable roof", "sloped roof", "cut roof", "roof type", "assembly", "courtyard", "retype a roof", "architecture", "building.roofOpening", "building.removeOpening", "building.roofType", "building.setType", "close opening", "L-shaped opening"],
+  },
+  {
+    name: "valley-flashing",
+    title: "Valley flashing in a roof's thickness",
+    builds: "Two sloped roofs that meet in a valley, a bent flashing that runs up it inside their thickness, and a square tube whose low end comes out of their underside. The clash check clears the flashing and reports the tube with both roofs.",
+    topics: ["valley flashing", "roof flashing", "flashing clash", "roof finish", "rake flashing", "ridge cap", "drip edge", "sloped part", "part along a slope", "through the roof", "cut a roof opening", "arch.roof_part", "roof trim", "checks.clashes", "parts.pieceAlong"],
   },
   {
     name: "skylight-energy",
