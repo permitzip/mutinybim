@@ -6870,6 +6870,7 @@ export interface HomeRunSpec {
   readonly bendOffset?: { readonly x: Measure; readonly y: Measure };
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
+/** A plumbing riser accepts level IDs in hidden for floors outside the visible piping. */
 export type DiagramHints = NonNullable<NonNullable<NonNullable<Extract<EditCommand, { type: "create_view" }>["props"]>["diagram"]>["hints"]>;
 export interface DiagramPaginationHints {
   readonly compact?: boolean;
@@ -8618,6 +8619,8 @@ export interface ScriptExportRequest {
   readonly centerAtOrigin?: boolean;
   readonly unit?: "m" | "mm" | "in" | "ft";
   readonly upAxis?: "y" | "z";
+  /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
+  readonly zip?: boolean;
   /** The points of a \`layout-points-csv\` file, model millimetres. */
   readonly points?: readonly ScriptLayoutPoint[];
   readonly columns?: "northing_easting" | "easting_northing";
@@ -8652,6 +8655,8 @@ export interface ExportModelSpec {
   readonly upAxis?: "y" | "z";
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   readonly mode?: "3d" | "2d";
+  /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
+  readonly zip?: boolean;
   /** Format "layout-points-csv" only: the result of documents.layoutPoints, or its points. */
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
@@ -10938,6 +10943,43 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
+
+/** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */
+export interface DryerExhaustSpec {
+  readonly basis: {
+    readonly kind: "dryer_manufacturer" | "adopted_code" | "power_ventilator_manufacturer";
+    /** The document and place the length comes from. */
+    readonly source: string;
+    /** The length it allows, before anything is taken off for fittings. */
+    readonly maxLength?: Measure;
+    /** The duct diameter that length is for. */
+    readonly ductDiameter?: Measure;
+    /** What each elbow takes. Leave radius out for an allowance that covers any radius. */
+    readonly fittings?: readonly { readonly angleDeg: number; readonly construction: DryerElbowConstruction; readonly radius?: Measure; readonly allowance: Measure }[];
+    readonly fittingSource?: string;
+    /** Whether the transition duct counts toward maxLength. */
+    readonly transitionCounts?: boolean;
+    readonly maxTransition?: Measure;
+  };
+  /** The route in the model, by both ends: the dryer (or the first duct after its transition duct) and the outlet terminal part. */
+  readonly route?: {
+    readonly start: string;
+    readonly terminal: string;
+    /** Duct inside the terminal, such as a wall cap's sleeve. 0 for none. */
+    readonly terminalDuct?: Measure;
+    readonly powerVentilator?: string;
+  };
+  /** The whole duct when there is no route, or duct the model leaves out. */
+  readonly pieces?: readonly (
+    | { readonly kind: "straight"; readonly label: string; readonly length: Measure }
+    | { readonly kind: "elbow"; readonly label: string; readonly angleDeg: number; readonly construction: DryerElbowConstruction; readonly radius?: Measure }
+  )[];
+  readonly piecesDiameter?: Measure;
+  /** Between the dryer and the exhaust duct. 0 for none. Leave it out if it is flexible duct at the start of route. */
+  readonly transitionDuct?: Measure;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */
@@ -12139,6 +12181,69 @@ export interface AssemblyPattern {
   readonly allowancePct: number;
 }
 
+/** What cost.caseworkRuns measures. */
+export interface CaseworkRunsSpec {
+  /** Only these pieces. Default: every piece of casework in the model. */
+  readonly elementIds?: readonly string[];
+  /** Report a break between two neighbours on one line up to this wide. Default 1 m. A wider one is just two places. */
+  readonly gapsUpTo?: Measure;
+}
+export interface CaseworkRun {
+  readonly levelId: string;
+  /** In order along the run. */
+  readonly elementIds: readonly string[];
+  /** The pieces' widths added up, mm. */
+  readonly lengthMm: number;
+  readonly depthMm: number;
+  readonly heightMm: number;
+  /** Bottom of the pieces above the level, mm: 0 stands on the floor, more hangs above it. */
+  readonly baseMm: number;
+  /** The way the run goes, degrees counter-clockwise from +x, as its pieces are turned. */
+  readonly rotationDeg: number;
+  /** The run's two ends on the pieces' centreline. */
+  readonly start: { readonly x: number; readonly y: number };
+  readonly end: { readonly x: number; readonly y: number };
+}
+
+export interface CaseworkGap {
+  readonly after: string;
+  readonly before: string;
+  readonly gapMm: number;
+}
+
+export type CaseworkJointKind =
+  /** They meet at an angle. Which one runs through the corner isn't known, so neither run is lengthened. */
+  | "corner"
+  /** End to end on one line, and turned to face opposite ways. */
+  | "opposite_facing"
+  /** End to end, and different in depth, height or base, or with fronts that don't line up. */
+  | "step"
+  /** Their boxes run into each other. Each keeps its full width. */
+  | "overlap";
+
+/** Two pieces that meet and aren't counted as one run. */
+export interface CaseworkJoint {
+  readonly kind: CaseworkJointKind;
+  readonly a: string;
+  readonly b: string;
+  /** What differs, for a step. */
+  readonly differs: readonly ("depth" | "height" | "base" | "alignment")[];
+  /** The angle between them, 0 to 180 degrees. */
+  readonly turnDeg: number;
+}
+
+export type CaseworkNotMeasured = "no_height" | "no_size" | "no_direction" | "no_level" | "demolished";
+
+export interface CaseworkRuns {
+  /** Longest first on each level. */
+  readonly runs: readonly CaseworkRun[];
+  /** Every run on the floor added up, and every run above it, mm. */
+  readonly totals: { readonly onFloorMm: number; readonly aboveFloorMm: number };
+  readonly gaps: readonly CaseworkGap[];
+  readonly joints: readonly CaseworkJoint[];
+  readonly notMeasured: readonly { readonly elementId: string; readonly reason: CaseworkNotMeasured }[];
+}
+
 export type LayerSpace = "solid" | "framed" | "cavity";
 export interface LayerTakeoffLine {
   readonly materialId: string;
@@ -12457,6 +12562,48 @@ export interface ElementCoordinationTrace {
   readonly sheets: readonly SheetElementMatch[]; readonly questions: readonly SheetCoordinationItem[];
   readonly submittals: readonly SheetCoordinationItem[]; readonly divergences: readonly SheetCoordinationItem[];
   readonly determinations: readonly SheetCoordinationItem[];
+}
+/** \`documents.coordinationTrace\` options. */
+export interface CoordinationTraceOptions { readonly clashes?: boolean; }
+/** \`documents.coordinationTrace\`: the records linked to the elements and the findings about them (#2261). */
+export interface CoordinationTraceWithFindings extends ElementCoordinationTrace {
+  readonly findings: readonly FindingTraceEntry[]; readonly findingSourcesRead: readonly string[];
+  readonly unreadableDecisions: number;
+  /** Why the findings are empty: the script read part of the model. */
+  readonly findingsNotRead?: string;
+}
+/** A question or determination a finding links to: \`cited\` in its decision's reason, \`linked\` by a typed link, or a determination that \`answers\` a cited question. */
+export interface FindingRecordLink { readonly kind: "question" | "determination"; readonly id: string; readonly label: string; readonly status: string; readonly how: "cited" | "linked" | "answers"; }
+export interface FindingTraceDecision {
+  readonly action: string; readonly words: string; readonly reason: string; readonly decidedBy: string; readonly decidedAt: string;
+  readonly lineageId: string; readonly inherited: boolean; readonly sourceVersion: string;
+}
+export interface FindingTraceEntry {
+  readonly findingId: string; readonly sourceKind: string; readonly rule: string | null;
+  readonly severity: "blocking" | "warning" | "info" | null; readonly words: string | null; readonly subjects: readonly string[];
+  /** True: reported on this run. False: its source was read and didn't report it. Null: its source wasn't read. */
+  readonly found: boolean | null;
+  /** "open", the decision's action ("accepted_known", "waived", "deferred_to_stage", "override"), "earlier_version" or "lapsed". */
+  readonly standing: string; readonly standingWords: string;
+  readonly decision: FindingTraceDecision | null;
+  /** The decision taken back, when the latest decision is a retraction (the finding reads open again). */
+  readonly retracted: { readonly by: string; readonly at: string; readonly reason: string } | null;
+  readonly links: { readonly questions: readonly FindingRecordLink[]; readonly determinations: readonly FindingRecordLink[] };
+}
+export interface FindingTrace {
+  readonly entries: readonly FindingTraceEntry[]; readonly sourcesRead: readonly string[];
+  readonly elementIds: readonly string[] | null; readonly missingElementIds: readonly string[];
+  readonly unreadableDecisions: number;
+}
+/** \`checks.findingLedger\`: findings about these elements (omit for every finding read and every decision on file); \`sources\` the source ids to read ("lint_rule" runs the clash check near the elements); \`open\` only those still needing someone. */
+export interface FindingLedgerSpec { readonly elementIds?: readonly string[]; readonly sources?: readonly string[]; readonly open?: boolean; }
+/** \`documents.decisionReach\`: one question (by id or number) or one determination. */
+export type DecisionReachSpec = { readonly questionId: string; readonly determinationId?: undefined } | { readonly determinationId: string; readonly questionId?: undefined };
+export interface DecisionReach {
+  readonly record: FindingRecordLink; readonly elements: readonly string[]; readonly missingElementIds: readonly string[];
+  readonly findings: readonly FindingTraceEntry[]; readonly questions: readonly FindingRecordLink[];
+  readonly determinations: readonly FindingRecordLink[]; readonly sheets: readonly SheetElementMatch[];
+  readonly findingSourcesRead: readonly string[];
 }
 export type RecordKind = "determination" | "rule" | "requirement_state" | "question" | "question_answer" | "submittal" | "divergence" | "construction_stage" | "issued_artifact" | "change_order" | (string & {});
 export interface RecordRef { readonly kind: RecordKind; readonly id: string; readonly lineageId?: string; }
