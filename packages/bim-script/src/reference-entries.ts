@@ -900,7 +900,7 @@ export default defineScript({
   },
   {
     name: "ctx.edit",
-    summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields. In `set_element_placement`, `holes` replaces the whole list, so a script that sends only its own hole closes the others: add one with building.roofOpening or building.floorOpening.",
+    summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields. In `set_element_placement`, `holes` replaces the whole list, so a script that sends only its own hole closes the others: add one with building.roofOpening or building.floorOpening, close one with building.removeOpening.",
     signature: "edit(command: EditCommand): void",
     example: layout(`    ctx.edit({ type: "create_level", levelId: "L9", name: "Level 9", elevationMm: 32000 });`),
     topics: ["edit", "command", "change the model", "any command", "verify saved edit", "post-apply verification", "readback"],
@@ -2673,7 +2673,7 @@ export default defineScript({
   },
   {
     name: "building.floorOpening",
-    summary: "Cut a through-hole in an existing floor slab. Supply a plan center and either a clear diameter (circumscribed 64-sided bore) or axis-aligned width and depth. Include sleeve outside diameter and installation allowance. Preserves prior cuts and returns the slab id.",
+    summary: "Cut a through-hole in an existing floor slab. Supply a plan center and either a clear diameter (circumscribed 64-sided bore) or axis-aligned width and depth, or give `points`, the corners in order, for any other shape. Include sleeve outside diameter and installation allowance. Preserves prior cuts and returns the slab id.",
     signature: "floorOpening(ctx: ScriptContext, spec: FloorOpeningSpec): string",
     example: layout(`const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
     const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
@@ -2682,7 +2682,7 @@ export default defineScript({
   },
   {
     name: "building.roofOpening",
-    summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. In the energy model an opening is a skylight when the part in it states an SHGC (`shgc`), an opaque hatch when it states only a U-value (`u_value`), and roof otherwise, with a warning when nothing is in it (example `skylight-energy`). To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
+    summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth, or `points`, the corners in order, for any other shape. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. In the energy model an opening is a skylight when the part in it states an SHGC (`shgc`), an opaque hatch when it states only a U-value (`u_value`), and roof otherwise, with a warning when nothing is in it (example `skylight-energy`). Close one with `building.removeOpening`; to move one, close it and cut it again. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
     signature: "roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string",
     example: kitExampleSource("roof-opening"),
     topics: ["set_element_placement", "holes", "roof opening", "roof penetration", "duct through roof", "pipe through roof", "vent through roof", "roof curb", "skylight opening", "roof hatch", "cut roof", "gable opening", "hip opening"],
@@ -2693,6 +2693,20 @@ export default defineScript({
     signature: "opening(ctx: ScriptContext, spec: CasedOpeningSpec): string",
     example: kitExampleSource("pocket-and-casing"),
     topics: ["cased opening", "passage", "no leaf", "trim", "doorway", "pocket door", "architecture"],
+  },
+  {
+    name: "building.removeOpening",
+    summary: "Close one opening in a floor slab or a roof: the one the plan point `at` is in. The others stay, and so do the slab or roof's id, slope and thickness. Returns its id. `building.planArea(ctx, id).holes` lists the corners of every opening. Refused where no opening is, or more than one, with a list of what is there. An opening that belongs to an element of its own, such as a door in a wall, isn't closed here: the refusal names the element to delete or move. To move an opening, close it and cut it again with `building.floorOpening` or `building.roofOpening`.",
+    signature: "removeOpening(ctx: ScriptContext, spec: RemoveOpeningSpec): string",
+    example: layout(`const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(20,0), p(20,10), p(0,10)], thickness: units.in(8) });
+    building.floorOpening(ctx, { floor, center: p(4,5), diameter: units.in(6) });
+    // An L-shaped chase, by its corners.
+    building.floorOpening(ctx, { floor, points: [p(10,2), p(14,2), p(14,4), p(12,4), p(12,7), p(10,7)] });
+    // Close the round one. The chase stays.
+    building.removeOpening(ctx, { host: floor, at: p(4,5) });
+    ctx.report("Openings left", building.planArea(ctx, floor).holes.length);`),
+    topics: ["remove opening", "close opening", "delete hole", "fill hole", "patch slab", "infill opening", "holes", "floor opening", "roof opening", "move opening", "undo opening"],
   },
   {
     name: "building.planArea",
@@ -3930,6 +3944,14 @@ export default defineScript({
     topics: ["photometric overlay", "iso-contours", "footcandle grid", "egress plan", "life safety plan"],
   },
   {
+    name: "electrical.supplyFromHost",
+    summary: "Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`). They are then on the circuit feeding the part they hang on, appear as supplied when the head has one power input and the host has a single branch circuit, and their load counts on that circuit and panel (`ctx.read(\"electrical.loads\")` lists them with `throughHost`). A head with a circuit of its own counts there instead. Circuit multi-input devices directly. For a passive rail, declare load_va as zero to distinguish it from a missing load. `on: false` clears it.",
+    signature: "supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]",
+    example: kitExampleSource("track-supply"),
+    topics: ["track lighting", "track head", "powered rail", "busway", "supply from host", "fixture on a rail", "circuit through host", "part on part", "uncircuited"],
+    searchPhrases: ["busway plug"],
+  },
+  {
     name: "electrical.insertDisconnect",
     summary: "Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch. The default matches a 120/208 V or 277/480 V three-phase source and covers both the requested rating and any retained breaker. A dedicated feed keeps its design, panel positions and conduit assignments. Equipment on a shared circuit moves to its own circuit with the same breaker rating. Read notes in the result: it names that move and any fuses that differ from the rating. Supply typeId for other systems. Check visibility, enclosure, route and ratings. Without a source, the equipment connector must match exactly one supported system. Otherwise specify a supply or a compatible type.",
     signature: "insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult",
@@ -4774,6 +4796,13 @@ export default defineScript({
     signature: "floorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageSpec): FloorFinishCoverage",
     example: kitExampleSource("floor-finish-coverage"),
     topics: ["floor finish coverage", "flooring gaps", "finish zone", "uncovered area", "room finish", "stair opening", "exclusions", "missing flooring", "floor_finish"],
+  },
+  {
+    name: "checks.servicesIn",
+    summary: "What is inside or behind a wall before anyone cuts or cores it. Give { wall, face?, region?, behind? } for a stretch of a wall (region: from and to along it from its start, bottom and top up from its base; face \"left\" or \"right\" of its start-to-end line, default left), { opening } for a wall opening saved or planned earlier in the same script (lists what it would cut), or { box: { min, max } } in model coordinates. Lists every pipe, duct, conduit, cable tray, fitting and service part (not generic parts) whose body passes through the zone or comes within margin (default 1 in.), nearest the face first: kind, system, what it carries, size, depthFromFace (measured on the part of its body inside the zone), gap, and the panel circuits it is on (panel, circuit name such as LP-1-3, slot positions). A sloped or stepped wall is read over its whole height along the stretch; a round opening by its circle. A service whose body can't be read, and that may be near, is listed in notChecked with the reason, never left out of both lists. Reads the model as the script has it, its own edits included. Needs reads: { all: true }, so a run left out of the slice never reads as nothing there. Read only. It never says a circuit is off; confirm on site. Structure, linked models and slab or ceiling openings are not read yet.",
+    signature: "servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult",
+    example: kitExampleSource("services-in-wall"),
+    topics: ["hidden services", "what is inside the wall", "behind the wall", "before cutting", "before coring", "cut a wall", "core drill", "wall opening", "planned opening", "pipes in wall", "ducts in wall", "conduit in wall", "live cable", "circuit", "panel", "depth from face", "services in zone", "zone read", "penetration", "chase wall"],
   },
   {
     name: "checks.insulationPenetration",
