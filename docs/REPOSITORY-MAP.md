@@ -132,6 +132,7 @@ for details. To change the code, work in this workspace.
 | --- | --- |
 | `packages/bim-ai` | The LLM layer: vendor-neutral messages, OpenAI and Anthropic adapters, retries, routing with budgets and a data policy, and receipts. No dependencies; imports no other MutinyBIM package. |
 | `packages/bim-agent` | The bounded agent loop behind `mutiny agent`: the model writes kit scripts, and the loop checks, previews and applies them through the core tools, with an approval the host owns, budgets and receipts. Adds no MCP tool. |
+| `packages/bim-bench` | MutinyBench, the agent eval runner behind `npm run mutinybench` and `mutinybench`: runs requests through your own agent on fresh models, records every MCP message at the server, and runs diagnostic, kernel-scored checks. No score and gates nothing. Private, not published. Adds no MCP tool. |
 
 **Tools and servers**
 
