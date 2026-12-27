@@ -165,7 +165,8 @@ export function checkCfsUplift(i: z.output<typeof cfsUpliftSchema>): CfsUplift |
     head: { thicknessIn: track.shape.thicknessIn, fuKsi: i.track.fuKsi }, far: { thicknessIn: stud.shape.thicknessIn, fuKsi: i.stud.fuKsi, fyKsi: i.stud.fyKsi },
     screw: { size: c.size, diameterIn: c.diameterIn, nominalShearLb: c.nominalShearLb, source: c.source }, count: c.count, shearLb: i.upliftLb, tensionLb: 0, edgeIn: c.edgeIn, loadSource: i.loadSource, method: i.method, ...(c.count > 2 ? { spacingIn: c.spacingIn } : { spacingIn: stud.shape.depthIn }),
   });
-  for (const x of joint.joint) list.checks.push({ ...x, key: `screws_${x.key}`, label: `Stud to track: ${x.label.toLowerCase()}` });
+  // Tearing out is below, under its own name.
+  for (const x of joint.joint) if (x.key !== "tear_out") list.checks.push({ ...x, key: `screws_${x.key}`, label: `Stud to track: ${x.label.toLowerCase()}` });
   const clear = Math.max(0, c.edgeIn - c.diameterIn / 2);
   const tear = Math.min(stud.shape.thicknessIn * i.stud.fuKsi, track.shape.thicknessIn * i.track.fuKsi) * 0.6 * 2 * c.count * clear;
   list.strength("tear", "Steel tearing out at the screws", "lbf", T, { ok: true, nominal: tear, safety: 3, phi: 0.5, mode: "shear rupture", clause: "J6.1", notes: [`${clear.toFixed(2)} in clear past each screw`] });

@@ -1,10 +1,10 @@
 /** @jest-environment node */
-import { buildSheetSceneFor, planCommit, renderFieldBlock, sceneToSvg, sheetFieldBlocks, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, planCommit, sheetsShowingElements, renderFieldBlock, sceneToSvg, sheetFieldBlocks, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { decisionReach, findingTrace, lintFindingRef } from "@permitzip/bim-kernel/findings";
 import { evaluateClashes } from "@permitzip/bim-script";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
-  FEEDBACK_LOG_BEAM, FEEDBACK_LOG_BLOCKS, FEEDBACK_LOG_DECISION, FEEDBACK_LOG_DETERMINATION, FEEDBACK_LOG_DUCT, FEEDBACK_LOG_FINDING, FEEDBACK_LOG_FINDING_VERSION,
+  FEEDBACK_LOG_BEAM, FEEDBACK_LOG_BLOCKS, FEEDBACK_LOG_COLUMNS, FEEDBACK_LOG_DECISION, FEEDBACK_LOG_DETERMINATION, FEEDBACK_LOG_DUCT, FEEDBACK_LOG_FINDING, FEEDBACK_LOG_FINDING_VERSION, FEEDBACK_LOG_GROUP,
   FEEDBACK_LOG_PLAN, FEEDBACK_LOG_RFI, FEEDBACK_LOG_RFI_NUMBER, FEEDBACK_LOG_SHEET,
 } from "../src/seed/showcase-finding-trace";
 
@@ -71,10 +71,19 @@ describe("G-962 feedback log", () => {
     expect(reach?.elements).toEqual([FEEDBACK_LOG_BEAM, FEEDBACK_LOG_DUCT]);
     expect(reach?.findings.map((f) => f.findingId)).toEqual([FEEDBACK_LOG_FINDING]);
     expect(reach?.determinations.map((d) => d.id)).toEqual([FEEDBACK_LOG_DETERMINATION]);
-    expect(reach?.sheets.map((s) => s.sheetNumber)).toContain("G-962");
+    // The log's group is hidden everywhere but G-962's plan, so no other sheet draws the duct or the beam.
+    expect(reach?.sheets.map((s) => s.sheetNumber)).toEqual(["G-962"]);
     const back = decisionReach(model, { determinationId: FEEDBACK_LOG_DETERMINATION });
     expect(back?.questions.map((q) => q.id)).toEqual([FEEDBACK_LOG_RFI]);
     expect(back?.elements).toEqual([FEEDBACK_LOG_BEAM, FEEDBACK_LOG_DUCT]);
+  });
+
+  it("lists only G-962 as showing the log's duct, beam and columns: every other view hides the group", () => {
+    const shown = sheetsShowingElements(model, [...ids, ...FEEDBACK_LOG_COLUMNS]);
+    expect(shown.map((s) => [s.sheetNumber, s.viewIds, s.matchedElementIds])).toEqual([["G-962", [FEEDBACK_LOG_PLAN], [FEEDBACK_LOG_DUCT]]]);
+    // The plan is drawn for mechanical: the duct is its own work, the beam and columns are structure. Hide the group there too and no sheet shows any of them.
+    const { model: hidden } = commit(model, { type: "set_view_properties", viewId: FEEDBACK_LOG_PLAN, props: { groupDisplay: { [FEEDBACK_LOG_GROUP]: "hide" } } } as Command);
+    expect(sheetsShowingElements(hidden, [...ids, ...FEEDBACK_LOG_COLUMNS])).toEqual([]);
   });
 
   it("is live: taking the decision back changes the sheet, and undo prints it exactly as before", () => {

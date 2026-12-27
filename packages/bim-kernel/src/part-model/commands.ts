@@ -5,6 +5,7 @@ import { finish, refuse, type ExecuteResult, type IntentPredicate } from "../com
 import { TrackedReader, requireKind } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
 import { checkParamValue, partTypeDefinitionSchema, partTypeIssues, retiredInstanceParams, type PartTypeDefinition } from "../parts";
+import { linkPortRules } from "../connections/model";
 import { strandedPartRun } from "./reload-impact";
 import { draftElements, elementsOfKind } from "../store";
 import { asElementId, type ElementId, type ModelState, type PartTypeElement } from "../types";
@@ -111,6 +112,7 @@ function savePartTypes(model: ModelState, command: PartModelCommand): ExecuteRes
   let affected = 0;
   let removedValues = 0;
   if (replaced.size > 0) {
+    const linked = new Set<ElementId>();
     const droppedByType = new Map<string, { readonly names: Set<string>; readonly partIds: ElementId[] }>();
     for (const part of elementsOfKind(model.elements, "part")) {
       const change = replaced.get(part.typeId);
@@ -119,6 +121,8 @@ function savePartTypes(model: ModelState, command: PartModelCommand): ExecuteRes
       affected++;
       const why = strandedPartRun(part, change.before, change.after);
       if (why) refuse("has_dependents", `Nothing saved: ${why.reason}. Disconnect the run or keep that connector where it is.`, [part.id, asElementId(part.typeId)]);
+      for (const id of part.feeds ?? []) linked.add(id);
+      for (const id of Object.values(part.served ?? {})) linked.add(id);
       if (!change.retired.size && !change.transfers.length) continue;
       const dropped = change.retired.size ? Object.keys(part.values).filter((name) => change.retired.has(name)) : [];
       const transfers = change.transfers.filter(({ name }) => !Object.hasOwn(part.values, name));
@@ -144,6 +148,31 @@ function savePartTypes(model: ModelState, command: PartModelCommand): ExecuteRes
       }
       for (const name of dropped) entry.names.add(name);
       entry.partIds.push(part.id);
+    }
+    // Check each affected logical link once, after staging all definitions and instance values.
+    // A planned part can have a served connector or feed without any physical run.
+    for (const id of linked) {
+      const link = reader.find(id);
+      if (link?.kind !== "service_link") continue;
+      const source = reader.find(link.source.elementId);
+      if (source?.kind !== "part") continue;
+      reader.find(source.typeId);
+      const prior = linkPortRules(model.elements, link);
+      const next = linkPortRules(working, link);
+      if (prior && next?.service !== prior.service) {
+        refuse("has_dependents", `Nothing saved: ${source.mark || source.id} cannot supply ${prior.service} at ${link.source.port}. Disconnect it first.`, [source.id, link.id]);
+      }
+      if (!next) continue;
+      if (next.refusal) refuse("has_dependents", next.refusal, [source.id, link.id]);
+      for (const { elementId, connector } of link.members) {
+        const member = working[elementId];
+        if (member?.kind !== "part" || (!replaced.has(source.typeId) && !replaced.has(member.typeId))) continue;
+        reader.get(elementId);
+        reader.find(member.typeId);
+        if (!next.connectors(member).includes(connector)) {
+          refuse("has_dependents", `Nothing saved: ${member.mark || member.id} cannot receive ${next.service} at ${connector}. Disconnect it first.`, [member.id, link.id]);
+        }
+      }
     }
     for (const [typeId, { names, partIds }] of droppedByType) {
       const sorted = [...names].sort();

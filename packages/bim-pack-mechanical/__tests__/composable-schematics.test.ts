@@ -855,6 +855,43 @@ describe("Track A1: Composable HVAC & hydronic schematics, glyphs, and couplings
     });
   });
 
+  it("opts into condensate flow links without drawing unlinked drains or turning them into water loops", () => {
+    const base = pumpDef();
+    const elements: Record<string, BimElement> = {};
+    const drain = makePartType("drain", {
+      ...base, category: "mechanical_equipment", sections: [], sectionLinks: [], typeValues: {}, typeParams: [],
+      connectors: base.connectors.map((c) => ({ ...c, systemKind: "condensate" })),
+    });
+    const trap = makePartType("trap", { ...drain.definition, category: "pipe_accessory" });
+    const receiver = makePartType("receptor", { ...drain.definition, category: "plumbing_fixture" });
+    for (const el of [
+      drain, trap, receiver, makePartType("air", modularAhuDef()), makePart("ahu", "air", "AHU-1"),
+      makePart("pan", "drain", "PAN"), makePart("seal", "trap", "TRAP"), makePart("sink", "receptor", "IW"),
+      makePart("spare", "drain", "SPARE"),
+      makeMechLink("a", "pan", "discharge", "seal", "suction", "", { kind: "flow", pipeSize: "1 in", flowGpm: 2 }),
+      makeMechLink("b", "seal", "discharge", "sink", "suction", "", { service: "condensate", label: "Indirect", dashed: true }),
+      makeMechLink("bad", "ahu", "supply", "spare", "suction", "", { kind: "flow", service: "condensate" }),
+    ]) elements[el.id] = el;
+    withPackSet(testPackSet(), () => {
+      const graph = hvacSystemSchematicGraph(elements, { systemScope: "condensate" });
+      expect(graph.roots.map((n) => [n.name, n.service, n.role])).toEqual([
+        ["PAN", "condensate", "source"], ["TRAP", "condensate", "device"], ["IW", "condensate", "terminal"],
+      ]);
+      expect(graph.edges).toMatchObject([
+        { fromNodeId: "pan", fromPortId: "discharge", toNodeId: "seal", toPortId: "suction", label: "CD 1 in", load: "2 GPM" },
+        { fromNodeId: "seal", toNodeId: "sink", label: "CD Indirect", dashed: true },
+      ]);
+      expect(hvacSystemSchematicGraph(elements, { systemScope: "pan", systemKinds: ["condensate"] }).edges).toEqual(graph.edges);
+      expect(hvacSystemSchematicGraph(elements, { systemScope: "condensate", hidden: ["seal"] }).roots).toEqual([]);
+      expect(hvacSystemSchematicGraph(elements, { systemScope: "condensate", hidden: ["b"] }).edges).toHaveLength(1);
+      expect(hvacSystemSchematicGraph(elements, { systemScope: "condensate", systemKinds: ["supply_air"] }).roots).toEqual([]);
+      for (const scope of [undefined, "air", "hydronic"]) {
+        expect(hvacSystemSchematicGraph(elements, { systemScope: scope }).edges).toBeUndefined();
+      }
+      expect(hydronicSchematicGraph(elements, { systemScope: "condensate" }).roots).toEqual([]);
+    });
+  });
+
   it.each([
     { pumpWidth: 36, strainerWidth: 80, above: "p" },
     { pumpWidth: 36, strainerWidth: 132, above: "p" },
