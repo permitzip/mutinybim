@@ -52,8 +52,6 @@ export interface DisciplineDef {
    * child has its own.
    */
   readonly parent?: string;
-  /** What a sheet browser and a drawing index call its sheets, where that isn't the label ("Architectural" for Architecture). */
-  readonly drawingsLabel?: string;
   readonly group?: DisciplineGroup;
   readonly display: DisciplineDisplay;
   /** A role name a firm's setup suggests for this discipline ("Fire alarm engineer of record"). Only a default: never the discipline's owner. */
@@ -76,8 +74,8 @@ export interface DisciplineDef {
 
 /** The kernel's shared rows. Trade rows come from the add-ons that own them. */
 const SHARED_DISCIPLINES: readonly DisciplineDef[] = Object.freeze([
-  { id: "architecture", underlay: true, label: "Architecture", drawingsLabel: "Architectural", display: { colour: "#6b7280" }, defaultResponsibleRole: "Architect of record", sheetPrefixes: ["A", "AD"] },
-  { id: "structure", underlay: true, label: "Structure", drawingsLabel: "Structural", display: { colour: "#b45309" }, defaultResponsibleRole: "Structural engineer of record", sheetPrefixes: ["S"] },
+  { id: "architecture", underlay: true, label: "Architecture", display: { colour: "#6b7280" }, defaultResponsibleRole: "Architect of record", sheetPrefixes: ["A", "AD"] },
+  { id: "structure", underlay: true, label: "Structure", display: { colour: "#b45309" }, defaultResponsibleRole: "Structural engineer of record", sheetPrefixes: ["S"] },
   { id: "civil", underlay: true, label: "Civil", display: { colour: "#4d7c0f" }, defaultResponsibleRole: "Civil engineer of record", sheetPrefixes: ["C"] },
   { id: "general_contracting", underlay: true, label: "General contracting", display: { colour: "#334155" }, defaultResponsibleRole: "General contractor" },
   { id: "documentation", underlay: true, label: "Documentation", display: { colour: "#475569" } },

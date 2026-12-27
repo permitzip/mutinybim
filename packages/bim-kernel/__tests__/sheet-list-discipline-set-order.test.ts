@@ -5,7 +5,8 @@
  * heading for each discipline. It could only sort by number (A before C before
  * G) and refused both fields.
  */
-import { buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, documentIndex, executeCommand, fieldProviderRegistry, setOrder, type ModelState, type Primitive, type ScheduleDefinitionV2 } from "../src";
+import { buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, DISCIPLINE_POINT, disciplineOnDrawings, documentIndex, executeCommand, fieldProviderRegistry, setOrder, type DisciplineDef, type ModelState, type Primitive, type ScheduleDefinitionV2 } from "../src";
+import { contribute, PackSet } from "../src/packs";
 import { buildRowSet, openSchedule } from "../src/schedules/engine";
 import { evaluateScheduleV2 } from "../src/schedules/paper";
 import { scheduleRowsOf } from "../src/schedules/rows";
@@ -124,4 +125,10 @@ describe("a live sheet list by discipline and set order", () => {
     expect(registry.fieldsFor("arch.wall").some((f) => f.path === "set_order")).toBe(false);
     expect(() => rowsOf(set(), list({ sort: [{ path: "sort_order", direction: "asc" }] }))).toThrow(/Did you mean "set_order"/);
   });
+});
+
+it("says a discipline as its drawings are headed, and leaves any other label alone", () => {
+  const firm = (id: string, label: string): DisciplineDef => ({ id: `firm:${id}`, label, display: { colour: "#334155" } });
+  const packs = PackSet.create([], { firm: [contribute(DISCIPLINE_POINT, [firm("site", "Landscape architecture"), firm("ffe", "Furniture")])] });
+  expect(["structure", "civil", "firm:site", "firm:ffe"].map((id) => disciplineOnDrawings(id, packs))).toEqual(["Structural", "Civil", "Landscape architectural", "Furniture"]);
 });
