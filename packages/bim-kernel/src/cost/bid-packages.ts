@@ -128,13 +128,25 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+// Array.isArray narrows to any[]. Retain unknown until every slot is checked,
+// including holes in an array passed from a script.
+function isList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+function stringList(value: unknown): value is readonly string[] {
+  if (!isList(value)) return false;
+  for (const entry of value) if (typeof entry !== "string") return false;
+  return true;
+}
+
 function idList(v: unknown, where: string, out: string[]): string[] {
   if (v === undefined) return [];
-  if (!Array.isArray(v) || ![...v].every((x) => typeof x === "string" && x.trim() !== "")) {
+  if (!stringList(v) || v.some((x) => x.trim() === "")) {
     out.push(`${where} must be a list of element ids`);
     return [];
   }
-  return [...new Set(v as string[])];
+  return [...new Set(v)];
 }
 
 /** Problems with a package list and options, in words. Empty when they can be split. */
@@ -148,7 +160,7 @@ export function bidPackageProblems(packages: unknown, options: unknown = {}): st
       if (v !== undefined && (typeof v !== "string" || v.trim() === "")) out.push(`option ${k} must be a non-empty string`);
     }
   }
-  if (!Array.isArray(packages)) {
+  if (!isList(packages)) {
     out.push("packages must be a list of { id, label?, system?, codes?, exclude?, include? }");
     return out;
   }
@@ -169,9 +181,9 @@ export function bidPackageProblems(packages: unknown, options: unknown = {}): st
     if (p.system !== undefined && (typeof p.system !== "string" || p.system.trim() === "")) out.push(`${name}: system must be a non-empty string`);
     let codes: readonly string[] = [];
     if (p.codes !== undefined) {
-      if (!Array.isArray(p.codes) || ![...p.codes].every((c) => typeof c === "string")) out.push(`${name}: codes must be a list of code prefixes`);
+      if (!stringList(p.codes)) out.push(`${name}: codes must be a list of code prefixes`);
       else if (p.codes.some((c: string) => c.trim() === "")) out.push(`${name}: a code prefix can't be empty (it would take every code)`);
-      else codes = p.codes as string[];
+      else codes = p.codes;
     }
     if (codes.length > 0 && p.system === undefined) out.push(`${name}: codes need the code system they are in (system, such as "firm:csi_2018")`);
     const exclude = idList(p.exclude, `${name}: exclude`, out);
