@@ -1,4 +1,4 @@
-import { recordsOfKinds, type PlanGraphicsContext, areaConvexPieces, asElementId, elementsOfKind, isConvexRing, lengthText, nextStoryLevel, planHostHoles, planRings, pointInOutline, segmentSpansInOutline, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type ParamValue, type PlanGraphic, type SectionGraphic, type StoredAddOnElement, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
+import { recordsOfKinds, type PlanGraphicsContext, areaConvexPieces, asElementId, elementsOfKind, isConvexRing, lengthText, nextStoryLevel, pitchText, planHostHoles, planRings, pointInOutline, segmentSpansInOutline, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type ParamValue, type PlanGraphic, type SectionGraphic, type StoredAddOnElement, type SurfaceFaceRow, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { creationOnlyValueRefusal } from "./creation-only";
 import { slopeMark } from "./roof-slope-mark";
 import { SLOPE_ZONE_KEY_PREFIX, isSlopeZoneKey, parseSlopeZones, slopeZoneValues, storedZones, translatedZones, zoneBlocks, zonedRiseAt, zonePlane, type RoofSlopeZone } from "./roof-zones";
@@ -637,15 +637,13 @@ function roofsOver(r: RoofRecord, ctx: Pick<PlanGraphicsContext, "elements" | "s
   });
 }
 
-const pitchText = (rise: number): string => `${Math.round(rise * 12 * 10) / 10} in 12`;
-
 /** A gable or hip roof's mark: on its largest slope, clear of the ridge and hip lines and of the openings. */
-function pitchMark(r: RoofRecord, rise: number, holes: readonly (readonly Vec2[])[], covered: readonly (readonly Vec2[])[], scale: number): PlanGraphic[] {
+function pitchMark(r: RoofRecord, rise: number, holes: readonly (readonly Vec2[])[], covered: readonly (readonly Vec2[])[], scale: number, units: UnitSystem | undefined): PlanGraphic[] {
   const [first, ...rest] = roofFacets(r);
   if (!first) return [];
   const largest = rest.reduce((best, facet) => (area(facet.outline) > area(best.outline) ? facet : best), first);
   const directionDeg = (Math.atan2(largest.rise.y, largest.rise.x) * 180) / Math.PI;
-  return slopeMark({ text: pitchText(rise), heightMm: 2, at: calloutPoint(largest.outline, holes), directionDeg, cramped: "text only" }, largest.outline, covered, scale);
+  return slopeMark({ text: pitchText(rise, units), heightMm: 2, at: calloutPoint(largest.outline, holes), directionDeg, cramped: "text only" }, largest.outline, covered, scale);
 }
 
 // ── rows ────────────────────────────────────────────────────────────────────
@@ -751,7 +749,7 @@ export const ROOF_KIND_ROW: ElementKindItem = {
         // Leave the horizontal centreline free for grid lines and the low point.
         const y = c.y + Math.abs(Math.cos(zone.directionDeg * Math.PI / 180)) * Math.min(300, depth / 16);
         const length = Math.min(1200, width / 5, depth / 5);
-        out.push(...slopeArrow({ x: c.x, y }, zone.directionDeg, zone.rise > 0.15 ? pitchText(zone.rise) : `${Math.round(zone.rise * 10000) / 100}%`, zone.outline, covered, ctx.scale, length));
+        out.push(...slopeArrow({ x: c.x, y }, zone.directionDeg, ctx.unitSystem === "metric" || zone.rise > 0.15 ? pitchText(zone.rise, ctx.unitSystem) : `${Math.round(zone.rise * 10000) / 100}%`, zone.outline, covered, ctx.scale, length));
       }
       return out;
     }
@@ -760,16 +758,16 @@ export const ROOF_KIND_ROW: ElementKindItem = {
       const g = gableSpec(r);
       if (g) {
         out.push(...seam(g.ridgeA, g.ridgeB, "medium"));
-        out.push(...pitchMark(r, r.slope.rise, holes, covered, ctx.scale));
+        out.push(...pitchMark(r, r.slope.rise, holes, covered, ctx.scale, ctx.unitSystem));
       }
     } else if (form === "hip" && r.slope) {
       const hp = hipPlanes(r);
       if (hp) {
         for (const edge of hp.ridges) out.push(...seam(edge[0], edge[1], "medium"));
-        out.push(...pitchMark(r, r.slope.rise, holes, covered, ctx.scale));
+        out.push(...pitchMark(r, r.slope.rise, holes, covered, ctx.scale, ctx.unitSystem));
       }
     } else if (r.slope) {
-      out.push(...slopeArrow(calloutPoint(r.outline, holes), r.slope.directionDeg, pitchText(r.slope.rise), r.outline, covered, ctx.scale));
+      out.push(...slopeArrow(calloutPoint(r.outline, holes), r.slope.directionDeg, pitchText(r.slope.rise, ctx.unitSystem), r.outline, covered, ctx.scale));
     }
     return out;
   },
