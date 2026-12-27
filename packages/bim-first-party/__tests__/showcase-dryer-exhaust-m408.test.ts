@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { sheetProof } from "@permitzip/bim-kernel";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { buildSheetSceneFor, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { DRYER_EXHAUST_NOTE, DRYER_EXHAUST_SHEET, showcaseDryerExhaustResults } from "../src/seed/showcase-dryer-exhaust";
 
 describe("Showcase M-408 dryer exhaust", () => {
@@ -19,7 +19,14 @@ describe("Showcase M-408 dryer exhaust", () => {
   it("says the rules are examples and overlaps nothing", () => {
     const note = JSON.stringify(model.elements[DRYER_EXHAUST_NOTE]);
     expect(note).toContain("ARE EXAMPLE INPUTS");
-    expect(note).toContain("21.25 FT, 20 FT ALLOWED. OVER THE LIMIT.");
+    expect(note).toContain("OVER THE LIMIT.");
+    const options = { projectName: "Showcase" };
+    const metric = showcaseInUnits(model, "metric");
+    const page = sceneToSvg(buildSheetSceneFor(metric, DRYER_EXHAUST_SHEET, options)).replace(/\u00a0/g, " ");
+    expect(page).toContain("6 477 mm, 6 096 mm ALLOWED. OVER THE LIMIT.");
+    const imperial = sceneToSvg(buildSheetSceneFor(model, DRYER_EXHAUST_SHEET, options)).replace(/\u00a0/g, " ");
+    expect(imperial).toContain("21'-3&quot;, 20'-0&quot; ALLOWED. OVER THE LIMIT.");
+    expect(sheetProof(metric, DRYER_EXHAUST_SHEET, options).findings).toEqual([]);
     expect(sheetProof(model, DRYER_EXHAUST_SHEET).findings).toEqual([]);
   });
 });

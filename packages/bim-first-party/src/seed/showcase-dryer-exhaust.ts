@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
-import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, builtinPartType, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, builtinPartType, measuredRuns, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import type { DryerExhaustResult } from "@permitzip/bim-pack-mechanical";
 
 /**
@@ -84,27 +84,31 @@ export function showcaseDryerExhaustSheet(model: ModelState): readonly Command[]
   const ids = Object.values(model.elements).filter((el) => el.id.startsWith("m408-")).map((el) => el.id);
   const lines = showcaseDryerExhaustResults(model).map((r, i) => {
     if (r.developedFt === null || r.allowableFt === null) throw new Error("Showcase M-408: the example isn't complete");
-    return `${DRYER_EXHAUST_BASES[i]?.name}: ${r.straightFt.toFixed(2)} FT STRAIGHT + ${r.fittingAllowanceFt} FT FOR 2 ELBOWS = ${r.developedFt.toFixed(2)} FT, ${r.allowableFt} FT ALLOWED. ${r.status === "within_limit" ? "WITHIN THE LIMIT." : "OVER THE LIMIT."}`;
+    return [
+      { text: `${DRYER_EXHAUST_BASES[i]?.name}: ` },
+      ...measuredRuns`${r.straightFt * FT} STRAIGHT + ${r.fittingAllowanceFt * FT} FOR 2 ELBOWS = ${r.developedFt * FT}, ${r.allowableFt * FT} ALLOWED. `,
+      { text: r.status === "within_limit" ? "WITHIN THE LIMIT." : "OVER THE LIMIT." },
+    ];
   });
   return [
     { type: "create_group", groupId: DRYER_EXHAUST_GROUP, name: "M-408 Dryer exhaust", description: "A dryer ducted to a wall cap to check its length. Shown only on M-408.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: DRYER_EXHAUST_GROUP },
     {
       type: "create_view", viewId: PLAN, name: "Dryer exhaust duct", viewType: "floor_plan", crop: { min: at(-1, -2), max: at(21, 8) },
-      props: { level: "Level 1", discipline: "mechanical", scale: 24, showLineCodes: false, groupDisplay: { [DRYER_EXHAUST_GROUP]: "show" } },
+      props: { level: "Level 1", discipline: "mechanical", scale: 12, showLineCodes: false, groupDisplay: { [DRYER_EXHAUST_GROUP]: "show" } },
     },
     { type: "create_sheet", sheetId: DRYER_EXHAUST_SHEET, number: "M-408", name: "DRYER EXHAUST DUCT LENGTH", discipline: "mechanical", group: "Mechanical", sortOrder: 419 },
-    { type: "place_viewport", viewportId: "vp-m408-plan", sheetId: DRYER_EXHAUST_SHEET, viewId: PLAN, center: { x: 330, y: 340 } },
+    { type: "place_viewport", viewportId: "vp-m408-plan", sheetId: DRYER_EXHAUST_SHEET, viewId: PLAN, center: { x: 390, y: 335 } },
     {
-      type: "create_text_note", itemId: DRYER_EXHAUST_NOTE, ownerId: DRYER_EXHAUST_SHEET, at: { x: 90, y: 150 }, width: 520, textSize: 2.8,
+      type: "create_text_note", itemId: DRYER_EXHAUST_NOTE, ownerId: DRYER_EXHAUST_SHEET, at: { x: 110, y: 108 }, width: 590, textSize: 3.8,
       paragraphs: [
         { runs: [{ text: "DRYER EXHAUST DUCT CD-1 TO WC-3, CALCULATED AT SETUP", bold: true }] },
         ...[
-          "MEASURED FROM THE MODEL: STRAIGHT DUCT BETWEEN ELBOW FACES, WITH THE CAP'S 8 IN. SLEEVE.",
+          measuredRuns`MEASURED FROM THE MODEL: STRAIGHT DUCT BETWEEN ELBOW FACES, WITH THE CAP'S ${{ sizeMm: 8 * IN }} SLEEVE.`,
           ...lines,
-          "THE LENGTHS ALLOWED, ELBOW ALLOWANCES AND 5 FT TRANSITION DUCT ARE EXAMPLE INPUTS. NEITHER RULE HERE COUNTS THE TRANSITION DUCT.",
-          "USE THE DRYER MAKER'S INSTRUCTIONS OR THE ADOPTED CODE. DUCT MATERIAL, JOINTS, OUTLET LOCATION, MAKEUP AIR AND AIRFLOW ARE NOT CHECKED.",
-        ].map((text, i) => ({ runs: [{ text: `${i + 1}. ${text}` }] })),
+          measuredRuns`THE LENGTHS ALLOWED, ELBOW ALLOWANCES AND ${5 * FT} TRANSITION DUCT ARE EXAMPLE INPUTS. NEITHER RULE HERE COUNTS THE TRANSITION DUCT.`,
+          [{ text: "USE THE DRYER MAKER'S INSTRUCTIONS OR THE ADOPTED CODE. DUCT MATERIAL, JOINTS, OUTLET LOCATION, MAKEUP AIR AND AIRFLOW ARE NOT CHECKED." }],
+        ].map((runs, i) => ({ runs: [{ text: `${i + 1}. ` }, ...runs] })),
       ],
     },
   ];
