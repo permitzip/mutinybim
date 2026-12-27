@@ -208,6 +208,26 @@ describe("everything else reads it as before", () => {
     expect(a.ifc).toBe(b.ifc);
   });
 
+  it("reads no clash between a tie or a block and the footing and slab they are cast in, and still finds a duct through the block", async () => {
+    const BLOCK = { ...TIE, familyName: "Embedded block", typeName: "100", geometry: [box([0, 0, -225], [100, 100, 300])] };
+    const m = model([...part("t", 0, 0), ...part("k", 400, 0, CAST_IN_PART_CLASS_ID, BLOCK)]);
+    expect(await clashesOf(m.head, [])).toEqual([]);
+    m.ok({ type: "route_run", idPrefix: "d", levelId: "L1", domain: "duct", size: { shape: "rect", width: 200, height: 200 }, elevationMm: -225, system: { id: "sa", kind: "supply_air", name: "Supply" }, points: [{ x: -600, y: 0 }, { x: 600, y: 0 }] });
+    expect(await clashesOf(m.head, ["d-s1", "k"])).toHaveLength(1);
+    expect(await clashesOf(m.head, ["d-s1", "ftg"])).toHaveLength(1);
+  });
+
+  it("reads a dowel through an exterior wall as cast in it, where framing there is reported", async () => {
+    const DOWEL = { ...TIE, familyName: "Dowel", typeName: "3200", geometry: [box([0, 0, 900], [20, 3200, 20])] };
+    const wall = { type: "create_element", kind: "wall", elementId: "w", levelId: "L1", placement: { kind: "line", start: { x: -2000, y: -1600 }, end: { x: 2000, y: -1600 } }, size: { thicknessMm: 200, heightMm: 2000 } };
+    // From 500 mm past the wall's outside face to 2500 mm inside the other.
+    const dowel = (classId: string | null) => model([wall, ...part("d", 0, -600, classId, DOWEL)]).head;
+    expect(await clashesOf(dowel(FRAMING_PART_CLASS_ID), ["d", "w"])).toHaveLength(1);
+    // With no class it is read as a service through the wall.
+    expect(await clashesOf(dowel(null), ["d", "w"])).not.toEqual([]);
+    expect(await clashesOf(dowel(CAST_IN_PART_CLASS_ID), ["d"])).toEqual([]);
+  });
+
   it("picks steel first where the section shows it, and the concrete round it elsewhere", () => {
     const first = (m: Log, x: number, y: number) => withModelStatePacks(m.head, () => pickAt(buildViewPickIndex(m.head, m.head.elements.cut as ViewElement), { x: x + 2000, y }, 2)[0]);
     const cut = [bar("b", 300, 0, -500, true)];
