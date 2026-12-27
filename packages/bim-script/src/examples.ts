@@ -1652,6 +1652,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["EnergyPlus", "epJSON", "split room", "sub-rooms", "split_space", "thermal zone", "zone count", "splitRooms", "counted twice", "M-305"],
   },
   {
+    name: "canopy-shade-with-site-walls",
+    title: "Canopy shade in the energy model",
+    builds: "An office with a window under a 6 ft canopy, then a walled trash enclosure in the yard. Compiles epJSON before and after and checks the canopy shades the window the same both times, and that the warnings say the enclosure walls are left out. Showcase M-305 counts its own.",
+    topics: ["EnergyPlus", "epJSON", "canopy", "overhang", "shading", "Shading:Building:Detailed", "trash enclosure", "freestanding wall", "site wall", "shadingOmissions", "cooling load", "M-305"],
+  },
+  {
     name: "hvac-zone-map",
     title: "HVAC systems in epJSON",
     builds: "One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports what is hard-sized from product data or autosized. A room temperature sensor linked with controls.link picks the split's control zone; a thermostat that runs a radiant panel doesn't.",
@@ -1815,6 +1821,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall layers in an enlarged plan and section",
     builds: "A cavity wall corner with a window whose brick, cavity, insulation and block print as separate layers in a 1:20 plan and wall section at fine detail, with the exterior side that says which way the layers run.",
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
+  },
+  {
+    name: "section-material-fills",
+    title: "Wall section filled by material",
+    builds: "One cut through a stud wall, a slab on grade and a sloped roof, printed in one grey and again with each layer filled by its own material (documents.setView with cutFill), at 1 1/2 in. and 3 in. to the foot.",
+    topics: ["cutFill", "cut fill", "section material", "layer hatch", "wall section", "detail", "poche", "wall layers", "slab layers", "roof layers", "insulation hatch", "concrete hatch"],
   },
   {
     name: "hide-levels",
@@ -2152,6 +2164,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check straight runs through linked roofs and slabs",
     builds: "Reads the attached IFC and lists roof and slab findings in a hard clash report. A mesh crossing identifies a face. Check linked bounds in section where face data is unavailable or inconclusive.",
     topics: ["linked roof penetration", "linked slab crossing", "vertical duct", "mesh face", "riser", "IFC clash", "checks.clashReport"],
+  },
+  {
+    name: "equipment-air-clearance",
+    title: "Find rooftop equipment with no room kept for its air",
+    builds: "Places a rooftop unit with one service zone inside a closed screen 2 in. off its outdoor air hood. The clearance check has nothing to measure there, so `equipment-air-clearance-missing` names the faces with no zone. Adds `mechanical.airflow` zones to the type and checks again: now the screen is a `clearance-intrusion`.",
+    topics: ["equipment screen", "rooftop screen", "condenser clearance", "condensing unit", "outdoor air hood", "coil airflow", "service access", "serviceable equipment", "missing clearance", "mechanical.airflow", "clearance", "rooftop unit"],
   },
   {
     name: "clashes-near-ids",
