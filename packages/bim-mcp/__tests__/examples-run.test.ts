@@ -1485,6 +1485,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("track-supply saves two heads with one shared branch", async () => {
+    const { model, report } = await run("track-supply");
+    expect(report?.filter(row => row.label === "Track circuit")).toMatchObject([{ value: { linkId: "sample-track", inventory: { va: 100 } } }]);
+    expect(report?.find(row => row.label === "Track circuit")?.value).not.toHaveProperty("incomplete");
+    expect(model.elements["sample-track"]).toMatchObject({ members: [{ elementId: "sample-rail" }] });
+    for (const id of ["sample-head-1", "sample-head-2"]) {
+      expect(model.elements[id]).toMatchObject({ host: { kind: "part", elementId: "sample-rail" }, values: { "electrical.supply_from_host": true } });
+    }
+  });
+
   it("effective-device-load converts the selected connection type and refuses an incomplete catalog", async () => {
     const changed = withUpgradePolicy(() => true, () => executeCommand(freshShowcase(), {
       type: "set_parameters", id: "rec-105", scope: "instance", values: { connection_type: "E.600" },
@@ -2645,10 +2655,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(JSON.stringify(entry)).not.toContain("project-materials-assemblies");
   }, 120_000);
 
-  it("roof-opening keeps the courtyard open and takes the R2 thickness", async () => {
+  it("roof-opening keeps the courtyard, the curb opening and the chase, closes the wrong cut and takes the R2 thickness", async () => {
     const { model, report } = await run("roof-opening");
     expect(model.elements["courtyard-roof"]).toMatchObject({ typeId: "courtyard-r2", thicknessMm: 240 });
-    expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true } }]);
+    expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true, openings: 3 } }]);
   }, 120_000);
 
   it("skylight-energy reads a skylight, a hatch, a duct and an empty opening in the energy model", async () => {
