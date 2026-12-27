@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { TrackedReader } from "../model";
 import { asElementId, type ElementId } from "../types";
 import type { KeynotesTableSpec } from "../annotation/keynotes";
+import { recordSetTableInputSchema, type RecordSetTableSpec } from "../drawing/record-set-format";
 import { cleanSheetTableGraphics, keynoteBadgeShapeSchema, sheetTableGraphicsSchema, type SheetTableGraphics } from "../drawing/table-graphics";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 /**
@@ -147,7 +148,8 @@ export type BlockTableSpec =
   | GasTableSpec
   | KeynotesTableSpec
   | LegendTableSpec
-  | SpecSheetTableSpec;
+  | SpecSheetTableSpec
+  | RecordSetTableSpec;
 export type BlockTableKind = BlockTableSpec["kind"];
 
 /** Gas loads standing on devices have no zone to read, so a gas schedule lists the model or a level. */
@@ -186,7 +188,7 @@ const scopedTableKind = z.enum([
 ]);
 
 /** Every computed table kind a field block may hold. */
-export const blockTableKindSchema = z.enum([...scopedTableKind.options, "mech.load_report_table", "keynotes", "legend", "spec_sheet"]);
+export const blockTableKindSchema = z.enum([...scopedTableKind.options, "mech.load_report_table", "keynotes", "legend", "spec_sheet", "record_set"]);
 
 const specSheetSectionSchema = z
   .object({
@@ -258,6 +260,8 @@ export const blockTableInputSchema = z.union([
     })
     .strict(),
   specSheetTableInputSchema,
+  /** A record set check (#2294): a planned or issued record set against how its sheets print now. */
+  recordSetTableInputSchema,
 ]);
 export type BlockTableInput = z.infer<typeof blockTableInputSchema>;
 
@@ -298,6 +302,12 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
       ...(input.monochromeLines !== undefined ? { monochromeLines: input.monochromeLines } : {}),
       ...(graphics ? { graphics } : {}),
     };
+  }
+  if (input.kind === "record_set") {
+    // Store a detached copy of the entire JSON wire value in the model's
+    // realm. Host structuredClone may return foreign objects in an embedded editor.
+    const detached: unknown = JSON.parse(JSON.stringify(input));
+    return recordSetTableInputSchema.parse(detached);
   }
   if (input.kind === "spec_sheet") {
     const graphics = cleanSheetTableGraphics(input.graphics);
@@ -340,13 +350,13 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
 
 /** The element a table's scope names, if any (a level or a zone). */
 export function blockTableScopeId(table: BlockTableSpec): ElementId | null {
-  if (table.kind === "keynotes" || table.kind === "legend" || table.kind === "spec_sheet") return null;
+  if (table.kind === "keynotes" || table.kind === "legend" || table.kind === "spec_sheet" || table.kind === "record_set") return null;
   return table.scope.kind === "level" ? table.scope.levelId : table.scope.kind === "zone" ? table.scope.zoneId : null;
 }
 
 /** Why a table can't be placed, in words, or null. */
 export function blockTableProblem(reader: Pick<TrackedReader, "find">, table: BlockTableSpec): string | null {
-  if (table.kind === "legend" || table.kind === "spec_sheet") return null;
+  if (table.kind === "legend" || table.kind === "spec_sheet" || table.kind === "record_set") return null;
   if (table.kind === "keynotes") {
     const sheet = reader.find(table.sheetId);
     return sheet?.kind === "sheet" && !sheet.deleted ? null : "A keynote list reads the sheet it is placed on. Place it on a sheet.";

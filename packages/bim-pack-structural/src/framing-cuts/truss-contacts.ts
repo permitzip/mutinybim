@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { areaConvexPieces, fineLengthText, levelOf, mountPoint, organizationOf, partToWorld, phasesCoexist, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, loftConvex, measurePair, type Aabb, type Convex, type P3 } from "@permitzip/bim-pack/runtime";
-import { WOOD_TRUSS_DATA_PARAM, readWoodTruss } from "../wood-truss-part";
+import { readWoodTruss, trussDataText, trussSolidCount } from "../wood-truss-part";
 import type { WoodTrussData } from "../wood-truss";
 import { serviceBodyOf, type FramingService } from "./framing-cuts";
 
@@ -38,7 +38,7 @@ export interface TrussContactsRead { readonly trussId: string; readonly mark: st
 
 export const isWoodTruss = (elements: Elements, el: BimElement | undefined): el is Part => {
   const type = el?.kind === "part" ? elements[el.typeId] : undefined;
-  return type?.kind === "part_type" && type.definition.typeValues[WOOD_TRUSS_DATA_PARAM] !== undefined;
+  return type?.kind === "part_type" && trussDataText(type.definition) !== undefined;
 };
 const supplierOf = (d: WoodTrussData) => d.supplier ? [`${d.supplier.name}`, [d.supplier.drawing ? `drawing ${d.supplier.drawing}` : "", d.supplier.revision ? `revision ${d.supplier.revision}` : ""].filter(Boolean).join(", ")].filter(Boolean).join(", ") : "the truss supplier (not stated on this truss)";
 
@@ -49,8 +49,7 @@ export function trussPiecesOf(elements: Elements, part: Part): { readonly pieces
   const read = readWoodTruss(type.definition);
   if (!read.ok) return { problem: read.problem };
   const { data, shape } = read;
-  const solidsInType = shape.members.length * data.plies + data.plates.reduce((n, p) => n + (p.face === "both" ? 2 : 1), 0);
-  if (type.definition.geometry.length !== solidsInType) return { problem: "its solids were redrawn, so they no longer match its shop drawing data" };
+  if (type.definition.geometry.length !== trussSolidCount(data, shape)) return { problem: "its solids were redrawn, so they no longer match its shop drawing data" };
   const base = (levelOf(elements, part)?.elevationMm ?? 0) + part.offsetMm;
   const place = (p: Vec2, y: number): P3 => { const [a, b, z] = mountPoint(part.mount, [p.x, y, p.y]); const w = partToWorld(part, { x: a, y: b }); return { ...w, z: z + base }; };
   const solid = (outline: readonly Vec2[], y0: number, y1: number): Convex[] => (areaConvexPieces(outline, []) ?? [outline]).map((ring) => loftConvex(ring.map((p) => place(p, y0)), ring.map((p) => place(p, y1))));

@@ -582,7 +582,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s631-steel-framing", 4],
       ["group-s632-masonry", 9],
       ["group-s617-foundation", 32],
-      ["group-s635-steel-decks", 12],
+      ["group-s635-steel-decks", 23],
       ["group-s643-wood-engineering", 6],
     ] as const) {
       // The Level 1 plan is checked against Level 1 walls: a two-story study's upper walls aren't compared with it.
@@ -672,7 +672,12 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         expect(align.items.find(item => item.elementId === outerId)?.status).toBe("aligned");
       }
     }
-    const expectedUnmatched = [...offCampus, ...seamWalls];
+    // A-1140 is another isolated sample wall to the north of the A-103
+    // comparison. It must not gain an invented match in the base DWG.
+    const rated = showcase.elements["rating-swap-wall"];
+    if (rated?.kind !== "wall" || rated.groupId !== "group-a1140-rating-swap") throw new Error("Missing A-1140 rating sample");
+    expect(align.items.find(item => item.elementId === rated.id)?.status).toBe("unmatched");
+    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id];
     expect(align.alignedCount).toBeGreaterThan(5);
     expect(align.alignedCount).toBe(align.checkedCount - expectedUnmatched.length);
     expect(align.shiftedCount).toBe(0);

@@ -294,6 +294,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
 
+  // #2326: the preview's after is what routes.slope with the same options writes; the drainage end holds.
+  it("pipe-grade-chain previews the inverts, then the grade it applies matches the preview", async () => {
+    const result = await run("pipe-grade-chain");
+    const preview = result.report?.find((r) => r.label === "Invert before and after")?.value as {
+      status: string; chain: { fixed: { segmentId: string; end: "start" | "end"; centreline: { before: { value: number }; after: { value: number } } } };
+      pieces: { segmentId: string; after: { centreline: Record<"start" | "end", { value: number }> } }[];
+    };
+    expect(preview.status).toBe("previewed");
+    expect(preview.chain.fixed.centreline.after.value).toBeCloseTo(preview.chain.fixed.centreline.before.value, 6);
+    expect(preview.pieces).toHaveLength(2);
+    for (const piece of preview.pieces) {
+      const seg = result.model.elements[piece.segmentId];
+      if (seg?.kind !== "run_segment") throw new Error(`Missing ${piece.segmentId}`);
+      const level = result.model.elements[seg.levelId];
+      const base = level?.kind === "level" ? level.elevationMm : 0;
+      for (const end of ["start", "end"] as const) expect(base + seg[end].z).toBeCloseTo(piece.after.centreline[end].value * 1000, 2);
+    }
+  }, 120_000);
+
   // #2272: the host checks the linked scan against its digest and sends its sample; the script opens no file.
   it("scan-to-walls fits six walls to the linked synthetic scan, places them and finds the bowed one beyond 10 mm", async () => {
     const result = await run("scan-to-walls");
@@ -1903,6 +1922,14 @@ describe("examples: every showcase script runs through the core tools", () => {
       { kind: "opening", globalId: "3hOlEsArCh0dQX3x8vUa1L", from: 4900, to: 6000, bottom: 0, top: 2100 },
     ]);
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
+  }, 120_000);
+
+  it("ifc-profiles reads both sections and checks continuity on G-941 without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-profiles"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report.Tray).toMatchObject({ widthMm: 450, heightMm: 100, openWallMm: 2, standing: "continuous_selection" });
+    expect(report.Busway).toMatchObject({ widthMm: 200, heightMm: 120, openWallMm: null, standing: "continuous_selection" });
   }, 120_000);
 
   it("ifc-fittings lists the end cap and off-centre takeoffs the imported supply duct on Showcase G-937 came in with, without edits", async () => {
@@ -3587,7 +3614,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const pass = await run("plumbing-venting-check");
     expect(pass.label).toBe("Bathroom group on a wet vent: venting rules pass");
     // checks.rules found the venting rules, the new ones among them, and onlyRules ran those alone.
-    expect(value(pass).rules).toEqual(expect.arrayContaining(["unvented-fixture-trap", "trap-arm-length", "trap-arm-fall", "fixture-drain-vertical-before-vent", "wet-vent-order", "wet-vent-connections", "dry-vent-rise", "vent-drain-back", "air-admittance-valve-check", "vent-roof-terminal", "vent-header-sizing"]));
+    expect(value(pass).rules).toEqual(expect.arrayContaining(["unvented-fixture-trap", "trap-arm-length", "trap-arm-fall", "fixture-drain-vertical-before-vent", "wet-vent-order", "wet-vent-connections", "dry-vent-rise", "vent-drain-back", "air-admittance-valve-check", "vent-roof-terminal", "vent-roof-review", "vent-header-sizing"]));
     expect(value(pass)).toMatchObject({ findings: 0, byRule: {}, trapToVentMaxFtByTrapIn: { "1.25": 5, "1.5": 6, "2": 8, "3": 12, "4": 16 } });
     // The lavatory's vent is joined, and the water closet and floor drain have none of their own: the branch vents them.
     const joined = (id: string) => runNeighbours(pass.model.elements, `${id}#v`).length > 0;
@@ -3598,6 +3625,11 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(far.label).toBe("Bathroom group on a wet vent: 2 venting finding(s)");
     expect(value(far).byRule).toEqual({ "trap-arm-length": 1, "trap-arm-fall": 1 });
     expect(value(far).messages?.join(" | ")).toMatch(/VC-FD1 .*2 in\. trap allows 8 ft \(IPC Table 909\.1\)/);
+
+    // The same script with the lavatory's vent left open at 9 ft, under the roof that starts at 10 ft.
+    const low = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("default: ft(12)", "default: ft(9)"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-low" });
+    expect(value(low).byRule).toEqual({ "vent-roof-review": 1 });
+    expect(value(low).messages?.join(" | ")).toMatch(/ends open .* below the top of the roof modeled over it/);
   }, 120_000);
 
   it("door-clearance-mep: a drain stack in front of an exterior door is an error; a pipe above the head and a sink beside it are clear", async () => {
@@ -3986,6 +4018,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const rows = r.report?.find((x) => x.label === "HVAC units in the energy model")?.value as Row[];
     const zoneOf = (number: string) => expect.stringMatching(new RegExp(`_${ofKind(r.model, "space").find((sp) => field<string>(sp, "number") === number)?.id ?? "none"}$`));
     const byUnit = Object.fromEntries(rows.map((row) => [row.unit, row]));
+    // The drain pan marked "AHU-1 PAN" is in the model and is no unit. The example checks its row says why.
+    expect(ofKind(r.model, "part").some((p) => field<string>(p, "mark") === "AHU-1 PAN")).toBe(true);
     expect(Object.keys(byUnit).sort()).toEqual(["AHU-1", "PTAC-1", "VPAK-1"]);
     // AHU-1: one unitary system for Living and Bedroom, hard-sized from its ratings.
     expect(byUnit["AHU-1"]).toMatchObject({
@@ -4127,6 +4161,42 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(exported).toBeUndefined();
     expect(String(report?.find((r) => r.label === "Point file")?.value)).toMatch(/no saved survey basis/);
   }, 120_000);
+
+  it("site-safety-zones writes Showcase's marked zones as GeoJSON in the saved survey system, as C-120 lists them", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["site-safety-zones"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["site-zones-geojson", "application/geo+json", "site-safety-zones.geojson"]);
+    const listed = report?.find((r) => r.label === "Site safety zones")?.value as { zone: string; kind: string }[];
+    expect(listed.map((z) => z.kind)).toEqual(["restricted", "restricted", "hazard", "muster", "level_boundary", "level_boundary"]);
+    expect(file?.metadata).toMatchObject({ counts: { zones: 6, restricted: 2, hazard: 1, muster: 1, level_boundary: 2 } });
+    expect(String(file?.metadata?.summary)).toContain("EPSG:2283");
+    const geo = JSON.parse(await readFile(file!.filePath!, "utf8")) as { type: string; crs: { properties: { name: string } }; mutinybim: { model_revision: number }; features: { geometry: { type: string }; properties: { name: string } }[] };
+    expect(geo.type).toBe("FeatureCollection");
+    expect(geo.crs.properties.name).toBe("urn:ogc:def:crs:EPSG::2283");
+    expect(geo.mutinybim.model_revision).toBe(freshShowcase().revision);
+    expect(geo.features.map((f) => f.properties.name)).toEqual(listed.map((z) => z.zone));
+    expect(geo.features.find((f) => f.properties.name === "Muster point M-1")?.geometry.type).toBe("Point");
+    expect(geo.features.find((f) => f.properties.name === "Energised electrical rooms")?.geometry.type).toBe("MultiPolygon");
+  }, 120_000);
+
+  it("site-safety-zones on a model with no survey basis says what to set and writes no file; bad filters are refused in words", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["site-safety-zones"] ?? "", { repoRoot: REPO_ROOT, modelId: "zones-no-basis", start: "starter" });
+    expect(exported).toBeUndefined();
+    expect(String(report?.find((r) => r.label === "Zone file")?.value)).toMatch(/survey basis|Nothing is marked/);
+    const script = (reads: string, call: string) => `import { civil, defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ctx.report("r", ${call}); } });`;
+    const all = `{ levels: true, kinds: ["site", "zone", "space", "room", "slab"] }`;
+    await expect(runExample(script(all, `civil.safetyZones(ctx, { include: [] })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/at least one kind/);
+    await expect(runExample(script(all, `civil.safetyZones(ctx, { include: ["exclusion"] })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/can't include .{0,4}exclusion/);
+    await expect(runExample(script(all, `civil.safetyZones(ctx, { levels: ["Level 9"] })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/Level 9.{0,4} was not found/);
+    await expect(runExample(script(all, `civil.safetyZones(ctx, { kind: "muster" })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/kind/);
+    await expect(runExample(script(`{ levels: true, kinds: ["zone"] }`, `civil.safetyZones(ctx)`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/Add reads/);
+    // A different kind already stored is refused unless replace: true.
+    await expect(runExample(script(all, `civil.markSafetyZone(ctx, { ids: ["esc-stockpile-1"], kind: "restricted" })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/already marked .{0,4}hazard.*replace: true/);
+    await expect(runExample(script(all, `civil.markSafetyZone(ctx, { ids: ["slab-l1-main"], kind: "hazard" })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/only mark a level boundary/);
+    const { model } = await runExample(script(all, `(ctx.note({ publicNote: "Make the stockpile a restricted zone." }), civil.markSafetyZone(ctx, { ids: ["esc-stockpile-1"], kind: "restricted", replace: true }))`), { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect((model.elements["esc-stockpile-1"] as unknown as { values: Record<string, unknown> }).values["site_safety.zone"]).toBe("restricted");
+  }, 240_000);
 
   it("similar-spaces ranks Showcase's rooms like 219A, explains each property and names what a room can't give", async () => {
     const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["similar-spaces"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
