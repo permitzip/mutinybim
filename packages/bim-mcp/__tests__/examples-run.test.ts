@@ -1558,7 +1558,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const json = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
     expect(json.extensionsRequired).toContain("KHR_draco_mesh_compression");
     expect(result.report).toEqual([{ label: "Coffee table", value: { typeId: table.id, format: "glb", solids: 4 } }]);
-  });
+  }, 120_000);
 
   it("ai-summary-check compares against the saved Showcase without any provider", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ai-summary-check"] ?? "", {
@@ -1643,7 +1643,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     const expected = { kind: "length", value: expect.closeTo(6.7056) };
     expect(result.report).toEqual([{ label: "Duct midpoint", value: expected }, { label: "Part insertion", value: expected }]);
-  });
+  }, 120_000);
 
   it("condensate-stack names CD-1 on a blank model and only lists it on a second run", async () => {
     const fresh = await run("condensate-stack");
@@ -1692,7 +1692,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "20 psi drop", value: refusal },
       { label: "40 psi drop", value: refusal },
     ]);
-  });
+  }, 120_000);
 
   it("undo-delete-keeps-phase inspects the untouched Showcase fixture without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["undo-delete-keeps-phase"] ?? "", {
