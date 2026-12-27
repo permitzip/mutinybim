@@ -51,10 +51,20 @@ function drumsBox({ geometry }: PartTypeDefinition) {
   return { count: drums.length, box: [span(0, (d) => d.r), span(2, (d) => d.h / 2), [-y[1], -y[0]]] as const };
 }
 
-it.each([["shade tree", deciduousTree], ["evergreen", evergreenTree], ["shrub", shrubMass]] as const)("draws a %s as one closed crown in the box of its drums, with no more triangles", (_name, definition) => {
+/** The shrub, of only these drums: how wide, and from where to where up, millimetres. */
+function ofDrums(...drums: readonly (readonly [radius: number, low: number, high: number])[]): PartTypeDefinition {
+  const drum = shrubMass.geometry.find((p) => p.kind === "cylinder");
+  if (drum?.kind !== "cylinder") throw new Error("the shrub has no drum");
+  return { ...shrubMass, geometry: drums.map(([radius, low, high], i) => ({ ...drum, id: `drum-${i}`, center: [0, 0, (low + high) / 2], radius, height: high - low })) } as PartTypeDefinition;
+}
+
+it.each([
+  ["shade tree", deciduousTree], ["evergreen", evergreenTree], ["shrub", shrubMass],
+  ["shrub of two drums", ofDrums([400, 0, 300], [300, 300, 600])], ["small fir of two drums", ofDrums([400, 0, 300], [100, 300, 700])], ["fir of three", ofDrums([400, 0, 300], [250, 300, 600], [100, 600, 900])],
+] as const)("draws a %s as one closed crown in the box of its drums, with no more triangles", (_name, definition) => {
   const { crown, mesh: { positions, indices } } = crownIn(drawn(definition)[0]);
   const { count, box } = drumsBox(definition);
-  expect(count).toBeGreaterThan(3);
+  expect(count).toBeGreaterThan(1);
   expect(indices.length / 3).toBeLessThanOrEqual(count * DRUM_TRIANGLES);
   box.forEach(([from, to], axis) => {
     const all = [...positions].filter((_, i) => i % 3 === axis).map((v) => v + (crown.center[axis] ?? 0));

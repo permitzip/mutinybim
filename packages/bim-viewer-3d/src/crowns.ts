@@ -161,7 +161,7 @@ function isPointed(drums: readonly LocalDrum[], height: number): boolean {
 function crownMesh(drums: readonly LocalDrum[]): CrownMesh {
   const height = Math.max(...drums.map((d) => d[3])), pointed = isPointed(drums, height);
   // A pointed crown is made of tiers, a wide ring and a narrow one for each.
-  const most = Math.max(4, Math.floor(drums.length * RINGS_PER_DRUM)), rings = pointed ? most - (most % 2) : most;
+  const most = Math.floor(drums.length * RINGS_PER_DRUM), rings = pointed ? most - (most % 2) : most;
   const points: number[] = [0, pointed ? height * 0.04 : 0, 0];
   // Each ring has the reach of what is about it.
   const about = Math.max(height / rings, height / drums.length / 2), looks = 9;
