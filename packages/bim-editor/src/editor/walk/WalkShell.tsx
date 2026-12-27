@@ -13,6 +13,7 @@ import { MeetButton } from '../meet/MeetButton'
 import type { GuestInvite } from '../meet/use-guest-link'
 import { WalkControls } from '../WalkControls'
 import { WalkGames } from '../WalkGameHud'
+import { WalkInside } from './WalkInside'
 import { WalkStressPanel } from './WalkStressPanel'
 import { WalkTools } from './WalkTools'
 import { TouchWalkKeys } from './TouchWalkKeys'
@@ -40,7 +41,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, alone =
   const { viewer, walking, meet } = walk
   return (
     <>
-      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} />}
+      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} units={units} />}
       {/* One column between the walk's own controls, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
       <div className={cn('pointer-events-none absolute bottom-26 left-1 top-12 z-30 flex max-w-[calc(100%-0.5rem)] flex-col items-start gap-2 overflow-y-auto p-2 pointer-coarse:bottom-52', alone && 'max-sm:top-32')} data-testid="walk-panels">
         {walking && viewer && shown && <WalkGames viewer={viewer} games={walk.games} units={units} />}
@@ -61,7 +62,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, alone =
   )
 }
 
-function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D }) {
+function OnFoot({ viewer, units, walk: { me, view } }: Pick<Props, 'walk' | 'units'> & { readonly viewer: ModelViewer3D }) {
   const [flying, setFlying] = useState(false)
   useEffect(() => viewer.onGameFlightChange?.(setFlying), [viewer])
 
@@ -123,6 +124,7 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
           )}
         </div>
       </div>
+      <WalkInside viewer={viewer} units={units} />
       {course && (
         <div
           className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[60%] items-center gap-2 rounded-lg border bg-background/95 px-3 py-2 text-sm text-foreground shadow-md"

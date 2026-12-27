@@ -26,11 +26,14 @@ function playTextures(from: MaterialTextureMaps): MaterialTextureMaps {
   return { ...sentOf(texturesWithoutPictures(from), TEXTURES), ...Object.fromEntries(pictures) };
 }
 
+/** What a material is called in a copy that leaves its own name out. */
+export const UNNAMED_MATERIAL = "Material";
+
 /** A finish as a guest sees it, whether the model, a part or an add-on has it. */
 export function playMaterial(def: MaterialDef): MaterialDef {
   // Both daylight and enclosed-interior detection recognize this exact category. All user labels stay private.
   const glazing = def.category === "glazing" ? { category: "glazing" } : {};
-  return { ...sentOf(def, MATERIAL), ...glazing, ...(def.textures ? { textures: playTextures(def.textures) } : {}), name: GLASS.exec(def.name)?.[0] ?? "Material" };
+  return { ...sentOf(def, MATERIAL), ...glazing, ...(def.textures ? { textures: playTextures(def.textures) } : {}), name: GLASS.exec(def.name)?.[0] ?? UNNAMED_MATERIAL };
 }
 
 /** Pictures of a stored finish that a guest does without, read as they are stored: one the reader doesn't take is still one the host may see somewhere. */
