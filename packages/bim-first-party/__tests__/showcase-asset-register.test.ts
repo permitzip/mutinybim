@@ -60,6 +60,7 @@ describe("Showcase G-970: asset register for handover", () => {
 
   it("prints the register: MISSING for values not held, gaps totalled", () => {
     const w = words(model);
+    expect(w.join(" ")).toContain("WARRANTY TO");
     expect(w).toEqual(expect.arrayContaining(["2028-09-01", "2029-08-15", "A.O. Smith", "DRE-52-18", "GAPS"]));
     expect(w.filter((t) => t === "MISSING").length).toBeGreaterThan(30);
     const total = Object.values(assetRegister(model.elements, OPTIONS).missing).reduce((a, b) => a + b, 0);

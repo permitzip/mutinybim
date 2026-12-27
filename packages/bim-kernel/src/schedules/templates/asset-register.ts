@@ -59,7 +59,7 @@ export function assetRegisterScheduleDefinition(options: AssetRegisterScheduleOp
       missingOr("system", "SYSTEM", "asset_system", 28),
       missingOr("manufacturer", "MAKE", "asset_manufacturer", 26),
       missingOr("model", "MODEL", "asset_model", 26),
-      missingOr("warranty_end", "WARRANTY TO", "asset_warranty_end", 20),
+      missingOr("warranty_end", "WARRANTY TO", "asset_warranty_end", 30),
       missingOr("life", "LIFE (YR)", "asset_expected_life", 17),
       missingOr("maintenance", "MAINTENANCE", "asset_maintenance", 38),
       { id: "missing", kind: "field", path: "asset_missing", heading: "NOT RECORDED", widthMm: 40 },
