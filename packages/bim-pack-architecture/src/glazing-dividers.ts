@@ -41,20 +41,20 @@ export function glassIn(door: LeafDoor, leaf: LeafSizes): { readonly wideMm: num
   };
 }
 
-/** Checked on read: a file, a type or a later resize can give a size the door can't hold. That one draws at the usual size. */
+/**
+ * Checked on read: a file, a type or a later resize can give sizes the door can't hold. The two share the leaf's height,
+ * so they are tried together first, then the stiles and then the rail beside the other's usual size.
+ */
 export function leafSizes(values: Readonly<Record<keyof LeafSizes, unknown>>, door: LeafDoor): LeafSizes {
-  const given = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= LEAST_LEAF_SIZE_MM;
-  let leaf = USUAL_LEAF;
-  if (given(values.stileMm)) {
-    const wider = { ...leaf, stileMm: values.stileMm };
-    const glass = glassIn(door, wider);
-    if (glass.wideMm > MIN_PANE_MM && glass.highMm > MIN_PANE_MM) leaf = wider;
-  }
-  if (given(values.bottomRailMm)) {
-    const taller = { ...leaf, bottomRailMm: values.bottomRailMm };
-    if (glassIn(door, taller).highMm > MIN_PANE_MM) leaf = taller;
-  }
-  return leaf;
+  const given = (value: unknown, usual: number): number => (typeof value === "number" && Number.isFinite(value) && value >= LEAST_LEAF_SIZE_MM ? value : usual);
+  const bottomRailMm = given(values.bottomRailMm, USUAL_LEAF.bottomRailMm);
+  const stileMm = given(values.stileMm, USUAL_LEAF.stileMm);
+  const fits = (leaf: LeafSizes): boolean => {
+    const glass = glassIn(door, leaf);
+    // The usual stiles never give way: a leaf too narrow for them is drawn solid, whatever its rail.
+    return glass.highMm > MIN_PANE_MM && (leaf.stileMm === USUAL_LEAF.stileMm || glass.wideMm > MIN_PANE_MM);
+  };
+  return [{ bottomRailMm, stileMm }, { ...USUAL_LEAF, stileMm }, { ...USUAL_LEAF, bottomRailMm }].find(fits) ?? USUAL_LEAF;
 }
 const MAX_PER_AXIS = 5; // Bound the grid to at most 36 panes per leaf.
 

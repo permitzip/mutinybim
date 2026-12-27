@@ -1,7 +1,7 @@
 'use client'
 
 import { elementValueSource, unitSystemOf, type ModelState, type Opening } from '@permitzip/bim-kernel'
-import { doorLeafSizeProblem, doorLeafSizes, LEAF_SIZE_KEYS, leafSizes, resolveDoorOperation, type LeafSize } from '@permitzip/bim-pack-architecture'
+import { doorLeafSizeProblem, doorLeafSizes, LEAF_SIZE_KEYS, type LeafSize } from '@permitzip/bim-pack-architecture'
 import { Alert, Button, Field, FieldHint, Input, Label } from '@permitzip/bim-ui'
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { parseLengthMm } from '../parse-feet'
@@ -19,15 +19,13 @@ export function LeafSizeField({ which, model, el, submit, blocked }: { readonly 
   const { label, id, hint, size, metric, imperial } = WORDS[which]
   const key = LEAF_SIZE_KEYS[which]
   const source = elementValueSource(model.elements, el, key)
-  const sizes = doorLeafSizes(el, model.elements)
-  const drawn = sizes[which]
+  const drawn = doorLeafSizes(el, model.elements)[which]
   const shown = feetInches(drawn, units, 8)
   const [draft, setDraft] = useState(shown)
   const [error, setError] = useState<string | null>(null)
   const unused = source.value !== undefined && source.value !== drawn
   const save = (value: number | null) => {
-    const door = { widthMm: el.width, heightMm: el.height, operation: resolveDoorOperation(el, model.elements) }
-    const next = value ?? leafSizes({ ...sizes, [which]: source.typeValue }, door)[which]
+    const next = value ?? doorLeafSizes(el, model.elements, { [which]: source.typeValue })[which]
     setError(doorLeafSizeProblem(el, model.elements, which, next, units)
       ?? submit({ type: 'set_element_values', elementIds: [el.id], values: { [key]: value } }, `Change the door's ${label.toLowerCase()}`))
   }

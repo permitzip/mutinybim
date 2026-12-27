@@ -1127,19 +1127,17 @@ const LEAF_SIZE_OPTIONS = {
   stileMm: { option: "stile", what: "Stile width" },
 } as const satisfies Record<LeafSize, { readonly option: keyof DoorSpec; readonly what: string }>;
 
-/** A new door's own bottom rail or stiles, mm. Throws, in words, when its leaf has no glass or can't hold them. */
-function newLeafSize(ctx: ScriptContext, spec: DoorSpec, which: LeafSize, size: Measure, door: LeafDoor, leaf: LeafSizes, glazed: unknown): number {
+/** Throws, in words, when a new door's own bottom rail or stiles can't be drawn: its leaf has no glass, or can't hold `leaf`, the sizes it ends up with. */
+function checkNewLeafSize(ctx: ScriptContext, spec: DoorSpec, which: LeafSize, leaf: LeafSizes, door: LeafDoor, glazed: unknown): void {
   return onWorking(ctx, "building.door", (model) => {
     const host = model.elements[spec.wall];
-    const { option, what } = LEAF_SIZE_OPTIONS[which];
+    const { option } = LEAF_SIZE_OPTIONS[which];
     const op = door.operation ?? "";
     const slides = op.includes("SLIDING") && !spec.pocket;
     const swings = op.includes("SWING") && (typeof glazed === "boolean" ? glazed : !!host && isCurtainWall(host, model.elements));
     if (!slides && !swings) throw new Error(`Use ${option} on a door with a glazed leaf, or a sliding door. Set glazedLeaf to true, or leave ${option} out.`);
-    const sizeMm = mm(size, what);
-    const problem = leafSizeProblem(which, sizeMm, leaf, door, unitSystemOf(model));
+    const problem = leafSizeProblem(which, leaf[which], leaf, door, unitSystemOf(model));
     if (problem) throw new Error(problem);
-    return sizeMm;
   });
 }
 
@@ -1163,8 +1161,7 @@ function writeLeafSize(ctx: ScriptContext, fn: string, ids: string | readonly st
     };
     const checkDoor = (door: BimElement, to: number) => refuse(door.id, doorLeafSizeProblem(door, model.elements, which, to, units));
     // What a door is drawn with once its own size is cleared, or its type's is.
-    const cleared = (door: Extract<BimElement, { kind: "opening" }>, typeValue: unknown) =>
-      leafSizes({ ...doorLeafSizes(door, model.elements), [which]: typeValue }, { widthMm: door.width, heightMm: door.height, operation: resolveDoorOperation(door, model.elements) })[which];
+    const cleared = (door: BimElement, typeValue: unknown) => doorLeafSizes(door, model.elements, { [which]: typeValue })[which];
     for (const id of elementIds) {
       const el = model.elements[id];
       if (!el) throw new ScriptRunError(`"${id}" isn't in the script's model. Check the id, and include "opening" or "element_type" in reads.kinds.`);
@@ -1228,8 +1225,18 @@ function resolveDoorSpecValues(ctx: ScriptContext, spec: DoorSpec): { readonly v
     const width = spec.width ? mm(spec.width, "Width") : type?.size?.widthMm;
     const door: LeafDoor = { ...(width === undefined ? {} : { widthMm: width }), heightMm: height, operation: String(operation ?? "SINGLE_SWING_LEFT").trim().toUpperCase() };
     const sizes = () => leafSizes({ bottomRailMm: effective(BOTTOM_RAIL_KEY), stileMm: effective(STILE_KEY) }, door);
-    if (spec.stile !== undefined) extra[STILE_KEY] = newLeafSize(ctx, spec, "stileMm", spec.stile, door, sizes(), glazed);
-    if (spec.bottomRail !== undefined) extra[BOTTOM_RAIL_KEY] = newLeafSize(ctx, spec, "bottomRailMm", spec.bottomRail, door, sizes(), glazed);
+    const own: Partial<Record<LeafSize, number>> = {
+      ...(spec.stile === undefined ? {} : { stileMm: mm(spec.stile, LEAF_SIZE_OPTIONS.stileMm.what) }),
+      ...(spec.bottomRail === undefined ? {} : { bottomRailMm: mm(spec.bottomRail, LEAF_SIZE_OPTIONS.bottomRailMm.what) }),
+    };
+    // The two share the leaf's height, so each is checked beside the other as the door will have it, not as its type does.
+    const asked = { ...sizes(), ...own };
+    for (const which of ["stileMm", "bottomRailMm"] as const) {
+      const sizeMm = own[which];
+      if (sizeMm === undefined) continue;
+      checkNewLeafSize(ctx, spec, which, asked, door, glazed);
+      extra[LEAF_SIZE_KEYS[which]] = sizeMm;
+    }
     const leaf = sizes();
     if (spec.glazingDividers !== undefined || (inherited !== undefined && isGlazedSwing(glazed, operation))) {
       requireGlazedSwing(glazed, operation);

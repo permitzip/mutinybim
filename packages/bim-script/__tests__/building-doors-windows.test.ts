@@ -210,6 +210,12 @@ describe("building.door, building.flipDoor, and building.window script ergonomic
         expect(() => building.door(ctx, { ...leaf, values: { "architecture.door_stile_mm": 90 } })).toThrow(/Set stile directly/);
         // The rail over the glass is a stile high too, so the two are checked together.
         expect(() => building.door(ctx, { ...leaf, stile: units.mm(125), bottomRail: units.mm(1910) })).toThrow(/no room for glass in a door .* high/);
+        // A door that replaces both of its type's sizes is checked on the pair it ends up with.
+        ctx.edit({ type: "create_element_type", typeId: "tall-rail", name: "Tall rail", forKinds: ["opening"], values: { "architecture.glazed_leaf": true, "architecture.door_bottom_rail_mm": 1950 } });
+        const tall = { ...leaf, typeId: "tall-rail", along: units.mm(7500) };
+        const both = building.door(ctx, { ...tall, stile: units.mm(125), bottomRail: units.mm(120) });
+        expect([building.stile(ctx, both), building.bottomRail(ctx, both)]).toEqual([125, 120]);
+        expect(() => building.door(ctx, { ...tall, stile: units.mm(125) })).toThrow(/Stiles .* and a bottom rail .* leave no room for glass in a door .* high/);
         const medium = building.door(ctx, { ...leaf, stile: units.mm(90), glazedLeaf: true, glazingDividers: { vertical: [0.1] } });
         expect([building.stile(ctx, medium), building.stile(ctx, inFront), building.bottomRail(ctx, medium)]).toEqual([90, 60, 120]);
         expect(() => building.setStile(ctx, medium, units.mm(250))).toThrow(/dividers don't fit between/);

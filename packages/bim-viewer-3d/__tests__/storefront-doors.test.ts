@@ -9,6 +9,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { activeClassRegistry, classSolidsOf, framedLayoutOf, type ClassSolidPart, type PlanGraphic } from "@permitzip/bim-kernel";
 import { mullionFraming } from "../../bim-pack-architecture/src/mullions";
 import { DOOR_PLAN_GRAPHICS } from "../../bim-pack-architecture/src/graphics";
+import { doorLeafSizeProblem, doorLeafSizes } from "../../bim-pack-architecture/src/leaf-sizes";
 import { lineJoinPlanGraphics } from "../../bim-kernel/src/joins/plan";
 import { element, twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 
@@ -97,6 +98,36 @@ describe("a door in a storefront", () => {
       m.ok({ type: "set_element_values", elementIds: ["d"], values: { [STILE]: bad } });
       expect(JSON.stringify(parts(m))).toBe(usual);
     }
+  });
+
+  it("reads a rail and stiles as a pair, so a low rail makes room for wide stiles", () => {
+    const STILE = "architecture.door_stile_mm", RAIL = "architecture.door_bottom_rail_mm";
+    const m = twoLevels("low-leaf");
+    m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", size: { thicknessMm: 127, heightMm: 3300 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } }, values: CURTAIN });
+    m.ok({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "w", s: 3000, side: 1, size: { widthMm: 900, heightMm: 300 }, values: op("SINGLE_SWING_LEFT") });
+    const sizes = (stile: number, rail: number) => {
+      m.ok({ type: "set_element_values", elementIds: ["d"], values: { [STILE]: stile, [RAIL]: rail } });
+      return doorLeafSizes(element(m.head, "d"), m.head.elements);
+    };
+    // 300 less the 50 mm frame, the 125 mm top rail and the 60 mm bottom rail: 65 mm of glass. A 120 mm rail would leave 5.
+    expect(sizes(125, 60)).toEqual({ stileMm: 125, bottomRailMm: 60 });
+    expect(panes(m).map((p) => p.shape.form === "prism" && p.shape.z1 - p.shape.z0)).toEqual([65]);
+    // A pair that doesn't fit keeps whichever fits beside the other's usual size, the stiles first.
+    expect(sizes(100, 150)).toEqual({ stileMm: 100, bottomRailMm: 120 });
+    expect(sizes(125, 150)).toEqual({ stileMm: 60, bottomRailMm: 150 });
+    expect(sizes(125, 200)).toEqual({ stileMm: 60, bottomRailMm: 120 });
+  });
+
+  it("checks the dividers against the stiles a new rail brings back", () => {
+    const m = twoLevels("low-leaf-dividers");
+    m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", size: { thicknessMm: 127, heightMm: 3300 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } }, values: CURTAIN });
+    // Stiles of 330 leave no glass over the usual rail, so they aren't drawn, and the divider fits between 60 mm ones.
+    m.ok({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "w", s: 3000, side: 1, size: { widthMm: 900, heightMm: 500 },
+      values: op("SINGLE_SWING_LEFT", { "architecture.glazed_leaf": true, "architecture.door_stile_mm": 330, "architecture.glazing_dividers": JSON.stringify({ vertical: [0.2] }) }) });
+    const problem = (rail: number) => doorLeafSizeProblem(element(m.head, "d"), m.head.elements, "bottomRailMm", rail);
+    expect(problem(200)).toBeNull();
+    // A 40 mm rail makes room for the 330 mm stiles, 140 mm apart, and then the divider doesn't fit.
+    expect(problem(40)).toMatch(/dividers don't fit/);
   });
 
   it("draws the leaf's stiles at their set width in plan", () => {
