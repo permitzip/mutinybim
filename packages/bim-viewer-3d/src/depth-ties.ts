@@ -9,9 +9,11 @@ import { CLOSEST_NEAR_M } from "./near-limit";
 
 /**
  * A wall's face shows over a flush column, and both show over a flush floor edge, roof or
- * ceiling. The first step counts double in depth units, for two faces that each round the wrong way.
+ * ceiling. The first step counts double in depth units, for two flush faces that each round the wrong way.
+ * Everything shows over flush ground. A slab built to a grade is stored to a tenth of a
+ * millimetre, so ground stands a few steps farther back than two faces drawn from one number need.
  */
-const TIE_STEPS: Partial<Readonly<Record<RenderGroup, number>>> = { structure: 2, slab: 3 };
+const TIE_STEPS: Partial<Readonly<Record<RenderGroup, number>>> = { structure: 2, slab: 3, ground: 8 };
 
 /** One step, in pixels of the surface's own slope: a graphics card rounds corners to 1/256 of a pixel. A whole pixel of a roof seen at a low angle is inches deep. */
 const TIE_STEP_PX = 1 / 256;
@@ -21,7 +23,7 @@ const TIE_STEP_PX = 1 / 256;
  * renderer still rounds the corners it makes itself, where the window's edge cuts a face, so a
  * step is also `STEP_BACK_M` deep. A slab's two steps, with the offset, stay under 1/16 in.
  */
-const TRUE_DEPTH_STEPS: Partial<Readonly<Record<RenderGroup, number>>> = { structure: 1, slab: 2 };
+const TRUE_DEPTH_STEPS: Partial<Readonly<Record<RenderGroup, number>>> = { structure: 1, slab: 2, ground: 5 };
 const TRUE_DEPTH_STEP_PX = 1 / 1024, STEP_BACK_M = 0.00045;
 
 /**

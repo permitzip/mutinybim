@@ -8,13 +8,15 @@
  * 24-bit depth. `depth-ties-webgl.test.ts` draws the same bodies with Chrome's software WebGL.
  */
 import * as THREE from "three";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { asElementId } from "@permitzip/bim-kernel";
 import { linePull, roundsCoarsely } from "../src/depth-ties";
-import type { RenderGroup } from "../src/native-geometry";
+import type { RenderGroup, Solid } from "../src/native-geometry";
 import { nearLimit } from "../src/near-limit";
 import { prismsSolid, type PrismBlock } from "../src/prism-mesh";
 import { mountVectorUnderlays, type VectorUnderlayBatch } from "../src/vector-underlays";
 import { ModelViewer3D } from "../src/viewer";
+import { FT, gradedSite, lowered } from "./fixtures/graded-site";
 
 const WIDTH = 1200, HEIGHT = 800;
 /** What rounds corners how, by the name WebGL gives it. */
@@ -67,12 +69,13 @@ function trueSetBack(material: THREE.MeshStandardMaterial): number | null {
 }
 
 /** How many sampled pixels each body shows in. */
-function draw(bodies: readonly Body[], camera: THREE.PerspectiveCamera, renderer: Renderer): number[] {
+function draw(bodies: readonly (Body | Solid)[], camera: THREE.PerspectiveCamera, renderer: Renderer): number[] {
   const STEP = 7;
   const cols = Math.floor(WIDTH / STEP), rows = Math.floor(HEIGHT / STEP);
   const nearest = new Float64Array(cols * rows).fill(1), shown = new Int32Array(cols * rows).fill(-1);
-  bodies.forEach(({ group, block }, body) => {
-    const solid = prismsSolid(asElementId(`b${body}`), 0, group, [block]);
+  bodies.forEach((item, body) => {
+    const { group } = item;
+    const solid = "block" in item ? prismsSolid(asElementId(`b${body}`), 0, group, [item.block]) : item;
     if (!solid?.mesh) throw new Error("expected a mesh");
     const { positions, indices } = solid.mesh;
     const material = viewerMaterial(group, renderer);
@@ -170,6 +173,32 @@ describe.each(["fixed", "adaptive"])("faces in one plane keep their order with a
   });
   it("a column's face over a floor's edge", () => {
     settles({ group: "structure", block: { outline: rect(3000, 0, 5600, 600), z0: -290, z1: 3000 } }, floor, [6000, 0, 1000], [8, 25]);
+  });
+});
+
+describe("a slab built to finished grade", () => {
+  beforeAll(() => installFirstPartyAddOns());
+
+  it.each([["flat", 0], ["sloped", 0.05]])("shows whole over %s ground, whichever is drawn first", (_, pitch) => {
+    const { ground, slab } = gradedSite(pitch, 0);
+    for (const renderer of [CARD, SOFTWARE]) for (const elevation of [8, 25, 50, 90]) for (const distance of [4, 8, 60]) {
+      const camera = look([5 * FT, 5 * FT, 5 * FT * pitch], elevation, distance);
+      const [clear] = draw([slab, lowered(ground)], camera, renderer);
+      const [first, around] = draw([slab, ground], camera, renderer);
+      const [, second] = draw([ground, slab], camera, renderer);
+      for (const shown of [first, second]) expect(Math.abs(shown! - clear!)).toBeLessThanOrEqual(Math.max(3, 0.2 * clear!));
+      if (distance < 60) for (const shown of [clear, around]) expect(shown).toBeGreaterThan(20);
+    }
+  });
+
+  it("shows when its top is 6 in. above the ground, and bare ground shows whole at its true height", () => {
+    const { ground, slab, heights } = gradedSite(0, 152.4);
+    const camera = look([5 * FT, 5 * FT, 0], 50, 8);
+    const [bare] = draw([ground], camera, CARD);
+    const [raised, around] = draw([slab, ground], camera, CARD);
+    expect(raised).toBeGreaterThan(100);
+    expect(bare).toBeGreaterThan(raised! + around! - 20);
+    expect(new Set(heights)).toEqual(new Set([0]));
   });
 });
 

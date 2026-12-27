@@ -8,12 +8,15 @@ import { ModelViewer3D } from "../../src/viewer";
 /** What the page is asked to draw, and what it answers. The test reads both as JSON. */
 export interface Look { readonly at: readonly [number, number, number]; readonly elevationDeg: number; readonly distanceM: number; readonly closeBy: boolean }
 export interface Body { readonly group: RenderGroup; readonly block: PrismBlock }
-export interface Shot { readonly first: Body; readonly second: Body; readonly look: Look }
+/** A body the model drew itself: its triangles about `center`, scene metres. */
+export interface Drawn { readonly group: RenderGroup; readonly center: Solid["center"]; readonly positions: readonly number[]; readonly indices: readonly number[] }
+export interface Shot { readonly first: Body | Drawn; readonly second: Body | Drawn; readonly look: Look }
 export interface Seen { readonly renderer: string; readonly near: readonly number[]; readonly shots: readonly (readonly [number, number])[] }
 
 /** The parts of the viewer a test turns by hand. */
 interface Inside {
   readonly scene: THREE.Scene;
+  readonly origin: { visible: boolean };
   readonly nativeRoot: THREE.Group;
   readonly perspective: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer;
@@ -25,6 +28,10 @@ interface Inside {
 }
 
 const WIDTH = 1200, HEIGHT = 800;
+
+const solidOf = (elementId: Solid["elementId"], { group, center, positions, indices }: Drawn): Solid => ({
+  elementId, version: 0, group, shape: "mesh", center, size: [1, 1, 1], yaw: 0, mesh: { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) },
+});
 
 export async function drawShots(shots: readonly Shot[]): Promise<Seen> {
   const page = document.createElement("div");
@@ -41,6 +48,7 @@ export async function drawShots(shots: readonly Shot[]): Promise<Seen> {
   // Only the bodies' own glow is seen: red for the first, green for the second.
   inside.renderer.toneMapping = THREE.NoToneMapping;
   inside.scene.environment = null;
+  inside.origin.visible = false;
   inside.scene.background = new THREE.Color(0);
   inside.scene.traverse((object) => { if (object instanceof THREE.Light) object.visible = false; });
   // Nothing to see, but it holds the near limit in, as a marker right by the camera does.
@@ -49,13 +57,14 @@ export async function drawShots(shots: readonly Shot[]): Promise<Seen> {
   const seen: [number, number][] = [];
   for (const { first, second, look: { at: [x, y, z], elevationDeg, distanceM, closeBy: held } } of shots) {
     inside.nativeRoot.clear();
-    [first, second].forEach(({ group, block }, i) => {
+    [first, second].forEach((body, i) => {
+      const { group } = body, id = asElementId(`b${i}`);
       const material = inside.material(group);
       material.map = null;
       material.color.set(0);
       material.emissive.set(i === 0 ? 0xff0000 : 0x00ff00);
       material.needsUpdate = true;
-      const mesh = inside.solidMesh(prismsSolid(asElementId(`b${i}`), 0, group, [block])!, material);
+      const mesh = inside.solidMesh("block" in body ? prismsSolid(id, 0, group, [body.block])! : solidOf(id, body), material);
       mesh.renderOrder = i;
       inside.nativeRoot.add(mesh);
     });

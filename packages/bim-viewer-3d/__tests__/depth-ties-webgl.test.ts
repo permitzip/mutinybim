@@ -14,9 +14,12 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { build } from "esbuild";
 import * as z from "zod";
-import type { Body, Seen, Shot } from "./fixtures/depth-ties-page";
+import type { Solid } from "../src/native-geometry";
+import type { Body, Drawn, Seen, Shot } from "./fixtures/depth-ties-page";
+import { FT, gradedSite, lowered } from "./fixtures/graded-site";
 
 const chrome = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((path) => path && existsSync(path));
 
@@ -84,17 +87,25 @@ const FLUSH = [
   { name: "a wall's outside face over a flush beam", front: wall, back: { ...floor, group: "structure" } as Body, at: [6000, 0, 1000] as const },
   { name: "a column's face over a floor's edge", front: { group: "structure", block: { outline: rect(3000, 0, 5600, 600), z0: -290, z1: 3000 } } as Body, back: floor, at: [6000, 0, 1000] as const },
 ].flatMap((faces) => [true, false].flatMap((closeBy) => [[10, 30], [25, 30], [10, 3], [25, 3], [10, 8]].map(([elevationDeg, distanceM]) => ({ ...faces, closeBy, elevationDeg: elevationDeg!, distanceM: distanceM! }))));
+const GRADED = [["flat", 0], ["sloped", 0.05]].flatMap(([ground, pitch]) => [true, false].flatMap((closeBy) => [8, 25, 50, 90].flatMap((elevationDeg) => [4, 8, 60].map((distanceM) => ({ ground: String(ground), pitch: Number(pitch), closeBy, elevationDeg, distanceM })))));
+const drawn = ({ group, center, mesh }: Solid): Drawn => ({ group, center, positions: [...mesh!.positions], indices: [...mesh!.indices] });
 /** Far off to the side, so the other body is drawn alone. */
 const nowhere: Body = { group: "duct", block: { outline: rect(-9_000_000, 0, -8_999_000, 1000), z0: 0, z1: 1000 } };
 
 (chrome ? describe : describe.skip)("in Chrome's software WebGL", () => {
   let seen: Seen;
   beforeAll(async () => {
+    installFirstPartyAddOns();
     seen = await drawInChrome([
       ...LAYERS.map(({ group, elevationDeg, distanceM }): Shot => ({ first: insulation, second: membrane(group), look: { at: [12000, 8000, 6170], elevationDeg, distanceM, closeBy: false } })),
       ...FLUSH.flatMap(({ front, back, at, closeBy, elevationDeg, distanceM }): Shot[] => {
         const look = { at, elevationDeg, distanceM, closeBy };
         return [{ first: front, second: nowhere, look }, { first: front, second: back, look }, { first: back, second: front, look }];
+      }),
+      ...GRADED.flatMap(({ pitch, closeBy, elevationDeg, distanceM }): Shot[] => {
+        const site = gradedSite(pitch, 0), slab = drawn(site.slab), ground = drawn(site.ground);
+        const look = { at: [5 * FT, 5 * FT, 5 * FT * pitch] as const, elevationDeg, distanceM, closeBy };
+        return [{ first: slab, second: drawn(lowered(site.ground)), look }, { first: slab, second: ground, look }, { first: ground, second: slab, look }];
       }),
     ]);
   }, DRAWING_MS + 20_000);
@@ -117,5 +128,11 @@ const nowhere: Body = { group: "duct", block: { outline: rect(-9_000_000, 0, -8_
     expect(alone![0]).toBeGreaterThan(5000);
     expect(first![0] / alone![0]).toBeGreaterThan(0.95);
     expect(second![1] / alone![0]).toBeGreaterThan(0.95);
+  });
+
+  it.each(GRADED.map((site, i) => ({ ...site, limit: site.closeBy ? "closest" : "adaptive", i })))("a slab built to $ground finished grade shows whole, $elevationDeg degrees up and $distanceM m away with the $limit near limit, whichever is drawn first", ({ distanceM, i }) => {
+    const [clear, first, second] = seen.shots.slice(LAYERS.length + (FLUSH.length + i) * 3);
+    expect(clear![0]).toBeGreaterThan(distanceM < 60 ? 1000 : 20);
+    for (const shown of [first![0], second![1]]) expect(Math.abs(shown - clear![0])).toBeLessThanOrEqual(0.2 * clear![0]);
   });
 });
