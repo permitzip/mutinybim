@@ -1264,6 +1264,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["code_of_record.electrical", "recorded code", "Canadian Electrical Code", "CSA C22.1", "CEC", "I.S. 10101", "BS 7671", "IEC 60364", "not the NEC", "no tables", "connected loads only", "electrical.loads", "nec_edition", "panel schedule"],
   },
   {
+    name: "switchgear-voltage",
+    title: "Medium voltage switchgear one-line",
+    builds: "Two 4160 V three-phase, three-wire sections share a service link. Read the connected load inventory and draw the live one-line. This example records the voltage without sizing a circuit.",
+    topics: ["4160 V", "medium voltage", "switchgear", "three-wire", "3P 3W", "voltage_system", "one-line", "create_service_link", "electrical.load_inventory"],
+  },
+  {
     name: "dual-rated-voltage",
     title: "Dual-rated (208/230 V) equipment",
     builds: "A 208/230 V air handler whose power connector lists both ratings (`voltage: [208, 230]`), circuited with create_service_link from a 120/208 V single-phase unit panel that refuses 230 V-only equipment. electrical.loads reads its 20 A MCA at the 208 V the panel supplies: 4,160 VA, 20 A on the circuit.",
