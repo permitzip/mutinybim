@@ -1773,6 +1773,61 @@ export default defineScript({
 });
 ```
 
+## Work the door hardware with the inside lever, outside lever, thumbturn and key
+
+Works each control on DOOR-1 on G-455, latched and bolted, and reports how far its latch and bolt drew and how far the leaf opened. It uses the door by the walk's own rules, reads the values its formulas give, and changes nothing.
+
+Run it: `npm run example -- work-door-hardware --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/work-door-hardware.ts`](../../packages/bim-script/examples/work-door-hardware.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Work every control on the door of Showcase sheet G-455, latched and bolted,
+ * and report how far the latch and the bolt drew and how far the leaf opened.
+ *
+ * `use.play` uses the door the way someone walking would, by the walk's own
+ * rules, and gives back where the door's own formulas put each piece. It
+ * leaves the model as it was.
+ *
+ * Change a formula on the door's type, such as `leaf_turn`, and run it again.
+ *
+ * Run it: `npm run example -- work-door-hardware --showcase`.
+ */
+import { defineScript, use } from "@permitzip/bim-script";
+
+/** Seconds after a control is used: a lever is still down, then everything has gone as far as it goes and the closer still waits. */
+const HELD = 0.6, OPEN = 2.4;
+
+export default defineScript({
+  kind: "layout",
+  // Anything in the model may answer a signal, so use.play reads all of it.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const door = ctx.model.ofKind("part").find((part) => part.mark === "DOOR-1");
+    if (!door) {
+      ctx.report("Open Showcase", "Use the working door on G-455 for this check.");
+      return;
+    }
+    const controls = use.list(ctx, door).filter(({ trigger }) => trigger === "use");
+    for (const control of controls) for (const bolted of [false, true]) {
+      const stands = (wait: number) => {
+        return use.play(ctx, [{ element: door, use: "thumbturn", to: bolted ? "Thrown" : "Drawn", wait: 1 }, { element: door, use: control.use, wait }]).values[door.id] ?? {};
+      };
+      const held = stands(HELD), after = stands(OPEN);
+      const read = (values: typeof held, name: string) => {
+        const value = values[name];
+        if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`DOOR-1's type has no number called ${name}, so this can't say where that piece went. Put the parameter back, or read its new name here.`);
+        return Math.round(value * 10) / 10;
+      };
+      ctx.report(`${control.name}, ${bolted ? "bolted" : "latched"}`, {
+        latchDrawnMm: read(held, "latch_back"), boltDrawnMm: read(after, "bolt_back"), leafOpenDeg: read(after, "leaf_turn"),
+      });
+    }
+  },
+});
+```
+
 ## Generate Building Automation drawings
 
 Create five coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects, trends and state points.
@@ -7280,6 +7335,39 @@ export default defineScript({
     });
     ctx.note({ publicNote: "Build a railing of posts, a sloped rail and balusters, and check pipes against each piece, not the railing's box." });
     ctx.label("A railing of pieces: a sloped stair rail, a pipe under it and one through it");
+  },
+});
+```
+
+## Room area totals
+
+Schedules two 20 square metre rooms and reads their combined area using string columns.
+
+Run it: `npm run example -- room-area-totals`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/room-area-totals.ts`](../../packages/bim-script/examples/room-area-totals.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// The area column inherits its total rule. A room name has no total.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["room", "view"] },
+  parameters: {},
+  run(ctx) {
+    const name = "Area exercise";
+    const level = building.level(ctx, { name, elevation: units.mm(30000) });
+    const rooms = [0, 1].map(i => {
+      const pt = (x: number, y: number) => ({ x: units.mm(200000 + i * 6000 + x), y: units.mm(200000 + y) });
+      return building.room(ctx, { level, number: "EX-" + (i + 1), name: "Office",
+        outline: [pt(0, 0), pt(5000, 0), pt(5000, 4000), pt(0, 4000)] });
+    });
+    const schedule = documents.schedule(ctx, { name: "Exercise areas", levels: [name],
+      classes: ["arch.room"], columns: ["number", "name", "area"], totals: true });
+    const area = documents.scheduleFields(ctx, "arch.room")[0]?.fields.find(f => f.path === "area");
+    ctx.report("Room areas", { schedule, rooms, rule: area?.totals, totals: documents.scheduleRows(ctx, schedule).totals });
+    ctx.note({ publicNote: "Check the total area of two synthetic offices on their own level." });
+    ctx.label("Schedule the two exercise rooms");
   },
 });
 ```
@@ -14393,6 +14481,195 @@ export default defineScript({
 });
 ```
 
+## Find the mistakes: a game from the model's own findings
+
+Stands beside things the clash and clearance check finds, and beside a few it doesn't. Walk round, call the ones that are wrong, and a right call says what the matter is. Name a level to play it in your own building, or start with a small plant room full of mistakes. Run it again when the design has changed: what was fixed drops out and new findings come in.
+
+Run it: `npm run example -- find-the-mistakes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/find-the-mistakes.ts`](../../packages/bim-script/examples/find-the-mistakes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Find the mistakes: a walk game made from what the model's own checks find.
+ *
+ * A stand goes by each finding a walking person can see and get to, and by a
+ * few things no finding names. Look around, and call the stands that are by
+ * something wrong. A right call scores and says what is wrong. A wrong one
+ * costs points.
+ *
+ * Give it a level of your own to play there. With none, it builds a small
+ * plant room with mistakes in it, beside whatever is there. Run it again after the design has changed:
+ * what was fixed drops out, new findings come in, and the rest keep their
+ * numbers. `find-the-mistakes-questions` turns the numbers people called into
+ * questions on the drawings.
+ *
+ * Add what you saw yourself, that no check looks for: `own` takes what it is
+ * about, where it is seen from and one sentence saying what is wrong. The
+ * sample has two: a unit too near the roof's edge, and a pump in front of a
+ * window.
+ *
+ * Make it yours: `types`, `disciplines` or `pick` choose the findings, `say`
+ * the words, and `stand` another part to call them with.
+ *
+ * Run it: `npm run example -- find-the-mistakes`.
+ */
+import { building, defineScript, equipment, games, parts, routes, units, type ScriptContext } from "@permitzip/bim-script";
+
+const mm = units.mm;
+
+/** East of all that is there, so the sample never lands inside a building. */
+function clearGround(ctx: ScriptContext): number {
+  const xs = [
+    ...ctx.model.ofKind("wall").flatMap((w) => [w.start.x, w.end.x]),
+    ...ctx.model.ofKind("slab").flatMap((s) => s.outline.map((p) => p.x)),
+    ...ctx.model.ofKind("part").map((p) => p.position.x),
+  ];
+  return xs.length > 0 ? Math.ceil((xs.reduce((a, b) => Math.max(a, b)) + 10_000) / 1000) * 1000 : 0;
+}
+
+/** A plant room on a roof that nobody has coordinated yet. */
+function sampleRoom(ctx: ScriptContext): string {
+  const east = clearGround(ctx);
+  const at = (x: number, y: number) => ({ x: mm(east + x), y: mm(y) });
+  const level = building.level(ctx, { id: "find-level", name: "Sample plant room", elevation: mm(6000) });
+  building.floor(ctx, { level, points: [at(-150, -5000), at(12150, -5000), at(12150, 9150), at(-150, 9150)], thickness: mm(200) });
+  const wall = (id: string, from: { x: number; y: number }, to: { x: number; y: number }) => building.wall(ctx, { id, level, from: at(from.x, from.y), to: at(to.x, to.y), thickness: mm(200), height: mm(3600) });
+  const south = wall("find-south", { x: 0, y: 0 }, { x: 12000, y: 0 });
+  wall("find-east", { x: 12000, y: 0 }, { x: 12000, y: 9000 });
+  const north = wall("find-north", { x: 12000, y: 9000 }, { x: 0, y: 9000 });
+  wall("find-west", { x: 0, y: 9000 }, { x: 0, y: 0 });
+  building.window(ctx, { wall: north, along: mm(6500), width: mm(1800), height: mm(1500), sill: mm(600), mark: "W1" });
+  building.door(ctx, { wall: south, along: mm(3000), width: mm(914), height: mm(2134), mark: "D1", swing: "inward" });
+
+  const box = (type: string, family: string, category: "generic" | "electrical_equipment" | "mechanical_equipment", size: readonly [number, number, number], front = 0) => {
+    const b = parts.part(family, { type: "Sample", category });
+    b.box({ length: mm(size[0]), width: mm(size[1]), height: mm(size[2]) });
+    if (front) b.clearance({ id: "front", name: "Working space", purpose: "service_access", face: "front", depth: mm(front) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: `example.${type}`, definition: b.build() }] });
+    return (mark: string, x: number, y: number, rotationDeg = 0) => equipment.place(ctx, { id: `find-${mark.toLowerCase()}`, type: `example.${type}`, level, mark, at: at(x, y), rotationDeg });
+  };
+  // A crate in the space somebody needs to work on the panel.
+  box("find-panel", "Panelboard", "electrical_equipment", [200, 600, 1800], 1000)("PNL-1", 11000, 8790, 270);
+  const crate = box("find-crate", "Crate", "generic", [700, 600, 900]);
+  crate("CR-1", 11000, 8000);
+  crate("CR-2", 700, 6000);
+  const pump = box("find-pump", "Pump", "mechanical_equipment", [900, 600, 800]);
+  pump("P-1", 5500, 8400);
+  pump("P-2", 7500, 8400);
+  // Outside, 2 ft from the edge of the roof.
+  box("find-rtu", "Rooftop unit", "mechanical_equipment", [1800, 1000, 1200])("RTU-1", 9000, -3890);
+
+  const system = (id: string, kind: "domestic_cold_water" | "supply_air" | "sanitary", name: string) => ({ id: `find-${id}`, kind, name });
+  routes.along(ctx, { id: "find-duct", level, domain: "duct", size: routes.rect(mm(500), mm(300)), system: system("sa", "supply_air", "Supply air"), height: mm(2700), points: [at(300, 3500), at(11700, 3500)] });
+  // Straight through the duct.
+  routes.along(ctx, { id: "find-water", level, domain: "pipe", size: routes.pipe(units.in(3), "copper"), system: system("cw", "domestic_cold_water", "Cold water"), height: mm(2700), points: [at(8000, 1000), at(8000, 7000)] });
+  // Down in front of the door.
+  routes.along(ctx, { id: "find-drain", level, domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: system("ss", "sanitary", "Drain"), height: mm(300), points: [{ ...at(3480, 700), height: mm(300) }, { ...at(3480, 700), height: mm(2400) }] });
+  return level;
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Put call stands by findings from the model's own checks and by a few things no finding names, and saved a walk game that scores the calls." },
+  reads: { all: true },
+  parameters: {
+    level: { type: "text", label: "Level to play on, by id or name (none: a sample room)", maxLength: 200, default: "" },
+    name: { type: "text", label: "Name of the game", maxLength: 80, default: "Find the mistakes" },
+    finds: { type: "number", label: "Mistakes to find", default: 8, min: 1, max: 20 },
+    decoys: { type: "number", label: "Stands by things no finding names", default: 4, min: 0, max: 10 },
+    about: { type: "text", label: "A mistake you saw yourself: the id or mark of the thing (none: skip)", maxLength: 200, default: "" },
+    why: { type: "text", label: "What is wrong with it, in one sentence", maxLength: 160, default: "" },
+    discipline: { type: "text", label: "Only one discipline's findings (none: every one)", maxLength: 80, default: "" },
+  },
+  run(ctx, values) {
+    const level = values.level.trim() || (ctx.model.find("find-level") ? "find-level" : sampleRoom(ctx));
+    const sample = level !== "find-level" ? [] : [
+      { about: "RTU-1", why: "This unit is close to the roof's edge. It needs a guard or fall protection within 10 ft of it." },
+      { about: "P-1", why: "This pump stands right in front of the window, and shows from the street." },
+    ].filter(({ about }) => ctx.model.find(`find-${about.toLowerCase()}`));
+    const own = values.about.trim() && values.why.trim() ? [{ about: values.about, why: values.why }] : sample;
+    const game = games.fromFindings(ctx, {
+      name: values.name, level, finds: Math.round(values.finds), decoys: Math.round(values.decoys), own,
+      ...(values.discipline.trim() ? { disciplines: [values.discipline.trim().toLowerCase()] } : {}),
+    });
+    ctx.report("Finds", game.finds.map((f) => ({ number: f.number, rule: f.finding?.rule ?? "own", says: f.says })));
+    ctx.report("Stands by things no finding names", game.decoys.map((d) => d.number));
+    if (game.ownLeftOut.length > 0) ctx.report("Your own that got no stand", game.ownLeftOut);
+    ctx.report("Fixed since last time", game.gone);
+    ctx.report("Findings that fit, and those left out", { findings: game.findings, ...game.leftOut });
+    if (game.view && game.finds.length > 0) {
+      const play = games.simulate(ctx, game.view, { maxSeconds: 300, people: { finder: game.finds.map((f) => ({ kind: "use" as const, part: `find-${f.number}`, interaction: "call", state: "Called" })) } });
+      ctx.report("Every right call", { ended: play.phase, score: play.score });
+    }
+    ctx.label(game.finds.length > 0 ? `${values.name}: ${game.finds.length} to find. Open the view, press W and pick a role` : `${values.name}: nothing a walking person could see is wrong`);
+  },
+});
+```
+
+## Ask about what people found on a walk
+
+Takes the numbers called in Find the mistakes and asks one question for each, pinned to the elements. It asks nothing twice, and says which have been fixed since.
+
+Run it: `npm run example -- find-the-mistakes-questions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/find-the-mistakes-questions.ts`](../../packages/bim-script/examples/find-the-mistakes-questions.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Turn what people called in a round of `find-the-mistakes` into questions.
+ *
+ * A round isn't saved, so give it the numbers that were called: each right
+ * call read its number out. Every number that still has a finding behind it
+ * becomes one question, pinned to the elements or the place, and shows with
+ * the model's other questions. Running it again asks nothing twice, and names
+ * the numbers that have been fixed since.
+ *
+ * Run it on a model that has the game: `called` "2, 5".
+ */
+import { defineScript, documents, games } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Asked a question for each finding people called in a round of Find the mistakes." },
+  reads: { all: true },
+  parameters: {
+    game: { type: "text", label: "The game, by its view's name or id", maxLength: 200, default: "Find the mistakes" },
+    called: { type: "text", label: "Numbers that were called, such as 2, 5 (none: every find)", maxLength: 200, default: "" },
+    askOf: { type: "text", label: "Who should answer", maxLength: 60, default: "Design team" },
+  },
+  run(ctx, values) {
+    const called = new Set(values.called.split(/[\s,]+/).filter(Boolean).map(Number));
+    const isGame = games.list(ctx).some((g) => g.name === values.game || g.id === values.game);
+    if (!isGame) {
+      ctx.report("No game", `Nothing here is called "${values.game}". Run find-the-mistakes first.`);
+      ctx.label("No game to read");
+      return;
+    }
+    const finds = games.finds(ctx, values.game);
+    const wanted = called.size > 0 ? finds.filter((f) => called.has(f.number)) : finds;
+    const unknown = [...called].filter((n) => !finds.some((f) => f.number === n));
+    const asked: number[] = [], before: number[] = [], fixed: number[] = [];
+    for (const { number, key, stand, wrong, says, elementIds } of wanted) {
+      const id = `found-${key}`;
+      if (ctx.model.find(id)) before.push(number);
+      else if (!wrong) fixed.push(number);
+      else {
+        const at = ctx.model.find(stand);
+        documents.addQuestion(ctx, {
+          id, askOf: values.askOf, text: `${says} Found on a walk (number ${number}). How should it be put right?`,
+          ...(elementIds.length > 0 ? { elementIds } : at?.kind === "part" ? { point: { levelId: at.levelId, position: at.position } } : {}),
+        });
+        asked.push(number);
+      }
+    }
+    ctx.report("Asked", asked);
+    ctx.report("Asked before", before);
+    ctx.report("Fixed since", fixed);
+    ctx.report("Not a find", unknown);
+    ctx.label(asked.length > 0 ? `Asked ${asked.length} question${asked.length === 1 ? "" : "s"} from the walk` : "Nothing new to ask");
+  },
+});
+```
+
 ## A room that works as it is wired
 
 A panel with a circuit for two switched lights and one for a power door. In a walk the switch works the lights and the door needs its circuit, and effects reports the same without a viewer.
@@ -16035,6 +16312,76 @@ export default defineScript({
 });
 ```
 
+## A plan and a section framed to what they draw
+
+A plan of an empty Level 6 fits the grid lines and columns passing through it. The section reaches the roof of the six-storey frame. After adding a penthouse, the script fits the section again with documents.setCrop(ctx, view, { fit: true }).
+
+Run it: `npm run example -- view-default-crops`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/view-default-crops.ts`](../../packages/bim-script/examples/view-default-crops.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Views that frame themselves: a six-storey round frame away from the project
+ * origin, its radial grid lines drawn once on Level 1.
+ *
+ * Neither view is given a crop. The plan of Level 6, where nothing stands yet,
+ * is framed to the grid lines and columns that pass through it. The section
+ * is framed to the whole height it draws, not the first 30 ft. Then a
+ * penthouse is added: a saved crop never moves by itself, so
+ * documents.setCrop with fit: true measures the section again.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const STOREYS = 6;
+const STOREY_FT = 13;
+const CENTRE = { x: 260, y: 180 };
+
+const at = (radiusFt: number, turn: number) => ({
+  x: units.ft(CENTRE.x + radiusFt * Math.cos(turn * 2 * Math.PI)),
+  y: units.ft(CENTRE.y + radiusFt * Math.sin(turn * 2 * Math.PI)),
+});
+const ring = (radiusFt: number) => Array.from({ length: 24 }, (_, i) => at(radiusFt, i / 24));
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["grid", "view"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Frame a tall building's plan and section");
+    ctx.note({ publicNote: "Synthetic round frame. The plan of an empty level and the section take their crops from what they draw." });
+    const levels = Array.from({ length: STOREYS + 1 }, (_, i) =>
+      building.level(ctx, { name: i === STOREYS ? "Roof" : `Level ${i + 1}`, elevation: units.ft(i * STOREY_FT) }));
+    const [first = "", roof = ""] = [levels[0], levels[STOREYS]];
+
+    for (let i = 0; i < 4; i++) building.grid(ctx, { level: first, label: String(i + 1), from: at(50, i / 8 + 0.5), to: at(50, i / 8) });
+    // Columns run past Level 6; its floor isn't modeled yet.
+    for (let i = 0; i < 8; i++) building.column(ctx, { level: first, at: at(36, i / 8), height: units.ft(STOREYS * STOREY_FT) });
+    levels.forEach((level, i) => {
+      if (i !== STOREYS - 1) building.floor(ctx, { level, points: ring(40), thickness: units.in(8) });
+    });
+
+    const plan = documents.planView(ctx, { level: `Level ${STOREYS}`, name: "Level 6 Column Plan", scale: 192, discipline: "structure" });
+    const section = documents.sectionView(ctx, {
+      name: "Building Section",
+      from: { x: units.ft(CENTRE.x - 55), y: units.ft(CENTRE.y - 10) },
+      to: { x: units.ft(CENTRE.x + 55), y: units.ft(CENTRE.y - 10) },
+      depth: units.ft(50),
+      scale: 192,
+    });
+
+    // More is modeled after the section was saved: fit it again.
+    for (let i = 0; i < 4; i++) building.column(ctx, { level: roof, at: at(14, i / 4), height: units.ft(12) });
+    building.floor(ctx, { level: roof, points: ring(16), thickness: units.in(8), baseOffset: units.ft(12) });
+    documents.setCrop(ctx, section, { fit: true });
+
+    const sheet = documents.sheet(ctx, { number: "S-301", name: "COLUMN PLAN AND SECTION", discipline: "structure" });
+    documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(280) });
+    documents.place(ctx, sheet, section, { x: units.mm(520), y: units.mm(280) });
+    ctx.report("Framed the plan and the section to what they draw", { plan, section, sheet, topFt: STOREYS * STOREY_FT + 12 });
+  },
+});
+```
+
 ## Proof a printed sheet against the model
 
 Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).
@@ -16582,6 +16929,45 @@ export default defineScript({
     ctx.history.undo();
     const kept = mount(1200);
     ctx.report("Wall device trial", { wall, discarded: trial.id, kept: kept.id, stationMm: 1200 });
+  },
+});
+```
+
+## Point elbows
+
+Report both elbows on a 400 mm duct where only the 300 mm drop needs a compact elbow.
+
+Run it: `npm run example -- one-short-elbow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/one-short-elbow.ts`](../../packages/bim-script/examples/one-short-elbow.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The first bend keeps the smooth elbow. Only the short drop gets a mitred elbow. */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_fitting", "run_segment", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Use a short elbow only at the 300 mm drop");
+    ctx.note({ publicNote: "Compare a smooth supply bend with a compact drop on an isolated sample. Review fitting loss before design use." });
+    const mm = units.mm;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: mm(0) });
+    routes.along(ctx, {
+      id: "trial-drop", level, domain: "duct", size: routes.round(mm(400)),
+      system: { id: "trial-drop-air", kind: "supply_air", name: "Sample drop" },
+      height: mm(3000),
+      fittings: { elbow_round: { family: "duct.elbow.round_smooth" } },
+      points: [
+        { x: mm(-8000), y: mm(-8000) },
+        { x: mm(-6000), y: mm(-8000) },
+        { x: mm(-6000), y: mm(-6000), height: mm(2700), fitting: { family: "duct.elbow.mitred" } },
+      ],
+    });
+    for (const id of ["trial-drop-f1", "trial-drop-f2"]) {
+      const turn = ctx.model.get(id);
+      if (turn?.kind === "run_fitting") ctx.report(id, { family: turn.family, position: turn.position });
+    }
   },
 });
 ```
@@ -33001,6 +33387,44 @@ export default defineScript({
     ctx.report("Duplicate candidates", report.by_rule);
     ctx.report("Nearby family", checks.clashReport(ctx, { ids, types: ["nearby_family"] }).total);
     ctx.note({ publicNote: "Review possible duplicate slabs, diffusers and same-service pipes without deleting elements." });
+  },
+});
+```
+
+## Remove a pipe extension and settle the end it opens
+
+Draws a cold-water main with an extension, removes the extension, and caps, leaves or refuses to open the main's end (routes.deleteRun openEnds). Reports the main's open ends.
+
+Run it: `npm run example -- delete-open-ends`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/delete-open-ends.ts`](../../packages/bim-script/examples/delete-open-ends.ts).
+
+```ts
+/** Take an extension off a cold-water main and say what happens to the end it opens. See Showcase P-116. */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting"] },
+  parameters: {
+    openEnds: {
+      type: "choice", label: "The end the removal opens", default: "cap",
+      choices: [
+        { value: "cap", label: "Cap it" },
+        { value: "leave", label: "Leave it open on purpose" },
+        { value: "refuse", label: "Stop and name it" },
+      ],
+    },
+  },
+  run(ctx, { openEnds }) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const cw = { id: ctx.id("cw"), kind: "domestic_cold_water" } as const;
+    const pipe = { level, domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: cw, height: units.ft(9) } as const;
+    const at = (x: number) => ({ x: units.ft(x - 200), y: units.ft(-200) });
+    const main = routes.along(ctx, { ...pipe, id: ctx.id("main"), points: [at(0), at(20)] });
+    const ext = routes.along(ctx, { ...pipe, id: ctx.id("ext"), from: routes.atRunEnd(main.segment(1), "end"), points: [at(30)] });
+    // "refuse" stops the script here and names the end it would open; "cap" closes it; "leave" keeps it open on purpose.
+    routes.deleteRun(ctx, { handle: ext, openEnds: openEnds as "cap" | "leave" | "refuse" });
+    ctx.report("Open ends on the main", checks.openEnds(ctx, { ids: [main.segment(1)] }));
+    ctx.note({ publicNote: "Remove a pipe extension and settle the end it leaves open on the main." });
   },
 });
 ```
