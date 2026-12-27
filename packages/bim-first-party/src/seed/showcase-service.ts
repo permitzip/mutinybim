@@ -101,15 +101,15 @@ export function showcaseServiceSheet(): Command[] {
     { type: "place_viewport", viewportId: "vp-g459-above", sheetId, viewId: "view-g459-above", center: { x: 92, y: 78 }, scale: 115 },
     { type: "place_viewport", viewportId: "vp-g459-plan", sheetId, viewId: planId, center: { x: 250, y: 80 }, scale: 80 },
     showcaseTable(sheetId, "note-g459-answers", 2.6, 22, 160, 318, "CAN IT BE OPENED WHERE IT STANDS", [
-      "Unit | Answer | What the check says",
-      ...units.flatMap(({ mark }, i) => [says.panel[i], says.filters[i]].map((line) => `${mark} | ${i === 0 ? "Opens" : "Blocked"} | ${line}`)),
+      "Unit | Roof alone | Full Showcase | Roof measurement",
+      ...units.flatMap(({ mark }, i) => [says.panel[i], says.filters[i]].map((line) => `${mark} | ${i === 0 ? "Opens | Not proven" : "Blocked | Blocked"} | ${line}`)),
     ]),
     {
       type: "create_text_note", itemId: "note-g459-service", ownerId: sheetId, at: { x: 22, y: 206 }, width: 318, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
         { runs: [{ text: "The two units are the same. Only the room in front of them differs. The check moves each panel and rack all the way, where it stands, past everything solid in the model, and measures along the way it sets off. Ask it from a script with checks.uses. The arc and the box in the plan are the room they take. Move SCREEN-1 or RTU-22 and ask again." }] },
-        { runs: [{ text: "Blocked and opens are both proven. Anything it can't read, such as an attached model that isn't loaded, is listed as not checked, with the reason, and is never counted as either. Sizes are made up, no maker's." }] },
+        { runs: [{ text: "RTU-21 opens on this roof alone. The full Showcase has unloaded links. Check those models before calling it clear. SCREEN-1 blocks RTU-22 either way. Sizes are illustrative." }] },
       ],
     },
   ];

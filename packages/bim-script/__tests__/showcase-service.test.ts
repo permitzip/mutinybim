@@ -20,6 +20,10 @@ async function ask(slice: ModelSlice, asks: readonly UseCheckSpec[]) {
 it("prints on G-459 what the check says", async () => {
   const { says, screen, units: placed } = SHOWCASE_SERVICE, model = freshShowcase(), asks = placed.flatMap((unit) => [{ part: unit.id, use: "panel" }, { part: unit.id, use: "filters" }]);
   const answers = await ask(whole(model), asks);
+  const block = model.elements["note-g459-answers"];
+  if (block?.kind !== "drawing_item" || !block.block) throw new Error("Missing G-459 results");
+  const rows = block.block.template.split("\n");
+  expect(rows[0]).toBe("Unit | Roof alone | Full Showcase | Roof measurement");
   expect(answers.slice(2).map((a) => a.says)).toEqual([says.panel[1], says.filters[1]]);
   for (const answer of answers.slice(2)) expect(answer).toMatchObject({ state: "blocked", inTheWay: [{ obstacleId: screen, sure: true }] });
   // Nothing in the Showcase is in the way of the other one. But the Showcase names models that aren't attached here, so that isn't a proof.
@@ -33,6 +37,9 @@ it("prints on G-459 what the check says", async () => {
   const alone = await ask(whole({ ...model, elements: own }), asks);
   expect(alone.map((a) => a.says)).toEqual([says.panel[0], says.filters[0], says.panel[1], says.filters[1]]);
   expect(alone.map((a) => a.state)).toEqual(["clear", "clear", "blocked", "blocked"]);
+  const label = (state: unknown) => state === "clear" ? "Opens" : state === "blocked" ? "Blocked" : "Not proven";
+  expect(rows.slice(1)).toEqual(alone.map((answer, i) =>
+    [placed[Math.floor(i / 2)]?.mark, label(answer.state), label(answers[i]?.state), answer.says].join(" | ")));
 }, 120_000);
 
 const empty: ModelState = { modelId: "roof", revision: 1 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
