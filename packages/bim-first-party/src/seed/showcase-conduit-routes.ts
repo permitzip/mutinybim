@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { showcaseTable } from "./showcase-table";
 
 /**
@@ -21,8 +21,8 @@ export const CONDUIT_ROUTES_NOTE = "note-e207-basis";
 export const CONDUIT_ROUTES_COLUMN = "e207-column";
 export const CONDUIT_ROUTES_RUN = "e207-emt";
 const PLAN = "view-e207-plan";
-/** Two 6 in. bends set the offset past the column's north face. */
-const OFFSET_FT = 1;
+/** Two 6 in. bends with a full straight between their tangent points. */
+const OFFSET_MM = FT + DEFAULT_SETTINGS.minStraightMm;
 
 /** What was asked, for the sheet's test to ask again. */
 export const CONDUIT_ROUTES_ASK = {
@@ -32,7 +32,7 @@ export const CONDUIT_ROUTES_ASK = {
 
 /** The rows as printed: what the kit answers in this model. */
 export const CONDUIT_ROUTES_ROWS = [
-  { route: "North of the column", result: "Clear, drawn here", length: "21.1", bends: 4, bendDeg: 360 },
+  { route: "North of the column", result: "Clear, drawn here", length: "22.1", bends: 4, bendDeg: 360 },
   { route: "South of the column", result: "Clear", length: "22.7", bends: 4, bendDeg: 360 },
   { route: "Straight", result: "Runs into the column", length: "20.0", bends: 0, bendDeg: 0 },
 ] as const;
@@ -43,7 +43,7 @@ const WAY_ROUND_X = [X0 + 10 * FT - 397.1, X0 + 10 * FT + 397.1] as const;
 export function showcaseConduitRoutes(): readonly Command[] {
   const { system, heightMm, tradeSizeMm, start, end } = CONDUIT_ROUTES_ASK;
   const [west, east] = WAY_ROUND_X;
-  const north = start.y + OFFSET_FT * FT;
+  const north = start.y + OFFSET_MM;
   return [
     {
       type: "create_element", elementId: "e207-footing", kind: "component", category: "footing", classId: "struct.footing_pad", levelId: "L1",
