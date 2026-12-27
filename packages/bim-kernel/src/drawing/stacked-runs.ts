@@ -175,9 +175,25 @@ function vecEq(a: Vec2 | undefined, b: Vec2 | undefined): boolean {
   return Math.hypot(ax - bx, ay - by) <= 0.5;
 }
 
+type ClearanceAxis = Pick<SingleRunInfo, "a" | "u" | "n" | "len" | "minX" | "minY" | "maxX" | "maxY">;
+
+/** Every member overlaps the seed, so their union along the axis is one interval.
+ * Check the full fan even when the shortest run happened to start the group. */
+function clearanceAxis(seed: SingleRunInfo, lo: number, hi: number): ClearanceAxis {
+  if (lo === 0 && hi === seed.len) return seed;
+  const { a, u, n } = seed;
+  const start = { x: a.x + lo * u.x, y: a.y + lo * u.y };
+  const end = { x: a.x + hi * u.x, y: a.y + hi * u.y };
+  return {
+    a: start, u, n, len: hi - lo,
+    minX: Math.min(start.x, end.x), minY: Math.min(start.y, end.y),
+    maxX: Math.max(start.x, end.x), maxY: Math.max(start.y, end.y),
+  };
+}
+
 /** Signed distance from the layout axis to a parallel stroke with enough shared length.
  * Earlier groups have already moved on paper, so compare their displayed positions. */
-function parallelDistance(axis: SingleRunInfo, origin: Vec2, run: SingleRunInfo, shift?: Vec2): number | undefined {
+function parallelDistance(axis: ClearanceAxis, origin: Vec2, run: SingleRunInfo, shift?: Vec2): number | undefined {
   if (Math.abs(axis.u.x * run.u.x + axis.u.y * run.u.y) < PARALLEL_DOT_MIN) return;
   const dx = (shift?.x ?? 0) - axis.a.x;
   const dy = (shift?.y ?? 0) - axis.a.y;
@@ -289,6 +305,8 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
     const group: SingleRunInfo[] = [r0];
     let sharedLo = 0;
     let sharedHi = r0.len;
+    let fanLo = 0;
+    let fanHi = r0.len;
 
     for (const j of neighborIndices) {
       if (j <= i) continue;
@@ -303,10 +321,14 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       if (perpDist > effectiveTol) continue;
       const t1a = (r1.a.x - r0.a.x) * r0.u.x + (r1.a.y - r0.a.y) * r0.u.y;
       const t1b = (r1.b.x - r0.a.x) * r0.u.x + (r1.b.y - r0.a.y) * r0.u.y;
-      const lo = Math.max(0, Math.min(t1a, t1b));
-      const hi = Math.min(r0.len, Math.max(t1a, t1b));
+      const start = Math.min(t1a, t1b);
+      const end = Math.max(t1a, t1b);
+      const lo = Math.max(0, start);
+      const hi = Math.min(r0.len, end);
       if (hi - lo < MIN_OVERLAP_MM) continue;
       group.push(r1);
+      fanLo = Math.min(fanLo, start);
+      fanHi = Math.max(fanHi, end);
       const nextLo = Math.max(sharedLo, lo);
       const nextHi = Math.min(sharedHi, hi);
       if (nextHi - nextLo >= MIN_OVERLAP_MM) {
@@ -316,6 +338,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
     }
 
     if (group.length < 2) continue;
+    const fan = clearanceAxis(r0, fanLo, fanHi);
 
     // Guard against fanning a multi-column same-system array (e.g. a 3×2 parallel bank) onto its own adjacent columns.
     const allSameSystem = group.every((item) => item.el.systemId === r0.el.systemId);
@@ -323,22 +346,18 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       const bandExpand = offsetStepMm * Math.ceil(group.length / 2) + stackTolMm;
       const nearby = queryGrid(
         runGrid,
-        r0.minX - bandExpand,
-        r0.minY - bandExpand,
-        r0.maxX + bandExpand,
-        r0.maxY + bandExpand,
+        fan.minX - bandExpand,
+        fan.minY - bandExpand,
+        fan.maxX + bandExpand,
+        fan.maxY + bandExpand,
         cellSize,
       );
       const groupSet = new Set(group.map((g) => g.el.id));
       const hasAdjacentSiblingColumn = nearby.some((idx) => {
         const s = singleRuns[idx];
         if (!s || groupSet.has(s.el.id) || s.el.systemId !== r0.el.systemId) return false;
-        if (Math.abs(r0.u.x * s.u.x + r0.u.y * s.u.y) < PARALLEL_DOT_MIN) return false;
-        const pd = Math.abs((s.a.x - r0.a.x) * r0.n.x + (s.a.y - r0.a.y) * r0.n.y);
-        if (pd <= 50 || pd > bandExpand) return false;
-        const ta = (s.a.x - r0.a.x) * r0.u.x + (s.a.y - r0.a.y) * r0.u.y;
-        const tb = (s.b.x - r0.a.x) * r0.u.x + (s.b.y - r0.a.y) * r0.u.y;
-        return Math.min(r0.len, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb)) >= MIN_OVERLAP_MM;
+        const d = parallelDistance(fan, r0.a, s);
+        return d !== undefined && Math.abs(d) > 50 && Math.abs(d) <= bandExpand;
       });
       if (hasAdjacentSiblingColumn) continue;
     }
@@ -412,12 +431,12 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       if (plusScore === minusScore && singleRuns.length > group.length) {
         // Keep one step clear of either edge of the fan, measured from the wall axis.
         const reach = Math.abs(midWallPerp) + outerClear + offsetStepMm;
-        const nearby = queryGrid(runGrid, r0.minX - reach, r0.minY - reach, r0.maxX + reach, r0.maxY + reach, cellSize);
+        const nearby = queryGrid(runGrid, fan.minX - reach, fan.minY - reach, fan.maxX + reach, fan.maxY + reach, cellSize);
         const membersHere = new Set(group);
         for (const idx of nearby) {
           const run = singleRuns[idx];
           if (!run || membersHere.has(run)) continue;
-          const d = parallelDistance(r0, hostWall.el.start, run, offsets.get(run.el.id));
+          const d = parallelDistance(fan, hostWall.el.start, run, offsets.get(run.el.id));
           if (d === undefined || Math.abs(d) <= baseClear - offsetStepMm + 0.5 || Math.abs(d) >= outerClear + offsetStepMm - 0.5) continue;
           if (d > 0) plusScore++;
           else if (d < 0) minusScore++;
@@ -453,10 +472,10 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       const bandExpand = offsetStepMm * group.length + stackTolMm;
       const nearby = queryGrid(
         runGrid,
-        r0.minX - bandExpand,
-        r0.minY - bandExpand,
-        r0.maxX + bandExpand,
-        r0.maxY + bandExpand,
+        fan.minX - bandExpand,
+        fan.minY - bandExpand,
+        fan.maxX + bandExpand,
+        fan.maxY + bandExpand,
         cellSize,
       );
       const groupSet = new Set(group.map((g) => g.el.id));
@@ -467,7 +486,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       for (const idx of nearby) {
         const s = singleRuns[idx];
         if (!s || groupSet.has(s.el.id)) continue;
-        const pd = parallelDistance(r0, primary.a, s, offsets.get(s.el.id));
+        const pd = parallelDistance(fan, primary.a, s, offsets.get(s.el.id));
         if (pd === undefined) continue;
         if (pd > 1 && pd <= bandExpand) {
           plusNeighbors++;

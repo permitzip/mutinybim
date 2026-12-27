@@ -200,6 +200,25 @@ describe("stacked-runs spatial part grid and multi-trade parity (#1068)", () => 
     expect([high.start.y, low.start.y]).toEqual([1020, 1020]);
   });
 
+  it.each([true, false])("protects the portion past either end of a shorter stacked run (wall: %s)", (inWall) => {
+    const size: RunSize = { shape: "pipe", nominalMm: 20, material: "copper" };
+    const short = makeRun("short", "pipe", "a", size, 0, 0, 1000, 0, 850);
+    const long = makeRun("long", "pipe", "b", size, -3000, 0, 4000, 0, 600);
+    const wall = makeWall("wall", -3000, 0, 4000, 0, 150);
+    const slot = inWall ? 322.5 : 150;
+    for (const start of [-3000, 3000]) {
+      const near = makeRun("near", "pipe", "c", size, start, slot, start + 1000, slot, 900);
+      for (const pair of [[short, long], [long, short]]) {
+        const items = [...pair, near, ...(inWall ? [wall] : [])];
+        const input = buildLayoutInput(Object.fromEntries(items.map(r => [r.id, r])), items, 50);
+        const layout = computePlanRunLayout({ ...input, stackedRunSpacingMm: 3 });
+        expect(layout.offsets.get(long.id)?.y).toBe(-slot);
+        expect(layout.offsets.has(near.id)).toBe(false);
+        expect(layout.groups[0]!.calloutAnchor.y).toBe(-slot);
+      }
+    }
+  });
+
   it.each(["pipe", "conduit"] as const)("spaces nearly coincident %s lines from the highest run", (domain) => {
     const size: RunSize = domain === "pipe" ? { shape: "pipe", nominalMm: 20, material: "copper" } : { shape: "conduit", tradeSizeMm: 20, conduitType: "emt" };
     const run = (id: string, y: number, z: number) => makeRun(id, domain, id, size, 0, y, 3000, y, z);
