@@ -8,7 +8,7 @@ export const WALL_BRACING_INPUTS_RULE_ID = "struct.wall_bracing_inputs";
 export const WALL_BRACING_LENGTH_RULE_ID = "struct.wall_bracing_length";
 const FT = 304.8;
 /** What isn't met on the walls as drawn; every other error is something to state. */
-const ON_THE_WALLS = new Set(["short", "no-panels", "panel-count", "end-distance", "end-panel", "panel-gap", "one-side", "offset", "spacing", "one-line", "panel-opening", "mixed-methods", "mixed-lines", "alternate-limit", "panel-overlap", "panel-details", "engineered-too", "method-sdc", "veneer-method", "cripple-foundation", "cripple-low", "cripple-story", "cripple-method", "cripple-length", "cripple-studs", "design-open", "design-walls"]);
+const ON_THE_WALLS = new Set(["short", "no-panels", "panel-count", "end-distance", "end-panel", "panel-gap", "one-side", "offset", "spacing", "one-line", "panel-opening", "mixed-methods", "mixed-lines", "alternate-limit", "panel-overlap", "panel-details", "posts-drawn", "engineered-too", "method-sdc", "veneer-method", "cripple-foundation", "cripple-low", "cripple-story", "cripple-method", "cripple-length", "cripple-studs", "design-open", "design-walls"]);
 
 const run = (rule: string, onWalls: boolean) => (ctx: RuleContext, el: BimElement): void => {
   if (!isWallBracing(el)) return;
@@ -34,5 +34,5 @@ export const wallBracingInputsRule = (pack: string): RuleDef => ({
 });
 export const wallBracingLengthRule = (pack: string): RuleDef => ({
   id: WALL_BRACING_LENGTH_RULE_ID, version: 1, pack, severity: "error", title: "A braced wall line with too little bracing, or panels too far from its ends or from each other (IRC 2021 R602.10)",
-  scope: "element", kinds: ["component"], reads: READS, dependencyIds, limits: "Every method of Table R602.10.4. How a panel is built is checked against its figure from the framing and what is stated. Panel connections (R602.10.8) and supports (R602.10.9) are checked only where they are stated. Jack stud counts are not checked.", run: run(WALL_BRACING_LENGTH_RULE_ID, true),
+  scope: "element", kinds: ["component"], reads: READS, dependencyIds, limits: "Every method of Table R602.10.4. How a panel is built is checked against its figure from the framing and what is stated. What the code's tables give (forces, header spans, stud counts) is as read by the engineer. Panel connections (R602.10.8) and supports (R602.10.9) are checked only where they are stated.", run: run(WALL_BRACING_LENGTH_RULE_ID, true),
 });

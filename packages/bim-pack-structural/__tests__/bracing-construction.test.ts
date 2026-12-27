@@ -156,9 +156,9 @@ describe("veneer above the first story, R602.10.6.5", () => {
 describe("cripple wall factors, R602.10.10", () => {
   const c = { asStory: false, interiorUnsupported: true, continuousFoundation: true, edge4In: true };
   const products = (sdc: WallBracingBasis["seismic"]["sdc"]) => { const f = crippleFactors({ ...BASIS, seismic: { sdc, source } }, c); return [f.wind, f.seismic].map((x) => Math.round(x.reduce((p, k) => p * k.factor, 1) * 10000) / 10000); };
-  it("1.15; in D0 and D1 also 1.5 for an unsupported interior line and 0.7 for 4 in edges; D2 by its own row", () => {
+  it("1.15; in D0 and D1 also 1.5 for an unsupported interior line and 0.7 for 4 in edges; D2 keeps the 1.15 on its own row", () => {
     // D1 wind: 1.15 x 0.7 = 0.805. Seismic: 1.15 x 1.5 x 0.7 = 1.2075.
-    expect([products("B"), products("D1"), products("D2")]).toEqual([[1.15, 1.15], [0.805, 1.2075], [1, 1]]);
+    expect([products("B"), products("D1"), products("D2")]).toEqual([[1.15, 1.15], [0.805, 1.2075], [1.15, 1.15]]);
   });
 });
 

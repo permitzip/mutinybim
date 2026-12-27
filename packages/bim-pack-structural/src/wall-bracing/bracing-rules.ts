@@ -106,7 +106,8 @@ export function veneerRule(b: WallBracingBasis, story: WallBracingStory, methods
 /** R602.10.10 and R602.10.10.1. */
 export function crippleFactors(b: WallBracingBasis, c: NonNullable<WallBracingStory["cripple"]>): { readonly wind: readonly Factor[]; readonly seismic: readonly Factor[] } {
   const strict = b.seismic.sdc === "D0" || b.seismic.sdc === "D1" || isTownhouseC(b);
-  const base: Factor[] = b.seismic.sdc === "D2" ? [] : [{ what: "cripple wall", factor: 1.15 }];
+  // R602.10.10.2 sends D2 to the tables' own rows, and can be read with or without R602.10.10's 1.15. The longer length is taken.
+  const base: Factor[] = [{ what: "cripple wall", factor: 1.15 }];
   const close: Factor[] = strict && c.edge4In ? [{ what: "edge fasteners at 4 in", factor: 0.7 }] : [];
   return { wind: [...base, ...close], seismic: [...base, ...(strict && c.interiorUnsupported ? [{ what: "interior line with no foundation", factor: 1.5 }] : []), ...close] };
 }

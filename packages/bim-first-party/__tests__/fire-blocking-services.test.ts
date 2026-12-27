@@ -148,9 +148,27 @@ describe("services through the lining under a stair, a rated wall and a chimney'
     const m = await run(house, (ctx) => { id = pipe(ctx, "a", 2.6); ctx.edit({ type: "set_element_values", elementIds: [ids.south!], values: { "arch.fire_resistance": "1 HR" } }); });
     const plate = async (over: Partial<FireBlockingSpec>) => found(await run(m, (ctx) => { fire(ctx, over, ids.fb); }), [SERVICES]).filter((f) => f.elementIds.includes(id) && f.message.includes("plate")).map((f) => f.message);
     expect(await plate({ decisions: [{ at: `service:${id}`, do: "noted", note: "fire caulk", source: "test" }] })).toEqual([expect.stringMatching(/listed penetration firestop, not fireblocking$/)]);
-    const listed = { id: "F1", kind: "penetration" as const, covers: [id], design: "TEST 001", document: "test listing", standard: "UL 1479" as const, hours: 1, permits: { host: "wall" as const, penetrant: { what: "copper pipe", maxIn: 2 }, annularIn: { min: 0, max: 0.5 } }, builtAnnularIn: 0.25, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
+    const listed = { id: "F1", kind: "penetration" as const, covers: [id], design: "TEST 001", document: "test listing", standard: "UL 1479" as const, hours: 1, permits: { host: "wall" as const, constructions: ["2x6 studs, gypsum board"], penetrant: { what: "copper pipe", maxIn: 2, materials: ["copper"] }, annularIn: { min: 0, max: 0.5 }, insulationIn: { min: 0, max: 0 }, sleeve: "either" as const }, built: { construction: "2x6 studs, gypsum board" }, builtAnnularIn: 0.25, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
     expect(await plate({ assemblies: [listed] })).toEqual([]);
     expect(await plate({ assemblies: [{ ...listed, permits: { ...listed.permits, penetrant: { what: "copper pipe", maxIn: 0.5 } } }] })).toEqual([expect.stringMatching(/assembly F1 doesn't settle it: it allows 0.5"/)]);
+    // The material and the insulation are the model's own: a copper pipe with no wrap.
+    expect(await plate({ assemblies: [{ ...listed, id: "F2", permits: { ...listed.permits, penetrant: { ...listed.permits.penetrant, materials: ["pvc"] } } }] })).toEqual([expect.stringMatching(/F2 doesn't settle it: it is listed for pvc, not copper/)]);
+    expect(await plate({ assemblies: [{ ...listed, id: "F3", permits: { ...listed.permits, insulationIn: { min: 1, max: 2 } } }] })).toEqual([expect.stringMatching(/F3 doesn't settle it: it is listed with insulation of 1"/)]);
+    expect(await plate({ assemblies: [{ ...listed, id: "F4", permits: { ...listed.permits, hostThicknessMinIn: 6 } }] })).toEqual([expect.stringMatching(/F4 doesn't settle it: it takes a wall of 6"/)]);
+    // Past its last day, by the day the set is issued for.
+    expect(await plate({ asOf: "2027-01-02", assemblies: [{ ...listed, id: "F5", expires: "2026-12-31" }] })).toEqual([expect.stringMatching(/F5 doesn't settle it: its listing ran out on 2026-12-31/)]);
+    expect(await plate({ asOf: "2026-12-31", assemblies: [{ ...listed, id: "F6", expires: "2026-12-31" }] })).toEqual([]);
+  });
+  it("tells a rated floor apart too, and takes a listing for a floor, not one for a wall", async () => {
+    let id = "";
+    const m = await run(house, (ctx) => { id = pipe(ctx, "a", 2.6); });
+    const slab = Object.values(m.elements).find((e) => e.kind === "slab")!;
+    const rated = apply(m, [{ type: "set_element_values", elementIds: [slab.id], values: { "arch.fire_resistance": "1 HR" } } as Command]);
+    const floor = async (over: Partial<FireBlockingSpec>) => found(await run(rated, (ctx) => { fire(ctx, over, ids.fb); }), [SERVICES]).filter((f) => f.elementIds.includes(id) && f.message.includes("framed floor")).map((f) => f.message);
+    expect(await floor({ decisions: [{ at: `service:${id}`, do: "noted", note: "fire caulk", source: "test" }] })).toEqual([expect.stringMatching(/rated 1 HR: it needs a listed penetration firestop/)]);
+    const listed = { id: "F1", kind: "penetration" as const, covers: [id], design: "TEST 001", document: "test listing", standard: "UL 1479" as const, hours: 1, permits: { host: "wall" as "wall" | "floor", constructions: ["wood joists"], penetrant: { what: "copper pipe", maxIn: 2, materials: ["copper"] }, annularIn: { min: 0, max: 0.5 }, insulationIn: { min: 0, max: 0 }, sleeve: "either" as const }, built: { construction: "wood joists" }, builtAnnularIn: 0.25, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
+    expect(await floor({ assemblies: [listed] })).toEqual([expect.stringMatching(/listed for a wall, not a floor/)]);
+    expect(await floor({ assemblies: [{ ...listed, permits: { ...listed.permits, host: "floor" } }] })).toEqual([]);
   });
   it("asks about a duct or pipe inside a chimney's clearance", async () => {
     let id = "";
