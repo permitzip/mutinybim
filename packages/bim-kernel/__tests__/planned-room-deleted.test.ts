@@ -6,7 +6,7 @@
  *
  * Fails on the previous code: every one of these left the unit planned for a room that doesn't exist.
  */
-import { canonicalJson, validateModel, type PartInstance } from "../src";
+import { canonicalJson, executeCommand, validateModel, type PartInstance } from "../src";
 import { bindModelPacks, PackSet, unbindModelPacks } from "../src/packs";
 import { Log } from "./a13a-fixtures";
 import { box, modelWith } from "./a13b-fixtures";
@@ -41,11 +41,12 @@ const dangling = (m: Log) => validateModel(m.head).filter((i) => /planned for sp
 it("deleting the room keeps the unit, its level and its note, and says so; undo puts the room back on it", () => {
   const m = office();
   const before = canonicalJson(m.head.elements["in-room"]?.kind === "part" ? m.head.elements["in-room"].planned : null);
-  const cs = m.ok({ type: "delete_spaces", spaceIds: ["s-101"] });
+  const remove = { type: "delete_spaces", spaceIds: ["s-101"] } as const;
+  expect(executeCommand(m.head, remove)).toMatchObject({ ok: true, summary: ["Deleted space 101 Office", "1 planned part no longer names a room"] });
+  const cs = m.ok(remove);
   expect(planned(m, "in-room")).toEqual({ levelHint: "L1", note: "By the door" });
   expect(planned(m, "anywhere")).toEqual({ levelHint: "L1" });
   expect(dangling(m)).toEqual([]);
-  expect(cs.summary).toContain("1 planned part no longer names a room");
   m.ok({ type: "undo", revision: cs.revision });
   expect(canonicalJson(planned(m, "in-room"))).toBe(before);
 });
