@@ -18505,6 +18505,187 @@ export default defineScript({
 });
 ```
 
+## Installed status and progress against the 4D plan
+
+Draws four walls, puts them in two dated construction stages with a hand-entered percent, records two walls installed and one inspected with schedule.setInstallStatus, reads progress on a day with schedule.progress (plan state, % by count and by length, the recorded percent and whether they disagree, the late walls), reads one wall's status back, and places the same table on a new sheet as a live block.
+
+Run it: `npm run example -- install-progress`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/install-progress.ts`](../../packages/bim-script/examples/install-progress.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Installed status per element, and progress against the 4D plan (#2291).
+ *
+ * The script draws four walls and puts them in two dated construction
+ * stages: the east walls from 2027-01-04 to 2027-01-29, with 20% complete
+ * entered by hand, and the west walls through February. It records two east
+ * walls installed on 2027-01-10 and one of them inspected on 2027-01-20, then
+ * reads progress on 2027-01-31.
+ *
+ * Counted by hand: the east stage is due done by then and two of its three
+ * walls are installed, so 66.7% by count and by length (the walls are the
+ * same length). That is more than 10 points from the 20% entered, so the read
+ * says they disagree. The third east wall is late. The west stage hasn't
+ * started, so nothing there is late.
+ *
+ * Each step keeps its own day, so the inspection doesn't erase the install.
+ * Recording the install again with another day is refused unless you pass
+ * replace: true. The stage's entered percent is never changed.
+ *
+ * Last, it places the same table on a new sheet as a live block: the block
+ * stores only the day, and reads the model each time the sheet draws.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- install-progress`.
+ */
+import { building, defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    on: { type: "text", label: "Day to read progress on (YYYY-MM-DD)", default: "2027-01-31", maxLength: 10 },
+  },
+  notes: { publicNote: "Worked example: walls recorded installed and inspected, read against two dated stages, and a live progress table on a sheet." },
+  run(ctx, { on }) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const at = (x: number, y: number) => ({ x: mm(260_000 + x), y: mm(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: m(0) });
+    const wall = (x: number) => building.wall(ctx, { level, from: at(x, 0), to: at(x, 4000), thickness: mm(150), height: m(3) });
+    const east = [wall(0), wall(3000), wall(6000)];
+    const west = [wall(9000)];
+
+    const eastStage = schedule.addStage(ctx, { name: "Example east walls", plannedStart: "2027-01-04", plannedFinish: "2027-01-29", percentComplete: 20, elementIds: east });
+    const westStage = schedule.addStage(ctx, { name: "Example west walls", plannedStart: "2027-02-01", plannedFinish: "2027-02-26", elementIds: west });
+
+    schedule.setInstallStatus(ctx, [east[0]!, east[1]!], { status: "installed", on: "2027-01-10", by: "Framing crew" });
+    schedule.setInstallStatus(ctx, [east[0]!], { status: "inspected", on: "2027-01-20", by: "Site inspector" });
+
+    const progress = schedule.progress(ctx, { on, stages: [eastStage, westStage] });
+    ctx.report("Progress", progress.stages.map((s) => ({
+      stage: s.name,
+      plan: `${s.plannedState} (${s.plannedPercent ?? "-"}% of its span)`,
+      installed: `${s.installed} of ${s.elementCount} (${s.inspected} inspected)`,
+      byCount: s.percentByCount,
+      byQuantity: s.percentByQuantity,
+      recorded: s.recordedPercent,
+      disagree: s.disagreement ? `${s.disagreement.difference} points apart` : "no",
+      late: s.late,
+    })));
+    ctx.report("Totals", progress.totals);
+    ctx.report("East wall 1, read back", schedule.installStatus(ctx, [east[0]!]).rows[0]);
+
+    const block = schedule.progressBlock({ on, stages: [eastStage, westStage] });
+    const sheet = documents.sheet(ctx, { number: "G-989", name: "EXAMPLE INSTALLED PROGRESS (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `INSTALLED AGAINST PLAN ON ${on}`, options: block.options, textSize: units.mm(1.8) });
+    ctx.label(`Recorded 2 walls installed; progress on ${on} placed live on G-989`);
+  },
+});
+```
+
+## Install sheet for one assembly
+
+Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.
+
+Run it: `npm run example -- install-sheet`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/install-sheet.ts`](../../packages/bim-script/examples/install-sheet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A step-by-step install sheet for one assembly (#2288, Showcase M-730).
+ *
+ * The script places a rooftop unit on its curb with a supply duct dropping
+ * out of it, a disconnect beside it and a condensate trap, then writes the
+ * order a crew follows: three steps, each naming the elements it installs and
+ * a short instruction. The order is the person's: nothing proposes it.
+ *
+ * - `documents.installSequence` reads the steps against the model: each
+ *   step's parts list (parts by type with a count, duct by size with its
+ *   length, fittings by name) and what doesn't add up.
+ * - `documents.installSheet` puts it on one new sheet: a live block with
+ *   each step's parts list and instruction, and one isometric per step
+ *   showing the assembly once that step is done.
+ *
+ * The trap is a member of the assembly that no step names, on purpose: the
+ * read lists it as unassigned and the sheet's CHECK rows print it. Add it to
+ * a step and the row goes. The block stores the steps only, so resizing the
+ * duct or retyping the unit changes the printed parts list.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- install-sheet`.
+ */
+import { building, defineScript, documents, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Clear of the Showcase campus.
+const originFt = { x: 2300, y: 1900 };
+const at = (x: number, y: number) => ({ x: ft(originFt.x + x), y: ft(originFt.y + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: a rooftop unit's install steps as data, read against the model and put on a live install sheet." },
+  run(ctx) {
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    const box = (name: string, type: string, category: "mechanical_equipment" | "electrical_equipment" | "pipe_accessory" | "generic", l: number, w: number, h: number) => {
+      const p = parts.part(name, { type, category });
+      p.box({ length: inch(l), width: inch(w), height: inch(h) });
+      return p;
+    };
+    const unitType = box("Rooftop unit", "6 ton", "mechanical_equipment", 90, 50, 40);
+    unitType.connector("bottom", { id: "supply", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(10), flowDirection: "out" });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Rooftop unit install parts",
+      types: [
+        { typeId: "example.install.rtu", definition: unitType.build() },
+        { typeId: "example.install.curb", definition: box("Roof curb", "14 in insulated", "generic", 94, 54, 14).build() },
+        { typeId: "example.install.disconnect", definition: box("Disconnect switch", "30 A non-fused", "electrical_equipment", 6, 10, 14).build() },
+        { typeId: "example.install.trap", definition: box("Condensate trap", "3/4 in", "pipe_accessory", 8, 4, 6).build() },
+      ],
+    });
+    const curb = equipment.place(ctx, { level, type: "example.install.curb", at: at(10, 8), height: ft(14), mark: "RC-1" });
+    const unit = equipment.place(ctx, { level, type: "example.install.rtu", at: at(10, 8), height: inch(14 * 12 + 14), mark: "RTU-1" });
+    const disconnect = equipment.place(ctx, { level, type: "example.install.disconnect", at: at(4, 9), height: ft(16), mark: "DS-1" });
+    const trap = equipment.place(ctx, { level, type: "example.install.trap", at: at(13, 6), height: ft(14), mark: "CT-1" });
+    // The supply drops out of the unit's base and turns east under the roof.
+    const supply = routes.along(ctx, {
+      id: "install-sa", level, domain: "duct", size: routes.rect(inch(20), inch(10)), height: ft(11),
+      system: { id: "install-sa-sys", kind: "supply_air", name: "Supply Air (install example)" },
+      from: unit.connector("supply"), points: [at(18, 8)], capEnd: true,
+    });
+    const duct = [1, 2].map((n) => supply.segment(n)).filter((id) => ctx.model.find(id) !== undefined);
+    const elbow = ctx.model.find(`${supply.prefix}-f1`) !== undefined ? [`${supply.prefix}-f1`] : [];
+
+    const sequence = {
+      assembly: "RTU-1",
+      members: [curb.id, unit.id, ...duct, ...elbow, disconnect.id, trap.id],
+      steps: [
+        { title: "Set and fix the curb", elements: [curb.id], note: "Level the curb and fix it to the deck at each corner." },
+        { title: "Set the unit, connect the supply", elements: [unit.id, ...duct, ...elbow], note: "Lift the unit onto the curb and check the gasket. Seal the supply joint and support the duct at the elbow." },
+        { title: "Mount the disconnect", elements: [disconnect.id], note: "Within sight of the unit. Keep 3 ft clear in front." },
+      ],
+    };
+    const read = documents.installSequence(ctx, sequence);
+    const sheet = documents.installSheet(ctx, { ...sequence, number: "M-731", name: "INSTALL SHEET: RTU-1 ON CURB (EXAMPLE)" });
+
+    ctx.report("Install sequence", {
+      steps: read.steps.map((s) => ({ step: s.number, title: s.title, parts: s.parts.map((p) => `${p.item}${p.size ? ` ${p.size}` : ""}: ${p.quantity}`) })),
+      unassigned: read.unassigned,
+      unknown: read.unknown,
+      missing: read.missing,
+      complete: read.complete,
+    });
+    ctx.report("Install sheet", { sheet: sheet.sheetId, block: sheet.blockId, pictures: sheet.viewIds.length });
+    ctx.label(`Install sheet M-731 for RTU-1: ${read.steps.length} steps, ${read.unassigned.length} member${read.unassigned.length === 1 ? "" : "s"} in no step`);
+  },
+});
+```
+
 ## Bill of materials by product type
 
 Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.
@@ -36087,7 +36268,7 @@ export default defineScript({
 
 ## Rooms like this one
 
-Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length and doors, with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.
+Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under and the slab or roof over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.
 
 Run it: `npm run example -- similar-spaces --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/similar-spaces.ts`](../../packages/bim-script/examples/similar-spaces.ts).
 
@@ -36103,6 +36284,9 @@ Run it: `npm run example -- similar-spaces --showcase`, or paste it to an assist
  * how close it is (1 the same, 0 nothing alike). A property either room
  * can't give is named as missing with the reason and counts as no match:
  * only rooms made from their walls give exterior wall length and doors.
+ * `assemblies` compares the layer sets of the walls around each room, the
+ * slab under it and the slab or roof over it, by layer order, thickness and
+ * materials; a part either room can't give is named with its reason.
  * `weighted` is the order, the weighted mean of the closeness figures;
  * there is no hidden score. Each match also lists the wall types, part types
  * and open questions it has that the query hasn't. The read saves nothing.
@@ -36122,10 +36306,10 @@ export default defineScript({
       ctx.report("Rooms like it", "This model has no room 219A to compare with. Give building.similarSpaces the id or number of one of yours.");
       return;
     }
-    // Weights are yours to choose: use and area count most here, the walls and doors less.
+    // Weights are yours to choose: use and area count most here, the walls, doors and assemblies less.
     const like = building.similarSpaces(ctx, {
       to: "219A",
-      by: { use: 1, area: 1, aspect: 0.5, ceilingHeight: 0.5, exteriorWallLength: 0.5, doors: 0.25 },
+      by: { use: 1, area: 1, aspect: 0.5, ceilingHeight: 0.5, exteriorWallLength: 0.5, doors: 0.25, assemblies: 0.5 },
       limit: 5,
     });
     ctx.report("Query", { room: `${like.query.number} ${like.query.name}`, ...Object.fromEntries(Object.entries(like.query.traits).map(([k, t]) => [k, t.value ?? `missing: ${t.missing}`])) });
@@ -36135,6 +36319,8 @@ export default defineScript({
         room: `${m.number} ${m.name}`,
         weighted: m.weighted,
         close: Object.fromEntries(m.properties.map((p) => [p.name, p.close ?? `missing (${p.missing?.side}): ${p.missing?.reason}`])),
+        // Walls, floor and the slab or roof above, each beside 219A's, or why either room can't give it.
+        assemblies: m.properties.find((p) => p.name === "assemblies")?.parts?.map((x) => ({ part: x.part, close: x.close ?? `missing (${x.missing?.side}): ${x.missing?.reason}`, match: x.match?.map((a) => `${a.name} ${Math.round(a.share * 100)}%`) ?? null })),
         hasThatQueryHasnt: m.extra,
       })),
     );
@@ -40006,6 +40192,52 @@ export default defineScript({
       const { size, plumb, widthAxis } = routes.section(ctx, RISER);
       ctx.report("Upright duct", { size, plumb, widthAxis });
     }
+  },
+});
+```
+
+## Read the pitched drain reducer an imported drain came in with on sheet G-938
+
+Reads the imported 100 PVC drain on Showcase G-938, which falls 1/4" per ft into a manhole's level inlet through a straight reducer laid along the drain: the transition on the drain's end, with the IFC file's GlobalId and its pitch in inches per foot. Makes no edits.
+
+Run it: `npm run example -- ifc-pitched-reducer --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-pitched-reducer.ts`](../../packages/bim-script/examples/ifc-pitched-reducer.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-pitched-reducer --showcase
+ *
+ * Reads the reducer an imported drain came in with. Showcase sheet G-938 has a
+ * 100 PVC drain from an IFC file falling 1/4" per foot into a manhole's level
+ * 150 inlet through a straight reducer. The route lays the reducer along the
+ * drain, so both of its connection points in the file point along the fall.
+ * The import keeps that pitch when both points confirm it, and the reducer
+ * comes in as a native transition instead of staying linked as a turn.
+ *
+ * `ifc.fittings` reads the drain's fittings: the transition on its end, with
+ * the file's GlobalId and `pitchInPerFt` (the drain's fall). On a model
+ * without G-938 the drain isn't there, so the script reports that and stops.
+ * Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const DRAIN = "imp.showcase-ifc-pitched-reducer.2pItChDDrAiN0dQX3x8vUa";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(DRAIN)) {
+      ctx.report("No imported drain", "This model has no imported drain from G-938. Run with --showcase.");
+      return;
+    }
+    const run = ifc.fittings(ctx, DRAIN);
+    const reducer = run.fittings.find((f) => f.fittingType === "transition");
+    ctx.report("Drain fittings", run.fittings.map((f) => ({ kind: f.fittingType, on: f.on, globalId: f.ifcGlobalId, at: f.at, pitchInPerFt: f.pitchInPerFt ?? null })));
+    ctx.report("Reducer", reducer
+      ? `A native ${reducer.label} on the drain's ${reducer.on}, pitched ${reducer.pitchInPerFt ?? 0}" per ft along the drain (GlobalId ${reducer.ifcGlobalId ?? "none"}).`
+      : "The drain has no transition: the reducer stayed linked.");
   },
 });
 ```

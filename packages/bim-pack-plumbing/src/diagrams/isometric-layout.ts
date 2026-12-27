@@ -354,11 +354,13 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
   /** Where a label's leader meets it: the middle of the side facing the pipe or symbol it names. */
   const leaderEnd = ({ at, from }: LabelSpot, w: number, h: number): Vec2 => ({ x: from && at.x > from.x ? at.x - 0.5 : at.x + w + 0.5, y: at.y - h / 2 });
   /** Prints a label at the first spot clear of other labels, pipes and symbols, or the one that covers least, with its leader. */
-  const printLabel = (spots: readonly LabelSpot[], w: number, h: number, text: Omit<Extract<OneLineItem, { shape: "text" }>, "shape" | "at" | "mask">, more?: () => Iterable<LabelSpot>): void => {
+  const printLabel = (spots: readonly LabelSpot[], w: number, h: number, text: Omit<Extract<OneLineItem, { shape: "text" }>, "shape" | "at" | "mask">, more?: () => Iterable<LabelSpot>, extraX = 0): void => {
     const boxAt = (at: Vec2): LabelBox => ({ x0: at.x - LABEL_PAD_MM, y0: at.y - h - LABEL_PAD_MM, x1: at.x + w + LABEL_PAD_MM, y1: at.y + LABEL_PAD_MM });
     const xs = spots.map(({ at }) => at.x);
     const ys = spots.map(({ at }) => at.y);
-    const reach: LabelBox = { x0: Math.min(...xs) - LABEL_PAD_MM, y0: Math.min(...ys) - h - LABEL_PAD_MM, x1: Math.max(...xs) + w + LABEL_PAD_MM, y1: Math.max(...ys) + LABEL_PAD_MM };
+    // Include obstacles the extra spots can reach beyond the first pair of columns.
+    const padX = LABEL_PAD_MM + extraX;
+    const reach: LabelBox = { x0: Math.min(...xs) - padX, y0: Math.min(...ys) - h - LABEL_PAD_MM, x1: Math.max(...xs) + w + padX, y1: Math.max(...ys) + LABEL_PAD_MM };
     const lines = drawn.filter(({ a, b }) => lengthInBox(a, b, reach) > 0);
     const labels = placedBoxes.filter((b) => boxesOverlap(reach, b));
     let best: { readonly spot: LabelSpot; readonly covers: number } | null = null;
@@ -472,7 +474,18 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
       const spots = [0, row, -row, 2 * row, -2 * row, 3 * row, -3 * row].flatMap((up) => [c.x + r + 1.0, c.x - r - 1.0 - printed].map((x): LabelSpot => (
         { at: { x, y: beside + up }, ...(up === 0 ? {} : { from: { x: c.x, y: c.y + Math.sign(up) * r } }) }
       )));
-      printLabel(spots, printed, h, { widthMm: w, lines, nodeId: n.id, role: n.role === "device" ? "device" : "equipment" });
+      // Parallel risers can block both columns on every row around an inline device.
+      // Only then step farther out on a leader, keeping fixture and source placement unchanged.
+      const maxShift = n.role === "device" ? 24 : 0;
+      function* farther(): Generator<LabelSpot> {
+        for (let dx = 3; dx <= maxShift; dx += 3) {
+          for (const { at, from } of spots) {
+            const side = at.x > c.x ? 1 : -1;
+            yield { at: { x: at.x + side * dx, y: at.y }, from: from ?? { x: c.x + side * r, y: c.y } };
+          }
+        }
+      }
+      printLabel(spots, printed, h, { widthMm: w, lines, nodeId: n.id, role: n.role === "device" ? "device" : "equipment" }, farther, maxShift);
     }
     nodesOut.push({ id: n.id, kind: n.kind, name: n.name, center: c, depth: 0 });
   }
