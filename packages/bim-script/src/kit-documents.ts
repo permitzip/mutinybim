@@ -1671,6 +1671,10 @@ export interface CeilingViewSpec extends PlanViewSpec {
 }
 
 export interface ViewChanges {
+  /** Sections and elevations only. Clear an existing storey filter to show every level in the crop. */
+  readonly level?: null;
+  /** Restrict the marker to plans on this level. Pass null to follow the view's own level again. */
+  readonly markerLevelId?: string | null;
   /** Replace grid bubble offsets in this plan by grid ID. Signed paper lengths up to 50 mm. Positive is right looking from start to end. Pass {} to reset. */
   readonly gridHeadOffsets?: Readonly<Record<string, Measure>>;
   /** Bind a `view_template` (id or name) or pass `null` to detach. */
@@ -1750,6 +1754,7 @@ export interface ViewChanges {
 }
 
 const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
+  level: true, markerLevelId: true,
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
@@ -1893,7 +1898,9 @@ export interface VerticalViewSpec {
   readonly levelRightExtMm?: number;
   /** Drawing scale as a ratio (default 48 = 1/4" = 1'-0"). */
   readonly scale?: number;
-  /** Optional level whose plan shows this marker; absent: shown on every level's plan it overlaps. */
+  /** Show the marker only on plans of this level, independently of the geometry in the cut. */
+  readonly markerLevelId?: string;
+  /** Restrict the cut itself to this level. Also scopes the marker unless markerLevelId is given. */
   readonly level?: string;
   readonly discipline?: string;
   /** Optional Project Browser folder/group label for organizing this section/elevation. */
@@ -2208,6 +2215,7 @@ function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spe
     : undefined;
   const props: ViewProps = {
     ...(spec.level ? { level: levelName(ctx, spec.level) } : {}),
+    ...(spec.markerLevelId !== undefined ? { markerLevelId: spec.markerLevelId } : {}),
     ...(spec.discipline ? { discipline: spec.discipline } : {}),
     ...(spec.browserGroup !== undefined ? { browserGroup: spec.browserGroup } : {}),
     ...(spec.sortOrder !== undefined ? { sortOrder: spec.sortOrder } : {}),
@@ -3878,6 +3886,7 @@ export const documents = {
   setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void {
     if (typeof changes !== "object" || changes === null || Array.isArray(changes)) throw new ScriptRunError("documents.setView: give the changes as an object, e.g. { scale: 48 }.");
     assertKnownOptions(changes, VIEW_CHANGE_OPTIONS, "documents.setView");
+    if (changes.level !== undefined && changes.level !== null) throw new ScriptRunError("documents.setView: use level: null to clear a section or elevation filter. Use markerLevelId to place its marker on one floor.");
     const linked = changes.references === undefined ? undefined : viewReferencesPatch(ctx, viewId, changes.references);
     const cropPolygon =
       changes.cropPolygon === undefined ? undefined : changes.cropPolygon === null ? null : planPolyMm(changes.cropPolygon, "Crop polygon");
@@ -3908,6 +3917,8 @@ export const documents = {
         ...(changes.offsetStackedRuns !== undefined ? { offsetStackedRuns: changes.offsetStackedRuns } : {}),
         ...(changes.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: changes.stackedRunSpacingMm } : {}),
         ...(changes.stackedRunCallout !== undefined ? { stackedRunCallout: changes.stackedRunCallout } : {}),
+        ...(changes.level === null ? { level: null } : {}),
+        ...(changes.markerLevelId !== undefined ? { markerLevelId: changes.markerLevelId } : {}),
         ...(changes.gridHeadOffsets !== undefined ? {
           gridHeadOffsetsMm: Object.fromEntries(Object.entries(changes.gridHeadOffsets).map(([id, value]) => [id, mm(value, "Grid head paper offset")])),
         } : {}),
