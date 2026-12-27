@@ -211,6 +211,8 @@ describe("the catalogue", () => {
       "struct.wood_bearing",
       "struct.wood_connected_member",
       "struct.wood_connection",
+      "struct.wood_cut_section",
+      "struct.wood_fastener_group",
       // Wood floor members, from the floor framing.
       "struct.wood_floor_member",
       // Wood header selection and stud compression, from the project's NDS Code of Record.
@@ -219,7 +221,9 @@ describe("the catalogue", () => {
       "struct.wood_member",
       // Sawn wood roof members, from the roof framing.
       "struct.wood_roof_member",
+      "struct.wood_sloped_member",
       "struct.wood_stud",
+      "struct.wood_truss_analysis",
     ]);
     for (const c of list) {
       // The version is fingerprinted into every runKey. The simple-beam
