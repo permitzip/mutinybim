@@ -15,8 +15,8 @@ const CATEGORY_HOSTING: Partial<Record<PartCategory, PartHostingMode>> = { air_t
 
 /** What the library says today about a built-in type. Blank for a type a person, a firm or a script made, even under a library id, and for one that reuses that id for another category. */
 function libraryHosting(typeId: string, definition: PartTypeDefinition): PartHostingMode | undefined {
-  const library = isLibraryCopy(definition) ? builtinPartType(typeId)?.definition : undefined;
-  return library?.category === definition.category ? library.hosting : undefined;
+  const library = isLibraryCopy(definition) ? builtinPartType(typeId) : undefined;
+  return library?.definition.category === definition.category ? library.definition.hosting ?? library.hosting : undefined;
 }
 
 /** Whether its one connector faces within 30 degrees of level, as mounted. With several or none, nothing is said. */
@@ -35,7 +35,8 @@ function facesSideways({ connectors: [only, ...others] }: PartTypeDefinition, mo
  * which can turn it on its side.
  *
  * A model keeps the copy of a type it was first placed with, so a copy saved before the library said "ceiling" is blank.
- * Reading the library here means that model needs no rewrite. A value a newer version wrote reads as blank here and stays
+ * Reading the library here means that model needs no rewrite. For a pendant or a VAV box the library's answer is beside
+ * the definition (`LibraryEntry.hosting`), so no model saves it and an older server still takes the type. A value a newer version wrote reads as blank here and stays
  * saved as it is.
  *
  * Drawing and shaping the model still use the saved copy. During a move, the library can rule out an inferred
