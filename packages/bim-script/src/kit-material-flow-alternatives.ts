@@ -39,7 +39,6 @@ export interface MaterialFlowAlternativesReview {
 }
 
 type Boundary = NonNullable<AlternativeReview["closest"]>;
-const next = <T>(cycle: readonly T[], i: number): T => cycle[(i + 1) % cycle.length]!;
 const mm = (value: number): HandoffValue<"length"> => ({ kind: "length", unit: "mm", value });
 
 /** Review directed route alternatives against one saved native outline, without proposing edits. */
@@ -52,7 +51,8 @@ export function compareMaterialFlowAlternatives(ctx: ScriptContext, input: Mater
   }
   const native = materialFlow(ctx, { expected: input.expected, zones: input.zones, equipment: [],
     routes: input.alternatives.map((candidate) => ({ ...candidate, ...input.direction })) });
-  const corridor = native.zones.find((zone) => zone.id === input.corridorZoneId)!;
+  const corridor = native.zones.find((zone) => zone.id === input.corridorZoneId);
+  if (!corridor) throw new ScriptRunError(`The saved plan returned no zone "${input.corridorZoneId}". Give corridorZoneId the id of one of your zones.`);
   const from = native.zones.find((zone) => zone.id === input.direction.from);
   const to = native.zones.find((zone) => zone.id === input.direction.to);
   const point = ({ x, y }: (typeof native.routes)[number]["path"][number]): Vec2 => ({ x: x.value, y: y.value });
@@ -62,25 +62,28 @@ export function compareMaterialFlowAlternatives(ctx: ScriptContext, input: Mater
     const base = { id: route.id, declaredPlanLength: route.declaredPlanLength, minimumObservedMargin: null, closest: null } as const;
     if (route.state !== "endpoints_in_named_zones") return { ...base, state: "directed_endpoints_unresolved" };
     if (!region) return { ...base, state: "corridor_unread" };
-    const loops = [region.outline, ...region.holes].map((loop) => loop.map(point));
+    const outline = region.outline.map(point);
+    const holes = region.holes.map((hole) => hole.map(point));
     const path = route.path.map(point);
-    if (path.some((p) => !pointInPolygon(p, loops[0]!, 0) || loops.slice(1).some((hole) => pointInPolygon(p, hole, 0)))) {
+    if (path.some((p) => !pointInPolygon(p, outline, 0) || holes.some((hole) => pointInPolygon(p, hole, 0)))) {
       return { ...base, state: "contacts_or_exits_boundary" };
     }
     let distance = Number.POSITIVE_INFINITY;
     let closest: Boundary | null = null;
     // In a plane, disjoint segments attain their minimum at an endpoint of one
     // of the two, including parallel segments. Proper intersections have zero margin.
-    for (const [leg, a] of path.slice(0, -1).entries()) {
-      const b = path[leg + 1]!;
-      for (const [ring, boundary] of loops.entries()) for (const [edge, c] of boundary.entries()) {
-        const d = next(boundary, edge);
+    for (const [leg, b] of path.entries()) {
+      const a = path[leg - 1];
+      if (!a) continue;
+      for (const [ring, boundary] of [outline, ...holes].entries()) for (const [edge, c] of boundary.entries()) {
+        const d = boundary[(edge + 1) % boundary.length];
+        if (!d) continue;
         const here = segmentsCross(a, b, c, d) ? 0 : Math.min(
           outlineGeometry.distanceToOutline(a, [c, d]), outlineGeometry.distanceToOutline(b, [c, d]),
           outlineGeometry.distanceToOutline(c, [a, b]), outlineGeometry.distanceToOutline(d, [a, b]));
         if (here < distance) {
           distance = here;
-          closest = { leg: leg + 1, edge: edge + 1, boundary: ring ? "hole" : "outline", ...(ring ? { hole: ring } : {}) };
+          closest = { leg, edge: edge + 1, boundary: ring ? "hole" : "outline", ...(ring ? { hole: ring } : {}) };
         }
       }
     }

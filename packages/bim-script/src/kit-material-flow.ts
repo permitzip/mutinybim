@@ -92,7 +92,12 @@ function normalized(polygon: Polygon): Polygon | null {
   const signed = signedPolygonArea(polygon);
   if (!Number.isFinite(signed) || Math.abs(signed) < 1 || !decomposePolygonConvex(polygon).length) return null;
   const ccw = signed > 0 ? polygon : [...polygon].reverse();
-  const first = ccw.reduce((best, p, i) => p.x < ccw[best]!.x || (p.x === ccw[best]!.x && p.y < ccw[best]!.y) ? i : best, 0);
+  let first = 0;
+  let corner: Vec2 | undefined;
+  for (const [i, p] of ccw.entries()) if (!corner || p.x < corner.x || (p.x === corner.x && p.y < corner.y)) {
+    first = i;
+    corner = p;
+  }
   return [...ccw.slice(first), ...ccw.slice(0, first)];
 }
 
@@ -129,7 +134,10 @@ function readZone(model: ModelState, id: string): ZoneEvidence | null {
 
 function boundaryShared(left: ZoneEvidence, right: ZoneEvidence): boolean {
   const dot = (a: Vec2, b: Vec2) => a.x * b.x + a.y * b.y;
-  const edge = (poly: Polygon): [Vec2, Vec2][] => poly.map((p, i) => [p, poly[(i + 1) % poly.length]!]);
+  const edge = (poly: Polygon): [Vec2, Vec2][] => poly.flatMap((p, i) => {
+    const next = poly[(i + 1) % poly.length];
+    return next ? [[p, next]] : [];
+  });
   const rightEdges = right.regions.flatMap(({ outline }) => edge(outline));
   return left.regions.some(({ outline }) => edge(outline).some(([a, b]) => {
     const length = Math.hypot(b.x - a.x, b.y - a.y);
@@ -170,7 +178,8 @@ function connection(model: ModelState, part: Extract<BimElement, { kind: "part" 
   return back?.elementId === part.id && back.port === connector ? "matched" : "unresolved";
 }
 
-function point(p: MeasuredPoint, routeId: string): Vec2 {
+function point(p: MeasuredPoint | undefined, routeId: string, index: number): Vec2 {
+  if (!p) throw new ScriptRunError(`Route "${routeId}" has no point ${index + 1}. Give it x and y lengths, or take the gap out of its path.`);
   const x = handoffValue(p.x, "length", "mm"), y = handoffValue(p.y, "length", "mm");
   if (!x || !y || Math.abs(x.value) > 1e9 || Math.abs(y.value) > 1e9) throw new ScriptRunError(`Give route "${routeId}" a finite model plan point with length units.`);
   return { x: x.value, y: y.value };
@@ -190,7 +199,7 @@ export function materialFlow(ctx: ScriptContext, spec: MaterialFlowSpec): Materi
       !distinct((e.expectedConnections ?? []).map((s) => `${s.kind}:${s.connector}`)) || (e.expectedConnections ?? []).some((s) => !text(s.connector) || !text(s.elementId) || (s.kind !== "run" && s.kind !== "service")))) {
     throw new ScriptRunError("Give each route two different named stages and 2–16 plan points. Give each equipment item a named stage and exact, distinct service connections.");
   }
-  const paths = spec.routes.map((r) => ({ ...r, path: r.path.map((p) => point(p, r.id)) }));
+  const paths = spec.routes.map((r) => ({ ...r, path: Array.from(r.path, (p, i) => point(p, r.id, i)) }));
   const layoutFingerprint = stamp([sortShapes(spec.zones), sortShapes(paths), sortShapes(spec.equipment)]);
   return savedHandoff(ctx, "building.materialFlow", spec.expected, (model) => {
     const snapshot = { modelId: model.modelId, revision: model.revision };
@@ -205,20 +214,24 @@ export function materialFlow(ctx: ScriptContext, spec: MaterialFlowSpec): Materi
     const compare = (old: string | null | undefined, now: string | null): Change | null => !usable ? null : old && now ? old === now ? "unchanged" : "changed" : "unresolved";
     const geometry = new Map(spec.zones.map((z) => [z.id, readZone(model, z.spaceId)]));
     const zoneStamps = spec.zones.map((z) => ({ id: z.id, stamp: geometry.get(z.id)?.stamp ?? null }));
-    const zones: MaterialFlowReport["zones"] = spec.zones.map((z, i) => {
+    const zones: MaterialFlowReport["zones"] = spec.zones.map((z) => {
       const info = geometry.get(z.id) ?? null;
       return { ...z, state: info ? "read" : "unresolved", levelId: info?.levelId ?? null,
         regions: (info?.regions ?? []).map(({ outline, holes }) => ({ outline: display(outline), holes: holes.map(display) })),
-        changed: compare(usable ? previous.zones.find((old) => old.id === z.id)?.stamp : undefined, zoneStamps[i]!.stamp) };
+        changed: compare(usable ? previous.zones.find((old) => old.id === z.id)?.stamp : undefined, info?.stamp ?? null) };
     });
     const changedZones = new Set(zones.filter((z) => z.changed === "changed").map(({ id }) => id));
     const routes: MaterialFlowReport["routes"] = paths.map(({ id, from, to, path, requiresSharedBoundary }) => {
       const a = geometry.get(from), b = geometry.get(to);
       const sharedBoundary = a && b ? a.levelId === b.levelId && boundaryShared(a, b) : null;
+      const start = path[0], end = path[path.length - 1];
       const state: RouteEvidence = !a || !b ? "unresolved" : a.levelId !== b.levelId ? "different_levels" :
-        !hasPoint(a, path[0]!) || !hasPoint(b, path[path.length - 1]!) ? "endpoint_outside_zone" :
+        !start || !end || !hasPoint(a, start) || !hasPoint(b, end) ? "endpoint_outside_zone" :
         requiresSharedBoundary && !sharedBoundary ? "required_boundary_missing" : "endpoints_in_named_zones";
-      const length = path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i]!.x, p.y - path[i]!.y), 0);
+      const length = path.reduce((sum, p, i) => {
+        const previous = path[i - 1];
+        return previous ? sum + Math.hypot(p.x - previous.x, p.y - previous.y) : sum;
+      }, 0);
       return { id, from, to, state, sharedBoundary, path: display(path), declaredPlanLength: mm(length), reviewBecauseZonesChanged: [from, to].filter((z) => changedZones.has(z)) };
     });
     const equipmentStamps: { id: string; stamp: string | null }[] = [];
