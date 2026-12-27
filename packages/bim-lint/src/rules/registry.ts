@@ -32,6 +32,8 @@ export interface RuleContext {
   readonly linked: readonly LinkedModelIndex[];
   /** Set when `linked` is known not to be all there is, so a rule that finds nothing there can say so. */
   readonly linkedGap: LinkedGap;
+  /** Names of the linked models not read, or read in part. Can be empty with `linkedGap` "not_read": the host didn't say which. */
+  readonly linkedUnread: readonly string[];
   /** The model before the edit (edit-scope rules only). */
   readonly previous: ModelState | null;
   /** Elements the edit changed (empty in a full check): pair findings are worded from their side. */
