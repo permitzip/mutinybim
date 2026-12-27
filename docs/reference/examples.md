@@ -9383,6 +9383,57 @@ export default defineScript({
 });
 ```
 
+## Steam supply and steam condensate return
+
+Connects two sample steel pipes to equipment with separate steam and condensate return ports. The service names identify the pipes only. Check sizes, materials and operating conditions separately.
+
+Run it: `npm run example -- steam-service-kinds`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steam-service-kinds.ts`](../../packages/bim-script/examples/steam-service-kinds.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Example geometry only. The two service names do not size pipe or rate its material. */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part_type", "part", "mep_system", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const services = [
+      { id: "mechanical.steam_supply", port: "steam", y: -150, flowDirection: "in" },
+      { id: "mechanical.steam_condensate_return", port: "return", y: 150, flowDirection: "out" },
+    ] as const;
+    const kinds = parts.systemKinds("pipe");
+    const typeId = "example.steam-unit";
+    const body = parts.part("Steam equipment", { type: "Two connections", category: "mechanical_equipment" });
+    body.box({ length: mm(500), width: mm(600), height: mm(500) });
+    for (const { id, port, y, flowDirection } of services) {
+      const row = kinds.find(k => k.id === id);
+      if (!row) throw new Error("Load a version of the Mechanical add-on that provides " + id);
+      body.connectorAt({ id: port, label: row.label, domain: "pipe", systemKind: id,
+        shape: "round", diameter: units.in(2), facing: [1, 0, 0], at: [mm(250), mm(y), mm(250)], flowDirection });
+    }
+    ctx.note({ publicNote: "Show separate steam supply and steam condensate return ports and runs." });
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: body.build() }] });
+    const x0 = 1500, y0 = -1800; // Place the sample outside the Showcase walls and equipment clearances.
+    const unit = equipment.place(ctx, { level, type: typeId, mark: "HX-1", at: { x: mm(x0), y: mm(y0) } });
+    for (const { id, port, y, flowDirection } of services) {
+      const face = { x: mm(x0 + 250), y: mm(y0 + y) }, end = { x: mm(x0 + 2000), y: mm(y0 + y) };
+      const connected = unit.connector(port);
+      routes.along(ctx, {
+        level, domain: "pipe", id: "sample-" + port, size: routes.pipe(units.in(2), "steel"),
+        system: { id: "system-" + port, kind: id, name: port === "steam" ? "Steam supply" : "Steam condensate return" },
+        ...(flowDirection === "in" ? { to: connected, points: [end, face] } : { from: connected, points: [face, end] }),
+      });
+    }
+    ctx.report("Pipe services", kinds.filter(k => services.some(s => s.id === k.id)));
+    ctx.label("Steam supply and condensate return");
+  },
+});
+```
+
 ## Pipe square to a turned unit
 
 Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.
@@ -30139,7 +30190,9 @@ Run it: `npm run example -- steel-roof-framing`, or paste it to an assistant con
  * 5. Uplift: the wall clips stay open until both their strengths are stated,
  *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
  *    makes that stale.
- * 6. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
  *    be saved.
  *
  * A steel rafter is never notched over the wall. It stays whole and a clip or a
@@ -30251,7 +30304,19 @@ export default defineScript({
     structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
     ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
 
-    // 6. A roof with a valley.
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
     const v = at(1260);
     const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
     const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
@@ -30259,7 +30324,7 @@ export default defineScript({
     const valley = structural.steelRoofOf(ctx, ellSet);
     let saved = "";
     try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
-    ctx.report("6. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
     // It frames nothing that could be built, so it is not left in the model.
     ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
     ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
