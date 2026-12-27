@@ -1,4 +1,4 @@
-import { parseHexColor } from "./luminance";
+import { greyOfColor, parseHexColor } from "./luminance";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import type { RunFitting } from "../routing/types";
@@ -169,12 +169,7 @@ export function materialCutGrey(mat: MaterialDef | null | undefined, fallback = 
   if (!mat || mat.planCutFill === undefined) return fallback;
   if (typeof mat.planCutFill === "number") return Math.max(0, Math.min(1, mat.planCutFill));
   const rgb = parseHexColor(mat.planCutFill);
-  if (rgb === null) return fallback;
-  const r = (rgb >> 16) & 0xff;
-  const g = (rgb >> 8) & 0xff;
-  const b = rgb & 0xff;
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return Math.max(0, Math.min(1, lum));
+  return rgb === null ? fallback : greyOfColor(rgb);
 }
 
 /** Explicit material reference before catalogue lookup or inheritance, including legacy models. */

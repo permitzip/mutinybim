@@ -8,7 +8,7 @@
  * Fails on the previous code: every surface of one kind printed one gray.
  */
 import { buildViewScene, cameraFrame, modelToPaper, sceneToSvg, VIEW_SURFACE_COLORS_FEATURE, type ModelState, type Primitive, type SheetScene, type ViewProps } from "../src";
-import { greyOfColor } from "../src/drawing/surface-ink";
+import { surfaceGrey } from "../src/drawing/surface-ink";
 import type { Log } from "./a13a-fixtures";
 import { rackModel, RACK_COLORS } from "./surface-color-fixture";
 
@@ -80,8 +80,8 @@ describe("a shaded view on a sheet", () => {
     expect(gray.red.grey - gray.blue.grey).toBeGreaterThan(0.02);
     expect(gray.blue.grey - gray.black.grey).toBeGreaterThan(0.1);
     // Black lines still show on the blackest surface, and the whitest isn't bare paper.
-    expect(greyOfColor(0)).toBeGreaterThanOrEqual(0.3);
-    expect(greyOfColor(0xffffff)).toBeLessThan(0.95);
+    expect(surfaceGrey(0)).toBeGreaterThanOrEqual(0.3);
+    expect(surfaceGrey(0xffffff)).toBeLessThan(0.95);
     set(m, { surfaceColors: "material" });
     expect(sceneToSvg(buildViewScene(m.head, "v").scene, { monochrome: true })).not.toMatch(/fill="#(?!([0-9a-f]{2})\1\1)[0-9a-f]{6}"/);
   });

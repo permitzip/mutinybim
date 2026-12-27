@@ -1,5 +1,5 @@
 import { elementSurfaceGroup, elementSurfaces, lookOfSurface, surfaceGroupOfShape, type Surface, type SurfaceLook, type SurfacePiece } from "../materials/surface";
-import { relativeLuminance } from "../materials/luminance";
+import { greyOfColor } from "../materials/luminance";
 import type { RunPoint } from "../routing/types";
 import type { BimElement, ModelState } from "../types";
 import type { Face, Projector } from "./projection";
@@ -27,11 +27,9 @@ const LIGHTEST = 0.94;
 /** The least light a face gets, facing away. */
 const AMBIENT = 0.75;
 
-/** The gray whose lightness on paper is this color's, over the range that keeps lines readable. */
-export function greyOfColor(rgb: number): number {
-  const y = relativeLuminance(rgb);
-  const encoded = y <= 0.0031308 ? y * 12.92 : 1.055 * y ** (1 / 2.4) - 0.055;
-  return DARKEST + (LIGHTEST - DARKEST) * encoded;
+/** The gray a surface of this color is filled with: the color's own (`greyOfColor`), over the range that keeps lines readable. */
+export function surfaceGrey(rgb: number): number {
+  return DARKEST + (LIGHTEST - DARKEST) * greyOfColor(rgb);
 }
 
 const sum = (a: RunPoint, ka: number, b: RunPoint, kb: number, c: RunPoint, kc: number): RunPoint => ({ x: a.x * ka + b.x * kb + c.x * kc, y: a.y * ka + b.y * kb + c.y * kc, z: a.z * ka + b.z * kb + c.z * kc });
@@ -105,7 +103,7 @@ export class SurfaceInks {
         const { color, opacity } = this.look(face, solidOf(face.owner), () => normal);
         const lit = AMBIENT + (1 - AMBIENT) * Math.max(0, dot(normal, light));
         const see = opacity !== undefined && opacity < 1 ? { opacity } : {};
-        const grey = greyOfColor(color) * lit;
+        const grey = surfaceGrey(color) * lit;
         if (this.gray) return { grey, ...see };
         const paler = TONE_GREY[tone];
         const channel = (shift: number) => {
