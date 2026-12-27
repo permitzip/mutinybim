@@ -59,16 +59,24 @@ function report(model: ModelState, options: SheetOptions): GroupedLintReport {
   });
 }
 
+// Document checks draw sheets synchronously. A report reached during that
+// draw must not launch another whole-model pass, even on a projected copy.
+let drawingReport = false;
+
 export function groupedFindingsSheetSpec(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
   const parsed = optionsOf(request.options);
   if ("refused" in parsed) return parsed;
+  if (drawingReport) return { refused: "The grouped report is already checking the sheets. Open it separately to read its findings." };
   let read: GroupedLintReport;
+  drawingReport = true;
   try {
     read = report(model, parsed);
   } catch (error) {
     // not skipped: invalid settings are reported on the sheet.
     if (error instanceof GroupedLintOptionsError) return { refused: error.message };
     throw error;
+  } finally {
+    drawingReport = false;
   }
   const total = read.total ?? 0;
   const page = read.page?.status === "available" ? read.page : undefined;
@@ -119,5 +127,6 @@ export const GROUPED_FINDINGS_SHEET: CalcSheetTemplateRow = {
   id: GROUPED_FINDINGS_SHEET_ID,
   label: "Grouped lint findings: by rule and level, with one rule's findings a page at a time",
   discipline: "architecture",
+  readsWholeModel: true,
   build: (model, request) => groupedFindingsSheetSpec(model, request),
 };

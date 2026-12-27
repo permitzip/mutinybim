@@ -28,6 +28,21 @@ const read = (m: ModelState) => withDefaultModelStatePacks(m, () => evaluateGrou
 describe("Showcase G-957: grouped findings, one rule a page at a time", () => {
   const freshShowcase = withShowcaseFixture();
 
+  it("does not start another report while checking sheets, and observes other sheets", () => {
+    const model = freshShowcase("showcase-g957-check-drawing");
+    const other = elementsOfKind(model.elements, "sheet").find(sheet => sheet.id !== GROUPED_FINDINGS_SHEET);
+    if (!other) throw new Error("Missing second sheet");
+    expect(sheetDependsOn(model, GROUPED_FINDINGS_SHEET)(other.id, other)).toBe(true);
+    let nested: ReturnType<typeof groupedFindingsSheetSpec> | undefined;
+    const projected = { ...model, get elements() {
+      nested ??= groupedFindingsSheetSpec(model, { options: { ruleset: "coordination" } });
+      return model.elements;
+    } };
+    expect(groupedFindingsSheetSpec(projected, { options: {} })).not.toHaveProperty("refused");
+    expect(nested).toEqual({ refused: expect.stringContaining("already checking") });
+    expect(groupedFindingsSheetSpec(model, { options: {} })).not.toHaveProperty("refused");
+  });
+
   it("stores the template and the group to page, not the counts", () => {
     const model = freshShowcase("showcase-g957-stored");
     expect(model.elements[GROUPED_FINDINGS_SHEET]).toMatchObject({ kind: "sheet", number: "G-957" });
@@ -47,7 +62,7 @@ describe("Showcase G-957: grouped findings, one rule a page at a time", () => {
     // The Showcase has more hard clashes on Level 2 than one page holds, so the sheet shows the "more remain" line.
     expect(page.total).toBeGreaterThan(limit);
     expect(page.findings).toHaveLength(limit);
-    expect(page.next).toEqual({ revision: model.revision, offset: limit, lastId: page.findings[limit - 1]!.id });
+    expect(page.next).toEqual({ revision: model.revision, offset: limit, listDigest: expect.stringMatching(/^[a-f0-9]{64}$/), lastId: page.findings[limit - 1]!.id });
 
     const spec = groupedFindingsSheetSpec(model, { options: { rule, level, limit } });
     if ("refused" in spec) throw new Error(spec.refused);
