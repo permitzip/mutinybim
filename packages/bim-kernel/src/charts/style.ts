@@ -61,7 +61,11 @@ interface Styled {
   readonly named?: ChartNamed;
 }
 
-const LINE_LOOKS = [null, ...SYMBOL_ORDER].flatMap((symbol) => DASH_ORDER.map((dash) => ({ dash, symbol })));
+/** The bare dashes, then every dash with every symbol. Both change from one to the next, because a symbol hides much of a short dash in the legend. */
+const LINE_LOOKS = [
+  ...DASH_ORDER.map((dash) => ({ dash, symbol: null })),
+  ...Array.from({ length: DASH_ORDER.length * SYMBOL_ORDER.length }, (_, i) => ({ dash: DASH_ORDER[i % DASH_ORDER.length] ?? "solid", symbol: SYMBOL_ORDER[i % SYMBOL_ORDER.length] ?? "circle" })),
+];
 const POINT_LOOKS = [true, false].flatMap((solid) => SYMBOL_ORDER.map((symbol) => ({ symbol, solid })));
 const chosen = (style: ChartStyle | undefined) => style?.dash !== undefined || style?.symbol !== undefined || style?.grey !== undefined;
 const greyOnly = (grey: number): FillInk => ({ grey });
