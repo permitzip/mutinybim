@@ -11,7 +11,7 @@
 import { DEFAULT_SETTINGS, readModelSettings, writeModelSettings, type ModelSettings } from "../src";
 import { readStoredPackPin, storedPackPin, writePackPin } from "../src/packs";
 
-const digest = `sha256:${"a".repeat(64)}`;
+const digest: `sha256:${string}` = `sha256:${"a".repeat(64)}`;
 const stored = {
   ...DEFAULT_SETTINGS,
   packs: [
