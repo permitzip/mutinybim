@@ -10249,6 +10249,67 @@ export interface ScenarioComparisonReport {
   readonly rankedByAnnualCost: readonly string[];
   readonly warnings: readonly string[];
 }
+export type DesignOptionMetric = "energy" | "quantities" | "cost" | "carbon" | "maintenance";
+export interface CompareOptionsSpec {
+  /** One to four options, each with its own scenario.id (not "baseline"). */
+  readonly options: readonly ScenarioOverlay[];
+  /** Default ["energy", "quantities", "cost"]. An empty list is refused. */
+  readonly metrics?: readonly DesignOptionMetric[];
+  /** Your own price book, read in memory only. Without it cost is "not compared". */
+  readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
+  /** Passed to thermal.compareScenarios as is. */
+  readonly energy?: CompareScenariosOptions;
+}
+export interface DesignOptionNotCompared { readonly metric: DesignOptionMetric; readonly reason: string }
+export interface DesignOptionEnergy {
+  readonly siteEuiKbtuPerFt2Yr: number;
+  readonly siteEuiKwhPerM2Yr: number;
+  readonly annualSiteKwh: number;
+  readonly annualEnergyCostUsd: number;
+  readonly peakCoolingW: number;
+  readonly peakHeatingW: number;
+  readonly envelopeUaWPerK: number;
+  readonly conditionedAreaM2: number;
+  readonly source: string;
+}
+export interface DesignOptionCost {
+  readonly sourceId: string;
+  readonly currency: string;
+  /** Minor units (cents). */
+  readonly totalMinor: number;
+  /** This row less the baseline, minor units. */
+  readonly deltaMinor: number;
+  /** Lines the book can't price; the same on the option as on the baseline, or cost is not compared. */
+  readonly unpriced: readonly string[];
+}
+export interface DesignOptionRow {
+  /** "baseline", or the option's scenario id. */
+  readonly option: string;
+  readonly label: string;
+  readonly changedIds: readonly string[];
+  /** Ids the option names that aren't in the model. */
+  readonly skippedIds: readonly string[];
+  readonly energy?: DesignOptionEnergy;
+  readonly quantities?: readonly QuantityDelta[];
+  readonly cost?: DesignOptionCost;
+  readonly notCompared: readonly DesignOptionNotCompared[];
+}
+export interface DesignOptionComparison {
+  readonly basis: { readonly modelId: string; readonly revision: number; readonly overlayDigests: Readonly<Record<string, string>> };
+  readonly metrics: readonly DesignOptionMetric[];
+  readonly baseline: DesignOptionRow;
+  readonly rows: readonly DesignOptionRow[];
+  /** Per metric, lowest first; rows not compared on a metric are left out. No blended score. */
+  readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[] };
+  readonly warnings: readonly string[];
+}
+export interface PlaceOptionComparisonSpec {
+  /** One to four options, stored on the block as JSON (at most 400 characters each). */
+  readonly options: readonly ScenarioOverlay[];
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly title?: string;
+  readonly id?: string;
+}
 export interface ApplyScenarioResult {
   readonly scenarioId: string;
   readonly label: string;

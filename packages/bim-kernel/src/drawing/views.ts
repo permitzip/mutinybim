@@ -126,6 +126,7 @@ import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
 import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
 import { BLOCK_DEPENDENCY_POINT } from "../blocks/dependency-point";
+import { calcSheetTemplate } from "../calc-sheets/point";
 import { renderFieldBlock } from "../blocks/render";
 import { hostIdOf } from "../qto/hosted";
 import type { PartInstance } from "../types";
@@ -4022,6 +4023,8 @@ export function sheetDependsOn(
         allLevels = true;
         allDisciplines = true;
       }
+      // A calculation that reads the whole model (it says so) can change with any element.
+      if (item.block.calc && calcSheetTemplate(item.block.calc.template)?.readsWholeModel === true) charts.push(() => true);
       for (const id of renderFieldBlock(model, item.block).dependsOn) {
         owned.add(id);
         blockReads.add(id);

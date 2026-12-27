@@ -952,6 +952,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["office", "walls", "rooms", "doors", "windows", "levels", "sheets", "floor plan", "architecture"],
   },
   {
+    name: "design-options-side-by-side",
+    title: "Design options side by side",
+    builds: "One office unit as it stands (double glazing) against triple glazing and a window type the price book has no rate for: energy, quantity changes and first cost from one model revision, \"not compared\" with a reason where a metric can't run, and the same comparison on a sheet as a live block.",
+    topics: ["design options", "compare options", "energy vs cost", "first cost", "triple glazing", "scenario overlay", "not compared", "live sheet"],
+  },
+  {
     name: "design-option-brief",
     title: "Review a typed native plan brief",
     builds: "Measures the selected native spaces and retained slab outline on Showcase G-905. Reports required and preferred area outcomes without editing the model.",

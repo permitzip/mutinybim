@@ -49,3 +49,5 @@ export * from "./unit-operating-model";
 export * from "./ventilation-record";
 export * from "./epjson/glazed-wall";
 export * from "./design-air";
+export * from "./design-options";
+export * from "./design-option-sheet";

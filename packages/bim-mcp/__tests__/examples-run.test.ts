@@ -2103,6 +2103,26 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("design-options-side-by-side compares energy, quantities and first cost from one revision and says why a column isn't compared (#2262)", async () => {
+    const { report, model, label } = await run("design-options-side-by-side");
+    const table = report?.find((r) => r.label === "Design options side by side")?.value as { basis: { revision: number; overlayDigests: Record<string, string> }; rows: { option: string; euiKbtuFt2: number | string; firstCost: string; costDelta: string; changed: number; notCompared: string[] }[]; rankedBy: { energy: string[]; cost: string[] } };
+    expect(table.rows.map((r) => [r.option, r.firstCost, r.costDelta, r.changed])).toEqual([
+      ["Baseline", "$2,550", "$0", 0],
+      ["Triple glazing", "$3,750", "$1,200", 3],
+      ["Special window", "not compared", "not compared", 3],
+    ]);
+    expect(table.rows.every((r) => typeof r.euiKbtuFt2 === "number")).toBe(true);
+    // Triple glazing uses less energy than double; the special window is ranked on energy but not on cost.
+    expect(table.rankedBy.energy[table.rankedBy.energy.length - 1]).toBe("baseline");
+    expect(table.rankedBy.cost).toEqual(["baseline", "triple"]);
+    expect(table.rows[2]?.notCompared).toEqual(["cost: The option changes lines the price book can't price: Special glazed window (3, no rate)."]);
+    expect(Object.keys(table.basis.overlayDigests)).toEqual(["triple", "special"]);
+    expect(label).toMatch(/Triple glazing: \$1,200 first cost; special window: cost not compared/);
+    // The sheet's block holds the options, so it is drawn from the model each time.
+    const block = Object.values(model.elements).find((e) => e.kind === "drawing_item" && Reflect.get(e, "block")?.calc?.template === "mech.design_option_comparison");
+    expect(Object.keys(Reflect.get(block ?? {}, "block")?.calc?.options ?? {})).toEqual(["option1", "option2"]);
+  }, 120_000);
+
   it("design-risk-report puts each clash and open question once in its room, else its level, and hatches the plan by density (#2282)", async () => {
     const { report, model } = await run("design-risk-report");
     const risk = report?.find((r) => r.label === "Where findings cluster")?.value as { totals: Record<string, number>; buckets: { roomNumber?: string; levelName: string; total: number; area: number | null; counts: Record<string, number>; density: Record<string, number> | null }[]; unlocated: { total: number } };

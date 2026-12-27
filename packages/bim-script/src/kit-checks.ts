@@ -1,6 +1,7 @@
 import { partInventoryOf, type PartInventoryReport, type PartInventorySpec } from "@permitzip/bim-calc";
 export type { PartInventoryReport, PartInventorySpec } from "@permitzip/bim-calc";
 import { readSprinklered } from "./sprinklered";
+import { compareOptions, type CompareOptionsSpec, type DesignOptionComparison } from "./kit-design-options";
 import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 export type { ExitMeasurement, ExitWidthSpec, ExitWidthRow, ExitWidthReport } from "@permitzip/bim-pack-architecture";
 import { evaluateExitWidth, type ExitWidthReport, type ExitWidthSpec } from "@permitzip/bim-pack-architecture";
@@ -1778,6 +1779,15 @@ export const checks = {
     };
     return onWorking(ctx, "checks.riskReport", (model) =>
       evaluateRiskReport(model, inputs, sources.has("questions:open") ? openQuestionsOf(model) : null, options));
+  },
+  /**
+   * Design options side by side: the baseline and one to four `ScenarioOverlay` options on energy
+   * (`thermal.compareScenarios`, value for value), quantity changes and first cost with your own price book,
+   * all from one model revision. A metric that can't run for a row is `notCompared` with the reason; ranking
+   * is per metric, never a blended score. Reads the whole model; writes nothing.
+   */
+  compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): DesignOptionComparison {
+    return compareOptions(ctx, spec);
   },
   /** Collapse consecutive repetitive micro-commits on the same lane & actor into expandable groups while preserving tips, tags, fork points, and merge endpoints. */
   collapseHistoryRows(
