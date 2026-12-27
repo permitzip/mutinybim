@@ -1585,6 +1585,7 @@ describe("createShowcaseDemoModel", () => {
       "M-409",
       "M-501",
       "M-701",
+      "M-720",
       "P-001",
       "P-101",
       "P-102",
@@ -2158,6 +2159,10 @@ describe("createShowcaseDemoModel", () => {
         expect(text).toContain("AREA OF ITS OUTLINE (M2)");
         expect(text).toContain("Classroom");
         expect(text).toContain("WALL FROM");
+      } else if (sh.number === "M-720") {
+        // A plan and an elevation of the imported duct and its flex, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(30);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("A FLEX DUCT BACK FROM IFC AS AN EDITABLE FLEX RUN (mm)");
       } else if (sh.number === "G-914") {
         // One small wall elevation and a plan of the wall and a slab, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);

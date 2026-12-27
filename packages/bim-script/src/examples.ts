@@ -2527,6 +2527,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "fitting", "end cap", "takeoff", "tap", "tap offset", "IfcDuctFitting", "duct", "duct branches", "G-937", "upright duct", "which way is the riser turned"],
   },
   {
+    name: "ifc-flex",
+    title: "Read the flex duct an imported duct came back with on sheet M-720",
+    builds: "Reads the imported 8\" flex on Showcase M-720, which an IFC file wrote as a tube with its centreline as an Axis beside it: the file's GlobalId, its size, its length along the curve, every point of its centreline and the rigid duct its start joins. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "export", "imported", "flex", "flex duct", "flexible duct", "FLEXIBLESEGMENT", "axis", "centreline", "round trip", "IfcDuctSegment", "M-720", "did the flex come back as flex"],
+  },
+  {
     name: "room-wall-finishes",
     title: "Measure net wall area by room finish",
     builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",

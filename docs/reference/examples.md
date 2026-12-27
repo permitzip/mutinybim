@@ -39933,6 +39933,58 @@ export default defineScript({
 });
 ```
 
+## Read the flex duct an imported duct came back with on sheet M-720
+
+Reads the imported 8" flex on Showcase M-720, which an IFC file wrote as a tube with its centreline as an Axis beside it: the file's GlobalId, its size, its length along the curve, every point of its centreline and the rigid duct its start joins. Makes no edits.
+
+Run it: `npm run example -- ifc-flex --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-flex.ts`](../../packages/bim-script/examples/ifc-flex.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-flex --showcase
+ *
+ * Reads a flex duct that came back from an IFC file. Showcase sheet M-720 has
+ * an 8" round supply duct from an IFC file with an 8" flex off its east end,
+ * dropping 500 mm into a diffuser neck. The export writes the flex as a tube
+ * marked FLEXIBLESEGMENT with its centreline beside it as an Axis polyline;
+ * the import rebuilds an editable flex from that axis, joined to the duct.
+ *
+ * `ifc.flex` reads it: the file's GlobalId, its size, its length along the
+ * curve, every point of its centreline and what each end joins. A rigid duct
+ * has no curve, so `ifc.flex` gives null for it. On a model without M-720 the
+ * flex isn't there, so the script reports that and stops. Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const FLEX = "imp.showcase-ifc-flex.2fLeXdUcTaXiS0dQX3x8vUa";
+const DUCT = "imp.showcase-ifc-flex.2fLeXrIgIdDuCt0dQX3x8vU";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(FLEX)) {
+      ctx.report("No imported flex", "This model has no imported flex duct from M-720. Run with --showcase.");
+      return;
+    }
+    const flex = ifc.flex(ctx, FLEX);
+    if (!flex) {
+      ctx.report("Flex", "The imported duct came back rigid: its flex axis wasn't read.");
+      return;
+    }
+    const [start] = flex.points;
+    const end = flex.points.at(-1);
+    ctx.report("Flex", {
+      globalId: flex.ifcGlobalId, diameterMm: flex.diameterMm, lengthMm: flex.lengthMm,
+      points: flex.points.length, start, end, joined: flex.joined,
+    });
+    ctx.report("Rigid duct", ifc.flex(ctx, DUCT) === null ? "A rigid run: no curve to read." : "Unexpectedly flex.");
+  },
+});
+```
+
 ## Measure net wall area by room finish
 
 Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.

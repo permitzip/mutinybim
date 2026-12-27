@@ -36,6 +36,11 @@ it("lands all native flex centreline samples, dimensions and reciprocal joins fr
       expect(readBack[i]?.z).toBeCloseTo(p.z, 5);
     });
     for (const end of ["start", "end"] as const) {
+      // An end left open in the model (M-720's flex into its diffuser neck) stays open.
+      if (!piece.links[end]) {
+        expect(revived.links[end]).toBeUndefined();
+        continue;
+      }
       const mate = revived.links[end];
       const other = mate && portInfo(landed.model.elements, mate);
       expect(other?.link).toEqual({ elementId: revived.id, port: end });

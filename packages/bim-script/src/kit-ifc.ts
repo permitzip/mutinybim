@@ -1,10 +1,10 @@
 import { asElementId, readonlyElementValues, hostedOpenings, hostVoidsOf, keptProperty, keptSetsCurrent, keptSetsOf, meshFileBodies, meshFileBodyOf, meshFileInfoOf, roomBody, type BimElement, type IfcKeptSet, type IfcKeptValue, type ImportDecision, type MeshFileBounds } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
-import { globalIdOf, readRunFittings, type IfcRunFittingsRead } from "./ifc-reads";
+import { globalIdOf, readFlex, readRunFittings, type IfcFlexRead, type IfcRunFittingsRead } from "./ifc-reads";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
 
-export type { IfcRunFitting, IfcRunFittingsRead } from "./ifc-reads";
+export type { IfcFlexRead, IfcRunFitting, IfcRunFittingsRead } from "./ifc-reads";
 
 /**
  * Reads of the data an imported element kept from its IFC file: every property set and quantity set the file gave it
@@ -209,6 +209,18 @@ export const ifc = {
       throw new ScriptReadError('To list the fittings on a run with ifc.fittings, include "run_fitting" in reads.kinds or set reads.all to true.');
     }
     return onWorking(ctx, "ifc.fittings", (model) => readRunFittings(model, run));
+  },
+
+  /**
+   * A flex duct's centreline: its start, every sample along its curve and its end (mm, z from its level), its size,
+   * its length along the curve, its GlobalId when it came from an IFC file, and what each end joins. An IFC export
+   * writes these points as the flex's Axis beside its tube, and an import rebuilds the flex from them. Null for a rigid
+   * run. Reads the model only.
+   */
+  flex(ctx: ScriptContext, runId: string): IfcFlexRead | null {
+    const run = elementOf(ctx, "ifc.flex", runId);
+    if (run.kind !== "run_segment") throw new ScriptRunError(`ifc.flex reads a duct run; ${runId} is a ${run.kind}.`);
+    return readFlex(run);
   },
 
   /** A room's floor offset from its level and its stated height: the body an IFC export writes for it. Reads the model only. */

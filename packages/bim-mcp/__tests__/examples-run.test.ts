@@ -1905,6 +1905,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
   }, 120_000);
 
+  it("ifc-flex reads the flex the imported duct on Showcase M-720 came back with, on the file's axis and joined to its duct, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-flex"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Flex"]).toMatchObject({
+      globalId: "2fLeXdUcTaXiS0dQX3x8vUa", diameterMm: 203.2,
+      start: { x: 773_000, y: 470_000, z: 3000 }, end: { x: 774_200, y: 470_600, z: 2500 },
+      joined: { start: { elementId: "imp.showcase-ifc-flex.2fLeXrIgIdDuCt0dQX3x8vU", port: "end" }, end: null },
+    });
+    expect((report["Flex"] as { points: number }).points).toBeGreaterThan(3);
+    expect((report["Flex"] as { lengthMm: number }).lengthMm).toBeGreaterThan(Math.hypot(1200, 600, 500));
+    expect(report["Rigid duct"]).toBe("A rigid run: no curve to read.");
+  }, 120_000);
+
   it("ifc-fittings lists the end cap and off-centre takeoffs the imported supply duct on Showcase G-937 came in with, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-fittings"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

@@ -7074,6 +7074,14 @@ export default defineScript({
     topics: ["ifc", "import", "imported", "fitting", "IfcDuctFitting", "IfcPipeFitting", "end cap", "cap", "tap", "takeoff", "branch", "tap offset", "elbow", "transition"],
   },
   {
+    name: "ifc.flex",
+    summary: "A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open). An IFC export writes the points as the flex's `Axis` polyline beside its tube and marks it FLEXIBLESEGMENT; an import rebuilds an editable flex only when that axis stays inside the tube, starts and ends on the flex's two round connection points and both state one size, and otherwise leaves it linked with the reason. Null for a rigid run. Read-only.",
+    signature: "flex(ctx: ScriptContext, runId: string): IfcFlexRead | null",
+    example: kitExampleSource("ifc-flex"),
+    searchPhrases: ["flex duct from the IFC file", "did the flex duct come back as flex", "imported flex duct path", "points along a flex duct", "flex duct round trip", "IFC axis of a flexible duct"],
+    topics: ["ifc", "import", "export", "imported", "flex", "flex duct", "flexible duct", "FLEXIBLESEGMENT", "IfcDuctSegment", "axis", "centreline", "curve", "round trip", "duct"],
+  },
+  {
     name: "ifc.roomBody",
     summary: "A room's floor offset from its level and its height (`{ roomId, floorOffsetMm, heightMm }`, mm): the body an IFC export sweeps its IfcSpace to. A room brought in from an IFC file keeps both from its space's body (extrusion depth, and where it sits relative to its storey); `heightMm` is null for a room that states none, which an export sweeps to the next storey.",
     signature: "roomBody(ctx: ScriptContext, roomId: string): IfcRoomBodyRead",

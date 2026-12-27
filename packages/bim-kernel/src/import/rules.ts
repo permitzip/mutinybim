@@ -1709,7 +1709,7 @@ function flexAxis(p: ImportProduct): { readonly points: readonly ImportPoint[]; 
   return { points: axis, diameter: a.size.diameter };
 }
 
-/** A flex duct read from its explicit Axis: the axis ends are the run's ends, the samples between are its curve. */
+/** A flexible run read from its explicit Axis: the axis ends are the run's ends, the samples between are its curve. */
 function flexRun(ctx: ImportRuleContext, p: ImportProduct, level: Level, domain: RunDomain): ImportRuleResult {
   const curve = flexAxis(p);
   if (typeof curve === "string") return fail(curve);
