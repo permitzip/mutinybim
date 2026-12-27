@@ -31,6 +31,9 @@ it("P-115's table is what the kit reads from the seeded A-102 staff-room sheet",
   await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [UNDERLAYS_CAD_3D_FEATURE]), values: {}, scriptHash: "sha256:p115" });
   if (!read) throw new Error("expected a read");
   expect(read.notes).toEqual([]);
+  expect(read.symbols.map(s => s.kind)).toEqual(["sink", "lavatory", "locker_bank", "water_closet", "shower", "floor_drain"]);
+  expect(read.symbols[0]?.bowls).toBe(2);
+  expect(read.symbols[2]?.leaves).toBe(6);
   const mm = (v: Parameters<typeof measureIn>[0]) => String(Math.round(measureIn(v, "mm")));
   expect(read.symbols.map((s) => ({
     kind: s.kind, x: mm(s.at.x), y: mm(s.at.y), width: mm(s.width), depth: mm(s.depth),

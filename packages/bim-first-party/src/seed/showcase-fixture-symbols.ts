@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { fixtureSymbolsFromLinework, type FixtureSymbol } from "@permitzip/bim-pack-plumbing";
+import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Command } from "@permitzip/bim-kernel";
 
 /**
@@ -67,33 +69,28 @@ const SEGMENTS: readonly Segment[] = [
   ...box(FIXT, 3000, 3400, 1800, 450), ...[1, 2, 3, 4, 5].map((n) => line(FIXT, [3000 + 300 * n, 3400], [3000 + 300 * n, 3850])),
 ];
 
-/** What the read returns, symbol by symbol: kind, centre and size on the plan in millimetres, and its count. */
-const SYMBOLS: readonly (readonly [kind: string, cx: number, cy: number, w: number, d: number, count: string, placedAs: string])[] = [
-  ["sink", 1600, 500, 1200, 600, "2 bowls", "Sink, two compartment"],
-  ["lavatory", 3200, 500, 600, 450, "", "Lavatory"],
-  ["locker_bank", 3900, 3625, 1800, 450, "6 leaves", "Not a fixture: counted, not placed"],
-  ["water_closet", 4800, 500, 700, 450, "", "Water closet, flush tank"],
-  ["shower", 6400, 500, 900, 900, "", "Shower"],
-  ["floor_drain", 8000, 500, 150, 150, "", "Floor drain"],
-];
+const PLACEMENT: Record<FixtureSymbol["kind"], string> = {
+  sink: "Sink", lavatory: "Lavatory", locker_bank: "Counted separately",
+  water_closet: "Water closet, flush tank", shower: "Shower", floor_drain: "Floor drain",
+};
 
-/** One row of the P-115 table. A type alias, so a row stays assignable to a static schedule's string record. */
 export type FixtureSymbolRow = { kind: string; x: string; y: string; width: string; depth: string; count: string; placedAs: string };
 
-/** The table's rows, left to right then bottom to top, as the read lists the symbols. */
+/** Seed the schedule from the same vector data and plumbing reader the kit uses. */
 export function showcaseFixtureSymbolRows(): FixtureSymbolRow[] {
-  return SYMBOLS.map(([kind, cx, cy, w, d, count, placedAs]) => {
-    const p = pt(cx, cy);
-    return {
-      kind,
-      x: String(Math.round(FIXTURE_SYMBOLS_AT.x + p.x * MM_PER_PT)),
-      y: String(Math.round(FIXTURE_SYMBOLS_AT.y + p.y * MM_PER_PT)),
-      width: String(w),
-      depth: String(d),
-      count,
-      placedAs,
-    };
-  });
+  const x = (pt: number) => Math.round((FIXTURE_SYMBOLS_AT.x + pt * MM_PER_PT) * 10) / 10;
+  const y = (pt: number) => Math.round((FIXTURE_SYMBOLS_AT.y + pt * MM_PER_PT) * 10) / 10;
+  const lines = SEGMENTS.filter(s => s[4] === FIXT).map(([ax, ay, bx, by]) => ({
+    ax: x(ax), ay: y(ay), bx: x(bx), by: y(by),
+  }));
+  const read = fixtureSymbolsFromLinework(lines, mm => Math.round(mm) + " mm");
+  if (read.notes.length) throw new Error("P-115: " + read.notes.join(" "));
+  const mm = (v: Measure) => String(Math.round(measureIn(v, "mm")));
+  return read.symbols.map(s => ({
+    kind: s.kind, x: mm(s.at.x), y: mm(s.at.y), width: mm(s.width), depth: mm(s.depth),
+    count: s.bowls !== undefined ? s.bowls + " bowls" : s.leaves !== undefined ? s.leaves + " leaves" : "",
+    placedAs: s.bowls === 2 ? "Sink, two compartment" : PLACEMENT[s.kind],
+  }));
 }
 
 const COLUMNS = [
