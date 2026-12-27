@@ -76,6 +76,8 @@ import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noT
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
 import { showcaseAssetRegister } from "./showcase-asset-register";
+import { showcaseInstallProgress } from "./showcase-install-progress";
+import { showcaseInstallSheet } from "./showcase-install-sheet";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
@@ -292,6 +294,7 @@ import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseGivenStair, showcaseGivenStairSheet } from "./showcase-stair-given-sizes";
 import { showcaseConstructabilitySheet } from "./showcase-constructability";
+import { showcaseLightingSheetCheck } from "./showcase-lighting-sheet-check";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseFallHazardSheet } from "./showcase-fall-hazards";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
@@ -319,6 +322,7 @@ import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
+import { IFC_PITCHED_REDUCER_SYSTEM_ID, showcaseIfcPitchedReducer, showcaseIfcPitchedReducerSheet } from "./showcase-ifc-pitched-reducer";
 import { IFC_TAP_INSULATION_SYSTEM, showcaseIfcTapInsulationRuns, showcaseIfcTapInsulationSheet } from "./showcase-ifc-tap-insulation";
 import { showcaseIfcChosenSheet } from "./showcase-ifc-chosen";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
@@ -3666,7 +3670,7 @@ function buildShowcase(modelId: string): ModelState {
   const dwvExampleSystems = [
     DWV_RULES_SYSTEM, DWV_MATERIAL_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM,
     VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM,
-    VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, IFC_PIPE_CHOICES_SANITARY_SYSTEM, HOUSE_IDS.plumbing.drain,
+    VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, IFC_PIPE_CHOICES_SANITARY_SYSTEM, IFC_PITCHED_REDUCER_SYSTEM_ID, HOUSE_IDS.plumbing.drain,
     MEDITERRANEAN_DRAIN_SYSTEM,
   ];
   // Fire-alarm connectivity on Level 1: a control panel, two smoke detectors, a pull station and a horn/strobe,
@@ -9493,6 +9497,8 @@ function buildShowcase(modelId: string): ModelState {
   }
   // G-955: the constructability rule set over the whole model, drawn live by level and category.
   m = runCmds(m, showcaseConstructabilitySheet());
+  // E-209 (#2389): every lighting sheet drawn live with and without its photometric overlay, and its summary schedule's rows.
+  m = runCmds(m, showcaseLightingSheetCheck());
   // G-962 (#2261): a duct through a beam, the RFI on both, the determination answering it and the clash accepted citing the RFI, printed as live log blocks.
   m = runCmds(m, showcaseFindingTrace());
   m = runCmds(m, showcaseFindingTraceSheet());
@@ -10185,6 +10191,9 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-937: duct end caps and off-centre takeoffs from a synthetic IFC file that leaves their kind unsaid come in as caps and taps.
   m = showcaseIfcFittings(m);
   m = runCmds(m, showcaseIfcFittingsSheet(m));
+  // Sheet G-938 (#2332): a straight reducer laid along a pitched drain into a manhole's level inlet comes back from IFC as a native reducer.
+  m = showcaseIfcPitchedReducer(m);
+  m = runCmds(m, showcaseIfcPitchedReducerSheet(m));
   // Sheet G-939: a wrapped conical takeoff's insulation in the IFC file, a closed shell on a bare trunk and a named reason on a wrapped one (#2332).
   m = runCmds(m, showcaseIfcTapInsulationRuns());
   m = runCmds(m, showcaseIfcTapInsulationSheet(m));
@@ -10373,6 +10382,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStagedUnitSheet());
   // G-970 (#2263): room 101's equipment as a live asset register, with illustrative warranty and maintenance on three types.
   m = runCmds(m, showcaseAssetRegister(m));
+  // G-988 (#2291): Building B's recorded installs against the 4D plan on 2026-12-20, as a live progress block.
+  m = runCmds(m, showcaseInstallProgress(m));
+  // M-730 (#2288): RTU-1's install sheet, three steps a person wrote, each step's parts read live from the model.
+  m = runCmds(m, showcaseInstallSheet(m));
   // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.
   m = runCmds(m, showcaseUnitEnergy(m));
   // Sheet G-945: Level 1 grid intersections and sleeves named and in site coordinates, as the layout point file has them.

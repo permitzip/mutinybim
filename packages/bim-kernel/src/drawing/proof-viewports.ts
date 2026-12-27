@@ -9,6 +9,9 @@ import type { DrawnView, ViewFrame } from "./views";
 /** Private to a single proof call. Neither the scene nor its cache retains these inputs. */
 export const proofViewports = Symbol("proofViewports");
 
+/** The shaded model faces from the current draw, before 3D annotations. Never stored on the scene. */
+export const modelFills = Symbol("modelFills");
+
 /** Each title and compass label has its own freshly drawn anchor. Style
  * copies and cached scenes retain that point by identity, even when another
  * label prints at the same coordinates. Keep proof data off the primitives. */

@@ -21,6 +21,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 151 |
+| Calculation sheets | 1 |
 | Calculations | 12 |
 | Catalog record types | 5 |
 | Commands | 2 |
@@ -38,7 +39,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Form schedules | 10 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
-| Lint rules | 19 |
+| Lint rules | 20 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
@@ -140,6 +141,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Element kinds | 9 |
 | Export formats | 1 |
 | Field providers | 4 |
+| Field resolvers | 1 |
 | Fitting families | 20 |
 | Form schedules | 7 |
 | Linked model categories in plans | 5 |

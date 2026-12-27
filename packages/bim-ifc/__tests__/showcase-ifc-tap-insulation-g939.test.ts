@@ -10,12 +10,12 @@ import {
   buildSheetSceneFor, fittingInsulationShell, planCommit, sceneToSvg, TAP_ON_WRAPPED_TRUNK_REASON, withUpgradePolicy,
   type Changeset, type Command, type ModelState,
 } from "@permitzip/bim-kernel";
-import { exportIfc, readStep } from "@permitzip/bim-ifc";
-import { createShowcaseDemoModel } from "../src/seed";
+import { exportIfc, readStep } from "../src";
+import { createShowcaseDemoModel } from "../../bim-first-party/src/seed";
 import {
   IFC_TAP_INSULATION_BARE_TRUNK, IFC_TAP_INSULATION_REASON_BLOCK, IFC_TAP_INSULATION_SHEET,
   IFC_TAP_INSULATION_SHELL_BLOCK, IFC_TAP_INSULATION_WRAPPED_TRUNK, ifcTapInsulationTap,
-} from "../src/seed/showcase-ifc-tap-insulation";
+} from "../../bim-first-party/src/seed/showcase-ifc-tap-insulation";
 
 let model: ModelState;
 beforeAll(() => {

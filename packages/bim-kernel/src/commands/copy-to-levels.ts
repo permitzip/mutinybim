@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
+import { withInstallRecord } from "../construction/install-status";
 import { finish, guard, refuse, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { CEILINGS_NOT_YET, ceilingsWritable } from "../ceilings/feature";
 import type { Ceiling } from "../ceilings/types";
@@ -280,7 +281,9 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
       return next && next.length <= MARK_MAX_LENGTH ? next : "";
     };
     const levelStart = records.length;
-    for (const src of sources) {
+    for (const original of sources) {
+      // A typical floor repeats its design, never the evidence of work on another floor.
+      const src = withInstallRecord(original, null);
       const newId = asElementId(map.get(src.id) as string);
       const fresh = { id: newId, version: 0, authoredRev: {}, levelId: level.id, ...partition(src) };
       switch (src.kind) {
