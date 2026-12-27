@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { buildSheetSceneFor, buildViewScene, clipPolygonToPieces, compareViews, decomposePolygonConvex, documentIndex, projectModelForAudience, sheetsByNumber, type ModelState, type Primitive, type SheetImage, type SheetScene } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, clipPolygonToPieces, compareViews, decomposePolygonConvex, documentIndex, estimatedTextBox, projectModelForAudience, sheetsByNumber, type ModelState, type Primitive, type SheetImage, type SheetScene } from "@permitzip/bim-kernel";
 import { padBox, unionBoxes, type PaperBox } from "./scene-image";
 
 /** The drawings a model's picture can be, in the words of the model: a view type, or a sheet. */
@@ -68,6 +68,14 @@ function inkOf(primitives: readonly Primitive[]): PaperBox | null {
   for (const p of primitives) {
     const box = boxOf(p);
     if (box) ink = ink ? unionBoxes([ink, box]) : box;
+  }
+  // A mark can sit just outside its host. Fit the whole printed label once
+  // geometry qualifies this view, without letting words alone select a view.
+  if (!ink) return null;
+  for (const p of primitives) {
+    if (p.kind !== "text" || !p.text.trim()) continue;
+    const label = unionBoxes(estimatedTextBox(p).map((at) => ({ min: at, max: at })));
+    if (label) ink = unionBoxes([ink, label]) ?? ink;
   }
   return ink;
 }
