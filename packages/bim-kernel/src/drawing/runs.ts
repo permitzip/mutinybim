@@ -786,10 +786,17 @@ function placeRunLabel(base: Vec2, text: string, sizeMm: number, scaleMmPerPaper
       return { at: opposite, size: sizeMm };
     }
   }
-  // Crowded on both sides: rather than print across a room's name, go one step further out.
-  if (!fallback && masksName(base)) {
-    for (const [dx, dy] of [[1, -1], [-1, 1], [2, 0], [-2, 0], [0, 2], [0, -2], [1, 2], [-1, 2], [1, -2], [-1, -2]] as const) {
-      const c = { x: base.x + dx * halfW * 1.2, y: base.y + dy * step };
+  // In crowded views, try the outer slots before masking a room name or another label.
+  if (!fallback && (masksName(base) || taken.overlapsWords(boxAt(base)))) {
+    // A long label can skip a narrow clear slot when every horizontal move
+    // scales with its width. Also try one paper step beside each adjacent row.
+    const stride = halfW * 1.2;
+    for (const [dx, dy] of [
+      [stride, -1], [-stride, 1], [2 * stride, 0], [-2 * stride, 0], [0, 2], [0, -2],
+      [stride, 2], [-stride, 2], [stride, -2], [-stride, -2],
+      [-step, 1], [step, 1], [-step, -1], [step, -1],
+    ] as const) {
+      const c = { x: base.x + dx, y: base.y + dy * step };
       const box = boxAt(c);
       if (clip && (box.min.x < clip.min.x || box.max.x > clip.max.x || box.min.y < clip.min.y || box.max.y > clip.max.y)) continue;
       if (taken.overlaps(box) || codes?.overlaps(box) || masksName(c)) continue;

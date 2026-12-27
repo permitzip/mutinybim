@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { areaRingsProblem, beamTopZ, elementsOfKind, lengthText, levelOf, memberSectionHoleOutline, memberSectionOutline, planHostHoles, quantityText, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { wallCornerReach } from "../wood-framing/wall-corner";
 import { frameSupportsOf, type FrameSupports } from "../frame";
 import { foundationPad, foundationsUnder } from "../load-path";
 import { beamSectionBox, floorFramingOf, type PlacedFloorMember } from "../wood-floor/floor-framing-from-model";
@@ -571,7 +572,10 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     const openings = openingsOf(elements, w).map((o) => ({ id: o.id, label: o.mark || o.id, u0: o.centerMm - o.widthMm / 2, u1: o.centerMm + o.widthMm / 2 }));
     for (const o of openings) dependsOn.add(o.id);
     dependsOn.add(id);
-    const node: WallNode = { kind: "wall", id, label: id, levelId: geom.levelId, a: geom.a, b: geom.b, baseZ: geom.baseZ, topZ: geom.topZ, thicknessMm: geom.thickness, openings };
+    const at = elements[id];
+    const corner = at?.kind === "wall" ? wallCornerReach(elements, at) : { start: 0, end: 0, met: [] };
+    for (const other of corner.met) dependsOn.add(other);
+    const node: WallNode = { kind: "wall", reach: [corner.start, corner.end], id, label: id, levelId: geom.levelId, a: geom.a, b: geom.b, baseZ: geom.baseZ, topZ: geom.topZ, thicknessMm: geom.thickness, openings };
     wallNodes.set(id, node);
     return node;
   };
