@@ -117,6 +117,56 @@ export default defineScript({
 });
 ```
 
+## Czech, Polish and Hungarian text on a sheet
+
+Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-920. The names and the note keep every letter in the printed PDF.
+
+Run it: `npm run example -- central-european-letters`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/central-european-letters.ts`](../../packages/bim-script/examples/central-european-letters.ts).
+
+```ts
+/**
+ * Czech, Polish and Hungarian text on a sheet: three small rooms named in
+ * their own language on a plan, and a note below it. The room names and the
+ * note keep every letter on the screen and in the printed PDF. The note's "≥"
+ * prints too.
+ *
+ * Run it on the demo with `npm run example -- central-european-letters --showcase`,
+ * then print sheet G-920.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const m = units.m;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: m(490 + x), y: m(490 + y) });
+const ROOMS = ["KUCHYNĚ", "ŁAZIENKA", "ELŐSZOBA"];
+const NOTE = "PŘÍČKA č. 3, výška ≥ 2600 mm. ŚCIANA nr 3. VÁLASZFAL, FŐBEJÁRAT.";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Name rooms and write a sheet note in Czech, Polish and Hungarian." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Letters", elevation: m(0) });
+    const wall = { level, thickness: units.mm(150), height: m(2.6) };
+    building.walls(ctx, { ...wall, points: [at(0, 0), at(12, 0), at(12, 3), at(0, 3)], closed: true });
+    // One partition between two rooms, not a wall from each of them.
+    for (const x of [4, 8]) building.walls(ctx, { ...wall, points: [at(x, 0), at(x, 3)] });
+    ROOMS.forEach((name, i) => {
+      building.room(ctx, { level, number: String(101 + i), name, outline: [at(i * 4, 0), at(i * 4 + 4, 0), at(i * 4 + 4, 3), at(i * 4, 3)] });
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Room names", scale: 50, discipline: "architecture", crop: { from: at(-1, -1), to: at(13, 4) } });
+    const sheet = documents.sheet(ctx, { number: "G-920", name: "Central European letters" });
+    documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(300) });
+    ctx.edit({ type: "create_text_note", ownerId: sheet, itemId: "letters-note", at: { x: 160, y: 380 }, width: 160, paragraphs: [{ runs: [{ text: NOTE }] }] });
+
+    ctx.report("Text to find on the print", { sheet: "G-920", rooms: ROOMS, note: NOTE });
+    ctx.label("Three rooms and a note in Czech, Polish and Hungarian on sheet G-920");
+  },
+});
+```
+
 ## Open and close doors in Walk
 
 Reports both hinge pivots and rotations of the D101 pair in Showcase, or creates a sample pair on an empty model.
@@ -163,6 +213,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["opening", "wall", "element_type"] },
   parameters: { showcase: { type: "boolean", label: "Use D102 on Showcase", default: false } },
   run(ctx, { showcase }) {
+    ctx.note({ publicNote: showcase ? "Demonstrate an in-place door size change on the A-103 schedule." : "Demonstrate an in-place door size change on a new door." });
     if (!showcase) {
       const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
       const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }],
@@ -175,7 +226,6 @@ export default defineScript({
     const door = ctx.model.get("d-102");
     if (door.kind !== "opening" || door.openingType !== "door" || door.mark !== "D102")
       throw new Error("Choose the Showcase with door D102.");
-    ctx.note({ publicNote: "Demonstrate an in-place door size change on the A-103 schedule." });
     building.resizeOpening(ctx, door.id, { width: units.in(40) });
     ctx.report("Review D102", { id: door.id, host: door.hostId, fromMm: door.width, toMm: 1016 });
   },
@@ -15179,6 +15229,56 @@ export default defineScript({
 });
 ```
 
+## Keep some of a proposal's changes
+
+Stages the Showcase phone room proposal in memory: keeping door D108 without its new partition is refused, naming the partition; keeping three independent edits passes; keeping all is the same as applying it. Saves nothing.
+
+Run it: `npm run example -- keep-some-changes --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/keep-some-changes.ts`](../../packages/bim-script/examples/keep-some-changes.ts).
+
+```ts
+/** Keep some of a proposal's changes: a door can't be kept without its new partition; three independent changes can. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+const FT = 304.8;
+const IN = 25.4;
+const at = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
+
+// The Showcase review queue's "Studio phone room and glazing pass" (sheet G-731), staged here in memory.
+const PROPOSAL = [
+  {
+    type: "create_element", elementId: "w-phone-room", levelId: "L1", kind: "wall", typeId: "type-wall-interior",
+    placement: { kind: "line", start: at(40 * FT, 20.5 * FT), end: at(47 * FT, 20.5 * FT) },
+    size: { thicknessMm: Math.round(5 * IN), heightMm: Math.round(12 * FT) },
+  },
+  {
+    type: "add_architecture", levelId: "L1", walls: [], rooms: [], casework: [],
+    openings: [{ openingId: "d-phone-room", wallId: "w-phone-room", kind: "door", offsetMm: Math.round(3.5 * FT), widthMm: Math.round(3 * FT), heightMm: Math.round(7 * FT), mark: "D108" }],
+  },
+  { type: "set_element_values", elementIds: ["d-104"], values: { "architecture.door_operation": "SINGLE_SWING_LEFT" } },
+  { type: "set_element_values", elementIds: ["win-101"], values: { "architecture.shgc": 0.28 } },
+  { type: "set_element_values", elementIds: ["win-102"], values: { "architecture.shgc": 0.28 } },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  run(ctx) {
+    // The reviewer keeps the door but drops its partition: refused, naming what the door needs.
+    const doorAlone = checks.partialApplyPlan(ctx, { commands: PROPOSAL, keep: ["d-phone-room", "d-104"] });
+    ctx.report("Changes", doorAlone.changes.map((c) => `${c.status} ${c.kind} ${c.label}`));
+    ctx.report("Door without its partition", { ok: doorAlone.ok, missing: doorAlone.missingDependencies, problem: doorAlone.problem });
+
+    // Drop both, keep the three independent changes: they pass the model checks on their own.
+    const independent = checks.partialApplyPlan(ctx, { commands: PROPOSAL, keep: ["d-104", "win-101", "win-102"] });
+    ctx.report("Three independent changes", { ok: independent.ok, kept: `${independent.kept.length} of ${independent.changes.length}`, dropped: independent.dropped, writes: independent.writes });
+
+    // Keeping every change is the same as applying the whole proposal.
+    const all = checks.partialApplyPlan(ctx, { commands: PROPOSAL, keep: doorAlone.changes.map((c) => c.id) });
+    ctx.report("Everything kept", { ok: all.ok, same: all.same });
+  },
+});
+```
+
 ## Ask for the input every option waits on
 
 Six synthetic options all missing the pad height: names it instead of ranking. With pad_height_known it names the breaker rating (2 of 6) and ranks four.
@@ -16115,6 +16215,7 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Place an HVAC system schematic and an empty hydronic schematic on a sheet at their printed size, and proof the frames." });
     // A one-room building with a rooftop unit ducted down into it.
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     building.walls(ctx, { level, points: [at(0, 0), at(40, 0), at(40, 30), at(0, 30)], closed: true, thickness: units.in(8), height: ft(14) });
@@ -16129,9 +16230,10 @@ export default defineScript({
     routes.along(ctx, { level, domain: "duct", size: duct, system: { id: "sa-1", kind: "supply_air", name: "Supply air" }, height: ft(11), from: unit.connector("supply"), points: [at(10, 15), at(4, 15)] });
     routes.along(ctx, { level, domain: "duct", size: duct, system: { id: "ra-1", kind: "return_air", name: "Return air" }, height: ft(11), from: unit.connector("return"), points: [at(30, 15), at(36, 15)] });
 
-    // The schematic of what RTU-1 serves, and a hydronic schematic with nothing to draw yet.
-    const air = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "RTU-1 HVAC System Schematic", systemScope: "RTU-1" });
-    const water = mechanical.createSchematicView(ctx, { kind: "hydronic_schematic", name: "Hydronic Schematic" });
+    // The schematic of what this RTU-1 serves, and a hydronic schematic of it with nothing to draw yet. Both are scoped
+    // by the unit's id: a model may already have another RTU-1 and its own hydronic systems (the Showcase has both).
+    const air = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "RTU-1 HVAC System Schematic", systemScope: unit.id });
+    const water = mechanical.createSchematicView(ctx, { kind: "hydronic_schematic", name: "Hydronic Schematic", systemScope: unit.id });
 
     // Its printed size (scale: null, not to scale) places it: the centre is half a frame in from the margin.
     const airSize = documents.printedSize(ctx, air.viewId);
@@ -16736,6 +16838,51 @@ export default defineScript({
     equipment.place(ctx, { level, id: "demo-reader", type: "demo.reader", mark: "READER-1",
       onPart: bollard.id, at: { x: units.mm(-20000), y: units.mm(2095) }, height: units.mm(900) });
     ctx.edit({ type: "move_elements", ids: [bollard.id], delta: { x: 500, y: 0 } });
+  },
+});
+```
+
+## Draft from the shared view only
+
+A report-only draft for an outside reader: public-note excerpts by page, and a count of the private notes it could not see. Showcase G-925 shows it for RPZ-1.
+
+Run it: `npm run example -- shared-only-draft`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/shared-only-draft.ts`](../../packages/bim-script/examples/shared-only-draft.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Draft for an outside reader from the shared view only.
+ *
+ * Declaring `sharedOnly: true` in its reads asks the host to leave every
+ * private note out of what this script reads, the way an owner or a permit
+ * reviewer sees the model. It does so even when the person running the
+ * script may read private notes. The draft shows public-note excerpts. To
+ * continue, pass the reported next offset as start on the same revision.
+ * The count of private notes covers the whole decision set, on every page.
+ *
+ * On the Showcase, sheet G-925 shows this for the backflow preventer RPZ-1.
+ * On a new model there are no decisions yet, and the draft says so.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- shared-only-draft`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"], sharedOnly: true },
+  parameters: {
+    start: { type: "number", label: "Decisions to skip", integer: true, default: 0, min: 0 },
+    page_size: { type: "number", label: "Decisions per page", integer: true, default: 25, min: 1, max: 25 },
+  },
+  run(ctx, { start = 0, page_size = 25 }) {
+    // Asking for private notes changes nothing here: the shared view has none to give.
+    const story = ctx.decisions.storybook({ includePublicNotes: true, includePrivateNotes: true, offset: start, limit: page_size });
+    const draft = story.entries.map((entry) => `${entry.title}. ${entry.publicNote ?? "No public note recorded."}`);
+    ctx.report("Draft page", { start, total: story.total, returned: story.returned, next: story.more ? start + story.returned : null });
+    ctx.report("Draft for an outside reader", draft.length ? draft : [story.total ? "No more decisions on this page." : "No decisions are recorded on this model yet."]);
+    ctx.report("Private notes this draft could not see", documents.audienceWithheld(ctx).notes);
+    ctx.report("Private notes in the draft", story.entries.filter((entry) => entry.privateNote !== undefined).length);
   },
 });
 ```
@@ -21689,6 +21836,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Work one panel's load three ways: the standard method, a derived project profile and a written one. The project figures are made up." });
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // A 40 ft x 20 ft tenant space split into a lab and an office.
@@ -22054,10 +22202,8 @@ export default defineScript({
   reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
   parameters: { showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false } },
   run(ctx, { showcase }) {
-    if (!showcase) {
-      ctx.note({ publicNote: "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
-      buildBay(ctx);
-    }
+    ctx.note({ publicNote: showcase ? "Read the gravity load path of the existing frame. Nothing changes." : "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
+    if (!showcase) buildBay(ctx);
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
@@ -23978,6 +24124,59 @@ export default defineScript({
     ctx.report("Placed", { bed, palms: palms.map((p) => p.id), firePit: firePit.id });
     ctx.note({ publicNote: "An amenity deck with palms, shrubs, groundcover, loungers, umbrellas, a cabana, a fire pit, scale figures and dusk lights." });
     ctx.label("Landscape amenity deck at dusk");
+  },
+});
+```
+
+## Find plants whose mature spreads overlap or cross the parcel line
+
+A parcel with five trees: two whose spreads overlap, two that just touch, one that reaches over the property line, and a palm with no stored spread, reported as unassessed.
+
+Run it: `npm run example -- plant-spread`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plant-spread.ts`](../../packages/bim-script/examples/plant-spread.ts).
+
+```ts
+/**
+ * Which plants will grow into each other, and which will reach over the property line?
+ *
+ * `civil.plantSpread` draws a circle of each plant's own "Mature spread (ft)" value round it, then measures where
+ * circles overlap and where they cross a parcel's outline. It never guesses a spread: a plant without one is
+ * listed as unassessed. An overlap is a fact about the layout. A closed canopy may be exactly what is wanted.
+ *
+ * Run it: `npm run example -- plant-spread`.
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const FT = 304.8;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const p = (x: number, y: number) => ({ x: x * FT, y: y * FT });
+    ctx.edit({ type: "create_zone", zoneId: "lot", name: "Lot 1", purpose: "civil.parcel", outline: { levelId: level, outline: [p(0, 0), p(120, 0), p(120, 80), p(0, 80)] } });
+
+    // The spread is each tree's own value. The palm symbol only marks where it stands.
+    const trees = [
+      { id: "tree-1", x: 30, y: 40, spreadFt: 30 },
+      { id: "tree-2", x: 50, y: 40, spreadFt: 30 }, // 20 ft apart, radii 15 + 15: they overlap by 10 ft
+      { id: "tree-3", x: 75, y: 40, spreadFt: 20 }, // 25 ft from tree-2, radii 15 + 10: they touch
+      { id: "tree-4", x: 112, y: 40, spreadFt: 20 }, // 8 ft from the east line, radius 10: 2 ft over it
+    ];
+    for (const t of trees) {
+      civil.plant(ctx, { species: "royal_palm", level, at: { x: ft(t.x), y: ft(t.y) }, id: t.id });
+      ctx.edit({ type: "set_element_class", elementIds: [t.id], classId: "civil.plant" });
+      ctx.edit({ type: "set_element_values", elementIds: [t.id], values: { "civil.plant_spread_ft": t.spreadFt } });
+    }
+    civil.plant(ctx, { species: "sabal_palm", level, at: { x: ft(60), y: ft(12) }, id: "palm-1" });
+
+    const review = civil.plantSpread(ctx);
+    ctx.report("Overlaps", review.overlaps);
+    ctx.report("Touching", review.touching);
+    ctx.report("Over the property line", review.boundary.crossings);
+    ctx.report("Unassessed", review.unassessed);
   },
 });
 ```
@@ -34166,6 +34365,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["wall", "opening", "run_segment", "run_fitting", "mep_system"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Run three ducts through wall openings made for them and check which are penetrations and which still clash." });
     const p = (x: number, y: number) => ({ x: ft(400 + x), y: ft(y) });
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     const wall = building.wall(ctx, { level, from: p(0, 0), to: p(30, 0), thickness: inch(8), height: ft(12) });
@@ -35062,6 +35262,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["wall", "slab", "beam", "architecture.roof"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Check partition tops against the structure above, with and without a gap allowance, then attach them." });
     const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     const l2 =
       ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 2")?.id ??
@@ -38014,6 +38215,51 @@ export default defineScript({
     })));
     ctx.report("Fall hazards: guarded length per surface", review.surfaces.map((s) => ({ surface: s.id, kind: s.kind, guarded_ft: feet(s.guardedMm), unguarded_ft: feet(s.unguardedMm), guards: s.guardIds.join(", ") })));
     if (review.skipped.length > 0) ctx.report("Fall hazards: left out", review.skipped);
+  },
+});
+```
+
+## Which disciplines the model draws
+
+Reads the disciplines a blank model draws (none yet), draws one wall (and a level if there is none) and reads again: Architecture joins the list. Counts come from each element's class; elements no class covers are counted by kind. The editor's Focused layout reads the same thing to choose its trade tabs.
+
+Run it: `npm run example -- disciplines-in-use`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/disciplines-in-use.ts`](../../packages/bim-script/examples/disciplines-in-use.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Which disciplines a model draws. checks.disciplinesInUse reads each
+ * element's class and counts the elements of every discipline; elements no
+ * class covers (type records, viewports) are counted by kind, not dropped.
+ *
+ * The editor's Focused layout reads the same thing: it shows a trade's tab
+ * only when the model draws that trade. This script reads a blank model (no
+ * trade yet), draws one wall (and a level, if there is none), and reads
+ * again: Architecture joins the list, so Focused would now show the
+ * Architecture tab. A level is a datum, counted under General.
+ *
+ * Run locally with `npm run example -- disciplines-in-use`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Read the disciplines the model draws, draw a wall, read again");
+    const before = checks.disciplinesInUse(ctx);
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(6), height: ft(10) });
+    const after = checks.disciplinesInUse(ctx);
+    const words = (r: typeof before) => r.disciplines.map((d) => `${d.label}: ${d.elements}`);
+    ctx.report("Disciplines before the wall", { disciplines: words(before), unclassified: before.unclassified });
+    ctx.report("Disciplines after the wall", { disciplines: words(after), unclassified: after.unclassified });
+    const joined = after.disciplines.filter((d) => !before.disciplines.some((b) => b.discipline === d.discipline)).map((d) => d.label);
+    ctx.report("Newly drawn disciplines", joined.length > 0 ? joined : ["none"]);
   },
 });
 ```
