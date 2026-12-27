@@ -21,12 +21,13 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`track-supply.ts`](track-supply.ts) | Two 50 VA heads contribute 100 VA through one powered track on Showcase E-102. |
 | [`bollard-reader.ts`](bollard-reader.ts) | Mount a reader and move its post. Try moving BOL-1 on Showcase C-100. |
 | [`finish-schedule-join.ts`](finish-schedule-join.ts) | Join a linked specification table to selected rooms and list unmatched rows. |
+| [`fixture-symbols.ts`](fixture-symbols.ts) | Read five fixture symbols, connect their waste ports and count lockers separately. |
 | [`plumbing-plan-tags.ts`](plumbing-plan-tags.ts) | Read a linked fixture schedule and plan, place the tagged fixtures and compare their marks in a model schedule. |
 | [`storefront-door.ts`](storefront-door.ts) | A storefront wall that frames the double door and window hosted in it. |
 | [`view-default-crops.ts`](view-default-crops.ts) | Frame a plan of an empty floor around its grids. Refit a section after adding a penthouse with `documents.setCrop(ctx, view, { fit: true })`. See Showcase A-1117. |
 | [`view-annotations.ts`](view-annotations.ts) | Read drawing items by exact owner ID, in pages of at most 100 (`start`, `page_size`; the report gives `count` and `next`). On Showcase compare `view-plan-l1` with `sheet-a101`. |
 | [`door-type-tag.ts`](door-type-tag.ts) | A plan tag and a door schedule share the assigned type name. |
-| [`central-european-letters.ts`](central-european-letters.ts) | Three rooms named in Czech, Polish and Hungarian on a plan, and a note below it. The names and the note keep every letter in the printed PDF. Run it with `--showcase`, then print sheet G-920. |
+| [`central-european-letters.ts`](central-european-letters.ts) | Three rooms named in Czech, Polish and Hungarian on a plan, and a note below it. The names and the note keep every letter in the printed PDF. Run it with `--showcase`, then print sheet G-981. |
 | [`typed-detail-lengths.ts`](typed-detail-lengths.ts) | Two lines match Showcase G-024. Start a detail line, type `150mm` or `204mm` and press Enter. Press `0` after entry to fit the view. |
 | [`campus-ifc.ts`](campus-ifc.ts) | Checks the two Showcase G-926 samples, one slab and one run segment per campus building. Set `write_files` to export each as its own IFC file. |
 | [`zone-airflow-splits.ts`](zone-airflow-splits.ts) | Compares two-zone outdoor air checks with and without people and area splits on Showcase M-301. |
