@@ -1148,6 +1148,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect([...footings.map((f) => f.id), ...Object.values(unloaded).flat()].sort()).toEqual(structuralLoadPath(start).footings.map((f) => f.id).sort());
     // A beam whose load was never counted gives no reaction, not zero.
     expect(beams.find((b) => b.id === "s508-beam-1")?.start).toBeNull();
+
+    // The overview keeps every load. The footing view adds marks without dropping the engineering notes.
+    const detail = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["structural-load-path"] ?? "", {
+      repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true, footingDetails: true },
+    });
+    expect(detail.preview?.status).toBe("reported");
+    expect(detail.model.revision).toBe(start.revision);
+    const rows = detail.preview?.report as { label: string; value: unknown }[];
+    expect(rows.map((row) => row.label)).toEqual(["Footing loads (kips)", "Footings with no load to report", "Load path notes"]);
+    const named = rows[0]?.value as { footing: string; id: string; total: number }[];
+    expect(named.map(({ id, total }) => ({ id, total }))).toEqual(footings);
+    expect(named.every(({ footing }) => typeof footing === "string" && footing.length > 0)).toBe(true);
+    expect(rows.slice(1)).toEqual(report.slice(3));
   }, 120_000);
 
   // A-1081 sends a person here: the same read, on the same Showcase surfaces, with the same supplied numbers.
