@@ -62,7 +62,8 @@ the authority's OIDC provider. Set `MUTINYBIM_OIDC_CLI_CLIENT_ID` on the
 authority and restart it. Set `MUTINYBIM_SERVER` locally, run
 `mutiny auth login --native --member` and include `--native` on every call.
 Your session uses your account's permissions. Scripts run locally and saves
-require terminal confirmation. Only run scripts you trust.
+require terminal confirmation. You have 30 minutes to answer. Then the question
+closes and nothing is saved. Only run scripts you trust.
 
 ## Ask an agent to work on a running model
 
@@ -283,3 +284,17 @@ mutiny pack publish dist/acme-retention-0.1.0.tgz --registry ../registry
 
 Signing uses ML-DSA-87 and needs Node 24.7 or later. See
 [Release a data pack](../../docs/PACK-SDK.md) for each step.
+
+## Run the conformance suite
+
+```sh
+node packages/bim-cli/bin/mutiny.mjs conformance --profile pack --target ./my-pack
+node packages/bim-cli/bin/mutiny.mjs conformance --profile kit --only small-office,resize-door
+node packages/bim-cli/bin/mutiny.mjs conformance --profile interchange --json
+```
+
+Each profile is a list of checks the repository already runs: pack
+conformance and an open-values check for a pack, every kit example through the
+core tools, and the IFC export of the Showcase read back. It prints one result
+per check and a summary with the suite version, and exits with 1 on any
+failure. See [the conformance suite](../../docs/CONFORMANCE.md).
