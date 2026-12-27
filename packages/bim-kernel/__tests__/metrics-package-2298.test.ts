@@ -147,6 +147,12 @@ describe("#2298 metrics package", () => {
     // A count of none is a count, and its source says none was found.
     const [beams] = metricValues(m, { id: "s", metrics: [{ id: "b", read: "elements.count", kinds: ["beam"] }] });
     expect(beams).toMatchObject({ state: "computed", value: 0, source: "no live element of kind beam in the model" });
+    // A missing add-on or typo cannot produce a plausible zero or a partial total.
+    const unavailable = metricValues(m, { id: "s", metrics: [
+      { id: "bad", read: "elements.count", kinds: ["wal"] },
+      { id: "mixed", read: "quantity.total", kinds: ["wall", "example.hidden"], measure: "qto.area_net" },
+    ] });
+    expect(unavailable.map((v) => v.state)).toEqual(["not_available", "not_available"]);
     // A deleted element is not counted or measured.
     const fewer = commit(m, { type: "delete_elements", ids: ["S104"], policy: "disconnect" });
     expect(byId(metricValues(fewer, SET), "space_area")).toMatchObject({ state: "computed", value: 80 });
@@ -161,6 +167,8 @@ describe("#2298 metrics package", () => {
     expect(one({ id: "a", read: "cost.total" })).toBe('metric "a": read "cost.total" isn\'t known; use "quantity.total", "elements.count", "questions.count", "analysis.value"');
     expect(one({ id: "a", read: "elements.count", kinds: ["wall"], measure: "qto.area" })).toBe('metric "a": "measure" isn\'t an option of elements.count; it takes "kinds"');
     expect(one({ id: "a", read: "elements.count", kinds: [] })).toMatch(/^metric "a": kinds is a list of 1 to 20 element kinds/);
+    expect(one({ id: "a", read: "elements.count", kinds: new Array(1) })).toMatch(/kinds is a list/);
+    expect(one({ id: "a", read: "questions.count", statuses: new Array(1) })).toMatch(/missing entry/);
     expect(one({ id: "a", read: "elements.count", kinds: ["Wall"] })).toMatch(/^metric "a": kinds is a list/);
     expect(one({ id: "a", read: "elements.count", kinds: ["wall", "wall"] })).toBe('metric "a": a kind is listed twice');
     expect(one({ id: "a", read: "quantity.total", kinds: ["wall"], measure: "qto.areas" })).toMatch(/^metric "a": measure "qto.areas" isn't a takeoff measure/);

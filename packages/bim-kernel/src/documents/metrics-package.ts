@@ -2,6 +2,7 @@
 import { canonicalBytes } from "../authorship/canonical";
 import { contentDigestOfSync } from "../authorship/content-digest";
 import { analysisResultId, analysisResultStatus, readAnalysisResult } from "../analysis/result-record";
+import { kindRowOf } from "../kinds/rows";
 import { allQuestions, questionsWithStatus } from "../questions/question-index";
 import { QUESTION_STATUSES, type QuestionStatus } from "../questions/types";
 import { takeoffElementLines } from "../qto/takeoff";
@@ -113,7 +114,7 @@ const words = (list: readonly string[]) => list.map((s) => JSON.stringify(s)).jo
 const KIND_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_.]*)?$/;
 
 function kindsProblem(where: string, kinds: unknown): string | null {
-  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.length > MAX_KINDS || !kinds.every((k) => typeof k === "string" && k.length <= 80 && KIND_RE.test(k))) {
+  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.length > MAX_KINDS || ![...kinds].every((k) => typeof k === "string" && k.length <= 80 && KIND_RE.test(k))) {
     return `${where}: kinds is a list of 1 to ${MAX_KINDS} element kinds, such as "slab" or an add-on's "<pack>.<kind>"`;
   }
   return new Set(kinds).size === kinds.length ? null : `${where}: a kind is listed twice`;
@@ -145,8 +146,9 @@ function metricProblem(m: unknown, index: number): string | null {
       if (rec.statuses === undefined) return null;
       const s = rec.statuses;
       if (!Array.isArray(s) || s.length === 0) return `${where}: statuses lists at least one status; leave it out to count every question`;
-      const bad = s.filter((x) => !(QUESTION_STATUSES as readonly unknown[]).includes(x));
-      if (bad.length) return `${where}: ${bad.map((b) => JSON.stringify(b)).join(", ")} isn't a question status; use ${words(QUESTION_STATUSES)}`;
+      if (s.length > QUESTION_STATUSES.length) return `${where}: statuses takes at most ${QUESTION_STATUSES.length} different question statuses`;
+      const bad = [...s].filter((x) => !(QUESTION_STATUSES as readonly unknown[]).includes(x));
+      if (bad.length) return `${where}: ${bad.map((b) => JSON.stringify(b) ?? "missing entry").join(", ")} isn't a question status; use ${words(QUESTION_STATUSES)}`;
       return new Set(s).size === s.length ? null : `${where}: a status is listed twice`;
     }
     case "analysis.value":
@@ -279,6 +281,13 @@ export function metricValues(model: Pick<ModelState, "elements">, set: MetricSet
   checkedSet(set);
   return set.metrics.map((m) => {
     const base = { id: m.id, read: m.read, label: m.label?.trim() || m.id };
+    // A misspelling or an inactive add-on is not evidence of zero records.
+    // Retain access to opaque records a model already carries without the add-on.
+    const unknown = m.kinds?.filter((kind) => !kindRowOf(kind) && !recordsOfKinds(model.elements, [kind]).length);
+    if (unknown?.length) return {
+      ...base, source: `${m.read} of ${m.kinds?.join(", ")}`, state: "not_available",
+      reason: `Unknown element kinds: ${words(unknown)}. Check the names and enabled add-ons.`,
+    };
     switch (m.read) {
       case "quantity.total": return quantityTotal(model.elements, m, base);
       case "elements.count": return elementsCount(model.elements, m, base);
