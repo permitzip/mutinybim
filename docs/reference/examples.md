@@ -16305,6 +16305,8 @@ export default defineScript({
     });
     ctx.edit({ type: "answer_question", questionId: rfi, answer: "Yes. Drop the duct 300 mm under the beam; see the determination.", at: "2026-11-03T11:00:00.000Z" });
 
+    // For linked files add linked: true to reads. When files share a finding ID,
+    // entry.linkedOccurrences gives the message and source of each clash.
     const ledger = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });
     ctx.report("Finding ledger", ledger.entries.map((e) => ({
       finding: e.findingId, rule: e.rule, standing: e.standingWords, decidedBy: e.decision?.decidedBy ?? null,

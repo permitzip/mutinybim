@@ -11977,6 +11977,8 @@ export interface FindingTraceDecision {
   readonly lineageId: string; readonly inherited: boolean; readonly sourceVersion: string;
 }
 export interface FindingTraceEntry {
+  /** When linked files reuse a GlobalId, all clashes sharing this decision id, in check order. */
+  readonly linkedOccurrences?: readonly { readonly linked: readonly { readonly modelId: string; readonly globalId: string }[]; readonly words: string }[];
   readonly findingId: string; readonly sourceKind: string; readonly rule: string | null;
   readonly severity: "blocking" | "warning" | "info" | null; readonly words: string | null; readonly subjects: readonly string[];
   /** True: reported on this run. False: its source was read and didn't report it. Null: its source wasn't read. */
