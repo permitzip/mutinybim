@@ -7,14 +7,12 @@
  *
  * A kit file that adds a function adds its entry here in the same change.
  */
-import { CALC_CODE_OF_RECORD_DISCIPLINES, supportedCodeOfRecordEditions } from "@permitzip/bim-calc";
-import { MAX_MERGE_INTO_CHOICES, MAX_MERGE_RESOLUTIONS } from "@permitzip/bim-kernel";
 import { kitExampleSource } from "./example-source";
+import { REFERENCE_SOURCE } from "./reference-source";
+
+const { calcCodeEditions: CALC_CODE_EDITION_WORDS, maxMergeIntoChoices: MAX_MERGE_INTO_CHOICES, maxMergeResolutions: MAX_MERGE_RESOLUTIONS } = REFERENCE_SOURCE;
 
 const resolutionLimit = `Supply up to ${MAX_MERGE_RESOLUTIONS} resolutions in one request within the script output size limit. Older servers may still allow only 500.`;
-
-/** The code editions calculations have tables for, from bim-calc's own lists: "electrical: NFPA 70 (NEC) 2020 or NFPA 70 (NEC) 2023; …". */
-const CALC_CODE_EDITION_WORDS = CALC_CODE_OF_RECORD_DISCIPLINES.map((d) => `${d}: ${supportedCodeOfRecordEditions(d).map((o) => o.label).join(" or ")}`).join("; ");
 
 /** Whole queries that request a kit namespace. Opt in explicitly because a
  * namespace name can also be a trade term (for example, "check valve"). */
@@ -4870,6 +4868,14 @@ export default defineScript({
     topics: ["stairs", "stair arrival", "upper landing", "verification", "junctions", "opening", "gap"],
   },
   {
+    name: "checks.partialApplyPlan",
+    summary: "Keep some of a proposal's changes and drop the rest: runs the commands in memory on the working model, then checks the kept changes alone the way the editor's review queue does before applying them. missingDependencies names each kept change that needs a dropped one (a door in a new wall, a tag on a new part, joined pieces of run): keep both or drop both. ok is true only when the reduced change also passes the kernel's validation; same is true when every change is kept. Needs reads: { all: true }. Reads only; nothing is saved.",
+    signature: 'partialApplyPlan(ctx: ScriptContext, spec: { commands: readonly Record<string, unknown>[]; keep: readonly string[] }): { ok: boolean; same: boolean; changes: readonly { id: string; kind: string; label: string; status: "added" | "modified" | "removed"; kept: boolean }[]; kept: readonly string[]; dropped: readonly string[]; unknown: readonly string[]; missingDependencies: readonly { kept: string; needs: string }[]; problem?: string; writes: readonly { elementId: string; removed: boolean }[] }',
+    example: kitExampleSource("keep-some-changes"),
+    searchPhrases: ["keep some changes", "review each change", "drop one change", "partial approval"],
+    topics: ["review", "proposal", "keep", "drop", "partial apply", "approve in part", "dependency", "hosted door", "assistant changes"],
+  },
+  {
     name: "checks.blockingInputs",
     summary: "Count, per missing input, how many of a run's results it holds back, and name the one to ask for first. Each result is { id, missing: [input words] }, with missing: [] when complete; a result without a missing list is refused, never counted as ready. Inputs come most-blocking first (ties by name); top.blocksAll is true when every result waits on it, so ranking them would mean nothing yet. ask says what to enter.",
     signature: "blockingInputs(ctx: ScriptContext, results: readonly { readonly id: string; readonly missing: readonly string[] }[]): BlockingInputsReport",
@@ -4891,6 +4897,14 @@ export default defineScript({
     example: kitExampleSource("fall-hazards"),
     searchPhrases: ["unguarded roof edges", "fall hazards near rooftop equipment"],
     topics: ["fall hazard", "fall protection", "unguarded edge", "open edge", "leading edge", "slab edge", "roof edge", "parapet", "low parapet", "guard", "guardrail", "railing", "floor opening", "roof opening", "roof hatch", "skylight", "drop", "rooftop unit", "rtu", "safety review", "design for safety", "prevention through design", "constructability"],
+  },
+  {
+    name: "checks.disciplinesInUse",
+    summary: "Which disciplines the whole model draws: one row per discipline with at least one element (its id, its words from the discipline registry and the element count), in registry order. Each element counts once, for the discipline of its class (ObjectClass.discipline), so an add-on's or firm's classes count for the discipline they name. Elements no class recognizes (type records, viewports, organisation rows, run profiles with no class) are counted under unclassified by kind, never dropped; removed records are left out. elements is the total read. The editor's Focused layout reads the same to show a trade's tab only when the model draws that trade. Takes no options. Needs reads: { all: true }: a partial read is refused rather than reported as fewer trades. Read-only.",
+    signature: "disciplinesInUse(ctx: ScriptContext): DisciplinesInUseReport",
+    example: kitExampleSource("disciplines-in-use"),
+    searchPhrases: ["which trades does this model use", "disciplines in the model"],
+    topics: ["disciplines", "discipline", "trades", "trade", "disciplines in use", "which trades", "element classes", "class discipline", "focused layout", "trade tabs", "model summary", "unclassified"],
   },
   {
     name: "checks.rules",
