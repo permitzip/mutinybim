@@ -181,6 +181,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_3d_view_camera`](#set_3d_view_camera) | kernel |
 | [`set_active_group`](#set_active_group) | kernel |
 | [`set_active_phase`](#set_active_phase) | kernel |
+| [`set_beam_depth`](#set_beam_depth) | kernel |
 | [`set_branch_approvals`](#set_branch_approvals) | kernel |
 | [`set_classification`](#set_classification) | kernel |
 | [`set_construction_stage`](#set_construction_stage) | kernel |
@@ -640,6 +641,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - endOffsetMm?: number
 - sectionOutline?: { x: number; y: number }[]
 - sectionHole?: { x: number; y: number }[]
+- depthMeasured?: "square"|"vertical"
 
 ## create_element_type
 
@@ -672,6 +674,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - endOffsetMm?: number
 - sectionOutline?: { x: number; y: number }[]
 - sectionHole?: { x: number; y: number }[]
+- depthMeasured?: "square"|"vertical"
 
 ## create_group
 
@@ -1686,6 +1689,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## set_active_phase
 
 - phaseId: string
+
+## set_beam_depth
+
+- elementIds: string[]
+- measured?: "square"|"vertical"
+- depthMm?: number
 
 ## set_branch_approvals
 
