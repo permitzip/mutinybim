@@ -113,6 +113,7 @@ export type { NdsCodeOfRecordInfo, WallHeaderDesignInfo, WallHeaderDesignSpec, W
 export type { ServiceAmenityKind, ServiceAmenitySpec, ServiceDemandReport, ServiceDemandRow, ServiceDemandSpec, ServiceSewerRatesSpec, ServiceUnitTypeSpec, SewerRateBasis } from "./kit-service-demand";
 export * from "./kit-mechanical";
 export type { ProvisionSet, ProvisionSetInput } from "@permitzip/bim-calc";
+export * from "./kit-barriers";
 export * from "./kit-controls";
 export * from "./kit-sequence";
 export * from "./kit-automation";
