@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { skinWears } from "../part-model/schema-2";
 import type { PartTypeDefinition } from "../parts";
-import type { MayLack } from "../stored-record";
+import { isRecord, type MayLack } from "../stored-record";
 import type { MaterialDef } from "./contract";
 import { MATERIAL_FIELDS } from "./material-fields";
 import { contentKey, PAINT_LAYERS, PAINT_LIMITS, paintingCost, paintPictures, texturesWithoutPictures, type PictureKept, type PictureRef } from "./painting";
@@ -114,10 +114,10 @@ export function picturesLeftWords(pictures: number): string {
 /** Every material the part type's solids, and the surfaces and spans of its skins, name now, each once. A stored type can lack its solids. */
 export function partBodyMaterials({ geometry, model }: MayLack<Pick<PartTypeDefinition, "geometry" | "model">, "geometry">): readonly string[] {
   const names = new Set<string>();
-  const wears = (surface: object) => {
-    if ("material" in surface && typeof surface.material === "string") names.add(surface.material);
+  const wears = (surface: unknown) => {
+    if (isRecord(surface) && typeof surface.material === "string") names.add(surface.material);
   };
-  geometry?.forEach(wears);
+  if (Array.isArray(geometry)) geometry.forEach(wears);
   for (const f of model?.features ?? []) {
     wears(f);
     if (f.kind === "skin") for (const m of skinWears(f)) if (m !== undefined) names.add(m);

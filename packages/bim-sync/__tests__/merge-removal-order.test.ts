@@ -213,14 +213,26 @@ describe("a part type whose body names one of the project's materials", () => {
   const save = (material?: string): Command => ({ type: "save_part_types", types: [{ typeId: "type-trim", definition: wearing(material) }] });
   const disciplineOf = (out: Awaited<ReturnType<typeof merge>>, id: string) => out.parts.find((p) => p.elementIds.includes(asElementId(id)))?.discipline ?? "";
 
-  test("lands after the material when each has its own reviewer", async () => {
+  test.each(["project.brass", "Project.Brass"])("lands after the material when each has its own reviewer (%s)", async (ref) => {
     // Parts go in the order the branch first touched them, so the plain unit puts Mechanical first.
     const plain: Command = { type: "place_part", partId: "plain", typeId: "type-unit", levelId: "lvl-1", position: { x: 5000, y: 12_000 }, mark: "U-2", values: {} };
-    const out = await merge({ edits: [plain, material(), place("trim", "project.brass")] });
+    const out = await merge({ edits: [plain, material(), place("trim", ref)] });
     expect(out.parts.findIndex((p) => p.elementIds.includes(asElementId("type-trim")))).toBeLessThan(out.parts.findIndex((p) => p.elementIds.includes(asElementId(MATERIAL))));
     expect(out).toMatchObject({ allLanded: true, waiting: [] });
     expect(out.head.elements[MATERIAL]).toBeDefined();
     expect(out.head.elements["type-trim"]).toBeDefined();
+  });
+
+  test("an unchanged finish on Main lets Plumbing land while Architecture waits", async () => {
+    const sink = { ...wearing("project.brass"), familyName: "Sink", category: "plumbing_fixture" } as const;
+    const out = await merge({
+      before: [material()],
+      edits: [{ type: "save_part_types", types: [{ typeId: "type-sink", definition: sink }] },
+        { type: "edit_service_link", linkId: "f-h1", description: "Distribution" }],
+      unapproved: ["architecture"],
+    });
+    expect(out).toMatchObject({ landed: ["plumbing"], revisions: 1 });
+    expect(out.head.elements["type-sink"]).toBeDefined();
   });
 
   test("waits for the material's approval, and says so", async () => {

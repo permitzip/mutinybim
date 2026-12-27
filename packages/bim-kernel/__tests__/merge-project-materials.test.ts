@@ -58,6 +58,8 @@ describe("a merge and the project materials its records name", () => {
 
   it("asks nothing of an add-on's material, a part type's own, or a record it can't read", () => {
     const quiet = [
+      partType("broken", { geometry: { unexpected: true } }),
+      partType("missing", { geometry: [null, 7] }),
       partType("own", { geometry: [{ kind: "box", material: "part.seat" }, { kind: "box", material: "arch.brick" }], materials: [{ id: "part.seat", name: "Seat", color: "#111111" }] }),
       wall("w", { "material.id": "arch.brick", "material.layer_set": 7, note: "project.brass" }),
       record("etype:layer_set:PROJECT.ODD", "service_catalog", { trade: "general", entry: { type: "material_layer_set", id: "project.odd", layers: [null, { materialId: 3 }] } }),
