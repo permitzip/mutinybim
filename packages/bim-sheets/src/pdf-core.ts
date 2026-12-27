@@ -391,7 +391,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
     if (openClipId) page.pushOperators(popGraphicsState());
     if (resolved && pts) {
       const [first] = pts;
-      if (!first) throw new Error(`The sheet's crop outline "${resolved}" has no corners.`);
+      if (!first) throw new Error(`The sheet's crop outline "${resolved}" is missing its first corner.`);
       page.pushOperators(
         pushGraphicsState(),
         moveTo(x(first.x), y(first.y)),
@@ -656,7 +656,7 @@ async function drawUriPicture(
   const { x, y } = ctx;
   const clipPts = im.clip && im.clip.length >= 3 ? im.clip : [im.at, { x: im.at.x + im.size.x, y: im.at.y }, { x: im.at.x + im.size.x, y: im.at.y + im.size.y }, { x: im.at.x, y: im.at.y + im.size.y }];
   const [corner] = clipPts;
-  if (!corner) throw new Error(`The crop outline of picture "${im.name}" has no corners.`);
+  if (!corner) throw new Error(`The crop outline of picture "${im.name}" is missing its first corner.`);
   const tracePath = () => [moveTo(x(corner.x), y(corner.y)), ...clipPts.slice(1).map((q) => lineTo(x(q.x), y(q.y))), closePath()];
   let embedded: Awaited<ReturnType<PDFDocument["embedPng"]>>;
   try {

@@ -44,8 +44,11 @@ export function parsePdfColor(raw: string | null | undefined): RGB {
   }
   const rgbMatch = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*[\d.]+\s*)?\)$/i.exec(s);
   if (rgbMatch) {
-    const clamp = (n: number) => Math.max(0, Math.min(255, Number.isFinite(n) ? n : 0)) / 255;
-    return rgb(clamp(Number(rgbMatch[1])), clamp(Number(rgbMatch[2])), clamp(Number(rgbMatch[3])));
+    const r = Number(rgbMatch[1]), g = Number(rgbMatch[2]), b = Number(rgbMatch[3]);
+    // The pattern lets "1.2.3" through, which is not a number.
+    if (!Number.isFinite(r + g + b)) return rgb(0, 0, 0);
+    const clamp = (n: number) => Math.min(255, n) / 255;
+    return rgb(clamp(r), clamp(g), clamp(b));
   }
   if (s.toLowerCase() === "white") return rgb(1, 1, 1);
   return rgb(0, 0, 0);

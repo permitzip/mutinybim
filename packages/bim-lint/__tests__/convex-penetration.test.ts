@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { boxConvex, loftConvex, measurePair, p3, penetration, type Convex } from "../src/geometry/convex";
+import { boxConvex, loftConvex, measurePair, p3, penetration, pointsInBand, type Convex } from "../src/geometry/convex";
 
 test("a thin plate projecting into a partition must move to the nearest separating face", () => {
   const wall = boxConvex({ min: p3(0, 0, 0), max: p3(3000, 100, 3000) });
@@ -89,4 +89,12 @@ test.each([
   expect(penetration(sound, other)).toBe(2);
   expect(() => penetration(sound, damaged)).toThrow(why);
   expect(() => penetration(damaged, sound)).toThrow(why);
+});
+
+test("cutting a solid with a gap in its corners stops instead of leaving the cut points out", () => {
+  const box = boxConvex({ min: p3(0, 0, 0), max: p3(10, 10, 10) });
+  expect(pointsInBand(box, (p) => p.z - 5, 2, 0).length).toBeGreaterThanOrEqual(8);
+  const points = [...box.points];
+  delete points[1];
+  expect(() => pointsInBand({ ...box, points }, (p) => p.z - 5, 2, 0)).toThrow(/missing vertex/);
 });
