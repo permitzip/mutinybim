@@ -2080,8 +2080,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "similar-spaces",
     title: "Rooms like this one",
     fixture: "showcase",
-    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length and doors, with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
-    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965"],
+    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under and the slab or roof over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965", "same wall assemblies", "layer sets", "compare assemblies"],
   },
   {
     name: "export-ifc",

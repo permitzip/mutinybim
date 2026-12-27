@@ -5890,7 +5890,15 @@ export interface SpaceOccupancy {
   readonly statement: string;
 }
 /** \`building.similarSpaces\`: what to compare. Weights 0 or above, at least one above 0; none ship as the right ones. */
-export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors";
+export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors" | "assemblies";
+/** The parts of the assemblies around a room: the walls along its edges, the slab under it, the slab or roof over it. */
+export type SpaceAssemblyPart = "walls" | "floor" | "above";
+/** One layer set around a room: its layers (exterior or top first, 0 mm left out), the elements it was read from and its share of the part (wall length or floor area). */
+export interface SpaceAssembly { readonly layerSetId: string; readonly name: string; readonly thicknessMm: number; readonly layers: readonly { readonly materialId: string; readonly thicknessMm: number }[]; readonly elementIds: readonly string[]; readonly share: number }
+/** One part of a room's assemblies, or why it can't be read (a wall with no layer set, one the model doesn't have, no slab under it). */
+export type SpaceAssemblyRead = { readonly assemblies: readonly SpaceAssembly[]; readonly missing?: undefined } | { readonly assemblies: null; readonly missing: string };
+/** One part beside the query's: close 0 to 1 (share matched with the most alike share, by layers, thickness and materials), null with \`missing\` when either room can't give it. */
+export interface SimilarAssemblyPart { readonly part: SpaceAssemblyPart; readonly query: readonly SpaceAssembly[] | null; readonly match: readonly SpaceAssembly[] | null; readonly close: number | null; readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string } }
 export interface SimilarSpacesSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarSpaceProperty, number>>>; readonly limit?: number }
 /** One property of one room: its value (use id, m2, long/short ratio, mm, m, count), or why it has none. */
 export type SpaceTrait = { readonly value: number | string; readonly missing?: undefined } | { readonly value: null; readonly missing: string };
@@ -5899,12 +5907,15 @@ export interface SpaceTraits {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
   readonly traits: Readonly<Record<SimilarSpaceProperty, SpaceTrait>>;
   readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[];
+  readonly assemblies: Readonly<Record<SpaceAssemblyPart, SpaceAssemblyRead>>;
 }
 /** One property of a match beside the query: close 0 to 1 (1 the same), null with \`missing\` when either room can't give it. */
 export interface SimilarSpaceComparison {
   readonly name: SimilarSpaceProperty; readonly unit: string; readonly weight: number;
   readonly query: number | string | null; readonly match: number | string | null; readonly close: number | null;
   readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
+  /** On \`assemblies\` only: walls, floor and the slab or roof above, each beside the query's. A part either room can't give counts 0. */
+  readonly parts?: readonly SimilarAssemblyPart[];
 }
 export interface SimilarSpaceMatch {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;

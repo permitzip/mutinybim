@@ -5,7 +5,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { SIMILAR_SPACES_FORM_WEIGHTS } from "@permitzip/bim-pack-architecture";
 import { createShowcaseDemoModel } from "../src/seed";
-import { SIMILAR_SPACES_SHOWCASE_QUERY, SIMILAR_SPACES_SHOWCASE_SHEET, SIMILAR_SPACES_SHOWCASE_VIEW } from "../src/seed/showcase-similar-spaces";
+import { SIMILAR_SPACES_LAYER_SETS, SIMILAR_SPACES_SHOWCASE_QUERY, SIMILAR_SPACES_SHOWCASE_SHEET, SIMILAR_SPACES_SHOWCASE_VIEW } from "../src/seed/showcase-similar-spaces";
 
 let model: ModelState;
 beforeAll(() => {
@@ -71,6 +71,41 @@ describe("G-965 rooms like this one", () => {
     const { model: edited, changeset } = commit(model, { type: "edit_space", spaceId: "sp-219b", ceilingHeightMm: 2438 });
     const after = rowsOf(edited);
     expect(after.find((r) => r.ids[0] === "sp-219b")?.CEILING).not.toBe(first?.CEILING);
+    expect(print(edited)).not.toBe(before);
+    const { model: restored } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
+    expect(print(restored)).toBe(before);
+  });
+
+  it("compares the assemblies: 219B's walls are the same build-ups in other shares, and missing parts are named", () => {
+    const rows = rowsOf(model);
+    expect(rows[0]?.ASSEMBLIES).toBe("walls Metal panel, mineral wool, CMU +2 more; floor Concrete slab on grade; above MISSING");
+    expect(rows[0]?.MISSING).toBe("above assembly");
+    const b = rows.find((r) => r.ids[0] === "sp-219b");
+    expect(b?.ASSEMBLIES).toMatch(/^0\.\d\d: walls 0\.\d\d, floor 1\.00, above MISSING$/);
+    expect(b?.MISSING).toContain("above assembly (both)");
+    // A data hall room drawn as an outline: no walls to compare, the same slab under it.
+    const outline = rows.slice(1).find((r) => r.ids[0] !== "sp-219b" && r.ASSEMBLIES.includes("floor 1.00"));
+    expect(outline?.ASSEMBLIES).toContain("walls MISSING");
+    expect(outline?.MISSING).toContain("walls assembly (match)");
+    const read = similarSpaces(model.elements, asElementId(SIMILAR_SPACES_SHOWCASE_QUERY), { weights: SIMILAR_SPACES_FORM_WEIGHTS, limit: 5 });
+    if ("refused" in read) throw new Error(read.refused);
+    expect(read.query.assemblies.above.missing).toBe("slab deck-dh-roof names no layer set");
+    expect(read.query.assemblies.walls.assemblies?.map((a) => a.layerSetId)).toEqual([SIMILAR_SPACES_LAYER_SETS.metalPanel.id, SIMILAR_SPACES_LAYER_SETS.cmu.id, SIMILAR_SPACES_LAYER_SETS.precast.id]);
+    expect(table(model).footer).toContain("assemblies 1");
+  });
+
+  it("moves when one wall build-up's layers change, and undo restores the identical print", () => {
+    const before = print(model);
+    const cell = (m: ModelState) => rowsOf(m).find((r) => r.ids[0] === "sp-219b");
+    const was = cell(model);
+    // 219B is mostly CMU and 219A mostly metal panel: give the CMU wall the metal panel's layers.
+    const { cmu, metalPanel } = SIMILAR_SPACES_LAYER_SETS;
+    const { model: edited, changeset } = commit(model, { type: "save_catalog_entry", entry: { type: "material_layer_set", id: cmu.id, name: cmu.name, layers: metalPanel.layers.map((l) => ({ ...l })) } } as Command);
+    const now = cell(edited);
+    expect(now?.ASSEMBLIES).toMatch(/walls 1\.00/);
+    expect(now?.ASSEMBLIES).not.toBe(was?.ASSEMBLIES);
+    const weighted = (m: ModelState) => { const r = similarSpaces(m.elements, asElementId(SIMILAR_SPACES_SHOWCASE_QUERY), { weights: SIMILAR_SPACES_FORM_WEIGHTS, limit: 5 }); return "refused" in r ? NaN : r.results.find((x) => x.spaceId === "sp-219b")?.weighted ?? NaN; };
+    expect(weighted(edited)).toBeGreaterThan(weighted(model));
     expect(print(edited)).not.toBe(before);
     const { model: restored } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
     expect(print(restored)).toBe(before);
