@@ -5,8 +5,8 @@
  * is copied, chosen and flagged, and what is refused.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { compareConnectors, CONNECTOR_CATALOG_SHEET_ID, CONNECTOR_COMPARISON_SHEET_ID, connectorCatalogs, connectorCatalogSheetSpec, connectorComparisonSheetSpec, connectorSetOf, connectorSets, readConnectorCatalog } from "@permitzip/bim-pack-structural";
+import { asElementId, renderCalcBlock, DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { compareConnectors, CONNECTOR_SHEET_ID, CONNECTOR_CATALOG_SHEET_ID, CONNECTOR_COMPARISON_SHEET_ID, connectorCatalogs, connectorCatalogSheetSpec, connectorComparisonSheetSpec, connectorSetOf, connectorSets, readConnectorCatalog } from "@permitzip/bim-pack-structural";
 import { defineScript, runScript, sliceModel, structural, type ScriptContext } from "@permitzip/bim-script";
 import example from "../../bim-script/examples/connector-catalog";
 
@@ -38,6 +38,14 @@ beforeAll(async () => {
 describe("connector catalog", () => {
   it("ends the example at Rev B, with every choice stale and the lowered hanger over", () => {
     expect(setOf(end).connections.map((c) => [c.id, c.product?.revision, c.choice, c.status])).toEqual([["H1", "Rev B, 2026-09", "stale", "ok"], ["H2a", "Rev B, 2026-09", "stale", "over"], ["H2b", "Rev B, 2026-09", "stale", "ok"]]);
+  });
+  it("tracks unchosen catalogs in comparisons without widening the set’s own schedule", () => {
+    const other = asElementId("catalog-alt");
+    const el = end.elements[catalog]!;
+    const model = { ...end, elements: { ...end.elements, [other]: { ...el, id: other } } };
+    const reads = (template: string) => renderCalcBlock(model, { template }, asElementId(set)).dependsOn;
+    expect(reads(CONNECTOR_COMPARISON_SHEET_ID)).toContain(other);
+    expect(reads(CONNECTOR_SHEET_ID)).not.toContain(other);
   });
   it("changes no design when a catalog is rewritten, and says so", async () => {
     const m = await run(end, (ctx) => {
@@ -96,7 +104,7 @@ describe("connector catalog", () => {
     const cmp = connectorComparisonSheetSpec(end, { template: CONNECTOR_COMPARISON_SHEET_ID, subjectId: set } as never);
     expect(JSON.stringify(cat)).toContain("SAMPLE report 0000");
     expect("sections" in cat && cat.sections?.[0]?.rows).toHaveLength(Object.keys(readConnectorCatalog(end.elements[catalog]!).catalog!.records).length);
-    expect("sections" in cmp && cmp.sections?.[0]?.rows.filter((r) => r[0] === "H1").map((r) => [r[1], r[7]])).toContainEqual(["SAMPLE-B210-2", "PASSES"]);
+    expect("sections" in cmp && cmp.sections?.find((x) => x.title === "Products tried on H1")?.rows.map((r) => [r[0]?.split(",")[0], r[4]])).toContainEqual(["SAMPLE-B210-2", "PASSES"]);
     expect(connectorCatalogSheetSpec(end, { template: CONNECTOR_CATALOG_SHEET_ID, subjectId: set } as never)).toEqual({ refused: "Pick a connector catalog for this block." });
   });
 });

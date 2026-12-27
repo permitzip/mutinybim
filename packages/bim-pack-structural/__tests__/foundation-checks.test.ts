@@ -102,6 +102,16 @@ describe("concentrated loads on a strip", () => {
     // At a free end the strip bends the other way, with no top bars to hold it.
     expect(item(at(0.5), "c:along_top")!.ratio!).toBeGreaterThan(item(mid, "c:along_top")!.ratio!);
   });
+  it("carries the concentrated load into factored soil pressure", () => {
+    const bearingStrength = { nominalPsf: 2000, phi: 0.5, source: "Synthetic" };
+    const checked = item(at(20, { bearingStrength }), "bearing_strength")!;
+    // The uniform pressure alone is just 630 psf. Include the point reaction.
+    const beta = ((100 * 20) / (4 * 57000 * Math.sqrt(3000) * ((20 * 12 ** 3) / 12))) ** 0.25;
+    const peak = 1.2 * 750 / (20 / 12) + (1.2 + 1.6) * 4000 * beta / (2 * 20) * 144;
+    expect(checked.status).toBe("over");
+    expect(checked.ratio! * 1000 / peak).toBeCloseTo(1, 1);
+    expect(item(at(20, { bearingStrength, subgrade: undefined }), "bearing_strength")!.status).toBe("not_checked");
+  });
   it("won't guess the soil's spring", () => {
     const c = at(20, { subgrade: undefined });
     expect(item(c, "points")).toMatchObject({ status: "not_checked", words: expect.stringContaining("subgrade reaction") });

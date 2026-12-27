@@ -127,6 +127,112 @@ describe("accepting a steel wall", () => {
     expect((await of({ anchored: ["no-such-piece"] })).findings.map((f) => f.code)).toContain("orphan-member");
   });
 
+  it("computes each stud's force, stiffness and unsupported length only from the anchored pieces reaching it", async () => {
+    const of = async (anchored: string[], perStudLb = 200, door = false) => {
+      const bracing = { perStudLb, anchorLb: 1500, stiffnessLbPerIn: 2000, anchored, source: "Synthetic detail 4/S-900" };
+      const w = await wallOf(4877, { design: { bracing } }, door);
+      const { design } = await read(w.model, w.set);
+      const braces = design.find((d) => d.target === "Bridging as bracing")!;
+      const check = (key: string) => braces.checks.find((c) => c.key === key)!;
+      const gaps = design.filter((d) => d.target.startsWith("Common studs")).map((d) => d.unbracedMm!);
+      return { force: check("brace_stud"), stiffness: check("brace_stiffness"), gaps };
+    };
+    const both = await of(["bridge-1-start", "bridge-2-start"], 22);
+    const upper = await of(["bridge-2-start"], 22);
+    // The upper piece alone takes half the 9 ft height. Its 72 in gap
+    // controls stiffness. With two braces the longest gap is 48 in.
+    expect(both.force.status).toBe("ok");
+    expect(upper.force.status).toBe("over");
+    expect(upper.gaps[0]).toBeGreaterThan(2700);
+    expect(both.gaps[0]).toBeCloseTo(48 * 25.4, 0);
+    expect(upper.stiffness.unit).toBe("lbf/in");
+    expect(upper.stiffness.demand).toBeCloseTo(4 * 2 * 500 / 72, 1);
+    expect(both.stiffness.demand).toBeCloseTo(6 * 2 * 500 / 48, 1);
+    const upperStrong = await of(["bridge-2-start"]);
+    expect(upperStrong.gaps[0]).toBeCloseTo(72 * 25.4, 0);
+    const interrupted = await of(["bridge-1-start", "bridge-2-start"], 200, true);
+    // The 80 in door interrupts both channels. The pieces on its far
+    // side lack anchors, leaving their studs unbraced for the full height.
+    expect(interrupted.gaps).toEqual(expect.arrayContaining([both.gaps[0], upper.gaps[0]]));
+  });
+
+  describe("bracing, checked by hand against the anchored rows at each stud", () => {
+    // Carter's case: a 9 ft wall, two drawn rows, only bridge-2-start anchored. With one effective row a stud's
+    // reach is half its height, about 54 in, not the ~30 in measured to the unanchored row. Hand check, this
+    // fixture: 500 lb axial, 15 psf over 16 in = 20 plf, m/d for 600S162-54 = 0.67/6.
+    //   F = 0.02 * 500 + 1.5 * (0.67 / 6) * 20 * reach_ft
+    //   reach 54 in (4.5 ft): 10 + 15.1 = 25.1 lb  -> over a 22 lb rating
+    //   reach 30 in (2.5 ft): 10 +  8.4 = 18.4 lb  -> would have passed, wrongly
+    const base = { perStudLb: 200, anchorLb: 1500, stiffnessLbPerIn: 2000, source: "Synthetic detail 4/S-900" };
+    const of = async (b: Partial<typeof base> & { anchored: string[] }, door = false) =>
+      read(...(await wallOf(4877, { design: { bracing: { ...base, ...b } } }, door).then((w) => [w.model, w.set] as const)));
+    const brace = (r: SteelWallInfo) => r.design.find((d) => d.target === "Bridging as bracing")!;
+    const check = (r: SteelWallInfo, key: string) => brace(r).checks.find((c) => c.key === key)!;
+    const studs = (r: SteelWallInfo) => r.design.find((d) => d.target === "Common studs")!;
+    const rows = (r: SteelWallInfo) => [...new Set(r.members.filter((m) => m.role === "bridging").map((m) => /^bridge-(\d+)-/.exec(m.key)?.[1]))];
+
+    it("uses half the stud for reach when one row is anchored, and fails a 22 lb rating", async () => {
+      const one = await of({ anchored: ["bridge-2-start"] });
+      expect(rows(one)).toEqual(["1", "2"]);
+      const height = studs(one).unbracedMm!;
+      const f = check(one, "brace_stud").demand!;
+      // Independent: the same formula with a reach of half the clear height between tracks.
+      const stud = one.members.find((m) => m.role === "stud")!;
+      const reachFt = stud.lengthMm / 2 / 304.8;
+      expect(f).toBeGreaterThan(10 + 1.5 * (0.6 / 6) * 20 * reachFt);
+      expect(f).toBeGreaterThan(24);
+      expect(f).toBeLessThan(27);
+      // Unbraced: the longer of the two parts row 2 leaves. Rows sit at thirds, so two thirds of the stud.
+      expect(height).toBeGreaterThan(stud.lengthMm / 2);
+      expect(height).toBeLessThan(2700);
+      const rated = await of({ anchored: ["bridge-2-start"], perStudLb: 22 });
+      expect(brace(rated).status).toBe("over");
+      // Bracing that can't hold braces nothing: the studs fall back to their whole length.
+      expect(studs(rated).unbracedMm).toBeGreaterThan(2700);
+    });
+
+    it("uses the shorter reach, and passes 22 lb, only when both rows are anchored", async () => {
+      const both = await of({ anchored: ["bridge-1-start", "bridge-2-start"], perStudLb: 22 });
+      expect(brace(both).status).toBe("ok");
+      expect(check(both, "brace_stud").demand!).toBeLessThan(22);
+      expect(studs(both).unbracedMm).toBeLessThan(1220);
+      const one = await of({ anchored: ["bridge-2-start"] });
+      expect(check(one, "brace_stud").demand!).toBeGreaterThan(check(both, "brace_stud").demand!);
+    });
+
+    it("reports stiffness in lbf per in, from the anchored rows' own spacing", async () => {
+      const one = await of({ anchored: ["bridge-2-start"] });
+      const both = await of({ anchored: ["bridge-1-start", "bridge-2-start"] });
+      const k1 = check(one, "brace_stiffness"); const k2 = check(both, "brace_stiffness");
+      expect(k1.unit).toBe("lbf/in");
+      expect(check(one, "brace_stud").unit).toBe("lbf");
+      // S100 C2.3, ASD: 2(4 - 2/n) * 2 * Pr / Lb. One row: n = 1, Lb = the longest part it leaves. Two rows: n = 2, shorter Lb.
+      const lb1 = one.design.find((d) => d.target === "Common studs")!.unbracedMm! / 25.4;
+      expect(k1.demand!).toBeCloseTo((2 * (4 - 2 / 1) * 2 * 500) / lb1, 1);
+      const lb2 = both.design.find((d) => d.target === "Common studs")!.unbracedMm! / 25.4;
+      expect(k2.demand!).toBeCloseTo((2 * (4 - 2 / 2) * 2 * 500) / lb2, 1);
+      expect(k2.demand!).toBeGreaterThan(k1.demand!);
+    });
+
+    it("counts nothing when no drawn piece is anchored", async () => {
+      const none = await of({ anchored: ["bridge-9-start"] });
+      expect(brace(none).status).toBe("not_checked");
+      expect(studs(none).unbracedMm).toBeGreaterThan(2700);
+    });
+
+    it("doesn't let a row cut by an opening shorten the reach on the far side", async () => {
+      // The door cuts both rows. Only the pieces before it are anchored, so studs past the door have no brace.
+      const cut = await of({ anchored: ["bridge-1-start", "bridge-2-start"] }, true);
+      const far = cut.design.filter((d) => d.target.startsWith("Common studs"));
+      expect(far.some((d) => (d.unbracedMm ?? 0) > 2700)).toBe(true);
+      expect(far.some((d) => (d.unbracedMm ?? 0) < 1220)).toBe(true);
+      // One anchored row before the door: those studs reach half their height, the rest are unbraced.
+      const half = await of({ anchored: ["bridge-2-start"], perStudLb: 22 }, true);
+      expect(brace(half).status).toBe("over");
+      expect(half.design.filter((d) => d.target.startsWith("Common studs")).every((d) => (d.unbracedMm ?? 0) > 2700)).toBe(true);
+    });
+  });
+
   it("takes the bracing away when an opening cuts the row", async () => {
     const more = { design: { bracing: { perStudLb: 200, anchorLb: 1500, stiffnessLbPerIn: 2000, anchored: ["bridge-1-start", "bridge-2-start"], source: "Synthetic detail 4/S-900" } } };
     const w = await wallOf(4877, more);

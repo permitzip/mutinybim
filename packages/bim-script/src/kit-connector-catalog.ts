@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement } from "@permitzip/bim-kernel";
 import {
-  adoptedProduct, catalogChanges, catalogIssue, catalogUses, compareConnectors, CONNECTOR_CATALOG_CATEGORY, CONNECTOR_CATALOG_CLASS, connectorCatalogs, connectorCatalogValues, connectorRecordsFromCsv, connectorSettingValues, isConnectorCatalog, isConnectorSet, readConnectorCatalog, readConnectorSettings,
+  adoptedProduct, catalogChanges, catalogIssue, catalogUses, compareConnectors, CONNECTOR_CATALOG_CATEGORY, CONNECTOR_CATALOG_CLASS, capacityWords, fastenerWords, connectorCatalogs, connectorCatalogValues, connectorRecordsFromCsv, connectorRecordsToCsv, comparedOn, connectorSettingValues, isConnectorCatalog, isConnectorSet, readConnectorCatalog, readConnectorSettings,
   type CatalogChange, type ConnectorCatalog, type ConnectorCatalogSource, type ConnectorRecords, type RefusedRecord,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -52,7 +52,33 @@ export interface ConnectorComparisonInfo {
   readonly why: readonly string[];
 }
 
+export interface ConnectorProductFilter {
+  readonly catalogs?: readonly string[];
+  /** joist_hanger, hold_down and the rest: any of these. */
+  readonly use?: ConnectorUse | readonly ConnectorUse[];
+  /** Words in the model, maker, fasteners or restrictions: all of them. */
+  readonly text?: string;
+  /** Actual sizes it has to take, inches. A record that gives no range for one is left out. */
+  readonly fits?: { readonly widthIn?: number; readonly depthIn?: number; readonly ontoIn?: number };
+  /** A capacity stated in this direction of at least this much, on this basis. */
+  readonly atLeast?: { readonly direction: ConnectorDirection; readonly lb: number; readonly basis: "asd" | "lrfd" };
+  /** Only records compared with their document. */
+  readonly compared?: boolean;
+}
+export interface ConnectorProductInfo {
+  readonly catalog: string; readonly model: string; readonly maker: string; readonly document: string; readonly revision: string; readonly validUntil: string | null;
+  readonly record: ConnectorRecords[string];
+  readonly words: string;
+  readonly comparedOn: string | null;
+  readonly superseded: boolean;
+}
+type ConnectorUse = ConnectorRecords[string]["use"][number];
+type ConnectorDirection = ConnectorRecords[string]["capacities"][number]["direction"];
+
 const SPEC = knownOptionKeys<ConnectorCatalogSpec>({ source: true, records: true, level: true, id: true });
+const FILTER = knownOptionKeys<ConnectorProductFilter>({ catalogs: true, use: true, text: true, fits: true, atLeast: true, compared: true });
+const FITS = knownOptionKeys<NonNullable<ConnectorProductFilter["fits"]>>({ widthIn: true, depthIn: true, ontoIn: true });
+const AT_LEAST = knownOptionKeys<NonNullable<ConnectorProductFilter["atLeast"]>>({ direction: true, lb: true, basis: true });
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
 
 function catalogAt(ctx: ScriptContext, call: string, id: string): { readonly el: BimElement; readonly catalog: ConnectorCatalog } {
@@ -78,6 +104,35 @@ export const connectorCatalog = {
   connectorRecords(_ctx: ScriptContext, csv: string): { readonly records: ConnectorRecords; readonly refused: readonly RefusedRecord[] } {
     const r = connectorRecordsFromCsv(csv);
     return "refusedFile" in r ? fail("structural.connectorRecords", r.refusedFile) : r;
+  },
+
+  /** A catalog's records as the CSV text connectorRecords reads. leftOut names what a record holds that has no column. */
+  connectorRecordsCsv(ctx: ScriptContext, id: string): { readonly csv: string; readonly leftOut: readonly { readonly model: string; readonly what: string }[] } {
+    return connectorRecordsToCsv(catalogAt(ctx, "structural.connectorRecordsCsv", id).catalog.records);
+  },
+
+  /** Search the connector catalogs by use, words, the sizes a product takes, a least stated capacity, or whether the values were compared with their document. */
+  findConnectors(ctx: ScriptContext, filter: ConnectorProductFilter = {}): ConnectorProductInfo[] {
+    const call = "structural.findConnectors";
+    assertKnownOptions(filter, FILTER, call);
+    if (filter.fits) assertKnownOptions(filter.fits, FITS, `${call} fits`);
+    if (filter.atLeast) assertKnownOptions(filter.atLeast, AT_LEAST, `${call} atLeast`);
+    const uses = filter.use === undefined ? null : typeof filter.use === "string" ? [filter.use] : filter.use;
+    const wanted = (filter.text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    const takes = (range: readonly [number, number] | undefined, size: number | undefined) => size === undefined || (range !== undefined && size >= range[0] - 1e-6 && size <= range[1] + 1e-6);
+    const { fits = {}, atLeast } = filter;
+    return (filter.catalogs ?? connectorCatalogs(elementsOf(ctx)).map((el) => el.id)).flatMap((id) => {
+      const { source, records } = catalogAt(ctx, call, id).catalog;
+      return Object.entries(records).flatMap(([model, r]): ConnectorProductInfo[] => {
+        const words = `${capacityWords(r)}; ${fastenerWords(r.fasteners)}`;
+        const text = [model, source.maker, source.document, words, ...r.use, ...(r.restrictions ?? [])].join(" ").toLowerCase();
+        const on = comparedOn(r.verification);
+        const out = (uses && !r.use.some((u) => uses.includes(u))) || !wanted.every((w) => text.includes(w)) || (filter.compared === true && !on)
+          || !takes(r.fits?.width, fits.widthIn) || !takes(r.fits?.depth, fits.depthIn) || !takes(r.fits?.onto, fits.ontoIn)
+          || (atLeast !== undefined && (r.basis !== atLeast.basis || !r.capacities.some((c) => c.direction === atLeast.direction && c.lb >= atLeast.lb)));
+        return out ? [] : [{ catalog: id, model, maker: source.maker, document: source.document, revision: source.revision, validUntil: source.validUntil ?? null, record: r, words, comparedOn: on, superseded: source.supersededBy !== undefined }];
+      });
+    }).sort((a, b) => a.model.localeCompare(b.model) || a.catalog.localeCompare(b.catalog));
   },
 
   /** State a catalog of one manufacturer's document: the document and its revision, how the project came by its values and may use them, and its records. With the id of a catalog, rewrites it. Returns its id. */

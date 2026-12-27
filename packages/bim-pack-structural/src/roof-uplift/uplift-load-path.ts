@@ -80,7 +80,8 @@ function readPath(elements: Elements, el: BimElement, units: UnitSystem): Uplift
       const mine = x.checks.filter((k) => k.point === p.id && k.demand.direction === "up");
       const worst = mine.reduce<(typeof mine)[number] | null>((a, b) => (!a || (b.ratio ?? Infinity) > (a.ratio ?? Infinity) ? b : a), null), other = mine.find((k) => (k.demand.basis === "asd") !== (level === "asd"));
       if (!worst) continue;
-      const why = bad ?? (other ? `a demand on it is ${other.demand.basis.toUpperCase()}, not this set's level` : x.choice === "stale" ? "its product was chosen for other loads, members or values: check it and choose again" : worst.ratio === null ? worst.how : x.status === "incomplete" ? "its connector set says it is not complete" : null);
+      const open = x.openByPoint[p.id]?.join("; ");
+      const why = bad ?? (other ? `a demand on it is ${other.demand.basis.toUpperCase()}, not this set's level` : x.choice === "stale" ? "its product was chosen for other loads, members or values: check it and choose again" : worst.ratio === null ? worst.how : open ?? (x.status === "incomplete" ? "its connector set says it is not complete" : null));
       const now = { ratio: worst.ratio ?? NaN, capacity: worst.ratio ? (worst.demand.lb * LB_N) / worst.ratio : NaN, status: (worst.ratio ?? 0) > 1 + 1e-9 ? "over" as const : why ? "unresolved" as const : "ok" as const, by: `${x.product ? `${x.product.model}, ${x.product.source}` : x.productId ?? "nothing chosen"} (${x.id})`, why }, had = held.get(p.id);
       // Two connections at one joint: neither is known to share the load, so the worse of them stands.
       if (!had || RANK[now.status] > RANK[had.status] || (now.status === had.status && now.ratio > had.ratio)) held.set(p.id, now);

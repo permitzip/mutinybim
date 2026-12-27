@@ -2,8 +2,11 @@
 import { elementsOfKind, type BimElement } from "@permitzip/bim-kernel";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { plateRouteSchema } from "../wood-design/sole-plate";
+import { frostInsulationSchema } from "./frost-insulation";
+import { holdDownSchema } from "./hold-down";
 import { sillAnchorDesignSchema, sillLoads } from "./sill-anchor";
-import { jsonParameters, readJson, writeJson, type JsonField } from "../json-parts";
+import { jsonParameters, partKeys, readJson, writeJson, type JsonField } from "../json-parts";
 
 /**
  * What a foundation depth review stores: the frost depth and who says so, the
@@ -56,11 +59,37 @@ const settings = z.strictObject({
       /** The accessory ones: the building's area and eave height, held to the code's limits. */
       areaFt2: z.number().finite().positive().max(1e5).optional(), eaveFt: z.number().finite().positive().max(100).optional(),
     }).optional(),
-    /** A setback from a slope the building official accepted instead (R403.1.7.4), and where that is written. */
-    slopeAlternate: source.optional(),
+    /** A setback from a slope the building official accepted instead (R403.1.7.4), and where that is written. With its distance, the footing is held to it. */
+    slopeAlternate: z.union([source, z.strictObject({ setbackIn: z.number().finite().nonnegative().max(1440), report: source, approval: source })]).optional(),
+    /** Spaces against it where frost can come in from the side: a crawl space, a garage, a porch. Heat is stated, never assumed. */
+    beside: z.array(z.strictObject({ space: z.string().trim().min(2).max(60), condition: z.enum(["heated", "unheated", "open"]), /** The ground or floor there, on the levels' zero. */ groundIn: z.number().finite().min(-1e6).max(1e6).optional(), source })).min(1).max(4).optional(),
   })).min(1).max(40).refine((l) => new Set(l.map((f) => f.id)).size === l.length, "names a footing twice"),
   /** Footings nearby that this review leaves out on purpose. Any other one nearby is reported as not reviewed. */
   leftOut: z.array(z.strictObject({ id, reason: source })).max(40).optional(),
+  /** What a geotechnical report says of a slope's stability. Shown, and checks nothing. */
+  slopeStability: z.strictObject({ conclusion: source, source }).optional(),
+  /** Where the site drains to, for the least height of the foundation over it on a graded site (IRC 2021 R403.1.7.3). */
+  drainage: z.strictObject({
+    to: z.enum(["street_gutter", "drainage_inlet"]), at: z.strictObject({ xIn: z.number().finite(), yIn: z.number().finite() }),
+    /** Its elevation, typed or read from a ground surface there. */
+    elevationIn: z.number().finite().min(-1e6).max(1e6).optional(), surface: id.optional(), source,
+    /** Top of the foundation, where no concrete or block wall on the footing shows it. */
+    foundationTopIn: z.number().finite().min(-1e6).max(1e6).optional(),
+    /** Other elevations the building official accepted, with the drainage shown. */
+    alternate: source.optional(),
+  }).refine((d) => (d.elevationIn === undefined) !== (d.surface === undefined), "takes elevationIn or surface, one of them").optional(),
+  /** The insulation behind an "insulated_shallow" exception. */
+  insulation: frostInsulationSchema.optional(),
+  holdDowns: z.array(holdDownSchema).min(1).max(24).refine((l) => new Set(l.map((h) => h.id)).size === l.length, "names a hold-down twice").optional(),
+  /** Braced wall lines on a foundation that steps (IRC 2021 R602.11.2). */
+  stepped: z.array(z.strictObject({
+    line: z.string().trim().min(1).max(60),
+    /** Underside of the floor above, on the levels' zero. */
+    floorIn: z.number().finite().min(-1e6).max(1e6),
+    /** The wall whose sill is bolted to the higher foundation, and the cripple wall on the lower one. */
+    sill: id, cripple: id,
+    lapFt: z.number().finite().nonnegative().max(100).optional(), crippleBracing: source.optional(), source,
+  })).min(1).max(8).optional(),
   anchors: z.strictObject({
     rule: z.union([
       z.literal("irc"),
@@ -70,6 +99,10 @@ const settings = z.strictObject({
     /** Room each side of a bolt for its nut and washer, center to stud. */
     clearIn: inches.max(6).default(1.5),
     walls: z.array(id).min(1).max(30),
+    /** Walls that aren't an exterior braced wall. A bearing wall inside, not braced, may be held by approved fasteners outside the seismic rules. */
+    uses: z.array(z.strictObject({ walls: z.array(id).min(1).max(30), use: z.enum(["interior_braced", "interior_bearing", "unbraced_line"]), fasteners: source.optional(), source })).max(8).optional(),
+    /** How each wall's plate is kept from bending across its grain (SDPWS 2021 4.3.6.4, 4.4.1). */
+    plateDetail: z.array(z.strictObject({ walls: z.array(id).min(1).max(30), route: plateRouteSchema })).max(12).optional(),
     /** Longest piece of plate, feet. A longer plate is cut into even pieces, each with its own end bolts. */
     stockFt: z.number().finite().min(4).max(60).optional(),
     /** Walls that only join offset braced panels, which the code lets off with one bolt or none. */
@@ -86,11 +119,19 @@ const settings = z.strictObject({
 export type FoundationDepthSettings = z.output<typeof settings>;
 export type FoundationDepthInput = z.input<typeof settings>;
 
-const FIELD: JsonField<FoundationDepthSettings> = {
-  key: "struct.foundation_depth", max: 8000, label: "Foundation depth", property: "FoundationDepth", schema: settings,
-  description: "JSON: { frost?: { depthIn, status (confirmed | informational), source }, minimum?, jurisdiction?, geotechnical?, grade?, footings: [{ id, place, grade?, exception?, slopeAlternate? }], leftOut?, anchors? }. Every depth is typed by the engineer with its source.",
+/** What a long review keeps in a second value, so neither outgrows its fields. A review written before them has none. */
+const MORE = ["slopeStability", "drainage", "insulation", "holdDowns", "stepped"] as const;
+const first = settings.omit({ slopeStability: true, drainage: true, insulation: true, holdDowns: true, stepped: true }).strict();
+const more = settings.pick({ slopeStability: true, drainage: true, insulation: true, holdDowns: true, stepped: true }).strict();
+const FIELD: JsonField<z.output<typeof first>> = {
+  key: "struct.foundation_depth", max: 8000, label: "Foundation depth", property: "FoundationDepth", schema: first,
+  description: "JSON: { frost?: { depthIn, status (confirmed | informational), source }, minimum?, jurisdiction?, geotechnical?, grade?, footings: [{ id, place, grade?, exception?, slopeAlternate?, beside? }], leftOut?, anchors? }. Every depth is typed by the engineer with its source.",
 };
-export const foundationDepthParameters = (): PackParameterSet["parameters"] => jsonParameters([FIELD], { classId: FOUNDATION_DEPTH_CLASS, group: "Foundation depth", pset: "MutinyBIM_FoundationDepth" });
+const MORE_FIELD: JsonField<z.output<typeof more>> = {
+  key: "struct.foundation_depth_more", max: 8000, label: "Foundation depth, more", property: "FoundationDepthMore", schema: more,
+  description: "JSON: { slopeStability?, drainage?, insulation?, holdDowns?, stepped? }. The rest of the review above: every value is typed by the engineer with its source.",
+};
+export const foundationDepthParameters = (): PackParameterSet["parameters"] => jsonParameters([FIELD, MORE_FIELD], { classId: FOUNDATION_DEPTH_CLASS, group: "Foundation depth", pset: "MutinyBIM_FoundationDepth" });
 
 export const isFoundationDepth = (el: BimElement | undefined): boolean => el?.kind === "component" && el.classId === FOUNDATION_DEPTH_CLASS;
 
@@ -99,7 +140,8 @@ export function readFoundationDepthSettings(el: BimElement): { readonly settings
   const hit = memo.get(el);
   if (hit) return hit;
   const problems: string[] = [];
-  const out = { settings: readJson(el, FIELD, problems) ?? null, problems };
+  const main = readJson(el, FIELD, problems), rest = readJson(el, MORE_FIELD, problems);
+  const out = { settings: main ? { ...main, ...rest } : null, problems };
   memo.set(el, out);
   return out;
 }
@@ -108,7 +150,11 @@ export function foundationDepthValues(input: FoundationDepthInput): { readonly v
   const r = settings.safeParse(input);
   if (!r.success) return { refused: r.error.issues.slice(0, 2).map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ") };
   const values: Record<string, string | null> = {};
-  const refused = writeJson(FIELD, r.data, values);
+  const { slopeStability, drainage, insulation, holdDowns, stepped, ...main } = r.data;
+  const rest = { slopeStability, drainage, insulation, holdDowns, stepped };
+  let refused = writeJson(FIELD, main, values);
+  if (!refused && MORE.some((k) => rest[k] !== undefined)) refused = writeJson(MORE_FIELD, rest, values);
+  else for (const k of partKeys(MORE_FIELD)) values[k] = null;
   return refused ? { refused } : { values };
 }
 

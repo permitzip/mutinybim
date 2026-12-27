@@ -3,7 +3,7 @@ import { lengthText, quantityText, type BimElement, type UnitSystem, type Vec2 }
 import { structuralLoadingStandardOfRecord } from "../governing-loading-standard";
 import { NO_FORCE, type AppliedLoad, type CaseForces, type PostNode, type SpanNode, type Target, type TransferResult, type WallNode } from "../gravity-transfer/transfer-engine";
 import { gravityTransferOf, type TransferPath } from "../gravity-transfer/transfer-from-model";
-import { roofFramingOf, type RoofTrussFit } from "../wood-roof/roof-framing-from-model";
+import { roofFramingOf, type RoofTrussFit } from "../wood-roof";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { isRoofUplift, readRoofUpliftSettings, type RoofUpliftSettings } from "./roof-uplift-settings";
 import { tornadoLoads, windUplift } from "./wind-pressure";
@@ -212,7 +212,7 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpl
       if (loose.length) find({ code: "truss-loose", severity: "error", ids: [el.id, id, ...loose.slice(0, 4).map((t) => t.partId)], message: `${loose.length} truss${loose.length === 1 ? "" : "es"} of ${id} (${loose[0]?.mark}) bear${loose.length === 1 ? "s" : ""} on no listed wall: that uplift goes nowhere here.` });
       const unstated = roof.trusses.filter((t) => t.bearings.some((b) => b.upliftN === null));
       if (unstated.length) find({ code: "truss-uplift-unstated", severity: "error", ids: [el.id, id, ...unstated.slice(0, 4).map((t) => t.partId)], message: `${unstated.length} truss${unstated.length === 1 ? "" : "es"} of ${id} (${unstated[0]?.mark}) state${unstated.length === 1 ? "s" : ""} no uplift at a bearing. Put the supplier's value on the truss, even as 0.` });
-      if (same) for (const t of roof.trusses) for (const b of t.bearings) if (b.on && b.upliftN) reactions.push({ from: `${t.partId}@${b.id}`, to: { kind: "node", id: b.on }, at: b.at, z: b.z, load: force(0, b.upliftN, 0) });
+      if (same) for (const t of roof.trusses) for (const b of t.bearings) if (b.on && b.upliftN) reactions.push({ from: `${t.partId}@${b.id}`, to: { kind: "node", id: b.on }, at: b.at, z: b.zMm, load: force(0, b.upliftN, 0) });
     }
   }
 

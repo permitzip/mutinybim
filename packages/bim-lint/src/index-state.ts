@@ -1,7 +1,7 @@
-import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2 } from "@permitzip/bim-kernel";
+import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type LinkedStraightBody, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2 } from "@permitzip/bim-kernel";
 import { clearanceReach } from "./clearance-reach";
 import { aabbOfPoints, boxConvex, p3, prismConvex, type Aabb, type Convex, type PairMeasure } from "./geometry/convex";
-import { convexHull2, elementName, elementShape, hasFlatSides, levelElevation, placedFloor, type BodyRole } from "./shapes";
+import { convexHull2, elementName, elementShape, hasFlatSides, usesFittingRings, levelElevation, linkedStraightSolid, placedFloor, type BodyRole } from "./shapes";
 import { UniformGrid } from "./spatial/grid";
 import { finish, type Steps } from "./turns";
 import type { LinkedElement, LinkedKind, LinkedModelIndex, LinkedRef } from "./types";
@@ -32,6 +32,8 @@ export interface BodyRecord {
   readonly linked: LinkedRef | null;
   readonly linkedKind: LinkedKind | null;
   readonly trianglesMm?: readonly number[];
+  /** A linked service's own axis and outside size, where the host could fit one. */
+  readonly straight?: LinkedStraightBody;
   readonly kind: BodyKind;
   readonly box: Aabb;
   /** A duct or pipe running (nearly) plumb: a riser through a floor is expected, not a clash with the slab. */
@@ -92,7 +94,7 @@ const LEVEL_NAME_KINDS = ["duct_segment", "equipment", "wall", "column", "beam",
 const PAIR_CACHE_MAX = 200_000;
 
 /** Travel close enough to straight up or down to count as a riser (wider than the kernel's own plumb test, so no riser is missed). */
-function nearPlumb(d: RunPoint): boolean {
+export function nearPlumb(d: RunPoint): boolean {
   return Math.hypot(d.x, d.y) < 0.15 * Math.abs(d.z);
 }
 
@@ -130,6 +132,7 @@ class Body implements BodyRecord {
     readonly plumb: boolean,
     readonly layer: string | null,
     readonly trianglesMm?: readonly number[],
+    readonly straight?: LinkedStraightBody,
   ) {}
 
   pieces(): readonly Convex[] {
@@ -226,6 +229,8 @@ export class IndexState {
   private elementKindOf = new Uint16Array(1024);
   private readonly kindNames: string[] = [""];
   private readonly kindCodes = new Map<string, number>();
+  /** Elements whose body couldn't be read, and why. They hold no slot, so no pair check can speak for them. */
+  readonly unread = new Map<string, unknown>();
   private readonly slotOf = new Map<string, number>();
   private readonly free: number[] = [];
   private linkedModels: readonly LinkedModelIndex[] = [];
@@ -314,6 +319,7 @@ export class IndexState {
       this.plumbOf[slot] === 1,
       this.layerNames[this.layerOf[slot] ?? 0] ?? null,
       linkedEl?.trianglesMm,
+      linkedEl?.straight,
     );
   }
 
@@ -433,7 +439,8 @@ export class IndexState {
       const e = this.linkedModels[m]?.elements[this.linkedIdxOf[slot] ?? 0];
       if (e) {
         const [x0, y0, z0, x1, y1, z1] = e.box;
-        pieces = e.hull && e.hull.length >= 6 ? [prismConvex(convexHull2(hullOf(e)), z0, z1)] : [boxConvex({ min: p3(x0, y0, z0), max: p3(x1, y1, z1) })];
+        const straight = e.straight ? linkedStraightSolid(e.straight) : null;
+        pieces = straight ? [straight] : e.hull && e.hull.length >= 6 ? [prismConvex(convexHull2(hullOf(e)), z0, z1)] : [boxConvex({ min: p3(x0, y0, z0), max: p3(x1, y1, z1) })];
       }
     } else {
       const id = this.keyOf[slot];
@@ -550,13 +557,19 @@ export class IndexState {
 
   /** Include both directions in edit scope and cache invalidation. Wall
    * openings depend on their host. A faceted roof's solid depends on each
-   * hosted cut, including the old host when a hatch moves or is deleted. */
-  withHostedOpenings(ids: readonly string[], prev: Elements, next: Elements): readonly string[] {
+   * hosted cut, including the old host when a hatch moves or is deleted.
+   * A bend radius or tap depth can change the straight body without editing the run. */
+  withBodyDependents(ids: readonly string[], prev: Elements, next: Elements): readonly string[] {
     let out: Set<string> | undefined;
     for (const data of [prev, next]) {
       for (const id of ids) {
         const el = data[id];
         if (!el) continue;
+        if (el.kind === "run_fitting" && usesFittingRings(el)) {
+          for (const leg of joinedRunIds(el)) {
+            if (data[leg]?.kind === "run_segment") (out ??= new Set(ids)).add(leg);
+          }
+        }
         if (el.kind === "wall") {
           for (const child of hostedIds(data, id)) {
             if (data[child]?.kind === "opening") (out ??= new Set(ids)).add(child);
@@ -568,13 +581,20 @@ export class IndexState {
         if (host && surfaceFaceRow(host.kind)?.role === "roof") (out ??= new Set(ids)).add(hostId);
       }
     }
+    // A fitting's rings can turn with the riser it joins.
+    for (const id of this.turnDependents(prev, next, out ? [...out] : ids)) {
+      const el = next[id];
+      if (el?.kind !== "run_fitting" || !usesFittingRings(el)) continue;
+      (out ??= new Set(ids)).add(id);
+      for (const leg of joinedRunIds(el)) if (next[leg]?.kind === "run_segment") out.add(leg);
+    }
     return out ? [...out] : ids;
   }
 
   /** The model moved to `next` with only `changedIds` changed or removed. */
   apply(next: Elements, changedIds: Iterable<string>): void {
     const prev = this.elements;
-    const ids = this.withHostedOpenings([...changedIds], prev, next);
+    const ids = this.withBodyDependents([...changedIds], prev, next);
     const kindChanged = (kind: BimElement["kind"]) => ids.some((id) => prev[id]?.kind === kind || next[id]?.kind === kind);
     this.elements = next;
     if (kindChanged("level")) {
@@ -659,7 +679,7 @@ export class IndexState {
     const changed = new Set(ids);
     const out: BimElement[] = [];
     if (movedIds.size > 0) for (const el of elementsOfKind(next, ...LEVEL_ID_KINDS)) if (!changed.has(el.id) && el.levelId && movedIds.has(el.levelId)) out.push(el);
-    for (const el of elementsOfKind(next, ...LEVEL_NAME_KINDS)) {
+    for (const el of recordsOfKinds(next, LEVEL_NAME_KINDS)) {
       if (changed.has(el.id)) continue;
       const name = el.partition?.level;
       // A slab, column, beam or component stands on its placement's level first, whatever its partition says.
@@ -734,7 +754,8 @@ export class IndexState {
     else this.ceilings.delete(id);
     if (isCeiling(el) && !isOpenToStructure(el)) this.ceilingPanels.add(id);
     else this.ceilingPanels.delete(id);
-    const shape = elementShape(this.elements, el, (n) => this.elevationOfLevel(n));
+    this.unread.delete(id);
+    const shape = elementShape(this.elements, el, (n) => this.elevationOfLevel(n), (err) => this.unread.set(id, err));
     if (!shape) {
       this.dropBody(id);
       return;
@@ -757,6 +778,7 @@ export class IndexState {
 
   private drop(id: string): void {
     this.dropReach(id);
+    this.unread.delete(id);
     this.dropBody(id);
     this.dropSurface(id);
     this.ceilings.delete(id);

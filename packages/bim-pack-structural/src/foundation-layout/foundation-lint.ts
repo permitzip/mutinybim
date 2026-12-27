@@ -28,20 +28,22 @@ export const FOUNDATION_CHECK_STALE_RULE_ID = "struct.foundation_check_stale";
 
 /** A footing's kept strength check that its footing, wall, column or loads have since outrun. */
 export const foundationCheckStaleRule = (pack: string): RuleDef => ({
-  id: FOUNDATION_CHECK_STALE_RULE_ID, version: 1, pack, severity: "warning",
-  title: "Footing's strength check is out of date, or not met",
-  scope: "element", kinds: ["component"], reads: [...TRANSFER_SUPPORT_KINDS, "level", "element_type", "organization"],
-  dependencyIds: (_model, el) => { const kept = storedFoundationCheck(el); return kept ? [...foundationDependsOn(el), ...(kept !== "unreadable" && kept.transfer ? [kept.transfer.id] : [])] : []; },
-  limits: "Only footings laid by structural.layFoundation with a design. It compares the footing, what stands on it and the gravity transfer with what was checked; the soil values and loads stated by hand are kept in the script, not here.",
+  id: FOUNDATION_CHECK_STALE_RULE_ID, version: 2, pack, severity: "warning",
+  title: "Footing or stem wall's strength check is out of date, or not met",
+  scope: "element", kinds: ["component", "wall"], reads: [...TRANSFER_SUPPORT_KINDS, "level", "element_type", "organization"],
+  dependencyIds: (model, el) => { const kept = storedFoundationCheck(el); return kept ? [...foundationDependsOn(el, model.elements), ...(kept !== "unreadable" && kept.transfer ? [kept.transfer.id] : [])] : []; },
+  limits: "Only footings and stem walls laid by structural.layFoundation with a design. It compares the footing, what stands on it, the inputs kept with it and the gravity transfer with what was checked. Values changed only in the script show when the foundation is planned again. A neighboring footing that moves is reported on itself, not on the footings whose elastic settlement counted it.",
   run(ctx, el) {
     const kept = storedFoundationCheck(el);
-    if (!kept || el.kind !== "component") return;
+    if (!kept || (el.kind !== "component" && el.kind !== "wall")) return;
     const why = foundationCheckStale(ctx.model, el);
-    if (!why && (kept === "unreadable" || kept.status !== "over")) return;
+    const open = kept === "unreadable" ? null : kept.status === "over" ? `This ${el.kind === "wall" ? "stem wall" : "footing"} was laid with a check that isn't met.` : kept.junction === "over" ? "This footing was laid with bars at a junction that don't carry its own on." : kept.junction === "not_checked" && kept.step ? "This footing steps, and no bars through the step were stated." : null;
+    if (!why && !open) return;
+    const spot = el.kind === "component" ? el.position : el.start;
     ctx.emit({
       rule: FOUNDATION_CHECK_STALE_RULE_ID, severity: "warning", elementIds: [el.id],
-      at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 },
-      message: (why ? `Check this footing again: ${why}.` : "This footing was laid with a check that isn't met.").slice(0, 220),
+      at: { level: ctx.levelNameOf(el), x_ft: spot.x / 304.8, y_ft: spot.y / 304.8, z_ft: 0 },
+      message: (why ? `Check this ${el.kind === "wall" ? "stem wall" : "footing"} again: ${why}.` : open ?? "").slice(0, 220),
       fix: { tool: "bim_run_script", hint: "Lay it again with structural.layFoundation and replace: true" },
     });
   },

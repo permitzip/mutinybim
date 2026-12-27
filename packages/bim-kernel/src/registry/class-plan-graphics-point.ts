@@ -23,6 +23,10 @@ export interface ClassPlanGraphicsRow {
   readonly planGraphics: KindPlanGraphicsFace;
   /** Linework added over the record's body in a section (a ground line, a measured depth), whether or not its body reaches the cut. Null adds none. */
   readonly sectionGraphics?: KindSectionGraphicsFace;
+  /** Details within a cut body. Painted over the cut fill only where the solid meets the section plane. */
+  readonly cutGraphics?: KindSectionGraphicsFace;
+  /** The ids of the levels whose floor plans draw the record besides its own: what it states runs through several floors. Absent: its own level's only. */
+  readonly onLevels?: (el: BimElement, elements: Readonly<Record<string, BimElement>>) => readonly string[];
 }
 
 export const CLASS_PLAN_GRAPHICS_POINT = defineExtensionPoint<ClassPlanGraphicsRow>({
@@ -40,6 +44,7 @@ export function classPlanGraphicsRowProblems(rows: readonly ClassPlanGraphicsRow
     if (seen.has(row.classId)) out.push(`class plan graphics ${row.classId} is declared twice`);
     seen.add(row.classId);
     if (row.label.trim().length === 0) out.push(`class plan graphics ${row.classId} has no label`);
+    if (row.cutGraphics !== undefined && typeof row.cutGraphics !== "function") out.push(`class plan graphics ${row.classId}: cutGraphics must be a function`);
     if (typeof row.planGraphics !== "function") out.push(`class plan graphics ${row.classId}: planGraphics must be a function`);
   }
   return out;
@@ -90,7 +95,8 @@ function candidates(registry: Registry, table: Table, kind: string): readonly { 
   return out;
 }
 
-function classRowOf(el: BimElement, elements: Readonly<Record<string, BimElement>>, registry: Registry): ClassPlanGraphicsRow | null {
+/** Resolve the class once for both section overlays and details in the cut. */
+export function classGraphicsRowOf(el: BimElement, elements: Readonly<Record<string, BimElement>>, registry: Registry): ClassPlanGraphicsRow | null {
   const table = activePackSet().memo("kernel.class_plan_graphics#table", tableOf);
   if (table.rows.size === 0) return null;
   const explicit = "classId" in el && typeof el.classId === "string" ? rowFor(registry, table.rows, el.classId) : null;
@@ -100,12 +106,17 @@ function classRowOf(el: BimElement, elements: Readonly<Record<string, BimElement
 }
 
 /** The face that adds to `el`'s body in a section, by its class. Null when its class's row has none. */
-export const classSectionGraphicsFace = (el: BimElement, elements: Readonly<Record<string, BimElement>>, registry: Registry): KindSectionGraphicsFace | null => classRowOf(el, elements, registry)?.sectionGraphics ?? null;
+export const classSectionGraphicsFace = (el: BimElement, elements: Readonly<Record<string, BimElement>>, registry: Registry): KindSectionGraphicsFace | null => classGraphicsRowOf(el, elements, registry)?.sectionGraphics ?? null;
 
 /** The face that draws `el` by its class under `registry` (the set in force's classes): its explicit class's row, else the deepest recognised class's; null when none has a row. */
 export function classPlanGraphicsFace(el: BimElement, elements: Readonly<Record<string, BimElement>>, registry: Registry): KindPlanGraphicsFace | null {
-  return classRowOf(el, elements, registry)?.planGraphics ?? null;
+  return classGraphicsRowOf(el, elements, registry)?.planGraphics ?? null;
 }
+
+/** Whether any row in force draws records on levels besides their own, so a plan needs to look for them. */
+export const classesOnOtherLevels = (): ReadonlySet<string> => activePackSet().memo("kernel.class_plan_graphics#levels", (set) => new Set(set.items(CLASS_PLAN_GRAPHICS_POINT).flatMap((r) => (r.onLevels ? [r.classId] : []))));
+/** The levels a record of `classId` is drawn on besides its own. */
+export const classOnLevels = (classId: string, el: BimElement, elements: Readonly<Record<string, BimElement>>): readonly string[] => activePackSet().memo("kernel.class_plan_graphics#table", tableOf).rows.get(classId)?.onLevels?.(el, elements) ?? [];
 
 /** Plan graphics for `el` from its class's row, or null. */
 export function classPlanGraphicsOf(el: BimElement, ctx: PlanGraphicsContext, registry: Registry): readonly PlanGraphic[] | null {

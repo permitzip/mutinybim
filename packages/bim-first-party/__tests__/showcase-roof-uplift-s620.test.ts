@@ -4,13 +4,14 @@
  * Showcase S-620: stated wind uplift on S-611's house carried to its footings,
  * and the connectors checked for it. The sheet prints clean.
  */
-import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { ROOF_UPLIFT_IDS as IDS, ROOF_UPLIFT_SHEET_S620 } from "../src/seed/showcase-roof-uplift";
+import { GUEST_STUDY, guestStudy } from "../testing/showcase";
+import { GRAVITY_TRANSFER_GROUP } from "../src/seed/showcase-gravity-transfer";
+import { ROOF_UPLIFT_GROUP, ROOF_UPLIFT_IDS as IDS, ROOF_UPLIFT_SHEET_S620 } from "../src/seed/showcase-roof-uplift";
 import { playCopy, sheetProof } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { connectorSetOf, roofUpliftOf, upliftChecksOf, upliftLoadPathOf } from "@permitzip/bim-pack-structural";
 
-const model = createShowcaseDemoModel("showcase-s620");
+const model = guestStudy("showcase-s620", GRAVITY_TRANSFER_GROUP, ROOF_UPLIFT_GROUP);
 const inPack = <T>(f: () => T): T => withModelStatePacks(model, f);
 
 describe("Showcase S-620", () => {
@@ -45,7 +46,7 @@ describe("Showcase S-620", () => {
     expect(new Set(p.links.map((l) => l.step))).toEqual(new Set(["load", "member", "seat", "joint", "wall", "hold_down", "footing"]));
   });
   it("gives a guest none of the stated loads or products", () => {
-    const guest = inPack(() => playCopy(model)).model.elements;
+    const guest = inPack(() => playCopy(model, GUEST_STUDY)).model.elements;
     expect(JSON.stringify([guest[IDS.uplift] ?? null, guest[IDS.set] ?? null])).not.toMatch(/SYN-|Synthetic|capacit|psf|speedMph|roof_uplift_details|solePlates|footingStrength/);
   });
 });

@@ -2,7 +2,7 @@
 import type { BimElement } from "@permitzip/bim-kernel";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
-import { sdpwsDiaphragmSchema, sdpwsWallSchema } from "./sdpws";
+import { sdpwsAnchorBoltsSchema, sdpwsDiaphragmSchema, sdpwsWallSchema } from "./sdpws";
 
 /**
  * Where a lateral system's inputs are stored, and how they are read back.
@@ -27,6 +27,9 @@ import { sdpwsDiaphragmSchema, sdpwsWallSchema } from "./sdpws";
  *   from a segment's end, a collector factor, the gravity transfer set the
  *   dead load comes from;
  * - an engineer's review and the bearings it verified.
+ *
+ * A story force may also be worked out from the model's sizes and the pressures,
+ * weights and coefficients the engineer states (`options.loads`).
  *
  * No force, coefficient, capacity or factor is ever defaulted or looked up: an
  * unstated one is not used, and that is reported. Forces are in pounds, unit
@@ -80,7 +83,7 @@ export const lateralPartKeys = (key: string, max: number): readonly string[] => 
 /** How long each value may be, across its fields. */
 const MAX_OF: Readonly<Record<string, number>> = {
   [LATERAL_KEYS.basis]: LATERAL_PART_MAX, [LATERAL_KEYS.diaphragms]: LATERAL_TEXT_MAX, [LATERAL_KEYS.lines]: LATERAL_TEXT_MAX, [LATERAL_KEYS.wallTypes]: LATERAL_TEXT_MAX,
-  [LATERAL_KEYS.options]: 1200, [LATERAL_KEYS.review]: 800, [LATERAL_KEYS.verified]: 1200,
+  [LATERAL_KEYS.options]: 2000, [LATERAL_KEYS.review]: 800, [LATERAL_KEYS.verified]: 1200,
 };
 const text = (key: string, label: string, description: string, property: string): Param[] => {
   const maxLength = MAX_OF[key] ?? LATERAL_PART_MAX;
@@ -109,10 +112,10 @@ export function lateralSystemParameters(): PackParameterSet["parameters"] {
   return [
     ...[
     text(LATERAL_KEYS.basis, "Force basis", "JSON { basis: \"asd\" | \"strength\", source }: the level every stated force and capacity in this system is at. Nothing is converted between them.", "ForceBasis"),
-    text(LATERAL_KEYS.diaphragms, "Diaphragms", "JSON list: each { id (a slab or roof), distribution (flexible | rigid), forces: { x?, y? } each { wind?, seismic? } as { lb, source }, eccentricity?: { ratio, source }, allowable?: { wind?, seismic? } as { plf, source } or sdpws?: the assembly, with its nominal unit shear by direction from SDPWS; chordCapacity?, collectorCapacity?: { lb, source } }.", "Diaphragms"),
-    text(LATERAL_KEYS.lines, "Shear wall lines", "JSON list: each { id, direction (x | y), supports (a diaphragm id), walls: [{ wall, type }] }. Engineer-defined: nothing is inferred.", "ShearWallLines"),
-    text(LATERAL_KEYS.wallTypes, "Shear wall types", "JSON object of types: { unitShear?: { wind?, seismic? } as { plf, source }, maxAspect?: { ratio, source }, holdDown?: { lb, source, product? }, sillAnchorage?: { plf, source }, wallDead?: { psf, source }, sdpws?: a wood structural panel assembly with its nominal unit shear from SDPWS Table 4.3A, in place of unitShear }. Never looked up.", "ShearWallTypes"),
-    text(LATERAL_KEYS.options, "Lateral options", "JSON: deadFactor?: { factor, source }, holdDownOffsetIn?: { in, source }, collectorFactor?: { factor, source }, gravityTransfer?: an id, seismicDesignCategory?: { sdc, source }, drift?: { wind?: { maxRatio, source }, seismic?: { maxRatio, cd, ie, source } }.", "LateralOptions"),
+    text(LATERAL_KEYS.diaphragms, "Diaphragms", "JSON list: each { id (a slab or roof), distribution (flexible | rigid | semi_rigid: the larger of the two), forces: { x?, y? } each { wind?, seismic? } as { lb, source }, eccentricity?: { ratio, source }, allowable?: { wind?, seismic? } as { plf, source } or sdpws?: the assembly, with its nominal unit shear by direction from SDPWS; chordCapacity?, collectorCapacity?: { lb, source } }.", "Diaphragms"),
+    text(LATERAL_KEYS.lines, "Shear wall lines", "JSON list: each { id, direction (x | y), supports (a diaphragm id), walls: [{ wall, type, method? (perforated | ftao: the whole wall as one, by SDPWS; left out, each full-height piece on its own) }] }. Engineer-defined: nothing is inferred.", "ShearWallLines"),
+    text(LATERAL_KEYS.wallTypes, "Shear wall types", "JSON object of types: { unitShear?: { wind?, seismic? } as { plf, source }, maxAspect?: { ratio, source }, holdDown?: { lb, source, product? }, sillAnchorage?: { plf, source }, wallDead?: { psf, source }, sdpws?: a wood structural panel assembly with its nominal unit shear from SDPWS Table 4.3A, in place of unitShear, and otherFace? for sheathing on both; anchorBolts?: { diameterIn, washer, source } }. Never looked up.", "ShearWallTypes"),
+    text(LATERAL_KEYS.options, "Lateral options", "JSON: loads?: { wind?: { x?, y? each { wallPsf, roofPsf }, source }, seismic?: { cs, k, floorPsf, roofPsf, wallPsf?, source } } (story forces worked out from the model), deadFactor?: { factor, source }, holdDownOffsetIn?: { in, source }, collectorFactor?: { factor, source }, gravityTransfer?: an id, seismicDesignCategory?: { sdc, source }, drift?: { wind?: { maxRatio, source }, seismic?: { maxRatio, cd, ie, source } }.", "LateralOptions"),
     text(LATERAL_KEYS.review, "Engineer's review", "Written when an engineer reviews the system, JSON: by, date, source, and digests of the geometry (diaphragm outlines and holes included), forces (with the Code of Record's edition and source) and capacities (with each wall's type) reviewed. A change to any of them makes the review stale.", "Review"),
     text(LATERAL_KEYS.verified, "Verified connections", "The connections (hold-downs, anchorage, collectors, foundations) an engineer verified, as a JSON list of ids from the system's read, or [\"*\"].", "VerifiedConnections"),
     ].flat(),
@@ -129,7 +132,8 @@ const ident = z.string().trim().min(1).max(200);
 const basis = z.strictObject({ basis: z.enum(["asd", "strength"]), source });
 const diaphragm = z.strictObject({
   id: ident,
-  distribution: z.enum(["flexible", "rigid"]),
+  /** `semi_rigid`: solved as flexible and as rigid, and the larger force taken everywhere (SDPWS 4.1.7.3). */
+  distribution: z.enum(["flexible", "rigid", "semi_rigid"]),
   forces: z.strictObject({ x: byKind(lb).optional(), y: byKind(lb).optional() }),
   eccentricity: z.strictObject({ ratio: z.number().finite().nonnegative().max(0.25), source }).optional(),
   allowable: byKind(plf).optional(),
@@ -138,12 +142,18 @@ const diaphragm = z.strictObject({
   /** What its chord and its collectors can carry, as the engineer states it, at the system's basis. */
   chordCapacity: capacityLb.optional(),
   collectorCapacity: capacityLb.optional(),
+  /** What the strap and blocking along an opening's edge can carry past its corners, at the system's basis. */
+  openingTie: capacityLb.optional(),
 });
 const line = z.strictObject({
   id: z.string().trim().min(1).max(24),
   direction: z.enum(["x", "y"]),
   supports: ident,
-  walls: z.array(z.strictObject({ wall: ident, type: z.string().trim().min(1).max(40) })).min(1).max(40),
+  /**
+   * `method`: how a wall with openings resists. Left out, each full-height piece is its own shear wall (segmented).
+   * "perforated" and "ftao" take the whole wall as one, by SDPWS 4.3.5.6 or by force transfer around its openings.
+   */
+  walls: z.array(z.strictObject({ wall: ident, type: z.string().trim().min(1).max(40), method: z.enum(["perforated", "ftao"]).optional() })).min(1).max(40),
 });
 const wallType = z.strictObject({
   unitShear: byKind(plf).optional(),
@@ -153,8 +163,26 @@ const wallType = z.strictObject({
   wallDead: z.strictObject({ psf: z.number().finite().nonnegative().max(500), source }).optional(),
   /** A wood structural panel wall by SDPWS, in place of `unitShear`. */
   sdpws: sdpwsWallSchema.optional(),
+  /** Its bolts to the foundation, for the washers SDPWS 4.3.6.4.3 asks for. Their shear is `sillAnchorage`. */
+  anchorBolts: sdpwsAnchorBoltsSchema.optional(),
+  /** A perforated wall's bottom plate anchorage against uplift along its full-height sheathing (SDPWS 4.3.6.4.2.1). */
+  plateUplift: plf.optional(),
+  /** The strap or blocking at an opening's corners in a force transfer wall. */
+  openingStrap: capacityLb.optional(),
+  /** Its shear leaves through toe-nails: SDPWS 4.1.10 limits them in Seismic Design Categories D to F. */
+  toeNailed: z.boolean().optional(),
+});
+const psf = z.number().finite().nonnegative().max(500);
+const face = z.strictObject({ wallPsf: psf, roofPsf: psf });
+/** What the story forces are worked out from, in place of typing each (`story-forces.ts`). At the system's basis. */
+const loads = z.strictObject({
+  /** The net horizontal pressure on the building's projected wall and roof, for wind along x and along y. */
+  wind: z.strictObject({ x: face.optional(), y: face.optional(), source }).refine((w) => w.x !== undefined || w.y !== undefined, "state x, y or both").optional(),
+  /** Base shear = cs times the weight; shared by weight times height to the power k. */
+  seismic: z.strictObject({ cs: z.number().finite().positive().max(3), k: z.number().finite().min(1).max(2), floorPsf: psf, roofPsf: psf, wallPsf: psf.optional(), source }).optional(),
 });
 const options = z.strictObject({
+  loads: loads.optional(),
   deadFactor: z.strictObject({ factor: z.number().finite().nonnegative().max(1.5), source }).optional(),
   holdDownOffsetIn: z.strictObject({ in: z.number().finite().nonnegative().max(24), source }).optional(),
   collectorFactor: z.strictObject({ factor: z.number().finite().min(1).max(5), source }).optional(),
@@ -178,15 +206,20 @@ const review = z.strictObject({
 const ids = z.array(z.string().trim().min(1).max(200)).max(80);
 
 export const lateralBasisSchema = basis;
-export const lateralDiaphragmsSchema = z.array(diaphragm).min(1).max(8);
+/** Each semi-rigid diaphragm doubles the cases: every mix of flexible and rigid is solved. */
+const SEMI_RIGID_MAX = 3;
+export const lateralDiaphragmsSchema = z.array(diaphragm).min(1).max(8).refine((ds) => ds.filter((d) => d.distribution === "semi_rigid").length <= SEMI_RIGID_MAX, `at most ${SEMI_RIGID_MAX} diaphragms can be semi-rigid in one system`);
 export const lateralLinesSchema = z.array(line).min(1).max(40);
 export const lateralWallTypesSchema = z.record(z.string().trim().min(1).max(40), wallType);
 export const lateralOptionsSchema = options;
 export type LateralBasis = z.infer<typeof basis>;
 export type LateralDiaphragmSpec = z.infer<typeof diaphragm>;
+/** How a case takes a diaphragm: a semi-rigid one is flexible in one case and rigid in another. */
+export const distributionIn = (d: Pick<LateralDiaphragmSpec, "id" | "distribution">, c: { readonly taken?: Readonly<Record<string, "flexible" | "rigid">> } | undefined): "flexible" | "rigid" => (d.distribution === "semi_rigid" ? c?.taken?.[d.id] ?? "flexible" : d.distribution);
 export type LateralLineSpec = z.infer<typeof line>;
 export type LateralWallType = z.infer<typeof wallType>;
 export type LateralOptions = z.infer<typeof options>;
+export type LateralLoads = z.infer<typeof loads>;
 export type LateralReview = z.infer<typeof review>;
 export type StatedForce = z.infer<typeof lb>;
 export type StatedUnitShear = z.infer<typeof plf>;
@@ -261,7 +294,7 @@ export function lateralSettingValues(s: LateralSystemInput): { readonly values: 
     [LATERAL_KEYS.diaphragms, lateralDiaphragmsSchema, s.diaphragms, "diaphragms", LATERAL_TEXT_MAX],
     [LATERAL_KEYS.lines, lateralLinesSchema, s.lines, "lines", LATERAL_TEXT_MAX],
     [LATERAL_KEYS.wallTypes, lateralWallTypesSchema, s.wallTypes, "wallTypes", LATERAL_TEXT_MAX],
-    [LATERAL_KEYS.options, options, s.options ?? {}, "options", MAX_OF[LATERAL_KEYS.options] ?? 1200],
+    [LATERAL_KEYS.options, options, s.options ?? {}, "options", MAX_OF[LATERAL_KEYS.options] ?? 2000],
   ] as const;
   const out: Record<string, string | null> = {};
   for (const [key, schema, value, what, max] of checks) {
@@ -277,6 +310,10 @@ export function lateralSettingValues(s: LateralSystemInput): { readonly values: 
   if (new Set(ds).size !== ds.length) return { refused: "a diaphragm is listed twice: its force would be counted twice." };
   for (const [id, t] of Object.entries(s.wallTypes)) if (t.unitShear && t.sdpws) return { refused: `wall type ${id} states both unitShear and sdpws: state the allowable or the assembly, not both.` };
   for (const d of s.diaphragms) if (d.allowable && d.sdpws) return { refused: `diaphragm ${d.id} states both allowable and sdpws: state the allowable or the assembly, not both.` };
+  for (const d of s.diaphragms) for (const dir of ["x", "y"] as const) {
+    if (d.forces[dir]?.wind && s.options?.loads?.wind?.[dir]) return { refused: `diaphragm ${d.id} states its wind force in ${dir}, and options.loads works it out: use one or the other.` };
+    if (d.forces[dir]?.seismic && s.options?.loads?.seismic) return { refused: `diaphragm ${d.id} states its seismic force in ${dir}, and options.loads works it out: use one or the other.` };
+  }
   for (const l of s.lines) {
     if (!ds.includes(l.supports)) return { refused: `line ${l.id} supports ${l.supports}, which is not a listed diaphragm.` };
     for (const w of l.walls) if (!s.wallTypes[w.type]) return { refused: `line ${l.id} wall ${w.wall} is type ${w.type}, which is not a stated shear wall type.` };

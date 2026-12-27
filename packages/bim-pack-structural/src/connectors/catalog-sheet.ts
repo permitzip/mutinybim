@@ -3,6 +3,7 @@ import { unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
+import { comparedOn } from "../catalog-source";
 import { catalogIssue, catalogUses, connectorCatalogs, isConnectorCatalog, readConnectorCatalog } from "./connector-catalog";
 import { capacityWords, fastenerWords, rangeWords } from "./connector-words";
 import { isConnectorSet, readConnectorSettings } from "./connector-settings";
@@ -35,9 +36,9 @@ export function connectorCatalogSheetSpec(model: ModelState, request: CalcSheetB
       { section: "Use", note: "A capacity is used only at the load duration, basis and wood it is published for. None is scaled, converted or read between." },
     ],
     sections: [
-      { title: "Records (as entered)", headers: ["Model", "Use", "Capacities", "Fasteners", "Takes, in", "Limits and conditions", "Page"], rows: names.map((name) => {
+      { title: "Records (as entered)", headers: ["Model", "Capacities", "Fasteners", "Takes, and its limits", "Compared"], rows: names.map((name) => {
         const r = catalog.records[name];
-        return r ? [print(name), r.use.join(", ").replace(/_/g, " "), print(capacityWords(r)), print(fastenerWords(r.fasteners)), rangeWords(r.fits), print(limits(name)), print(r.page ?? "-")] : [name];
+        return r ? [`${print(name)}, ${r.use.join(", ").replace(/_/g, " ")}`, print(capacityWords(r)), print(fastenerWords(r.fasteners)), `${rangeWords(r.fits)}; ${print(limits(name))}`, `${comparedOn(r.verification) ?? "NOT COMPARED"}${r.page ? `, ${print(r.page)}` : ""}`] : [name];
       }) },
       { title: "Copied into", headers: ["Set", "Product", "Model", "Connections", "Against this catalog"], rows: uses.length ? uses.map((u) => {
         const set = model.elements[u.set];
@@ -58,11 +59,11 @@ const reason = (r: ConnectorComparisonRow): string => {
   const said = from < 0 ? why : why.slice(from + r.model.length + 3);
   return said.length > 160 ? `${said.slice(0, 157)}...` : said;
 };
-const comparisonRow = (id: string, r: ConnectorComparisonRow): string[] => {
+const comparisonRow = (r: ConnectorComparisonRow): string[] => {
   const g = r.governing;
   return [
-    id, print(r.model), r.productId === null ? "catalog only" : print(r.productId),
-    g ? `${Math.round(g.demand.lb)} lb ${g.demand.direction}, ${print(g.demand.name)}` : "-", g?.capacity ? `${g.capacity} lb` : "not stated", g?.ratio != null ? g.ratio.toFixed(2) : "-",
+    `${print(r.model)}, ${r.productId === null ? "catalog only" : r.productId === r.model ? "in library" : `in library as ${print(r.productId)}`}`,
+    g ? `${Math.round(g.demand.lb)} lb ${g.demand.direction}, ${print(g.demand.name)}, on ${g.capacity ? `${g.capacity} lb` : "none stated"}` : "-", g?.ratio != null ? g.ratio.toFixed(2) : "-",
     String(r.product.fasteners.reduce((n, f) => n + f.count, 0) || "-"), r.fits ? "PASSES" : print(reason(r)),
   ];
 };
@@ -83,9 +84,9 @@ export function connectorComparisonSheetSpec(model: ModelState, request: CalcShe
       { section: "Choosing", note: "Nothing here is chosen. A catalog's record is copied into the set's library, then chosen, each by its own step." },
     ],
     sections: [
-      { title: "Products tried on each connection", headers: ["Mark", "Model", "In library as", "Governing load", "Capacity", "Ratio", "Fasteners", "Result"], rows: tried.flatMap(({ c, rows }) => [
-        ...rows.slice(0, SHOWN).map((r) => comparisonRow(c.id, r)), ...(rows.length > SHOWN ? [[c.id, `and ${rows.length - SHOWN} more`, "", "", "", "", "", ""]] : []),
-      ]) },
+      ...tried.map(({ c, rows }) => ({ title: `Products tried on ${c.id}`, headers: ["Product", "Load on capacity", "Ratio", "Fasteners", "Result"], rows: [
+        ...rows.slice(0, SHOWN).map(comparisonRow), ...(rows.length > SHOWN ? [[`and ${rows.length - SHOWN} more`, "", "", "", ""]] : []),
+      ] })),
       { title: "Chosen now", headers: ["Mark", "Product", "Status", "Choice"], rows: read.connections.map((c) => [c.id, print(c.product?.model ?? "NOT CHOSEN"), c.status.replace(/_/g, " "), c.choice]) },
     ],
     result: { key: "tried", label: "Pairs tried (a comparison, not a choice)" },
@@ -107,7 +108,8 @@ export const CONNECTOR_CATALOG_BLOCK_DEPENDENCY: BlockDependencyDef = {
 };
 export const CONNECTOR_COMPARISON_BLOCK_DEPENDENCY: BlockDependencyDef = {
   id: CONNECTOR_COMPARISON_SHEET_ID,
-  collect(elements, id, out) {
+  collect(elements, id, out, opts) {
+    if (opts?.calc !== CONNECTOR_COMPARISON_SHEET_ID) return false;
     const el = elements[id];
     if (!el || !isConnectorSet(el)) return false;
     out.add(el.id);
@@ -115,5 +117,5 @@ export const CONNECTOR_COMPARISON_BLOCK_DEPENDENCY: BlockDependencyDef = {
     for (const c of connectorCatalogs(elements)) out.add(c.id);
     return true;
   },
-  couldRead: (elements, id, candidate) => isConnectorSet(elements[id]) && ["wall", "component", "beam", "column", "determination"].includes(candidate.kind),
+  couldRead: (elements, id, candidate, opts) => opts?.calc === CONNECTOR_COMPARISON_SHEET_ID && isConnectorSet(elements[id]) && isConnectorCatalog(candidate),
 };

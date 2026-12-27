@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+import { catalogVerificationSchema, comparedOn } from "../catalog-source";
+import { csvCells, csvList, csvListItems, csvPlain, csvTable } from "@permitzip/bim-kernel";
 import { productProblem, connectorProductSchema } from "./connector-settings";
-import type { ConnectorRecord } from "./connector-catalog";
+import type { ConnectorRecord, ConnectorRecords } from "./connector-catalog";
 
 /**
  * Connector records from a table (CSV) the engineer has the right to use: one
@@ -11,7 +13,7 @@ import type { ConnectorRecord } from "./connector-catalog";
  */
 
 const NUMBERS = ["capacity_lb", "duration", "time_effect", "sg", "width_min_in", "width_max_in", "depth_min_in", "depth_max_in", "onto_min_in", "onto_max_in", "skew_max_deg", "slope_max_deg"] as const;
-const TEXTS = ["model", "use", "basis", "direction", "fasteners", "service", "restrictions", "interaction", "page"] as const;
+const TEXTS = ["model", "use", "basis", "direction", "fasteners", "service", "restrictions", "interaction", "page", "compared_on"] as const;
 export const CONNECTOR_CSV_COLUMNS = [...TEXTS, ...NUMBERS] as const;
 type Column = (typeof CONNECTOR_CSV_COLUMNS)[number];
 const NEEDED: readonly Column[] = ["model", "use", "basis", "direction", "capacity_lb", "fasteners"];
@@ -20,34 +22,11 @@ const PER_ROW: readonly Column[] = ["direction", "capacity_lb", "duration", "tim
 
 export interface RefusedRecord { readonly model: string; readonly row: number; readonly why: string }
 
-/** Cells of a CSV text, quotes and doubled quotes as RFC 4180 has them; or the row an open quote starts on. */
-function cells(text: string): string[][] | number {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  let from = 1;
-  const src = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const endRow = () => { row.push(cell); rows.push(row); row = []; cell = ""; };
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i] ?? "";
-    if (quoted) {
-      if (ch !== '"') cell += ch;
-      else if (src[i + 1] === '"') { cell += ch; i++; }
-      else quoted = false;
-    } else if (ch === '"' && !cell.trim()) { quoted = true; cell = ""; from = rows.length + 1; }
-    else if (ch === ",") { row.push(cell); cell = ""; }
-    else if (ch === "\n") endRow();
-    else cell += ch;
-  }
-  if (quoted) return from;
-  if (cell || row.length) endRow();
-  return rows;
-}
-
 /** "14 x 16d common into header; 6 x 16d common into joist", or null. */
 function fastenersOf(text: string): ConnectorRecord["fasteners"] | null {
-  const out = text.split(";").map((t) => t.trim()).filter(Boolean).map((t) => {
+  const items = csvListItems(text);
+  if (!items) return null;
+  const out = items.map((t) => {
     const x = t.indexOf(" x ");
     const into = t.lastIndexOf(" into ");
     const count = Number(t.slice(0, x));
@@ -57,7 +36,7 @@ function fastenersOf(text: string): ConnectorRecord["fasteners"] | null {
 }
 
 export function connectorRecordsFromCsv(text: string): { readonly records: Readonly<Record<string, ConnectorRecord>>; readonly refused: readonly RefusedRecord[] } | { readonly refusedFile: string } {
-  const table = cells(text);
+  const table = csvCells(text);
   if (typeof table === "number") return { refusedFile: `row ${table} opens a quote that is never closed.` };
   const head = (table[0] ?? []).map((h) => h.trim().toLowerCase());
   const unknown = head.filter((h) => !CONNECTOR_CSV_COLUMNS.some((c) => c === h));
@@ -70,10 +49,13 @@ export function connectorRecordsFromCsv(text: string): { readonly records: Reado
   const refused: RefusedRecord[] = [];
   for (const [i, r] of table.entries()) {
     if (i === 0 || r.every((c) => !c.trim())) continue;
-    const at = Object.fromEntries(head.map((h, k) => [h, (r[k] ?? "").trim()]));
+    const at = Object.fromEntries(head.map((h, k) => [h, csvPlain(r[k] ?? "")]));
     const model = at.model ?? "";
     if (!model) { refused.push({ model: "", row: i + 1, why: "names no model" }); continue; }
-    groups.set(model, [...(groups.get(model) ?? []), { row: i + 1, at: r.length > head.length ? { ...at, extra: "yes" } : at }]);
+    const row = { row: i + 1, at: r.length > head.length ? { ...at, extra: "yes" } : at };
+    const existing = groups.get(model);
+    if (existing) existing.push(row);
+    else groups.set(model, [row]);
   }
   const records: Record<string, ConnectorRecord> = {};
   for (const [model, rows] of groups) {
@@ -108,19 +90,43 @@ function recordOf(rows: readonly { readonly row: number; readonly at: Readonly<R
   for (const [k, v] of Object.entries(fits)) if (v === null) return { row: first, why: `${k} needs both ${k}_min_in and ${k}_max_in, the lesser first` };
   const fasteners = fastenersOf(whole.fasteners ?? "");
   if (!fasteners?.length) return { row: first, why: `fasteners is "${whole.fasteners ?? ""}": write each as "14 x 16d common into header", with ; between them` };
-  const list = (c: Column) => (whole[c] ?? "").split(";").map((t) => t.trim()).filter(Boolean);
+  const use = csvListItems(whole.use ?? "");
+  const service = csvListItems(whole.service ?? "");
+  const restrictions = csvListItems(whole.restrictions ?? "");
+  if (!use || !service || !restrictions) return { row: first, why: "malformed list in use, service or restrictions" };
   const skewDeg = n(whole, "skew_max_deg");
   const slopeDeg = n(whole, "slope_max_deg");
   const drop = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
-  const limits = drop({ skewDeg, slopeDeg, service: list("service").length ? list("service") : undefined });
+  const limits = drop({ skewDeg, slopeDeg, service: service.length ? service : undefined });
   const sizes = drop(fits);
   const parsed = connectorProductSchema.omit({ origin: true, maker: true, model: true, source: true, revision: true, from: true }).safeParse(drop({
-    use: list("use"), basis: (whole.basis ?? "").toLowerCase(), fasteners,
+    use, basis: (whole.basis ?? "").toLowerCase(), fasteners,
     capacities: rows.map(({ at }) => drop({ direction: (at.direction ?? "").toLowerCase(), lb: Number(at.capacity_lb), duration: n(at, "duration"), timeEffect: n(at, "time_effect"), sg: n(at, "sg") })),
     fits: Object.keys(sizes).length ? sizes : undefined, limits: Object.keys(limits).length ? limits : undefined,
-    interaction: whole.interaction ? { rule: "linear", source: whole.interaction } : undefined, restrictions: list("restrictions").length ? list("restrictions") : undefined, page: whole.page,
+    interaction: whole.interaction ? { rule: "linear", source: whole.interaction } : undefined, restrictions: restrictions.length ? restrictions : undefined, page: whole.page,
   }));
   if (!parsed.success) return { row: first, why: parsed.error.issues.slice(0, 2).map((i) => `${i.path.join(".")} ${i.message}`).join("; ") };
   const why = productProblem(parsed.data);
-  return why ? { row: first, why } : { record: parsed.data };
+  if (why) return { row: first, why };
+  const verified = catalogVerificationSchema.safeParse(whole.compared_on ? { status: "compared_with_document", on: whole.compared_on } : { status: "not_compared" });
+  return verified.success ? { record: { ...parsed.data, verification: verified.data } } : { row: first, why: `compared_on ${verified.error.issues[0]?.message ?? "can't be read"}` };
+}
+
+/** Records as the table connectorRecordsFromCsv reads, a row for each capacity. leftOut names what a record holds that has no column. */
+export function connectorRecordsToCsv(records: ConnectorRecords): { readonly csv: string; readonly leftOut: readonly { readonly model: string; readonly what: string }[] } {
+  const leftOut: { model: string; what: string }[] = [];
+  const num = (v: number | undefined) => (v === undefined ? undefined : String(v));
+  const rows = Object.entries(records).sort(([a], [b]) => a.localeCompare(b)).flatMap(([model, r]) => {
+    if (r.drawn) leftOut.push({ model, what: "drawn size" });
+    if (r.capacities.some((c) => c.source)) leftOut.push({ model, what: "a capacity's own source" });
+    if (r.verification?.status === "compared_with_document" && r.verification.note) leftOut.push({ model, what: "the note on its comparison" });
+    const whole = {
+      model, use: csvList(r.use), basis: r.basis, fasteners: csvList(r.fasteners.map((f) => `${f.count} x ${f.type} into ${f.into}`)), service: csvList(r.limits?.service),
+      restrictions: csvList(r.restrictions), interaction: r.interaction?.source, page: r.page, compared_on: comparedOn(r.verification) ?? undefined,
+      ...Object.fromEntries((["width", "depth", "onto"] as const).flatMap((k) => [[`${k}_min_in`, num(r.fits?.[k]?.[0])], [`${k}_max_in`, num(r.fits?.[k]?.[1])]])),
+      skew_max_deg: num(r.limits?.skewDeg), slope_max_deg: num(r.limits?.slopeDeg),
+    };
+    return r.capacities.map((c) => ({ ...whole, direction: c.direction, capacity_lb: num(c.lb), duration: num(c.duration), time_effect: num(c.timeEffect), sg: num(c.sg) }));
+  });
+  return { csv: csvTable(CONNECTOR_CSV_COLUMNS, rows), leftOut };
 }

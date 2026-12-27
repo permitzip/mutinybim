@@ -82,6 +82,8 @@ export interface LegendTableSpec {
   readonly discipline?: string;
   /** Include active routed systems: `true` (default), `false` (hide), or an array of system ids / service kinds to include. */
   readonly includeSystems?: boolean | readonly string[];
+  /** Keep these exact system IDs out of both the live line samples and the transition symbols. */
+  readonly excludeSystemIds?: readonly string[];
   /** Include vertical run rise/drop/tee transition symbols: `true` (default — auto-detected from active runs/fittings), `false` (hide), or an explicit list of symbol kinds. */
   readonly includeRiseDrop?: boolean | readonly LegendRiseDropKind[];
   /** Line representation for rise/drop symbols (`"auto"` detects single-line vs double-line and round vs rectangular from model runs). */
@@ -154,13 +156,22 @@ export const GAS_TABLE_ZONE_REFUSAL = "A gas schedule lists the whole model or o
 const id = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 const scope = z.discriminatedUnion("kind", [z.object({ kind: z.literal("model") }).strict(), z.object({ kind: z.literal("level"), levelId: id }).strict(), z.object({ kind: z.literal("zone"), zoneId: id }).strict()]);
 
+/** One row, whether supplied in a full table or edited by key. */
+export const keynoteEntrySchema = z
+  .object({
+    key: z.string().trim().min(1).max(24),
+    text: z.string().trim().min(1).max(1000),
+    group: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
+
 /** A table as commands take it and undo restores it (ids as plain strings). */
 const keynoteTable = z
   .object({
     id: z.string().trim().min(1).max(200),
     revision: z.number().int().min(1),
     name: z.string().trim().min(1).max(200),
-    keynotes: z.array(z.object({ key: z.string().trim().min(1).max(24), text: z.string().trim().min(1).max(1000), group: z.string().trim().min(1).max(120).optional() }).strict()).max(5000),
+    keynotes: z.array(keynoteEntrySchema).max(5000),
   })
   .strict();
 
@@ -215,6 +226,7 @@ export const blockTableInputSchema = z.union([
       kind: z.literal("keynotes"),
       sheetId: id,
       table: keynoteTable,
+      keyScope: z.enum(["visible", "visible_defined", "all_defined"]).optional(),
       keyBadge: keynoteBadgeShapeSchema.optional(),
       showGroups: z.boolean().optional(),
       showColumnHeaders: z.boolean().optional(),
@@ -227,6 +239,7 @@ export const blockTableInputSchema = z.union([
       kind: z.literal("legend"),
       discipline: z.string().trim().min(1).max(80).optional(),
       includeSystems: z.union([z.boolean(), z.array(z.string().trim().min(1).max(80)).max(60)]).optional(),
+      excludeSystemIds: z.array(id).max(60).optional(),
       includeRiseDrop: z
         .union([z.boolean(), z.array(z.enum(["elbow_up", "elbow_down", "tee_up", "tee_down", "up_and_down"])).max(10)])
         .optional(),
@@ -257,6 +270,7 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
       kind: "keynotes",
       sheetId: asElementId(input.sheetId),
       table: input.table,
+      ...(input.keyScope !== undefined ? { keyScope: input.keyScope } : {}),
       ...(input.keyBadge !== undefined ? { keyBadge: input.keyBadge } : {}),
       ...(input.showGroups !== undefined ? { showGroups: input.showGroups } : {}),
       ...(input.showColumnHeaders !== undefined ? { showColumnHeaders: input.showColumnHeaders } : {}),
@@ -269,6 +283,7 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
       kind: "legend",
       ...(input.discipline !== undefined ? { discipline: input.discipline } : {}),
       ...(input.includeSystems !== undefined ? { includeSystems: Array.isArray(input.includeSystems) ? [...input.includeSystems] : input.includeSystems } : {}),
+      ...(input.excludeSystemIds !== undefined ? { excludeSystemIds: [...input.excludeSystemIds] } : {}),
       ...(input.includeRiseDrop !== undefined ? { includeRiseDrop: Array.isArray(input.includeRiseDrop) ? [...input.includeRiseDrop] : input.includeRiseDrop } : {}),
       ...(input.riseDropDetail !== undefined ? { riseDropDetail: input.riseDropDetail } : {}),
       ...(input.includeParts !== undefined ? { includeParts: input.includeParts } : {}),

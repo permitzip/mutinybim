@@ -2,6 +2,8 @@
 import { lengthText, levelOf, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { penetration, type Convex, type P3, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { isConnectorSet } from "../connectors/connector-settings";
+import { FRAMED_WALL_HINT, wallContactOf } from "../wood-framing/wall-contact";
+import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { floorFramingOf, type PlacedFloorMember } from "./floor-framing-from-model";
 import { savedFloorPartIds } from "./floor-framing-save";
 import { isFloorFraming } from "./floor-framing-settings";
@@ -55,7 +57,7 @@ const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => 
 
 export const floorFramingInputsRule = (pack: string): RuleDef => ({
   id: FLOOR_FRAMING_INPUTS_RULE_ID, version: 1, pack, severity: "error",
-  title: "Wood floor framing that cannot be framed: a joist end over no support, an opening or girder it cannot frame, an angled edge, or a setting not stated",
+  title: "Wood floor framing that cannot be framed: a joist end over no support, an opening or girder it cannot frame, an edge too short or too near the joists' direction, a cantilever without its backspan, or a setting not stated",
   scope: "element", kinds: ["component"], dependencyIds,
   limits: "Geometry and stated inputs only. It does not size a joist, header or girder, and checks no code requirement.",
   run: runFor("error", FLOOR_FRAMING_INPUTS_RULE_ID),
@@ -75,12 +77,16 @@ export function memberConvex(m: PlacedFloorMember, floorMm: number): Convex {
   const z1 = floorMm + m.zTop;
   const ring = m.outline;
   const points: P3[] = [...ring.map((p) => ({ x: p.x, y: p.y, z: z0 })), ...ring.map((p) => ({ x: p.x, y: p.y, z: z1 }))];
-  const [a, b, , d] = ring;
   const unit = (x: number, y: number): P3 => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l, z: 0 }; };
-  const e1 = a && b ? unit(b.x - a.x, b.y - a.y) : { x: 1, y: 0, z: 0 };
-  const e2 = a && d ? unit(d.x - a.x, d.y - a.y) : { x: 0, y: 1, z: 0 };
+  // Each side of its plan, once: an end cut at an angle is not square to its length.
+  const sides: P3[] = [];
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length] ?? p;
+    const e = unit(q.x - p.x, q.y - p.y);
+    if (Math.hypot(e.x, e.y) > 0.5 && !sides.some((x) => Math.abs(x.x * e.y - x.y * e.x) < 1e-6)) sides.push(e);
+  });
   const up = { x: 0, y: 0, z: 1 };
-  return { points, normals: [e1, e2, up], edges: [e1, e2, up] };
+  return { points, normals: [...sides.map((e) => ({ x: e.y, y: -e.x, z: 0 })), up], edges: [...sides, up] };
 }
 
 const CLASH_KINDS = new Set(["structure", "architecture", "roof"]);
@@ -94,6 +100,7 @@ function runClash(ctx: RuleContext, el: BimElement): void {
   const floorMm = levelOf(ctx.model.elements, el)?.elevationMm ?? 0;
   // Its own floor, the supports it bears on and its own saved parts are where it is meant to be.
   const own = new Set<string>([el.id, ...(read.floorId ? [read.floorId] : []), ...read.settings.settings.supports, ...savedFloorPartIds(ctx.model.elements, el.id)]);
+  const contact = wallContactOf(ctx.model.elements, read.settings.settings.supports);
   const reported = new Set<string>();
   for (const m of read.members) {
     const piece = memberConvex(m, floorMm);
@@ -109,6 +116,8 @@ function runClash(ctx: RuleContext, el: BimElement): void {
       if (!other || isConnectorSet(other) || !ctx.coexists(el.id, otherId)) continue;
       // Two floor sets report a meeting once, from the one whose id sorts first.
       if (isFloorFraming(other) && otherId < el.id) continue;
+      // A framed wall is met stud by stud and plate by plate, in its framing set, not as one solid.
+      if (contact.framed(otherId)) continue;
       let depth = -Infinity;
       for (const p of near.pieces()) depth = Math.max(depth, penetration(piece, p));
       if (!(depth > tol)) continue;
@@ -118,7 +127,7 @@ function runClash(ctx: RuleContext, el: BimElement): void {
       ctx.emit({
         rule: FLOOR_FRAMING_CLASH_RULE_ID, severity: "error", elementIds: [el.id, otherId], at: atOf(el, c, (box.min.z + box.max.z) / 2),
         message: `Floor framing member ${m.key} (${m.role.replace("_", " ")}, ${m.size}) overlaps ${ctx.name(otherId)} by ${amount}`.slice(0, 160),
-        fix: { tool: "bim_run_script", hint: `move ${ctx.name(otherId)}, or change the floor framing; nothing is cut automatically`.slice(0, 120) },
+        fix: { tool: "bim_run_script", hint: (isWallFraming(other) ? FRAMED_WALL_HINT : `move ${ctx.name(otherId)}, or change the floor framing; nothing is cut automatically`).slice(0, 120) },
       });
     }
   }

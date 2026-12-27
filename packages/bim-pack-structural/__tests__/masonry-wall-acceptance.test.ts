@@ -8,6 +8,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { masonryWallOf } from "../src";
 import { building, defineScript, runScript, sliceModel, structural, units, type MasonryWallInfo, type MasonryWallSpec, type ScriptContext } from "@permitzip/bim-script";
 
 installFirstPartyAddOns();
@@ -169,6 +170,25 @@ describe("acceptance", () => {
     // 48 in takes half of the 48.375 in opening too: 25 psf becomes 37.6 across 10 ft, 188 lb at each end of a foot of it.
     const strip = check(r, /Strip before/, "shear")!;
     expect(strip.demand).toBeCloseTo((25 * (48 + 48.375 / 2)) / 48 * 5 + (900 * (48 + 48.375 / 2)) / 48 / 120, 6);
+  });
+
+  it.each(["strength", "allowable"] as const)("credits one actual bar over a 144 in strip in %s design", async (method) => {
+    const s = await site({
+      layout: { vertical: { size: 5, spacingIn: 120 }, jambCells: 0 },
+      design: {
+        ...DESIGN, method, strips: { widthIn: 144, source: "Synthetic tributary strip" },
+        ...(method === "allowable" ? {
+          loads: "service", combination: "Synthetic service load",
+          wall: { axialPlf: 700, eccentricityIn: 1, wallPsf: 46, transversePsf: 15, ends: "pinned" },
+        } : {}),
+      },
+      before: (ctx, wall) => { building.wallOpening(ctx, { wall, along: inch(24), sill: inch(40), width: inch(16.375), height: inch(48), mark: "W1" }); },
+    });
+    const r = masonryWallOf(s.model.elements, s.model.elements[s.set]!)!;
+    const strip = r.design.find((d) => d.target === "Strip after W1")!;
+    // Only the bar at 123.8 in stands between 32.2 and 176.2 in.
+    // Spreading it over just 120 in would add 20% fictitious steel.
+    expect(strip.result?.values["asIn2PerFt"]).toBeCloseTo(0.31 * 12 / 144, 8);
   });
 
   it("keeps the reason with the wall, and what was open", async () => {

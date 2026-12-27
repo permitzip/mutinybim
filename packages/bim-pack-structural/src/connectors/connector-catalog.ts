@@ -2,6 +2,7 @@
 import { elementsOfKind, type BimElement } from "@permitzip/bim-kernel";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { catalogSourceSchema, catalogVerificationSchema, comparedOn, type CatalogSource } from "../catalog-source";
 import { inputDigest, jsonParameters, readJson, writeJson, type JsonField } from "../json-parts";
 import { connectorProductSchema, productProblem, readConnectorSettings, type ConnectorProduct } from "./connector-settings";
 
@@ -22,22 +23,10 @@ type Elements = Readonly<Record<string, BimElement>>;
 export const CONNECTOR_CATALOG_CLASS = "struct.connector_catalog";
 export const CONNECTOR_CATALOG_CATEGORY = "connector_catalog";
 
-const words = (max: number) => z.string().trim().min(3).max(max);
-const catalogSource = z.strictObject({
-  maker: words(60),
-  /** The evaluation report or catalog, and its number. */
-  document: words(100),
-  revision: z.string().trim().min(1).max(40),
-  /** Where the document says it stops being valid. Printed, never compared with today. */
-  validUntil: z.string().trim().min(4).max(40).optional(),
-  /** Where the values came from, and on what terms the project may hold them. */
-  obtained: z.strictObject({ how: z.enum(["typed_from_document", "file_from_maker", "licensed_dataset"]), statement: words(200) }),
-  /** The document that takes this one's place, once there is one. */
-  supersededBy: words(100).optional(),
-});
-export type ConnectorCatalogSource = z.infer<typeof catalogSource>;
+const catalogSource = catalogSourceSchema;
+export type ConnectorCatalogSource = CatalogSource;
 /** What a record states: a product less what its document says for all of them. */
-const record = connectorProductSchema.omit({ origin: true, maker: true, model: true, source: true, revision: true, from: true });
+const record = connectorProductSchema.omit({ origin: true, maker: true, model: true, source: true, revision: true, from: true }).extend({ verification: catalogVerificationSchema.optional() });
 export type ConnectorRecord = z.infer<typeof record>;
 export type ConnectorRecords = Readonly<Record<string, ConnectorRecord>>;
 const model = z.string().trim().min(1).max(60);
@@ -81,21 +70,25 @@ export function connectorCatalogValues(c: ConnectorCatalog): { readonly values: 
   return { values: out };
 }
 
-/** A record's digest, with the document it is from: a new revision is a new record even where its numbers stay. */
-export const recordDigest = (c: ConnectorCatalog, name: string): string => inputDigest([c.source.maker, c.source.document, c.source.revision, c.records[name] ?? null]);
+/**
+ * A record's digest, with the document it is from: a new revision is a new record even where its numbers stay. When
+ * the values were compared with the document is left out, so comparing them makes no design stale.
+ */
+export const recordDigest = (c: ConnectorCatalog, name: string): string => inputDigest([c.source.maker, c.source.document, c.source.revision, valuesOf(c.records[name])]);
+const valuesOf = (r: ConnectorRecord | undefined): Omit<ConnectorRecord, "verification"> | null => { if (!r) return null; const { verification: _v, ...rest } = r; return rest; };
 
 /** The product a record makes in a set's library, or null when the catalog has no such record. */
 export function adoptedProduct(catalogId: string, c: ConnectorCatalog, name: string): ConnectorProduct | null {
-  const r = c.records[name];
+  const r = valuesOf(c.records[name]);
   return r ? { origin: "manufacturer", maker: c.source.maker, model: name, source: c.source.document, revision: c.source.revision, ...r, from: { catalog: catalogId, model: name, digest: recordDigest(c, name) } } : null;
 }
 
-export interface CatalogIssue { readonly code: string; readonly severity: "warning"; readonly message: string }
+export interface CatalogIssue { readonly code: string; readonly severity: "warning" | "info"; readonly message: string }
 
 /** Whether a library's product still is what its catalog says. */
 export function catalogIssue(elements: Elements, name: string, p: ConnectorProduct): CatalogIssue | null {
   if (!p.from) return null;
-  const say = (code: string, message: string): CatalogIssue => ({ code, severity: "warning", message: `Product ${name}: ${message}` });
+  const say = (code: string, message: string, severity: CatalogIssue["severity"] = "warning"): CatalogIssue => ({ code, severity, message: `Product ${name}: ${message}` });
   const el = elements[p.from.catalog];
   const c = el && isConnectorCatalog(el) ? readConnectorCatalog(el).catalog : null;
   if (!c) return say("catalog-lost", `the catalog it was copied from (${p.from.catalog}) is gone or can't be read, so its values can't be compared with their source.`);
@@ -104,6 +97,7 @@ export function catalogIssue(elements: Elements, name: string, p: ConnectorProdu
   if (now.from?.digest !== p.from.digest) return say("catalog-revised", `its record in ${c.source.document} has changed since it was copied (was ${p.revision ?? "no revision"}, now ${c.source.revision}). Compare them, copy it again, and check each connection that uses it.`);
   if (inputDigest(sorted(now)) !== inputDigest(sorted(p))) return say("catalog-edited", `its values were changed after they were copied from ${c.source.document} (${c.source.revision}). Copy it again, or state it as the engineer's own.`);
   if (c.source.supersededBy) return say("catalog-superseded", `${c.source.document} (${c.source.revision}) is superseded by ${c.source.supersededBy}.`);
+  if (!comparedOn(c.records[p.from.model]?.verification)) return say("catalog-not-compared", `the values of ${p.from.model} were not compared with ${c.source.document} (${c.source.revision}) after they were entered.`, "info");
   return null;
 }
 
@@ -124,7 +118,7 @@ export function catalogChanges(before: ConnectorCatalog, after: ConnectorCatalog
     const b = after.records[name];
     if (!a || !b) { out.push({ model: name, change: a ? "removed" : "added", fields: [], lower: [] }); continue; }
     const text = (v: unknown) => JSON.stringify(sorted(v));
-    const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => text(Reflect.get(a, k)) !== text(Reflect.get(b, k))).sort();
+    const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== "verification" && text(Reflect.get(a, k)) !== text(Reflect.get(b, k))).sort();
     if (!fields.length) continue;
     const lower = a.capacities.flatMap((c) => {
       const now = b.capacities.find((x) => x.direction === c.direction && x.duration === c.duration && x.timeEffect === c.timeEffect && x.sg === c.sg);

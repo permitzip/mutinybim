@@ -1,4 +1,4 @@
-import { checkRuleOverridesSchema, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import { checkRuleOverridesSchema, linkedServiceKind, type LinkedStraightBody, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import type { Aabb, Convex, P3 } from "./geometry/convex";
 import { RULESETS } from "./rulesets";
@@ -46,7 +46,8 @@ export interface Finding {
    * automatically when the reviewed subject changes.
    */
   readonly subject?: string;
-  readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number };
+  /** hasPoint distinguishes a measured origin from legacy zero placeholders on level-only findings. */
+  readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean };
   /** Plain words, at most 160 characters. */
   readonly message: string;
   readonly fix?: { readonly tool: string; readonly hint: string };
@@ -123,6 +124,8 @@ export interface LinkedElement {
   readonly hull?: readonly number[];
   /** All faces of this occurrence in the host frame, nine coordinates per triangle. Missing means bounds only. */
   readonly trianglesMm?: readonly number[];
+  /** A service run's own axis and outside size, where the host could fit one to its faces. */
+  readonly straight?: LinkedStraightBody;
 }
 
 export interface LinkedStorey {
@@ -136,6 +139,8 @@ export interface LinkedModelIndex {
   readonly modelId: string;
   /** The link itself, stable across its versions (references to its elements are kept by this). Absent from indexes cached before it was sent. */
   readonly linkId?: string;
+  /** The version of the linked file, when `modelId` doesn't name it. */
+  readonly versionId?: string;
   readonly label: string;
   readonly discipline: "architecture" | "structure" | "mep" | "other";
   readonly storeys: readonly LinkedStorey[];
@@ -168,6 +173,7 @@ export function linkedIndexesFromSources(sources: readonly LinkedSurfaceSource[]
     return {
       modelId: source.modelId,
       ...(linkId !== undefined ? { linkId } : {}),
+      ...(source.versionId ? { versionId: source.versionId } : {}),
       label: source.label,
       discipline: normalizeLinkedDiscipline(source.discipline),
       storeys: source.storeys ? source.storeys.map((s) => ({ name: s.name, elevationMm: s.elevationMm })) : [],
@@ -175,10 +181,12 @@ export function linkedIndexesFromSources(sources: readonly LinkedSurfaceSource[]
         globalId: el.globalId,
         name: el.name,
         ifcClass: el.ifcClass,
-        kind: normalizeLinkedKind(el.kind),
+        // A pipe, duct or conduit whose own shape is known is a service to coordinate with. One known by its box alone stays out: a box round a sloped or turned run reaches past it.
+        kind: el.straight && linkedServiceKind(el.ifcClass) ? "mep" : normalizeLinkedKind(el.kind),
         storey: el.storey ?? null,
         box: el.box,
         ...(el.trianglesMm ? { trianglesMm: el.trianglesMm } : {}),
+        ...(el.straight ? { straight: el.straight } : {}),
         ...(el.hull !== undefined ? { hull: el.hull } : {}),
       })),
     };

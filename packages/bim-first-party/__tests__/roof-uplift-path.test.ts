@@ -43,6 +43,8 @@ const buildWhole = (): ModelState => {
       { id: "GABLE PLATES", on: { walls: [westUp, eastUp, west, east], part: "top_plate" }, section: { thicknessIn: 1.5, depthIn: 5.5, plies: 2 }, ...wood, cfu: 1.15, studSpacingIn: 16 }],
     footingStrength: [{ footings: [...H.footings], hogLbFt: 9000, sagLbFt: 9000, shearLb: 4000, basis: "asd", source: src }],
   } as RoofUpliftInput));
+  // The floor has a stair opening. Supply the corner tie checked by the lateral pack too.
+  m = lateral(m, (s) => ({ ...s, diaphragms: s.diaphragms.map((d) => ({ ...d, openingTie: { lb: 5000, source: src } })) } as Lateral));
   const joints = roofUpliftOf(m.elements, m.elements[IDS.uplift]!)!.joints.filter((j) => j.worst.net > 2.2), by = new Map<string, { framing: string; end: "a" | "b" | "top" | "base"; members: string[] }>();
   for (const j of joints) if (j.kind === "member_end" || j.kind === "post_top" || j.kind === "post_base") {
     const at = j.id.split("/"), ridge = at[1]!.startsWith("RB"), end = j.kind === "post_top" ? "top" : j.kind === "post_base" ? "base" : (at[2] as "a" | "b"), k = `${at[0]}|${end}|${ridge}`;
@@ -167,7 +169,19 @@ describe("the path is resolved only when every link is", () => {
   const type = (over: object) => (m: ModelState) => lateral(m, (s) => ({ ...s, wallTypes: { SW1: { ...s.wallTypes.SW1!, ...over } } } as Lateral));
   const without = (id: string) => (m: ModelState): ModelState => ({ ...m, elements: Object.fromEntries(Object.entries(m.elements).filter(([k]) => k !== id)) as ModelState["elements"] });
   const one = (id: string, change: (c: ConnectorConnection) => ConnectorConnection) => (m: ModelState) => connectors(m, (s) => ({ ...s, connections: s.connections.map((c) => (c.id === id ? change(c) : c)) }));
+  it.each([false, true])("keeps GB's missing anchor visible with a separate overload: %s", (overloaded) => {
+    const m = chosen(one("GB", ({ anchorage: _, ...c }) => overloaded ? {
+      ...c, demands: [{ direction: "down", lb: 20_000, basis: "asd", duration: 0.9, source: src }],
+    } : c)(whole));
+    const connector = connectorSetOf(m.elements, m.elements[IDS.set]!)!.connections.find((c) => c.id === "GB")!;
+    expect(connector.choice).toBe("current");
+    expect(connector.status).toBe(overloaded ? "over" : "incomplete");
+    const p = pathOf(m);
+    expect(p.complete).toBe(false);
+    expect(p.unresolved.join(" ")).toMatch(/anchor/i);
+  });
   const rows: readonly Row[] = [
+    ["the stair opening tie", (m) => lateral(m, (s) => ({ ...s, diaphragms: s.diaphragms.map(({ openingTie: _, ...d }) => d) } as Lateral)), /opening tie/],
     ["the lateral system", without(IDS.lateral), /./], ["the connector set", without(IDS.set), /no connector is on them/], ["the pairing", drop("lateral"), /no lateral system is paired/],
     ["the footings' values", drop("footings"), /no weight or soil values/], ["the footings' strength", drop("footingStrength"), /own bending/], ["the member checks", drop("members"), /no member check/],
     ["the panels", drop("sheathing"), /no connector is on them/], ["the bottom plates' detail", drop("solePlates"), /across its grain/],

@@ -77,6 +77,31 @@ const read = (m: ModelState) => roofFramingOf(m.elements, m.elements.RFF!)!;
 const member = (m: ModelState, key: string) => read(m).members.find((x) => x.key === key);
 const errors = (m: ModelState) => read(m).findings.filter((f) => f.severity === "error" || f.incomplete).map((f) => f.message);
 
+describe("walls that meet at the corners", () => {
+  const T = 2.75;
+  const house = async (gables: boolean) => (await run(empty(), (ctx) => {
+    building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    const wall = (id: string, a: readonly [number, number], b: readonly [number, number]) => building.wall(ctx, { id, level: "L1", from: { x: inch(a[0]), y: inch(a[1]) }, to: { x: inch(b[0]), y: inch(b[1]) }, thickness: inch(5.5), height: inch(WALL_H) });
+    wall("wS", [T, T], [360 - T, T]);
+    wall("wN", [T, 288 - T], [360 - T, 288 - T]);
+    if (gables) { wall("wW", [T, T], [T, 288 - T]); wall("wE", [360 - T, T], [360 - T, 288 - T]); }
+    gableRoof(ctx);
+    structural.frameRoof(ctx, { roof: "RF", rafterSize: "2x8", spacing: inch(16), supports: ["wS-1", "wN-1"], id: "RFF", ridge: { kind: "beam", size: "3-2x12", posts: [inch(T), ft(15), inch(360 - T)], postSize: "6x6", postBase: ft(0) } });
+  })).model;
+  it("the end rafters bear on the corner, past where the wall centrelines meet, and the framing follows the gable walls too", async () => {
+    const m = await house(true);
+    const r = roofFramingOf(m.elements, m.elements.RFF!)!;
+    expect(r.findings.filter((f) => f.severity === "error")).toEqual([]);
+    expect(r.complete).toBe(true);
+    expect(r.dependsOn).toEqual(expect.arrayContaining(["wW-1", "wE-1"]));
+  });
+  it("with no wall at the corner the wall ends at its end, and the end rafters are refused", async () => {
+    const m = await house(false);
+    const r = roofFramingOf(m.elements, m.elements.RFF!)!;
+    expect(r.findings.some((f) => f.code === "missing-support")).toBe(true);
+  });
+});
+
 describe("roof framing from the model", () => {
   it("frames a gable from the roof's two planes: rafters paired at a ridge beam on posts, seated on the walls", async () => {
     const m = await gable();
@@ -208,7 +233,7 @@ describe("roof framing from the model", () => {
         zones: [zone(0, 4000, 180), zone(4000, 8000, 0)] });
       structural.frameRoof(ctx, { roof: "RF", rafterSize: "2x8", spacing: inch(16), supports: ["wS-1"], id: "RFF" });
     })).model;
-    expect(errors(m).join(" ")).toMatch(/slope zones: they meet in valleys, which this release does not frame/);
+    expect(errors(m).join(" ")).toMatch(/slope zones: they meet in valleys, which are not framed here/);
     expect(read(m).members).toHaveLength(0);
   });
 
@@ -349,13 +374,13 @@ describe("roof member design (struct.wood_roof_member) from the framing", () => 
     expect(d.values.fc_perp).toBeCloseTo(42.1, 0);
   });
 
-  it("refuses with no Code of Record or under NDS 2024, and for members it does not design", async () => {
+  it("refuses with no Code of Record, runs under NDS 2024, and refuses for members it does not design", async () => {
     const m = await gable();
     const design = async (mm: ModelState, member: string) => (await run(mm, (ctx) => { ctx.report("d", structural.designRoofMember(ctx, { framing: "RFF", member, ...ROOF_LOADS, ...(member.startsWith("R5") ? { bearing_seat_in: 2 } : {}) })); })).output.report?.find((x) => x.label === "d")?.value as { status: string; missing: string[] };
     expect((await design(m, "R5-f0")).status).toBe("incomplete");
     const d24 = await design(recordNds(m, "2024"), "R5-f0");
-    expect(d24.status).toBe("incomplete");
-    expect(d24.missing.join(" ")).toMatch(/NDS 2018 only/);
+    expect(["passes", "fails"]).toContain(d24.status);
+    expect(d24.missing).toEqual([]);
     const board = recordNds(await gable({ ridge: { kind: "board", size: "2x10" } }), "2018");
     expect(await failure(board, (ctx) => { structural.designRoofMember(ctx, { framing: "RFF", member: "R5-f0", ...ROOF_LOADS }); })).toMatch(/ridge board/);
     expect(await failure(m, (ctx) => { structural.designRoofMember(ctx, { framing: "RFF", member: "RB1-post-1", ...ROOF_LOADS }); })).toMatch(/not designed|does not design|post/);

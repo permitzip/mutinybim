@@ -9,7 +9,9 @@
  * 1. structural.connectorRecords reads a table of records. One row in it is
  *    wrong on purpose: that record is left out and named, not guessed.
  * 2. structural.connectorCatalog keeps the rest with the document they are
- *    from and the terms the project has them on.
+ *    from and the terms the project has them on, and when each was compared
+ *    with it. structural.findConnectors searches it, and
+ *    structural.connectorRecordsCsv writes it out again as the same table.
  * 3. structural.compareConnectors tries them all on each connection: the ones
  *    published only for denser wood, too small, or with a condition nobody has
  *    confirmed say so.
@@ -34,11 +36,11 @@ const D = 192;
 const T = 2.75;
 
 /** SAMPLE table: one row for each capacity. The last record's fasteners can't be read. */
-const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page
-SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12
-SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,
+const TABLE = `model,use,basis,direction,capacity_lb,duration,sg,width_min_in,width_max_in,depth_min_in,depth_max_in,skew_max_deg,slope_max_deg,fasteners,restrictions,page,compared_on
+SAMPLE-A210,joist_hanger,asd,down,640,1,0.42,1.5,1.5,7.25,9.25,0,0,8 x 10d common into header; 4 x 10d x 1-1/2 into joist,,p. 12,2026-01-15
+SAMPLE-A210,joist_hanger,asd,up,310,1.6,0.42,,,,,,,,,,
 SAMPLE-A210H,joist_hanger,asd,down,980,1,0.5,1.5,1.5,7.25,9.25,0,0,14 x 10d common into header; 6 x 10d x 1-1/2 into joist,,p. 12
-SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14
+SAMPLE-B210-2,joist_hanger,asd,down,1450,1,0.42,3,3.1,7.25,9.25,0,0,14 x 16d common into header; 6 x 16d common into joist,,p. 14,2026-01-15
 SAMPLE-C210-2,joist_hanger,asd,down,1900,1,0.42,3,3.1,7.25,9.25,0,0,18 x 16d common into header; 8 x 16d common into joist,Header at least 3 in. thick,p. 15
 SAMPLE-D210,joist_hanger,asd,down,700,1,0.42,1.5,1.5,7.25,9.25,0,0,eight nails,,p. 16
 `;
@@ -72,6 +74,10 @@ export default defineScript({
     };
     const catalog = structural.connectorCatalog(ctx, { level: l1, source, records });
     ctx.report("1. Records read", { read: Object.keys(records), refused: refused.map((r) => `row ${r.row}, ${r.model}: ${r.why}`) });
+
+    ctx.report("1b. Found: 1-1/2 in. joists, 600 lb down or more, compared with the document", structural.findConnectors(ctx, { use: "joist_hanger", fits: { widthIn: 1.5, depthIn: 9.25 }, atLeast: { direction: "down", lb: 600, basis: "asd" }, compared: true }).map((r) => `${r.model}, compared ${r.comparedOn}: ${r.words}`));
+    const file = structural.connectorRecordsCsv(ctx, catalog);
+    ctx.report("1c. Written out as a table", { rows: file.csv.trim().split("\n").length - 1, leftOut: file.leftOut.length, readBack: Object.keys(structural.connectorRecords(ctx, file.csv).records) });
 
     // 3. Where hangers are needed, and what fits there.
     const scope = { gravityTransfer: transfer, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };

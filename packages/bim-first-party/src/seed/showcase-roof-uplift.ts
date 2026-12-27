@@ -140,15 +140,15 @@ export function showcaseRoofUpliftSheet(): readonly Command[] {
     { type: "assign_elements_to_group", groupId: ROOF_UPLIFT_GROUP, ids: [ids.uplift, ids.lateral, ids.set] },
     {
       type: "create_view", viewId: ids.plan, name: "Uplift Down the Second Story Walls", viewType: "floor_plan", crop: { min: at(-3, -3), max: at(27, 27) },
-      props: { ...show, hiddenElementIds: [house.transfer, house.roofFraming, house.roof, ids.set, ids.lateral], discipline: "structure", level: "Level 2", scale: 32, detailLevel: "medium" },
+      props: { ...show, hiddenElementIds: [house.transfer, house.roofFraming, house.roof, ids.set, ids.lateral], discipline: "structure", level: "Level 2", scale: 24, detailLevel: "medium" },
     } as Command,
-    { type: "create_sheet", sheetId, number: "S-620", name: "ROOF UPLIFT LOAD PATH", discipline: "structure", group: "Structural", sortOrder: 367.999755859375 },
-    { type: "place_viewport", viewportId: "vp-s620-plan", sheetId, viewId: ids.plan, center: { x: 172, y: 176 } },
-    block("calc-s620-uplift", 340, 24, "Roof uplift load path", ids.uplift, "ROOF UPLIFT, RAFTERS TO FOOTINGS (SYNTHETIC)", ROOF_UPLIFT_SHEET_ID, 1.6),
-    block("calc-s620-connectors", 340, 336, "Wood connector schedule and checks", ids.set, "CONNECTORS CHECKED FOR THE UPLIFT (SYNTHETIC)", CONNECTOR_SHEET_ID, 1.6),
-    block("calc-s620-checks", 505, 24, "Roof uplift, checked to the ground", ids.uplift, "SHEAR WALLS, MEMBERS, FOOTINGS AND THE LOAD PATH (SYNTHETIC)", ROOF_UPLIFT_CHECKS_SHEET_ID, 1.6),
+    { type: "create_sheet", sheetId, titleBlock: "iso_a0_mutinybim", number: "S-620", name: "ROOF UPLIFT LOAD PATH", discipline: "structure", group: "Structural", sortOrder: 367.999755859375 },
+    { type: "place_viewport", viewportId: "vp-s620-plan", sheetId, viewId: ids.plan, center: { x: 228, y: 228 } },
+    block("calc-s620-uplift", 454, 30, "Roof uplift load path", ids.uplift, "ROOF UPLIFT, RAFTERS TO FOOTINGS (SYNTHETIC)", ROOF_UPLIFT_SHEET_ID, 1.9),
+    block("calc-s620-connectors", 454, 410, "Wood connector schedule and checks", ids.set, "CONNECTORS CHECKED FOR THE UPLIFT (SYNTHETIC)", CONNECTOR_SHEET_ID, 1.9),
+    block("calc-s620-checks", 702, 30, "Roof uplift, checked to the ground", ids.uplift, "SHEAR WALLS, MEMBERS, FOOTINGS AND THE LOAD PATH (SYNTHETIC)", ROOF_UPLIFT_CHECKS_SHEET_ID, 1.9),
     {
-      type: "create_text_note", itemId: "note-s620-basis", ownerId: sheetId, at: { x: 30, y: 360 }, width: 280, textSize: 2.1,
+      type: "create_text_note", itemId: "note-s620-basis", ownerId: sheetId, at: { x: 30, y: 448 }, width: 374, textSize: 2.5,
       paragraphs: [{ runs: [{ text: "HOW THE UPLIFT GETS DOWN", bold: true }] }, ...[
         "1. THE ENGINEER STATES THE UPLIFT ON THE ROOF, OR THE SITE AND A COEFFICIENT IT IS WORKED OUT FROM, AND THE DEAD LOAD THEY ALLOW AGAINST IT.",
         "2. IT GOES DOWN THE SAME MEMBERS, WALLS AND POSTS THE GRAVITY LOADS USE. A HEADER TAKES IT TO ITS JAMBS.",

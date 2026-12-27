@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement } from "@permitzip/bim-kernel";
-import { FOUNDATION_DEPTH_CATEGORY, FOUNDATION_DEPTH_CLASS, foundationDepthOf, foundationDepthSets, foundationDepthValues, isFoundationDepth, type AnchorItem, type FoundationDepthInput } from "@permitzip/bim-pack-structural";
+import { FOUNDATION_DEPTH_CATEGORY, FOUNDATION_DEPTH_CLASS, foundationDepthOf, foundationDepthSets, foundationDepthValues, isFoundationDepth, type AnchorItem, type FoundationDepthInput, type HoldDownLink, type InsulationItem, type SteppedItem } from "@permitzip/bim-pack-structural";
 import { measure, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { elementsOf, unitsOf } from "./kit-wall-framing";
@@ -9,7 +9,7 @@ import { elementsOf, unitsOf } from "./kit-wall-framing";
  * structural.foundationDepth / foundationDepthOf / foundationDepthReviews: how
  * deep footings bear below the ground beside them, against depths the engineer
  * states with a source, the slopes beside them, and the bolts through sill plates
- * with their strength. It moves nothing:
+ * with their strength, and hold-downs followed to the footing. It moves nothing:
  * a footing that is too shallow is reported and left where it is.
  */
 export interface FoundationDepthSpec extends FoundationDepthInput {
@@ -20,7 +20,7 @@ export type DepthResult = { readonly status: "met" | "short" | "excepted" | "not
 export interface FoundationDepthInfo {
   readonly id: string;
   readonly codeOfRecord: { readonly ok: boolean; readonly text: string };
-  /** Every depth and bolt listed was checked. Not that it passed: read each status. A slope past the ground given shows in `slope.status`. */
+  /** Every depth and bolt listed was checked. Not that it passed: read each status. False while any sill bolt or hold-down has no strength check. A slope past the ground given shows in `slope.status`. */
   readonly complete: boolean;
   readonly footings: readonly { readonly id: string; readonly mark: string; readonly place: "exterior" | "interior"; readonly bottom: Measure; readonly lowestGrade: Measure | null; readonly depth: Measure | null; readonly frost: DepthResult; readonly minimum: DepthResult;
     /** Shortest way from the bottom edge out to the ground, any direction. */ readonly nearestGround: Measure | null;
@@ -30,7 +30,16 @@ export interface FoundationDepthInfo {
   readonly plates: readonly { readonly wall: string; readonly length: Measure; readonly bolts: number; readonly widestGap: Measure; readonly why: string | null; /** Bolts in block, laid out and checked by that wall's masonry design. */ readonly byMasonry: { readonly id: string; readonly status: "ok" | "over" | "not_checked"; readonly why: string } | null }[];
   /** Where long plates are cut. */
   readonly plateJoints: readonly { readonly wall: string; readonly x: Measure; readonly y: Measure }[];
-  readonly bolts: readonly { readonly wall: string; readonly x: Measure; readonly y: Measure; readonly into: string | null; /** Concrete, steel and plate checks. Empty without a design and loads. */ readonly checks: readonly AnchorItem[] }[];
+  readonly bolts: readonly { readonly wall: string; readonly x: Measure; readonly y: Measure; readonly into: string | null; /** Concrete, steel and plate checks. Empty without a design and loads. */ readonly checks: readonly AnchorItem[]; /** Over all its checks. A bolt placed by a spacing rule alone is "not_checked". */ readonly strength: "met" | "over" | "not_checked" }[];
+  /** Each hold-down from the wall to its footing. `status` is "met" only with every link named and met. */
+  readonly holdDowns: readonly { readonly id: string; readonly wall: string; readonly x: Measure | null; readonly y: Measure | null; readonly into: string | null; readonly status: "met" | "over" | "not_checked"; /** Pounds, at each load level that is known. */ readonly tension: { readonly strengthLb: number | null; readonly serviceLb: number | null; readonly from: string };
+    readonly links: readonly HoldDownLink[]; readonly checks: readonly AnchorItem[]; /** What to give the foundation's own checks: its footing and the load that lifts it. */ readonly toFooting: { readonly footing: string | null; readonly strengthLb: number | null; readonly serviceLb: number | null } }[];
+  /** Braced wall lines on a foundation that steps, IRC 2021 R602.11.2. */
+  readonly stepped: readonly { readonly line: string; readonly status: "met" | "short" | "not_checked" | "not_applicable"; readonly varies: Measure; readonly items: readonly SteppedItem[]; readonly why: string }[];
+  /** The frost insulation, item by item. Null where none is stated or needed. */
+  readonly insulation: { readonly status: "met" | "short" | "not_checked"; readonly items: readonly InsulationItem[] } | null;
+  /** The foundation's height over the gutter or inlet the site drains to. Null where none is stated. */
+  readonly drainage: { readonly status: "met" | "short" | "excepted" | "not_checked"; readonly point: Measure | null; readonly footings: readonly { readonly id: string; readonly top: Measure | null; readonly needed: Measure }[]; readonly why: string } | null;
   readonly boltRule: string | null;
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
@@ -52,7 +61,11 @@ function info(ctx: ScriptContext, el: BimElement): FoundationDepthInfo {
     unreviewed: r.unreviewed,
     plates: r.plates.map((p) => ({ wall: p.wallId, length: mm(p.lengthMm), bolts: p.bolts, widestGap: mm(p.widestGapMm), why: p.why, byMasonry: p.byMasonry ?? null })),
     plateJoints: r.joints.map((j) => ({ wall: j.wallId, x: mm(j.at.x), y: mm(j.at.y) })),
-    bolts: r.bolts.map((b) => ({ wall: b.wallId, x: mm(b.at.x), y: mm(b.at.y), into: b.intoId, checks: b.checks })),
+    bolts: r.bolts.map((b) => ({ wall: b.wallId, x: mm(b.at.x), y: mm(b.at.y), into: b.intoId, checks: b.checks, strength: b.strength })),
+    holdDowns: r.holdDowns.map((h) => ({ id: h.id, wall: h.wallId, x: h.at ? mm(h.at.x) : null, y: h.at ? mm(h.at.y) : null, into: h.intoId, status: h.status, tension: { strengthLb: h.forces.strengthLb, serviceLb: h.forces.serviceLb, from: h.forces.from }, links: h.links, checks: h.checks, toFooting: { footing: h.footingId, strengthLb: h.forces.strengthLb, serviceLb: h.forces.serviceLb } })),
+    stepped: r.stepped.map((l) => ({ line: l.line, status: l.status, varies: mm(l.variesMm), items: l.items, why: l.why })),
+    insulation: r.insulation ? { status: r.insulation.status, items: r.insulation.items } : null,
+    drainage: r.drainage ? { status: r.drainage.status, point: r.drainage.pointMm === null ? null : mm(r.drainage.pointMm), footings: r.drainage.rows.map((d) => ({ id: d.footingId, top: d.topMm === null ? null : mm(d.topMm), needed: mm(d.neededMm) })), why: r.drainage.why } : null,
     findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message, ids: f.ids })),
   };
 }

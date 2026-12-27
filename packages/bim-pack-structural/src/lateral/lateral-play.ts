@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementKeys } from "@permitzip/bim-kernel";
 import type { PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { lateralSystemOf } from "./lateral-from-model";
 import { LATERAL_HOLD_DOWNS_DRAWN_KEY, LATERAL_SYSTEM_CLASS } from "./lateral-settings";
@@ -17,8 +16,6 @@ export const LATERAL_PLAY_VALUES: PlayValuesRow = {
     classId: LATERAL_SYSTEM_CLASS,
     keys: [LATERAL_HOLD_DOWNS_DRAWN_KEY],
     read(el, elements): Record<string, string> {
-      // The walls, framing and records it reads can be added later, so it is read again after any edit.
-      elementKeys(elements);
       const read = lateralSystemOf(elements, el);
       const at = read ? holdDownsOf(read).map((d) => [d.at.x, d.at.y, d.z]) : [];
       return at.length ? { [LATERAL_HOLD_DOWNS_DRAWN_KEY]: JSON.stringify(at) } : {};

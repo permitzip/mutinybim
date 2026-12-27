@@ -50,6 +50,14 @@ describe("a masonry wall with every option", () => {
   it("puts each on the sheet", async () => {
     const { model, set } = await wall();
     const sheet = JSON.stringify(masonryWallSheet(model, { subjectId: set } as Parameters<typeof masonryWallSheet>[1]));
+    expect(sheet).toContain("sq ft");
+    const metric = JSON.stringify(masonryWallSheet({ ...model, settings: { ...model.settings, unitSystem: "metric" } }, { subjectId: set } as Parameters<typeof masonryWallSheet>[1]));
+    const veneer = read(model, set).veneer!.quantities;
+    expect(metric).toContain(`${(veneer.areaFt2 * 0.3048 ** 2).toFixed(2)} m²`);
+    expect(metric).toContain(`${(veneer.mortarFt3 * 0.3048 ** 3).toFixed(2)} m³`);
+    expect(metric).toContain("9.525 mm");
+    expect(metric).toContain("50.8 mm");
+    expect(metric).not.toMatch(/cu ft|sq ft/);
     for (const words of ["stack bond", "Half-high courses", "Movement joints", "Joint reinforcement", "not counted for strength", "Junctions with other walls", "4 bent", "Veneer: not part of the wall's strength", "SECRET tie", "weeps"]) expect(sheet).toContain(words);
   });
   it("is stale when any of them changes", async () => {

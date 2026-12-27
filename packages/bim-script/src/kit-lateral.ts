@@ -13,9 +13,9 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  * structural.lateralSystem / lateralSystemOf / lateralSystems / reviewLateralSystem:
  * a house's lateral load path through its shear walls.
  *
- * The engineer states everything that is not geometry: the basis (ASD or
+ * The engineer states everything that is not geometry (or, with options.loads, the pressures, weights and coefficients the story forces are worked out from on every read): the basis (ASD or
  * strength), each diaphragm's story force in each direction for wind and
- * seismic, each with its source, the distribution (flexible or rigid) and any
+ * seismic, each with its source, the distribution (flexible, rigid, or semi_rigid: both, and the larger) and any
  * accidental eccentricity; the shear wall lines, each with its walls and their
  * shear wall types; and each type's allowables with their sources. On every
  * read the system is worked out from the model: each wall's full-height
@@ -28,7 +28,8 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  * Record. A wood structural panel wall or diaphragm may state its assembly and
  * the nominal unit shear of the SDPWS table instead: SDPWS 2021, under its own
  * Code of Record, then gives the capacity, the aspect ratio limits, the
- * nailing conditions and the deflection. No force or table value is looked up:
+ * nailing conditions and the deflection, takes a wall with openings whole (perforated, or force transfer around them),
+ * and checks open fronts, torsional irregularity, story strength and story drift. No force or table value is looked up:
  * compare every result with the project's own calculations.
  */
 
@@ -51,8 +52,12 @@ export interface LateralSystemInfo {
   readonly codeOfRecord: { readonly ok: boolean; readonly text: string };
   readonly review: { readonly state: "none" | "current" | "stale"; readonly changed: readonly string[]; readonly by: string | null; readonly date: string | null; readonly source: string | null };
   readonly cases: readonly string[];
+  /** Each diaphragm's force, stated or worked out (`options.loads`), and where it came from. */
+  readonly storyForces: readonly { readonly diaphragm: string; readonly direction: "x" | "y"; readonly kind: "wind" | "seismic"; readonly force: Measure; readonly source: string }[];
   readonly lines: readonly { readonly id: string; readonly direction: "x" | "y"; readonly supports: string; readonly standsOn: string; readonly countedLength: Measure; readonly forces: Readonly<Record<string, Measure>> }[];
-  readonly segments: readonly { readonly id: string; readonly line: string; readonly wall: string; readonly type: string; readonly length: Measure; readonly height: Measure; readonly aspect: number; readonly counted: boolean; readonly why: string | null }[];
+  readonly segments: readonly { readonly id: string; readonly line: string; readonly wall: string; readonly type: string; readonly length: Measure; readonly height: Measure; readonly aspect: number; readonly counted: boolean; readonly why: string | null;
+    /** Its force over this is its unit shear: its length, or less for a wall with openings taken whole (`method`). */
+    readonly effectiveLength: Measure; readonly method: "segmented" | "perforated" | "ftao" }[];
   readonly demands: readonly { readonly segment: string; readonly case: string; readonly shear: Measure; readonly unitShear: Measure; readonly tension: Measure; readonly compression: Measure; readonly dead: Measure }[];
   readonly holdDowns: readonly { readonly segment: string; readonly end: "start" | "end"; readonly tension: Measure }[];
   /** Each chord's vertical force, compression positive: factored dead load plus lateral, as the case is stated and reversed; `dead` is the dead load in both. */
@@ -72,6 +77,8 @@ export interface LateralSystemInfo {
   readonly sdpws: { readonly ok: boolean; readonly text: string } | null;
   /** SDPWS deflections at the stated forces, by term, not amplified: walls (Eq. 4.3-1) and diaphragms (Eq. 4.2-1). */
   readonly deflections: readonly { readonly at: string; readonly kind: string; readonly bending: Measure; readonly shear: Measure; readonly slip: Measure; readonly total: Measure }[];
+  /** Each story's drift at the stated forces, not amplified: the walls' part and the diaphragm's, where they add to the most. torsionRatio: the greater edge over the average, rigid only. */
+  readonly storyDrifts: readonly { readonly diaphragm: string; readonly case: string; readonly at: string; readonly walls: Measure; readonly diaphragmPart: Measure; readonly total: Measure; readonly storyHeight: Measure; readonly torsionRatio: number | null }[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
 
@@ -93,11 +100,15 @@ function info(call: string, elements: Readonly<Record<string, BimElement>>, el: 
   const r = lateralSystemOf(elements, el, units) ?? fail(call, `${el.id} is not a lateral system.`);
   return {
     id: el.id, complete: r.complete, codeOfRecord: r.codeOfRecord, review: r.review, cases: r.cases.map((c) => c.id),
+    storyForces: r.settings.diaphragms.flatMap((d) => (["x", "y"] as const).flatMap((dir) => (["wind", "seismic"] as const).flatMap((kind) => {
+      const at = d.forces[dir]?.[kind];
+      return at ? [{ diaphragm: d.id, direction: dir, kind, force: measure("force", Math.round(at.lb * 44.482216152605) / 10, "N"), source: at.source }] : [];
+    }))),
     lines: r.lines.map((l) => ({
       id: l.id, direction: l.dir, supports: l.diaphragmId, standsOn: l.standsOn.kind === "diaphragm" ? l.standsOn.id : l.standsOn.kind === "foundation" ? "footings" : l.standsOn.kind === "mixed" ? l.standsOn.on.join(" and ") : "nothing",
       countedLength: length(l.countedLengthMm), forces: Object.fromEntries(r.lineResults.filter((x) => x.lineId === l.id).map((x) => [x.caseId, force(x.force)])),
     })),
-    segments: r.segments.map((s) => ({ id: s.id, line: s.lineId, wall: s.wallId, type: s.typeId, length: length(s.lengthMm), height: length(s.heightMm), aspect: Math.round(s.aspect * 1000) / 1000, counted: s.counted, why: s.why })),
+    segments: r.segments.map((s) => ({ id: s.id, line: s.lineId, wall: s.wallId, type: s.typeId, length: length(s.lengthMm), height: length(s.heightMm), aspect: Math.round(s.aspect * 1000) / 1000, counted: s.counted, why: s.why, effectiveLength: length(s.effectiveMm), method: s.whole?.method ?? "segmented" as const })),
     demands: r.demands.map((d) => ({ segment: d.segmentId, case: d.caseId, shear: force(d.shear), unitShear: measure("line_load", Math.round(d.unitShear * 1000 * 10) / 10, "N/m"), tension: force(d.tension), compression: force(d.compression), dead: force(d.dead) })),
     holdDowns: holdDownsOf(r).map((h) => ({ segment: h.segmentId, end: h.end, tension: force(h.tension) })),
     chords: r.chords.map((c) => ({ from: c.from, case: c.caseId, tension: force(c.tension), compression: force(c.compression), vertical: { ...bothWays(c.vertical), dead: force(c.vertical.dead) }, to: c.to.kind === "missing" ? `nothing: ${c.to.why}` : `${c.to.kind} ${c.to.id}` })),
@@ -112,6 +123,7 @@ function info(call: string, elements: Readonly<Record<string, BimElement>>, el: 
       ...r.deflections.map((d) => ({ at: d.segmentId, kind: d.kind, bending: inches(d.bending), shear: inches(d.shear), slip: inches(d.slip), total: inches(d.total) })),
       ...r.diaphragmDeflections.map((d) => ({ at: `${d.diaphragmId} (${d.dir})`, kind: d.kind, bending: inches(d.bending), shear: inches(d.shear), slip: inches(d.slip), total: inches(d.total) })),
     ],
+    storyDrifts: r.storyDrifts.map((d) => ({ diaphragm: d.diaphragmId, case: d.caseId, at: d.where, walls: inches(d.walls), diaphragmPart: inches(d.diaphragm), total: inches(d.total), storyHeight: inches(d.heightIn), torsionRatio: d.torsionRatio === null ? null : Math.round(d.torsionRatio * 1000) / 1000 })),
     findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message, ids: f.ids })),
   };
 }

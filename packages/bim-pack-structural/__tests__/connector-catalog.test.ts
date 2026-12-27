@@ -5,7 +5,7 @@
  * revision, and matched to loads and wood. Every value is made up.
  */
 import {
-  adoptedProduct, capacityFor, catalogChanges, connectorCatalogValues, connectorChecks, connectorRecordsFromCsv, connectorSettingValues,
+  adoptedProduct, capacityFor, catalogChanges, connectorCatalogValues, connectorChecks, connectorRecordsFromCsv, connectorRecordsToCsv, connectorSettingValues, memberRecordsFromCsv, memberRecordsToCsv, recordDigest,
   type ConnectionPoint, type ConnectorCatalog, type ConnectorDemand, type ConnectorProduct,
 } from "../src";
 
@@ -25,7 +25,7 @@ describe("a table of records", () => {
     expect(refused).toEqual([]);
     expect(records.A1).toEqual({
       use: ["joist_hanger"], basis: "asd", fasteners: [{ count: 8, type: "10d common", into: "header" }, { count: 4, type: "10d x 1-1/2", into: "joist" }],
-      capacities: [{ direction: "down", lb: 640, duration: 1, sg: 0.42 }, { direction: "up", lb: 310, duration: 1.6, sg: 0.42 }], fits: { width: [1.5, 1.6] }, limits: { skewDeg: 0 }, page: "p. 1",
+      capacities: [{ direction: "down", lb: 640, duration: 1, sg: 0.42 }, { direction: "up", lb: 310, duration: 1.6, sg: 0.42 }], fits: { width: [1.5, 1.6] }, limits: { skewDeg: 0 }, page: "p. 1", verification: { status: "not_compared" },
     });
     expect(records.B1).toMatchObject({ use: ["hold_down", "strap"], restrictions: ['Post at least 3-1/2 in. "net", dry'] });
   });
@@ -54,6 +54,66 @@ describe("a table of records", () => {
   });
 });
 
+describe("records written out as a table", () => {
+  const back = (csv: string) => { const r = connectorRecordsFromCsv(csv); if ("refusedFile" in r) throw new Error(r.refusedFile); expect(r.refused).toEqual([]); return r.records; };
+  it("read back the same: capacities by direction, sizes, limits, conditions and the day they were compared", () => {
+    const r = connectorRecordsFromCsv([`${HEAD},compared_on,interaction,service`,
+      `A1,joist_hanger,asd,down,640,1,0.42,1.5,1.6,45,${NAILS},"Header at least 3 in. ""net"", dry; No treated wood",p. 1,2026-01-15,Report 0000 note 3,dry; interior`, "A1,,,up,310,1.6,0.42,,,,,,,,,",
+      `B1,hold_down; strap,lrfd,up,4000,,,,,,14 x 1/4 screw into post,,,,,`].join("\n").replace(",lrfd,up,4000,,", ",asd,up,4000,1.6,"));
+    if ("refusedFile" in r) throw new Error(r.refusedFile);
+    expect(r.refused).toEqual([]);
+    expect(r.records.A1?.verification).toEqual({ status: "compared_with_document", on: "2026-01-15" });
+    const out = connectorRecordsToCsv(r.records);
+    expect(out.leftOut).toEqual([]);
+    expect(back(out.csv)).toEqual(r.records);
+  });
+  it("keeps a single service containing a semicolon distinct from two allowed services", () => {
+    const { records } = read(`A1,joist_hanger,asd,down,640,1,,,,,${NAILS},,`);
+    const single = { ...records.A1!, limits: { service: ["dry; interior only"] }, restrictions: ["dry; interior only"] };
+    const multiple = { ...records.A1!, limits: { service: ["dry", "interior only"] } };
+    const before = { A: single, B: multiple };
+    const out = connectorRecordsToCsv(before);
+    expect(out.leftOut).toEqual([]);
+    const after = back(out.csv);
+    const pt: ConnectionPoint = { id: "p", kind: "member_end", label: "J1 a", widthIn: 1.5, depthIn: 9.25, to: { kind: "member", id: "H", widthIn: 3 }, hung: true, skewDeg: 0, slopeDeg: 0, demands: [load(500)], noDemand: null };
+    const issues = (rows: ConnectorCatalog["records"]) => ["A", "B"].map((key) => {
+      const product = adoptedProduct("cat", { source, records: rows }, key)!;
+      return connectorChecks(product, { service: "dry" }, pt).issues.map((i) => i.code).filter((code) => code === "installation");
+    });
+    expect(issues(before)).toEqual([["installation"], []]);
+    expect(issues(after)).toEqual(issues(before));
+    expect(after).toEqual(before);
+  });
+  it("say what a table has no column for", () => {
+    const { records } = read(`A1,joist_hanger,asd,down,640,1,,,,,${NAILS},,`);
+    const out = connectorRecordsToCsv({ A1: { ...records.A1!, drawn: [2, 2, 8], verification: { status: "compared_with_document", on: "2026-01-15", note: "against page 4" } } });
+    expect(out.leftOut).toEqual([{ model: "A1", what: "drawn size" }, { model: "A1", what: "the note on its comparison" }]);
+  });
+  it("never start a cell a spreadsheet would run, and read it back as it was", () => {
+    const { records } = read(`"=1+1",joist_hanger,asd,down,640,1,,,,,${NAILS},,`);
+    const { csv } = connectorRecordsToCsv(records);
+    expect(csv).toContain("\n'=1+1,");
+    expect(Object.keys(back(csv))).toEqual(["=1+1"]);
+  });
+  it("refuse a day that isn't one", () => {
+    const r = connectorRecordsFromCsv(`${HEAD},compared_on\nA1,joist_hanger,asd,down,640,1,,,,,${NAILS},,,2026-02-30`);
+    expect("refused" in r && r.refused[0]?.why).toContain("is not a day in the calendar");
+  });
+  it("do the same for lumber and engineered wood, and name a hole table as left out", () => {
+    const table = ["record,family,table,compared_on,limitations,species,grade,grading_rules,size_factors,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi",
+      "MADE UP No. 2,sawn_lumber,Table 1,2026-01-15,Dry service only,Made up,No. 2,Made up rules,2x10 fb 1.1 fc 1; 2x8 fb 1.2 fc 1.05,800,130,1300,400,1300000,470000"].join("\n");
+    const r = memberRecordsFromCsv(table);
+    if ("refusedFile" in r) throw new Error(r.refusedFile);
+    expect(r.refused).toEqual([]);
+    const out = memberRecordsToCsv(r.records);
+    expect(out.leftOut).toEqual([]);
+    const again = memberRecordsFromCsv(out.csv);
+    expect("records" in again && again.records).toEqual(r.records);
+    const held = memberRecordsToCsv({ X: { ...r.records["MADE UP No. 2"]!, holes: {} as never } });
+    expect(held.leftOut).toEqual([{ record: "X", what: "its hole table" }]);
+  });
+});
+
 describe("a catalog", () => {
   const { records } = read(`A1,joist_hanger,asd,down,640,1,,,,,${NAILS},,`, `B1,joist_hanger,asd,down,900,1,,,,,${NAILS},,`);
   const catalog: ConnectorCatalog = { source, records };
@@ -73,6 +133,12 @@ describe("a catalog", () => {
     ]);
     // The same record with its keys in another order is no change.
     expect(catalogChanges(catalog, { source, records: { ...records, A1: Object.fromEntries(Object.entries(records.A1!).reverse()) as never } })).toEqual([]);
+  });
+  it("changes no design when its values are compared with the document", () => {
+    const compared: ConnectorCatalog = { source, records: { ...records, A1: { ...records.A1!, verification: { status: "compared_with_document", on: "2026-01-15" } } } };
+    expect(recordDigest(compared, "A1")).toBe(recordDigest(catalog, "A1"));
+    expect(catalogChanges(catalog, compared)).toEqual([]);
+    expect(adoptedProduct("cat", compared, "A1")).toEqual(adoptedProduct("cat", catalog, "A1"));
   });
   it("makes a manufacturer's product that a set's library takes", () => {
     const p = adoptedProduct("cat", catalog, "A1")!;
