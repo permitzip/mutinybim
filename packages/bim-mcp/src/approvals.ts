@@ -150,8 +150,9 @@ export type ApprovalDecision = { readonly approved: true; readonly by: string } 
 
 /**
  * How long a person may take to answer an approval box during
- * `bim_apply_output`, which answers `pending` meanwhile and carries on: time
- * to read what lands, look at the preview and ask someone. Then the box closes
+ * `bim_apply_output`, which answers `pending` meanwhile and carries on. As long
+ * as the hosted approvals page keeps a request open (`APPROVAL_KEEP_MS` in the
+ * web app), so a person has the same time wherever they approve. Then the box closes
  * and a later yes lands nothing. A caller that waits for the save must
  * outlast this (`applyAndWait` in examples.ts).
  */
