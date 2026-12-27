@@ -10,7 +10,7 @@ import {
   type ExportedArtifact,
   type ExportScope,
 } from "@permitzip/bim-kernel/formats";
-import { withModelStatePacks, type ModelPackState } from "@permitzip/bim-kernel/packs";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { storedZip, type ZipEntry } from "@permitzip/bim-kernel/stored-zip";
 import { cadZipIssue, pdfExportIssue, printLimitIssue, type ScriptExportRequest } from "@permitzip/bim-script";
 import type { ScriptExportedFile } from "../host";
