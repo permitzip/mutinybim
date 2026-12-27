@@ -477,6 +477,16 @@ export interface CivilInletCapacitySpec {
   readonly head?: Measure | number;
 }
 
+export interface CivilDesignStormSpec {
+  readonly durationMin: number;
+  /** Block length in whole minutes. Default 5. */
+  readonly stepMin?: number;
+  /** Reads the pack's synthetic rainfall table. Give this or `depths`. */
+  readonly returnPeriodYr?: number;
+  /** Published depths for one return period, such as NOAA Atlas 14 at the site. A plain number is inches. */
+  readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
+}
+
 export interface CivilDetentionRoutingSpec {
   readonly area: Measure | number;
   readonly rainfallIn: number;
@@ -603,7 +613,11 @@ export interface CivilSitePlanGraphicsSpec {
    * `"photometrics"` (halftoned civil context), or `"off"`. Absent: keeps the view's current mode.
    */
   readonly mode?: CivilSitePlanMode;
-  /** Mask the building interior with a white fill and bold footprint, titled with the selected finished floor when given. Default true. */
+  /**
+   * Mask the building interior with a white fill and bold footprint, titled with the selected finished floor when given. Default true.
+   * On a site plan the title prints the gross floor area, as `civil.site_statistics` counts it: the floors in use, not a roof
+   * deck over them or a pad at a door. A slab with a room, a space or a storey of wall on it is always a floor.
+   */
   readonly maskBuildingInterior?: boolean;
   /** Draw parcel boundary bearing/distance labels (`L1..Ln`) on the plan (site_plan). Default true. */
   readonly showMetesAndBounds?: boolean;
@@ -777,7 +791,7 @@ export const civil = {
     return ctx.read("civil.terrain_wall_findings", { id, toleranceMm: lengthMm(tolerance, "Wall contact tolerance") });
   },
 
-  /** Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with optional pad exclusions and surface compositing; returns its element id. An existing-ground surface (`role: "existing"`) is created in the first phase. */
+  /** Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with optional pad exclusions and surface compositing; returns its element id. An existing-ground surface (`role: "existing"`) is created in the first phase. What is built flush with a surface shows over it in 3D views and stills. */
   buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string {
     const id = spec.id ?? slugId("gs", spec.name);
     const levelId = spec.level !== undefined ? levelOf(ctx, spec.level) : undefined;
@@ -921,6 +935,24 @@ export const civil = {
         ...(spec.curbLength !== undefined ? { curb_length_ft: lengthFt(spec.curbLength, "Curb opening length") } : {}),
         ...(spec.curbHeight !== undefined ? { curb_height_ft: lengthFt(spec.curbHeight, "Curb opening height") } : {}),
         ...(spec.head !== undefined ? { head_ft: lengthFt(spec.head, "Ponding head") } : {}),
+      },
+    });
+  },
+
+  /**
+   * Builds an alternating-block design storm from rainfall depths by duration (`civil.design_storm`), so every
+   * shorter duration inside it holds its published depth. `total_depth_in` is the rainfall for `civil.detentionRouting`.
+   */
+  designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult {
+    return ctx.calc({
+      calc: "civil.design_storm",
+      inputs: {
+        duration_min: spec.durationMin,
+        ...(spec.stepMin !== undefined ? { step_min: spec.stepMin } : {}),
+        ...(spec.returnPeriodYr !== undefined ? { return_period_yr: spec.returnPeriodYr } : {}),
+        ...(spec.depths !== undefined
+          ? { depths: spec.depths.map((d) => ({ duration_min: d.durationMin, depth_in: lengthIn(d.depth, `${d.durationMin}-minute rainfall depth`) })) }
+          : {}),
       },
     });
   },
