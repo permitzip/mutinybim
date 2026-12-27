@@ -2928,8 +2928,7 @@ export interface RoofUpliftSpec {
   readonly id?: string;
 }
 export interface UpliftJointInfo {
-  readonly id: string; readonly kind: "member_end" | "truss" | "wall_top" | "wall_base" | "post_top" | "post_base"
-string; readonly in: string; readonly label: string; readonly jamb: boolean; readonly to: string;
+  readonly id: string; readonly kind: "member_end" | "truss" | "wall_top" | "wall_base" | "post_top" | "post_base"; readonly in: string; readonly label: string; readonly jamb: boolean; readonly to: string;
   readonly worst: UpliftForceInfo; readonly forces: readonly UpliftForceInfo[];
 }
 export interface RoofUpliftInfo {
