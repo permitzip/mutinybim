@@ -23,6 +23,7 @@ import {
   type ViewGraphicsRow,
   type Zone,
 } from "@permitzip/bim-kernel";
+import { buildingSlabs } from "./building-floors";
 import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { CIVIL_CLASS } from "./ids";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, standardPlantCategory } from "./site-layout";
@@ -461,12 +462,10 @@ function drawBuildingFootprintMask(prims: Primitive[], ctx: ViewGraphicsContext,
   const slabs = [...elementsOfKind(ctx.model.elements, "slab")] as Slab[];
   const display = displayResolver(ctx.model, displayContextOf(ctx.view));
   const levels = viewLevelNames(ctx.model, ctx.view.props?.level, ctx.view.props?.levelElevationMm);
+  const floors = new Set(buildingSlabs(ctx.model).floors.map((s) => s.id));
   const bldgSlabs = slabs.filter((s) => {
     if (!display(s).visible) return false;
-    const role = (s as unknown as { readonly role?: string }).role;
-    if (role === "roof") return false;
-    if (s.partition?.discipline === "civil") return false;
-    if (s.id.startsWith("site-slab-") || (typeof s.typeId === "string" && s.typeId.startsWith("type-slab-civil"))) return false;
+    if (s.id !== ffe?.slabId && !floors.has(s.id)) return false;
     const lvl = s.partition?.level ?? "";
     if (levels ? !levels.has(lvl) : lvl && lvl !== "L1" && !lvl.toLowerCase().includes("level 1") && !lvl.toLowerCase().includes("ground")) return false;
     return Array.isArray(s.outline) && s.outline.length >= 3;
@@ -860,7 +859,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
     if (hints.showSweptPath !== false) {
       const spFl = featureLines.find((fl) => fl.role === "swept_path");
       if (spFl) {
-        const sp = evaluateSweptPath(ctx.model, { vehicle: "fire_apparatus", featureLineId: spFl.id });
+        const sp = evaluateSweptPath(ctx.model, { vehicle: "fire_apparatus", featureLineId: spFl.id, checkModelObstacles: false });
         if (sp.clearanceEnvelopeMm.length >= 3) {
           drawClosedPoly(prims, ctx, sp.clearanceEnvelopeMm, { pen: "thin", color: "#ef4444", dash: [1.6, 1.2], fill: "#fef2f2", grey: 0.96 });
         }

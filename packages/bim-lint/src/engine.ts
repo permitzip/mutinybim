@@ -1,12 +1,12 @@
-import { isMemberPort, documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { sizeWidth, segmentOuterDiameterMm, END_INVERT_KEY, START_INVERT_KEY, isMemberPort, documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
-import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
+import { verticalSpan, aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
-import { findingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
+import { clashComparisonKey, findingId, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
-import { elementName, elementShape, isSweptElbow, openingVoidBox } from "./shapes";
+import { clashSize, elementName, elementShape, isSweptElbow, openingVoidBox } from "./shapes";
 import { finish, inPacksOf, type Steps } from "./turns";
 import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
 
@@ -32,6 +32,51 @@ const NO_PARAMS: RuleContext["params"] = Object.freeze({});
  */
 
 type Elements = ModelState["elements"];
+
+/** Gravity reach stationing runs to the junction centre, so adjacent
+ * barrels can overlap there. Never exempt parallel or returning pipes. */
+function meetsInsideJunction(a: BimElement | undefined, b: BimElement | undefined, part: BimElement, elements: Elements, body?: BodyRecord): boolean {
+  if (part.kind !== "part" || a?.kind !== "run_segment" || b?.kind !== "run_segment" || !body ||
+      a.domain !== "pipe" || b.domain !== "pipe" || a.systemId !== b.systemId ||
+      a.levelId !== b.levelId || a.levelId !== part.levelId) return false;
+  const level = elements[part.levelId];
+  if (level?.kind !== "level") return false;
+  const away = (run: typeof a) => {
+    if (run.flex || (run.size.shape !== "pipe" && run.size.shape !== "round")) return;
+    const port = run.links.start?.elementId === part.id ? "start" : "end";
+    const link = run.links[port];
+    if (!link || link.elementId !== part.id || part.links?.[link.port]?.elementId !== run.id || part.links[link.port]?.port !== port) return;
+    if (!Number.isFinite(run.values?.[port === "start" ? START_INVERT_KEY : END_INVERT_KEY])) return;
+    const here = run[port];
+    const offset = Math.hypot(here.x - part.position.x, here.y - part.position.y);
+    if (offset > 0.01) return;
+    const far = port === "start" ? run.end : run.start;
+    const length = Math.hypot(far.x - here.x, far.y - here.y);
+    if (!(length > 0)) return;
+    const radius = Math.max(segmentOuterDiameterMm(run), sizeWidth(clashSize(run.size, run.insulation))) / 2;
+    return { x: (far.x - here.x) / length, y: (far.y - here.y) / length,
+      z: level.elevationMm + here.z, slope: (far.z - here.z) / length, radius, offset };
+  };
+  const u = away(a), v = away(b);
+  if (!u || !v) return false;
+  // Beyond this disk, at least one ray is farther than its pipe radius.
+  const sine = Math.sqrt(Math.max(0, (1 - u.x * v.x - u.y * v.y) / 2));
+  if (!(sine > 0)) return false;
+  const radius = Math.max(u.radius + u.offset, v.radius + v.offset) / sine;
+  // A sloping barrel can extend past the disk by its radius. Bound both
+  // vertical envelopes, then test their common band in ONE real solid.
+  const band = (p: typeof u) => {
+    const end = p.z + (radius + p.radius + p.offset) * p.slope;
+    return { low: Math.min(p.z, end) - p.radius, high: Math.max(p.z, end) + p.radius };
+  };
+  const first = band(u), second = band(v);
+  const low = Math.max(first.low, second.low), high = Math.min(first.high, second.high);
+  if (!(high > low)) return false;
+  return body.pieces().some(piece => {
+    const span = verticalSpan(piece, part.position.x, part.position.y, 1e-6, radius);
+    return span !== null && span.lo <= low && span.hi >= high;
+  });
+}
 
 const MM_PER_FT = 304.8;
 const SEVERITY_RANK = { error: 0, warning: 1, info: 2 } as const;
@@ -539,7 +584,12 @@ export class LintEngine {
       const sources = ruleSettingSources(model, given.config);
       out = out.map((f) => (f.severityFrom === undefined ? f : { ...f, setBy: (sources[f.rule] ?? []).filter((s) => severitySetBy(s, f.rule, model, given.config)) }));
     }
-    out.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    out.sort((a, b) => {
+      const order = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      if (order) return order;
+      const left = clashComparisonKey(a), right = clashComparisonKey(b);
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
     return out;
   }
 
@@ -819,7 +869,9 @@ export class LintEngine {
         // they meet by design.
         const nb = near(b);
         for (const m of na) {
-          const k = elements[m]?.kind;
+          const shared = elements[m];
+          const k = shared?.kind;
+          if (shared?.kind === "part" && nb.has(m) && meetsInsideJunction(elements[a], elements[b], shared, elements, state.body(m))) return true;
           if ((k === "run_fitting" || k === "run_segment") && (near(m).has(b) || nb.has(m))) return true;
           if (k === "run_fitting") {
             for (const m2 of near(m)) {
@@ -848,8 +900,9 @@ export class LintEngine {
         const { subject: said, ...rest } = f;
         const subject = said?.trim();
         const id = findingId(f.rule, elementIds, linked ?? [], subject);
-        if (found.has(id)) return;
-        found.set(id, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
+        const key = linked?.length ? clashComparisonKey({ id, linked, ruleVersion: f.ruleVersion }) : id;
+        if (found.has(key)) return;
+        found.set(key, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
       },
     };
   }

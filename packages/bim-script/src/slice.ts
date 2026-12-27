@@ -424,7 +424,7 @@ function modelCalcs(model: ModelState, reads: ScriptReads): CalcInfo[] {
   return withPackSet(modelStatePackSet(model), () =>
     ids.flatMap((id) => {
       const info = scriptCalcs.get(id)?.info;
-      return info?.needsModel ? [info] : [];
+      return info?.needsModel || info?.readsGivenModel ? [info] : [];
     }),
   );
 }
@@ -784,7 +784,7 @@ function sliceNow(
     const settingsEl = model.elements[settingsId];
     if (settingsEl?.kind === "service_catalog" && !elements[settingsEl.id]) elements[settingsEl.id] = settingsEl;
   }
-  // Always hydrate model-level Code Study / jurisdiction determinations (so calcs honor adopted
+  // Always hydrate model-level Code Study / jurisdiction / occupancy determinations (so calcs honor adopted
   // editions automatically) plus active determinations anchored to elements or systems already
   // present in the slice (so strict provenance, storybook(), why(), and dependsOn() stay complete
   // without forcing callers to dump every determination in large models).
@@ -796,7 +796,8 @@ function sliceNow(
     if (el.kind !== "determination") continue;
     const det = el.determination;
     if (!det || det.status === "superseded" || det.status === "rejected") continue;
-    const isModelCode = typeof det.key === "string" && (det.key === "jurisdiction" || det.key.startsWith("code_of_record."));
+    // The building's own occupancy group sets code limits as its codes of record do. A room's comes with the room.
+    const isModelCode = typeof det.key === "string" && (det.key === "jurisdiction" || det.key.startsWith("code_of_record.") || (det.key === "occupancy" && det.subject?.kind === "model"));
     const subjectId = det.subject?.id;
     const touchesSlice = typeof subjectId === "string" && sliceAnchors.has(subjectId);
     if (isModelCode || touchesSlice) {
@@ -939,13 +940,13 @@ const RUN_FLOW_KINDS = ["run_segment", "run_fitting", "part"] as const;
 const flowKindsNotRead = (slice: Pick<ModelSlice, "complete" | "reads">): string[] => RUN_FLOW_KINDS.filter((kind) => !sliceHoldsAll(slice, kind));
 
 /**
- * Why `helper` can't pick a size for something on a system the model already
+ * Why `helper` can't pick a size (or do what `doing` says) for something on a system the model already
  * has: the script wasn't given all of the system, so what it carries after the
  * script's edits isn't known. Null when it was. The same rule as `calcReadIssue`,
  * for a helper that reads a run's flow without a calc.
  */
-export function runFlowReadIssue(slice: Pick<ModelSlice, "complete" | "areaOnly" | "reads">, helper: string, system: string): string | null {
-  const why = `${helper} can't size ${system}: this script read only part of the model, so what the system carries isn't known`;
+export function runFlowReadIssue(slice: Pick<ModelSlice, "complete" | "areaOnly" | "reads">, helper: string, system: string, doing = "size"): string | null {
+  const why = `${helper} can't ${doing} ${system}: this script read only part of the model, so what the system carries isn't known`;
   if (slice.areaOnly) return `${why}. Run it again without a level or zone.`;
   const missing = flowKindsNotRead(slice);
   return missing.length === 0 ? null : `${why}. Add ${missing.map((kind) => `"${kind}"`).join(", ")} to reads.kinds and run the script again.`;

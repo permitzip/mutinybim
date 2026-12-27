@@ -480,6 +480,7 @@ export class InMemoryBranchHost {
       },
       branch: ref,
       head: () => sequencer.head(),
+      mainHead: () => this.main.sequencer.head(),
       mergeInto: InMemoryBranchHost.mergeIntoVia({ host: this }),
       rebaseReparents: true,
       rebase: (who, resolutions) =>

@@ -14,6 +14,7 @@ import type { Db } from "./db";
 import { createJsonFileLibraryAssetRepository, createLibraryAssetStore, type LibraryAssetStore, type LibraryCatalog, type LibraryBlobStore } from "./library-asset-store";
 import { ModelCreator } from "./model-creation";
 import { createModelFileStore, type ModelFileStore } from "./model-file-store";
+import { hostedChecks } from "./hosted-checks";
 import { ModelPictures, type DrawModelPicture } from "./model-pictures";
 import { ModelStore } from "./models";
 import type { NotePublicationModels } from "./note-publication";
@@ -23,7 +24,7 @@ import type { NotePublicationModels } from "./note-publication";
  * A replicated host must route hubFor to its shared model owner; independent
  * per-process authorities would allow conflicting writes to the same model.
  */
-export type WebModelHub = Pick<SyncHub, "join" | "handle" | "leave"> & Partial<Pick<SyncHub, "meetingPeople" | "openToGuests" | "leftOutForGuests" | "closeToGuests" | "guestsKept" | "membersHere" | "putOut" | "inMeeting">>;
+export type WebModelHub = Pick<SyncHub, "join" | "handle" | "leave"> & Partial<Pick<SyncHub, "meetingPeople" | "openToGuests" | "leftOutForGuests" | "closeToGuests" | "guestsKept" | "membersHere" | "putOut" | "inMeeting" | "namedForGuests">>;
 
 export interface WebModels extends Pick<ModelStore,
   "head" | "headFor" | "copyAdmission" | "copySharing" | "changeCopyShare" |
@@ -72,7 +73,8 @@ export type WebStorageFactory<Models extends WebModels = WebModels> = (context: 
 
 /** The existing personal/self-hosted storage layout and durability behavior. */
 export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?: ObjectStore,
-  hosted?: { uploads: HostedUploads; ifc?: ReturnType<typeof ifcReferences>; library?: ObjectStore | { blobs: LibraryBlobStore }; catalog?: LibraryCatalog }, drawPicture?: DrawModelPicture): WebStorage<ModelStore> {
+  hosted?: { uploads: HostedUploads; ifc?: ReturnType<typeof ifcReferences>; library?: ObjectStore | { blobs: LibraryBlobStore }; catalog?: LibraryCatalog },
+  checks = hostedChecks(), drawPicture?: DrawModelPicture): WebStorage<ModelStore> {
   const touches = new Set<Promise<void>>();
   const models: ModelStore = new ModelStore(path.join(config.dataDir, "models"), (modelId) => {
     pictures.changed(modelId);
@@ -80,7 +82,7 @@ export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?
       .catch((err: unknown) => console.error("[mutinybim-web] touching model updated_at failed", { modelId, err }))
       .finally(() => touches.delete(touch));
     touches.add(touch);
-  }, undefined, db, config.meetingVoice);
+  }, undefined, db, config.meetingVoice, checks.run);
   const pictures = new ModelPictures(path.join(config.dataDir, "model-pictures"), (modelId) => models.savedFile(modelId), drawPicture);
   const creator = new ModelCreator(db, path.join(config.dataDir, "models"), (modelId) => pictures.changed(modelId));
   const filesRoot = path.join(config.dataDir, "assistant-files");
@@ -116,6 +118,7 @@ export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?
   return {
     models, creator, files, library, pictures, ...(hosted && { uploads: hosted.uploads, ifc: hosted.ifc }),
     beginShutdown() {
+      checks.stop();
       models.beginShutdown();
       void pictures.close();
     },

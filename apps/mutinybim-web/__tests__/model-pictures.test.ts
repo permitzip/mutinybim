@@ -266,7 +266,7 @@ describe("who gets a picture", () => {
     base = `http://127.0.0.1:${port}`;
     app = createApp({ ...config, port, origin: base }, {
       editor: false,
-      storage: (context) => createLocalWebStorage(context, undefined, undefined, async () => PNG),
+      storage: (context) => createLocalWebStorage(context, undefined, undefined, undefined, async () => PNG),
     });
     await app.listen();
   }
