@@ -429,7 +429,8 @@ export class HostedMerges {
 
   private async checkRefresh(r: Review, viewerId: string, owner: string, scope: Parameters<typeof targetMoved>[1]) {
     if (r.proposedBy !== viewerId && owner !== viewerId) throw new MergeRefusal(403, "Only the author or owner can refresh this pull request.");
-    if (r.pull?.state !== "open" || statusOf(r) !== "open") throw new MergeRefusal(409, "Choose an open pull request.");
+    // Some approved parts may have merged already. What is left can still be fixed and sent for review again.
+    if (r.pull?.state !== "open" || statusOf(r) === "merged") throw new MergeRefusal(409, "Choose an open pull request.");
     // Checks that never ran can be asked for again on the same revisions, as Recheck revisions does.
     if (!(r.pull.checks && proposalChecksNeverRan(r.pull.checks)) && !targetMoved(r, scope) && await this.currentHeads(r.preview, scope.targetId)) throw new MergeRefusal(409, "This pull request already has the latest revisions.", r.pull.id);
   }
@@ -479,6 +480,18 @@ export class HostedMerges {
       }
       return waiting.sort((a, b) => b.proposedAt.localeCompare(a.proposedAt));
     });
+  }
+
+  /** The revision a branch's open pull request holds, or null without one. Undefined when `proposeForAgent` would refuse this
+   * person: no edit access, a draft or closed request, or someone else's. The answer to a save asks this, so it reads
+   * the stored record and doesn't wait behind other reviews of the model. */
+  async submittedHeadForAgent(login: AgentMergeLogin, branchId: string): Promise<number | null | undefined> {
+    const { person, owner } = await this.access(login);
+    if (!(await this.scope(branchId, person.id))?.editable) return undefined;
+    const r = this.read().reviews.find(row => row.preview.branchId === branchId);
+    if (!r) return null;
+    const mine = r.proposedBy === person.id || (!!r.pull && owner === person.id);
+    return mine && statusOf(r) !== "merged" && (r.pull?.state ?? "open") === "open" ? r.preview.branchHead : undefined;
   }
 
   /** The earlier proposal on a branch that a new one from this person replaces, or a refusal. */
