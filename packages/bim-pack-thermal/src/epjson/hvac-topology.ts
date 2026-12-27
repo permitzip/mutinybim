@@ -737,7 +737,7 @@ function equipmentKind(part: PartInstance, def: PartTypeDefinition, isEquipment:
     if (!/\bahu\b|\brtu\b/.test(sig)) return "vav_box";
     // A box can carry its parent unit's mark. Primary supply air enters
     // and leaves the terminal, unlike the return inlet on a VAV air handler.
-    if (/\b(?:terminal|box)\b/i.test(def.familyName)) {
+    if (/\b(?:terminal|box)\b/i.test(def.familyName.replace(/_/g, " "))) {
       const supply = def.connectors.filter((c) => c.domain === "duct" && c.systemKind === "supply_air");
       if (supply.some((c) => c.flowDirection === "in") && supply.some((c) => c.flowDirection === "out")) return "vav_box";
     }

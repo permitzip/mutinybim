@@ -131,18 +131,26 @@ describe("what the energy export reads a part as", () => {
     expect(compile(...part("RTU-1", "Model 60"), zone("RTU-1")).units).toEqual(["RTU-1 rtu"]);
   });
 
-  it.each(["VAV-1", "AHU-1 VAV-1", "RTU-1 VAV-1"])("keeps the inline reheat box marked %s on its parent loop", (mark) => {
+  it.each(
+    ["VAV terminal unit, single duct", "VAV_terminal_unit", "VAV_reheat_box"].flatMap((family) =>
+      [
+        ...["VAV-1", "AHU-1 VAV-1", "RTU-1 VAV-1"].map((mark) => ({ family, mark, parent: "AHU-1" })),
+        { family, mark: "RTU-1 VAV-1", parent: "RTU-1" },
+      ],
+    ),
+  )("keeps $family marked $mark on its parent loop $parent", ({ family, mark, parent }) => {
+    const rooftop = parent === "RTU-1";
     const link = {
       ...core, id: id("link"), kind: "service_link", trade: "mechanical", adapter: "mechanical", role: "branch",
-      source: { elementId: id("AHU-1"), positions: [] }, members: [{ elementId: id("box") }], description: "Supply air",
+      source: { elementId: id(parent), positions: [] }, members: [{ elementId: id("box") }], description: "Supply air",
     } as unknown as BimElement;
-    const box = part("box", "VAV terminal unit, single duct", { connectors: THROUGH, typeValues: { heater_kw: 3 } }, 4);
+    const box = part("box", family, { connectors: THROUGH, typeValues: { heater_kw: 3 } }, 4);
     const result = compile(
-      ...part("AHU-1", "Air handler", UNIT),
+      ...part(parent, rooftop ? "Packaged rooftop unit" : "Air handler", UNIT),
       ...box.map((e) => e.kind === "part" ? { ...e, mark } : e),
       link,
     );
-    expect(result.units).toEqual(["AHU-1 ahu"]);
+    expect(result.units).toEqual([rooftop ? "RTU-1 rtu" : "AHU-1 ahu"]);
     expect(Object.keys(result.epJson["AirTerminal:SingleDuct:VAV:Reheat"] ?? {})).toHaveLength(1);
   });
 
