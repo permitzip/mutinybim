@@ -3393,7 +3393,7 @@ export class ModelViewer3D {
       const [first] = draw.solids;
       if (!first) continue;
       const pieces = draw.many === "pieces";
-      const standIn = new StandIn(bounds, sampleOf(draw.material, pieces, !pieces || this.batchesShaded || first.shape === "mesh"), () => this.takePlace(standIn, entry, draw));
+      const standIn: StandIn = new StandIn(bounds, sampleOf(draw.material, pieces, !pieces || this.batchesShaded || first.shape === "mesh"), () => this.takePlace(standIn, entry, draw));
       const entry: NativeEntry = { object: standIn, elementId: first.elementId, solids: draw.solids, joined: draw.many === "joined" };
       later.set(draw, entry);
     }
