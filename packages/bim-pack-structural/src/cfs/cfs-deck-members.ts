@@ -145,7 +145,8 @@ export interface CfsDeckCutRow { readonly designation: string; readonly role: Cf
 export function cfsDeckCutList(members: readonly CfsDeckMember[]): CfsDeckCutRow[] {
   const rows = new Map<string, CfsDeckCutRow>();
   for (const m of members) {
-    const row = { designation: m.designation, role: m.role, lengthMm: Math.round(m.lengthMm), slope: Math.round(Math.abs(m.slope) * 10000) / 10000, ...(m.skew ? { skewDeg: skewDeg(m.skew) } : {}) };
+    // Only a turned roof's noise comes off the slope: rounded further, a metric list could give a pitch its roof doesn't have.
+    const row = { designation: m.designation, role: m.role, lengthMm: Math.round(m.lengthMm), slope: Math.round(Math.abs(m.slope) * 1e9) / 1e9, ...(m.skew ? { skewDeg: skewDeg(m.skew) } : {}) };
     const key = JSON.stringify(row);
     rows.set(key, { ...row, count: (rows.get(key)?.count ?? 0) + 1 });
   }

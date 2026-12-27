@@ -1361,8 +1361,7 @@ export const STAIR_KIND_ROW: ElementKindItem = {
         ...(isBottom ? { tone: "halftone" as const } : {}),
       });
     }
-    for (let fi = 0; fi < layout.flights.length; fi++) {
-      const f = layout.flights[fi]!;
+    for (const [fi, f] of layout.flights.entries()) {
       const halftoneFlight = isBottom && fi > 0;
       out.push({
         form: "polyline",
@@ -1375,14 +1374,14 @@ export const STAIR_KIND_ROW: ElementKindItem = {
     }
 
     // 2. Treads (plus AIA angled zigzag cut break on bottom-floor Flight 1)
-    const f0 = layout.flights[0]!;
-    const fLast = layout.flights[layout.flights.length - 1]!;
+    const f0 = layout.flights[0];
+    const fLast = layout.flights[layout.flights.length - 1];
+    if (!f0 || !fLast) throw new Error("This stair has no flight to draw.");
     const multiFlight = layout.flights.length > 1;
     const arrowLen = Math.min(240, f0.treadMm * 0.9);
     const arrowSide = Math.min(0.28, 160 / Math.max(1, halfW));
 
-    for (let fi = 0; fi < layout.flights.length; fi++) {
-      const f = layout.flights[fi]!;
+    for (const [fi, f] of layout.flights.entries()) {
       if (isTop) {
         for (let i = 1; i < f.treads; i++) {
           const d = i * f.treadMm;
@@ -1424,7 +1423,8 @@ export const STAIR_KIND_ROW: ElementKindItem = {
         const startD = fLast.runMm - fLast.treadMm * 0.35;
         rev[0] = flightAt(fLast, startD, 0);
         rev[rev.length - 1] = flightAt(f0, tipD, 0);
-        if (rev.length === 2) out.push({ form: "line", a: rev[0]!, b: rev[1]!, pen: "thin" });
+        const [a, b] = rev;
+        if (a && b && rev.length === 2) out.push({ form: "line", a, b, pen: "thin" });
         else out.push({ form: "polyline", points: rev, closed: false, pen: "thin" });
         out.push({ form: "line", a: flightAt(f0, tipD + arrowLen, arrowSide), b: flightAt(f0, tipD, 0), pen: "medium" });
         out.push({ form: "line", a: flightAt(f0, tipD + arrowLen, -arrowSide), b: flightAt(f0, tipD, 0), pen: "medium" });
@@ -1443,7 +1443,8 @@ export const STAIR_KIND_ROW: ElementKindItem = {
       const tipD = fLast.runMm - fLast.treadMm * 0.25;
       fwd[0] = flightAt(f0, startD, 0);
       fwd[fwd.length - 1] = flightAt(fLast, tipD, 0);
-      if (fwd.length === 2) out.push({ form: "line", a: fwd[0]!, b: fwd[1]!, pen: "thin" });
+      const [a, b] = fwd;
+      if (a && b && fwd.length === 2) out.push({ form: "line", a, b, pen: "thin" });
       else out.push({ form: "polyline", points: fwd, closed: false, pen: "thin" });
       out.push({ form: "line", a: flightAt(fLast, tipD - arrowLen, arrowSide), b: flightAt(fLast, tipD, 0), pen: "medium" });
       out.push({ form: "line", a: flightAt(fLast, tipD - arrowLen, -arrowSide), b: flightAt(fLast, tipD, 0), pen: "medium" });

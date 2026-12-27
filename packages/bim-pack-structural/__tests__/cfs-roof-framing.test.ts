@@ -9,9 +9,9 @@ import { building, checks, structural } from "@permitzip/bim-script";
 import { cfsDeckMemberId, savedCfsDeckPartIds, roofFramingOf } from "../src";
 import { cfsDeckStrips } from "../src/cfs/cfs-deck-design";
 import { CFS_DECK_CLASH_RULE_ID } from "../src/cfs/cfs-deck-lint";
-import { pieceZ } from "../src/cfs/cfs-deck-members";
+import { cfsDeckCutList, pieceZ } from "../src/cfs/cfs-deck-members";
 import { cfsDeckPartPlan } from "../src/cfs/cfs-deck-save";
-import { cfsDeckSheet } from "../src/cfs/cfs-deck-views";
+import { cfsDeckSheet, steelCutRows } from "../src/cfs/cfs-deck-views";
 import { readRoofHost } from "../src/wood-roof/roof-framing-from-model";
 import { EAVE_WALL, edit, errorsOf, failure, ft, FT, IN, inch, PLUMB, read, RIDGE, ROOF_DESIGN, roof, row, run, shed, SKYLIGHT, wall } from "./fixtures/steel-deck";
 
@@ -200,6 +200,32 @@ describe("the model around it", () => {
     const res = await run(m, (ctx) => ctx.report("clashes", checks.clashes(ctx, { onlyRules: [CFS_DECK_CLASH_RULE_ID] })));
     const found = res.output.report?.find((x) => x.label === "clashes")?.value as readonly { elementIds: string[] }[];
     expect(found.map((f) => [...f.elementIds].sort())).toEqual([["BX", "SR"]]);
+  });
+
+  it("prints cut slopes as the model's drawings do, and pieces that read the same as one row", async () => {
+    const m = await roof();
+    const cuts = async (model: typeof m) => {
+      const sheet = cfsDeckSheet(model, { subjectId: "SR" } as never);
+      if ("refused" in sheet) throw new Error(sheet.refused);
+      return (sheet.sections?.find((s) => s.title === "Cut list")?.rows ?? []).map((r) => [r[1], r[3], r[4]]);
+    };
+    const inMetric = await edit(m, (ctx) => void building.setUnitSystem(ctx, "metric"));
+    expect((await cuts(m)).filter(([use]) => use === "rafter")).toEqual([["rafter", "6/12", "32"]]);
+    expect((await cuts(inMetric)).filter(([use]) => use === "rafter")).toEqual([["rafter", "26.6°", "32"]]);
+    expect(JSON.stringify(await cuts(inMetric))).not.toContain("/12");
+    expect((await cuts(inMetric)).filter(([use]) => use === "post").every(([, slope]) => slope === "-")).toBe(true);
+
+    // Either side of 2 in 12, where a metric drawing changes from percent to degrees: the list keeps the roof's own slope.
+    const [rafter] = read(m, "SR").members.filter((x) => x.role === "rafter");
+    if (!rafter) throw new Error("no rafter");
+    const mixed = cfsDeckCutList([{ ...rafter, slope: 0.16666 }, { ...rafter, slope: 2 / 12 }, { ...rafter, slope: -2 / 12 + 1e-13 }]);
+    expect(steelCutRows(mixed, "metric").map((r) => r.slice(3))).toEqual([["16.67%", "1"], ["9.5°", "2"]]);
+    expect(steelCutRows(mixed, "imperial").map((r) => r.slice(3))).toEqual([["2/12", "3"]]);
+    const square = mixed[0]!;
+    const cuts = [square, { ...square, skewDeg: [0, 18.4] as const }];
+    for (const units of ["imperial", "metric"] as const) {
+      expect(steelCutRows(cuts, units).map((r) => r.slice(-2))).toEqual([["-", "1"], ["0° / 18.4°", "1"]]);
+    }
   });
 
   it("prints its loads, checks and open items, and gives a guest the drawing alone", async () => {

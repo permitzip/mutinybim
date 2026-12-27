@@ -9,7 +9,8 @@ import { openingsOf, wallFramingOf } from "../wood-framing/wall-framing-from-mod
 import { headerOf, type FramingOpeningInput } from "../wood-framing/wall-framing-members";
 import { alternatePanel, isAlternate, isContinuous, type AlternatePanel } from "./alternate-panels";
 import { CORNER_HOLD_DOWN_LB, CORNER_PANEL_IN, crippleFactors, isSdcD, isTownhouseC, MAX_BETWEEN_PANELS_FT, MAX_FROM_END_FT, MAX_OFFSET_FT, MAX_WIND_MPH, MIN_TOTAL_IN, panelCredit, seismicFactors, seismicTableApplies, spacingLimit, veneerRule, windFactors, type Factor } from "./bracing-rules";
-import { isPortal, needsConstruction, notVerified, panelConstruction, type FramedBeside, type PanelCheck } from "./panel-construction";
+import { panelConnections } from "./panel-connections";
+import { needsConstruction, notVerified, panelConstruction, type FramedBeside, type PanelCheck, isPortal } from "./panel-construction";
 import { panelDetails, type FootingUnder } from "./panel-details";
 import { anchorRead, footingFinder, headerDesignOf, NO_ANCHOR, wallBelow } from "./panel-model";
 import { BRACING_METHODS, isWallBracing, readWallBracingSettings, type AlternatePanelBasis, type BracingMethod, type WallBracingBasis, type WallBracingLine, type WallBracingSettings, type WallBracingStory } from "./wall-bracing-settings";
@@ -320,7 +321,7 @@ function lay(elements: Elements, spec: WallBracingLine, settings: WallBracingSet
         method, stated: construction, alternate: item.alternate, framed, basis, stories: shared.stories, strict, openingFt: beside.length ? Math.max(...beside.map((o) => o.widthMm)) / FT : null, lengthIn, layout, footing,
         over: wallBelow(elements, settings, levelId, { x: (a.x + e.x) / 2, y: (a.y + e.y) / 2 }), anchor: method === "ABW" || method === "PFH" ? anchorRead(elements, holds?.anchor, [a, e], reads) : NO_ANCHOR, farAnchor: method === "PFH" && layout === "single" ? anchorRead(elements, holds?.farAnchor, beside.map((o) => pt(o.centerMm + o.widthMm / 2 <= p.s0 + 5 ? o.centerMm - o.widthMm / 2 : o.centerMm + o.widthMm / 2)), reads) : NO_ANCHOR,
       });
-      const checks = [...panelConstruction({ strict, layout, footing, method, stated: construction, framed, sdc: basis.seismic.sdc, storyAbove: story ? story.supports !== "roof" : false, legFt, lengthIn, besideOpening: beside.length > 0 }), ...headerTop(item.alternate, framing, beside), ...(method === "BV-WSP" ? veneerHoldDown(item.alternate) : []), ...details];
+      const checks = [...panelConstruction({ strict, layout, footing, method, stated: construction, framed, sdc: basis.seismic.sdc, storyAbove: story ? story.supports !== "roof" : false, legFt, lengthIn, besideOpening: beside.length > 0 }), ...headerTop(item.alternate, framing, beside), ...(method === "BV-WSP" ? veneerHoldDown(item.alternate) : []), ...details, ...panelConnections({ method, stated: item.connection, sdc: basis.seismic.sdc })];
       const wrong = checks.filter((k) => k.status === "not_met" || (k.status === "missing" && needsConstruction(method)));
       const say = (k: PanelCheck) => (k.status === "missing" ? `${k.what}: ${k.have ?? "not stated"}` : `${k.what}: ${k.have}, and the least is ${k.need}`);
       const built = sized.counted && wrong.length ? { ...none(`its construction: ${wrong.slice(0, 3).map(say).join("; ")}${wrong.length > 3 ? `; and ${wrong.length - 3} more` : ""}`), counted: false } : sized;
@@ -335,7 +336,7 @@ function lay(elements: Elements, spec: WallBracingLine, settings: WallBracingSet
       if (isPortal(method)) portals.push({ at: panels.length, layout, source: construction?.source, far: beside.map((o) => (Math.abs(o.centerMm + o.widthMm / 2 - p.s0) < 5 ? o.centerMm - o.widthMm / 2 : o.centerMm + o.widthMm / 2)) });
       if (narrow && framed?.endDrawn && construction?.posts && framed.endDrawn < construction.posts.atEnd) find("warning", "posts-drawn", `Line ${spec.id}, wall ${w.id}: ${construction.posts.atEnd} studs are stated at the panel's far end and ${framed.endDrawn} drawn there. The framing doesn't draw a doubled one: check it`, [w.id], { at: { x: (a.x + e.x) / 2, y: (a.y + e.y) / 2 }, line: spec.id });
       panels.push({
-        key: `${spec.id}-${w.id}-${panels.filter((q) => q.wallId === w.id).length + 1}`, u0: p.s0, u1: p.s1, checks, standing: standing(method, item.alternate, construction?.source, alt?.problem ?? null, sized.counted, checks),
+        key: `${spec.id}-${w.id}-${panels.filter((q) => q.wallId === w.id).length + 1}`, u0: p.s0, u1: p.s1, checks, standing: standing(method, item.alternate, construction?.source, alt?.problem ?? null, sized.counted, checks, item.connection?.source),
         alternate: alt ? { stated: item.alternate ?? null, leastIn: alt.leastIn, openingMm: beside.length ? Math.max(...beside.map((o) => o.widthMm)) : null, problem: alt.problem, openingAt: [...new Set(beside.map((o) => (o.centerMm < p.s0 ? "a" as const : "b" as const)))], footing } : null, lineId: spec.id, wallId: w.id, method, a, b: e,
         t0: Math.min(along(frame, a), along(frame, e)), t1: Math.max(along(frame, a), along(frame, e)), lengthMm: p.s1 - p.s0, creditMm: c.creditIn * IN, counted: c.counted, why: c.why, holds: c.holds,
       });
@@ -466,15 +467,15 @@ function veneerHoldDown(stated: AlternatePanelBasis | undefined): readonly Panel
   return [{ ...base, need: h ? `${h.needLb} lb` : "the table's force", have: h ? `${h.haveLb} lb` : null, from: h ? "stated" : null, status: h ? (h.haveLb >= h.needLb ? "met" : "not_met") : "missing" }];
 }
 
-function standing(m: BracingMethod, a: AlternatePanelBasis | undefined, source: string | undefined, problem: AlternatePanel["problem"], sized: boolean, checks: readonly PanelCheck[]): PanelStanding {
+function standing(m: BracingMethod, a: AlternatePanelBasis | undefined, source: string | undefined, problem: AlternatePanel["problem"], sized: boolean, checks: readonly PanelCheck[], connected?: string): PanelStanding {
   const of = (group: PanelCheck["group"]) => { const g = checks.filter((k) => k.group === group); return g.some((k) => k.status === "not_met") ? "fails" as const : g.some((k) => k.status === "missing") ? "not_verified" as const : "checked" as const; };
   const devices = [...(a?.holdDown ? [a.holdDown] : []), ...(a?.strap ? [a.strap] : [])];
   const wants = (m === "ABW" || m === "PFH" || m === "BV-WSP" ? 1 : 0) + (m === "PFH" || m === "PFG" || m === "CS-PF" ? 1 : 0);
   const capacity = !wants ? "not_applicable" as const : devices.some((d) => d.haveLb < d.needLb) || of("capacity") === "fails" ? "fails" as const : (devices.length < wants && !a?.noHoldDown) || of("capacity") === "not_verified" ? "not_verified" as const : problem ? "not_verified" as const : "checked" as const;
   return {
     geometry: (sized || problem === "inputs") && of("geometry") !== "fails" ? "checked" : "fails", detailing: of("detailing"), capacity,
-    byEngineer: [...(source ? [`construction (${source})`] : []), ...(a?.holdDown ? [`hold-down force and device (${a.holdDown.source})`] : []), ...(a?.strap ? [`strap force and strap (${a.strap.source})`] : [])],
-    notVerified: notVerified(m),
+    byEngineer: [...(source ? [`construction (${source})`] : []), ...(connected ? [`connections and support (${connected})`] : []), ...(a?.holdDown ? [`hold-down force and device (${a.holdDown.source})`] : []), ...(a?.strap ? [`strap force and strap (${a.strap.source})`] : [])],
+    notVerified: notVerified(m, connected !== undefined),
   };
 }
 

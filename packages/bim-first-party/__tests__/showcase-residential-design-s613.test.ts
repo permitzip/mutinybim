@@ -8,7 +8,7 @@
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { buildSheetBaseScene, buildViewScene, commandSchema, executeCommand, playCopy, sheetProof, updatePlayCopy, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { connectorSetOf, fireBlockingOf, lateralSystemOf } from "@permitzip/bim-pack-structural";
+import { connectorSetOf, fireBlockingOf, lateralSheetSpec, lateralSystemOf } from "@permitzip/bim-pack-structural";
 import { GUEST_STUDY, guestStudy } from "../testing/showcase";
 import { RESIDENTIAL_DESIGN_GROUP, RESIDENTIAL_DESIGN_IDS, RESIDENTIAL_DESIGN_SHEETS } from "../src/seed/showcase-residential-design";
 
@@ -30,6 +30,19 @@ const without = (key: string) => {
 };
 
 describe("Showcase S-613 and S-614", () => {
+  it("keeps every capacity and drift row across both printed check blocks", () => {
+    const sections = (show: string) => withModelStatePacks(model, () => {
+      const spec = lateralSheetSpec(model, { subjectId: el(model, ids.lateral).id, options: { show } });
+      if ("refused" in spec) throw new Error(spec.refused);
+      return spec.sections ?? [];
+    });
+    const printed = [["calc-s613-checks", "capacity"], ["calc-s613-details", "check_details"]] as const;
+    for (const [id, show] of printed) {
+      expect(el(model, id)).toMatchObject({ ownerId: RESIDENTIAL_DESIGN_SHEETS.design, block: { subjectId: ids.lateral, calc: { options: { show } } } });
+      expect(sections(show).length).toBeGreaterThan(0);
+    }
+    expect(printed.flatMap(([, show]) => sections(show))).toEqual(sections("checks"));
+  });
   it("shear walls: 700 plf x 0.92 / 2.0 for wind and / 2.8 for seismic; every check stated passes", () => {
     const r = lateral(model);
     expect(r.sdpws?.ok).toBe(true);
