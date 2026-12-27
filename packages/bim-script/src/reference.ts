@@ -4295,6 +4295,13 @@ export interface PartConnectorRead {
   /** A plan point out along the facing (and to its left by left); route points square to a turned part. */
   ahead(distance: Measure, left?: Measure): PlanPoint;
 }
+/** A connector on a placed part; placed.connector("supply") gives one. */
+export interface ConnectorOnPart { readonly partId: string; readonly connectorId: string }
+/** facing "opposed": they face each other, as joined ports do. "same": as a plug's mouth and the opening it comes out through do. */
+export interface ConnectorFitInput { readonly from: ConnectorOnPart; readonly to: ConnectorOnPart; readonly facing: "opposed" | "same"; readonly within: Measure; readonly withinDeg: number }
+export interface ConnectorPoseRead { readonly x: Measure; readonly y: Measure; readonly elevation: Measure; readonly direction: { readonly x: number; readonly y: number; readonly z: number } }
+/** "unknown" always has a reason, and no measurements when something isn't there to measure. */
+export interface ConnectorFitRead { readonly result: "pass" | "fail" | "unknown"; readonly reason?: string; readonly offBy?: Measure; readonly turnedDeg?: number; readonly from?: ConnectorPoseRead; readonly to?: ConnectorPoseRead }
 export interface ConnectorSpec { readonly id: string; readonly label: string; readonly domain: string; readonly systemKind: string; readonly shape: "rect" | "round" | "none"; readonly width?: Length; readonly height?: Length; readonly diameter?: Length; readonly flow?: number | Dim; readonly flowDirection?: "in" | "out" | "bidirectional"; readonly role?: ConnectorRole; readonly openAsDesigned?: boolean; readonly endType?: string; readonly widthAxis?: readonly [number, number, number]; readonly intake?: "hood" | "louver" | "screen"; readonly values?: Record<string, number | string | boolean>; readonly voltage?: Dim | readonly number[]; readonly poles?: 1 | 2 | 3; readonly loadClass?: string; readonly continuous?: boolean; readonly motorHp?: Dim }
 export interface ConnectorOnFace extends ConnectorSpec { readonly offset?: readonly [Length, Length] }
 export interface ConnectorAtSpec extends ConnectorSpec { readonly at: readonly [Length, Length, Length]; readonly facing: Face | readonly [number, number, number] }
@@ -5254,6 +5261,9 @@ export interface SlabEdgeSpec { id?: string; edge?: number; edges?: number; widt
 export interface SlabEdgesRead { readonly slabId: string; readonly edges: readonly { readonly edge: number; readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly length: Measure }[]; readonly thickenings: readonly { readonly id: string; readonly profile: "rectangular" | "tapered"; readonly width: Measure; readonly depth: Measure; readonly bottomWidth?: Measure; readonly state: "bound" | "unresolved" | "invalid"; readonly reason?: string; readonly edges: readonly number[]; readonly volume: Measure }[]; readonly slabVolume: Measure; readonly thickeningVolume: Measure; readonly totalVolume: Measure }
 export interface PlanAreaRead { readonly elementId: string; readonly kind: string; readonly outline: readonly { readonly x: number; readonly y: number }[]; readonly holes: readonly (readonly { readonly x: number; readonly y: number }[])[]; readonly grossArea: Measure; readonly holesArea: Measure; readonly netArea: Measure }
 export interface OpeningSpec { wall: string; along: Measure; width?: Measure; height?: Measure; sill?: Measure; side?: 1 | -1; typeId?: string; mark?: string; material?: string; frameDepth?: Measure; external?: boolean; hole?: OpeningHoleReach; values?: Record<string, string | number | boolean>; id?: string }
+export type OpenMotion =
+  | { readonly pivotMm: { readonly x: number; readonly y: number }; readonly angleDeg: number; readonly foldTowardMm?: { readonly x: number; readonly y: number } }
+  | { readonly shiftMm: { readonly x: number; readonly y: number; readonly z: number } };
 export interface OpeningHoleReach { start?: Measure; end?: Measure; below?: Measure; above?: Measure }
 export interface OpeningHole { readonly reach: { readonly start: number; readonly end: number; readonly below: number; readonly above: number }; readonly width: number; readonly height: number; readonly from: number; readonly to: number; readonly bottom: number; readonly top: number }
 export interface CasedOpeningSpec extends OpeningSpec { width: Measure; height: Measure }
@@ -5789,6 +5799,21 @@ export interface SheetContentLibrarySummary {
   readonly subtitle: string;
   readonly assemblyId?: string;
 }
+export interface OpenSpaceBoundariesSpec {
+  readonly slabId: string;
+  readonly spaceIds: readonly string[];
+}
+export interface OpenSpaceBoundary {
+  readonly id: string;
+  readonly subjects: readonly string[];
+  readonly severity: "info";
+  readonly words: string;
+  readonly width: Measure;
+  readonly at: PlanPoint;
+}
+export type OpenSpaceBoundariesResult =
+  | { readonly status: "not_verified"; readonly reason: string }
+  | { readonly status: "checked"; readonly slabId: string; readonly levelId: string; readonly findings: readonly OpenSpaceBoundary[] };
 export interface FloorFinishCoverageSpec {
   readonly target: { readonly roomId: string } | {
     readonly zone: { readonly levelId: string; readonly outline: readonly PlanPoint[]; readonly offset?: Measure };
