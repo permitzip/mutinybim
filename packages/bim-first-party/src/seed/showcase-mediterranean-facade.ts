@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { OPENING_SILL_KEY, type Command, type ModelState, type PartTypeDefinition, type ScheduleDefinitionV2, type Vec2 } from "@permitzip/bim-kernel";
-import { RAILING_KIND, ROOF_PART_CLASS_ID, SWEEP_KIND, encodeSweepPoints, planEaveDrain, trimProfileSection } from "@permitzip/bim-pack-architecture";
+import { RAILING_KIND, ROOF_PART_CLASS_ID, SWEEP_KIND, SWEEP_WALL_BINDING_KEY, encodeSweepWallBinding, type SweepWallBinding, encodeSweepPoints, planEaveDrain, trimProfileSection } from "@permitzip/bim-pack-architecture";
 import { measure } from "@permitzip/bim-units";
 import { SHOWCASE_CEILING_LEVEL } from "./branch-merge-into-showcase";
 
@@ -110,7 +110,7 @@ const toRight = (section: readonly Vec2[]): Vec2[] => section.map((p) => ({ x: -
 const backToStart = (ring: readonly Vec2[]): Vec2[] => [...ring, ...ring.slice(0, 1)];
 
 /** A sweep along `path` (a loop repeats its first point last): a path through corners as plan geometry, a straight one as a line. */
-function sweep(elementId: string, path: readonly Vec2[], section: readonly Vec2[], baseMm: number, material: string, mark: string): Command {
+function sweep(elementId: string, path: readonly Vec2[], section: readonly Vec2[], baseMm: number, material: string, mark: string, binding?: SweepWallBinding): Command {
   const [start, end] = path, last = path[path.length - 1];
   if (!start || !end || !last) throw new Error(`showcase: A-1110 sweep ${mark} needs two points`);
   const closed = path.length > 2 && start.x === last.x && start.y === last.y;
@@ -123,6 +123,7 @@ function sweep(elementId: string, path: readonly Vec2[], section: readonly Vec2[
       "architecture.sweep_section": encodeSweepPoints(section),
       "architecture.base_offset_mm": Math.round(baseMm * 10) / 10,
       "material.id": material,
+      ...(binding ? { [SWEEP_WALL_BINDING_KEY]: encodeSweepWallBinding(binding) } : {}),
       mark,
     },
   };
@@ -190,7 +191,7 @@ export function showcaseMediterraneanFacade(): readonly Command[] {
     // The cornice round the outside faces (out of the counter-clockwise loop: right of travel), its top at 10 ft.
     sweep(MEDITERRANEAN_IDS.cornice, backToStart(loop), toRight(trimProfileSection("cornice", CORNICE_IN * IN, 12 * IN)), 120 * IN, "architecture.plaster_warm", "CR-1"),
     // The sill course along the south wall's outside face (right of its west-to-east line), its top at the 3 ft sills.
-    sweep(MEDITERRANEAN_IDS.sillCourse, [at(-FACE, -FACE), at(W + FACE, -FACE)], toRight(trimProfileSection("sill")), 33 * IN, "architecture.plaster_warm", "SC-1"),
+    sweep(MEDITERRANEAN_IDS.sillCourse, [at(-FACE, -FACE), at(W + FACE, -FACE)], toRight(trimProfileSection("sill")), 33 * IN, "architecture.plaster_warm", "SC-1", { wallId: `${WALL_PREFIX}-1`, side: "right", heightMm: 33 * IN, extendMm: FACE * FT }),
     // The half-round ridge cap sitting on the ridge.
     sweep(MEDITERRANEAN_IDS.ridgeCap, [at(-EAVE, D / 2), at(W + EAVE, D / 2)], trimProfileSection("half_round", 5 * IN), RIDGE_TOP_IN * IN, "architecture.clay_barrel_tile", "RC-1"),
     // The fountain basin's curb, 6 in. thick and 18 in. tall with a weathered top, out of its counter-clockwise ring.
@@ -300,8 +301,8 @@ export function showcaseMediterraneanFacadeSheet(): readonly Command[] {
       width: 150, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: FACADE TRIM AND A BARREL TILE ROOF", bold: true }] },
-        { runs: [{ text: "CR-1 is one cornice swept all the way round the outside faces, mitred at each corner. SC-1 is a sloped sill course under the south windows. RC-1 is a half-round ridge cap. BF-1 is a fountain basin's curb, one sweep round all 40 corners of its ring; BR-1, the rail on it, is one closed railing round the same 40 corners. BF-2 is a round bead along the curb's inside foot, its section a circle of 128 corners. The north eave section cuts CR-1 and the roof." }] },
-        { runs: [{ text: "The roof is clay barrel tile, drawn in 3D as half-round courses. plumbing.drainEave hung the south gutter; its downpipe ends open above grade. The trim schedule reads each sweep's length and section." }] },
+        { runs: [{ text: "CR-1 follows the exterior faces with mitred corners. SC-1 is the sloped sill below the south windows, bound to its wall. After moving the wall, check architecture.sweep_wall_alignment. RC-1 is the half-round ridge cap. BF-1 and BR-1 follow all 40 corners of the fountain as a swept curb and a closed rail. BF-2 is a bead at the inside foot, with a circular section of 128 corners. The north eave section cuts CR-1 and the roof." }] },
+        { runs: [{ text: "Clay barrel tiles form half-round courses in 3D. plumbing.drainEave hung the south gutter with an open downpipe above grade. The trim schedule reads each sweep's length and section." }] },
         { runs: [{ text: "The roof, CR-1 and RC-1 are above the pavilion plan's cut, so that plan leaves them out, with SK-1 (a skylight) and CH-1 (a conductor head): parts classed arch.roof_part with equipment.setClass. It keeps SC-1, the basin and DS-1, the downspout it cuts through. The roof plan is the same level, cut above the ridge." }] },
         { runs: [{ text: "In BIMScript, use building.sweep, building.sweepAlongWall and building.trimProfile (examples mediterranean-facade, rotunda-cornice and column-cap-torus), and building.railing with closed: true (curved-balcony-railing). Demonstration only. Do not use for construction." }] },
       ],
