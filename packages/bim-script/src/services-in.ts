@@ -7,7 +7,7 @@ import { aabbOfPoints, aabbOverlap, growAabb, visitConvexEdges, boxConvex, dista
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import type { Point3Spec } from "./kit-documents";
-import { knownOptionKeys } from "./option-keys";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { ScriptBuildError, onCompleteWorking } from "./working";
 
 type Elements = ModelState["elements"];
@@ -110,9 +110,30 @@ function lengthMm(m: Measure | undefined, what: string): number {
   return measureIn(m, "mm");
 }
 
-function unknownKeys(spec: object, allowed: ReadonlySet<string>, words: string): void {
-  const extra = Object.keys(spec).filter((k) => !allowed.has(k));
-  if (extra.length) fail(`unknown option ${extra.join(", ")}. ${words}`);
+const ALL_KEYS = new Set([...WALL_KEYS, ...OPENING_KEYS, ...BOX_KEYS]);
+const BOUNDS_KEYS = knownOptionKeys<Extract<ServicesInSpec, { box: unknown }>["box"]>({ min: true, max: true });
+const POINT_KEYS = knownOptionKeys<Point3Spec>({ x: true, y: true, z: true });
+
+function validateZoneOptions(spec: ServicesInSpec): void {
+  if (!spec || typeof spec !== "object") fail("give a wall, an opening or a box.");
+  const named = ["wall", "opening", "box"].filter((k) => k in spec);
+  if (named.length !== 1) {
+    assertKnownOptions(spec, ALL_KEYS, "checks.servicesIn");
+    fail("give exactly one of wall, opening or box.");
+  }
+  if ("box" in spec) {
+    assertKnownOptions(spec, BOX_KEYS, "checks.servicesIn");
+    if (spec.box) {
+      assertKnownOptions(spec.box, BOUNDS_KEYS, "checks.servicesIn box");
+      if (spec.box.min) assertKnownOptions(spec.box.min, POINT_KEYS, "checks.servicesIn box.min");
+      if (spec.box.max) assertKnownOptions(spec.box.max, POINT_KEYS, "checks.servicesIn box.max");
+    }
+  } else if ("opening" in spec) {
+    assertKnownOptions(spec, OPENING_KEYS, "checks.servicesIn");
+  } else {
+    assertKnownOptions(spec, WALL_KEYS, "checks.servicesIn");
+    if (spec.region) assertKnownOptions(spec.region, REGION_KEYS, "checks.servicesIn region");
+  }
 }
 
 interface Zone {
@@ -200,11 +221,7 @@ function wallZone(elements: Elements, levels: (name: string) => number | null, w
 }
 
 function zoneOf(elements: Elements, levels: (name: string) => number | null, spec: ServicesInSpec): Zone {
-  if (!spec || typeof spec !== "object") fail("give a wall, an opening or a box.");
-  const named = ["wall", "opening", "box"].filter((k) => k in spec);
-  if (named.length !== 1) fail("give exactly one of wall, opening or box.");
   if ("box" in spec) {
-    unknownKeys(spec, BOX_KEYS, "A box zone takes box and margin.");
     const point = (p: Point3Spec | undefined, what: string): P3 => ({
       x: lengthMm(p?.x, `box.${what}.x`), y: lengthMm(p?.y, `box.${what}.y`), z: lengthMm(p?.z, `box.${what}.z`),
     });
@@ -216,7 +233,6 @@ function zoneOf(elements: Elements, levels: (name: string) => number | null, spe
   const face = spec.face ?? "left";
   if (face !== "left" && face !== "right") fail('face is "left" or "right" of the wall\'s start-to-end line.');
   if ("opening" in spec) {
-    unknownKeys(spec, OPENING_KEYS, "An opening zone takes opening, face and margin.");
     const opening = saved(elements, spec.opening);
     if (!opening) fail(`no opening ${String(spec.opening)} in the model. Pass the id building.wallOpening returned.`);
     const hostId = "hostId" in opening ? opening.hostId : undefined;
@@ -228,13 +244,11 @@ function zoneOf(elements: Elements, levels: (name: string) => number | null, spe
     return wallZone(elements, levels, wall as Extract<BimElement, { kind: "wall" }>, face,
       [Math.min(...xs), Math.max(...xs)], [Math.min(...ys), Math.max(...ys)], 0, opening.id, voids.profile);
   }
-  unknownKeys(spec, WALL_KEYS, "A wall zone takes wall, face, region, behind and margin.");
   const wall = saved(elements, spec.wall);
   if (wall?.kind !== "wall") fail(`no wall ${String(spec.wall)} in the model.`);
   let along: [number, number] | null = null, up: [number, number] | null = null;
   if (spec.region !== undefined) {
     if (!spec.region || typeof spec.region !== "object") fail("give region as { from, to, bottom, top }.");
-    unknownKeys(spec.region, REGION_KEYS, "A region takes from, to, bottom and top.");
     along = [lengthMm(spec.region.from, "region.from"), lengthMm(spec.region.to, "region.to")];
     up = [lengthMm(spec.region.bottom, "region.bottom"), lengthMm(spec.region.top, "region.top")];
   }
@@ -394,6 +408,7 @@ function roughBox(elements: Elements, el: BimElement): Aabb | null {
 
 /** The services in a zone of the model as it is now, the script's own edits included. */
 export function servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult {
+  validateZoneOptions(spec);
   return onCompleteWorking(ctx, "checks.servicesIn", (model: ModelState) => {
     const { elements } = model;
     const levels = levelLookup(elements);

@@ -137,6 +137,16 @@ it("refuses a partial read, so a pipe left out of the slice never reads as nothi
   }, { levels: true, kinds: ["wall"] })).rejects.toThrow(/reads: \{ all: true \}/);
 });
 
+it("catches misspelt bounds and distances before requesting a full model", async () => {
+  await run(empty(), (ctx) => {
+    const min = { x: ft(0), y: ft(0), z: ft(0), height: ft(1) };
+    const box = { min, max: { x: ft(1), y: ft(1), z: ft(1) } };
+    expect(() => checks.servicesIn(ctx, { box })).toThrow(/box.min option "height"/);
+    const wall = { wall: "W", margn: ft(1) };
+    expect(() => checks.servicesIn(ctx, wall)).toThrow(/margn.*did you mean "margin"/);
+  }, { levels: true, kinds: ["wall"] });
+});
+
 it("refuses a zone it can't read, in words", async () => {
   await run(empty(), (ctx) => {
     const s = sample(ctx);
