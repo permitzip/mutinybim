@@ -213,7 +213,14 @@ function PartRow({
   )
 }
 
-export function MergesWaiting({
+export function MergesWaiting(props: MergesWaitingProps) {
+  const { data } = useEditorHost()
+  // Drop cached decisions and in-flight requests when the project or review access changes.
+  const access = !data.responsibilities ? 'absent' : data.responsibilities.unavailable ? 'blocked' : 'available'
+  return <ProjectMerges key={`${access}:${props.projectId}`} {...props} />
+}
+
+function ProjectMerges({
   projectId,
   onReviewMerge,
   branchChannel = null,

@@ -9,7 +9,9 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FireBlockingSpec, type ScriptContext } from "@permitzip/bim-script";
-import { FIRE_BLOCKING_BODY, FIRE_BLOCKING_PLAN_GRAPHICS, FIRE_BLOCKING_PLAY_VALUES, FIRE_BLOCKING_SHEET_ID, fireBlockingOf, fireBlockingSets, fireBlockingSheetSpec, openPlateLengths, savedBlockIds, studBays, wallFramingOf } from "../src";
+import { FIRE_BLOCKING_BODY, FIRE_BLOCKING_PLAN_GRAPHICS, FIRE_BLOCKING_PLAY_VALUES, FIRE_BLOCKING_SHEET_ID, fireBlockingOf, fireBlockingSets, fireBlockingSheetSpec, openPlateLengths, savedBlockIds, studBays, wallFramingOf, draftstopLayout } from "../src";
+
+import { woodOrderSheetSpec, WOOD_ORDER_SHEET_ID } from "../src/wood-order/wood-order-sheet";
 
 installFirstPartyAddOns();
 const { ft, in: inch } = units;
@@ -175,6 +177,30 @@ describe("what the model can't settle", () => {
     expect(await stop()).toMatchObject([{ status: "input", text: expect.stringMatching(/1050 sq ft/) }]);
     expect(await stop([{ framing: big, members: "solid", ceiling: "direct", source: "test" }])).toMatchObject([{ status: "met" }]);
     expect(await stop([{ framing: big, members: "open_web", ceiling: "direct", source: "test" }])).toMatchObject([{ status: "input", text: expect.stringMatching(/at least 2 about equal areas/) }]);
+    // Laid out at the engineer's word: one line beside a joist near the middle, about 525 sq ft each side.
+    const laid = read(await restate(m, { framing, floors: [{ framing: big, members: "open_web", ceiling: "suspended", source: "test" }], decisions: [{ at: `${big}/draftstop`, do: "block", note: "usable space above and below", source: "test" }] }));
+    expect(laid.places.filter((p) => p.kind === "draftstop")).toMatchObject([{ status: "blocked", text: expect.stringMatching(/1 draftstop beside its joists/) }]);
+    expect(laid.draftstops).toHaveLength(1);
+    expect(laid.draftstops[0]!.lengthMm / 304.8).toBeCloseTo(15, 1);
+    expect(Math.abs(laid.draftstops[0]!.a.x / 304.8 - 135)).toBeLessThan(0.7);
+  });
+  it("lays draftstops out by area, not by length, round a hole, and says when joists don't allow it", () => {
+    const F = 304.8;
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0 * F, y: y0 * F }, { x: x1 * F, y: y0 * F }, { x: x1 * F, y: y1 * F }, { x: x0 * F, y: y1 * F }];
+    const joists = (every: number) => Array.from({ length: Math.floor(100 / every) }, (_, i) => rect(i * every, 0, i * every + 0.125, 30));
+    const limit = 1000 * F * F;
+    const plain = draftstopLayout(rect(0, 0, 100, 30), [], joists(1), limit);
+    if ("refused" in plain) throw new Error(plain.refused);
+    // 3,000 sq ft in 3 needs lines at exactly 1/3 points; joists aren't there, so a fourth area is used.
+    expect(plain.stops).toHaveLength(3);
+    expect(Math.max(...plain.areasMm2)).toBeLessThanOrEqual(limit);
+    expect(plain.areasMm2.reduce((a, b) => a + b, 0) / F / F).toBeCloseTo(3000, 3);
+    const holed = draftstopLayout(rect(0, 0, 60, 30), [rect(5, 5, 25, 25)], joists(1), limit);
+    if ("refused" in holed) throw new Error(holed.refused);
+    // 1,400 sq ft with 400 out of the left: half is past the middle.
+    expect(holed.stops).toHaveLength(1);
+    expect(holed.stops[0]!.a.x / F).toBeGreaterThan(35);
+    expect(draftstopLayout(rect(0, 0, 100, 30), [], joists(60), limit)).toEqual({ refused: expect.stringMatching(/no lines beside its joists/) });
   });
 });
 
@@ -200,6 +226,16 @@ describe("saving, and what else reads it", () => {
     const pick = (r: ReturnType<typeof read>) => JSON.stringify([r.places, r.blocks, r.findings, r.signature]);
     expect(pick(read(m))).toBe(pick(read(JSON.parse(JSON.stringify(m)) as ModelState)));
     expect(pick(read(m))).not.toBe(pick(read(house)));
+  });
+  it("prints the code threshold and stock in the model units without rounding away the saw kerf", () => {
+    const metric: ModelState = { ...house, settings: { ...house.settings, unitSystem: "metric" } };
+    const request = { template: WOOD_ORDER_SHEET_ID, subjectId: ids.fb! };
+    const stock = JSON.stringify(woodOrderSheetSpec(metric, request as never));
+    expect(stock).toContain("Stock length (mm)");
+    expect(stock.replace(/\s/g, "")).toContain("2438.4");
+    expect(stock).toContain("3.175 mm");
+    expect(JSON.stringify(woodOrderSheetSpec(house, request as never))).toContain("Stock length (ft)");
+    expect(JSON.stringify(fireBlockingSheetSpec(metric, { ...request, template: FIRE_BLOCKING_SHEET_ID } as never))).toContain("92.90 m");
   });
   it("draws on the floor's own plan, prints, and gives a guest only the boxes", () => {
     const el = fireBlockingSets(house.elements)[0]!;

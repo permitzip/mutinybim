@@ -351,6 +351,13 @@ describe("telling lines apart", () => {
     expect(swatch(auto, "Line a")).not.toBe(swatch(auto, "Line b"));
   });
 
+  it("gives neighbouring lines past the fifth a symbol each, since one symbol on two dashes looks the same in the legend", () => {
+    const inks = seriesInks(Array.from({ length: 35 }, () => ({ mark: "line" as const }))).flatMap((s) => (s.kind === "line" ? [s.ink] : []));
+    expect(new Set(inks.map((ink) => JSON.stringify([ink.dash, ink.symbol]))).size).toBe(35);
+    expect(inks.slice(0, 5).map((ink) => ink.symbol)).toEqual([null, null, null, null, null]);
+    expect(new Set(inks.slice(5, 11).map((ink) => ink.symbol)).size).toBe(6);
+  });
+
   it("names a line at its end, or leaves an extension out of the legend", () => {
     const list = prims(chart({ sources: [source], layers: [line("a"), line("b", { named: "end" }), line("c", { named: "none" })] }));
     expect(texts(list).filter((t) => t.startsWith("Line"))).toEqual(expect.arrayContaining(["Line a", "Line b"]));
