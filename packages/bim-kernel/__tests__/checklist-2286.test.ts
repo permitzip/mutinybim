@@ -141,6 +141,8 @@ describe("checklist read (#2286)", () => {
     const els = model();
     const problem = (t: unknown) => checklistTemplateProblem(t, els);
     expect(problem(DAMPERS)).toBeNull();
+    expect(problem({ ...DAMPERS, items: new Array<string>(2) })).toMatch(/list of checks/);
+    expect(problem({ ...DAMPERS, filter: { classes: new Array<string>(1) } })).toMatch(/list of words/);
     expect(problem({ ...DAMPERS, owner: "me" })).toMatch(/owner isn't part of a checklist/);
     expect(problem({ ...DAMPERS, name: " " })).toMatch(/give the checklist a name/);
     expect(problem({ ...DAMPERS, items: [] })).toMatch(/at least one check/);

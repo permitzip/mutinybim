@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1093: name :: signature)
+## Kit functions (1095: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -454,6 +454,8 @@ documents.ceilingView :: ceilingView(ctx: ScriptContext, spec: CeilingViewSpec):
 documents.censusSpecReferences :: censusSpecReferences(spec: SpecSheetTableSpec, toc: SpecTableOfContents, specSource?: SpecSourceMeta): SpecReferenceCensusReport
 documents.checkKeynoteConsistency :: checkKeynoteConsistency(ctx: ScriptContext, input: KeynoteConsistencyOptions): KeynoteConsistencyReport
 documents.checkUnderlayAlignment :: checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport
+documents.checklist :: checklist(ctx: ScriptContext, template: ChecklistTemplate): Checklist
+documents.checklistSchedule :: checklistSchedule(ctx: ScriptContext, input: ChecklistScheduleInput): string
 documents.codeReferences :: codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]
 documents.compareUnderlayLinework :: compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison
 documents.componentCatalogDigest :: componentCatalogDigest(catalog: ComponentCatalog): string

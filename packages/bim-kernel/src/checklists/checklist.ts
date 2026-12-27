@@ -25,7 +25,7 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 /** What a checklist looks at. Classes are required; families and levels: omitted means no limit, an empty list takes nothing. */
 export interface ChecklistFilter {
-  /** Element class ids (`mep.duct_accessory`); each takes its subclasses too. At least one. */
+  /** One or more registered class IDs. Each includes all its subclasses. */
   readonly classes: readonly string[];
   /** Family names, case-insensitive (parts and runs have one). */
   readonly families?: readonly string[];
@@ -54,7 +54,7 @@ const quoted = (xs: readonly string[]) => xs.map((x) => `"${x}"`).join(", ");
 
 function wordsProblem(name: string, v: unknown, required: boolean): string | null {
   if (v === undefined) return required ? `give filter.${name} as a list` : null;
-  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) return `filter.${name} must be a list of words`;
+  if (!Array.isArray(v) || [...v].some((x) => typeof x !== "string")) return `filter.${name} must be a list of words`;
   if (v.some((x: string) => x.trim() === "")) return `filter.${name} can't hold a blank entry`;
   if (v.length > CHECKLIST_FILTER_LIST_MAX) return `filter.${name} can hold at most ${CHECKLIST_FILTER_LIST_MAX} entries`;
   return null;
@@ -92,7 +92,7 @@ export function checklistTemplateProblem(template: unknown, elements: Elements, 
   const { name, filter, items } = template;
   if (typeof name !== "string" || name.trim() === "") return "give the checklist a name";
   if (name.trim().length > CHECKLIST_NAME_MAX) return `a checklist name is at most ${CHECKLIST_NAME_MAX} characters`;
-  if (!Array.isArray(items) || items.some((x) => typeof x !== "string")) return "items must be a list of checks in words";
+  if (!Array.isArray(items) || [...items].some((x) => typeof x !== "string")) return "items must be a list of checks in words";
   if (items.length === 0) return "give at least one check in items";
   if (items.length > CHECKLIST_ITEMS_MAX) return `at most ${CHECKLIST_ITEMS_MAX} checks in one checklist`;
   const seen = new Set<string>();
@@ -116,7 +116,7 @@ export function checklistTemplateProblem(template: unknown, elements: Elements, 
   if (missing.length) {
     const tail = (c: string) => c.trim().toLowerCase().split(".").pop() ?? "";
     const near = registry.listClasses({ includeAbstract: true })
-      // By id, label or IFC entity: "mep.damper" finds duct accessories (IfcDamper).
+      // Use the active registry to suggest classes by ID, label or IFC entity.
       .filter((c) => missing.some((m) => tail(m).length >= 3 && [c.id, c.label, c.ifc?.entity ?? ""].some((w) => w.toLowerCase().includes(tail(m)))))
       .slice(0, 4).map((c) => c.id);
     return `${quoted(missing)} isn't a class${near.length ? `; did you mean ${near.join(", ")}?` : ""}`;
