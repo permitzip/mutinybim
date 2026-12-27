@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { derivedId, lengthText, levelOf, planHostHoles, slabTop, surfaceFaceRow, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { stockThickness } from "../calc-words";
 import { codeRecordIds, type CodeRecordRead } from "../code-record";
 import { otherHostMaterial } from "../host-material";
 import { inputDigest } from "../json-parts";
@@ -103,6 +104,11 @@ export interface DeckArea {
   readonly beams?: readonly string[];
 }
 
+/** Keep a designer's stated brace spacing exact on the schedule and in the warning. */
+export function braceSpacing(inches: number, units?: UnitSystem): string {
+  return units === "metric" ? stockThickness(inches * IN, units) : `${inches} in`;
+}
+
 function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: UnitSystem | undefined): CfsDeckRead {
   const { settings, problems } = readCfsDeckSettings(el);
   const code = cfsCodeRecord(elements);
@@ -195,7 +201,7 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
       const marks = [0, ...m.supports.map((x) => x.atMm), ...rows.map((r) => r - from).filter((r) => r > 0 && r < plan), plan].sort((p, q) => p - q);
       return Math.max(...marks.slice(1).map((v, i) => v - (marks[i] ?? 0))) * (m.lengthMm / plan);
     }));
-    if (gap > every * IN + 150) findings.push({ code: "bracing-not-drawn", severity: "warning", message: `The checks count braces every ${every} in along the ${kind === "floor" ? "joists" : "rafters"}. ${rows.length ? "The rows of bridging and blocking drawn leave" : "No rows are drawn between supports, which leaves"} up to ${Math.round(gap / IN)} in.` });
+    if (gap > every * IN + 150) findings.push({ code: "bracing-not-drawn", severity: "warning", message: `The checks count braces every ${braceSpacing(every, units)} along the ${kind === "floor" ? "joists" : "rafters"}. ${rows.length ? "The rows of bridging and blocking drawn leave" : "No rows are drawn between supports, which leaves"} up to ${units === "metric" ? lengthText(gap, units, { round: "up" }) : `${Math.round(gap / IN)} in`}.` });
   }
   const used = [...new Set(members.filter((m) => m.role !== "strap").map((m) => m.designation))].sort();
   const unresolved = [

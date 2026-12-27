@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { quantityText, type UnitSystem } from "@permitzip/bim-kernel";
+import { stockThickness } from "../calc-words";
 import { wallFooting, wallFootingInputSchema } from "../wall-footing";
 import { masonryDevelopmentIn, done, f0, f2, open, upTo, type MasonryCheck, type MasonryResult } from "./masonry-strength";
 import { rebarOf } from "./masonry-units";
@@ -92,7 +94,12 @@ export interface MasonryTopConnection extends TopLoads {
   /** What the wall's own check leans on its top, each foot, and the loads its bolts are checked for. */
   readonly leanPlf: number | null; readonly bolts: TopLoads | null;
 }
-export function checkMasonryTopConnection(i: MasonryTopConnection): MasonryResult {
+/** The line-load checks use a one-foot strip. Keep its exact width in either display system. */
+export function masonryStripBasis(units?: UnitSystem): string {
+  return units === "metric" ? `per ${stockThickness(304.8, units)}` : "each foot";
+}
+
+export function checkMasonryTopConnection(i: MasonryTopConnection, units?: UnitSystem): MasonryResult {
   const parts = (key: string, what: string, load: readonly [number, number, number], has: readonly [number, number, number], source: string): MasonryCheck[] => {
     const names = ["uplift", "along the wall", "across the wall"], keys = ["uplift", "along", "across"];
     const each = names.map((n, k) => ({ ...upTo(`${key}_${keys[k] ?? ""}`, `${what}: ${n}`, "strength", load[k] ?? 0, has[k] ?? 0, "lbf", "", `As stated: ${source}.`), clause: "Stated strength" }));
@@ -100,13 +107,13 @@ export function checkMasonryTopConnection(i: MasonryTopConnection): MasonryResul
     const used = load.reduce((n, x, k) => n + (x > 0 ? x / Math.max(has[k] ?? 0, 1e-9) : 0), 0);
     return load.filter((x) => x > 0).length > 1 ? [...each, { ...upTo(`${key}_together`, `${what}: loads together`, "strength", used, 1, "1", "", "The part of each strength used, added. That is never less than a curved rule would give."), clause: "Stated strength" }] : each;
   };
-  const checks = parts("connection", "Connection at the top, each foot", [i.upliftPlf, i.alongPlf, i.acrossPlf], [i.strength.upliftPlf, i.strength.alongPlf, i.strength.acrossPlf], i.strength.source);
+  const checks = parts("connection", `Connection at the top, ${masonryStripBasis(units)}`, [i.upliftPlf, i.alongPlf, i.acrossPlf], [i.strength.upliftPlf, i.strength.alongPlf, i.strength.acrossPlf], i.strength.source);
   checks.push(i.leanPlf === null ? fit(open("connection_lean", "Connection: at least what the wall's top leans on it", "strength", "lbf", "", "State the load across the wall."))
     : fit(upTo("connection_lean", "Connection: at least what the wall's top leans on it", "strength", i.leanPlf, i.acrossPlf, "lbf", "", "Each foot. The wall is checked as held at its top, so the connection carries at least this much.")));
   if (i.mostShareFt !== null) {
     if (i.bolts) for (const k of ["upliftPlf", "alongPlf", "acrossPlf"] as const) checks.push(fit(upTo(`bolts_${k.slice(0, -3)}`, `Bolts: ${k === "upliftPlf" ? "uplift" : k === "alongPlf" ? "along the wall" : "across the wall"}, at least what the connection carries`, "strength", i[k], i.bolts[k], "lbf", "", "Each foot.")));
     const s = i.mostShareFt;
-    if (i.plate) checks.push(...parts("plate", `Plate at a bolt that takes ${f2(s)} ft of it`, [i.upliftPlf * s, i.alongPlf * s, i.acrossPlf * s], [i.plate.upliftLb, i.plate.alongLb, i.plate.acrossLb], i.plate.source));
+    if (i.plate) checks.push(...parts("plate", `Plate (${quantityText(units, "length", s, "ft")} per bolt)`, [i.upliftPlf * s, i.alongPlf * s, i.acrossPlf * s], [i.plate.upliftLb, i.plate.alongLb, i.plate.acrossLb], i.plate.source));
     else checks.push(fit(open("plate", "Plate at each bolt", "strength", "lbf", "", "State what the plate, its bolt holes and washers carry at one bolt, and where that is worked out.")));
   }
   return done(checks, i.mostShareFt === null ? {} : { mostShareFt: i.mostShareFt });
