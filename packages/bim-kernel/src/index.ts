@@ -341,6 +341,7 @@ export * from "./spaces/nesting";
 export * from "./spaces/separators";
 export * from "./spaces/boundary-facts";
 export * from "./spaces/similar-spaces";
+export * from "./spaces/space-assemblies";
 export * from "./export/ifc-relation-point";
 // IFC GlobalIds: the IFC writer gives them, the BCF import preview matches them (#2273).
 export * from "./ifc-ids";
