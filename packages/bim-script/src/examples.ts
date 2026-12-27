@@ -295,6 +295,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "foundation-anchors", title: "Footings that follow their columns and grid lines",
     builds: "Draws four grid lines, two columns at 1/A and 2/A found with building.gridIntersection, and three footings: F1 under C1 anchored to the column with an 18 in. eccentric offset, F3 anchored to the 2/B grid intersection, and a combined footing CF that supports both columns and is anchored free. Moves C1 and then grid B: F1 and F3 follow in the same edit, CF stays. Dimensions grid 1 to F1's centre and F1's own width on a foundation plan with refs, so the dimensions follow the footing. Reports each anchor's status, the footings recorded under each column and what follows C1. An anchor is placement; supports are a recorded relationship that moves nothing and derives no load.",
     topics: ["anchor", "building.anchor", "footing follows column", "footing at grid intersection", "grid intersection", "eccentric footing", "combined footing", "associative placement", "supports", "building.supports", "foundationsOf", "supportedBy", "anchoredTo", "anchorStatus", "gridIntersection", "associative dimension", "footing dimension", "edge_minx", "foundation plan", "detached", "imported column"] },
+  { name: "ring-grid", title: "Ring and radial grid lines of a round building",
+    builds: "Draws three concentric ring grid lines (a full circle, a nearly closed ring and a half ring, each a true arc) crossed by eight radial lines, stands a column where each radial crosses the middle ring (building.gridIntersection), anchors a footing to one crossing so it follows the ring, picks one of the two crossings of a diameter with `near`, and shows them on a structural plan. Reports each column's distance from the centre.",
+    topics: ["ring grid", "radial grid", "arc grid", "curved grid", "circular grid", "concentric grid", "round building", "rotunda", "grid", "building.grid", "building.gridIntersection", "grid intersection", "column at grid", "near", "sweepDeg"] },
   { name: "part-on-its-side", title: "A part on its side keeps its shape",
     builds: "Saves an L-shaped precast unit (an extrusion: a 600 mm foot and upstand, 150 mm thick, 2 m long), lays it on its side with mount: \"on_side\", and runs two 2 in. pipes along it: one in the L's open corner (inside its box, clear of it: no clash) and one through its foot (a hard clash). A part's extrusion on its side lies along its x, its outline the cross-section; 3D, sections, clash, mesh and IFC export keep that shape, not its box. An IFC prism lying level comes in the same way.",
     topics: ["on its side", "on_side", "mount", "lying", "lying prism", "laid flat", "extrusion", "cross-section", "part type", "equipment.place", "clash", "checks.clashes", "box", "bounding box", "IFC prism", "sleeper", "kerb", "timber"] },
@@ -1534,6 +1537,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "reactions", "foundation reactions", "equilibrium", "bearing wall", "header", "girder", "post", "concentrated load", "missing support", "multi-story", "review", "stale", "residential"],
   },
   {
+    name: "residential-wood-load-path",
+    title: "Supplier trusses to footings: stud packs and members designed from the load path (NDS 2024)",
+    builds: "Builds a 24 ft x 24 ft two-story wood house under supplier trusses and a two-ply girder truss, each with its reactions by load case, wind uplift included. Carries them down with structural.gravityTransfer, proposes and sets a stud pack under each concentrated load, then designs the packs, common studs, jacks, kings, the post and the floor girder under what the path gives each (struct.wood_beam_column, struct.wood_member; NDS 2024 with ASCE 7-22). Revises the girder truss and shows which designs go stale. Reactions and design values are SAMPLE numbers.",
+    topics: ["structural", "wood", "gravity", "load path", "truss", "girder truss", "supplier reactions", "wind uplift", "stud pack", "concentrated load", "beam-column", "combined axial and bending", "built-up column", "continuous beam", "cantilever", "overhang", "NDS 2024", "ASCE 7-22", "load combinations", "stale", "residential"],
+  },
+  {
     name: "residential-wood-house",
     title: "A two-story wood house, from framing to lumber list",
     builds: "Builds a 32 ft x 24 ft two-story wood house and takes it all the way: framing, an NDS joist check, the gravity path to the footings, shear walls by SDPWS 2021 (one perforated, one with force transfer round its window), connectors chosen from an engineer's own library, fire blocking, services judged against the IRC's cutting limits, and one lumber list. Then widens a door, raises the floor load, tries deeper joists and closes their spacing, and reads each answer again.",
@@ -1550,6 +1559,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Prescriptive wall bracing of a two-story house (IRC 2021 R602.10)",
     builds: "Builds a 30 ft x 24 ft two-story wood house with doors and windows and checks its braced wall lines with structural.wallBracing: four lines a story, WSP panels between the openings, table lengths stated with their source. Reads back each line's spacing, factors, length needed and provided; then cuts in a 12 ft garage door that leaves the last panel too far from the corner, and shows the finding with its clause. Table lengths are SAMPLE numbers; read your own.",
     topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "wind", "seismic", "IRC 2021", "R602.10", "multi-story", "residential"],
+  },
+  {
+    name: "residential-concealed-spaces",
+    title: "Soffits, stringers, chimneys, chases and cornices (IRC 2021 R302.11)",
+    builds: "Builds a small two-family wood house and states the concealed spaces its model doesn't draw with structural.fireBlocking's spaces: blocks behind a soffit and between stair stringers, sheet steel round a masonry chimney, material over a chase and the two cornices on the units' line. Then draws the chimney 26 in. square in the same opening, and reports the framing inside its 2 in. clearance. Statements are SAMPLE.",
+    topics: ["structural", "wood", "fire blocking", "fireblocking", "concealed space", "soffit", "dropped ceiling", "stair stringer", "chimney", "chase", "cornice", "two-family", "draftstopping", "firestop", "noncombustible", "clearance", "IRC 2021", "R302.11", "R1003.18", "R1003.19", "residential"],
+  },
+  {
+    name: "residential-portal-frames",
+    title: "Portal frames beside a garage door (IRC 2021 R602.10.6)",
+    builds: "Builds a 20 ft x 22 ft wood garage whose 16 ft door leaves 24 in. piers, and braces its front line with structural.wallBracing as WSP, PFG, CS-PF and PFH: the ordinary panel doesn't count and each portal frame counts by its own rule. Then widens the door past the opening its strap was read for, and the piers stop counting. Lengths and forces are SAMPLE numbers; read your own.",
+    topics: ["structural", "wood", "wall bracing", "portal frame", "garage door", "PFH", "PFG", "CS-PF", "CS-G", "ABW", "alternate braced wall panel", "hold-down", "strap", "narrow wall", "IRC 2021", "R602.10.6", "residential"],
   },
   {
     name: "residential-lateral-system",
