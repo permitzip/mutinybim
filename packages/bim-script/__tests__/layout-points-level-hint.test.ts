@@ -10,9 +10,10 @@
  * told to read them.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asRevision, executeCommand, freezeElements, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import type { ScriptReads } from "@permitzip/bim-library";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
+import { sliceReader } from "../src/slice";
 import { defineScript, documents, runScript, sliceModel } from "../src";
 
 installFirstPartyAddOns();
@@ -67,4 +68,24 @@ describe("documents.layoutPoints: a level that isn't found", () => {
     await expect(layoutOn(withLevels("Level 1"), reading, "L1")).resolves.toBeDefined();
     await expect(layoutOn(withLevels("Level 1"), reading, " level 1 ")).resolves.toBeDefined();
   });
+});
+
+it("uses the current kind index for levels, listed kinds and part types without enumerating the working copy", () => {
+  const model = withLevels("Ground", "Roof");
+  const slice = sliceModel(model, { ...reading, partTypes: ["*"] }, [], SERVER_FEATURES);
+  const elements = freezeElements(model.elements);
+  let current = { ...model, elements };
+  const reader = sliceReader(slice, () => current);
+  const values = jest.spyOn(Object, "values");
+  try {
+    expect(reader.levels().map((l) => l.name)).toEqual(["Ground", "Roof"]);
+    expect(reader.ofKind("level")).toHaveLength(2);
+    expect(reader.partTypes()).toEqual([]);
+    expect(values.mock.calls.some(([record]) => record === elements)).toBe(false);
+    current = { ...model, elements: freezeElements(empty.elements) };
+    expect(reader.levels()).toEqual([]);
+    expect(() => reader.ofKind("door")).toThrow(/reads/);
+  } finally {
+    values.mockRestore();
+  }
 });
