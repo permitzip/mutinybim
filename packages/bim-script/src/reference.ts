@@ -6604,6 +6604,7 @@ export interface HomeRunSpec {
   readonly bendOffset?: { readonly x: Measure; readonly y: Measure };
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
+/** A plumbing riser accepts level IDs in hidden for floors outside the visible piping. */
 export type DiagramHints = NonNullable<NonNullable<NonNullable<Extract<EditCommand, { type: "create_view" }>["props"]>["diagram"]>["hints"]>;
 export interface DiagramPaginationHints {
   readonly compact?: boolean;
@@ -8352,6 +8353,8 @@ export interface ScriptExportRequest {
   readonly centerAtOrigin?: boolean;
   readonly unit?: "m" | "mm" | "in" | "ft";
   readonly upAxis?: "y" | "z";
+  /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
+  readonly zip?: boolean;
   /** The points of a \`layout-points-csv\` file, model millimetres. */
   readonly points?: readonly ScriptLayoutPoint[];
   readonly columns?: "northing_easting" | "easting_northing";
@@ -8386,6 +8389,8 @@ export interface ExportModelSpec {
   readonly upAxis?: "y" | "z";
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   readonly mode?: "3d" | "2d";
+  /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
+  readonly zip?: boolean;
   /** Format "layout-points-csv" only: the result of documents.layoutPoints, or its points. */
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
@@ -8978,6 +8983,7 @@ export interface PlaceSpecSheetOptions {
 export interface PlaceLegendOptions {
   readonly id?: string; readonly title?: string; readonly discipline?: string;
   readonly includeSystems?: boolean | readonly string[];
+  readonly excludeSystemIds?: readonly string[];
   readonly includeRiseDrop?: boolean | readonly ("elbow_up" | "elbow_down" | "tee_up" | "tee_down" | "up_and_down")[];
   readonly riseDropDetail?: "auto" | "single_line" | "double_line";
   readonly includeParts?: boolean; readonly includeCategories?: readonly string[]; readonly excludeCategories?: readonly string[];
@@ -12291,6 +12297,48 @@ export interface ElementCoordinationTrace {
   readonly sheets: readonly SheetElementMatch[]; readonly questions: readonly SheetCoordinationItem[];
   readonly submittals: readonly SheetCoordinationItem[]; readonly divergences: readonly SheetCoordinationItem[];
   readonly determinations: readonly SheetCoordinationItem[];
+}
+/** \`documents.coordinationTrace\` options. */
+export interface CoordinationTraceOptions { readonly clashes?: boolean; }
+/** \`documents.coordinationTrace\`: the records linked to the elements and the findings about them (#2261). */
+export interface CoordinationTraceWithFindings extends ElementCoordinationTrace {
+  readonly findings: readonly FindingTraceEntry[]; readonly findingSourcesRead: readonly string[];
+  readonly unreadableDecisions: number;
+  /** Why the findings are empty: the script read part of the model. */
+  readonly findingsNotRead?: string;
+}
+/** A question or determination a finding links to: \`cited\` in its decision's reason, \`linked\` by a typed link, or a determination that \`answers\` a cited question. */
+export interface FindingRecordLink { readonly kind: "question" | "determination"; readonly id: string; readonly label: string; readonly status: string; readonly how: "cited" | "linked" | "answers"; }
+export interface FindingTraceDecision {
+  readonly action: string; readonly words: string; readonly reason: string; readonly decidedBy: string; readonly decidedAt: string;
+  readonly lineageId: string; readonly inherited: boolean; readonly sourceVersion: string;
+}
+export interface FindingTraceEntry {
+  readonly findingId: string; readonly sourceKind: string; readonly rule: string | null;
+  readonly severity: "blocking" | "warning" | "info" | null; readonly words: string | null; readonly subjects: readonly string[];
+  /** True: reported on this run. False: its source was read and didn't report it. Null: its source wasn't read. */
+  readonly found: boolean | null;
+  /** "open", the decision's action ("accepted_known", "waived", "deferred_to_stage", "override"), "earlier_version" or "lapsed". */
+  readonly standing: string; readonly standingWords: string;
+  readonly decision: FindingTraceDecision | null;
+  /** The decision taken back, when the latest decision is a retraction (the finding reads open again). */
+  readonly retracted: { readonly by: string; readonly at: string; readonly reason: string } | null;
+  readonly links: { readonly questions: readonly FindingRecordLink[]; readonly determinations: readonly FindingRecordLink[] };
+}
+export interface FindingTrace {
+  readonly entries: readonly FindingTraceEntry[]; readonly sourcesRead: readonly string[];
+  readonly elementIds: readonly string[] | null; readonly missingElementIds: readonly string[];
+  readonly unreadableDecisions: number;
+}
+/** \`checks.findingLedger\`: findings about these elements (omit for every finding read and every decision on file); \`sources\` the source ids to read ("lint_rule" runs the clash check near the elements); \`open\` only those still needing someone. */
+export interface FindingLedgerSpec { readonly elementIds?: readonly string[]; readonly sources?: readonly string[]; readonly open?: boolean; }
+/** \`documents.decisionReach\`: one question (by id or number) or one determination. */
+export type DecisionReachSpec = { readonly questionId: string; readonly determinationId?: undefined } | { readonly determinationId: string; readonly questionId?: undefined };
+export interface DecisionReach {
+  readonly record: FindingRecordLink; readonly elements: readonly string[]; readonly missingElementIds: readonly string[];
+  readonly findings: readonly FindingTraceEntry[]; readonly questions: readonly FindingRecordLink[];
+  readonly determinations: readonly FindingRecordLink[]; readonly sheets: readonly SheetElementMatch[];
+  readonly findingSourcesRead: readonly string[];
 }
 export type RecordKind = "determination" | "rule" | "requirement_state" | "question" | "question_answer" | "submittal" | "divergence" | "construction_stage" | "issued_artifact" | "change_order" | (string & {});
 export interface RecordRef { readonly kind: RecordKind; readonly id: string; readonly lineageId?: string; }

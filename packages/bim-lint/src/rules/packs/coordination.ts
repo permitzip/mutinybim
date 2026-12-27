@@ -1218,7 +1218,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 11,
+    version: 12,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -1290,7 +1290,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-self",
-    version: 2,
+    version: 3,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -1302,7 +1302,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-soft",
-    version: 10,
+    version: 11,
     pack: "coordination",
     pairsOnly: true,
     severity: "warning",
