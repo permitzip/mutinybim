@@ -48,8 +48,6 @@ interface Plan {
 }
 
 function planOf(model: ModelState, spec: FindingLedgerSpec, helper: string): Plan {
-  if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptBuildError(`${helper} takes an options object.`);
-  assertKnownOptions(spec, LEDGER_OPTIONS, helper);
   const elementIds = spec.elementIds === undefined ? undefined : idList(spec.elementIds, "elementIds", helper);
   if (spec.open !== undefined && typeof spec.open !== "boolean") throw new ScriptBuildError(`${helper}: open is true or false.`);
   const known = [CLASH_FINDING_SOURCE, ...findingSourceIds(model)];
@@ -80,6 +78,8 @@ function clashRefs(check: typeof runClashCheck, ctx: ScriptContext, model: Model
 
 /** `checks.findingLedger`: each finding about the elements, its standing, who decided, when and why, and what it links to. */
 export function readFindingLedger(check: typeof runClashCheck, ctx: ScriptContext, spec: FindingLedgerSpec, helper = "checks.findingLedger", clashes?: boolean): FindingTrace {
+  if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptBuildError(`${helper} takes an options object.`);
+  assertKnownOptions(spec, LEDGER_OPTIONS, helper);
   const planned = onCompleteWorking(ctx, helper, (model) => planOf(model, spec, helper), `${helper}: ${PARTIAL_FINDINGS_WORDS}`);
   const plan = clashes === undefined ? planned : { ...planned, clashes };
   const checked = new Set<string>();

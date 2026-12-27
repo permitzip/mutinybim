@@ -41,7 +41,7 @@ export const FEEDBACK_LOG_FINDING_VERSION = "1";
 /** The stored decision on the clash (its id is derived from the finding, the version and the copy). */
 export const FEEDBACK_LOG_DECISION: string = dispositionRecordId(FEEDBACK_LOG_FINDING, FEEDBACK_LOG_FINDING_VERSION);
 export const FEEDBACK_LOG_BLOCKS = { rfi: "blk-g962-rfi", decision: "blk-g962-clash-decision", determination: "blk-g962-determination" } as const;
-const GROUP = "group-g962-feedback-log";
+export const FEEDBACK_LOG_GROUP = "group-g962-feedback-log";
 
 /** The beam, its columns, the duct through it, the RFI, the determination that answers it, and the decision on the clash. */
 export function showcaseFindingTrace(): readonly Command[] {
@@ -51,7 +51,7 @@ export function showcaseFindingTrace(): readonly Command[] {
     values: { mark: id.endsWith("c1") ? "C-1" : "C-2", "struct.section": "W8X31", "struct.grade": "A992" },
   });
   return [
-    { type: "create_group", groupId: GROUP, name: "G-962 Feedback Log", description: "A duct through a beam, its RFI, determination and clash decision; shown only on G-962.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: FEEDBACK_LOG_GROUP, name: "G-962 Feedback Log", description: "A duct through a beam, its RFI, determination and clash decision; shown only on G-962.", defaultVisibility: "hide" },
     column(FEEDBACK_LOG_COLUMNS[0], -10),
     column(FEEDBACK_LOG_COLUMNS[1], 10),
     {
@@ -65,7 +65,7 @@ export function showcaseFindingTrace(): readonly Command[] {
       points: [at(-10, 0), at(10, 0)],
     },
     // Grouped before the determination: from then on it governs the duct, and strict provenance refuses edits to it.
-    { type: "assign_elements_to_group", ids: [...FEEDBACK_LOG_COLUMNS, FEEDBACK_LOG_BEAM, FEEDBACK_LOG_DUCT], groupId: GROUP },
+    { type: "assign_elements_to_group", ids: [...FEEDBACK_LOG_COLUMNS, FEEDBACK_LOG_BEAM, FEEDBACK_LOG_DUCT], groupId: FEEDBACK_LOG_GROUP },
     {
       type: "add_question",
       questions: [{
@@ -106,7 +106,7 @@ export function showcaseFindingTraceSheet(): readonly Command[] {
     {
       type: "create_view", viewId: FEEDBACK_LOG_PLAN, name: "Duct D-1 and beam B-1", viewType: "floor_plan",
       crop: { min: at(-14, -14), max: at(14, 14) },
-      props: { level: "Level 1", discipline: "mechanical", scale: 96, showLineCodes: false, groupDisplay: { [GROUP]: "show" }, hiddenCategories: ["run_labels"], showReferenceDisciplines: ["all"] },
+      props: { level: "Level 1", discipline: "mechanical", scale: 96, showLineCodes: false, groupDisplay: { [FEEDBACK_LOG_GROUP]: "show" }, hiddenCategories: ["run_labels"], showReferenceDisciplines: ["all"] },
     },
     { type: "create_sheet", sheetId: FEEDBACK_LOG_SHEET, number: "G-962", name: "FEEDBACK LOG", discipline: "general", group: "General", sortOrder: 962, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-g962-plan", sheetId: FEEDBACK_LOG_SHEET, viewId: FEEDBACK_LOG_PLAN, center: { x: 80, y: 140 } },
